@@ -636,37 +636,6 @@ catalog:
         - credential: or-primary
           model: thedrummer/cydonia-24b-v4.1
           priority: 1
-    - id: char-hermes
-      name: 'Nous: Hermes 4 70B'
-      description: Runs on nousresearch/hermes-4-70b. Built with Llama.
-      enabled: true
-      showToUsers: true
-      price:
-        inputPerMillion: 0.4
-        outputPerMillion: 1.2
-      contextWindow: 131072
-      # Built on Meta-Llama-3.1-70B; "hermes-4-70b" name-sniffs to nothing, so pin it.
-      tokenizer: llama3
-      # Hybrid reasoning model — OpenRouter reports "reasoning" support, so the
-      # boot gate needs the flag + multiplier pair.
-      reasoning: true
-      reasoningReserveMultiplier: 3
-      defaultSampling:
-        # temperature 0.9, not the roster's 1: at 1.0 this model degenerated into
-        # mixed-language word salad (Turkish/Vietnamese spliced mid-sentence) in 1 of 2
-        # live probes 2026-08-19; 4 of 4 were clean at 0.9.
-        temperature: 0.9
-        topP: 1
-      backends:
-        - credential: or-primary
-          model: nousresearch/hermes-4-70b
-          priority: 1
-          # The ONLY host does not list `stop`; under the policy's require_parameters
-          # every chat turn 404s ("Filter by Parameters", measured 2026-09-06). One
-          # host — nothing to filter — so the parameter check is off; the stop strings
-          # still trim client-side, and data_collection, sort and max_price still apply.
-          providerPrefs:
-            requireParameters: false
     - id: char-screen
       name: 'Qwen: Qwen2.5 VL 72B Instruct'
       description: Runs on qwen/qwen2.5-vl-72b-instruct.
@@ -774,6 +743,6 @@ sops:
             -----END AGE ENCRYPTED FILE-----
           recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
     encrypted_regex: ^credentials$
-    lastmodified: "2026-09-06T19:57:53Z"
-    mac: ENC[AES256_GCM,data:jP8IcmiDtAPoNjo5MFaT6ZYl+OnV5BmhthGPrnC3I21VPrJZ14F4ZRs2Fyts2PFlBGQhPlB35pmGuMWs58s9+2t+Gmq9moMYr+CrMf0BtifPqumNbeH+f6GUcdt/vF08JNv7JfESFoS42ipB8ZDCXc7G4iQEyEwYYeB0Eu/SjLc=,iv:6VqHlc7PNlMOkB3/D0rSoAuHfRFqNQjBM9HliSb85gU=,tag:QlMr1EK02N/nsVu1FEQz3w==,type:str]
+    lastmodified: "2026-09-06T20:12:52Z"
+    mac: ENC[AES256_GCM,data:ZuWnEbVSyDTx+VHeq1Px2iwDCsAukTh5j9BDz4Me9uIEsj/bCdVIchS34YPg9ChZ3s4fSARsZLhu3LahpAvEpz7leSfBy3/mKIDMnwvtJoXFjiXjk+bhgMM+Z6HnfyiZib1/Fco90rNFFdZz1Ibx3t86z/ktV1FgywDn6zEILYc=,iv:YhncjgOJB5GpqtAol9Ijj95bAaLypv8NUDCHsC970l0=,tag:b+o2wSszeRzA9+XGodFNhA==,type:str]
     version: 3.13.3

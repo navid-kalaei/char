@@ -33,7 +33,6 @@ tokens, in / out:
 | char-aion3-mini | $0.70 / $1.40 | $2.10 / $4.20 |
 | char-saga | ~$0.67 / $0.77 | $2.00 / $2.30 |
 | char-cydonia | ~$0.30 / $0.50 | $0.90 / $1.50 |
-| char-hermes | ~$0.13 / $0.40 | $0.40 / $1.20 |
 | char-extract (memory) | $0.05 / $0.08 | $0.20 / $0.30 |
 | char-concept (creator) | $0.77 / $2.56 | $1.50 / $9.50 |
 | char-screen (vision critic) | **$0.80** / $1.00 | $0.80 / $2.30 |
