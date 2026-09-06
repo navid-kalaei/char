@@ -97,7 +97,7 @@ const { MARGIN_WARN } = await import("../src/lib/billing/margin-policy.ts");
 // /endpoints reader every host-level check shares with provider:survey and the
 // host-health sweep. Deriving here from the RAW yaml (no quarantines — this is a
 // static check outside the app) with the flag the deploy env passes through.
-const { deriveRouting, eligibleHosts, deadPins } = await import("../src/lib/inference/routing-policy.ts");
+const { deriveRouting, eligibleHosts, deadPins, costBasisFromRoster } = await import("../src/lib/inference/routing-policy.ts");
 const { fetchEndpoints } = await import("../src/lib/inference/openrouter-endpoints.ts");
 const { REPLY_TOKENS_CEILING } = await import("../src/lib/prompts/context-budget.ts");
 const { truthyEnv } = await import("../src/lib/env-flags.ts");
@@ -806,6 +806,13 @@ async function main() {
               errors.push(
                 `"${id}" backend "${bm}" [${shape}] — ${eligible.length} of ${n} hosts eligible under its routing (${summarizeReasons(reasons)}). P1 "two hosts, always" is broken before a single turn: drop the parameter no host supports, raise the estimate (catalog:reprice), widen the pin, or move the model to a shape it is not used in.`
               );
+            // A single-host model whose ONLY host is ineligible is not "thin", it
+            // is DEAD in this shape — every request 404s at "Filter by Parameters"
+            // / "Filter by Max Price" (measured 2026-09-06 on aion-labs/aion-3.0).
+            else if (eligible.length === 0)
+              errors.push(
+                `"${id}" backend "${bm}" [${shape}] — its only host is ineligible under its routing (${summarizeReasons(reasons)}): every ${shape} request 404s. A parameter miss on a single host has nothing to filter — set providerPrefs.requireParameters: false (data_collection/sort/max_price still apply); a price miss needs catalog:reprice.`
+              );
           } else {
             oks.push(`"${id}" [${shape}] — ${eligible.length}/${n} hosts eligible under routing (policy ${ROUTING_POLICY_ON ? "ON" : "OFF"}).`);
           }
@@ -817,15 +824,15 @@ async function main() {
         }
 
         if (routing?.maxPrice) {
-          const priced = eligibleHosts(ep.endpoints, { ...routing, maxPrice: undefined }, { shape: "chat", model: hostModel })
-            .eligible.filter((h) => h.listWorst)
-            .sort((a, b2) => a.listWorst.prompt - b2.listWorst.prompt);
-          const k = Math.min(3, priced.length);
-          const kth = priced[k - 1];
-          if (kth && (routing.maxPrice.prompt < kth.listWorst.prompt || routing.maxPrice.completion < kth.listWorst.completion))
+          // The same basis the nightly cost refresh applies (cost-auto.ts) —
+          // judged on the YAML here; a running replica may already be auto-priced.
+          const basis = costBasisFromRoster(ep.endpoints, routing, { shape: "chat", model: hostModel }, 3);
+          if (basis && (routing.maxPrice.prompt < basis.cost.inputPerMillion || routing.maxPrice.completion < basis.cost.outputPerMillion)) {
+            const k = basis.k;
             warns.push(
-              `"${id}" estimate is stale-LOW: max_price $${routing.maxPrice.prompt}/$${routing.maxPrice.completion} per M sits below ${k === 1 ? "its only eligible host's" : `the ${k === 2 ? "2nd" : "3rd"}-cheapest eligible host's`} UNDISCOUNTED worst-slot list rate ($${kth.listWorst.prompt.toFixed(2)}/$${kth.listWorst.completion.toFixed(2)}, ${kth.tag}) — ${k === 1 ? "the model has no host" : `fewer than ${k} hosts stay`} under the ceiling at the most expensive hour. Re-declare the cost from \`npm run provider:survey\` and run catalog:reprice.`
+              `"${id}" YAML estimate is stale-LOW: max_price $${routing.maxPrice.prompt}/$${routing.maxPrice.completion} per M sits below ${k === 1 ? "its only eligible host's" : `the ${k === 2 ? "2nd" : "3rd"}-cheapest eligible host's`} UNDISCOUNTED worst-slot list rate ($${basis.cost.inputPerMillion.toFixed(2)}/$${basis.cost.outputPerMillion.toFixed(2)}, ${basis.host.tag}) — ${k === 1 ? "the model has no host" : `fewer than ${k} hosts stay`} under the ceiling at the most expensive hour. The nightly cost refresh (CHAR_COST_AUTO) raises the live estimate on its own; re-declare the YAML cost from \`npm run provider:survey\` + catalog:reprice so the fallback is right too.`
             );
+          }
         }
       }
     }
