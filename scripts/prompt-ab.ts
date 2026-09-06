@@ -4,8 +4,8 @@
 //   npm run prompt:ab -- --host baseten/fp4 --n 16 --variant ends-on-system
 //   npm run prompt:ab -- --host parasail/fp8 --stops off --bound 300
 //   npm run prompt:ab -- --prompt ./prompt.json --host sail-research/fp4
-//   npm run prompt:ab -- --policy --n 16          # route as the app will (the backend's
-//                                                 # effective routing under CHAR_ROUTING_POLICY),
+//   npm run prompt:ab -- --n 16                   # route as the app will (the backend's
+//                                                 # effective routing: policy + declared + ceiling),
 //                                                 # and report which host served each sample
 //
 // Sends the REAL composed prompt of a real chat turn (pulled from the newest
@@ -41,11 +41,10 @@ loadEnvFile(".env.local");
 
 const { values: args } = parseArgs({
   options: {
+    /** Force ONE host (an OpenRouter tag, e.g. baseten/fp4; no fallbacks) —
+     *  the per-host measurement of provider-selection.md §7. Without it the
+     *  run routes as the app will: the backend's effective routing. */
     host: { type: "string" },
-    /** Route by the backend's EFFECTIVE routing (catalog providerPrefs through
-     *  the routing policy) instead of forcing one host — the rollout bar for
-     *  provider-selection.md §1.4. Mutually exclusive with --host. */
-    policy: { type: "boolean", default: false },
     n: { type: "string", default: "16" },
     stops: { type: "string", default: "on" },
     bound: { type: "string" },
@@ -72,18 +71,7 @@ const { values: args } = parseArgs({
 type Msg = { role: "system" | "user" | "assistant"; content: string };
 // Narrowed at the declaration: control-flow narrowing from an `if … exit`
 // does not reach `main()`'s closure below.
-const HOST: string =
-  args.host ??
-  (args.policy
-    ? "(policy)"
-    : ((): never => {
-        console.error("--host <openrouter tag> is required (e.g. baseten/fp4), or --policy to route as the app will");
-        process.exit(2);
-      })());
-if (args.host && args.policy) {
-  console.error("--host and --policy are mutually exclusive");
-  process.exit(2);
-}
+const HOST: string = args.host ?? "(policy)";
 const N = Number(args.n);
 const MAX_TOKENS = Number(args["max-tokens"]);
 const BOUND = args.bound !== undefined ? Number(args.bound) : undefined;
@@ -181,9 +169,9 @@ async function main(): Promise<void> {
     const conn = { source: "openrouter", model: backend.model, maxTokens: MAX_TOKENS, temperature: 1, topP: 1 } as never;
     const resp = await streamNativeGenerate(conn, payload, cred.apiKey, undefined, {
       managed: true,
-      // --policy: what a real turn sends (policy + declared + ceiling; the
+      // Default: what a real turn sends (policy + declared + ceiling; the
       // catalog loader derived it). --host: one host, no fallbacks.
-      routing: args.policy ? backend.routing : { order: [HOST], allowFallbacks: false },
+      routing: args.host ? { order: [args.host], allowFallbacks: false } : backend.routing,
       reasoningMaxTokens: BOUND,
       disableReasoning: args.reasoning === "off",
     });

@@ -34,8 +34,6 @@ import yaml from "js-yaml";
 register("./ts-resolve-hook.mjs", import.meta.url);
 const { fetchEndpoints } = await import("../src/lib/inference/openrouter-endpoints.ts");
 const { deriveRouting, eligibleHosts, deadPins, REQUEST_SHAPES } = await import("../src/lib/inference/routing-policy.ts");
-const { truthyEnv } = await import("../src/lib/env-flags.ts");
-const POLICY_ON = truthyEnv(process.env.CHAR_ROUTING_POLICY);
 
 const args = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 const shapeArg = (process.argv.find((a) => a.startsWith("--shape=")) ?? "").slice("--shape=".length);
@@ -104,7 +102,7 @@ async function survey(modelId, { model = null, backend = null, label = "" } = {}
   const pin = Number(model?.price?.inputPerMillion);
   const pout = Number(model?.price?.outputPerMillion);
   const estimate = Number.isFinite(pin) && Number.isFinite(pout) ? { inputPerMillion: pin, outputPerMillion: pout } : undefined;
-  const routing = deriveRouting({ declared, estimate, quarantined: [], enabled: POLICY_ON });
+  const routing = deriveRouting({ declared, estimate, quarantined: [] });
   const declaredCtx = Number(model?.contextWindow) > 0 ? Number(model.contextWindow) : undefined;
   const { eligible, reasons } = eligibleHosts(rows, routing, {
     shape: SHAPE,
@@ -125,7 +123,7 @@ async function survey(modelId, { model = null, backend = null, label = "" } = {}
     if (routing.dataCollection) bits.push(`data_collection=${routing.dataCollection}`);
     if (routing.maxPrice) bits.push(`max_price=$${routing.maxPrice.prompt}/$${routing.maxPrice.completion}`);
     bits.push(`allow_fallbacks=${routing.allowFallbacks ?? true}`);
-    console.log(`  routing (policy ${POLICY_ON ? "ON" : "OFF"}, shape ${SHAPE}): ${bits.join("  ")}${declaredCtx ? `  declared ctx=${declaredCtx}` : ""}`);
+    console.log(`  routing (shape ${SHAPE}): ${bits.join("  ")}${declaredCtx ? `  declared ctx=${declaredCtx}` : ""}`);
   } else {
     console.log(`  routing: none declared (policy OFF → the legacy global pin), shape ${SHAPE}`);
   }
