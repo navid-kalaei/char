@@ -28,6 +28,7 @@ import { deriveRouting, routingPolicyEnabled } from "@/lib/inference/routing-pol
 import { numEnv } from "@/lib/env-flags";
 import { billingMode, type BillingMode } from "@/lib/billing/billing-mode";
 import type { CatalogPrice } from "@/lib/billing/usage-pricing";
+import { estimatePriceFor } from "@/lib/billing/margin-policy";
 import { resolveTokenizerId, TOKENIZER_IDS, type TokenizerId } from "@/lib/prompts/tokenizer";
 import type { PublicCharModel } from "@/lib/validators";
 // Cap shared with the budget-side clamp (context-budget.ts) — the two must agree,
@@ -97,6 +98,19 @@ export interface CharBackend {
    * policy flag is off and nothing was declared (→ the legacy global pin).
    */
   routing?: OpenRouterRouting;
+  /**
+   * The market-tracking cost basis applied to this backend by the nightly cost
+   * refresh (inference/cost-auto.ts; own table, survives a reseed). When any
+   * backend carries one, the model's `price` (the ESTIMATE) is priced from the
+   * dearest effective cost across backends instead of the YAML price.
+   */
+  autoCost?: AppliedAutoCost;
+}
+
+/** One applied auto-cost row as the catalog sees it. */
+export interface AppliedAutoCost {
+  cost: CatalogPrice;
+  appliedAt: string;
 }
 
 /** A branded model the user sees and selects. */
@@ -115,6 +129,9 @@ export interface CharModel {
   showToUsers: boolean;
   /** Admin-set ALL-IN price (USD per 1M tokens) — what the user pays. */
   price: CatalogPrice;
+  /** Present when `price` was priced from a market-tracking cost
+   *  (backends[].autoCost): the YAML price it superseded, for the admin card. */
+  declaredPrice?: CatalogPrice;
   contextWindow?: number;
   /** Completion-reserve multiplier for REASONING models that bill reasoning
    * tokens as completion beyond max_tokens (so the pre-flight reserve covers the
@@ -321,6 +338,8 @@ export interface RoutingInputs {
   enabled?: boolean;
   /** Quarantined host slugs for (catalog model id, backend model id). */
   quarantined?: (modelId: string, backendModel: string) => readonly string[];
+  /** The applied market-tracking cost for (catalog model id, backend model id). */
+  autoCost?: (modelId: string, backendModel: string) => AppliedAutoCost | undefined;
 }
 
 function validateConfig(parsed: unknown, routingInputs?: RoutingInputs): CharConfig {
@@ -358,10 +377,8 @@ function validateConfig(parsed: unknown, routingInputs?: RoutingInputs): CharCon
     const backendsRaw = o.backends;
     if (!Array.isArray(backendsRaw) || backendsRaw.length === 0)
       fail(`catalog "${id}" must list at least one backend`);
-    // Parsed BEFORE the backends: the estimate is the basis of each backend's
-    // derived price ceiling (routing.maxPrice).
-    const price = asPrice(o.price, `catalog "${id}".price`);
-    const backends: CharBackend[] = (backendsRaw as unknown[]).map((b, j) => {
+    const declaredPrice = asPrice(o.price, `catalog "${id}".price`);
+    const parsedBackends = (backendsRaw as unknown[]).map((b, j) => {
       const bo = asObject(b, `catalog "${id}".backends[${j}]`);
       const credential = asString(bo.credential, `catalog "${id}".backends[${j}].credential`);
       if (!credentials[credential])
@@ -383,17 +400,36 @@ function validateConfig(parsed: unknown, routingInputs?: RoutingInputs): CharCon
             ? asPrice(bo.cost, `catalog "${id}".backends[${j}].cost`)
             : undefined,
         providerPrefs,
-        // Effective routing: policy + declared + quarantines + the estimate's
-        // ceiling. Only OpenRouter credentials route by it; deriving it for the
-        // rest is harmless (buildModel ignores it off the openrouter branch).
-        routing: deriveRouting({
-          declared: providerPrefs,
-          estimate: price,
-          quarantined: routingInputs?.quarantined?.(id, model) ?? [],
-          enabled: routingEnabled,
-        }),
+        autoCost: routingInputs?.autoCost?.(id, model),
       };
     });
+    // The ESTIMATE, parsed before routing: it is the basis of each backend's
+    // derived price ceiling (routing.maxPrice). With a market-tracking cost on
+    // any backend it is priced from the DEAREST effective cost (auto ?? declared)
+    // across backends, so every backend's ceiling clears its own basis; else the
+    // YAML price stands.
+    const autoBasis = parsedBackends.some((b) => b.autoCost)
+      ? parsedBackends.reduce<CatalogPrice | undefined>((acc, b) => {
+          const c = b.autoCost?.cost ?? b.cost;
+          if (!c) return acc;
+          return acc
+            ? { inputPerMillion: Math.max(acc.inputPerMillion, c.inputPerMillion), outputPerMillion: Math.max(acc.outputPerMillion, c.outputPerMillion) }
+            : c;
+        }, undefined)
+      : undefined;
+    const price = autoBasis ? estimatePriceFor(autoBasis) : declaredPrice;
+    const backends: CharBackend[] = parsedBackends.map((b) => ({
+      ...b,
+      // Effective routing: policy + declared + quarantines + the estimate's
+      // ceiling. Only OpenRouter credentials route by it; deriving it for the
+      // rest is harmless (buildModel ignores it off the openrouter branch).
+      routing: deriveRouting({
+        declared: b.providerPrefs,
+        estimate: price,
+        quarantined: routingInputs?.quarantined?.(id, b.model) ?? [],
+        enabled: routingEnabled,
+      }),
+    }));
     backends.sort((a, b) => a.priority - b.priority);
     const sampling = o.defaultSampling ? asObject(o.defaultSampling, `catalog "${id}".defaultSampling`) : null;
     return {
@@ -404,6 +440,7 @@ function validateConfig(parsed: unknown, routingInputs?: RoutingInputs): CharCon
       enabled: o.enabled !== false, // default true
       showToUsers: o.showToUsers !== false, // default true
       price,
+      declaredPrice: autoBasis ? declaredPrice : undefined,
       // TRUSTED window: resolveContextWindow() (context-budget.ts) ranks this
       // declared value ABOVE every other signal, so the whole §11.3
       // budget/clamp/overflow chain composes to exactly this number. A value above
@@ -571,31 +608,31 @@ async function readDbConfig(routing?: RoutingInputs): Promise<CharConfig> {
   return validateConfig(fromStoredDoc(stored), routing);
 }
 
-// --- host quarantines (the sweep's routing input; own table, own try/catch) ---
+// --- automation inputs (quarantines + auto costs; own tables, own try/catch) ---
 
-/** The active-set version, or "" when unreadable (pre-migration, DB down,
- *  file-only mode). A failure here must never take the catalog down — routing
- *  simply runs without quarantines, and says so once. */
-async function quarantineVersionSafe(): Promise<string> {
+/** The automation version (active-quarantine hash + latest auto-cost write),
+ *  or "" when unreadable (pre-migration, DB down, file-only mode). A failure
+ *  here must never take the catalog down — routing simply runs without the
+ *  automation, and says so once. */
+async function automationVersionSafe(): Promise<string> {
   if (FILE_ONLY) return "";
   try {
-    const { quarantineVersion } = await import("@/lib/inference/host-quarantine");
-    return await quarantineVersion();
+    const { automationVersion } = await import("@/lib/inference/routing-automation");
+    return await automationVersion();
   } catch (err) {
-    if ((err as { code?: string }).code !== "42P01") console.warn("[char-catalog] quarantine probe failed; routing without quarantines:", err);
+    if ((err as { code?: string }).code !== "42P01") console.warn("[char-catalog] automation probe failed; routing without quarantines/auto costs:", err);
     return "";
   }
 }
 
-/** The active quarantines as the derivation's lookup; empty on any failure. */
-async function quarantineInputsSafe(): Promise<RoutingInputs> {
+/** The quarantine + auto-cost lookups for the derivation; empty on any failure. */
+async function automationInputsSafe(): Promise<RoutingInputs> {
   if (FILE_ONLY) return {};
   try {
-    const { listActiveQuarantines, quarantinedByBackend, quarantineKey } = await import("@/lib/inference/host-quarantine");
-    const by = quarantinedByBackend(await listActiveQuarantines());
-    return { quarantined: (modelId, backendModel) => by.get(quarantineKey(modelId, backendModel)) ?? [] };
+    const { automationInputs } = await import("@/lib/inference/routing-automation");
+    return await automationInputs();
   } catch (err) {
-    if ((err as { code?: string }).code !== "42P01") console.warn("[char-catalog] quarantine read failed; routing without quarantines:", err);
+    if ((err as { code?: string }).code !== "42P01") console.warn("[char-catalog] automation read failed; routing without quarantines/auto costs:", err);
     return {};
   }
 }
@@ -741,17 +778,18 @@ export function loadCharConfig(): Promise<CharConfig | null> {
     lastCheckAt = now;
 
     // Source of truth: the DB doc when present (and not forced file-only). The
-    // probe is a tiny SELECT updated_at (+ the active-quarantine hash); only
-    // re-read + re-validate on change. Quarantines are an input to BOTH sources
-    // (2026-09-06): a replica on the YAML fallback still routes by them.
-    const qv = await quarantineVersionSafe();
+    // probe is a tiny SELECT updated_at (+ the automation version: active-
+    // quarantine hash + latest auto-cost write); only re-read + re-validate on
+    // change. Both are inputs to BOTH sources (2026-09-06): a replica on the
+    // YAML fallback still routes and prices by them.
+    const qv = await automationVersionSafe();
     if (!FILE_ONLY) {
       const dbVersion = await probeDbVersion();
       if (dbVersion !== null) {
         const token = `${dbVersion}:${qv}`;
         if (cache && cache.source === "db" && cache.token === token) return cache.config;
         // A malformed doc throws here; cache untouched → recovers after a fix.
-        const config = await readDbConfig(await quarantineInputsSafe());
+        const config = await readDbConfig(await automationInputsSafe());
         cache = { config, source: "db", token };
         return config;
       }
@@ -761,7 +799,7 @@ export function loadCharConfig(): Promise<CharConfig | null> {
     const mtimeMs = await statMtime();
     const token = `${mtimeMs ?? "absent"}:${qv}`;
     if (cache && cache.source === "file" && cache.token === token) return cache.config;
-    const config = await readAndValidate(await quarantineInputsSafe());
+    const config = await readAndValidate(await automationInputsSafe());
     cache = { config, source: "file", token };
     return config;
   })().finally(() => {
@@ -888,6 +926,8 @@ interface AdminBackendView {
   /** The EFFECTIVE routing a call sends (policy + declared + quarantines +
    *  ceiling) — read-only, derived; shown so an admin sees what will happen. */
   routing?: OpenRouterRouting;
+  /** The market-tracking cost the nightly refresh applied, if any. */
+  autoCost?: AppliedAutoCost;
 }
 interface AdminModelView {
   id: string;
@@ -897,6 +937,8 @@ interface AdminModelView {
   showToUsers: boolean;
   inputPerMillion: number;
   outputPerMillion: number;
+  /** The YAML price when the estimate above was auto-priced from the market. */
+  declaredPrice?: CatalogPrice;
   contextWindow?: number;
   /** Whether this model forces structured output for memory extraction (Concern 1). */
   structuredOutput: boolean;
@@ -979,6 +1021,7 @@ export async function getAdminCatalogView(): Promise<AdminCatalogView> {
       showToUsers: m.showToUsers,
       inputPerMillion: m.price.inputPerMillion,
       outputPerMillion: m.price.outputPerMillion,
+      declaredPrice: m.declaredPrice,
       contextWindow: m.contextWindow,
       structuredOutput: Boolean(m.structuredOutput),
       reasoning: Boolean(m.reasoning),
@@ -994,6 +1037,7 @@ export async function getAdminCatalogView(): Promise<AdminCatalogView> {
         cost: b.cost,
         providerPrefs: b.providerPrefs,
         routing: b.routing,
+        autoCost: b.autoCost,
       })),
     })),
   };

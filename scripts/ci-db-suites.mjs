@@ -35,6 +35,7 @@ const SUITES = [
   ["test:validation", {}],
   ["test:analytics", {}],
   ["test:host-health", {}],
+  ["test:cost-auto", {}],
   ["test:prompt-store", {}],
   ["test:task-exec", {}],
   ["test:task-outcome", {}],

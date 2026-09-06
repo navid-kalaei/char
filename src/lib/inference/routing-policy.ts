@@ -242,3 +242,28 @@ export function deadPins(endpoints: readonly HostEndpoint[], routing: OpenRouter
   const slugs = new Set(endpoints.map((h) => h.slug));
   return [...(routing?.order ?? []), ...(routing?.only ?? [])].filter((name) => !tags.has(name) && !slugs.has(bareSlug(name)));
 }
+
+/**
+ * The market cost basis a model's ESTIMATE should be priced from: the k-th
+ * cheapest ELIGIBLE host's undiscounted, worst-time-slot list rate — so at
+ * least k hosts sit under the ceiling that estimate implies
+ * (max_price = estimate / MARGIN_TARGET × PRICE_CEILING_FACTOR), at every hour
+ * of the day. Judged with the routing's `maxPrice` REMOVED: the basis must see
+ * the roster the estimate will be applied to, not the one the old estimate
+ * already excluded. Null when no host is eligible or none carries a price.
+ * Shared by `provider:survey` (the human read) and the nightly cost refresh.
+ */
+export function costBasisFromRoster(
+  endpoints: readonly HostEndpoint[],
+  routing: OpenRouterRouting | undefined,
+  input: EligibilityInput,
+  k: number
+): { host: HostEndpoint; cost: CatalogPrice; k: number; eligible: HostEndpoint[] } | null {
+  const open = routing ? { ...routing, maxPrice: undefined } : undefined;
+  const { eligible } = eligibleHosts(endpoints, open, input);
+  const priced = eligible.filter((h) => h.listWorst).sort((a, b) => (a.listWorst?.prompt ?? 0) - (b.listWorst?.prompt ?? 0));
+  const kk = Math.min(Math.max(1, Math.floor(k)), priced.length);
+  const host = priced[kk - 1];
+  if (!host?.listWorst) return null;
+  return { host, cost: { inputPerMillion: host.listWorst.prompt, outputPerMillion: host.listWorst.completion }, k: kk, eligible };
+}

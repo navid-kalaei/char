@@ -11,7 +11,7 @@
 // Pure module by design: NO db import (mirrors ./timing), so the strip-only
 // script loader and vitest can both load it without Postgres.
 
-import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
+import { MICRO_PER_USD, type CatalogPrice } from "@/lib/billing/usage-pricing";
 
 /**
  * The house rule: sell at **3× MEASURED provider cost** (owner decision
@@ -128,4 +128,14 @@ export function suggestedPriceMicro(listRatePerMillionUsd: number): number {
   // binary floating point, and ceil() would turn an exact $2.38 into $2.50.
   const targetMicro = Math.round(MARGIN_TARGET * listRatePerMillionUsd * MICRO_PER_USD);
   return Math.ceil(targetMicro / PRICE_STEP_MICRO) * PRICE_STEP_MICRO;
+}
+
+/** Both legs of a cost basis priced by `suggestedPriceMicro` — the ONE formula
+ *  behind `catalog:reprice`'s suggestion and the market-tracking estimate
+ *  (inference/cost-auto.ts), so an auto-priced model reads like a hand-priced one. */
+export function estimatePriceFor(cost: CatalogPrice): CatalogPrice {
+  return {
+    inputPerMillion: suggestedPriceMicro(cost.inputPerMillion) / MICRO_PER_USD,
+    outputPerMillion: suggestedPriceMicro(cost.outputPerMillion) / MICRO_PER_USD,
+  };
 }

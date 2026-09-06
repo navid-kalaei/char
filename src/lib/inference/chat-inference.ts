@@ -30,6 +30,7 @@ import { streamNativeGenerate } from "@/lib/inference";
 import { getProvider } from "@/lib/connection/providers";
 import { readSecretValue } from "@/lib/connection/secrets";
 import { alertPaymentAnomaly } from "@/lib/report-error";
+import { refreshModelCost } from "@/lib/inference/cost-auto";
 import type { ConnectionSettings } from "@/lib/settings/settings-schema";
 import {
   classifyUpstreamError,
@@ -194,13 +195,18 @@ export async function resolveUpstream(args: ResolveUpstreamArgs): Promise<Upstre
         // the terminal answer: that is the price ceiling refusing the model.
         const routingMiss = friendly.code === "routing_unavailable";
         if ((isFailoverWorthy(resp.status) || routingMiss) && hasNext) continue;
-        if (routingMiss)
+        if (routingMiss) {
+          // Self-heal: re-observe this model's market now (throttled) so a price
+          // spike lifts the estimate — and the ceiling — within minutes, not at
+          // the nightly tick. Fire-and-forget; the refresh never throws.
+          void refreshModelCost(charModel.id);
           alertPaymentAnomaly("price-ceiling-margin-exhausted", {
             model: charModel.id,
             backend: backend.model,
             status: resp.status,
             maxPrice: backend.routing?.maxPrice ?? null,
           });
+        }
         terminalError = {
           message: friendly.message,
           code: friendly.code,

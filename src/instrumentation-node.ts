@@ -407,6 +407,15 @@ export function startHostHealthLoop() {
       const { rows } = await client.query<{ got: boolean }>("SELECT pg_try_advisory_lock($1) AS got", [HOST_HEALTH_LOCK_KEY]);
       if (!rows[0]?.got) return;
       try {
+        // The estimate tracks the market FIRST (cost-auto.ts): a refreshed
+        // ceiling is what the sweep's ≥2-eligible guardrail then judges against.
+        const { autoCostEnabled, refreshAutoCosts } = await import("./lib/inference/cost-auto");
+        if (autoCostEnabled()) {
+          const c = await refreshAutoCosts();
+          console.log(
+            `[cost-auto] ${c.ok ? "refreshed" : "FAILED"} ${c.backends} backend(s) — ${c.changes.length} change(s) [${c.changes.map((x) => `${x.model}:${x.action}`).join(", ")}], ${c.skipped.length} skipped`
+          );
+        }
         const { runHostHealthSweep } = await import("./lib/inference/host-health-watch");
         const res = await runHostHealthSweep();
         console.log(
