@@ -111,7 +111,7 @@ describe("costBasisFromRoster — the k-th cheapest ELIGIBLE host's undiscounted
   const model = { reasoning: false, contextWindow: 100_000 };
 
   it("skips ineligible hosts and reads the LIST price, not the discounted one", () => {
-    const routing = deriveRouting({ enabled: true });
+    const routing = deriveRouting({});
     const basis = costBasisFromRoster(roster, routing, { shape: "chat", model }, 3);
     expect(basis?.host.tag).toBe("c");
     expect(basis?.cost).toEqual({ inputPerMillion: 1.5, outputPerMillion: 4.5 });
@@ -121,17 +121,17 @@ describe("costBasisFromRoster — the k-th cheapest ELIGIBLE host's undiscounted
 
   it("judges the roster WITHOUT the old ceiling — a stale-low estimate must not hide the market", () => {
     // An estimate of 1.5/4.5 puts the ceiling at 0.75/2.25: only `e` (ineligible) is under it.
-    const routing = deriveRouting({ enabled: true, estimate: { inputPerMillion: 1.5, outputPerMillion: 4.5 } });
+    const routing = deriveRouting({ estimate: { inputPerMillion: 1.5, outputPerMillion: 4.5 } });
     expect(costBasisFromRoster(roster, routing, { shape: "chat", model }, 3)?.host.tag).toBe("c");
   });
 
   it("clamps k to the eligible count and returns null with none", () => {
     expect(costBasisFromRoster(roster.slice(0, 2), undefined, { shape: "chat", model }, 3)?.host.tag).toBe("b");
-    expect(costBasisFromRoster([roster[4] as HostEndpoint], deriveRouting({ enabled: true }), { shape: "chat", model }, 3)).toBeNull();
+    expect(costBasisFromRoster([roster[4] as HostEndpoint], deriveRouting({}), { shape: "chat", model }, 3)).toBeNull();
   });
 
   it("the estimate it prices puts ≥ k hosts under the derived ceiling, by construction", () => {
-    const basis = costBasisFromRoster(roster, deriveRouting({ enabled: true }), { shape: "chat", model }, AUTO_COST_K);
+    const basis = costBasisFromRoster(roster, deriveRouting({}), { shape: "chat", model }, AUTO_COST_K);
     const estimate = estimatePriceFor(basis?.cost ?? cur);
     const ceiling = maxPriceFor(estimate);
     expect(ceiling).toBeDefined();

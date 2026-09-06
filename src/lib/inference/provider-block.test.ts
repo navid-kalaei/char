@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { MANAGED_PROVIDER_ORDER, managedProviderBlock, toOpenRouterProviderBlock } from "@/lib/inference/provider";
+import { describe, expect, it } from "vitest";
+import { managedProviderBlock, toOpenRouterProviderBlock } from "@/lib/inference/provider";
 
 // The catalog's routing → the wire `provider` block. Before this test the
 // mapping lived inline in buildModel and nothing asserted that a catalog
@@ -49,23 +49,11 @@ describe("toOpenRouterProviderBlock", () => {
 });
 
 describe("managedProviderBlock", () => {
-  const original = process.env.CHAR_ROUTING_POLICY;
-  afterEach(() => {
-    if (original === undefined) delete process.env.CHAR_ROUTING_POLICY;
-    else process.env.CHAR_ROUTING_POLICY = original;
-  });
-
   it("uses the backend's routing when the caller has one", () => {
     expect(managedProviderBlock({ order: ["x"], allowFallbacks: false })).toEqual({ order: ["x"], allow_fallbacks: false });
   });
 
-  it("policy OFF + no routing → the legacy global host pin, fallbacks on", () => {
-    delete process.env.CHAR_ROUTING_POLICY;
-    expect(managedProviderBlock(undefined)).toEqual({ order: [...MANAGED_PROVIDER_ORDER], allow_fallbacks: true });
-  });
-
-  it("policy ON + no routing → the policy alone (no pin, no ceiling)", () => {
-    process.env.CHAR_ROUTING_POLICY = "1";
+  it("no routing → the policy alone (no pin, no ceiling)", () => {
     expect(managedProviderBlock(undefined)).toEqual({
       sort: "latency",
       require_parameters: true,

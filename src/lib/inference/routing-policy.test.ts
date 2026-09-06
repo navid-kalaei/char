@@ -15,39 +15,20 @@ import {
 
 const estimate = { inputPerMillion: 4, outputPerMillion: 11.9 };
 
-describe("deriveRouting — the flag", () => {
-  it("off + nothing declared → undefined (caller keeps the legacy global pin)", () => {
-    expect(deriveRouting({ enabled: false })).toBeUndefined();
-  });
-
-  it("off + declared → declared, byte for byte (today's behaviour)", () => {
-    const declared = { order: ["baseten/fp4"], ignore: ["together"] };
-    expect(deriveRouting({ enabled: false, declared, estimate })).toEqual(declared);
-  });
-
-  it("on + nothing declared → the policy alone", () => {
-    expect(deriveRouting({ enabled: true })).toEqual({
-      sort: "latency",
-      requireParameters: true,
-      dataCollection: "deny",
-    });
-  });
-});
-
 describe("deriveRouting — policy application", () => {
   it("a pinned order sends NO sort (order beats sort, measured 2026-09-06)", () => {
-    const r = deriveRouting({ enabled: true, declared: { order: ["baseten/fp4", "sail-research/fp4"] } });
+    const r = deriveRouting({ declared: { order: ["baseten/fp4", "sail-research/fp4"] } });
     expect(r?.order).toEqual(["baseten/fp4", "sail-research/fp4"]);
     expect(r?.sort).toBeUndefined();
   });
 
   it("declared overrides win over the policy defaults", () => {
-    const r = deriveRouting({ enabled: true, declared: { sort: "throughput", requireParameters: false, dataCollection: "allow" } });
+    const r = deriveRouting({ declared: { sort: "throughput", requireParameters: false, dataCollection: "allow" } });
     expect(r).toMatchObject({ sort: "throughput", requireParameters: false, dataCollection: "allow" });
   });
 
   it("derives max_price from the ESTIMATE so MARGIN_TARGET × max_price == estimate × ceiling", () => {
-    const r = deriveRouting({ enabled: true, estimate });
+    const r = deriveRouting({ estimate });
     expect(r?.maxPrice).toBeDefined();
     expect(MARGIN_TARGET * (r?.maxPrice?.prompt ?? 0)).toBeCloseTo(estimate.inputPerMillion * PRICE_CEILING_FACTOR, 5);
     expect(MARGIN_TARGET * (r?.maxPrice?.completion ?? 0)).toBeCloseTo(estimate.outputPerMillion * PRICE_CEILING_FACTOR, 5);
@@ -56,31 +37,31 @@ describe("deriveRouting — policy application", () => {
   it("sends no ceiling for a free or unknown estimate", () => {
     expect(maxPriceFor(undefined)).toBeUndefined();
     expect(maxPriceFor({ inputPerMillion: 0, outputPerMillion: 1 })).toBeUndefined();
-    expect(deriveRouting({ enabled: true, estimate: { inputPerMillion: 0, outputPerMillion: 0 } })?.maxPrice).toBeUndefined();
+    expect(deriveRouting({ estimate: { inputPerMillion: 0, outputPerMillion: 0 } })?.maxPrice).toBeUndefined();
   });
 
   it("never lets a YAML-authored maxPrice through — it is derived only", () => {
     // OpenRouterProviderPrefs has no maxPrice; a stray one on a loosely-typed
     // object is replaced by the derivation (or dropped when there is no estimate).
     const declared = { maxPrice: { prompt: 999, completion: 999 } } as never;
-    expect(deriveRouting({ enabled: true, declared })?.maxPrice).toBeUndefined();
-    expect(deriveRouting({ enabled: true, declared, estimate })?.maxPrice?.prompt).toBeLessThan(999);
+    expect(deriveRouting({ declared })?.maxPrice).toBeUndefined();
+    expect(deriveRouting({ declared, estimate })?.maxPrice?.prompt).toBeLessThan(999);
   });
 });
 
 describe("deriveRouting — quarantines", () => {
   it("merges quarantined hosts into ignore as bare slugs, deduped", () => {
-    const r = deriveRouting({ enabled: true, declared: { ignore: ["together"] }, quarantined: ["gmicloud/bf16", "together/fp8", "gmicloud"] });
+    const r = deriveRouting({ declared: { ignore: ["together"] }, quarantined: ["gmicloud/bf16", "together/fp8", "gmicloud"] });
     expect(r?.ignore).toEqual(["together", "gmicloud"]);
   });
 
   it("never quarantines a host the operator PINNED", () => {
-    const r = deriveRouting({ enabled: true, declared: { order: ["baseten/fp4"], only: ["parasail"] }, quarantined: ["baseten", "parasail/fp8", "novita"] });
+    const r = deriveRouting({ declared: { order: ["baseten/fp4"], only: ["parasail"] }, quarantined: ["baseten", "parasail/fp8", "novita"] });
     expect(r?.ignore).toEqual(["novita"]);
   });
 
   it("omits ignore entirely when nothing is denied", () => {
-    expect(deriveRouting({ enabled: true, declared: { order: ["x"] }, quarantined: [] })).not.toHaveProperty("ignore");
+    expect(deriveRouting({ declared: { order: ["x"] }, quarantined: [] })).not.toHaveProperty("ignore");
   });
 });
 
@@ -123,14 +104,14 @@ describe("eligibleHosts", () => {
   });
 
   it("require_parameters holds a host to the shape's parameter list", () => {
-    const routing = deriveRouting({ enabled: true, estimate: { inputPerMillion: 4, outputPerMillion: 12 } });
+    const routing = deriveRouting({ estimate: { inputPerMillion: 4, outputPerMillion: 12 } });
     const { eligible, reasons } = eligibleHosts(roster, routing, { shape: "chat", model });
     expect(eligible.map((h) => h.tag)).toEqual(["baseten/fp4", "deepinfra/fp8", "phala"]);
     expect(reasons.get("digitalocean")).toEqual(["missing_parameter"]);
   });
 
   it("a non-reasoning model is never held to `reasoning`", () => {
-    const routing = deriveRouting({ enabled: true });
+    const routing = deriveRouting({});
     const noReasoning = [host("a", { supportedParameters: ["temperature", "top_p", "max_tokens", "stop"] })];
     expect(eligibleHosts(noReasoning, routing, { shape: "chat", model: { reasoning: false } }).eligible).toHaveLength(1);
     expect(eligibleHosts(noReasoning, routing, { shape: "chat", model: { reasoning: true } }).eligible).toHaveLength(0);
@@ -138,34 +119,34 @@ describe("eligibleHosts", () => {
 
   it("max_price excludes a host whose WORST-slot price is over the ceiling", () => {
     // estimate 4/11.9 → cost basis 1.333/3.967 → ceiling 2.0/5.95: phala (1.45/4.36) fits…
-    let routing = deriveRouting({ enabled: true, estimate });
+    let routing = deriveRouting({ estimate });
     expect(eligibleHosts(roster, routing, { shape: "chat", model }).eligible.some((h) => h.tag === "phala")).toBe(true);
     // …until the estimate drops to 2.5/7.5 → ceiling 1.25/3.75: everything at 1.32 falls out.
-    routing = deriveRouting({ enabled: true, estimate: { inputPerMillion: 2.5, outputPerMillion: 7.5 } });
+    routing = deriveRouting({ estimate: { inputPerMillion: 2.5, outputPerMillion: 7.5 } });
     const { eligible, reasons } = eligibleHosts(roster, routing, { shape: "chat", model });
     expect(eligible).toHaveLength(0);
     expect(reasons.get("baseten/fp4")).toContain("over_max_price");
   });
 
   it("a closed order (allowFallbacks:false) narrows to the named hosts, tag OR slug", () => {
-    const routing = deriveRouting({ enabled: true, declared: { order: ["baseten/fp4", "deepinfra"], allowFallbacks: false } });
+    const routing = deriveRouting({ declared: { order: ["baseten/fp4", "deepinfra"], allowFallbacks: false } });
     const { eligible, reasons } = eligibleHosts(roster, routing, { shape: "text_task", model });
     expect(eligible.map((h) => h.tag)).toEqual(["baseten/fp4", "deepinfra/fp8"]);
     expect(reasons.get("phala")).toEqual(["not_in_order"]);
   });
 
   it("an open order (fallbacks on) does not narrow — order is a preference", () => {
-    const routing = deriveRouting({ enabled: true, declared: { order: ["baseten/fp4"] } });
+    const routing = deriveRouting({ declared: { order: ["baseten/fp4"] } });
     expect(eligibleHosts(roster, routing, { shape: "text_task", model }).eligible).toHaveLength(4);
   });
 
   it("`only` is an allowlist and `ignore` a denylist, both by slug", () => {
-    const routing = deriveRouting({ enabled: true, declared: { only: ["baseten", "phala"], ignore: ["phala/fp8"] } });
+    const routing = deriveRouting({ declared: { only: ["baseten", "phala"], ignore: ["phala/fp8"] } });
     expect(eligibleHosts(roster, routing, { shape: "text_task", model }).eligible.map((h) => h.tag)).toEqual(["baseten/fp4"]);
   });
 
   it("structured shape needs structured_outputs", () => {
-    const routing = deriveRouting({ enabled: true });
+    const routing = deriveRouting({});
     const r = [host("a"), host("b", { supportedParameters: ["temperature", "max_tokens", "reasoning"] })];
     expect(eligibleHosts(r, routing, { shape: "structured", model }).eligible.map((h) => h.tag)).toEqual(["a"]);
   });

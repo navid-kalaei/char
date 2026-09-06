@@ -124,7 +124,7 @@ export interface ProviderDef {
 
 /**
  * Per-backend OpenRouter serving-host preferences (catalog `backends[].providerPrefs`)
- * — overrides the global MANAGED_PROVIDER_ORDER pin for that backend. Lives here
+ * — the declared half of that backend's routing (deriveRouting adds the policy). Lives here
  * (the dependency-free leaf both the catalog and the inference seam import) so the
  * config shape and the wire consumer share ONE declaration (fragility rule 11).
  * Prototype lesson (char_generator): provider prefs pinned globally break the

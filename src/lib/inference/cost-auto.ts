@@ -38,7 +38,7 @@ import type { CatalogPrice } from "@/lib/billing/usage-pricing";
 import { disabledEnv } from "@/lib/env-flags";
 import { fetchEndpoints, type EndpointsResult } from "@/lib/inference/openrouter-endpoints";
 import { listActiveQuarantines, quarantinedByBackend, quarantineKey } from "@/lib/inference/host-quarantine";
-import { costBasisFromRoster, deriveRouting, routingPolicyEnabled, type RequestShape } from "@/lib/inference/routing-policy";
+import { costBasisFromRoster, deriveRouting, type RequestShape } from "@/lib/inference/routing-policy";
 import { alertPaymentAnomaly } from "@/lib/report-error";
 
 /** The estimate must keep at least this many hosts under its ceiling. */
@@ -194,7 +194,6 @@ export async function refreshAutoCosts(deps: AutoCostRefreshDeps = {}): Promise<
     if (!cfg) return result;
     const now = deps.now ?? new Date();
     const fetchRoster = deps.endpoints ?? ((m, key) => fetchEndpoints(m, { apiKey: key }));
-    const policyOn = routingPolicyEnabled();
     const quarantines = quarantinedByBackend(await listActiveQuarantines());
     const existing = new Map((await readAutoCosts()).map((r) => [quarantineKey(r.modelId, r.backendModel), r]));
     const rosterCache = new Map<string, EndpointsResult>();
@@ -226,7 +225,7 @@ export async function refreshAutoCosts(deps: AutoCostRefreshDeps = {}): Promise<
           continue;
         }
         const key = quarantineKey(model.id, backend.model);
-        const routing = deriveRouting({ declared: backend.providerPrefs, quarantined: quarantines.get(key) ?? [], enabled: policyOn });
+        const routing = deriveRouting({ declared: backend.providerPrefs, quarantined: quarantines.get(key) ?? [] });
         const basis = costBasisFromRoster(roster.endpoints, routing, { shape: shapeFor(model), model }, AUTO_COST_K);
         if (!basis) {
           alertPaymentAnomaly("cost-auto-margin-no-eligible", { model: model.id, backend: backend.model, shape: shapeFor(model) });

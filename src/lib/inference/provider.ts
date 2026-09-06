@@ -21,7 +21,7 @@ import {
   type WireMessage,
 } from "@/lib/connection/connection";
 import { getProvider, type OpenRouterRouting } from "@/lib/connection/providers";
-import { deriveRouting, routingPolicyEnabled } from "@/lib/inference/routing-policy";
+import { deriveRouting } from "@/lib/inference/routing-policy";
 import { assertNever } from "@/lib/utils";
 import { normalizeFinishReason, type FinishReason } from "@/lib/inference/finish-reason";
 import type { ProviderUsage } from "@/lib/inference/sse";
@@ -85,51 +85,25 @@ export type { GeneratePayload };
  * unhandled sdk is a COMPILE error — never the old silent fall-through to
  * api.openai.com. An unknown source (not in the catalog) throws LOUD too.
  */
-/**
- * OpenRouter serving hosts we pin MANAGED traffic to, in order, with fallbacks
- * still allowed (margin-integrity-plan.md P5; evidence in
- * docs/archive/benchmarks/glm-5.2-provider-benchmark.md).
- *
- * The benchmark argues price. The stronger argument is LATENCY: it measured a
- * **12× spread at an identical price** (0.33s Friendli → 4.02s Venice inside the
- * one $1.40/M tier). Cost is self-correcting — an expensive host shows up in the
- * ledger and the realized-margin sweep catches it. Response time does not: every
- * user's latency was a lottery draw across that spread and nothing in our
- * billing or alerting would ever have told us. DeepInfra primary (full context,
- * 0.68s, 99.3% uptime, and 0% discount so its price cannot move when a promotion
- * lapses); Decart as the fast second.
- *
- * `allow_fallbacks: true` deliberately: a two-host pin without it is an
- * availability risk on a 99.3%-uptime host, and a host that doesn't serve the
- * model is simply skipped. The cost of allowing it — silently running on a
- * fallback for weeks — is paid for by capturing the SERVING host per call (see
- * `servedHost` on {@link ProviderUsage}).
- *
- * Re-measure before changing this: the benchmark is n=1 per host at one moment
- * and says so; a real p50 needs 5–10 samples across a few hours.
- */
-export const MANAGED_PROVIDER_ORDER = ["deepinfra", "decart"] as const;
 
 export interface BuildModelOptions {
   /**
    * This call runs on OUR catalog credential (managed inference), not a user's
-   * own key. Managed calls get the {@link MANAGED_PROVIDER_ORDER} routing pin;
-   * BYOK calls must NOT — a user's own OpenRouter account is theirs to route,
-   * and silently constraining it to two hosts could make their key fail on a
-   * model those hosts don't serve, or move their spend without their say.
+   * own key. Managed calls carry the routing policy (routing-policy.ts); BYOK
+   * calls must NOT — a user's own OpenRouter account is theirs to route, and
+   * silently constraining it could make their key fail on a model the policy's
+   * hosts don't serve, or move their spend without their say.
    * Opt-in per call site, so the default is always the safe one.
    */
   managed?: boolean;
   /**
    * The backend's EFFECTIVE OpenRouter routing (`CharBackend.routing` — the
    * catalog's declared `providerPrefs` after `deriveRouting()` has applied the
-   * routing policy, merged quarantines and derived the price ceiling). When set
-   * on a managed call it replaces the global MANAGED_PROVIDER_ORDER pin for this
-   * attempt. Backend-scoped because a host order tuned for one model is
-   * meaningless for another (the prototype's global `text_provider_order` had
-   * to be dropped to deny-only the moment a second model appeared). Ignored on
-   * BYOK and non-OpenRouter calls. A managed call that passes none gets the
-   * policy alone when it is enabled, else the legacy global pin.
+   * routing policy, merged quarantines and derived the price ceiling).
+   * Backend-scoped because a host order tuned for one model is meaningless for
+   * another (the prototype's global `text_provider_order` had to be dropped to
+   * deny-only the moment a second model appeared). Ignored on BYOK and
+   * non-OpenRouter calls. A managed call that passes none gets the policy alone.
    */
   routing?: OpenRouterRouting;
   /**
@@ -197,15 +171,11 @@ export function toOpenRouterProviderBlock(routing: OpenRouterRouting): OpenRoute
 }
 
 /**
- * The block a MANAGED call sends: the backend's routing when the caller has it;
- * otherwise the policy alone (flag on) or the legacy global host pin (flag
- * off). Exported for the wire-mapping test.
+ * The block a MANAGED call sends: the backend's routing when the caller has it,
+ * otherwise the policy alone. Exported for the wire-mapping test.
  */
 export function managedProviderBlock(routing: OpenRouterRouting | undefined): OpenRouterProviderBlock {
-  const effective = routing ?? deriveRouting({ enabled: routingPolicyEnabled() });
-  return effective
-    ? toOpenRouterProviderBlock(effective)
-    : { order: [...MANAGED_PROVIDER_ORDER], allow_fallbacks: true };
+  return toOpenRouterProviderBlock(routing ?? deriveRouting({}));
 }
 
 /**
