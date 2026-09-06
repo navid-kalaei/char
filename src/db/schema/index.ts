@@ -18,6 +18,7 @@ export * from "./account";
 export * from "./secrets";
 export * from "./usage";
 export * from "./host-quarantine";
+export * from "./catalog-cost-auto";
 export * from "./analytics";
 export * from "./billing";
 export * from "./vector";

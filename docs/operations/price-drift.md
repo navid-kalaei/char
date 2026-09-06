@@ -312,6 +312,15 @@ deliberate:
    cost *drop* triggers nothing (cutting price is a competitive decision, not
    a safety one).
 
+> **Token catalog models are auto-tracked since 2026-09-06.** Under cost-plus
+> the catalog price is an ESTIMATE (§2), and `src/lib/inference/cost-auto.ts`
+> applies exactly this formula nightly from the live roster (the 3rd-cheapest
+> eligible host's undiscounted worst-slot rate → `suggestedPriceMicro`), with
+> the thermostat above turned into an asymmetric one: raise at once on a >10 %
+> rise, lower only after 7 stable days and ≤30 %/step. The hand runbook here
+> still applies to the FLAT prices and to the YAML fallback —
+> `provider-selection.md` §5 has the mechanism and the revert.
+
 Floor: never below ~1.2× — the fees-adjusted break-even (`MARGIN_WARN`
 rationale, plan R5). If 2× the new cost is unsellable against the market,
 retire the model (§5 rung 3); do not run it thin.

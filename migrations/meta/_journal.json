@@ -575,6 +575,13 @@
       "when": 1788721468277,
       "tag": "0081_vengeful_violations",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1788723650645,
+      "tag": "0082_lively_paibok",
+      "breakpoints": true
     }
   ]
 }

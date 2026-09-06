@@ -201,6 +201,8 @@
     "test:chat-import:live": "node scripts/chat-import-live.mjs",
     "provider:survey": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local scripts/provider-survey.mjs",
     "host:quarantine": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/host-quarantine.ts",
+    "cost:auto": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/cost-auto.ts",
+    "test:cost-auto": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/cost-auto-tests.ts",
     "test:host-health": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/host-health-tests.ts"
   },
   "overrides": {

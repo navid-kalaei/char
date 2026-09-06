@@ -487,6 +487,12 @@ catalog:
         - credential: or-primary
           model: aion-labs/aion-2.0
           priority: 1
+          # The ONLY host does not list `stop`; under the policy's require_parameters
+          # every chat turn 404s ("Filter by Parameters", measured 2026-09-06). One
+          # host — nothing to filter — so the parameter check is off; the stop strings
+          # still trim client-side, and data_collection, sort and max_price still apply.
+          providerPrefs:
+            requireParameters: false
     - id: char-aion3
       name: 'AionLabs: Aion-3.0'
       description: Runs on aion-labs/aion-3.0.
@@ -514,6 +520,12 @@ catalog:
         - credential: or-primary
           model: aion-labs/aion-3.0
           priority: 1
+          # The ONLY host does not list `stop`; under the policy's require_parameters
+          # every chat turn 404s ("Filter by Parameters", measured 2026-09-06). One
+          # host — nothing to filter — so the parameter check is off; the stop strings
+          # still trim client-side, and data_collection, sort and max_price still apply.
+          providerPrefs:
+            requireParameters: false
           # Host routing: POLICY (docs/operations/provider-selection.md §4b, 2026-09-06).
           # The hand pin that used to sit here was retired when the routing policy
           # replaced curated `order` lists on every model but the default chat model —
@@ -544,6 +556,12 @@ catalog:
         - credential: or-primary
           model: aion-labs/aion-3.0-mini
           priority: 1
+          # The ONLY host does not list `stop`; under the policy's require_parameters
+          # every chat turn 404s ("Filter by Parameters", measured 2026-09-06). One
+          # host — nothing to filter — so the parameter check is off; the stop strings
+          # still trim client-side, and data_collection, sort and max_price still apply.
+          providerPrefs:
+            requireParameters: false
           # Host routing: POLICY (docs/operations/provider-selection.md §4b, 2026-09-06).
           # The hand pin that used to sit here was retired when the routing policy
           # replaced curated `order` lists on every model but the default chat model —
@@ -570,6 +588,12 @@ catalog:
         - credential: or-primary
           model: aion-labs/aion-rp-llama-3.1-8b
           priority: 1
+          # The ONLY host does not list `stop`; under the policy's require_parameters
+          # every chat turn 404s ("Filter by Parameters", measured 2026-09-06). One
+          # host — nothing to filter — so the parameter check is off; the stop strings
+          # still trim client-side, and data_collection, sort and max_price still apply.
+          providerPrefs:
+            requireParameters: false
     - id: char-saga
       name: 'Sao10K: Llama 3.3 Euryale 70B'
       description: Runs on sao10k/l3.3-euryale-70b. Built with Llama.
@@ -637,6 +661,12 @@ catalog:
         - credential: or-primary
           model: nousresearch/hermes-4-70b
           priority: 1
+          # The ONLY host does not list `stop`; under the policy's require_parameters
+          # every chat turn 404s ("Filter by Parameters", measured 2026-09-06). One
+          # host — nothing to filter — so the parameter check is off; the stop strings
+          # still trim client-side, and data_collection, sort and max_price still apply.
+          providerPrefs:
+            requireParameters: false
     - id: char-screen
       name: 'Qwen: Qwen2.5 VL 72B Instruct'
       description: Runs on qwen/qwen2.5-vl-72b-instruct.
@@ -744,6 +774,6 @@ sops:
             -----END AGE ENCRYPTED FILE-----
           recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
     encrypted_regex: ^credentials$
-    lastmodified: "2026-09-06T17:45:14Z"
-    mac: ENC[AES256_GCM,data:faKbZkQiVMhh6fQdZT4u0p3tfF1RNRVUxQ7IDtMvhmjoUnlqS9me1zchN6sc3rMpFpe32Oom0ucgVh8kO2mjnwLQjTqVPaCvf9GO++PyH2Q7u8W1wjiycNoBz9aDG0dQwzlSoYt0zMzmIe6BPchBNVsNamkVd45z6fFxssyqtpw=,iv:ZfzVCGmzZHQeq9o8LR1its/k5weL+2tTn54yJ22Y/kg=,tag:56dgcemIuxzJuBOm80UNQg==,type:str]
+    lastmodified: "2026-09-06T19:57:53Z"
+    mac: ENC[AES256_GCM,data:V5I5TP1otuOWzqvsVAj2jlplJHEmB9OrL6k3e2Xr3D8x3ioz153ysjn/Yyd2/POr8eHROuWTflrmCnRuVcrcOnQZEJYD5pAd+/nnfxAxMe1l1ubR3axcoZubXWEjm8uveNf+EmYxkvEDkwD5ZwY0iv0V83iVfPKqn2/8OCaiMHg=,iv:jIwcem6JW+5WtvVkQQOHUGUDScHQdmTainLOfoXpHh0=,tag:eCYazrUvlJXvgVav7Sy0Fg==,type:str]
     version: 3.13.3

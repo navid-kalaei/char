@@ -58,7 +58,18 @@ export type BackendPanel = { modelId: string; index: number };
 /** The parent's quick-action wrapper around its throwing `submitEdit`. */
 export type EditAction = AsyncAction<[Record<string, unknown>]>;
 
-function Price({ inputPerMillion, outputPerMillion, pricing }: { inputPerMillion: number; outputPerMillion: number; pricing: BillingMode }) {
+function Price({
+  inputPerMillion,
+  outputPerMillion,
+  pricing,
+  declared,
+}: {
+  inputPerMillion: number;
+  outputPerMillion: number;
+  pricing: BillingMode;
+  /** The YAML price, when the estimate shown was auto-priced from the market. */
+  declared?: { inputPerMillion: number; outputPerMillion: number };
+}) {
   const estimate = pricing === "cost_plus";
   return (
     <span
@@ -67,6 +78,12 @@ function Price({ inputPerMillion, outputPerMillion, pricing }: { inputPerMillion
     >
       {estimate ? "~" : ""}${inputPerMillion.toFixed(2)} in / ${outputPerMillion.toFixed(2)} out
       <span className="text-muted-foreground"> per 1M tok{estimate ? " · estimate" : ""}</span>
+      {declared && (
+        <span className="text-muted-foreground" title="Auto-priced from the market-tracking cost basis (cost-auto.ts); the YAML price is the fallback.">
+          {" "}
+          · auto (YAML ${declared.inputPerMillion.toFixed(2)}/${declared.outputPerMillion.toFixed(2)})
+        </span>
+      )}
     </span>
   );
 }
@@ -135,7 +152,7 @@ export function ModelCard({
               <span className="text-xs text-red-600 dark:text-red-500">● unavailable</span>
             ))}
         </div>
-        <Price inputPerMillion={model.inputPerMillion} outputPerMillion={model.outputPerMillion} pricing={pricing} />
+        <Price inputPerMillion={model.inputPerMillion} outputPerMillion={model.outputPerMillion} pricing={pricing} declared={model.declaredPrice} />
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
         <Button
@@ -272,6 +289,14 @@ export function ModelCard({
               {b.cost && (
                 <span className="text-xs text-muted-foreground">
                   COGS ${b.cost.inputPerMillion}/{b.cost.outputPerMillion}
+                </span>
+              )}
+              {b.autoCost && (
+                <span
+                  className="text-xs text-muted-foreground"
+                  title="Market-tracking cost basis applied by the nightly cost refresh (cost-auto.ts) — the estimate is priced from it. Reset with npm run cost:auto -- --reset <model>"
+                >
+                  auto cost ${b.autoCost.cost.inputPerMillion}/{b.autoCost.cost.outputPerMillion} since {b.autoCost.appliedAt.slice(0, 10)}
                 </span>
               )}
               {b.routing && (

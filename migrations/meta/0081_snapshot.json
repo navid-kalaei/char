@@ -3713,7 +3713,7 @@
         },
         "attempts": {
           "name": "attempts",
-          "type": "smallint",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         }
@@ -7974,7 +7974,7 @@
         },
         "reaction_emoji": {
           "name": "reaction_emoji",
-          "value": "emoji IN ('♥', '✧', '★', '✿', '♪', '☾', '✦')"
+          "value": "emoji IN ('\u2665', '\u2727', '\u2605', '\u273f', '\u266a', '\u263e', '\u2726')"
         }
       },
       "isRLSEnabled": false

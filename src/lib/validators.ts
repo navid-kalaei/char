@@ -609,6 +609,7 @@ const AdminBackendViewSchema = z.object({
   cost: z.object({ inputPerMillion: z.number(), outputPerMillion: z.number() }).optional(),
   providerPrefs: OpenRouterProviderPrefsSchema.optional(),
   routing: OpenRouterRoutingSchema.optional(),
+  autoCost: z.object({ cost: z.object({ inputPerMillion: z.number(), outputPerMillion: z.number() }), appliedAt: z.string() }).optional(),
 });
 const AdminModelViewSchema = z.object({
   id: z.string(),
@@ -618,6 +619,7 @@ const AdminModelViewSchema = z.object({
   showToUsers: z.boolean(),
   inputPerMillion: z.number(),
   outputPerMillion: z.number(),
+  declaredPrice: z.object({ inputPerMillion: z.number(), outputPerMillion: z.number() }).optional(),
   contextWindow: z.number().optional(),
   structuredOutput: z.boolean(),
   reasoning: z.boolean(),
