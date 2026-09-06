@@ -30,9 +30,10 @@ import { MANAGED_SOURCE } from "@/lib/connection/providers";
 import {
   estimateCost,
   quoteBaseCostMicro,
-  quoteFromTokensPriceMicro,
   MICRO_PER_USD,
 } from "@/lib/billing/usage-pricing";
+import { managedChargeMicro } from "@/lib/billing/cost-plus";
+import { CHARGE_BASIS_KEY } from "@/lib/billing/margin-sql";
 import { traceGeneration } from "@/lib/prompts/platform";
 
 export interface SummariseArgs {
@@ -293,11 +294,15 @@ export async function maybeSummarise(args: SummariseArgs): Promise<void> {
     // (chat, summarisedThrough) point so a retry can't double-charge.
     const usedModel = target.charModel;
     if (usedModel) {
-      const sumMicro = quoteFromTokensPriceMicro(
-        usedModel.price,
-        summary.promptTokens,
-        summary.completionTokens
-      ).costMicro;
+      const charge = managedChargeMicro({
+        providerCostUsd: summary.costUsd ?? null,
+        price: usedModel.price,
+        promptTokens: summary.promptTokens,
+        completionTokens: summary.completionTokens,
+        model: usedModel.id,
+        scope: "summary",
+      });
+      const sumMicro = charge.costMicro;
       const realModel = usedModel.backends[0]?.model ?? usedModel.id;
       // Item 11 — base COGS prefers provider-reported → catalog backend cost →
       // segment-safe table. Summariser doesn't track failover, so attribute to the
@@ -325,6 +330,7 @@ export async function maybeSummarise(args: SummariseArgs): Promise<void> {
           realModel,
           characterId,
           commissionPercent: 0,
+          [CHARGE_BASIS_KEY]: charge.basis,
         },
         // Reserve-less + small + idempotent on (source, refId), so a lost
         // debit is a bounded leak (no sweep). Surface it (GlitchTip) rather

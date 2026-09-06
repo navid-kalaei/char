@@ -17,6 +17,7 @@ import {
   type Model,
 } from "./char-models-editor";
 import type { AdminCatalogView } from "@/lib/billing/char-catalog";
+import type { BillingMode } from "@/lib/billing/billing-mode";
 
 /** "pin baseten/fp4→sail-research/fp4 · ignore together · latency · ceiling $2/$5.95"
  *  — the one-line read of what a managed call on this backend sends. */
@@ -49,17 +50,22 @@ export type BackendPanel = { modelId: string; index: number };
 /** The parent's quick-action wrapper around its throwing `submitEdit`. */
 export type EditAction = AsyncAction<[Record<string, unknown>]>;
 
-function Price({ inputPerMillion, outputPerMillion }: { inputPerMillion: number; outputPerMillion: number }) {
+function Price({ inputPerMillion, outputPerMillion, pricing }: { inputPerMillion: number; outputPerMillion: number; pricing: BillingMode }) {
+  const estimate = pricing === "cost_plus";
   return (
-    <span className="text-sm tabular-nums">
-      ${inputPerMillion.toFixed(2)} in / ${outputPerMillion.toFixed(2)} out
-      <span className="text-muted-foreground"> per 1M tok</span>
+    <span
+      className="text-sm tabular-nums"
+      title={estimate ? "Estimate under cost-plus billing: users pay the provider's actual cost × MARGIN_TARGET, at most PRICE_CEILING_FACTOR × this (cost-plus.ts)." : undefined}
+    >
+      {estimate ? "~" : ""}${inputPerMillion.toFixed(2)} in / ${outputPerMillion.toFixed(2)} out
+      <span className="text-muted-foreground"> per 1M tok{estimate ? " · estimate" : ""}</span>
     </span>
   );
 }
 
 export function ModelCard({
   model,
+  pricing,
   isFirst,
   isLast,
   isDefault,
@@ -75,6 +81,8 @@ export function ModelCard({
   onOpenBackend,
 }: {
   model: Model;
+  /** The catalog's billing mode — labels the price an estimate under cost-plus. */
+  pricing: BillingMode;
   isFirst: boolean;
   isLast: boolean;
   isDefault: boolean;
@@ -119,7 +127,7 @@ export function ModelCard({
               <span className="text-xs text-red-600 dark:text-red-500">● unavailable</span>
             ))}
         </div>
-        <Price inputPerMillion={model.inputPerMillion} outputPerMillion={model.outputPerMillion} />
+        <Price inputPerMillion={model.inputPerMillion} outputPerMillion={model.outputPerMillion} pricing={pricing} />
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
         <Button

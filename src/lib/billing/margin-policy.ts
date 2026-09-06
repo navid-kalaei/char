@@ -67,6 +67,25 @@ export const MARGIN_FLOOR = 1.0;
  */
 export const PRICE_CEILING_FACTOR = 1.5;
 
+/**
+ * Cost-plus billing (owner decision 2026-09-06): a managed turn is charged the
+ * provider's OWN reported cost × MARGIN_TARGET, so the margin is exact on any
+ * host. Expressed as the commission `quoteFromProviderCostMicro` already takes —
+ * DERIVED from the target (fragility rule 3), never a second number.
+ */
+export const COST_PLUS_COMMISSION_PERCENT = (MARGIN_TARGET - 1) * 100;
+
+/**
+ * The realized-margin sweep's proof that cost-plus is working: a (product,
+ * model) group whose debits are cost-plus must land within this band of
+ * MARGIN_TARGET. Below it the ceiling clamp or the no-provider-cost fallback is
+ * firing more than a rounding error's worth; above it the estimate fallback is
+ * charging more than the market. Asymmetric because rounding UP is the only
+ * expected drift direction.
+ */
+export const COST_PLUS_DRIFT_LOW = 0.2;
+export const COST_PLUS_DRIFT_HIGH = 0.3;
+
 /** Volume floor for ANY margin alert, applied to `max(revenue, cost)` over the
  * window being judged (plan R8 — a product selling below cost accrues revenue
  * slowly and LOSS quickly, so a revenue-only floor hides the worst mispricings

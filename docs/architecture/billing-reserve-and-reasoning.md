@@ -46,9 +46,10 @@ const estPrompt = estimateMessagesTokens(messages, realModel);
 // completion tokens: the cap, widened for reasoning models (see §4).
 const reserveCompletion = Math.ceil(effMaxTokens * reasoningReserveMultiplier);
 
-// hold = branded quote, then a flat pad for tokenizer / count drift.
-const base = quoteMaxFromPriceMicro(charModel.price, estPrompt, reserveCompletion);
-const maxCostMicro = Math.ceil(base.costMicro * RESERVE_PAD);
+// hold = the padded estimate (usage-pricing reserveMicro: quote × RESERVE_PAD) —
+// and under CHAR_BILLING_MODE=cost_plus that × PRICE_CEILING_FACTOR, the most a
+// turn can be charged (cost-plus.ts managedReserveMicro).
+const maxCostMicro = managedReserveMicro(charModel.price, estPrompt, reserveCompletion);
 ```
 
 - **Where `effMaxTokens` comes from (2026-09-03): `resolveReplyCap`**
@@ -79,8 +80,8 @@ const maxCostMicro = Math.ceil(base.costMicro * RESERVE_PAD);
   count; estimating the reserve with the same tokenizer keeps the two aligned.
   (The branded catalog id, e.g. `char-prime`, resolves to no tokenizer, so without
   this the reserve fell back to the char/4 heuristic and undercounted CJK/code.)
-- **`RESERVE_PAD = 1.3`** (`chat-billing.ts`) — a flat 30% margin on the whole
-  estimate. Absorbs two real-world drifts: a failover backend whose tokenizer
+- **`RESERVE_PAD = 1.3`** (`usage-pricing.ts`, the ONE constant chat, tasks and
+  the studio grant share) — a flat 30% margin on the whole estimate. Absorbs two real-world drifts: a failover backend whose tokenizer
   counts differently (measured: llama3 ≈ +24% vs tiktoken on dense text), and a
   provider that bills slightly more than our counts.
 - **`reasoningReserveMultiplier`** — widens the reserved *completion* for reasoning
@@ -327,8 +328,10 @@ settle` on every run, charge always exact.
 | `reasoning` | per-model in `data/char-models.yaml` | `false` | Explicit "reasoning model" flag; drives the boot gate (must pair with a multiplier). |
 | `reasoningReserveMultiplier` | per-model in `data/char-models.yaml` | `1` | Widen reserved completion for reasoning models (clamped 1–10). |
 | `tokenizer` | per-model in `data/char-models.yaml` | *(sniffed)* | Explicit tokenizer id for managed budget math (Item 13); one of `o200k_base`/`cl100k_base`/`llama3`/`llama`/`mistral`, else falls back to sniffing the primary backend. |
-| `RESERVE_PAD` | `src/lib/billing/chat-billing.ts` | `1.3` | Flat margin on the whole reserve for tokenizer/count drift. |
-| catalog `price` | per-model | — | Branded all-in price (USD per 1M in/out tokens) — the charge basis. |
+| `RESERVE_PAD` | `src/lib/billing/usage-pricing.ts` | `1.3` | Flat margin on the whole reserve for tokenizer/count drift. |
+| `PRICE_CEILING_FACTOR` | `src/lib/billing/margin-policy.ts` | `1.5` | Cost-plus (2026-09-06): the hold and the charge clamp are this × the estimate; OpenRouter `max_price` is this × the estimate's cost basis. |
+| `CHAR_BILLING_MODE` | env | `fixed` | `cost_plus`: charge = provider cost × `MARGIN_TARGET` (clamped), hold = ceiling; `fixed`: the branded price × tokens. Rollout flag (price-drift.md §2). |
+| catalog `price` | per-model | — | Branded all-in price (USD per 1M in/out tokens) — the charge basis under `fixed`; the ESTIMATE (hold + ceiling basis) under `cost_plus`. |
 | `CHAR_PAYMENT_WATCH_INTERVAL_MS` | env | `3600000` (1h) | Payment-pattern sweep cadence; `0` disables the loop (burst counters stay live). |
 | `CHAR_PAYWATCH_STUCK_HOURS` | env | `25` | Age at which a non-terminal `payment_topup` row alerts `topup-stuck` (default clears Stripe's 24h session expiry). |
 | `CHAR_PAYWATCH_TOPUPS_PER_HOUR` | env | `5` | Checkout creations per user per hour that alert `topup-velocity`. |

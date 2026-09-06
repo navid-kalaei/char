@@ -119,6 +119,8 @@ async function main() {
   // Routing/idempotency mechanics — no provider spend behind these debits.
   const NO_COGS = { kind: "none", reason: "routing test settle" } as const;
   const { quoteMaxFromPriceMicro, quoteFromTokensPriceMicro } = await import("../src/lib/billing/usage-pricing.ts");
+  const { managedChargeMicro, managedReserveMicro, reserveCeilingMicro } = await import("../src/lib/billing/cost-plus.ts");
+  const { MARGIN_TARGET, PRICE_CEILING_FACTOR } = await import("../src/lib/billing/margin-policy.ts");
   const { resolveCatalogModel } = await import("../src/lib/billing/char-catalog.ts");
   const { isFakeInferenceEnabled, resolveFakeConfig, fakeChatStreamResponse } = await import(
     "../src/lib/billing/fake-inference.ts"
@@ -164,7 +166,7 @@ async function main() {
 
   // Faithful reproduction of route.ts's managed money path with the provider HTTP
   // response faked per attempt. Returns what was charged + which backend served.
-  async function runManagedTurn(override: { failFirst?: number; failStatus?: number }) {
+  async function runManagedTurn(override: { failFirst?: number; failStatus?: number; costUsd?: number | null }, viaMode = false) {
     const cfg = resolveFakeConfig({
       promptTokens: 1200,
       completionTokens: 350,
@@ -172,11 +174,12 @@ async function main() {
       reply: "synthetic",
       ...override,
     });
-    // 1) reserve the branded MAX (prompt estimate + completion cap).
+    // 1) reserve the branded MAX (prompt estimate + completion cap) — or, when
+    // exercising the billing-mode seam, whatever the mode says the hold is.
     const maxQuote = quoteMaxFromPriceMicro(charModel!.price, 2000, 2000);
     const reservation = await reserveForTurn({
       userId: USER,
-      maxCostMicro: maxQuote.costMicro,
+      maxCostMicro: viaMode ? managedReserveMicro(charModel!.price, 2000, 2000) : maxQuote.costMicro,
       priceKnown: maxQuote.priceKnown,
       model: charModel!.id,
       chatId: "c",
@@ -187,7 +190,7 @@ async function main() {
     // 2) backend fallover loop (same taxonomy as the route).
     let attempts = 0;
     let served = -1;
-    let usage: { promptTokens: number; completionTokens: number } | null = null;
+    let usage: { promptTokens: number; completionTokens: number; costUsd: number | null } | null = null;
     for (let i = 0; i < charModel!.backends.length; i++) {
       attempts++;
       const hasNext = i < charModel!.backends.length - 1;
@@ -207,15 +210,14 @@ async function main() {
       await releaseReserve(USER, reserveId);
       return { ok: true as const, attempts, chargedMicro: 0, served };
     }
-    const actualMicro = quoteFromTokensPriceMicro(
-      charModel!.price,
-      usage.promptTokens,
-      usage.completionTokens
-    ).costMicro;
+    const charge = viaMode
+      ? managedChargeMicro({ providerCostUsd: usage.costUsd, price: charModel!.price, promptTokens: usage.promptTokens, completionTokens: usage.completionTokens, model: charModel!.id, scope: "test" })
+      : { costMicro: quoteFromTokensPriceMicro(charModel!.price, usage.promptTokens, usage.completionTokens).costMicro, basis: "fixed" as const };
+    const actualMicro = charge.costMicro;
     await settleTurn({ userId: USER, reserveId, actualCostMicro: actualMicro, cogs: NO_COGS, meta: { model: charModel!.id } });
     // Replay settle — must be idempotent (no double-charge).
     await settleTurn({ userId: USER, reserveId, actualCostMicro: actualMicro, cogs: NO_COGS, meta: { model: charModel!.id } });
-    return { ok: true as const, attempts, chargedMicro: actualMicro, served, reserveId };
+    return { ok: true as const, attempts, chargedMicro: actualMicro, served, reserveId, basis: charge.basis };
   }
 
   try {
@@ -274,6 +276,41 @@ async function main() {
       check("balance unchanged", (await bal()) === before);
       check("no held remaining", (await held()) === 0);
       check("invariant holds", (await verifyBalanceInvariant(USER)).ok);
+    }
+
+    console.log("\nTEST 6 — COST-PLUS (2026-09-06): a fallback bills ITS OWN provider cost × MARGIN_TARGET, hold covers the ceiling");
+    {
+      // Realistic synthetic cost: $0.0003 for 1550 tokens → × 3 = 900 µUSD, under
+      // the ceiling (1.5 × 1125 = 1688). Under cost-plus the fallback backend
+      // does NOT bill "the same branded amount" — it bills what it cost × 3.
+      const prev = process.env.CHAR_BILLING_MODE;
+      process.env.CHAR_BILLING_MODE = "cost_plus";
+      try {
+        const before = await bal();
+        const r = await runManagedTurn({ failFirst: 2, failStatus: 503, costUsd: 0.0003 }, true);
+        check("failed over to #2", r.served === 2);
+        check("charged provider cost × MARGIN_TARGET (900 µUSD), basis provider_cost", r.chargedMicro === Math.round(0.0003 * MARGIN_TARGET * 1e6) && r.basis === "provider_cost", `${r.chargedMicro} ${r.basis}`);
+        check("balance dropped by exactly that", before - (await bal()) === r.chargedMicro);
+        check("no held remaining", (await held()) === 0);
+        check("invariant holds", (await verifyBalanceInvariant(USER)).ok);
+
+        // A host WAY over the estimate (the fake's default $0.02) is clamped at
+        // the ceiling — the user never pays more than 1.5× the estimate.
+        const ceiling = Math.ceil(quoteMaxFromPriceMicro(charModel.price, 1200, 350).costMicro * PRICE_CEILING_FACTOR);
+        const before2 = await bal();
+        const r2 = await runManagedTurn({ costUsd: 0.02 }, true);
+        check("a dear host is clamped at 1.5× the estimate, basis ceiling", r2.chargedMicro === ceiling && r2.basis === "ceiling", `${r2.chargedMicro} vs ${ceiling} ${r2.basis}`);
+        check("the clamped charge fits the ceiling hold", r2.chargedMicro <= reserveCeilingMicro(charModel.price, 2000, 2000));
+        check("balance dropped by the clamped charge", before2 - (await bal()) === r2.chargedMicro);
+        check("invariant holds", (await verifyBalanceInvariant(USER)).ok);
+
+        // cost=none → the estimate (today's branded arithmetic), never a free turn.
+        const r3 = await runManagedTurn({ costUsd: null }, true);
+        check("no provider cost → the estimate, basis estimate", r3.chargedMicro === expected && r3.basis === "estimate", `${r3.chargedMicro} ${r3.basis}`);
+      } finally {
+        if (prev === undefined) delete process.env.CHAR_BILLING_MODE;
+        else process.env.CHAR_BILLING_MODE = prev;
+      }
     }
 
     console.log("\nTEST 5 — unpriced-model reserve gate rejects BEFORE any backend attempt");

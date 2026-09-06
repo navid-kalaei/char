@@ -65,6 +65,19 @@ multiplier survives that. What limits damage is **how fast we hear about it** an
 
 ## 2. Why the price is a constant (and should stay one)
 
+> **2026-09-06 — per-token managed turns are COST-PLUS (owner decision).** Under
+> `CHAR_BILLING_MODE=cost_plus` a chat/task/summary/extraction turn is charged
+> the provider's OWN reported cost × `MARGIN_TARGET` (3×), clamped at
+> `PRICE_CEILING_FACTOR` (1.5×) × the estimate; the catalog `price` is the
+> published **estimate**, the basis of the hold and of OpenRouter's `max_price`
+> ceiling, no longer the charge (`src/lib/billing/cost-plus.ts`;
+> [`provider-selection.md`](provider-selection.md) §4b/§5). The margin is then
+> exact on every host by construction, and this section's "raise price / repin"
+> loop applies to the ESTIMATE (§5a still sets it) rather than to money at risk.
+> Everything below about the FLAT prices (creator, images) is unchanged — they
+> remain product prices quoted before commit. Under `fixed` (the default until
+> cutover) this section reads exactly as written.
+
 Auto-repricing off live provider costs is the tempting fix and the wrong one:
 
 - What users are charged would change silently whenever a provider moves, which
@@ -133,7 +146,18 @@ Four layers, in order of when they fire:
    `instrumentation-node.ts` (default every 24 h, fleet-locked;
    `CHAR_REALIZED_MARGIN_INTERVAL_MS=0` disables). Groups the ledger's priced
    debits per (product, model) over 7 days and alerts `realized-margin-thin`/
-   `-loss` — the slow-erosion catcher no single turn trips.
+   `-loss` — the slow-erosion catcher no single turn trips. **Since 2026-09-06
+   it also alerts `realized-margin-drift`** for a cost-plus group (≥ 90 % of
+   its debits carry `chargeBasis` provider_cost/ceiling) whose blended ratio
+   leaves `[MARGIN_TARGET − 0.2, MARGIN_TARGET + 0.3]` — the standing proof,
+   model by model, that cost-plus is charging what it says.
+5. **The price ceiling, per request (2026-09-06)** — OpenRouter `max_price`
+   (`deriveRouting`, `src/lib/inference/routing-policy.ts`) refuses any host
+   dearer than `estimate / MARGIN_TARGET × PRICE_CEILING_FACTOR`, so a z-ai-style
+   reprice cannot serve a turn above the ceiling at all: the turn fails as
+   `routing_unavailable` (no debit) and `price-ceiling-margin-exhausted` alerts.
+   Per debit, `cost-plus-margin-clamped` / `-no-provider-cost` name the two ways
+   a charge can land off the cost × 3 line.
 
 All alerts route through `alertPaymentAnomaly()` (`report-error.ts:65`): a
 container `console.error` always, plus a Sentry/GlitchTip event tagged

@@ -629,6 +629,15 @@ if ((env.CHAR_CATALOG_SOURCE ?? "").trim() === "file")
   if (v === "" || OFF_TOKENS.has(v))
     W(`CHAR_ROUTING_POLICY is off/unset — managed calls route by hand pins only (no require_parameters, no max_price ceiling); set 1 once staging has run it (docs/operations/provider-selection.md §4)`);
 }
+// Billing mode is a closed enum; a typo runs FIXED silently at boot (one warning
+// in the container log), so catch it here where a human reads the output.
+{
+  const v = (env.CHAR_BILLING_MODE ?? "").trim().toLowerCase();
+  if (v !== "" && v !== "fixed" && v !== "cost_plus")
+    E(`CHAR_BILLING_MODE="${v}" is not one of fixed|cost_plus — the app would run FIXED and say so once in the log`);
+  else if (v !== "cost_plus")
+    W(`CHAR_BILLING_MODE is fixed/unset — managed turns bill the branded price × tokens; set cost_plus once staging has run it (docs/operations/price-drift.md §2)`);
+}
 
 // The card-import safety policy is file-backed config that FAILS CLOSED (blocks
 // imports) on a missing/malformed/empty file (src/lib/prompts/moderation-policy.ts).

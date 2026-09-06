@@ -26,6 +26,7 @@ import {
 } from "@/lib/connection/providers";
 import { deriveRouting, routingPolicyEnabled } from "@/lib/inference/routing-policy";
 import { numEnv } from "@/lib/env-flags";
+import { billingMode, type BillingMode } from "@/lib/billing/billing-mode";
 import type { CatalogPrice } from "@/lib/billing/usage-pricing";
 import { resolveTokenizerId, TOKENIZER_IDS, type TokenizerId } from "@/lib/prompts/tokenizer";
 import type { PublicCharModel } from "@/lib/validators";
@@ -880,6 +881,9 @@ export interface AdminCatalogView {
   ok: boolean;
   /** Whether a config file exists at all (false = feature simply off). */
   present: boolean;
+  /** How managed turns are charged right now (CHAR_BILLING_MODE) — the card
+   *  labels prices "estimate" under cost-plus. */
+  billingMode: BillingMode;
   /** Validation/parse error message when ok is false. */
   error?: string;
   defaultModelId?: string;
@@ -905,18 +909,20 @@ export async function getAdminCatalogView(): Promise<AdminCatalogView> {
     return {
       ok: false,
       present: true,
+      billingMode: billingMode(),
       error: err instanceof Error ? err.message : String(err),
       credentials: [],
       catalog: [],
     };
   }
   if (!cfg) {
-    return { ok: false, present: false, credentials: [], catalog: [] };
+    return { ok: false, present: false, billingMode: billingMode(), credentials: [], catalog: [] };
   }
   const loaded = cfg; // non-null after the guard; captured so the nested map closure below narrows without `!`
   return {
     ok: true,
     present: true,
+    billingMode: billingMode(),
     defaultModelId: cfg.defaultModelId,
     extractionModelId: cfg.extractionModelId,
     summaryModelId: cfg.summaryModelId,
@@ -969,6 +975,7 @@ export async function getPublicCatalog(): Promise<PublicCharModel[]> {
       name: m.name,
       version: m.version,
       description: m.description,
+      pricing: billingMode(),
       inputPerMillion: m.price.inputPerMillion,
       outputPerMillion: m.price.outputPerMillion,
       contextWindow: m.contextWindow,

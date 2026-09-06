@@ -8,6 +8,9 @@ import {
   MIN_ALERT_VOLUME_MICRO,
   PLATFORM_COGS_DAILY_CAP_MICRO,
   PRICE_CEILING_FACTOR,
+  COST_PLUS_COMMISSION_PERCENT,
+  COST_PLUS_DRIFT_HIGH,
+  COST_PLUS_DRIFT_LOW,
   suggestedPriceMicro,
 } from "@/lib/billing/margin-policy";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
@@ -68,6 +71,16 @@ describe("policy constants", () => {
     const estimate = 4.0; // $/M, any positive number
     const maxPrice = (estimate / MARGIN_TARGET) * PRICE_CEILING_FACTOR;
     expect(MARGIN_TARGET * maxPrice).toBeCloseTo(estimate * PRICE_CEILING_FACTOR, 12);
+  });
+
+  it("derives the cost-plus commission from the target and keeps the drift band inside the warn band", () => {
+    // charge = cost × (1 + pct/100) must equal cost × MARGIN_TARGET — one knob.
+    expect(1 + COST_PLUS_COMMISSION_PERCENT / 100).toBeCloseTo(MARGIN_TARGET, 12);
+    // The drift band must sit ABOVE the warn band, or "drift" and "thin" overlap
+    // and one group gets two alerts for one fact.
+    expect(MARGIN_TARGET - COST_PLUS_DRIFT_LOW).toBeGreaterThan(MARGIN_WARN);
+    expect(COST_PLUS_DRIFT_LOW).toBeGreaterThan(0);
+    expect(COST_PLUS_DRIFT_HIGH).toBeGreaterThan(0);
   });
 
   it("pins the volume floor and the platform-COGS daily cap", () => {

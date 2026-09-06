@@ -77,6 +77,9 @@ async function main() {
   const NO_COGS = { kind: "none", reason: "invariant property-test debit" } as const;
   const { quoteMaxFromPriceMicro, quoteFromTokensPriceMicro, quoteMaxMicro, quoteFromTokensMicro } =
     await import("../src/lib/billing/usage-pricing.ts");
+  const { RESERVE_PAD: PAD_FROM_PRICING } = await import("../src/lib/billing/usage-pricing.ts");
+  const { costPlusChargeMicro, reserveCeilingMicro } = await import("../src/lib/billing/cost-plus.ts");
+  const { MARGIN_TARGET, PRICE_CEILING_FACTOR } = await import("../src/lib/billing/margin-policy.ts");
 
   const wipe = async () => {
     await pool.query("DELETE FROM wallet_ledger WHERE user_id=$1", [USER]);
@@ -257,7 +260,7 @@ async function main() {
     //      padded reserve must still cover. (Tokenizer accuracy itself is covered by
     //      billing-reserve-estimate-tests.ts; this locks the pricing-level math.)
     console.log("\nProperty C — reserve ceiling >= settled actual (pure pricing)");
-    const RESERVE_PAD = 1.3; // must match chat-billing.ts
+    const RESERVE_PAD = PAD_FROM_PRICING; // ONE constant (usage-pricing.ts)
     const priceArb = fc.record({
       inHundredths: fc.integer({ min: 0, max: 10_000 }), // $/M input, in 1/100
       outHundredths: fc.integer({ min: 0, max: 10_000 }),
@@ -291,6 +294,16 @@ async function main() {
           const paddedReserve = Math.ceil(quoteMaxFromPriceMicro(price, prompt, maxComp).costMicro * RESERVE_PAD);
           const driftedSettle = quoteFromTokensPriceMicro(price, actualPrompt, overComp).costMicro;
           must(paddedReserve >= driftedSettle, `inv4 pad: reserve ${paddedReserve} < settle ${driftedSettle} (prompt ${prompt}→${actualPrompt}, comp ${maxComp}→${overComp})`);
+          // (3) COST-PLUS (2026-09-06): the hold is the padded reserve × the
+          // ceiling factor; the charge is provider cost × MARGIN_TARGET clamped
+          // at estimate × factor. A host under max_price bills ≤ tokens ×
+          // max_price, and max_price × MARGIN_TARGET == price × factor, so with
+          // the same token drift the ceiling hold must cover the charge.
+          const maxPrice = { prompt: (price.inputPerMillion / MARGIN_TARGET) * PRICE_CEILING_FACTOR, completion: (price.outputPerMillion / MARGIN_TARGET) * PRICE_CEILING_FACTOR };
+          const billedUsd = (actualPrompt * maxPrice.prompt + overComp * maxPrice.completion) / 1e6;
+          const ceilingHold = reserveCeilingMicro(price, prompt, maxComp);
+          const costPlus = costPlusChargeMicro({ providerCostUsd: billedUsd, price, promptTokens: actualPrompt, completionTokens: overComp });
+          must(ceilingHold >= costPlus.costMicro, `inv4 cost-plus: hold ${ceilingHold} < charge ${costPlus.costMicro} (${costPlus.basis}; prompt ${prompt}→${actualPrompt}, comp ${maxComp}→${overComp})`);
           return true;
         }),
         { numRuns: RUNS, seed: SEED, endOnFailure: true }

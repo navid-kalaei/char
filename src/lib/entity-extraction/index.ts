@@ -67,9 +67,10 @@ import { reportError } from "@/lib/report-error";
 import {
   estimateCost,
   quoteBaseCostMicro,
-  quoteFromTokensPriceMicro,
   MICRO_PER_USD,
 } from "@/lib/billing/usage-pricing";
+import { managedChargeMicro } from "@/lib/billing/cost-plus";
+import { CHARGE_BASIS_KEY } from "@/lib/billing/margin-sql";
 import { traceGeneration } from "@/lib/prompts/platform";
 import { randomUUID } from "node:crypto";
 import { preloadTokenizer } from "@/lib/prompts/tokenizer";
@@ -1074,11 +1075,15 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<Extr
           : {}),
       });
       if (usedModel) {
-        const exMicro = quoteFromTokensPriceMicro(
-          usedModel.price,
-          res.promptTokens,
-          res.completionTokens
-        ).costMicro;
+        const charge = managedChargeMicro({
+          providerCostUsd: res.costUsd ?? null,
+          price: usedModel.price,
+          promptTokens: res.promptTokens,
+          completionTokens: res.completionTokens,
+          model: usedModel.id,
+          scope: "extraction",
+        });
+        const exMicro = charge.costMicro;
         const realModel = usedModel.backends[0]?.model ?? usedModel.id;
         // Item 11 — base COGS prefers provider-reported → catalog backend cost →
         // segment-safe table. Extraction attributes to the primary backend.
@@ -1102,6 +1107,7 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<Extr
               realModel,
               characterId,
               commissionPercent: 0,
+              [CHARGE_BASIS_KEY]: charge.basis,
             },
           }).catch((e) => logUpstreamError("billing/extraction-debit", null, e))
         );

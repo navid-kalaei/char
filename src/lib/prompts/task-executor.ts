@@ -61,7 +61,9 @@ import {
   type CharModel,
 } from "@/lib/billing/char-catalog";
 import { cogsFromQuote, recordSettleInputs, releaseReserve, reserveForTurn, settleTurn } from "@/lib/billing/wallet";
-import { MICRO_PER_USD, quoteBaseCostMicro, quoteFromTokensPriceMicro, reserveMicro } from "@/lib/billing/usage-pricing";
+import { MICRO_PER_USD, quoteBaseCostMicro } from "@/lib/billing/usage-pricing";
+import { managedChargeMicro, managedReserveMicro } from "@/lib/billing/cost-plus";
+import { CHARGE_BASIS_KEY } from "@/lib/billing/margin-sql";
 import { recordUsage } from "@/lib/billing/usage-log";
 import { emitJobEvent } from "@/lib/analytics/job-lifecycle";
 import { taskFailureToReason } from "@/lib/analytics/job-events";
@@ -186,6 +188,9 @@ const TASK_FAILURE_MESSAGES: Record<TaskFailureCode, string> = {
   model: GENERIC_TASK_FAILURE,
   bad_request: GENERIC_TASK_FAILURE,
   provider_down: GENERIC_TASK_FAILURE,
+  // The price ceiling refused every host (provider-selection.md §4b) — ours to
+  // fix (raise the estimate / repin), so the user gets the generic line.
+  routing_unavailable: GENERIC_TASK_FAILURE,
   backend_unreachable: GENERIC_TASK_FAILURE,
   unknown: GENERIC_TASK_FAILURE,
   empty_output: GENERIC_TASK_FAILURE,
@@ -418,7 +423,8 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
       }
     }
     const estPrompt = estimateMessagesTokens(promptMessages, tokModel, tokId);
-    const maxCostMicro = reserveMicro(reservePrice, estPrompt, reserveCap);
+    // Cost-plus widens the hold to the ceiling (cost-plus.ts) — same rule as chat.
+    const maxCostMicro = managedReserveMicro(reservePrice, estPrompt, reserveCap);
     const reservation = await reserveForTurn({
       userId,
       maxCostMicro,
@@ -657,13 +663,20 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
   }
   const output = outParse.data;
 
-  // 10. Settle the ACTUAL branded cost (D14 debit). The user is always charged the
-  // branded price × real tokens, independent of which backend/fallback served.
-  const costMicro = quoteFromTokensPriceMicro(
-    served.model.price,
-    served.promptTokens,
-    served.completionTokens,
-  ).costMicro;
+  // 10. Settle the ACTUAL charge (D14 debit) under the billing mode
+  // (cost-plus.ts): the provider's cost × MARGIN_TARGET clamped at the ceiling,
+  // or under fixed the branded price × real tokens independent of which
+  // backend served. This ONE value is also llm_task_run.costMicro (admin
+  // meanCostMicro) — the run row and the ledger must not disagree.
+  const charge = managedChargeMicro({
+    providerCostUsd: served.costUsd,
+    price: served.model.price,
+    promptTokens: served.promptTokens,
+    completionTokens: served.completionTokens,
+    model: served.modelId,
+    scope: `task:${task}`,
+  });
+  const costMicro = charge.costMicro;
   if (reserveId) {
     // COGS base for margin analytics + the negative-margin anomaly (audit F2/F3):
     // provider-reported cost when the backend sent one, else the operator-declared
@@ -684,6 +697,7 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
       task,
       model: served.modelId,
       promptId: active.id,
+      [CHARGE_BASIS_KEY]: charge.basis,
     };
     const cogs = cogsFromQuote(base.costMicro, base.priceKnown);
     // Durable settle anchor FIRST (audit F4, chat-billing's load-bearing ordering):

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   classifyUpstreamError,
+  isConnectionFixable,
   isTimeoutError,
   messageForCode,
 } from "@/lib/inference/upstream-error";
@@ -113,5 +114,42 @@ describe("providerTimeoutMsFor", () => {
     expect(
       providerTimeoutMsFor(model({ reasoning: true, reasoningReserveMultiplier: 0 }), 60_000, 150_000),
     ).toBe(60_000);
+  });
+});
+
+describe("routing_unavailable (OpenRouter routing funnel, measured 2026-09-06)", () => {
+  // The verbatim body of a max_price miss — a 404 that the status ladder would
+  // otherwise call `model` ("pick a different model in Connection settings").
+  const MAX_PRICE_MISS = JSON.stringify({
+    error: {
+      message: "No endpoints found that satisfy the max price for this request",
+      code: 404,
+      metadata: { routing_funnel: [{ step: "Initial Endpoints", endpoint_count: 19 }], failed_routing_step: "Filter by Max Price" },
+    },
+  });
+  const CLOSED_PIN_MISS = JSON.stringify({
+    error: {
+      message: "No endpoints found for deepseek/deepseek-v4-pro-0813.",
+      code: 404,
+      metadata: { routing_funnel: [{ step: "Filter by Fallback", endpoint_count: 0 }] },
+    },
+  });
+
+  it("classifies a max_price miss by its body, before the 404 → model ladder", () => {
+    const e = classifyUpstreamError(404, MAX_PRICE_MISS);
+    expect(e.code).toBe("routing_unavailable");
+    expect(e.message).toMatch(/price ceiling/);
+  });
+
+  it("classifies a closed-pin / guardrail miss the same way", () => {
+    expect(classifyUpstreamError(404, CLOSED_PIN_MISS).code).toBe("routing_unavailable");
+  });
+
+  it("still calls a plain unknown model `model`", () => {
+    expect(classifyUpstreamError(404, JSON.stringify({ error: { message: "Model not found", code: 404 } })).code).toBe("model");
+  });
+
+  it("is not something the user fixes in Connection settings", () => {
+    expect(isConnectionFixable("routing_unavailable")).toBe(false);
   });
 });
