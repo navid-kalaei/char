@@ -327,7 +327,30 @@ async function main() {
   );
   const row = shelf.find((i) => i.ref === first.idea.shortId);
   check("shelf: cast count counts drafts too", row?.castCount === 3);
-  check("shelf: build counts split by state", row?.buildCounts.ready === 1 && row.buildCounts.draft === 2);
+  check(
+    "shelf: build counts split ready / writing / stalled",
+    row?.readyCount === 1 && row.buildingCount === 2 && row.stalledCount === 0
+  );
+
+  // The regression this split exists for: a build whose blueprint failed is
+  // DRAFT forever (`draft` means "building OR abandoned") and has no wake time
+  // — nothing is coming. Counted by status it read "⏳ 1 building" on the shelf
+  // and the library until the row was deleted, and kept both pollers awake.
+  // `buildIsWriting` is what tells the two apart, so the shelf must ask IT,
+  // not the status column.
+  if (!memberIlya) throw new Error("fixture: cast member insert returned null");
+  const stalledAt = Date.now();
+  await store.setBuildState(USER_A, memberIlya.id, {
+    sections: {
+      identity: { state: "failed", error: "generation_failed", at: stalledAt },
+      voice: { state: "pending", at: stalledAt },
+    },
+  });
+  const afterStall = (await store.listIdeas(USER_A)).find((i) => i.ref === first.idea.shortId);
+  check(
+    "shelf: a refunded, failed DRAFT counts as stalled, never as building",
+    afterStall?.buildingCount === 1 && afterStall.stalledCount === 1 && afterStall.castCount === 3
+  );
   check(
     "shelf: suggestion counts split by lifecycle",
     row?.suggestionCounts.picked === 2 &&

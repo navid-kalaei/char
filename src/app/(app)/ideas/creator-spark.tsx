@@ -93,7 +93,9 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
     refreshInterval: (latest) => {
       const ideas = latest?.ideas ?? [];
       if (ideas.some((i) => i.dealing)) return POLL_MS;
-      const building = ideas.some((i) => (i.buildCounts.draft ?? 0) > 0);
+      // `buildingCount`, never a DRAFT tally — a stalled build stays DRAFT and
+      // would keep this poll running forever (fix 2026-09-07).
+      const building = ideas.some((i) => i.buildingCount > 0);
       return building && Date.now() - mountedAt.current < BUILD_TAIL_MS ? POLL_MS : 0;
     },
   });

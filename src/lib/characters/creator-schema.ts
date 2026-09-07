@@ -462,8 +462,23 @@ export const creatorIdeaWireSchema = z.object({
   lastOpenedAt: z.number(),
   /** Rollup: how many suggestions this idea has produced, by lifecycle state. */
   suggestionCounts: z.partialRecord(z.enum(CREATOR_SUGGESTION_STATUSES), z.number()),
-  /** Rollup: how many characters exist under this idea, by build state. */
-  buildCounts: z.partialRecord(z.enum(CREATOR_BUILD_STATUSES), z.number()),
+  /** Rollup: finished characters under this idea (`status === "ready"`). */
+  readyCount: z.number(),
+  /**
+   * Rollup: builds whose pipeline is STILL WRITING — `buildIsWriting()` applied
+   * server-side, never `status === "draft"`.
+   *
+   * `draft` means "building OR abandoned" by design (CREATOR_BUILD_STATUSES),
+   * so counting it raw made the shelf and the library read "⏳ N building"
+   * forever for builds that had failed, been refunded, and would never move
+   * again — and kept their pollers spinning. The predicate needs `sections` +
+   * `charge`, which is why the split is computed in `listIdeas` rather than
+   * shipped as a status tally the client cannot interpret.
+   */
+  buildingCount: z.number(),
+  /** Rollup: DRAFT builds that are NOT writing — stalled on a failed section,
+   *  waiting for a human retry. The honest half of what `draft` used to hide. */
+  stalledCount: z.number(),
   /** The cast size the row shows ("cast · 3") — every build, draft included. */
   castCount: z.number(),
   /** First three cast avatars for the row's stacked thumbnails, as ready-to-use

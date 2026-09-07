@@ -51,7 +51,9 @@ export function IdeasIndex() {
     refreshInterval: (latest) => {
       const ideas = latest?.ideas ?? [];
       if (ideas.some((i) => i.dealing)) return POLL_MS;
-      const building = ideas.some((i) => (i.buildCounts.draft ?? 0) > 0);
+      // `buildingCount`, never a DRAFT tally: a stalled build is DRAFT forever
+      // and polling for it never ends (fix 2026-09-07).
+      const building = ideas.some((i) => i.buildingCount > 0);
       return building && Date.now() - mountedAt.current < BUILD_TAIL_MS ? POLL_MS : 0;
     },
   });
@@ -128,8 +130,7 @@ export function IdeasIndex() {
       ) : (
         <div className="flex flex-col gap-2.5">
           {data.ideas.map((idea) => {
-            const building = idea.buildCounts.draft ?? 0;
-            const ready = idea.buildCounts.ready ?? 0;
+            const { buildingCount: building, stalledCount: stalled, readyCount: ready } = idea;
             return (
               <div
                 key={idea.ref}
@@ -157,6 +158,14 @@ export function IdeasIndex() {
                   <span className="shrink-0 whitespace-nowrap font-mono text-[10px] text-warning">
                     ⏳ {building} building
                   </span>
+                ) : null}
+                {stalled > 0 ? (
+                  <Link
+                    href={creatorIdeaCastUrl(idea.ref)}
+                    className="shrink-0 whitespace-nowrap font-mono text-[10px] text-destructive underline decoration-border underline-offset-[3px]"
+                  >
+                    ⚠ {stalled} stalled · retry
+                  </Link>
                 ) : null}
                 <span className="shrink-0 whitespace-nowrap font-mono text-[10px] text-muted-foreground">
                   ✓ {ready} · cast {idea.castCount}

@@ -41,6 +41,7 @@ import { readSettings } from "@/lib/settings/settings";
 import { resolveTaskExecution } from "@/lib/prompts/task-binding";
 import { TASK_DEFS } from "@/lib/prompts/tasks";
 import {
+  buildIsWriting,
   buildSectionsSchema,
   creatorDealEstimate,
   CREATOR_LIST_LIMIT,
@@ -221,11 +222,17 @@ export async function listIdeas(
       .where(and(eq(creatorSuggestion.userId, userId), only ? eq(creatorSuggestion.ideaId, only) : undefined))
       .groupBy(creatorSuggestion.ideaId, creatorSuggestion.status),
     // Members come back as rows (not counts) because the shelf needs the first
-    // three avatars in build order as well as the tallies.
+    // three avatars in build order as well as the tallies — and because
+    // "building" is `buildIsWriting(sections, charge)`, not a status tally: a
+    // GROUP BY on `status` cannot tell a live pass from a refunded, stalled
+    // DRAFT (they are the same row value by design). Both columns are small
+    // JSONB/text on a scan the user-scoped index already drives.
     db
       .select({
         ideaId: creatorCastMember.ideaId,
         status: creatorCastMember.status,
+        sections: creatorCastMember.sections,
+        charge: creatorCastMember.charge,
         avatarHash: characterCard.avatarHash,
         cardId: characterLineage.currentCardId,
       })
@@ -261,15 +268,25 @@ export async function listIdeas(
       if (r.ideaId === idea.id) suggestionCounts[r.status] = r.n;
     }
     const builds = buildRollup.filter((b) => b.ideaId === idea.id);
-    const buildCounts: CreatorIdeaWire["buildCounts"] = {};
-    for (const b of builds) buildCounts[b.status] = (buildCounts[b.status] ?? 0) + 1;
+    let readyCount = 0;
+    let buildingCount = 0;
+    let stalledCount = 0;
+    for (const b of builds) {
+      if (b.status === "ready") readyCount++;
+      // The ONE predicate the sheet and the cast cell already answer with, so
+      // three surfaces can never disagree about whether work is still coming.
+      else if (buildIsWriting(buildSectionsSchema.parse(b.sections), b.charge)) buildingCount++;
+      else stalledCount++;
+    }
     return {
       ref: idea.shortId,
       text: idea.text,
       createdAt: idea.createdAt,
       lastOpenedAt: idea.lastOpenedAt,
       suggestionCounts,
-      buildCounts,
+      readyCount,
+      buildingCount,
+      stalledCount,
       castCount: builds.length,
       castAvatars: builds
         .slice(0, CAST_AVATAR_PREVIEW)

@@ -83,7 +83,7 @@ function IdeaRows({ ideas }: { ideas: CreatorIdeaWire[] }) {
       </h2>
       <ul className="flex flex-col gap-2.5">
         {ideas.map((idea) => {
-          const building = idea.buildCounts.draft ?? 0;
+          const building = idea.buildingCount;
           return (
             <li
               key={idea.ref}
@@ -101,6 +101,14 @@ function IdeaRows({ ideas }: { ideas: CreatorIdeaWire[] }) {
                   ⏳ {building} building
                 </span>
               ) : null}
+              {idea.stalledCount > 0 ? (
+                <Link
+                  href={creatorIdeaCastUrl(idea.ref)}
+                  className="shrink-0 whitespace-nowrap font-mono text-[10px] text-destructive underline decoration-border underline-offset-[3px]"
+                >
+                  ⚠ {idea.stalledCount} stalled · retry
+                </Link>
+              ) : null}
               <span className="shrink-0 whitespace-nowrap font-mono text-[10px] text-muted-foreground">
                 cast · {idea.castCount}
               </span>
@@ -110,11 +118,17 @@ function IdeaRows({ ideas }: { ideas: CreatorIdeaWire[] }) {
               >
                 open cast
               </Link>
+              {/* NOT "＋ more": this is a LINK, and the identically-labelled
+                  control on /ideas is a button that actually deals a hand. The
+                  mismatch landed people on the suggestions screen expecting new
+                  cards, and when every card of the idea was already picked they
+                  met an empty deck under a dead Build button. The label now
+                  names the destination; the priced ＋ more lives there. */}
               <Link
                 href={creatorIdeaUrl(idea.ref)}
                 className="shrink-0 rounded-lg border bg-card px-3 py-1.5 text-[11.5px] transition-colors hover:bg-accent pointer-coarse:min-h-11"
               >
-                ＋ more
+                suggestions
               </Link>
             </li>
           );
