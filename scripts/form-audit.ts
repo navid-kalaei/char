@@ -16,26 +16,20 @@
 // would mean an LLM pass over users' own content. So this only LISTS candidates
 // for the owner to judge and rebuild. No writes, no `--write` flag, no spend.
 //
-// The marker list is a deliberately dumb lexical filter — it over-reports, and
-// that is the right failure direction for a hand-reviewed list.
-// ponytail: regex over idea text; if the list ever gets long enough to be
-// unreadable, the upgrade is a classifier pass, not a longer regex.
+// The marker list lives in src/lib/images/visual-identity.ts and is SHARED with
+// the runtime repair, so the census and the fix can never disagree about what
+// counts as non-baseline.
 
 import { ensureDatabaseUrl } from "./test-support.ts";
 ensureDatabaseUrl();
 
-/** Lowercase substrings that suggest the idea was not an ordinary human. */
-const MARKERS = [
-  "futa", "futanari", "dickgirl", "hermaphrodite", "intersex",
-  "angel", "demon", "devil", "succubus", "incubus", "vampire", "werewolf",
-  "elf", "orc", "dragon", "naga", "mermaid", "siren", "fairy", "fae",
-  "anthro", "furry", "catgirl", "nekomimi", "kitsune", "foxgirl", "wolf girl",
-  "android", "robot", "cyborg", "alien", "ghost", "spirit", "goddess", "god ",
-  "monster", "slime", "harpy", "centaur", "minotaur", "tail", "wings", "horns",
-];
 
 async function main(): Promise<void> {
   const { pgPool } = await import("@/lib/auth/db");
+  // ONE definition, shared with `repairBlueprintForm` (fragility rule 3): the
+  // census and the repair must agree on what counts as non-baseline, or the
+  // audit reports rows the repair would have fixed and vice versa.
+  const { detectBodyForm } = await import("@/lib/images/visual-identity");
   const { db } = await import("@/db");
   const { creatorCastMember, creatorIdea } = await import("@/db/schema/creator");
   const { and, eq, isNotNull, sql } = await import("drizzle-orm");
@@ -62,14 +56,14 @@ async function main(): Promise<void> {
     );
 
   const hits = rows
-    .map((r) => ({ ...r, matched: MARKERS.filter((m) => r.idea.toLowerCase().includes(m)) }))
-    .filter((r) => r.matched.length > 0);
+    .map((r) => ({ ...r, matched: detectBodyForm(r.idea) }))
+    .filter((r): r is (typeof rows)[number] & { matched: string } => r.matched !== null);
 
   console.log(`Scanned ${rows.length} pinned character(s) with no \`visual.form\`.`);
   console.log(`${hits.length} whose idea text mentions a non-human marker:\n`);
   for (const h of hits) {
     console.log(`  ${h.shortId}  (member ${h.memberId}, user ${h.userId})`);
-    console.log(`    matched: ${h.matched.join(", ")}`);
+    console.log(`    matched: ${h.matched}`);
     console.log(`    idea:    ${h.idea.replace(/\s+/g, " ").slice(0, 160)}`);
     if (h.look) console.log(`    look:    ${h.look.slice(0, 120)}`);
     console.log("");

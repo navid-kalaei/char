@@ -4,6 +4,7 @@ import {
   renderVisualIdentity,
   visualIdentityPatchSchema,
   visualIdentitySchema,
+  detectBodyForm,
   type VisualIdentity,
 } from "@/lib/images/visual-identity";
 
@@ -65,6 +66,22 @@ describe("form — the open half beside the closed subject anchor", () => {
     expect(visualIdentitySchema.parse({ ...v, form: "  winged angel  " }).form).toBe("winged angel");
     expect(visualIdentityPatchSchema.safeParse({ form: "anthro fox" }).success).toBe(true);
     expect(visualIdentityPatchSchema.safeParse({ gender: "futa" }).success).toBe(false);
+  });
+});
+
+describe("detectBodyForm — the recovery seam", () => {
+  it("finds the marker `presence.body` names", () => {
+    expect(detectBodyForm("Tall and broad, heavy chest — a futa: she has both")).toBe("futa");
+    expect(detectBodyForm("soft, curvy; cock half-hard against her thigh")).toBe("cock");
+    expect(detectBodyForm("white wings folded tight against her back")).toBe("wings");
+  });
+  it("stays silent on a baseline human body — it must never INVENT a trait", () => {
+    expect(detectBodyForm("Tall, full-hipped, strong swimmer's shoulders, full breasts")).toBeNull();
+    expect(detectBodyForm("soft and warm, wide hips, heavy chest under loose clothes")).toBeNull();
+  });
+  it("is word-bounded, so ordinary prose does not trip it", () => {
+    // "detail" contains "tail", "surface" contains "fae" — both must stay null.
+    expect(detectBodyForm("she remembers every detail of that surface")).toBeNull();
   });
 });
 

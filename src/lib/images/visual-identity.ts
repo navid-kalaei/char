@@ -50,6 +50,38 @@ export const visualIdentitySchema = z.object({
 });
 export type VisualIdentity = z.infer<typeof visualIdentitySchema>;
 
+// ── `form` recovery ──────────────────────────────────────────────────────────
+// Measured 2026-09-07 over 17 built characters: `presence.body` carried the
+// trait 14/17, `visual.form` only 6/17, and `form` was NEVER set without `body`
+// also being set. So `body` is the reliable channel and `form` is a lossy copy
+// of it — and only `form` reaches an image. These markers are the seam that
+// recovers one from the other, and they are also what `npm run audit:form`
+// censuses, so they live here (pure + client-safe) and have exactly ONE
+// definition.
+// ponytail: a lexical list, deliberately over-inclusive — it decides whether to
+// COPY a fact the model already wrote, never whether to invent one, so a false
+// positive costs a redundant tag and a false negative costs what we have today.
+// The upgrade path is a classifier, not a longer list.
+export const NON_BASELINE_BODY_MARKERS = [
+  "futa", "futanari", "dickgirl", "hermaphrodite", "intersex",
+  "angel", "demon", "devil", "succubus", "incubus", "vampire", "werewolf",
+  "elf", "orc", "dragon", "naga", "mermaid", "siren", "fairy", "fae",
+  "anthro", "furry", "catgirl", "nekomimi", "kitsune", "foxgirl", "wolf girl",
+  "android", "robot", "cyborg", "alien", "ghost", "spirit", "goddess",
+  "monster", "slime", "harpy", "centaur", "minotaur",
+  "cock", "penis", "horns", "wings", "tail",
+] as const;
+
+/** The first marker `text` mentions, or null. Word-boundary matched so "tail"
+ *  does not fire on "detail" and "fae" not on "fae" inside "surface". */
+export function detectBodyForm(text: string): string | null {
+  const t = text.toLowerCase();
+  for (const m of NON_BASELINE_BODY_MARKERS) {
+    if (new RegExp(`\\b${m.replace(/\s/g, "\\s+")}\\b`).test(t)) return m;
+  }
+  return null;
+}
+
 /** A studio trait-change proposal: any subset of the traits. STRICT so a
  *  hallucinated key (`gender`, `pose`) is rejected, never silently dropped. */
 export const visualIdentityPatchSchema = visualIdentitySchema.partial().strict();
