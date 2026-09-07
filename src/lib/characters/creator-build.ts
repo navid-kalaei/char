@@ -1938,7 +1938,13 @@ async function settleOrRelease(
   sections: CreatorBuildSections,
 ): Promise<void> {
   if (money.charge !== "held" || !money.reserveId) return;
-  const landed = CREATOR_BUILD_SECTIONS.some((s) => sections[s]?.state === "done");
+  // TEXT_SECTIONS, not CREATOR_BUILD_SECTIONS: `portrait` is in the latter, and
+  // the portrait can land WITHOUT any text. `ensureBlueprint` persists `look`
+  // before the identity card apply, so an apply failure leaves `build.look` set,
+  // the resume `kickPortrait()` passes its `!build.look` guard, the picture
+  // renders, and this settled the FULL flat price for a character with a face
+  // and zero words. Text is what the user bought.
+  const landed = TEXT_SECTIONS.some((s) => sections[s]?.state === "done");
   if (landed) {
     const meta = settleMeta(build);
     const cogs = settleCogs(money);
