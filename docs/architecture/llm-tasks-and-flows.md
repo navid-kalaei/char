@@ -263,7 +263,7 @@ All direct structured calls, temp 0.8, 60 s, `STAGE_ATTEMPTS = 3` walking `[char
 
 | Task | Vars (all untrusted) | Output schema | Lands (card = `updateCharacterCard` CAS snapshot) |
 |---|---|---|---|
-| `creator_build_blueprint` | `idea` = idea text; `concept` = `conceptBlock(suggestion)` = `"<name> — <hook>\n<blurb>\ntags: a, b"` or `""` as-written | `{identity{name,age,pronouns,hook,tags 1..6}, logline ≤300, canon_facts 5..8 ×≤300, voice{register, tics 1..5, calibration_line}, look ≤300, scenario_seed ≤1000, opening_angles exactly 3, lore_seeds? 4..8, tone 1..6, visual{age_look, hair, eyes, skin, build, marks ≤3, outfit}, register ∈ CREATOR_REGISTERS (wholesome\|sensual\|explicit), frame{relationship, reader_role, taboo\|null}, desire{want, dynamic, pace, kinks ≤6, turn_ons ≤6, turn_offs ≤6, cost, breaking_point, aftercare}, presence{body, flirt_style, heat_voice\|null}}` — the register/frame/desire/presence blocks are the flaws-audit §4 pull-through: the idea's named kinks/desires land here VERBATIM (LOCKED), and every expansion writes at `register` (`REGISTER_RULE` + `REGISTER_LEVELS` in every creator template; guarded by `creator-register.test.ts`) | `creator_cast_member.blueprint` (whole JSON, persisted BEFORE apply); `visual` iff empty (the pinned `VisualIdentity`, `images/visual-identity.ts` — replaced the free-text `look` 2026-09-06; the `look` column is now DERIVED from it via `renderVisualIdentity(…, "prose", {outfit:true})` and lands once); stored rows are read through `storedBlueprintSchema` (lenient `visual`); card `name`, `tags`, `identity{age,pronouns,hook}` → section `identity` |
+| `creator_build_blueprint` | `idea` = idea text; `concept` = `conceptBlock(suggestion)` = `"<name> — <hook>\n<blurb>\ntags: a, b"` or `""` as-written | `{identity{name,age,pronouns,hook,tags 1..6}, logline ≤300, canon_facts 5..8 ×≤300, voice{register, tics 1..5, calibration_line}, look ≤300, scenario_seed ≤1000, opening_angles exactly 3, lore_seeds? 4..8, tone 1..6, visual{form? ≤60, age_look, hair, eyes, skin, build, marks ≤3, outfit}, register ∈ CREATOR_REGISTERS (wholesome\|sensual\|explicit), frame{relationship, reader_role, taboo\|null}, desire{want, dynamic, pace, kinks ≤6, turn_ons ≤6, turn_offs ≤6, cost, breaking_point, aftercare}, presence{body, flirt_style, heat_voice\|null}}` — the register/frame/desire/presence blocks are the flaws-audit §4 pull-through: the idea's named kinks/desires land here VERBATIM (LOCKED), and every expansion writes at `register` (`REGISTER_RULE` + `REGISTER_LEVELS` in every creator template; guarded by `creator-register.test.ts`) | `creator_cast_member.blueprint` (whole JSON, persisted BEFORE apply); `visual` iff empty (the pinned `VisualIdentity`, `images/visual-identity.ts` — replaced the free-text `look` 2026-09-06; the `look` column is now DERIVED from it via `renderVisualIdentity(…, "prose", {outfit:true})` and lands once); stored rows are read through `storedBlueprintSchema` (lenient `visual`); card `name`, `tags`, `identity{age,pronouns,hook}` → section `identity` |
 | `creator_build_profile` | `blueprint` = `JSON.stringify(blueprint)` | `{description proseField(6000), personality proseField(4000)}` (min 40 chars + terminal punctuation) | card `description`, `personality` → sections `description`+`personality` (fail together) |
 | `creator_build_opening` | `blueprint`, `angle_main` = `opening_angles[0]` | `{story, firstMessage}` proseField(6000) | card `scenario`, `firstMessage` → section `story` |
 | `creator_build_greetings` | `blueprint`, `angle_main`, `angle_alt1` = `[1]`, `angle_alt2` = `[2]` | `{alternateGreetings exactly 2}` | with dialogue → card `alternateGreetings`, `messageExample` → section `voice` (both calls must succeed) |
@@ -273,6 +273,16 @@ All direct structured calls, temp 0.8, 60 s, `STAGE_ATTEMPTS = 3` walking `[char
 ### 3.9 Chained reroll stages (tasks 12–17) — `rerollSection` (`creator-build.ts:1944`)
 
 Executed by **`runTask`** (user-metered per token, `llm_task` bucket, no retries, reasoning NOT disabled, lenient output schemas), `sessionId: build:<memberId>`, no flowId. Variables from `stageVariables` — idea + concept + `identityLine(character)` (`"<name> · <age> · <pronouns> — <hook> — tags: …"`) + the **finished card's** upstream fields, never the section's own text.
+
+Plus **`pinned`** on every one of the six — `pinnedCanonBlock(build.blueprint)`
+(`register` + `visual.form` + `presence.body`, `""` on a pre-blueprint row).
+Reroll parentage is the landed card, so a blueprint fact the card's prose only
+implies gets re-inferred, and can be re-inferred away: measured 2026-09-06, a
+`futanari` character whose idea text did not itself say so rerolled into
+"Woman, 38, dark hair" with the pinned block empty, and into "She's a futa, and
+she's never hidden it" with it. The six templates carry the block via
+`BUILD_PINNED_HEAD`; `creator_build_blueprint` deliberately does NOT (it writes
+these fields rather than reading them). Guarded by `creator-register.test.ts`.
 
 | Section → task | Vars | Output | Applies |
 |---|---|---|---|

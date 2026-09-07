@@ -291,8 +291,11 @@ fresh session): [`feature-prompts.md`](../archive/studio/feature-prompts.md).
   meant to keep. Both are server-side only; the client is sent no history at all.
 - **The character's look is pinned; the Studio explores it, never edits it**
   (visual consistency, 2026-09-06). A creator-built character carries a
-  structured `VisualIdentity` on `creator_cast_member.visual` (age look, hair,
-  eyes, skin, build, marks, default outfit — `src/lib/images/visual-identity.ts`)
+  structured `VisualIdentity` on `creator_cast_member.visual` (form, age look,
+  hair, eyes, skin, build, marks, default outfit — `src/lib/images/visual-identity.ts`;
+  `form` is the optional "what KIND of being are they" trait — futanari, winged
+  angel, anthro fox — rendered in SLOT 2, immediately after the subject anchor,
+  because the anchor's own vocabulary is closed to `1girl`/`1boy`/`1person`)
   plus `reference_image_id`, the generated image whose bytes are the CURRENT
   avatar (recorded by `applyImageAsAvatar`, the one avatar-apply core). On a
   studio turn for such a character:
