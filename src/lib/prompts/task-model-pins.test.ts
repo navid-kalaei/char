@@ -175,7 +175,8 @@ const FALLBACKS: Record<LlmTask, string[]> = {
   creator_build_story: ["char-prime"],
   creator_build_lore: ["char-prime"],
   creator_build_voice: ["char-prime"],
-  creator_build_blueprint: ["char-prime"],
+  // Three shots: attempt 3 used to repeat attempt 2's model (see tasks.ts).
+  creator_build_blueprint: ["char-prime", "char-minimax"],
   creator_build_profile: ["char-prime"],
   creator_build_opening: ["char-prime"],
   creator_build_greetings: ["char-prime"],
@@ -210,7 +211,7 @@ describe("task fallback chains", () => {
       const def = TASK_DEFS[task];
       expect(def.fallbackModels, `"${task}" lists its own pin as a fallback`).not.toContain(def.model);
       for (const id of def.fallbackModels) {
-        expect(["char-concept", "char-prime", "char-screen"], `"${task}" falls back to unknown id ${id}`).toContain(id);
+        expect(["char-concept", "char-prime", "char-screen", "char-minimax"], `"${task}" falls back to unknown id ${id}`).toContain(id);
       }
     }
   });

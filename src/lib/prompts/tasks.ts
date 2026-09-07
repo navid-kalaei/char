@@ -1675,7 +1675,14 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
       closing("blueprint JSON"),
     ].join("\n"),
     model: "char-concept",
-    fallbackModels: ["char-prime"],
+    // THREE distinct models, not two: `generateStageObject` walks
+    // `chain[min(attempt-1, len-1)]`, so with one fallback attempt 3 merely
+    // repeated attempt 2 on the same backend — the blueprint failed 3x in
+    // production having really had only two shots. minimax-m3 is a different
+    // family from glm-5.2 and aion-2.0 (same credential, so this buys model
+    // diversity, not provider diversity). Widened HERE only: the blueprint
+    // blocks every other section, so it is the one whose failure kills a card.
+    fallbackModels: ["char-prime", "char-minimax"],
     description:
       "INTERNAL — Creator blueprint (rework Phase 3+): the one canon call every section expands from in parallel (src/lib/characters/creator-build.ts). Platform-paid inside the flat build price.",
     variables: z.object({ idea: ideaVar, concept: conceptVar }),
