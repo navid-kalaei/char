@@ -104,8 +104,12 @@ export const generatedImage = pgTable(
 export const IMAGE_RENDER_TASK_STATUSES = ["running", "pending", "delivered", "failed", "expired"] as const;
 export type ImageRenderTaskStatus = (typeof IMAGE_RENDER_TASK_STATUSES)[number];
 const TASK_STATUSES = IMAGE_RENDER_TASK_STATUSES.map((s) => `'${s}'`).join(", ");
-/** Which caller owns the delivered image — the sweeper dispatches on it. */
-export const IMAGE_RENDER_TASK_ORIGINS = ["images", "studio_turn"] as const;
+/** Which caller owns the delivered image — the sweeper dispatches on it.
+ *  `creator_build` = a cast member's FIRST portrait (platform-paid, so the row
+ *  carries no reserve): the build hands the job off rather than cancelling it,
+ *  because a cancelled render throws away the worker cold start and its retry
+ *  pays for another one. */
+export const IMAGE_RENDER_TASK_ORIGINS = ["images", "studio_turn", "creator_build"] as const;
 export type ImageRenderTaskOrigin = (typeof IMAGE_RENDER_TASK_ORIGINS)[number];
 const TASK_ORIGINS = IMAGE_RENDER_TASK_ORIGINS.map((s) => `'${s}'`).join(", ");
 

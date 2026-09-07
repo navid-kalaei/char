@@ -828,6 +828,103 @@ async function main() {
     );
   }
 
+  // --- 4c-bis. The first portrait is DURABLE: handed off, never cancelled -----
+  // 2026-09-07. `runFirstPortrait` used to let its deadline CANCEL the provider
+  // job. On a scale-to-zero serverless endpoint the deadline is spent almost
+  // entirely on a worker cold start, so the cancel threw the boot away and the
+  // free retry paid for a second one from zero — measured 352 s and no image on
+  // a real build. It now hands the job to the render-task sweeper instead. The
+  // two things that have to hold: the section STAYS `running` (the pass's
+  // interrupted-sweep must not demote a handed-off render into a lie), and the
+  // sweeper's late verdict is what settles the portrait and flips the member.
+  {
+    const { sweepImageRenderTasks } = await import("../src/lib/images/render-tasks.ts");
+    /** Put a member back where a handoff leaves it: text landed, portrait
+     *  failed and retryable, still a DRAFT waiting on a verdict. */
+    const armPortraitRetry = async (memberId: string, outfit: string): Promise<void> => {
+      const m = await store.getMember(USER_A, memberId);
+      if (!m) throw new Error("fixture: member vanished");
+      await store.setBuildState(USER_A, memberId, {
+        status: "draft",
+        sections: { ...m.sections, portrait: { state: "failed", error: "test", at: Date.now() } },
+      });
+      await setVisualOutfit(memberId, outfit);
+    };
+    const taskRowOf = async (memberId: string) =>
+      (
+        await pgPool.query<{ status: string; origin: string; task_id: string; reserve_id: string | null }>(
+          `SELECT status, origin, task_id, reserve_id FROM image_render_task WHERE origin_ref = $1 ORDER BY submitted_at DESC LIMIT 1`,
+          [memberId],
+        )
+      ).rows[0];
+
+    failEnv("");
+    const ideaD = (await store.createOrReopenIdea(USER_A, "a build whose portrait outlives its pass")).idea;
+    const kickedD = await builder.enqueueBuilds(USER_A, ideaD.id, { asWritten: true });
+    const bD = await memberOf(USER_A, kickedD.ok ? kickedD.members[0]?.memberRef : undefined);
+    if (!bD) throw new Error("durable-portrait build failed to enqueue");
+    await drain();
+    const avatarBefore = (await chars.getCharacterById(USER_A, bD.lineageId))?.avatarHash;
+    check("durable: the baseline build landed a portrait", Boolean(avatarBefore));
+
+    // 1. Handoff — the render outlives the request.
+    await armPortraitRetry(bD.id, "FAKE_IMAGE_PENDING oilskin coat");
+    check("durable: portrait retry accepted", (await builder.retryBuildSection(USER_A, bD.id, "portrait")).ok === true);
+    await drain();
+    const afterHandoff = await store.getMember(USER_A, bD.id);
+    check(
+      "durable: the handed-off section survives the pass as `running`, NOT `interrupted`",
+      afterHandoff?.sections.portrait?.state === "running" &&
+        afterHandoff.sections.portrait.error !== "interrupted",
+      JSON.stringify(afterHandoff?.sections.portrait),
+    );
+    check("durable: the member waits as a DRAFT for the real verdict", afterHandoff?.status === "draft");
+    const taskD = await taskRowOf(bD.id);
+    check(
+      "durable: a `pending` creator_build task owns the job id",
+      taskD?.status === "pending" && taskD.origin === "creator_build" && String(taskD.task_id).startsWith("fake-task-"),
+      JSON.stringify(taskD),
+    );
+    check("durable: platform-paid, so the task carries no wallet hold", taskD?.reserve_id === null);
+
+    // 2. The sweeper's late delivery finishes what the pass could not.
+    const sweptD = await sweepImageRenderTasks();
+    check("durable: the sweep delivers the late render", sweptD.delivered === 1, JSON.stringify(sweptD));
+    const doneD = await store.getMember(USER_A, bD.id);
+    check("durable: the portrait lands `done` after the pass ended", doneD?.sections.portrait?.state === "done");
+    check("durable: the late delivery flips the member READY", doneD?.status === "ready");
+    const avatarAfter = (await chars.getCharacterById(USER_A, bD.lineageId))?.avatarHash;
+    check(
+      "durable: the late render is applied as the avatar",
+      Boolean(avatarAfter) && avatarAfter !== avatarBefore,
+    );
+
+    // 3. A job the sweeper cannot deliver settles as a normal failed section —
+    //    a portrait never holds a finished character hostage.
+    await armPortraitRetry(bD.id, "FAKE_IMAGE_PENDING_FAIL oilskin coat");
+    check("durable-fail: portrait retry accepted", (await builder.retryBuildSection(USER_A, bD.id, "portrait")).ok === true);
+    await drain();
+    check(
+      "durable-fail: still handed off, still waiting",
+      (await store.getMember(USER_A, bD.id))?.sections.portrait?.state === "running",
+    );
+    const sweptF = await sweepImageRenderTasks();
+    check("durable-fail: the sweep marks the job failed", sweptF.failed === 1, JSON.stringify(sweptF));
+    const failedD = await store.getMember(USER_A, bD.id);
+    check("durable-fail: the portrait is a normal failed section", failedD?.sections.portrait?.state === "failed");
+    check("durable-fail: the member is READY anyway (a failed portrait settles)", failedD?.status === "ready");
+    check("durable: a second sweep finds nothing left open", (await sweepImageRenderTasks()).polled === 0);
+
+    // A handoff counts as a provider failure to the breaker ("the provider
+    // missed its deadline" — render.ts), so the two handoffs plus the swept
+    // failure above are BREAKER_THRESHOLD consecutive failures and would 503
+    // every render in the rest of this file for BREAKER_OPEN_MS. The image
+    // suite runs its breaker test last for the same reason; this block cannot,
+    // so it puts the streak back.
+    const { __resetFailureWatchForTest } = await import("../src/lib/images/failure-watch.ts");
+    __resetFailureWatchForTest();
+  }
+
   // --- 4d. Provider TIMEOUT → one free retry inside the same pass -------------
   // The 2026-08-23 incident shape: the fake times out ONCE per prompt, then
   // answers — the build must land the portrait with no human tap.

@@ -33,6 +33,7 @@ import { imagePath } from "@/lib/images/urls";
 import { nowMs } from "@/lib/now";
 import { newPublicId } from "@/lib/short-id";
 import { attachDeliveredStudioImage } from "@/lib/studio/turns";
+import { attachDeliveredBuildPortrait, failBuildPortrait } from "@/lib/characters/creator-build";
 import { postDiscordBilling, reportError } from "@/lib/report-error";
 
 /** How long a task may stay open before the sweeper cancels it and releases
@@ -275,6 +276,7 @@ async function sweepOne(row: TaskRow, now: number): Promise<"delivered" | "faile
     // Nothing to deliver against — release the hold, record the failure.
     if (row.reserveId) await releaseReserve(row.userId, row.reserveId).catch(() => {});
     await finish(row, "failed", null, "Something went wrong on our side.");
+    await notifyBuildPortraitFailure(row, "generation_failed");
     reportError("images.render-tasks/orphan", new Error(`task ${row.id}: model ${row.modelId} gone or params unparseable`));
     return "failed";
   }
@@ -288,6 +290,7 @@ async function sweepOne(row: TaskRow, now: number): Promise<"delivered" | "faile
     timeout.name = "TimeoutError";
     await recordRenderFailure(ctx, timeout, track);
     await finish(row, "expired", null, null);
+    await notifyBuildPortraitFailure(row, "generation_timeout");
     postDiscordBilling(
       `⏱ **[${process.env.CHAR_ENV || "dev"}] image task expired** — provider ${row.provider} job ${row.taskId} never completed in ${Math.round(TASK_RETENTION_MS / 60_000)} min; hold released.`,
     );
@@ -299,6 +302,7 @@ async function sweepOne(row: TaskRow, now: number): Promise<"delivered" | "faile
   if (poll.state === "failed") {
     await recordRenderFailure(ctx, new Error(poll.reason), track);
     await finish(row, "failed", null, "Something went wrong on our side.");
+    await notifyBuildPortraitFailure(row, "generation_failed");
     return "failed";
   }
 
@@ -309,11 +313,13 @@ async function sweepOne(row: TaskRow, now: number): Promise<"delivered" | "faile
   } catch (err) {
     const failure = await recordRenderFailure(ctx, err, track);
     await finish(row, "failed", null, failure.message);
+    await notifyBuildPortraitFailure(row, "generation_failed");
     return "failed";
   }
   if (!result.ok) {
     // screen_refused: refunded + purged inside the tail; surface the reason.
     await finish(row, "failed", null, result.message);
+    await notifyBuildPortraitFailure(row, result.code);
     return "failed";
   }
   await finish(row, "delivered", result.id, null);
@@ -322,5 +328,23 @@ async function sweepOne(row: TaskRow, now: number): Promise<"delivered" | "faile
       reportError("images.render-tasks/attach", err, { turnId: row.originRef }),
     );
   }
+  if (row.origin === "creator_build" && row.originRef) {
+    // The build's pass ended long ago; this applies the avatar, lands the
+    // portrait section and flips the member ready.
+    await attachDeliveredBuildPortrait(row.userId, row.originRef, result.ref).catch((err: unknown) =>
+      reportError("images.render-tasks/attach-build", err, { memberId: row.originRef }),
+    );
+  }
   return "delivered";
+}
+
+/** Every non-delivery exit of `sweepOne` tells a waiting creator build, so a
+ *  handed-off portrait can never leave the member stuck `running` forever —
+ *  that state is what makes the sheet and the cast cell keep watching. A failed
+ *  portrait is a settled portrait: the build flips ready with an inline retry. */
+async function notifyBuildPortraitFailure(row: TaskRow, code: string): Promise<void> {
+  if (row.origin !== "creator_build" || !row.originRef) return;
+  await failBuildPortrait(row.userId, row.originRef, code).catch((err: unknown) =>
+    reportError("images.render-tasks/fail-build", err, { memberId: row.originRef }),
+  );
 }

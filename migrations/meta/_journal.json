@@ -582,6 +582,13 @@
       "when": 1788723650645,
       "tag": "0082_lively_paibok",
       "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1788764306714,
+      "tag": "0083_durable_build_portrait",
+      "breakpoints": true
     }
   ]
 }

@@ -97,7 +97,7 @@ import { normalizeCharacterCard, type CharacterCardInput } from "@/lib/character
 import { normalizeDialogueQuotes } from "@/lib/prompts/dialogue-quotes";
 import { rejectsReasoningKnob } from "@/lib/prompts/task-call";
 import { getLineage } from "@/lib/characters/character-store";
-import { createCastMember, getIdea } from "@/lib/characters/creator-store";
+import { createCastMember, getIdea, getMember } from "@/lib/characters/creator-store";
 import {
   buildSectionsSchema,
   CREATOR_BUILD_PRICE_MICRO,
@@ -219,7 +219,13 @@ const BUILD_MAX_CONCURRENT = numEnv(process.env.CHAR_CREATOR_BUILD_MAX_CONCURREN
  *  RESERVE_TTL_MIN (10 min). */
 const PORTRAIT_TIMEOUT_MS = 150_000;
 /** One free retry when the FIRST attempt timed out (the hold was released, a
- *  retry costs nothing extra; the seed is frozen so the result is faithful). */
+ *  retry costs nothing extra; the seed is frozen so the result is faithful).
+ *
+ *  NARROWED by the durable handoff (2026-09-07): a render that misses the wall
+ *  clock now comes back `pending`, not `timedOut`, so this no longer re-fires
+ *  on a slow render — which is the whole point. It was the second cold start.
+ *  What is left for it is the case where `/run` itself never answered, so there
+ *  is no job id to hand off and nothing was started to wait for. */
 const PORTRAIT_TIMEOUT_RETRIES = 1;
 /** Per-process cap on first-portrait renders IN FLIGHT — the burst brake. A
  *  4-way fan-out is what stalled the provider queue; two at a time keeps every
@@ -1450,6 +1456,12 @@ export async function runBuild(build: BuildRow): Promise<void> {
     return next;
   };
 
+  /** Sections whose provider job outlived this pass and now belong to the
+   *  render-task sweeper. They must survive the interrupted-sweep below —
+   *  local, not a DB read, because a process that dies never reaches that
+   *  sweep anyway. */
+  const handedOff = new Set<CreatorBuildSection>();
+
   const mark = async (
     section: CreatorBuildSection,
     state: "pending" | "running" | "done" | "failed",
@@ -1588,7 +1600,7 @@ export async function runBuild(build: BuildRow): Promise<void> {
       if (st === "done" || st === "running") return;
       if (!build.look) return;
       pendingWork.push(
-        runFirstPortrait(userId, build, money, mark, serialized).catch((err) => {
+        runFirstPortrait(userId, build, money, mark, serialized, handedOff).catch((err) => {
           reportError("creator.build/portrait", err, { userId, lineageId });
         }),
       );
@@ -2038,6 +2050,9 @@ async function runFirstPortrait(
     error?: string | null,
   ) => Promise<void>,
   serialized: <T>(fn: () => Promise<T>) => Promise<T>,
+  /** The pass's set of sections handed to the render-task sweeper — see the
+   *  `pending` branch below and the interrupted-sweep in `finally`. */
+  handedOff: Set<CreatorBuildSection>,
 ): Promise<void> {
   await mark("portrait", "running");
   if (!build.portraitModelId || build.portraitSeed === null) {
@@ -2085,10 +2100,33 @@ async function runFirstPortrait(
       orientation: "portrait",
       platformPaid: true,
       timeoutMs: PORTRAIT_TIMEOUT_MS,
+      // DURABLE (2026-09-07). Without this the deadline CANCELS the provider
+      // job — and on a scale-to-zero serverless endpoint the deadline is spent
+      // almost entirely on someone else's worker cold start, so the cancel
+      // throws away ~100 s of boot and the free retry pays for a SECOND cold
+      // start from zero. Measured on member 5mmkkahsb4z9: two attempts, two
+      // fresh workers, 352 s, no image — the second worker reached its first
+      // denoise step 98 s after being created and was killed 36 s later.
+      // Handing the job off instead is strictly better here: a build is a
+      // detached queue runner, so there is nobody waiting on the response, and
+      // the sweeper delivers through the SAME tail (deliver.ts) at whatever
+      // moment the render actually lands.
+      durable: { origin: "creator_build", originRef: build.id },
     });
   let result = await withPortraitSlot(render);
   for (let i = 0; i < PORTRAIT_TIMEOUT_RETRIES && !result.ok && result.timedOut; i++) {
     result = await withPortraitSlot(render);
+  }
+  if (!result.ok && result.code === "pending") {
+    handedOff.add("portrait");
+    // The job outlived our wall clock and the sweeper owns it now. The section
+    // stays `running` on purpose: it is the state that says "a writer holds
+    // this", the demote-to-`interrupted` sweep in the pass's `finally` skips a
+    // section with an open task, `buildHasWorkPending` keeps the watchers
+    // watching, and `portraitSettled` stays false so the build waits for the
+    // real verdict. `attachDeliveredBuildPortrait` / `failBuildPortrait` below
+    // are the two ways out.
+    return;
   }
   if (!result.ok) {
     await mark("portrait", "failed", result.code);
@@ -2857,4 +2895,62 @@ export async function getMemberDetail(
       portraitBatchMicro: model ? model.priceMicroPerImage * PORTRAIT_BATCH_SIZE : null,
     },
   };
+}
+
+// ── Durable first portrait: the two ways a handed-off render comes back ──────
+// Both are called by the render-task sweeper (images/render-tasks.ts), never by
+// a request. They are idempotent — the sweeper may retry a tick — and each ends
+// by re-checking the ready gate, because the pass that started the build is long
+// gone and `flipReadyAndNotify` is guarded on `draft`.
+
+/** The sweeper delivered the first portrait after the build's pass ended: apply
+ *  it as the avatar, land the section, and flip the build ready if the text was
+ *  already done. The COGS of a late render is NOT added to the build's settle —
+ *  that settle closed with the pass — so a handed-off portrait under-reports
+ *  platform cost by one render; the `generated_image` row still carries it. */
+export async function attachDeliveredBuildPortrait(
+  userId: string,
+  memberId: string,
+  imageRef: string,
+): Promise<void> {
+  const build = await getMember(userId, memberId);
+  if (!build) return;
+  if (build.sections.portrait?.state === "done") return; // a re-swept tick
+  // The humane ref (§10 A2), exactly like the in-request path one screen up.
+  const applied = await applyImageAsAvatar(userId, imageRef, {
+    kind: "character",
+    characterLineageId: build.lineageId,
+  });
+  if (!applied.ok) {
+    // The render EXISTS (gallery + bytes) — only the avatar apply lost. Landing
+    // the section anyway keeps "never avatar-less" honest via the candidate tap,
+    // the same call the in-request path makes.
+    reportError("creator.build/avatar-late", new Error(applied.code), { userId, memberId });
+  }
+  await mergeSection(userId, memberId, "portrait", { state: "done", error: null });
+  await settleLatePortrait(userId, memberId, build.lineageId);
+}
+
+/** The sweeper could not deliver (provider failure, screen refusal, or the task
+ *  expired): the portrait is a normal failed section with its own retry, and the
+ *  build stops waiting — a failed portrait never blocks a finished character. */
+export async function failBuildPortrait(
+  userId: string,
+  memberId: string,
+  code: string,
+): Promise<void> {
+  const build = await getMember(userId, memberId);
+  if (!build) return;
+  if (build.sections.portrait?.state === "done") return;
+  await mergeSection(userId, memberId, "portrait", { state: "failed", error: code });
+  await settleLatePortrait(userId, memberId, build.lineageId);
+}
+
+/** The ready gate, re-run after a late portrait verdict. Same condition as the
+ *  in-pass check: every text section done, portrait settled either way. */
+async function settleLatePortrait(userId: string, memberId: string, lineageId: string): Promise<void> {
+  const build = await getMember(userId, memberId);
+  if (!build || build.status === "ready") return;
+  if (!TEXT_SECTIONS.every((s) => build.sections[s]?.state === "done")) return;
+  await flipReadyAndNotify(userId, memberId, lineageId);
 }
