@@ -513,6 +513,29 @@ export function conceptBlock(
   return `${s.name} — ${s.hook}\n${s.blurb}${whoLine}${tags}`;
 }
 
+/** The blueprint facts a REROLL would otherwise lose, as one prompt block.
+ *
+ *  The legacy per-section tasks are parented from the idea + the landed card,
+ *  never from the blueprint — so anything the blueprint pinned but the card's
+ *  prose only implies gets re-inferred, and can be re-inferred away. That is
+ *  how a futa rerolled back into a plain woman: `visual.form` and the anatomy
+ *  in `presence.body` live nowhere in `identityLine`.
+ *
+ *  Deliberately NOT the whole blueprint (that is `bpJson()`, for the expansion
+ *  writers): a reroll is parented from the landed card by design, and this adds
+ *  back only the two fields a section can silently drop. "" when the row has no
+ *  parseable blueprint — every legacy build predates the column. */
+export function pinnedCanonBlock(bp: StoredBlueprint | null): string {
+  if (!bp) return "";
+  const form = bp.visual?.form?.trim();
+  const body = bp.presence.body.trim();
+  return [
+    `register: ${bp.register}`,
+    ...(form ? [`form (what kind of being they are): ${form}`] : []),
+    ...(body ? [`body: ${body}`] : []),
+  ].join("\n");
+}
+
 /** The landed identity as one prompt line — what "parented from idea +
  *  identity" means concretely for every later stage and every reroll. */
 function identityLine(c: Character): string {
@@ -525,16 +548,26 @@ function identityLine(c: Character): string {
   return `${head}${hook}${tags}`;
 }
 
-/** The variables one stage's template consumes — the SAME builder for the
- *  build costume and the reroll costume, so the two can never drift. Each
- *  stage is parented from the idea + identity + its upstream sections, never
- *  from its own current text (a reroll is a fresh roll, not a paraphrase). */
+/** The variables one stage's template consumes. REROLL ONLY — `runBuild` runs
+ *  the blueprint→parallel tasks and has not called this since that rework.
+ *  Each stage is parented from the idea + identity + its upstream sections,
+ *  never from its own current text (a reroll is a fresh roll, not a
+ *  paraphrase) — plus `pinned`, the blueprint facts that parentage loses. */
 function stageVariables(
   section: TextSection,
-  ctx: { ideaText: string; concept: string; character: Character | null },
+  ctx: {
+    ideaText: string;
+    concept: string;
+    character: Character | null;
+    blueprint: StoredBlueprint | null;
+  },
 ): Record<string, string> {
   const c = ctx.character;
-  const base = { idea: ctx.ideaText, concept: ctx.concept };
+  const base = {
+    idea: ctx.ideaText,
+    concept: ctx.concept,
+    pinned: pinnedCanonBlock(ctx.blueprint),
+  };
   const identity = c ? identityLine(c) : "";
   switch (section) {
     case "identity":
@@ -2226,6 +2259,13 @@ export async function rerollSection(
           : null,
       ),
       character,
+      // Already in hand — `readBuildRow` selects every column. Parsed, not
+      // trusted: pre-rework rows have no blueprint, and a shape that no longer
+      // validates must degrade to "" rather than throw a reroll away.
+      // ponytail: an identity reroll rewrites the card's pronouns without
+      // writing them back to the blueprint, so this block can go stale after
+      // one. Pre-existing; fix by re-persisting the blueprint on that reroll.
+      blueprint: storedBlueprintSchema.safeParse(build.blueprint).data ?? null,
     });
     const run = await runTask({
       userId,
