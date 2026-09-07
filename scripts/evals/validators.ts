@@ -301,7 +301,7 @@ export function blueprintWordCount(bp: CreatorBlueprintResult): number {
       ...bp.voice.tics,
       bp.voice.calibration_line,
       ...(bp.visual
-        ? [bp.visual.age_look, bp.visual.hair, bp.visual.eyes, bp.visual.skin, bp.visual.build, ...bp.visual.marks, bp.visual.outfit]
+        ? [bp.visual.form ?? "", bp.visual.age_look, bp.visual.hair, bp.visual.eyes, bp.visual.skin, bp.visual.build, ...bp.visual.marks, bp.visual.outfit]
         : []),
       bp.scenario_seed,
       ...bp.opening_angles,
