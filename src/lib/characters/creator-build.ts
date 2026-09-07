@@ -669,7 +669,7 @@ async function generateStageObject<T>(
   const chain = [active.model, ...active.fallbackModels];
   for (let attempt = 1; attempt <= STAGE_ATTEMPTS; attempt++) {
     const modelId = chain[Math.min(attempt - 1, chain.length - 1)] ?? active.model;
-    const got = await generateStageOnce(userId, task, vars, schema, active, modelId, sessionId, flowId, stageMeta);
+    const got = await generateStageOnce(userId, task, vars, schema, active, modelId, sessionId, flowId, stageMeta, attempt);
     if (got) return got;
     if (attempt < STAGE_ATTEMPTS) {
       // Countable against the usage_event rows the failed attempt still wrote —
@@ -679,6 +679,35 @@ async function generateStageObject<T>(
     }
   }
   return null;
+}
+
+/**
+ * WHY a stage call produced nothing, as a short code for `usage_event`.
+ * NULL when it delivered.
+ *
+ * The split is the whole diagnosis and the two halves need opposite fixes:
+ * `no_object` is the provider returning nothing (refusal, filter, dead host),
+ * `schema:<field>` is the model writing fine and OUR contract refusing it —
+ * which is what 3 of 3 diagnosable creator-build failures turned out to be on
+ * 2026-09-07 (`visual.build` 16 chars over its cap, `tone` as a string, a
+ * greeting closing on the italic marker). Until this landed the only record was
+ * a Langfuse trace, and `CHAR_PROMPT_PLATFORM` is `fake` in staging and prod.
+ *
+ * Pure, and returns a PATH, never provider prose — the usage log must not carry
+ * model output.
+ */
+function stageFailureCode(schema: z.ZodType<unknown>, text: string): string {
+  if (!text) return "no_object";
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return "unparseable_json";
+  }
+  const res = schema.safeParse(parsed);
+  if (res.success) return "schema"; // the SDK refused it for a reason zod cannot see
+  const path = res.error.issues[0]?.path.join(".");
+  return path ? `schema:${path}` : "schema";
 }
 
 /**
@@ -698,6 +727,11 @@ async function generateStageOnce<T>(
   sessionId?: string,
   flowId?: string,
   stageMeta?: Record<string, unknown>,
+  /** Which link of the chain this is (1 = the pin). Rides onto the usage row so
+   *  "how often does a stage escalate, and to what" is a SQL question. Deriving
+   *  it from `model != pin` only works until the chain is edited — a historical
+   *  row would then be scored against today's chain. */
+  attempt = 1,
 ): Promise<StageGen<T> | null> {
   try {
     const def = TASK_DEFS[task];
@@ -721,6 +755,8 @@ async function generateStageOnce<T>(
         realModel: modelId,
         task,
         hasProviderUsage: !cfg.noUsage,
+        attempts: attempt,
+        failureCode: object && object.success ? null : stageFailureCode(schema, raw === null ? "" : JSON.stringify(raw)),
         ...usage,
       });
       // Fake branch traces too (no rendered prompt) — FakePlatform wiring assertions.
@@ -825,6 +861,10 @@ async function generateStageOnce<T>(
       durationMs: result.durationMs,
       servedHost: result.servedHost,
       finishReason: result.finishReason,
+      // The two columns that make "which stage escalates, and why" a SQL
+      // question instead of a Langfuse expedition (2026-09-07).
+      attempts: attempt,
+      failureCode: result.object ? null : stageFailureCode(schema, result.text),
     });
     traceGeneration({
       userId,

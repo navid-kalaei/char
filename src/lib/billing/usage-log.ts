@@ -21,6 +21,11 @@ import { USAGE_PAGE_SIZE, type UsageRow as UsageRowDTO, type UsageResult as Usag
 // typed handle here for the query builder.
 import { user } from "@/db/schema/auth";
 
+/** Ceiling on `failure_code` — a code plus a field path, never a provider
+ *  message. Long enough for `schema:visual.identity.pronouns`, short enough
+ *  that nothing narrative can be smuggled into the usage log. */
+const FAILURE_CODE_MAX = 120;
+
 /** The `usage_event.kind` value for a live chat turn. The Discover rankings and
  * the admin analytics interpolate this into their raw SQL (as a bound parameter)
  * — single-sourced here, next to the union, so a rename of the union member
@@ -50,6 +55,11 @@ export interface UsageEvent {
   servedHost?: string | null;
   finishReason?: string | null;
   attempts?: number | null;
+  /** WHY this billed call produced nothing — NULL when it delivered. A short
+   *  code, optionally `:<field>`: `no_object` (provider returned nothing) vs
+   *  `schema:visual.build` (good JSON, OUR contract refused it). `finish_reason`
+   *  cannot carry this: a miss finishes `stop`, exactly like a success. */
+  failureCode?: string | null;
   chatId?: string | null;
   /** The exact message this generation produced (ChatMessage.id), so the export
    * can attach per-message token/latency metrics. Null for the summariser and
@@ -151,6 +161,9 @@ export async function recordUsage(e: UsageEvent): Promise<void> {
         servedHost: e.servedHost ?? null,
         finishReason: e.finishReason ?? null,
         attempts: e.attempts != null ? Math.max(0, Math.round(e.attempts)) : null,
+        // Bounded here, not at the call sites: this is a CODE plus at most a
+        // field path, never a provider message (which could carry a key).
+        failureCode: e.failureCode ? e.failureCode.slice(0, FAILURE_CODE_MAX) : null,
       })
       // A re-processed window (same dedupKey) is a no-op — matches the wallet
       // debit's (source, refId) idempotency so the usage log can't double-count.
@@ -223,6 +236,14 @@ export function recordInternalTaskUsage(args: {
    *  pass them through. */
   servedHost?: string | null;
   finishReason?: string | null;
+  /** Which link of the task's model chain this call was (1 = the pin). Turns
+   *  "how often does this stage escalate, and to what" into a GROUP BY. */
+  attempts?: number | null;
+  /** WHY the call produced nothing — NULL when it delivered. A billed call that
+   *  returned no usable object is otherwise indistinguishable from a success in
+   *  this table: it finishes `stop` and costs the same. See the column comment
+   *  in db/schema/usage.ts. */
+  failureCode?: string | null;
 }): void {
   const base = quoteBaseCostMicro({
     providerCostUsd: args.costUsd,
@@ -249,6 +270,8 @@ export function recordInternalTaskUsage(args: {
     generationDurationMs: args.durationMs ?? null,
     servedHost: args.servedHost ?? null,
     finishReason: args.finishReason ?? null,
+    attempts: args.attempts ?? null,
+    failureCode: args.failureCode ?? null,
   });
 }
 
@@ -311,6 +334,7 @@ function rowFrom(r: Record<string, unknown>): UsageRow {
     servedHost: asStrOrNull(r.served_host),
     finishReason: asStrOrNull(r.finish_reason),
     attempts: asNumOrNull(r.attempts),
+    failureCode: asStrOrNull(r.failure_code),
   };
 }
 

@@ -98,6 +98,21 @@ export const usageEvent = pgTable(
     servedHost: text("served_host"),
     finishReason: text("finish_reason"),
     attempts: integer(),
+    // WHY a billed call produced nothing (2026-09-07). NULL = it delivered.
+    //
+    // Without this a failed generation is invisible to SQL: it is billed like
+    // any other, and `finish_reason` reads `stop` because the model finished
+    // normally — we just could not get a usable object out of it. The only
+    // record of the reason was the Langfuse trace, and `CHAR_PROMPT_PLATFORM`
+    // is `fake` in staging AND production, so in the environments that matter
+    // there was no record at all. A week of creator-build blueprint failures
+    // was undiagnosable for exactly that reason.
+    //
+    // Short CODE, optionally `:<field>` — `no_object` (the provider returned
+    // nothing) vs `schema:visual.build` (it returned good JSON and OUR contract
+    // refused it). That split is the whole diagnosis: the first is the model's
+    // problem, the second is ours, and they need opposite fixes.
+    failureCode: text("failure_code"),
   },
   (table) => [
     index("usage_event_created_idx").using(

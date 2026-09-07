@@ -778,6 +778,34 @@ async function main() {
         (rowsAfter["char-flash"] ?? 0) - (rowsBefore["char-flash"] ?? 0) === 1,
       JSON.stringify({ before: rowsBefore, after: rowsAfter }),
     );
+
+    // …and the ESCALATION IS QUERYABLE (2026-09-07). Both calls are billed, and
+    // until `attempts`/`failure_code` landed the failed one was indistinguishable
+    // from the good one in SQL — same `kind`, same task, `finish_reason = stop`
+    // on both, because the model finished normally and we just could not use the
+    // answer. The reason lived only in a Langfuse trace, and CHAR_PROMPT_PLATFORM
+    // is `fake` in staging AND production. This is the check that the two columns
+    // are actually written, not merely declared.
+    const escalation = (
+      await pgPool.query<{ model: string; attempts: number | null; failure_code: string | null }>(
+        `SELECT model, attempts, failure_code FROM usage_event
+          WHERE user_id = $1 AND task = 'creator_build_opening'
+          ORDER BY created_at DESC LIMIT 2`,
+        [USER_A],
+      )
+    ).rows;
+    const pinRow = escalation.find((r) => r.model === "char-concept");
+    const fbRow = escalation.find((r) => r.model === "char-flash");
+    check(
+      "telemetry: the failed PIN call records attempt 1 and WHY it produced nothing",
+      pinRow?.attempts === 1 && pinRow.failure_code === "no_object",
+      JSON.stringify(pinRow),
+    );
+    check(
+      "telemetry: the fallback that DELIVERED records attempt 2 and no failure",
+      fbRow?.attempts === 2 && fbRow.failure_code === null,
+      JSON.stringify(fbRow),
+    );
   }
 
   // --- 4c. READY needs the portrait SETTLED, not landed (owner ruling 2026-08-23):

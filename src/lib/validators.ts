@@ -489,6 +489,11 @@ export const UsageRowSchema = z.object({
   servedHost: z.string().nullable(),
   finishReason: z.string().nullable(),
   attempts: z.number().nullable(),
+  /** WHY a billed call produced nothing — NULL when it delivered. `no_object`
+   *  (the provider returned nothing) vs `schema:<field>` (good JSON, our
+   *  contract refused it). `finishReason` cannot say this: a miss finishes
+   *  `stop`, exactly like a success. */
+  failureCode: z.string().nullable(),
 });
 export type UsageRow = z.infer<typeof UsageRowSchema>;
 
