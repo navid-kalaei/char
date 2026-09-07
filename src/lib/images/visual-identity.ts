@@ -41,8 +41,14 @@ export const visualIdentitySchema = z.object({
   eyes: phrase(60),
   skin: phrase(60),
   /** Body type/height; the figure in plain words at sensual/explicit register,
-   *  neutral at wholesome (the register rule lives in the blueprint template). */
-  build: phrase(100),
+   *  neutral at wholesome (the register rule lives in the blueprint template).
+   *  160, not 100, for the same reason `eyes`/`skin` were widened a day earlier:
+   *  the model writes the whole figure as one clause ("tall, broad-shouldered,
+   *  strong hands, soft waist, heavy breasts, thick hips, futa — has both a cock
+   *  and a vulva" — 116 chars, live 2026-09-07) and the tight cap failed the
+   *  WHOLE blueprint, sending a good object to the fallback model. These are DB
+   *  safety ceilings, not copy limits; the template asks for the real length. */
+  build: phrase(160),
   /** 0–3 distinguishing marks or FIXED accessories ("scar over left eyebrow"). */
   marks: z.array(phrase(80)).max(3),
   /** DEFAULT wardrobe — the one field the studio varies freely per image. */

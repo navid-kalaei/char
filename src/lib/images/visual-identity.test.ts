@@ -100,6 +100,16 @@ describe("schemas", () => {
     const { outfit: _o, ...noOutfit } = v;
     expect(visualIdentitySchema.safeParse(noOutfit).success).toBe(false);
   });
+  it("accepts the whole figure as one clause — the cap is DB safety, not copy", () => {
+    // The exact string that failed a live blueprint on 2026-09-07 (116 chars):
+    // valid JSON, good content, and the 100-char cap sent the entire object to
+    // the fallback model. A cap that rejects what the template asks for costs a
+    // whole stage, not a field.
+    const figure =
+      "tall, broad-shouldered, strong hands, soft waist, heavy breasts, thick hips, futa — has both a cock and a vulva";
+    expect(figure.length).toBeGreaterThan(100);
+    expect(visualIdentitySchema.safeParse({ ...v, build: figure }).success).toBe(true);
+  });
   it("a patch is any subset, and a hallucinated key is rejected", () => {
     expect(visualIdentityPatchSchema.safeParse({ hair: "silver hair" }).success).toBe(true);
     expect(visualIdentityPatchSchema.safeParse({ gender: "male" }).success).toBe(false);
