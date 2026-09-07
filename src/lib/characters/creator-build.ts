@@ -817,13 +817,20 @@ async function generateStageOnce<T>(
       hasProviderUsage: result.hasProviderUsage,
       costUsd: result.costUsd,
       durationMs: result.durationMs,
+      servedHost: result.servedHost,
+      finishReason: result.finishReason,
     });
     traceGeneration({
       userId,
       task,
       model: model.id,
       input: `${rendered.system}\n\n${rendered.user}`,
-      output: result.object ? JSON.stringify(result.object) : null,
+      // On a miss, trace the REJECTED TEXT rather than null. `structuredGenerate
+      // WithModel` swallows NoObjectGeneratedError and hands back `text`, so a
+      // "no_object" is usually the model writing fine and OUR schema refusing it
+      // — and tracing null threw away the only evidence of which field. That is
+      // why a week of these failures was undiagnosable.
+      output: result.object ? JSON.stringify(result.object) : result.text || null,
       sessionId,
       flowId,
       flowName: "creator_build",
@@ -833,7 +840,14 @@ async function generateStageOnce<T>(
       costMicro: result.costUsd != null ? Math.round(result.costUsd * MICRO_PER_USD) : null,
       durationMs: result.durationMs,
       metadata: { servedModel: primary.model, ...stageMeta },
-      ...(result.object ? {} : { level: "ERROR" as const, statusMessage: `no_object: ${result.finishReason ?? "unknown"}` }),
+      ...(result.object
+        ? {}
+        : {
+            level: "ERROR" as const,
+            // `textLen` separates the two causes at a glance: 0 = the provider
+            // really returned nothing (refusal/filter); >0 = we rejected it.
+            statusMessage: `no_object: ${result.finishReason ?? "unknown"} (textLen=${result.text.length})`,
+          }),
     });
     if (!result.object) {
       // The miss `STAGE_ATTEMPTS` exists for: the platform paid for this call and
@@ -841,7 +855,11 @@ async function generateStageOnce<T>(
       // ran to the cap is a truncation (raise the cap / reasoning multiplier),
       // while a short one is a refusal or a schema miss — different fixes.
       console.warn(
-        `[creator-build] ${task} produced no object (model=${model.id}, completion=${result.completionTokens})`,
+        `[creator-build] ${task} produced no object (model=${model.id}, completion=${result.completionTokens}, ` +
+          `finish=${result.finishReason ?? "unknown"}, textLen=${result.text.length})` +
+          // A schema rejection is OUR bug and is fixable; an empty body is the
+          // provider's. They are indistinguishable without this line.
+          (result.text.length > 0 ? ` — SCHEMA REJECTED a ${result.text.length}-char body` : " — provider returned NOTHING"),
       );
       return null;
     }

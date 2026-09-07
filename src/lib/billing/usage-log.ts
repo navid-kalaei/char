@@ -214,6 +214,15 @@ export function recordInternalTaskUsage(args: {
    *  task rows have NULL generation_duration_ms and per-stage latency (e.g.
    *  "how slow is the voice model, p95?") is unanswerable from usage_event. */
   durationMs?: number | null;
+  /** The backend host that actually served, and how the completion ended.
+   *  WITHOUT these the whole creator pipeline is invisible to
+   *  `host-health-watch`, whose empty-completion sweep filters
+   *  `served_host IS NOT NULL` — so the one metric that would have caught a host
+   *  returning empties on adult content was blind to the surface where it
+   *  happened. `structuredGenerateWithModel` returns both; every caller should
+   *  pass them through. */
+  servedHost?: string | null;
+  finishReason?: string | null;
 }): void {
   const base = quoteBaseCostMicro({
     providerCostUsd: args.costUsd,
@@ -238,6 +247,8 @@ export function recordInternalTaskUsage(args: {
     costUsd: args.costUsd ?? base.costMicro / MICRO_PER_USD,
     priceKnown: base.priceKnown,
     generationDurationMs: args.durationMs ?? null,
+    servedHost: args.servedHost ?? null,
+    finishReason: args.finishReason ?? null,
   });
 }
 

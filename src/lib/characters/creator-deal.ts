@@ -431,13 +431,17 @@ async function generateConcept(
       hasProviderUsage: result.hasProviderUsage,
       costUsd: result.costUsd,
       durationMs: result.durationMs,
+      servedHost: result.servedHost,
+      finishReason: result.finishReason,
     });
     traceGeneration({
       userId,
       task: "creator_suggestion",
       model: model.id,
       input: `${rendered.system}\n\n${rendered.user}`,
-      output: result.object ? JSON.stringify(result.object) : null,
+      // The rejected text, not null — see the same seam in creator-build.ts: a
+      // "no_object" is usually OUR schema refusing a body the model wrote fine.
+      output: result.object ? JSON.stringify(result.object) : result.text || null,
       sessionId,
       flowId,
       flowName: "creator_deal",
@@ -447,7 +451,12 @@ async function generateConcept(
       costMicro: result.costUsd != null ? Math.round(result.costUsd * MICRO_PER_USD) : null,
       durationMs: result.durationMs,
       metadata: { servedModel: primary.model, ideaId },
-      ...(result.object ? {} : { level: "ERROR" as const, statusMessage: `no_object: ${result.finishReason ?? "unknown"}` }),
+      ...(result.object
+        ? {}
+        : {
+            level: "ERROR" as const,
+            statusMessage: `no_object: ${result.finishReason ?? "unknown"} (textLen=${result.text.length})`,
+          }),
     });
     if (!result.object) {
       // A card that billed the platform for a call and produced no usable object
