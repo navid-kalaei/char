@@ -23,15 +23,15 @@ import { LLM_TASKS, TASK_DEFS, type LlmTask } from "@/lib/prompts/tasks";
 
 /** The committed pins. Update ONLY together with a re-measure — see above. */
 const PINNED: Record<LlmTask, string> = {
-  enhance_description: "char-prime",
-  generate_personality: "char-prime",
-  generate_scenario: "char-prime",
-  generate_dialogue_examples: "char-prime",
-  generate_first_message: "char-prime",
-  generate_alternate_greeting: "char-prime",
-  image_prompt_from_character: "char-prime",
-  image_prompt_from_persona: "char-prime",
-  image_prompt_from_scene: "char-prime",
+  enhance_description: "char-flash",
+  generate_personality: "char-flash",
+  generate_scenario: "char-flash",
+  generate_dialogue_examples: "char-flash",
+  generate_first_message: "char-flash",
+  generate_alternate_greeting: "char-flash",
+  image_prompt_from_character: "char-flash",
+  image_prompt_from_persona: "char-flash",
+  image_prompt_from_scene: "char-flash",
   image_screen: "char-screen",
   publish_screen: "char-screen",
   card_screen: "char-screen",
@@ -52,7 +52,7 @@ const PINNED: Record<LlmTask, string> = {
   // glm's output price — owner-accepted 2026-08-27) and the studio free-first-turn
   // grant derives itself from that same quote.
   studio_turn: "char-concept",
-  studio_opener: "char-prime",
+  studio_opener: "char-flash",
   creator_suggestion: "char-concept",
 };
 
@@ -110,7 +110,7 @@ describe("task → pinned model drift guard (plan P7)", () => {
     // A pin to an id no environment carries fails LOUD at run time (503
     // prompt_unavailable) — cheap to catch here instead. Kept as a small closed
     // list on purpose: the real catalog is per-environment and not importable.
-    expect([...new Set(Object.values(PINNED))].sort()).toEqual(["char-concept", "char-prime", "char-screen"]);
+    expect([...new Set(Object.values(PINNED))].sort()).toEqual(["char-concept", "char-flash", "char-screen"]);
   });
 });
 
@@ -168,20 +168,24 @@ const FALLBACKS: Record<LlmTask, string[]> = {
   image_prompt_from_character: ["char-concept"],
   image_prompt_from_persona: ["char-concept"],
   image_prompt_from_scene: ["char-concept"],
-  studio_turn: ["char-prime"],
-  creator_build_identity: ["char-prime"],
-  creator_build_description: ["char-prime"],
-  creator_build_personality: ["char-prime"],
-  creator_build_story: ["char-prime"],
-  creator_build_lore: ["char-prime"],
-  creator_build_voice: ["char-prime"],
+  studio_turn: ["char-flash"],
+  // char-flash, NOT char-prime: no aion-labs model backs character generation
+  // (owner 2026-09-07). aion-2.0 scored 0/8 on the real blueprint — every sample
+  // lost on the same `tone` field — while char-flash scored 8/8 at a tenth of
+  // the cost. The bench table lives beside the chains in tasks.ts.
+  creator_build_identity: ["char-flash"],
+  creator_build_description: ["char-flash"],
+  creator_build_personality: ["char-flash"],
+  creator_build_story: ["char-flash"],
+  creator_build_lore: ["char-flash"],
+  creator_build_voice: ["char-flash"],
   // Three shots: attempt 3 used to repeat attempt 2's model (see tasks.ts).
-  creator_build_blueprint: ["char-prime", "char-minimax"],
-  creator_build_profile: ["char-prime"],
-  creator_build_opening: ["char-prime"],
-  creator_build_greetings: ["char-prime"],
-  creator_build_dialogue: ["char-prime"],
-  creator_build_lore_entries: ["char-prime"],
+  creator_build_blueprint: ["char-flash", "char-minimax"],
+  creator_build_profile: ["char-flash"],
+  creator_build_opening: ["char-flash"],
+  creator_build_greetings: ["char-flash"],
+  creator_build_dialogue: ["char-flash"],
+  creator_build_lore_entries: ["char-flash"],
   // Deliberately chainless: the screens fail CLOSED, so a second opinion from a
   // model whose verdict was never graded is not an improvement (audit §2.9).
   image_screen: [],
@@ -211,7 +215,7 @@ describe("task fallback chains", () => {
       const def = TASK_DEFS[task];
       expect(def.fallbackModels, `"${task}" lists its own pin as a fallback`).not.toContain(def.model);
       for (const id of def.fallbackModels) {
-        expect(["char-concept", "char-prime", "char-screen", "char-minimax"], `"${task}" falls back to unknown id ${id}`).toContain(id);
+        expect(["char-concept", "char-screen", "char-minimax", "char-flash"], `"${task}" falls back to unknown id ${id}`).toContain(id);
       }
     }
   });

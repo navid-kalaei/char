@@ -132,6 +132,14 @@ async function main() {
   process.env.CHAR_MODELS_CONFIG = catalogPath;
   process.env.CHAR_CATALOG_SOURCE = "file";
 
+  const { TASK_DEFS } = await import("../src/lib/prompts/tasks.ts");
+  /** The probe task's SHIPPED pin, read from the registry — never spelled out
+   *  here. Hardcoding it meant repinning `enhance_description` (char-prime →
+   *  char-flash, 2026-09-07) broke 35 checks that had nothing to do with the
+   *  model: the fake resolver stopped recognising the id and every managed run
+   *  came back `prompt_unavailable`. */
+  const PIN = TASK_DEFS[TASK].model;
+
   const store = await import("../src/lib/prompts/prompt-store.ts");
   const exec = await import("../src/lib/prompts/task-executor.ts");
   const wallet = await import("../src/lib/billing/wallet.ts");
@@ -139,7 +147,7 @@ async function main() {
   const { pgPool } = await import("../src/lib/auth/db.ts");
 
   const resolveModel = async (id: string) =>
-    id === "char-prime" || id === "fallback-a" ? fakeModel(id) : null;
+    id === PIN || id === "fallback-a" ? fakeModel(id) : null;
 
   let creditSeq = 0;
   async function giveBalance(userId: string, micro: number): Promise<void> {
@@ -217,7 +225,7 @@ async function main() {
   check("output is the (fake) generated text", r1.ok && r1.output === "Enhanced description.", r1.ok ? r1.output : "");
   const rowsA = await runRows(UA);
   check("exactly one llm_task_run row appended", rowsA.length === 1, String(rowsA.length));
-  check("row records model that actually answered + cost", rowsA[0]?.model === "char-prime" && Number(rowsA[0]?.cost_micro) > 0, JSON.stringify(rowsA[0]));
+  check("row records model that actually answered + cost", rowsA[0]?.model === PIN && Number(rowsA[0]?.cost_micro) > 0, JSON.stringify(rowsA[0]));
   // A run that WORKED must carry no failure reason, or every failure count in
   // /admin/analytics is inflated by every successful run.
   check(
@@ -253,7 +261,7 @@ async function main() {
   check("exactly one usage_event row for the run", usageRow.length === 1, JSON.stringify(usageRow));
   check(
     "usage row is kind=task on the branded model with a positive COGS cost",
-    usageRow[0]?.kind === "task" && usageRow[0]?.model === "char-prime" && Number(usageRow[0]?.cost_usd) > 0,
+    usageRow[0]?.kind === "task" && usageRow[0]?.model === PIN && Number(usageRow[0]?.cost_usd) > 0,
     JSON.stringify(usageRow[0]),
   );
   check("input is fenced (untrusted vars are DATA)", rowsA[0]?.input.includes("<var_description") === true, rowsA[0]?.input.slice(0, 80));
@@ -327,7 +335,7 @@ async function main() {
   await wipe();
   await giveBalance(UA, 1_000_000);
   const bigDesc = "x".repeat(40_000); // passes the 50k-char cap, blows a small window
-  const clampResolve = async (id: string) => (id === "char-prime" ? fakeModel(id, 500) : null);
+  const clampResolve = async (id: string) => (id === PIN ? fakeModel(id, 500) : null);
   const rc = await exec.runTask({
     userId: UA,
     task: TASK,
@@ -467,7 +475,7 @@ async function main() {
     check(
       "failure_detail names the pinned model + how long it burned",
       typeof hangRows[0]?.failure_detail === "string" &&
-        hangRows[0].failure_detail.includes("char-prime") &&
+        hangRows[0].failure_detail.includes(PIN) &&
         /timeout after \d/.test(hangRows[0].failure_detail),
       String(hangRows[0]?.failure_detail),
     );
@@ -535,7 +543,7 @@ async function main() {
     await giveBalance(UA, 1_000_000);
     const stale = await run(UA, { settings: boundSettings }); // default resolver: no char-bound
     check("stale binding degrades to the pin (run succeeds)", stale.ok === true, JSON.stringify(stale));
-    check("…and served the pinned model", (await runRows(UA))[0]?.model === "char-prime", String((await runRows(UA))[0]?.model));
+    check("…and served the pinned model", (await runRows(UA))[0]?.model === PIN, String((await runRows(UA))[0]?.model));
 
     // (c) BYOK: zero wallet touch, prefixed run row, attributed usage row.
     await wipe();
@@ -586,7 +594,7 @@ async function main() {
     const bIso = await run(UB, { settings: managedSettings });
     check(
       "user B (no binding) runs the managed pin, untouched by A's binding/key",
-      bIso.ok === true && (await runRows(UB))[0]?.model === "char-prime",
+      bIso.ok === true && (await runRows(UB))[0]?.model === PIN,
       JSON.stringify(bIso),
     );
     await settleUsage();

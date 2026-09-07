@@ -2,12 +2,20 @@
 // output — the deterministic half of what `QUOTE_RULE` (src/lib/prompts/tasks.ts)
 // asks for in the prompt.
 //
-// Asking is not enough on every pin. The creator build runs on `char-concept`
+// Asking is not enough on ANY pin. The creator build runs on `char-concept`
 // (glm-5.2), which ignores the rule in prose on the ACTIVE `creator_build_*`
 // prompts (v2, rule present) — the same quoting blindness already documented for
-// `creator_build_dialogue` at tasks.ts's NO-QUOTE_RULE comment. `char-prime`
-// (the wand tasks) obeys, which is why the fix looked shipped. So the
+// `creator_build_dialogue` at tasks.ts's NO-QUOTE_RULE comment. So the
 // convention is ENFORCED on the way into the card, not asked for a fourth time.
+//
+// This comment used to add "`char-prime` (the wand tasks) obeys, which is why
+// the fix looked shipped". MEASURED 2026-09-07 and it does not: over 3 real
+// cards × 6 wand tasks, aion-2.0 produced 3 single-quoted outputs AND left 3 of
+// 6 quoted-dialogue tasks with no quoted speech at all — the worst of the three
+// models tried. It was never the reason the rule held; the enforcement below
+// was. (The wands are pinned to char-flash since that measurement, which scored
+// 0 violations in 18 — see the WAND_FALLBACK block in tasks.ts.) The lesson is
+// the one this file already teaches: verify the pin, do not inherit the claim.
 //
 // It misses in TWO directions, measured on three real cards built live
 // 2026-09-04 (`character_card` rows Colleen Dickey / Cora Saldívar / Cassandra

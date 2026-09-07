@@ -730,15 +730,17 @@ async function main() {
 
   // --- 4b. the fallback model rescues a stage in the same pass -----------------
   // The 2026-08-18 repin's reliability half: attempt 1 runs the pin
-  // (char-concept), attempt ≥2 walks fallbackModels (char-prime). A stage that
-  // fails ONLY on the pin must land via the fallback with no human retry.
+  // (char-concept), attempt ≥2 walks fallbackModels (char-flash since
+  // 2026-09-07 — aion-2.0 measured 0/8 on the real blueprint, see tasks.ts).
+  // A stage that fails ONLY on the pin must land via the fallback with no
+  // human retry.
   {
     const activeStory = await prompts.getActivePrompt("creator_build_story");
     check(
       "sync: the repinned code seed is the ACTIVE row (model flipped)",
       activeStory.model === "char-concept" &&
         activeStory.fallbackModels.length === 1 &&
-        activeStory.fallbackModels[0] === "char-prime",
+        activeStory.fallbackModels[0] === "char-flash",
       JSON.stringify({ model: activeStory.model, fallbacks: activeStory.fallbackModels }),
     );
     const storyRows = async (): Promise<Record<string, number>> =>
@@ -773,7 +775,7 @@ async function main() {
     check(
       "fallback: usage shows one pin miss + one fallback serve",
       (rowsAfter["char-concept"] ?? 0) - (rowsBefore["char-concept"] ?? 0) === 1 &&
-        (rowsAfter["char-prime"] ?? 0) - (rowsBefore["char-prime"] ?? 0) === 1,
+        (rowsAfter["char-flash"] ?? 0) - (rowsBefore["char-flash"] ?? 0) === 1,
       JSON.stringify({ before: rowsBefore, after: rowsAfter }),
     );
   }
