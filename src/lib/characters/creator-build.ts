@@ -95,6 +95,7 @@ import {
 } from "@/lib/characters/characters";
 import { normalizeCharacterCard, type CharacterCardInput } from "@/lib/characters/character-card";
 import { normalizeDialogueQuotes } from "@/lib/prompts/dialogue-quotes";
+import { rejectsReasoningKnob } from "@/lib/prompts/task-call";
 import { getLineage } from "@/lib/characters/character-store";
 import { createCastMember, getIdea } from "@/lib/characters/creator-store";
 import {
@@ -794,7 +795,13 @@ async function generateStageOnce<T>(
     let result;
     try {
       result = await attemptOnce(def.disableReasoning === true);
-    } catch {
+    } catch (err) {
+      // NARROW on purpose: only an endpoint refusing the "don't think" knob is
+      // worth a second paid call. A blanket catch doubled the spend of every
+      // timeout, 429 and upstream 5xx, and doubled the real per-stage wall clock
+      // against the lease budget. `rejectsReasoningKnob`'s own docstring names
+      // this site as the wrong one.
+      if (!rejectsReasoningKnob(err)) throw err;
       result = await attemptOnce(false);
     }
     recordInternalTaskUsage({

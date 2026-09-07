@@ -66,6 +66,7 @@ import {
   type CreatorSuggestionConcept,
 } from "@/lib/characters/creator-schema";
 import { resolveTaskExecution } from "@/lib/prompts/task-binding";
+import { rejectsReasoningKnob } from "@/lib/prompts/task-call";
 import {
   getIdea,
   ideaDedupeContext,
@@ -406,7 +407,13 @@ async function generateConcept(
     let result;
     try {
       result = await attempt(def.disableReasoning === true);
-    } catch {
+    } catch (err) {
+      // NARROW on purpose: only an endpoint refusing the "don't think" knob is
+      // worth a second paid call. A blanket catch doubled the spend of every
+      // timeout, 429 and upstream 5xx, and doubled the real per-stage wall clock
+      // against the lease budget. `rejectsReasoningKnob`'s own docstring names
+      // this site as the wrong one.
+      if (!rejectsReasoningKnob(err)) throw err;
       result = await attempt(false);
     }
     // Platform-paid: this usage never touches the user's wallet. Their charge is
