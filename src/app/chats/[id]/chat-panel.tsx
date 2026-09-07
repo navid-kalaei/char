@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { studioUrl } from "@/lib/app-urls";
-import { ChevronDown, GitBranch, Loader2, SendHorizontal, Sparkles } from "lucide-react";
+import { ChevronDown, GitBranch, Loader2, Minimize2, SendHorizontal, Sparkles } from "lucide-react";
 import Link from "next/link";
 import type { UpstreamCharacterUpdate } from "@/lib/community/published-characters";
 import { useRouter } from "next/navigation";
@@ -35,6 +35,8 @@ import { useChatMessages } from "@/lib/hooks/use-chat-messages";
 import { useInlineEdit } from "@/lib/hooks/use-inline-edit";
 import { useChatScroll } from "@/lib/hooks/use-chat-scroll";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
+import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
+import { useZenMode } from "@/lib/hooks/use-zen-mode";
 import { ChatMenu, type ReplyTokensInfo } from "./chat-menu";
 import { ChatPublishModals, type ChatPublishInfo } from "./publish-chat";
 import { MessageRow } from "./message-row";
@@ -338,6 +340,14 @@ export function ChatPanel({
   const memoryOpen = openPanel === "memory";
   const togglePanel = (panel: "memory" | "gallery") =>
     setOpenPanel((p) => (p === panel ? null : panel));
+  // Zen: transcript + composer only. The side panels' buttons live in the
+  // header zen hides, so an open one is closed on the way in rather than
+  // stranded without its toggle.
+  const [zen, setZen] = useZenMode();
+  const enterZen = () => {
+    setOpenPanel(null);
+    setZen(true);
+  };
   const [memoryRefresh, setMemoryRefresh] = useState(0);
   const memoryBase = chatMemoryApi(chatRef);
 
@@ -405,6 +415,16 @@ export function ChatPanel({
     userName: personaName ?? "You",
     messages,
     onGenerated: () => void retryImages(),
+  });
+  // Esc leaves zen from anywhere in the room — but not while something that
+  // owns Escape is on top: a dialog (modals, the character sheet, the gallery,
+  // a delete confirm all carry role="dialog") or the ✨ image mode. Those keep
+  // their Escape; the next one exits zen. The header popovers never compete —
+  // zen hides the header. The character sheet stays MOUNTED while closed
+  // (aria-hidden) — hence the `:not`, or the guard would never let Esc through.
+  useEscapeToClose(zen && !image.active, () => {
+    if (document.querySelector('[role="dialog"]:not([aria-hidden="true"])')) return;
+    setZen(false);
   });
   // Authored lore (read-only) for this chat's character — drives the lore dot on
   // the brain button and the drawer's authored-lore section. Fetched here (not in
@@ -623,6 +643,7 @@ export function ChatPanel({
       }
       onOpenPublish={() => setPublishOpen("publish")}
       onOpenManage={() => setPublishOpen("manage")}
+      onZen={enterZen}
       scrim={scrim}
     />
   );
@@ -636,6 +657,7 @@ export function ChatPanel({
     <div className="ph-no-capture flex h-full min-h-0 w-full">
       {/* Desktop portrait panel — the portrait opens the character sheet; the
           ▤ count chip (10a) opens the gallery without stealing that tap. */}
+      {zen ? null : (
       <PortraitPanel
         name={characterName}
         avatarPath={portraitSrc}
@@ -652,10 +674,12 @@ export function ChatPanel({
           />
         }
       />
+      )}
 
       <section className="flex h-full min-w-0 flex-1 flex-col bg-background">
         {/* Mobile art header: back + persona/memory/menu on the top scrim; the
             name (→ sheet) and chat title (→ history) on the bottom scrim. */}
+        {zen ? null : (
         <MobileArtHeader
           name={characterName}
           avatarPath={portraitSrc}
@@ -705,12 +729,14 @@ export function ChatPanel({
             />
           }
         />
+        )}
 
         {/* Desktop header: title chip (history), persona chip, memory, ⋯.
             Like the mobile art header, it hides on scroll-down, reveals on
             scroll-up, and always shows at the latest message (headerCollapsed)
             — the 0fr/1fr grid row animates the height without hardcoding it,
             and `inert` keeps the hidden controls out of the tab order. */}
+        {zen ? null : (
         <div
           className={cn(
             "hidden transition-[grid-template-rows] duration-300 motion-reduce:transition-none lg:grid",
@@ -756,6 +782,7 @@ export function ChatPanel({
             </header>
           </div>
         </div>
+        )}
 
         {/* Positioning context for the right-hand panels (memory / gallery):
             on desktop they start BELOW the header (Nav Hi-Fi 4e/10a — the
@@ -889,6 +916,21 @@ export function ChatPanel({
         ) : null}
 
         <div className="relative flex min-h-0 flex-1 flex-col">
+        {/* Zen's one piece of chrome: the way out. Over the TRANSCRIPT, below any
+            banner (a version banner's Dismiss sits in that top-right too), muted
+            until hovered, clear of the notch on phones, always present so zen
+            is never a trap. */}
+        {zen ? (
+          <button
+            type="button"
+            onClick={() => setZen(false)}
+            aria-label="Exit zen mode"
+            title="Exit zen mode (Esc)"
+            className="absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))] z-10 flex h-9 w-9 items-center justify-center rounded-full border bg-card/80 text-muted-foreground opacity-60 shadow-sm backdrop-blur-sm transition-opacity hover:opacity-100 focus-visible:opacity-100 pointer-coarse:h-11 pointer-coarse:w-11"
+          >
+            <Minimize2 className="h-4 w-4" />
+          </button>
+        ) : null}
           <div
             ref={scrollRef}
             onScroll={onScroll}

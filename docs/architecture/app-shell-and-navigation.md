@@ -99,6 +99,17 @@ The rail variant's root is `h-dvh` rather than `min-h-screen`: chat owns the
 viewport, and `min-h-screen` would exceed `100dvh` under a mobile dynamic URL
 bar and hand mobile chat a body scrollbar.
 
+**Chat zen mode hides the rail through ONE DOM attribute.** The room's ⋯ menu
+enters zen (transcript + composer only; the portrait column, both headers and
+the side panels go). Those are the room's own children, but the rail is
+rendered by the layout ABOVE it, so `useZenMode()` (`lib/hooks/use-zen-mode.ts`)
+mirrors the flag onto `<html>` as `data-zen` — the same seam the theme shell
+uses to reach portaled content — and the rail's `<aside>` is the ONE reader
+(`[[data-zen]_&]:hidden`). The hook's effect destructor removes the attribute,
+so leaving the room restores the rail for the next page; the preference itself
+lives in localStorage (`char.chat.zen`) so switching chats keeps it. Exit is the
+floating button top-right of the transcript or Esc (from anywhere in the room; an open dialog or the ✨ image mode keeps its own Esc first).
+
 ### Why a `children` shell instead of a fixed bar plus padding
 
 A `position: fixed` sidebar would need the content to carry a matching left

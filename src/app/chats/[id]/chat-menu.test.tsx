@@ -27,6 +27,8 @@ vi.mock("@/lib/api-client", () => ({
 
 afterEach(() => vi.clearAllMocks());
 
+const onZen = vi.fn();
+
 function open(replyTokens: { override: number | null; default: number }) {
   render(
     <ChatMenu
@@ -40,11 +42,25 @@ function open(replyTokens: { override: number | null; default: number }) {
       published={null}
       onOpenPublish={vi.fn()}
       onOpenManage={vi.fn()}
+      onZen={onZen}
     />
   );
   fireEvent.click(screen.getByRole("button", { name: /chat menu|more|⋯/i }));
+}
+
+function openLength(replyTokens: { override: number | null; default: number }) {
+  open(replyTokens);
   fireEvent.click(screen.getByRole("button", { name: /reply length/i }));
 }
+
+describe("the Zen mode item", () => {
+  it("closes the menu and hands the room the enter signal", () => {
+    open({ override: null, default: 0 });
+    fireEvent.click(screen.getByRole("button", { name: /zen mode/i }));
+    expect(onZen).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: /zen mode/i })).toBeNull();
+  });
+});
 
 const checked = () =>
   screen
@@ -54,7 +70,7 @@ const checked = () =>
 
 describe("the reply-length pills", () => {
   it("offers exactly the steps that exist, plus Default", () => {
-    open({ override: null, default: 0 });
+    openLength({ override: null, default: 0 });
     const labels = screen.getAllByRole("radio").map((el) => el.textContent);
     expect(labels).toEqual([
       "Default",
@@ -63,26 +79,26 @@ describe("the reply-length pills", () => {
   });
 
   it("checks Default when the chat inherits, and names what it resolves to", () => {
-    open({ override: null, default: 512 });
+    openLength({ override: null, default: 512 });
     expect(checked()).toEqual(["Default"]);
     expect(screen.getByText(/Following your default — at most about 300 words/)).toBeTruthy();
   });
 
   it("checks the step a saved override resolves into", () => {
-    open({ override: 768, default: 0 });
+    openLength({ override: 768, default: 0 });
     expect(checked()).toEqual(["450"]);
   });
 
   it("shows a legacy in-between value as the step it BEHAVES like", () => {
     // 300 tokens was the shipped default for months and is not a step. It must
     // read as the 200-word step, never as "nothing selected".
-    open({ override: 300, default: 0 });
+    openLength({ override: 300, default: 0 });
     expect(checked()).toEqual(["200"]);
   });
 
   it("commits the exact stored value on one tap", async () => {
     apiSend.mockResolvedValue({});
-    open({ override: null, default: 0 });
+    openLength({ override: null, default: 0 });
     fireEvent.click(screen.getByRole("radio", { name: "450" }));
     await waitFor(() =>
       expect(apiSend).toHaveBeenCalledWith("PATCH", expect.stringContaining("cht1"), {
@@ -93,7 +109,7 @@ describe("the reply-length pills", () => {
 
   it("sends 0 for Max — the sentinel must survive a falsy check", async () => {
     apiSend.mockResolvedValue({});
-    open({ override: 512, default: 512 });
+    openLength({ override: 512, default: 512 });
     fireEvent.click(screen.getByRole("radio", { name: "Max" }));
     await waitFor(() =>
       expect(apiSend).toHaveBeenCalledWith("PATCH", expect.stringContaining("cht1"), {
@@ -104,7 +120,7 @@ describe("the reply-length pills", () => {
 
   it("clears the override with Default", async () => {
     apiSend.mockResolvedValue({});
-    open({ override: 512, default: 0 });
+    openLength({ override: 512, default: 0 });
     fireEvent.click(screen.getByRole("radio", { name: "Default" }));
     await waitFor(() =>
       expect(apiSend).toHaveBeenCalledWith("PATCH", expect.stringContaining("cht1"), {
@@ -115,7 +131,7 @@ describe("the reply-length pills", () => {
 
   it("a rejected save surfaces the error and leaves the old step checked", async () => {
     apiSend.mockRejectedValue(new Error("nope"));
-    open({ override: 512, default: 0 });
+    openLength({ override: 512, default: 0 });
     expect(checked()).toEqual(["300"]);
     fireEvent.click(screen.getByRole("radio", { name: "700" }));
     await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());

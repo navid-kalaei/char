@@ -893,6 +893,12 @@ export function AppNav({
         inert={isRail && overlayOpen}
         className={cn(
           "sticky top-0 hidden h-screen shrink-0 flex-col self-start border-r border-sidebar-border bg-sidebar pb-3 pt-3.5 lg:flex",
+          // Chat zen mode: the room mirrors `data-zen` onto <html>
+          // (lib/hooks/use-zen-mode.ts) and this is the ONE reader — the rail
+          // is rendered by the layout above the room, so a DOM attribute is
+          // the seam, as the theme class is for portals. Beats `lg:flex` on
+          // specificity; nothing else in the shell changes.
+          "[[data-zen]_&]:hidden",
           // ponytail: a collapse-preferring user sees one 200ms shut animation
           // per hard page load (SSR renders expanded). The shell survives soft
           // navigations, so it's once per session — an inline pre-paint script

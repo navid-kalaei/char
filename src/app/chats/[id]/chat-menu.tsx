@@ -44,6 +44,7 @@ export function ChatMenu({
   published,
   onOpenPublish,
   onOpenManage,
+  onZen,
   scrim = false,
 }: {
   /** Humane URL ref (short id) — the ONLY id this menu holds; every push and
@@ -64,6 +65,9 @@ export function ChatMenu({
   onOpenPublish: () => void;
   /** Opens the manage-story modal for a live publication. */
   onOpenManage: () => void;
+  /** Enters zen mode (transcript + composer only). The way OUT is the floating
+   *  exit button in the room — this menu is hidden with the rest of the chrome. */
+  onZen: () => void;
   /** Restyle the trigger for the mobile art-header scrim. */
   scrim?: boolean;
 }) {
@@ -294,6 +298,20 @@ export function ChatMenu({
                     {override === null
                       ? `Default · ${replyLengthLabel(replyTokens.default)}`
                       : `This chat · ${replyLengthLabel(override)}`}
+                  </span>
+                </button>
+                <button
+                  className={item}
+                  data-attr="chat:zen"
+                  onClick={() => {
+                    setOpen(false);
+                    onZen();
+                  }}
+                  disabled={busy}
+                >
+                  Zen mode
+                  <span className="block text-xs text-muted-foreground">
+                    Just the conversation — Esc to leave
                   </span>
                 </button>
                 <div className="border-t" />
