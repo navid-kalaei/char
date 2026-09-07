@@ -271,7 +271,7 @@ describe("the cast page — cards grow in place", () => {
     expect(screen.queryByText(/fills in as sections land/)).not.toBeInTheDocument();
   });
 
-  it("points a FAILED build at the sheet, where the retry lives", () => {
+  it("retries a FAILED section IN PLACE — a dead card must not need another page", async () => {
     const stalled = {
       status: "draft",
       charge: "settled",
@@ -290,8 +290,22 @@ describe("the cast page — cards grow in place", () => {
       }),
     );
     render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
-    expect(screen.getByText(/A section couldn.t be written — the sheet has the retry/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /open the sheet — retry/i })).toHaveAttribute(
+    expect(screen.getByText(/A section couldn.t be written/)).toBeInTheDocument();
+    // The retry is ON the card now. It posts for the FAILED section specifically
+    // (`story` here) — a `pending` one would 400 `invalid_section`, which is why
+    // the key matters and `Object.values(...).some(...)` was not enough.
+    fireEvent.click(screen.getByRole("button", { name: /retry/i }));
+    await waitFor(() =>
+      expect(apiSend).toHaveBeenCalledWith(
+        "POST",
+        `/api/ideas/${IDEA}/cast/mbr-edda/sections/story/retry`,
+        undefined,
+        undefined,
+        expect.anything(),
+      ),
+    );
+    // The door to the sheet stays, it just no longer pretends to be the retry.
+    expect(screen.getByRole("link", { name: /open the sheet/i })).toHaveAttribute(
       "href",
       `/ideas/${IDEA}/cast/mbr-edda`,
     );

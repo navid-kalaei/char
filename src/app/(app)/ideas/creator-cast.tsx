@@ -28,9 +28,11 @@ import { BuildStageStrip, buildStageWord } from "@/components/creator/build-stag
 import { IDEA_NEW_PATH, castMemberUrl, creatorIdeaUrl } from "@/lib/app-urls";
 import { cn } from "@/lib/utils";
 import {
+  CREATOR_BUILD_SECTIONS,
   buildHasWorkPending,
   buildIsWriting,
   creatorIdeaDetailWireSchema,
+  type CreatorBuildSection,
   type CreatorCastMemberWire,
   type CreatorDealEstimateWire,
 } from "@/lib/characters/creator-schema";
@@ -42,6 +44,7 @@ import {
   type CreatorNotice,
 } from "./creator-states";
 import { usdFromMicro } from "@/components/images/price";
+import { SectionFailed } from "./build-section-card";
 import { BuildReady } from "./build-ready";
 import { useBuildSheet } from "./use-build-sheet";
 
@@ -212,7 +215,12 @@ function CastMemberCard({
             </Link>
           </p>
         ) : (
-          <WritingMemberBody member={member} sheetHref={sheetHref} />
+          <WritingMemberBody
+            member={member}
+            sheetHref={sheetHref}
+            onRetry={sheet.retrySection}
+            busySection={sheet.busySection}
+          />
         )}
       </div>
     );
@@ -254,8 +262,23 @@ function CastMemberCard({
             charge: detail.charge,
           }}
           sheetHref={sheetHref}
+          onRetry={sheet.retrySection}
+          busySection={sheet.busySection}
         />
       )}
+      {/* A retry from HERE can be refused (build_busy 409, insufficient_balance
+          402, rate_limited 429). The notice was rendered only for `portrait` in
+          the `ready` branch, so those refusals would have been dropped on the
+          floor and the button would look inert. */}
+      {sheet.notice && detail.status !== "ready" ? (
+        <div className="mt-3">
+          <CreatorNoticeView
+            notice={sheet.notice.body}
+            onRetry={sheet.notice.retry}
+            onDismiss={sheet.dismissNotice}
+          />
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -265,13 +288,22 @@ function CastMemberCard({
 function WritingMemberBody({
   member,
   sheetHref,
+  onRetry,
+  busySection,
 }: {
   member: CreatorCastMemberWire;
   sheetHref: string;
+  /** Retry the first failed section in place. The sheet's own retry, reused —
+   *  a dead card should not require a round trip through another page. */
+  onRetry: (section: CreatorBuildSection) => void;
+  busySection: string | null;
 }) {
   const writing = buildIsWriting(member.sections, member.charge);
   const word = buildStageWord(member.sections);
-  const failed = Object.values(member.sections).some((s) => s?.state === "failed");
+  // The KEY, not just "is anything failed" — `retrySection` needs it, and only
+  // a `failed` section is retryable (a `pending` one 400s `invalid_section`).
+  const failedSection = CREATOR_BUILD_SECTIONS.find((k) => member.sections[k]?.state === "failed");
+  const failed = failedSection !== undefined;
   const portraitFailed = member.sections.portrait?.state === "failed";
   const name = member.name || "New character";
   return (
@@ -325,11 +357,12 @@ function WritingMemberBody({
         <BuildStageStrip sections={member.sections} caption={writing} />
         {writing ? null : (
           <span className="text-[12px] leading-snug text-muted-foreground">
-            {failed
-              ? "A section couldn't be written — the sheet has the retry."
-              : "Draft — open the sheet to finish it."}
+            {failed ? "A section couldn't be written." : "Draft — open the sheet to finish it."}
           </span>
         )}
+        {failedSection ? (
+          <SectionFailed onRetry={() => onRetry(failedSection)} busy={busySection === failedSection} />
+        ) : null}
         <div className="mt-auto pt-1">
           <Link
             href={sheetHref}
@@ -340,7 +373,7 @@ function WritingMemberBody({
                 : "bg-background/40 text-foreground/80 hover:bg-muted/60 hover:text-foreground",
             )}
           >
-            {failed ? "! open the sheet — retry" : "open the sheet — watch & edit →"}
+            {failed ? "open the sheet →" : "open the sheet — watch & edit →"}
           </Link>
         </div>
       </div>
