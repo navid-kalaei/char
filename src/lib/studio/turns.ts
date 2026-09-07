@@ -138,6 +138,9 @@ function pinnedLookBlock(
   referenceAvailable: boolean,
 ): string {
   return [
+    // Only when there is one: a line reading "form: " would invite the
+    // assistant to fill it, and most characters are ordinary humans.
+    ...(v.form?.trim() ? [`form: ${v.form.trim()}`] : []),
     `apparent age: ${v.age_look}`,
     `hair: ${v.hair}`,
     `eyes: ${v.eyes}`,

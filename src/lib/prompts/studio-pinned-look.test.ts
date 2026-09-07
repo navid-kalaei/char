@@ -25,4 +25,12 @@ describe("studio_turn — pinned look contract", () => {
     expect(studioTurnResultSchema.safeParse({ ...base, useReference: false, traitChange: { hair: "silver hair" } }).success).toBe(true);
     expect(studioTurnResultSchema.safeParse({ ...base, useReference: true, traitChange: { gender: "male" } }).success).toBe(false);
   });
+  it("offers `form` as a changeable trait — the sheet shows it, so it must be settable", () => {
+    const base = { reply: "r", imagePrompt: "p", style: null, orientation: null, chips: [], decline: null };
+    expect(t).toContain('"form"');
+    expect(t).toContain("what KIND of being they are");
+    expect(studioTurnResultSchema.safeParse({ ...base, useReference: false, traitChange: { form: "futanari" } }).success).toBe(true);
+    // "" is how the user makes them an ordinary human again.
+    expect(studioTurnResultSchema.safeParse({ ...base, useReference: false, traitChange: { form: "" } }).success).toBe(true);
+  });
 });
