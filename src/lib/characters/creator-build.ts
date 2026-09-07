@@ -1956,8 +1956,14 @@ export async function runBuild(build: BuildRow): Promise<void> {
     // of `runTextStage`, and `runFirstPortrait`'s caller `.catch` swallows the
     // same shape for the portrait. Demoting here is the ONE place that covers
     // every section rather than a guard per stage.
+    // …EXCEPT a section a durable render task still owns. Only the portrait can
+    // be in that state: it handed its job to the sweeper at the deadline and is
+    // deliberately still `running`. Demoting it here would report a failure for
+    // a render that is about to land, and would settle the portrait so the
+    // build flips ready with a bogus "retry" on a picture that then appears.
     for (const s of CREATOR_BUILD_SECTIONS) {
       if (sections[s]?.state !== "running") continue;
+      if (handedOff.has(s)) continue;
       await mergeSection(userId, memberId, s, {
         state: "failed",
         error: "interrupted",
