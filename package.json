@@ -175,6 +175,7 @@
     "test:realchat": "node scripts/e2e-realchat.mjs",
     "probe:finish-reason": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/finish-reason-probe.ts",
     "probe:structured-nsfw": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/structured-nsfw-probe.ts",
+    "probe:creator-form": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --import ./scripts/ts-register.mjs scripts/creator-form-probe.ts",
     "probe:image-subject": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --import ./scripts/ts-register.mjs scripts/image-subject-probe.ts",
     "probe:studio-turn": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --import ./scripts/ts-register.mjs scripts/studio-turn-probe.ts",
     "probe:studio-e2e": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --import ./scripts/ts-register.mjs scripts/studio-e2e-probe.ts",
