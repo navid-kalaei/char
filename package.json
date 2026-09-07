@@ -77,6 +77,7 @@
     "check:catalog": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-catalog.mjs",
     "catalog:edit": "sops",
     "catalog:seed": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/catalog-seed.ts",
+    "audit:form": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/form-audit.ts",
     "migrate:legacy-reply-cap": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/migrate-legacy-reply-cap.ts",
     "prompt:ab": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/prompt-ab.ts",
     "catalog:reprice": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/catalog-reprice.ts",
