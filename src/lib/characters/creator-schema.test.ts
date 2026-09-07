@@ -7,6 +7,7 @@ import {
   SUGGESTION_PRICE_MICRO,
   SUGGESTION_PRICES_MICRO,
   creatorDealEstimate,
+  creatorGreetingsResultSchema,
 } from "@/lib/characters/creator-schema";
 
 // The drift guard fragility rule 3 prescribes, for the two flat per-action
@@ -77,5 +78,28 @@ describe("flat per-action prices honour the house margin", () => {
     expect(est.priceMicro).toBe(SUGGESTION_PRICE_MICRO);
     expect(est.maxMicro).toBe(SUGGESTION_PRICE_MICRO * 6);
     expect(est.buildPriceMicro).toBe(CREATOR_BUILD_PRICE_MICRO);
+  });
+});
+
+describe("finishedProse — the truncation guard", () => {
+  // Our OWN dialogue convention closes on an `*action*` block, so a finished
+  // greeting's last character is the italic marker. The guard read that as a
+  // cut-off paragraph and burned a fallback call on a perfect greeting (live
+  // 2026-09-07, creator_build_greetings 07:19:49).
+  const greeting = (tail: string) =>
+    creatorGreetingsResultSchema.safeParse({
+      alternateGreetings: [`${"She waits by the door, saying nothing at all. ".repeat(2)}${tail}`, `${"She waits by the door, saying nothing at all. ".repeat(2)}${tail}`],
+    }).success;
+
+  it("accepts prose that closes an italic action block", () => {
+    expect(greeting("I can't keep my hands steady when you do anymore.*")).toBe(true);
+  });
+  it("still accepts the ordinary endings", () => {
+    for (const t of ["and she means it.", "you're back?", "stop!", "she trails off…", 'go to bed."']) {
+      expect(greeting(t)).toBe(true);
+    }
+  });
+  it("still rejects prose cut off mid-sentence", () => {
+    expect(greeting("she reaches for the door and then")).toBe(false);
   });
 });

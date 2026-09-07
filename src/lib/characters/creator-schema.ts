@@ -743,8 +743,14 @@ export type StoredBlueprint = z.infer<typeof storedBlueprintSchema>;
 
 /** Prose that arrives without terminal punctuation was truncated mid-sentence
  *  (a real v1-prototype ship) — reject it so the stage retry gets a second
- *  chance instead of the card carrying a cut-off paragraph. */
-const finishedProse = (s: string): boolean => /[.!?…"”’'»›)\]}~-]$/.test(s.trim());
+ *  chance instead of the card carrying a cut-off paragraph.
+ *
+ *  `*` is in the class because our OWN dialogue convention puts it last: a
+ *  greeting that closes on an `*action*` block ends "…hands steady anymore.*",
+ *  a finished sentence whose final character is the italic marker. Without it
+ *  the guard called that truncated and burned a fallback call on a perfect
+ *  greeting (live 2026-09-07, creator_build_greetings 07:19:49). */
+const finishedProse = (s: string): boolean => /[.!?…"”’'»›)\]}~*-]$/.test(s.trim());
 const proseField = (max: number) =>
   z
     .string()
