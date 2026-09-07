@@ -506,6 +506,58 @@ export async function createCastMember(
   });
 }
 
+/**
+ * Put a suggestion back in the deck after the build it was picked for delivered
+ * NOTHING and was refunded.
+ *
+ * The pick is claimed the moment a build starts (`enqueueBuilds`, and the
+ * transaction above) and nothing used to hand it back — so a totally-failed
+ * build ATE its card permanently: the deck (`status === "dealt"`) emptied, and
+ * with an empty deck the Suggestions screen's primary Build button is disabled
+ * with nothing to select. An idea whose every card had been picked, some of
+ * them for builds that failed, was a dead end you could only leave by paying
+ * for a fresh hand. The money already says the build never happened
+ * (`charge = 'refunded'`); the deck now says it too.
+ *
+ * Guarded on `picked` so it can never resurrect a card the user SKIPPED, and
+ * never fires twice. The member row is deliberately KEPT — re-picking re-enters
+ * it through its lineage (see `lineageForSuggestion`) instead of minting a
+ * second character for the same card.
+ */
+export async function releaseSuggestionPick(
+  userId: string,
+  suggestionId: string,
+): Promise<void> {
+  await db
+    .update(creatorSuggestion)
+    .set({ status: "dealt" })
+    .where(
+      and(
+        eq(creatorSuggestion.userId, userId),
+        eq(creatorSuggestion.id, suggestionId),
+        eq(creatorSuggestion.status, "picked"),
+      ),
+    );
+}
+
+/** The lineage a suggestion's cast member ALREADY writes into, if one exists —
+ *  what makes a re-pick after `releaseSuggestionPick` resume the same character
+ *  instead of minting a twin (a second lineage would orphan the first, still
+ *  counted in `castCount` and still sitting on the cast page). */
+export async function lineageForSuggestion(
+  userId: string,
+  suggestionId: string,
+): Promise<string | null> {
+  const rows = await db
+    .select({ lineageId: creatorCastMember.lineageId })
+    .from(creatorCastMember)
+    .where(
+      and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.suggestionId, suggestionId)),
+    )
+    .limit(1);
+  return rows[0]?.lineageId ?? null;
+}
+
 /** Resolve a member URL ref (the humane short id — the only form URLs carry) to
  *  the caller's OWN cast member. Scoped by userId: someone else's ref resolves
  *  to null, exactly like an unknown one. */

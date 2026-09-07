@@ -1032,6 +1032,57 @@ async function main() {
   );
   check("refund-retry: completes", (await store.getMember(USER_A, bT.id))?.status === "ready");
 
+  // --- 5b. a total failure hands the PICKED CARD back --------------------------
+  // The pick is claimed when the build starts, and nothing used to hand it back:
+  // a build that delivered nothing ate its suggestion permanently. The deck is
+  // `status = 'dealt'` only, so an idea whose every card had been picked — some
+  // for builds that failed — showed an empty deck under a disabled Build button,
+  // escapable only by paying for a fresh hand. The money already said the build
+  // never happened; the deck has to say it too.
+  failEnv("identity");
+  const ideaR = (await store.createOrReopenIdea(USER_A, "a picked card whose build dies")).idea;
+  const sugR = await store.recordSuggestion(USER_A, ideaR.id, {
+    name: "Released Renata",
+    hook: "h",
+    blurb: "b",
+    gender: "female",
+    age: 34,
+    tags: ["t"],
+    status: "dealt",
+  });
+  const kickedR = await builder.enqueueBuilds(USER_A, ideaR.id, { suggestionRefs: [sugR ?? ""] });
+  const firstMemberRef = kickedR.ok ? kickedR.members[0]?.memberRef : undefined;
+  check("release: build accepted", kickedR.ok === true, JSON.stringify(kickedR));
+  check(
+    "release: the card is claimed while the build runs",
+    (await store.listSuggestions(USER_A, ideaR.id, { statuses: ["dealt"] })).length === 0,
+  );
+  await drain();
+  const bR = await memberOf(USER_A, firstMemberRef);
+  check(
+    "release: nothing landed → refunded",
+    bR ? (await builder.getMemberDetail(USER_A, bR.id))?.charge === "refunded" : false,
+  );
+  check(
+    "release: the card is back in the deck, buildable again",
+    (await store.listSuggestions(USER_A, ideaR.id, { statuses: ["dealt"] })).some(
+      (x) => x.id === sugR,
+    ),
+  );
+
+  // …and re-picking it RESUMES the same character. A fresh lineage here would
+  // leave the failed one orphaned on the cast page and in `castCount` forever.
+  failEnv("");
+  const rebuilt = await builder.enqueueBuilds(USER_A, ideaR.id, { suggestionRefs: [sugR ?? ""] });
+  check(
+    "release: a re-pick re-enters the SAME member, never a twin",
+    rebuilt.ok === true && rebuilt.members[0]?.memberRef === firstMemberRef,
+    JSON.stringify(rebuilt),
+  );
+  await drain();
+  check("release: the cast still holds exactly one member", (await store.listCast(USER_A, ideaR.id)).length === 1);
+  check("release: the resumed build completes", (await memberOf(USER_A, firstMemberRef))?.status === "ready");
+
   // --- 6. the balance gate is all-or-nothing ----------------------------------
   const ideaB = (await store.createOrReopenIdea(USER_B, IDEA)).idea;
   const sb1 = await store.recordSuggestion(USER_B, ideaB.id, {

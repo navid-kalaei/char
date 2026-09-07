@@ -97,7 +97,13 @@ import { normalizeCharacterCard, type CharacterCardInput } from "@/lib/character
 import { normalizeDialogueQuotes } from "@/lib/prompts/dialogue-quotes";
 import { rejectsReasoningKnob } from "@/lib/prompts/task-call";
 import { getLineage } from "@/lib/characters/character-store";
-import { createCastMember, getIdea, getMember } from "@/lib/characters/creator-store";
+import {
+  createCastMember,
+  getIdea,
+  getMember,
+  lineageForSuggestion,
+  releaseSuggestionPick,
+} from "@/lib/characters/creator-store";
 import {
   buildSectionsSchema,
   CREATOR_BUILD_PRICE_MICRO,
@@ -1349,9 +1355,19 @@ export async function enqueueBuilds(
       creatorNotes: ideaStamp(idea.text),
       ...(s ? { identity: { hook: s.hook } } : {}),
     });
-    const created = await createCharacterCard(userId, input, null);
+    // A RE-pick: this card was built before, that build delivered nothing and
+    // was refunded, and `releaseSuggestionPick` handed the card back. Resume
+    // the character it already owns rather than minting a second one — a fresh
+    // lineage here would leave the first orphaned on the cast page and in
+    // `castCount` forever, two rows for one card. `createCastMember` re-enters
+    // the existing member on the lineage conflict, and the reset below (empty
+    // sections, attempts 0, a re-frozen price) makes it a clean build again;
+    // `charge = 'refunded'` is what tells the runner to re-reserve.
+    const resumedLineageId = s ? await lineageForSuggestion(userId, s.id) : null;
+    const lineageId =
+      resumedLineageId ?? (await createCharacterCard(userId, input, null)).lineageId;
     const member = await createCastMember(userId, {
-      lineageId: created.lineageId,
+      lineageId,
       ideaId,
       suggestionRef: s?.ref ?? null,
     });
@@ -1372,7 +1388,7 @@ export async function enqueueBuilds(
     emitJobEvent(userId, "job_enqueued", {
       kind: "creator_build",
       job_id: member.id,
-      character_id: created.lineageId,
+      character_id: lineageId,
     });
     members.push({ memberRef: member.shortId });
   }
@@ -2026,6 +2042,17 @@ async function settleOrRelease(
     await releaseReserve(userId, money.reserveId).catch(() => {});
     money.charge = "refunded";
     await setCharge(userId, build.id, "refunded", money.reserveId);
+    // Nothing was delivered and nothing was charged, so the card the user spent
+    // to pick is theirs again — back in the deck, buildable without paying for
+    // a fresh hand. This is the ONE place the "nothing landed" verdict is
+    // reached, which is why the release lives here and not at each failure
+    // site. Swallowed: the money is already right, and a build must never fail
+    // its refund over bookkeeping.
+    if (build.suggestionId) {
+      await releaseSuggestionPick(userId, build.suggestionId).catch((e: unknown) =>
+        console.warn("[creator-build] pick release failed (swallowed):", e),
+      );
+    }
   }
 }
 
