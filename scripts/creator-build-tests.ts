@@ -518,6 +518,15 @@ async function main() {
   check("visual: pinned on the member from the blueprint", mv1?.visual?.hair === "windswept dark hair" && mv1.visual.marks.length === 1);
   check("visual: the look line is DERIVED from it (prose, outfit included)", typeof mv1?.look === "string" && mv1.look.startsWith("adult woman, ") && mv1.look.includes("wearing"));
   check("visual: the portrait prompt carries the pinned hair", images1[0]?.prompt.includes("windswept dark hair") === true);
+  // `form` is the half that only reaches IMAGES, and it is the half the
+  // blueprint drops (repairBlueprintForm backfills it). Pin both ends.
+  check("visual: the non-human `form` is pinned on the member", mv1?.visual?.form === "winged angel");
+  check("visual: the portrait prompt carries the `form` tag", images1[0]?.prompt.includes("winged angel") === true);
+  check(
+    "visual: `form` renders in SLOT 2, right after the subject anchor",
+    /^1?(girl|boy|person)?[^,]*, ?(adult (woman|man)|androgynous adult)?,? ?winged angel/.test(images1[0]?.prompt ?? "") ||
+      (images1[0]?.prompt ?? "").indexOf("winged angel") < (images1[0]?.prompt ?? "").indexOf("windswept dark hair"),
+  );
   // The wire view's `id` is the humane short id; the reference stores the row id.
   const portraitRow = await imageLib.findUserImage(USER_A, images1[0]?.id ?? "");
   check("visual: the applied avatar is the canonical reference", Boolean(portraitRow?.id) && mv1?.referenceImageId === portraitRow?.id);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { LLM_TASKS, REGISTER_LEVELS, REGISTER_RULE, TASK_DEFS, type LlmTask } from "@/lib/prompts/tasks";
 import { CREATOR_REGISTERS, creatorBlueprintResultSchema } from "@/lib/characters/creator-schema";
-import { pinnedCanonBlock } from "@/lib/characters/creator-build";
+import { pinnedCanonBlock, repairBlueprintForm } from "@/lib/characters/creator-build";
 import { CANNED_FAKE_OUTPUTS } from "@/lib/prompts/playground";
 
 // Flaws audit 2026-09 §4: "always wants to have sex with him" built a stepmother
@@ -58,6 +58,13 @@ describe("a non-human kind survives the three-value gender enum", () => {
     expect(t).toContain('"form"');
     expect(t).toContain("visual.form");
     expect(t).toContain("non-baseline anatomy");
+    // The two halves are declared ONE fact with two readers, and the value is
+    // constrained to a bare tag — 3 of 6 filled values were sentences, which
+    // dilute the booru token the checkpoint is actually trained on.
+    expect(t).toContain("SAME FACT in two vocabularies");
+    expect(t).toContain("A BARE TAG, never a sentence");
+    // The category gate that caused the bug must not come back.
+    expect(t).not.toContain("when they are not an ordinary human");
   });
 
   it("reaches the PROSE, not only the picture: the writers read presence.body", () => {
@@ -80,7 +87,11 @@ describe("a non-human kind survives the three-value gender enum", () => {
     for (const t of ["creator_build_identity", "creator_build_description", "creator_build_personality", "creator_build_story", "creator_build_lore", "creator_build_voice"] as const) {
       expect(TASK_DEFS[t].template, t).toContain("{{pinned}}");
       expect(TASK_DEFS[t].template, t).toContain("Pinned canon from this character's blueprint");
-      expect(TASK_DEFS[t].template, t).toContain("NOT an ordinary human");
+      // The gate is the ANATOMY in `body`, never a "are they still human?"
+      // category judgment — that judgment is what dropped futanari (a futa IS
+      // a woman, so the old wording routed it to the empty string).
+      expect(TASK_DEFS[t].template, t).toContain("whether or not a \"form\" tag is listed");
+      expect(TASK_DEFS[t].template, t).not.toContain("NOT an ordinary human");
       expect(TASK_DEFS[t].untrusted, t).toContain("pinned");
       expect(TASK_DEFS[t].variables.safeParse({ idea: "i", concept: "c", identity: "x", description: "d", personality: "p", story: "s", pinned: "form: futanari" }).success, t).toBe(true);
     }
@@ -100,6 +111,29 @@ describe("a non-human kind survives the three-value gender enum", () => {
     expect(out).toContain("has both");
     expect(out).toContain("explicit");
     expect(pinnedCanonBlock(null)).toBe("");
+  });
+
+  it("repairBlueprintForm backfills form from body, and NEVER invents one", () => {
+    const base = creatorBlueprintResultSchema.parse(CANNED_FAKE_OUTPUTS.creator_build_blueprint?.(""));
+    const withoutForm = {
+      ...base,
+      visual: { ...base.visual, form: "" },
+      presence: { ...base.presence, body: "tall and broad — a futa, she has both and does not hide it" },
+    };
+    // Measured: the model records the anatomy in `body` and skips `form` ~2/3 of
+    // the time. Only `form` reaches an image, so this is what saves the picture.
+    expect(repairBlueprintForm(withoutForm).visual.form).toBe("futa");
+    // An ordinary human must come out untouched — the repair COPIES a fact the
+    // model wrote, it must never manufacture one.
+    const human = {
+      ...base,
+      visual: { ...base.visual, form: "" },
+      presence: { ...base.presence, body: "tall, full-hipped, strong shoulders, full breasts" },
+    };
+    expect(repairBlueprintForm(human).visual.form).toBe("");
+    // An existing value is authoritative and is never overwritten.
+    const pinned = { ...base, visual: { ...base.visual, form: "winged angel" }, presence: { ...base.presence, body: "a futa with both" } };
+    expect(repairBlueprintForm(pinned).visual.form).toBe("winged angel");
   });
 
   it("the blueprint schema round-trips a form and stays optional for humans", () => {

@@ -77,6 +77,7 @@ import { emitJobEvent } from "@/lib/analytics/job-lifecycle";
 import { applyImageAsAvatar } from "@/lib/images/library";
 import { resolveImageModel, type ImageModel } from "@/lib/images/image-catalog";
 import {
+  detectBodyForm,
   renderVisualIdentity,
   subjectTag,
   visualIdentitySchema,
@@ -366,6 +367,10 @@ function fakeStageResult(
               calibration_line: '"The sea heard you first." (fake calibration)',
             },
             visual: {
+              // Present on the FIXTURE on purpose: without it every fake-seam
+              // suite ran the form-less path and stayed green while the real
+              // pipeline dropped the trait 45% of the time.
+              form: "winged angel",
               age_look: "early forties",
               hair: "windswept dark hair",
               eyes: "grey eyes",
@@ -511,6 +516,28 @@ export function conceptBlock(
   const whoLine = who.length > 0 ? `\n${who.join(", ")}` : "";
   const tags = s.tags.length > 0 ? `\ntags: ${s.tags.join(", ")}` : "";
   return `${s.name} — ${s.hook}\n${s.blurb}${whoLine}${tags}`;
+}
+
+/** Recover `visual.form` from `presence.body` when the blueprint dropped it.
+ *
+ *  Measured 2026-09-07 over 17 real builds: `presence.body` carried the trait
+ *  14/17 and `visual.form` only 6/17, and `form` was never set without `body`.
+ *  The model understands the character every time — it records the fact in the
+ *  field the prompt argues hardest for and stops. Only `form` reaches an image,
+ *  so those characters render as ordinary humans forever: `visual` has ONE
+ *  writer, write-once, and no edit route.
+ *
+ *  This is the belt to the prompt's braces. It never INVENTS a trait — it only
+ *  copies one the model already wrote — so the worst case is a redundant tag.
+ *  Returns the blueprint unchanged when there is nothing to do. */
+export function repairBlueprintForm<T extends CreatorBlueprintResult>(bp: T): T {
+  if (bp.visual.form?.trim()) return bp;
+  const marker = detectBodyForm(bp.presence.body);
+  if (!marker) return bp;
+  // Count it: a rising rate here is the prompt regressing, and it is the only
+  // early warning we get before a plain-woman portrait ships.
+  console.warn(`[creator-build] blueprint dropped visual.form — recovered "${marker}" from presence.body`);
+  return { ...bp, visual: { ...bp.visual, form: marker } };
 }
 
 /** The blueprint facts a REROLL would otherwise lose, as one prompt block.
@@ -1582,25 +1609,38 @@ export async function runBuild(build: BuildRow): Promise<void> {
         );
         if (!gen) {
           if (!idDone) await mark("identity", "failed", "generation_failed");
+          // Every text section expands from the blueprint, so none of them can
+          // ever run now. Leaving them `pending` made the sheet paint five
+          // dashed "queued — …" cards that were never queued, and
+          // `retryBuildSection` rejects a `pending` section with
+          // `invalid_section` — so the user was shown five things to wait for,
+          // none of which were retryable or coming.
+          for (const sec of TEXT_SECTIONS) {
+            if (sec === "identity") continue;
+            if (sections[sec]?.state === "pending") await mark(sec, "failed", "blueprint_failed");
+          }
           return false;
         }
         takeCost(gen);
-        blueprint = gen.object;
+        // BEFORE anything reads it: `visual`, `derivedLook` and every expansion
+        // writer all hang off this one object.
+        const repaired = repairBlueprintForm(gen.object);
+        blueprint = repaired;
         await db
           .update(creatorCastMember)
           .set({
-            blueprint: gen.object,
+            blueprint: repaired,
             // The visual identity lands ONCE (the Studio never writes it), and the
             // legacy `look` line lands ONCE as its prose rendering — a re-derived
             // blueprint never clobbers either (wireframe §04).
-            ...(build.visual ? {} : { visual: gen.object.visual }),
-            ...(build.look ? {} : { look: derivedLook(gen.object) }),
+            ...(build.visual ? {} : { visual: repaired.visual }),
+            ...(build.look ? {} : { look: derivedLook(repaired) }),
             updatedAt: nowMs(),
           })
           .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.id, memberId)));
-        build.blueprint = gen.object;
-        if (!build.visual) build.visual = gen.object.visual;
-        if (!build.look) build.look = derivedLook(gen.object);
+        build.blueprint = repaired;
+        if (!build.visual) build.visual = repaired.visual;
+        if (!build.look) build.look = derivedLook(repaired);
       }
       if (!idDone) {
         const id = blueprint.identity;
@@ -2058,6 +2098,12 @@ function memberPortraitPrompt(
 ): string {
   const visual = visualIdentitySchema.safeParse(build.visual);
   if (!visual.success) return portraitPrompt(name, build.look ?? "", pronouns, format);
+  // NOT widened when `visual.form` is set, deliberately: an avatar is a
+  // portrait, a per-trait crop branch is a special path per content type, and
+  // widening it for everyone is a product-wide visual change. CONSEQUENCE, so
+  // nobody re-diagnoses it as a bug: a below-the-neck form (futanari, a tail,
+  // wings) is in the prompt but cannot be VISIBLE here — it shows up in the
+  // Studio, which is where wider shots are made.
   return `${renderVisualIdentity(visual.data, pronouns, format, { outfit: true })}, Portrait of ${name.trim() || "the character"}, head and shoulders`;
 }
 
