@@ -22,6 +22,16 @@ export type PromptFormat = ImageModel["promptFormat"];
 const phrase = (max: number) => z.string().trim().min(1).max(max);
 
 export const visualIdentitySchema = z.object({
+  // The subject anchor is a CLOSED vocabulary (`1girl`/`1boy`/`1person` — see
+  // subjectTag) and deliberately stays that way: it is what keeps the render
+  // from drifting, and a checkpoint has no token for "angel". This is the open
+  // half beside it — what KIND of being the character is. Without it the
+  // concept's three-value gender was the only thing carrying "what are they",
+  // so "a futa" was dealt as `female` and every later stage wrote a plain woman
+  // (the writers only ever see the blueprint, so a drop here is permanent).
+  /** Species / non-baseline anatomy / non-human features ("futanari",
+   *  "winged angel", "anthro fox"). Absent for an ordinary human. */
+  form: z.string().trim().max(60).optional(),
   /** Apparent age in words, ALWAYS an adult ("late twenties"). */
   age_look: phrase(40),
   /** Colour + length + texture in one phrase ("long wavy auburn hair"). */
@@ -92,7 +102,12 @@ export function renderVisualIdentity(
   opts: { outfit: boolean },
 ): string {
   const outfit = opts.outfit ? [format === "booru" ? v.outfit : `wearing ${v.outfit}`] : [];
-  return [subjectTag(pronouns, format), v.age_look, v.hair, v.eyes, v.skin, v.build, ...v.marks, ...outfit].join(", ");
+  // `form` sits in slot 2 — the highest-weight position the anchor does not own,
+  // and the one booru itself uses ("1girl, futanari, …"). Filtered, not joined
+  // blind: an ordinary human leaves it absent and must not emit an empty tag.
+  return [subjectTag(pronouns, format), v.form, v.age_look, v.hair, v.eyes, v.skin, v.build, ...v.marks, ...outfit]
+    .filter((t): t is string => Boolean(t && t.trim()))
+    .join(", ");
 }
 
 /** Identity first, scene second — the checkpoint reads the opening tokens as

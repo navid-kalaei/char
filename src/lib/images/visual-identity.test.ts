@@ -36,6 +36,38 @@ describe("renderVisualIdentity", () => {
   });
 });
 
+describe("form — the open half beside the closed subject anchor", () => {
+  // The anchor vocabulary is closed by the CHECKPOINT (`1girl`/`1boy`/`1person`),
+  // so "what kind of being is this" cannot live there — a futa idea collapsed
+  // into the concept's `gender: "female"` and every later stage wrote a plain
+  // woman. `form` is the field that carries it, and booru itself tags a futa
+  // exactly this way: "1girl, futanari, …".
+  const futa: VisualIdentity = { ...v, form: "futanari" };
+
+  it("renders in slot 2 — the highest-weight position the anchor does not own", () => {
+    expect(renderVisualIdentity(futa, "she/her", "booru", { outfit: false })).toBe(
+      "1girl, adult woman, futanari, late twenties, long wavy auburn hair, green eyes, olive skin, tall, full-hipped, scar over left eyebrow",
+    );
+    expect(renderVisualIdentity(futa, "she/her", "prose", { outfit: false })).toBe(
+      "adult woman, futanari, late twenties, long wavy auburn hair, green eyes, olive skin, tall, full-hipped, scar over left eyebrow",
+    );
+  });
+
+  it("an ordinary human emits NO empty tag — absent and blank both vanish", () => {
+    const plain = renderVisualIdentity(v, "she/her", "booru", { outfit: true });
+    expect(renderVisualIdentity({ ...v, form: "" }, "she/her", "booru", { outfit: true })).toBe(plain);
+    expect(renderVisualIdentity({ ...v, form: "   " }, "she/her", "booru", { outfit: true })).toBe(plain);
+    expect(plain).not.toContain(", ,");
+  });
+
+  it("is optional on the record and patchable in the studio; gender still is not", () => {
+    expect(visualIdentitySchema.safeParse(v).success).toBe(true);
+    expect(visualIdentitySchema.parse({ ...v, form: "  winged angel  " }).form).toBe("winged angel");
+    expect(visualIdentityPatchSchema.safeParse({ form: "anthro fox" }).success).toBe(true);
+    expect(visualIdentityPatchSchema.safeParse({ gender: "futa" }).success).toBe(false);
+  });
+});
+
 describe("composeImagePrompt", () => {
   it("joins identity then scene per format; empty scene = identity alone", () => {
     expect(composeImagePrompt("a, b", "sitting, cafe", "booru")).toBe("a, b, sitting, cafe");
