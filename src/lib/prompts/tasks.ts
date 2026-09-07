@@ -324,6 +324,45 @@ const DRAFT_RULE =
  *  obeys. */
 const QUOTE_RULE = `Write spoken dialogue in "double quotes" — never 'single quotes'.`;
 
+/**
+ * WHY THE BODY LIVES IN EACH FIELD'S DEFINITION, NOT IN A TRAILING RULE
+ * (2026-09-07, after the owner reported "the futa element got dropped").
+ *
+ * Nothing had dropped it: the suggestion blurb, `presence.body`, `visual.form`,
+ * the look line and the card description all carried it. But across 10 built
+ * characters of one futanari idea it reached `description` 10/10 and
+ * `first_mes` 2/10 — because `creator_build_profile` is the only stage that was
+ * ever TOLD to ("their physical presence (presence.body, in the blueprint's own
+ * words)"), and it is told INSIDE the definition of what "description" is.
+ * Every other stage gets the whole blueprint via BLUEPRINT_HEAD and no
+ * instruction, so the defining trait of the character never appeared in a line
+ * she spoke.
+ *
+ * A trailing `BODY_RULE` beside QUOTE_RULE was tried first and MEASURED on
+ * creator_build_opening — 4 real blueprints x 4 samples per cell, paired,
+ * scored on whether the written firstMessage carries the pinned anatomy:
+ *
+ *   no rule, no field spec        0/16   ( 0%)
+ *   trailing rule, no field spec  2/16   (13%)  ← both hits on ONE character
+ *   field spec, no trailing rule  4/16   (25%)
+ *   field spec + trailing rule    4/16   (25%)  ← the rule adds nothing
+ *
+ * So the requirement moved into the "firstMessage" / "alternateGreetings"
+ * definitions and the trailing rule was deleted. 25% is an IMPROVEMENT, NOT A
+ * FIX — three openings in four still write around the body. If this needs to be
+ * reliable, the next step is the `finishedProse` shape: a detector that fails
+ * the section so the stage retries, which is only worth it once the per-attempt
+ * rate is high enough for retries to converge.
+ *
+ * The first pass at this was measured at n=4 per cell and reported a conclusion
+ * that later collapsed — identical conditions scored 1/4 and 3/4 on two runs.
+ * At temperature 0.8, size the sample off the effect before spending.
+ *
+ * `creator_build_dialogue` is deliberately untouched: it has a measured history
+ * of emitting NO OBJECT AT ALL when an extra rule is added (see its NO-QUOTE_RULE
+ * comment).
+ */
+
 /** The fixed user turn for EVERY task call. The rendered template (instructions +
  *  fenced data) is sent as the SYSTEM message and this as the user message — the
  *  card-moderation classifier's live-proven structure. The authority differential
@@ -1813,7 +1852,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     template: [
       BLUEPRINT_EXPANSION_RULE,
       "",
-      `Write TWO sections that must fit each other exactly WITHOUT overlapping. (1) "story": the character's STORY & SCENARIO, grown from the blueprint's scenario_seed — where they are, what has just happened or hangs unresolved, where the reader ("you") fits, and, stated plainly because the chat re-reads this every turn, what the character IS to the reader (frame.relationship) and what they want from them (desire.want); one or two short paragraphs ending on the open tension a first conversation walks into. (2) "firstMessage": the opening message of a fresh chat, set INSIDE that story at the opening angle below — 3 to 6 sentences of present-moment scene plus at least one line of spoken dialogue, wrapped in "double quotes", in the character's exact voice; at any register above wholesome it opens on a charged moment where the want is already in the room. The firstMessage must NEVER restate or paraphrase the story text — the story explains the situation, the firstMessage lives one concrete moment of it. Write {{user}} literally wherever the reader's name belongs. ${QUOTE_RULE}`,
+      `Write TWO sections that must fit each other exactly WITHOUT overlapping. (1) "story": the character's STORY & SCENARIO, grown from the blueprint's scenario_seed — where they are, what has just happened or hangs unresolved, where the reader ("you") fits, and, stated plainly because the chat re-reads this every turn, what the character IS to the reader (frame.relationship) and what they want from them (desire.want); one or two short paragraphs ending on the open tension a first conversation walks into. (2) "firstMessage": the opening message of a fresh chat, set INSIDE that story at the opening angle below — 3 to 6 sentences of present-moment scene, one concrete detail of their body taken from presence.body (in the blueprint's own words, as it shows in this moment — worn, moving, or noticed), and at least one line of spoken dialogue, wrapped in "double quotes", in the character's exact voice; at any register above wholesome it opens on a charged moment where the want is already in the room. The firstMessage must NEVER restate or paraphrase the story text — the story explains the situation, the firstMessage lives one concrete moment of it. Write {{user}} literally wherever the reader's name belongs. ${QUOTE_RULE}`,
       "",
       jsonOnly('"story", "firstMessage"'),
       "",
@@ -1854,7 +1893,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     template: [
       BLUEPRINT_EXPANSION_RULE,
       "",
-      `Write "alternateGreetings": exactly 2 alternate opening messages for a fresh chat — the first at ANGLE ONE below, the second at ANGLE TWO. Each is a DIFFERENT beat from the main opening angle (also below) and from each other — never rewordings — and, at any register above wholesome, each carries the character's standing want and escalates the heat rather than restating the same charge. Same rules as any opener: 3-6 sentences, PRESENT-TENSE in-scene narration plus quoted dialogue in the character's voice (never past-tense storytelling ABOUT the character), {{user}} for the reader. ${QUOTE_RULE}`,
+      `Write "alternateGreetings": exactly 2 alternate opening messages for a fresh chat — the first at ANGLE ONE below, the second at ANGLE TWO. Each is a DIFFERENT beat from the main opening angle (also below) and from each other — never rewordings — and, at any register above wholesome, each carries the character's standing want and escalates the heat rather than restating the same charge. Same rules as any opener: 3-6 sentences, PRESENT-TENSE in-scene narration, one concrete detail of their body taken from presence.body (in the blueprint's own words, as it shows in this moment), plus quoted dialogue in the character's voice (never past-tense storytelling ABOUT the character), {{user}} for the reader. ${QUOTE_RULE}`,
       "",
       jsonOnly('"alternateGreetings"'),
       "",
