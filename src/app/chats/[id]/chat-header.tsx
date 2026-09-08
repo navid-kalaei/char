@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Brain, ChevronRight } from "lucide-react";
+import { ArrowLeft, Brain, ChevronRight, Sparkles } from "lucide-react";
 import type { GeneratedImageView } from "@/lib/validators";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
@@ -81,15 +81,18 @@ export function PortraitPanel({
   );
 }
 
-/** How many thumbs lead the strip before the "+N" overflow tile (4a). */
-const STRIP_THUMBS = 3;
+/** How many thumbs lead the strip before the "+N" overflow tile (4a). Two, not
+ *  three, so thumbs + overflow + the ✨ tile still make ONE row of quarters. */
+const STRIP_THUMBS = 2;
 
 /**
- * The filmstrip that closes the portrait band (4a): the newest three thumbs and
- * a "+N" overflow tile. READ-ONLY by design — there is exactly one generate
- * button per screen and it is the composer's ✨, so nothing here competes for
- * that action. Any thumb opens the existing gallery panel ON that image; the
- * +N tile IS the view-all, which is why there is no label row above it.
+ * The filmstrip that closes the portrait band (4a): a ✨ tile that LEADS the
+ * strip, the newest thumbs, and a "+N" overflow tile — the gallery "add more"
+ * idiom the cast sheet uses, so what it makes (another image of this character)
+ * is said by placement. It is a second door to the composer's image mode, not a
+ * second generator: the bar still flips in place and owns prompt/price/model.
+ * Any thumb opens the existing gallery panel ON that image; the +N tile IS the
+ * view-all, which is why there is no label row above it.
  *
  * A render that finished since the last look leads the strip with a violet ring
  * and a NEW tag — the same unseen clock the header door's dot reads.
@@ -100,6 +103,7 @@ export function GalleryFilmstrip({
   pending,
   onOpenImage,
   onOpenAll,
+  onGenerate,
 }: {
   /** The viewer's own generations for this character, newest first. */
   images: GeneratedImageView[];
@@ -109,6 +113,8 @@ export function GalleryFilmstrip({
   pending: number;
   onOpenImage: (id: string) => void;
   onOpenAll: () => void;
+  /** Flips the composer into image mode, pre-filled from the current scene. */
+  onGenerate: () => void;
 }) {
   const thumbs = images.slice(0, STRIP_THUMBS);
   // Nothing generated and nothing arriving: the strip is absent rather than an
@@ -125,6 +131,21 @@ export function GalleryFilmstrip({
           made the strip ~250px tall and ate half the portrait band. Shrink still
           keeps 4+ tiles (pending + thumbs + overflow) on one row. */}
       <div className="flex gap-1.5">
+        {/* ✨ LEADS the row: this strip doesn't scroll, so the row reads
+            left-to-right as "make one → the ones arriving → the recent ones →
+            all of them", and the +N tile keeps the terminator seat it earned.
+            (The cast sheet's add-tile stays at its tail for the opposite
+            reason — that strip scrolls and new renders append there.) */}
+        <button
+          type="button"
+          onClick={onGenerate}
+          aria-label="Generate an image"
+          title="Generate an image"
+          className="flex basis-1/4 flex-col items-center justify-center gap-0.5 rounded-7 border-[1.5px] border-dashed border-remix/60 bg-remix/10 text-remix transition-colors hover:bg-remix/20"
+          style={{ aspectRatio: "3 / 4" }}
+        >
+          <Sparkles className="size-3.5" aria-hidden />
+        </button>
         {Array.from({ length: pending }, (_, i) => (
           <span
             key={`pending-${i}`}
@@ -149,7 +170,12 @@ export function GalleryFilmstrip({
                 aria-label={`View image ${i + 1} of ${images.length}`}
                 className={cn(
                   "block w-full overflow-hidden rounded-7 border bg-card transition-colors hover:border-primary/50",
-                  isNew && "border-2 border-remix ring-3 ring-remix/20",
+                  // Border only, never a HALO: a 2px border + 3px ring is the
+                  // cast sheet's "this is the avatar" mark, and a selection
+                  // mark must not be worn by a state the user never chose —
+                  // this one clears itself the moment the gallery is opened.
+                  // The NEW tag above the thumb already says unseen.
+                  isNew && "border-2 border-remix",
                 )}
                 style={{ aspectRatio: "3 / 4" }}
               >

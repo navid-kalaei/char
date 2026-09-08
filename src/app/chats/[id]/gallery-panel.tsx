@@ -40,11 +40,14 @@ type Segment = "character" | "mine";
 
 const SEGMENT_KEY = (characterRef: string) => `char:chat-gallery-seg:${characterRef}`;
 
+/** "Yours" is the default: the panel is opened to see what you generated (the
+ *  filmstrip and its NEW tags are what send you here); card art is the one
+ *  image you already have on screen behind the panel. */
 function readStoredSegment(characterRef: string): Segment {
-  if (typeof window === "undefined") return "character";
+  if (typeof window === "undefined") return "mine";
   const raw = window.localStorage.getItem(SEGMENT_KEY(characterRef));
   // Closed set — anything else (old value, tampering) falls back to the default.
-  return raw === "mine" ? "mine" : "character";
+  return raw === "character" ? "character" : "mine";
 }
 
 /** One gallery entry, whichever segment it came from. */

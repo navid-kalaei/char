@@ -671,6 +671,7 @@ export function ChatPanel({
             pending={image.pending}
             onOpenImage={(id) => openGallery(id)}
             onOpenAll={() => openGallery(null)}
+            onGenerate={image.visualize}
           />
         }
       />

@@ -8,8 +8,9 @@
 // the thread is in, violet border + "✨ From this scene" tag; Send's seat
 // becomes Generate, same size, still the one blue primary). Esc flips it back
 // with the chat draft untouched. NOTHING navigates away — the studio remains the
-// destination for full-canvas work, and the filmstrip/gallery stay read-only, so
-// this ✨ is the ONE generate button on the screen.
+// destination for full-canvas work, and the gallery stays read-only. The
+// filmstrip's ✨ tile is a second DOOR to this same bar (it calls `visualize`),
+// never a second generator: prompt, price, model and firing all stay here.
 //
 // The payoff lands where it was asked for: a centered system card in the thread,
 // anchored after the message the user was reading. Images auto-save to the
