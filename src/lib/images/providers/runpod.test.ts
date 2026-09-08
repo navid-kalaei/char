@@ -40,6 +40,8 @@ const REQ: ImageRenderRequest = {
 };
 
 const DEADLINE = () => Date.now() + 30_000;
+/** A durable job's own cap (RENDER_TASK_RETENTION_MS in production). */
+const JOB_BUDGET_MS = 25 * 60_000;
 const res = (body: string, status = 200) => new Response(body, { status });
 const PNG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 const completed = (data = Buffer.from(PNG).toString("base64")) =>
@@ -75,6 +77,17 @@ describe("runpodRender request shape", () => {
     expect(input.workflow.sampler?.inputs).toMatchObject({ seed: 7, steps: 30, cfg: 5, sampler_name: "dpmpp_2m", scheduler: "karras", denoise: 1 });
     expect((body.policy as { executionTimeout: number }).executionTimeout).toBeGreaterThan(20_000);
     expect(statusCall?.[0]).toBe("https://api.runpod.ai/v2/ep123/status/job1");
+  });
+
+  it("a DURABLE job is capped by the sweeper's window, not by this request's clock", async () => {
+    // The whole premise of `pending` is that the job outlives the request, so
+    // the cap we hand the worker has to outlive it too. Capping at the request
+    // deadline meant every reclaim read back `FAILED: executionTimeout
+    // exceeded` — the durable path could never deliver a single late image.
+    const spy = stubFetch(res(JSON.stringify({ id: "job1" })), completed());
+    await runpodRender("k", BACKEND, REQ, DEADLINE(), { onSubmitted: vi.fn(), jobBudgetMs: JOB_BUDGET_MS });
+    const policy = bodyOf(callsOf(spy)[0] as Call).policy as { executionTimeout: number };
+    expect(policy.executionTimeout).toBe(JOB_BUDGET_MS);
   });
 
   it("img2img uploads the reference by name and points LoadImage at it", async () => {
@@ -148,11 +161,61 @@ describe("runpodRender at the deadline", () => {
   it("with hooks: reports the job id first, then surfaces RenderPendingError instead of cancelling", async () => {
     const spy = stubFetch(res(JSON.stringify({ id: "job1" })), res(JSON.stringify({ status: "IN_QUEUE" })));
     const onSubmitted = vi.fn();
-    const err = await runpodRender("k", BACKEND, REQ, Date.now() + 1, { onSubmitted }).catch((e: unknown) => e);
+    const err = await runpodRender("k", BACKEND, REQ, Date.now() + 1, { onSubmitted, jobBudgetMs: JOB_BUDGET_MS }).catch((e: unknown) => e);
     expect(onSubmitted).toHaveBeenCalledWith("job1");
     expect(err).toBeInstanceOf(RenderPendingError);
     expect((err as RenderPendingError).taskId).toBe("job1");
     expect(callsOf(spy).some(([url]) => url.includes("/cancel/"))).toBe(false);
+  }, 10_000);
+});
+
+// The deadline that lands INSIDE the 2 s poll sleep — the ordinary case for a
+// job that outlives its request, and the one `stubFetch` above cannot see,
+// because it resolves whatever signal it is handed. The status read carries
+// what is LEFT of the budget; once that is spent the read aborts in ~1 ms, and
+// the AbortError used to escape as a plain provider timeout: no RenderPendingError
+// (so the durable handoff never happened and the caller refunded + dropped the
+// image) and no cancel (so the job kept running on our money). Measured live:
+// exactly one image of every 4-image batch took this path.
+describe("runpodRender when the deadline lands mid-sleep (abort-aware fetch)", () => {
+  /** Like `stubFetch`, but a request whose signal aborts REJECTS, as fetch does. */
+  function stubAbortableFetch(first: Response, ...rest: Response[]) {
+    const replies = [first, ...rest];
+    let i = 0;
+    const spy = vi.fn((_url: string, init?: { signal?: AbortSignal }) => {
+      const reply = (replies[Math.min(i++, replies.length - 1)] ?? first).clone();
+      const signal = init?.signal;
+      if (!signal) return Promise.resolve(reply);
+      if (signal.aborted) return Promise.reject(signal.reason as Error);
+      return new Promise<Response>((resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason as Error), { once: true });
+        setTimeout(() => resolve(reply), 0);
+      });
+    });
+    vi.stubGlobal("fetch", spy);
+    return spy as unknown as ReturnType<typeof stubFetch>;
+  }
+
+  /** Long enough to survive the /run round trip, short enough that the first
+   *  POLL_INTERVAL_MS sleep steps over it. */
+  const MID_SLEEP = 1_000;
+
+  it("with hooks: still hands the job to the sweeper instead of failing it", async () => {
+    const spy = stubAbortableFetch(res(JSON.stringify({ id: "job1" })), res(JSON.stringify({ status: "IN_QUEUE" })));
+    const onSubmitted = vi.fn();
+    const err = await runpodRender("k", BACKEND, REQ, Date.now() + MID_SLEEP, { onSubmitted, jobBudgetMs: JOB_BUDGET_MS }).catch(
+      (e: unknown) => e,
+    );
+    expect(onSubmitted).toHaveBeenCalledWith("job1");
+    expect(err).toBeInstanceOf(RenderPendingError);
+    expect(callsOf(spy).some(([url]) => url.includes("/cancel/"))).toBe(false);
+  }, 10_000);
+
+  it("without hooks: still cancels the job, so nobody pays for output nobody can bill", async () => {
+    const spy = stubAbortableFetch(res(JSON.stringify({ id: "job1" })), res(JSON.stringify({ status: "IN_PROGRESS" })), res("{}"));
+    const err = await runpodRender("k", BACKEND, REQ, Date.now() + MID_SLEEP).catch((e: unknown) => e);
+    expect(isTimeoutError(err)).toBe(true);
+    expect(callsOf(spy).find(([url]) => url.includes("/cancel/job1"))?.[1]?.method).toBe("POST");
   }, 10_000);
 });
 

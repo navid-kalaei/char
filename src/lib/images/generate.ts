@@ -42,7 +42,12 @@ import {
 } from "@/lib/images/render";
 import { providerUnavailable } from "@/lib/images/failure-watch";
 import { deliverRenderedImage, recordRenderFailure, type DeliveryContext, type RenderStage } from "@/lib/images/deliver";
-import { closeRenderTask, insertRenderTask, markRenderTaskPending } from "@/lib/images/render-tasks";
+import {
+  closeRenderTask,
+  insertRenderTask,
+  markRenderTaskPending,
+  RENDER_TASK_RETENTION_MS,
+} from "@/lib/images/render-tasks";
 import type { ImageRenderTaskOrigin } from "@/db/schema/images";
 import { acquireImageSlot, BUSY_RETRY_AFTER_SEC } from "@/lib/images/concurrency";
 import { getBlob } from "@/lib/images/blobs";
@@ -373,6 +378,9 @@ export async function generateImage(
     const durableCtx = ctx;
     const hooks: RenderTaskHooks | undefined = input.durable
       ? {
+          // The job outlives this request by design, so it is capped by how long
+          // the sweeper will keep collecting it — not by our own wall clock.
+          jobBudgetMs: RENDER_TASK_RETENTION_MS,
           onSubmitted: async (taskId) => {
             task.row = await insertRenderTask(
               {

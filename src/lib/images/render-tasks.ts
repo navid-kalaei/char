@@ -40,6 +40,11 @@ import { postDiscordBilling, reportError } from "@/lib/report-error";
  *  the hold. Runpod keeps async results 30 min after completion; the reserve
  *  is abandoned at 60 min — this must sit inside both. */
 const TASK_RETENTION_MS = numEnv(process.env.CHAR_IMAGE_TASK_RETENTION_MS, 25 * 60_000);
+/** The same window, read by the generation flow: it is ALSO the cap a durable
+ *  job carries on the provider (`RenderTaskHooks.jobBudgetMs`). One number, or
+ *  the sweeper spends 25 minutes collecting a job the provider already killed —
+ *  which is exactly what a request-length cap produced. */
+export const RENDER_TASK_RETENTION_MS = TASK_RETENTION_MS;
 /** A `running` row whose request should long have finished (crashed replica,
  *  killed process) is adopted by the sweeper after the request budget + grace. */
 const RUNNING_ADOPT_MS = numEnv(process.env.CHAR_IMAGE_TASK_ADOPT_MS, 4 * 60_000);

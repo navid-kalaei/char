@@ -59,6 +59,15 @@ export class RenderPendingError extends Error {
 export interface RenderTaskHooks {
   /** Called once, right after the provider has a durable job id. */
   onSubmitted: (taskId: string) => Promise<void> | void;
+  /**
+   * How long the job may live ON THE PROVIDER, in ms — the whole point of a
+   * durable job being that it outlives our request. It must cover the window
+   * the reclaim sweeper is still willing to collect it in
+   * (`RENDER_TASK_RETENTION_MS`); a request-length cap kills the job at the very
+   * moment we stop waiting, so every reclaim then read back
+   * `Runpod job FAILED: executionTimeout exceeded` and the image was lost.
+   */
+  jobBudgetMs: number;
 }
 
 export type RunpodPollResult =
@@ -165,8 +174,15 @@ export async function runpodRender(
         workflow,
         ...(r.init ? { images: [{ name: REF_IMAGE_NAME, image: r.init.imageBase64 }] } : {}),
       },
-      // The job's own cap: a crashed replica's orphan still dies on time.
-      policy: { executionTimeout: Math.max(MIN_EXECUTION_TIMEOUT_MS, deadline - Date.now()) },
+      // The job's own cap: a crashed replica's orphan still dies on time. A
+      // DURABLE job is capped by how long the sweeper will keep collecting it,
+      // not by how long this request waits — see `RenderTaskHooks.jobBudgetMs`.
+      policy: {
+        executionTimeout: Math.max(
+          MIN_EXECUTION_TIMEOUT_MS,
+          hooks ? hooks.jobBudgetMs : deadline - Date.now(),
+        ),
+      },
     }),
     signal: left(deadline),
   });
@@ -175,15 +191,36 @@ export async function runpodRender(
   const { id: taskId } = parseBody(runSchema, runText, "run");
   await hooks?.onSubmitted(taskId);
 
+  // What crossing the deadline MEANS — one verdict, thrown from whichever await
+  // happens to notice we crossed it. It used to be reachable only from the top
+  // of the loop, and the loop sleeps 2 s between reads: a deadline landing
+  // inside that sleep made the next status read carry `left(deadline)` = 1 ms,
+  // so it aborted instantly and the AbortError escaped as a plain provider
+  // timeout — skipping BOTH branches below. Measured on a 4-image batch: one
+  // image per batch outlived the 90 s clock and came back 502 (hold released,
+  // image lost) instead of the durable 202 its caller asked for, with the
+  // Runpod job left running and uncancelled.
+  const deadlineExit = (): Error => {
+    if (hooks) return new RenderPendingError(taskId);
+    // Nobody can bill a late result — stop paying for it.
+    runpodCancel(apiKey, backend, taskId).catch(() => {});
+    return new Error("Runpod generation timed out");
+  };
+
   for (;;) {
-    if (Date.now() > deadline) {
-      if (hooks) throw new RenderPendingError(taskId);
-      // Nobody can bill a late result — stop paying for it.
-      runpodCancel(apiKey, backend, taskId).catch(() => {});
-      throw new Error("Runpod generation timed out");
-    }
+    if (Date.now() > deadline) throw deadlineExit();
     await new Promise((res) => setTimeout(res, POLL_INTERVAL_MS));
-    const poll = await runpodPoll(apiKey, backend, taskId, left(deadline));
+    // The sleep, then the read itself: both can be where the clock runs out.
+    if (Date.now() > deadline) throw deadlineExit();
+    let poll: RunpodPollResult;
+    try {
+      poll = await runpodPoll(apiKey, backend, taskId, left(deadline));
+    } catch (err) {
+      // Past the line by the time the read failed — the job may well still be
+      // alive, so hand it on (or cancel it) rather than calling it a failure.
+      if (Date.now() > deadline) throw deadlineExit();
+      throw err;
+    }
     if (poll.state === "completed") return poll.bytes;
     if (poll.state === "failed") throw new Error(poll.reason);
   }
