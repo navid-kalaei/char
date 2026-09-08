@@ -44,9 +44,20 @@ const TASK_POLL_MS = 3_000;
  *  caller; aborted → null. */
 async function awaitImageTask(taskId: string, signal: AbortSignal): Promise<GenerateImageResponse | null> {
   for (;;) {
+    // The listener is REMOVED on the normal path, not just `once`-fired: this
+    // loop runs until the sweeper resolves the task (up to the render-task
+    // retention window at a 3 s cadence), and a listener left behind per tick
+    // piles hundreds onto one controller that a whole batch shares.
     await new Promise<void>((res) => {
-      const t = setTimeout(res, TASK_POLL_MS);
-      signal.addEventListener("abort", () => { clearTimeout(t); res(); }, { once: true });
+      const t = setTimeout(() => {
+        signal.removeEventListener("abort", onAbort);
+        res();
+      }, TASK_POLL_MS);
+      function onAbort() {
+        clearTimeout(t);
+        res();
+      }
+      signal.addEventListener("abort", onAbort, { once: true });
     });
     if (signal.aborted) return null;
     const task = await apiGet(imageTaskApi(taskId), ImageTaskResponseSchema, { signal });

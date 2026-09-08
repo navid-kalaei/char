@@ -95,6 +95,11 @@ export const novitaRender: ProviderRender = async (
   for (;;) {
     if (Date.now() > deadline) throw new Error("Novita generation timed out");
     await new Promise((res) => setTimeout(res, POLL_INTERVAL_MS));
+    // Re-checked AFTER the sleep: a deadline landing inside it leaves `left()`
+    // at its 1 ms floor, so the read below aborts instantly and surfaces as an
+    // opaque AbortError instead of the timeout it actually is. (Runpod had the
+    // same shape, where it also cost the durable handoff — providers/runpod.ts.)
+    if (Date.now() > deadline) throw new Error("Novita generation timed out");
     const pollRes = await fetch(
       `${NOVITA_BASE}/v3/async/task-result?task_id=${encodeURIComponent(taskId)}`,
       { headers: { authorization: `Bearer ${apiKey}` }, signal: left(deadline) },

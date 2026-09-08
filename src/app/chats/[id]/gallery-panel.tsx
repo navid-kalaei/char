@@ -52,7 +52,14 @@ function readStoredSegment(characterRef: string): Segment {
 
 /** One gallery entry, whichever segment it came from. */
 interface GalleryImage {
+  /** Full size — the lightbox, the download and the "use as portrait" swap. */
   src: string;
+  /** The ~40 KB WebP the GRID renders (`/img/<hash>?tile=1`), when the image has
+   *  one. Card art comes off the avatar route and has none, so this is optional
+   *  and the grid falls back to `src` — the same fallback the serving route
+   *  already makes for every image generated before tiles existed. Without it a
+   *  panel of 14 tiles pulled ~18 MB of full-size PNG to draw 150 px squares. */
+  thumb?: string;
   /** Set only for the viewer's own generations — enables ⋯ (delete etc.). */
   own?: GeneratedImageView;
 }
@@ -139,7 +146,11 @@ export function GalleryPanel({
   if (!open) return null;
 
   const characterImages: GalleryImage[] = cardArtImages(cardArt);
-  const mineImages: GalleryImage[] = data.images.map((img) => ({ src: img.url, own: img }));
+  const mineImages: GalleryImage[] = data.images.map((img) => ({
+    src: img.url,
+    thumb: img.tileUrl,
+    own: img,
+  }));
   const shown = segment === "character" ? characterImages : mineImages;
   const totalCount = characterImages.length + mineImages.length;
 
@@ -270,7 +281,7 @@ export function GalleryPanel({
                     )}
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element -- avatar/img routes authorize per-user */}
-                    <img src={img.src} alt="" loading="lazy" className="h-full w-full object-cover" />
+                    <img src={img.thumb ?? img.src} alt="" loading="lazy" className="h-full w-full object-cover" />
                   </button>
                   {inChat ? (
                     <span className="pointer-events-none absolute inset-x-1 bottom-1 rounded-5 bg-background/80 py-px text-center text-[9px] text-primary">
