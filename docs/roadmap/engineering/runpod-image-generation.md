@@ -491,6 +491,30 @@ in deploy step 3/8; `eval:images` renders runpod rows in-process. Suites:
 `image-catalog.test.ts`, `test:images` (§6.2 pending/isolation/expired + §6.1
 breaker), `test:studio`, `test:guards`.
 
+**Phase 3 fix — the durable path had never delivered (2026-09-08).** Two defects
+in `runpodRender`, both invisible to a fetch stub that ignores the abort signal
+it is handed, and both measured live on a 4-image chat batch (one image of every
+four took this path):
+
+1. **The deadline was only checked at the top of the poll loop**, which sleeps
+   `POLL_INTERVAL_MS` between reads. A deadline landing inside that sleep made
+   the next status read carry `left(deadline)` = 1 ms; it aborted instantly and
+   the AbortError escaped as a plain provider timeout, so `RenderPendingError`
+   (durable) and the cancel (non-durable, a live cost leak) were both skipped.
+   The deadline verdict is now one `deadlineExit()` thrown from whichever await
+   notices the line was crossed — loop top, after the sleep, or out of the read.
+2. **The job's own `policy.executionTimeout` was the REQUEST's budget**, so a
+   durable job was killed by the provider at the exact moment we stopped waiting
+   for it: every reclaim read back `Runpod job FAILED: executionTimeout
+   exceeded`. A durable job now carries `RenderTaskHooks.jobBudgetMs` =
+   `RENDER_TASK_RETENTION_MS` — the window the sweeper is still willing to
+   collect it in, single-sourced from `render-tasks.ts`.
+
+Verified end to end: the fourth image of a 4-image batch now returns 202, the
+tile stays live, and the reconcile-tick sweeper delivers it (~6 min later) into
+the same result card. Before, the same batch returned 502 and silently came back
+with three images.
+
 **Phase 3 — app integration (the feature-playbook slice)**
 1. `"runpod"` in `imageBackendSchema` → `assertNever` drives the rest;
    `providers/runpod.ts`.
