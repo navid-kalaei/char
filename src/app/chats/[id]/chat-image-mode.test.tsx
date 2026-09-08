@@ -261,3 +261,77 @@ describe("result-card batches", () => {
   });
 });
 
+// ── the short batch says so (rule 13) ───────────────────────────────────────
+// `notice` renders inside `ImageModeBar`, and Esc unmounts that. A press for two
+// that returned one therefore used to leave a card with one tile and no
+// explanation anywhere — a paid-for image that reads as "nothing more was
+// generated". The shortfall belongs to the CARD, which outlives the bar.
+
+describe("a batch that came back short", () => {
+  beforeEach(() => {
+    apiSend.mockReset();
+    window.localStorage.clear();
+  });
+
+  it("says how many never arrived, on the card, after the bar is closed", async () => {
+    const settle: { res: (v: unknown) => void; rej: (e: unknown) => void }[] = [];
+    apiSend.mockImplementation(() => new Promise((res, rej) => settle.push({ res, rej })));
+
+    render(<Harness />);
+    openBar();
+    act(() => {
+      generateButton().click();
+    });
+    await deliver([slot(settle, 0).res], 0);
+    await failOne(slot(settle, 1).rej);
+
+    // Esc leaves image mode — the bar (and its notice) is gone.
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByLabelText(/image prompt/i)).toBeNull();
+
+    // The card still accounts for the press: one tile, and one stated absence.
+    expect(thread().srcs).toHaveLength(1);
+    expect(screen.getByRole("alert")).toHaveTextContent(/1 of 2 didn.t arrive/i);
+    expect(screen.getByRole("alert")).toHaveTextContent(/not charged/i);
+  });
+
+  it("Try again re-fires only the missing ones, not another whole press", async () => {
+    const settle: { res: (v: unknown) => void; rej: (e: unknown) => void }[] = [];
+    apiSend.mockImplementation(() => new Promise((res, rej) => settle.push({ res, rej })));
+
+    render(<Harness />);
+    openBar();
+    act(() => {
+      generateButton().click();
+    });
+    await deliver([slot(settle, 0).res], 0);
+    await failOne(slot(settle, 1).rej);
+    expect(settle).toHaveLength(2); // the press bought two
+
+    fireEvent.click(screen.getByRole("button", { name: /try again/i }));
+    expect(settle).toHaveLength(3); // …and the retry buys exactly the one missing
+
+    await deliver([slot(settle, 2).res], 0);
+    expect(thread().srcs).toHaveLength(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("holds the shortfall until the batch settles — a card mid-render says nothing", async () => {
+    const settle: { res: (v: unknown) => void; rej: (e: unknown) => void }[] = [];
+    apiSend.mockImplementation(() => new Promise((res, rej) => settle.push({ res, rej })));
+
+    render(<Harness />);
+    openBar();
+    act(() => {
+      generateButton().click();
+    });
+    await failOne(slot(settle, 0).rej);
+
+    // One still in flight: the card is short, but not FINISHED being short.
+    expect(thread().pending).toBe(1);
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    await deliver([slot(settle, 1).res], 0);
+    expect(screen.getByRole("alert")).toHaveTextContent(/1 of 2 didn.t arrive/i);
+  });
+});

@@ -91,6 +91,14 @@ export function useImageGeneration(
   /** Awaited before the generation's skeleton tile is released, so a tile never
    *  vanishes before the image it becomes is on screen. */
   onDelivered?: (image: GenerateImageResponse, tag: string) => void | Promise<void>,
+  /**
+   * The other half of `onDelivered`: this generation is never arriving. The
+   * caller needs it PER TAG, because the shared `notice` below lives wherever
+   * the caller renders it — and the chat renders it in a bar the user can
+   * close, so a batch that lost an image would otherwise just quietly have
+   * fewer tiles (rule 13: a failed load is its own state, not the empty one).
+   */
+  onFailed?: (tag: string, message: string) => void,
 ): ImageGeneration {
   const [pending, setPending] = useState<Readonly<Record<string, number>>>({});
   const [notice, setNotice] = useState<ImageNotice>("idle");
@@ -105,8 +113,10 @@ export function useImageGeneration(
   // Latest callback without making it a `generate` dependency (a caller that
   // re-creates its handler each render would otherwise churn the whole engine).
   const deliveredRef = useRef(onDelivered);
+  const failedRef = useRef(onFailed);
   useEffect(() => {
     deliveredRef.current = onDelivered;
+    failedRef.current = onFailed;
   });
 
   const bump = useCallback((tag: string, delta: number) => {
@@ -152,8 +162,10 @@ export function useImageGeneration(
             const image = "pending" in res ? await awaitImageTask(res.taskId, controller.signal) : res;
             if (!image) {
               if (controller.signal.aborted) return;
-              setMessage("The image model took too long to answer. Try again in a moment.");
+              const late = "The image model took too long to answer. Try again in a moment.";
+              setMessage(late);
               setNotice("failed");
+              failedRef.current?.(tag, late);
               break;
             }
             await deliveredRef.current?.(image, tag);
@@ -185,17 +197,20 @@ export function useImageGeneration(
             }
             if (err instanceof ApiError && err.status === 402) {
               setNotice("insufficient");
+              failedRef.current?.(tag, "You ran out of credit before this one.");
             } else if (err instanceof ApiError && err.status === 422) {
               // Screen refusal: prompt kept, calm copy, nothing charged.
               setMessage(err.message);
               setNotice("refused");
+              failedRef.current?.(tag, err.message);
             } else {
-              setMessage(
+              const text =
                 err instanceof Error && err.message
                   ? err.message
-                  : "Something went wrong on our side.",
-              );
+                  : "Something went wrong on our side.";
+              setMessage(text);
               setNotice("failed");
+              failedRef.current?.(tag, text);
             }
             break;
           }

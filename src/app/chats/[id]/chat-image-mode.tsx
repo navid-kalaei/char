@@ -161,6 +161,15 @@ interface Batch {
   afterIndex: number;
   prompt: string;
   images: GenerateImageResponse[];
+  /**
+   * How many of this press's generations are never arriving, and why. The
+   * card owns this because the BAR does not: `notice` renders inside
+   * `ImageModeBar`, and Esc (or the ✨) unmounts that — so a press for four
+   * that returns three used to just have three tiles and say nothing at all.
+   * A card missing a tile has to say it is missing one (rule 13).
+   */
+  failed: number;
+  failMessage: string;
 }
 
 export interface ChatImageModeOptions {
@@ -277,7 +286,17 @@ export function useChatImageMode({
     },
     [onGenerated],
   );
-  const gen = useImageGeneration(subject, onDelivered);
+  const clearFailed = useCallback((key: string) => {
+    setBatches((prev) =>
+      prev.map((b) => (b.key === key ? { ...b, failed: 0, failMessage: "" } : b)),
+    );
+  }, []);
+  const onFailed = useCallback((tag: string, failMessage: string) => {
+    setBatches((prev) =>
+      prev.map((b) => (b.key === tag ? { ...b, failed: b.failed + 1, failMessage } : b)),
+    );
+  }, []);
+  const gen = useImageGeneration(subject, onDelivered, onFailed);
 
   const scene = useMemo(
     () => sceneFrom(messages, characterName, userName),
@@ -294,10 +313,10 @@ export function useChatImageMode({
 
   /** Fire one press worth of generations into a card. */
   const fire = useCallback(
-    (text: string, batchKey: string) => {
+    (text: string, batchKey: string, howMany = count) => {
       if (!model) return;
       setGenerations((n) => n + 1);
-      gen.generate(text, model, count, batchKey);
+      gen.generate(text, model, howMany, batchKey);
     },
     [model, count, gen, setGenerations],
   );
@@ -312,6 +331,8 @@ export function useChatImageMode({
           afterIndex: messages.length - 1,
           prompt: text,
           images: [],
+          failed: 0,
+          failMessage: "",
         },
       ]);
       fire(text, key);
@@ -440,6 +461,12 @@ export function useChatImageMode({
       characterName={characterName}
       canGenerate={model !== null}
       onAnother={() => fire(b.prompt, b.key)}
+      onRetryFailed={() => {
+        const missing = b.failed;
+        clearFailed(b.key);
+        fire(b.prompt, b.key, missing);
+      }}
+      onDismissFailed={() => clearFailed(b.key)}
       onRegenerate={() => {
         setPrompt(b.prompt);
         setSuggestion(null); // it's the user's prompt now — blue field, no tag
@@ -660,9 +687,12 @@ function ImageModeBar({
           Image generation isn’t available on this instance yet.
         </p>
       ) : null}
-      {notice === "failed" ? (
-        <GenerationFailed message={message} onRetry={generate} onDismiss={onDismissNotice} />
-      ) : null}
+      {/* No `failed` banner here. A failure belongs to the PRESS that bought it,
+          and the result card renders it (`Batch.failed`) — it can say how many
+          are missing, its Try again re-buys exactly those, and it is still there
+          after Esc closes this bar. A second copy in the bar was the same news
+          twice, in vaguer words. `refused` and `insufficient` stay: those are
+          about the prompt in this field and the wallet behind this button. */}
       {notice === "refused" ? (
         <SafetyRefused reason={message} prompt={prompt} onDismiss={onDismissNotice} />
       ) : null}
@@ -762,6 +792,8 @@ function ImageResultCard({
   canGenerate,
   onAnother,
   onRegenerate,
+  onRetryFailed,
+  onDismissFailed,
 }: {
   batch: Batch;
   pending: number;
@@ -770,6 +802,10 @@ function ImageResultCard({
   canGenerate: boolean;
   onAnother: () => void;
   onRegenerate: () => void;
+  /** Re-fire exactly the generations that never arrived — not another full press. */
+  onRetryFailed: () => void;
+  /** Accept the short batch: clear the notice without spending again. */
+  onDismissFailed: () => void;
 }) {
   // A tile has ONE job: open the viewer. There is no "selected image" here —
   // Regenerate and Another both act on the batch's PROMPT, and Download is
@@ -809,6 +845,18 @@ function ImageResultCard({
           <PendingImageTile key={`pending-${i}`} />
         ))}
       </div>
+
+      {/* The shortfall, on the card that is short. Held until the batch has
+          settled, so a card mid-render doesn't announce a gap it is still
+          filling — and shown here rather than in the bar because the bar is
+          gone the moment the user presses Esc (rule 13). */}
+      {batch.failed > 0 && pending === 0 ? (
+        <GenerationFailed
+          message={`${batch.failed} of ${batch.images.length + batch.failed} didn${"\u2019"}t arrive. ${batch.failMessage}`}
+          onRetry={onRetryFailed}
+          onDismiss={onDismissFailed}
+        />
+      ) : null}
 
       {/* Both act on the batch's prompt, so neither waits on an image landing —
           they stay reachable while the tiles are still rendering. */}
