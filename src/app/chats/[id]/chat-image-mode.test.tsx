@@ -5,8 +5,9 @@
 // turns and it visualises a moment the user has already left behind. Both
 // failure modes are silent in the UI, so they're pinned here.
 
-import { describe, expect, it } from "vitest";
-import { isSceneSetting, sceneFrom } from "./chat-image-mode";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { isSceneSetting, sceneFrom, useChatImageMode } from "./chat-image-mode";
 import type { Message } from "@/lib/chat/chat-message";
 
 const turn = (role: Message["role"], content: string): Message => ({ role, content });
@@ -72,3 +73,191 @@ describe("isSceneSetting", () => {
     expect(isSceneSetting("She leans on the window.")).toBe(false);
   });
 });
+
+// ── batch identity (2c) ─────────────────────────────────────────────────────
+// A result card IS its batch key: `pending[key]` sizes its skeleton row and
+// `onDelivered(image, key)` decides which card an arriving image lands in. The
+// key used to be `${useId()}-${batches.length}` — read from state, so it is
+// whatever the last COMMIT left there, and two things fell out of that. Both
+// show up as a card holding tiles that are not its own:
+//   • two Generate presses inside ONE React batch mint the SAME key — one
+//     identity for two cards, so every delivery renders in both and the pending
+//     count is doubled (8 skeletons for 4 in-flight images);
+//   • `reset()` (the chat switch) empties `batches`, so the next batch re-mints
+//     `…-0` while the previous chat's generations are still in flight — and
+//     they deliver into it, putting another character's image in the card.
+// The fix is a monotonic per-mount counter: a key is never reused, so a late
+// delivery has nowhere wrong to land.
+
+const apiSend = vi.fn();
+
+vi.mock("@/lib/api-client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api-client")>();
+  return { ...actual, apiSend: (...args: unknown[]) => apiSend(...args) };
+});
+
+const MODEL = {
+  id: "realistic",
+  name: "Realistic",
+  hintTag: "photorealistic",
+  tier: "ultra" as const,
+  priceMicroPerImage: 20_000,
+  explicitCapable: true,
+  promptFormat: "booru" as const,
+};
+
+vi.mock("@/lib/hooks/use-api-query", () => ({
+  useApiQuery: (key: string | null) => ({
+    data:
+      key == null
+        ? undefined
+        : key.includes("models")
+          ? { models: [MODEL] }
+          : { availableMicro: 50_000_000, availableUsd: 50 },
+    error: undefined,
+    isLoading: false,
+    mutate: vi.fn(() => Promise.resolve(undefined)),
+  }),
+}));
+
+// The wand owns its own suite; here it only has to not derive a prompt.
+vi.mock("@/components/generate-wand", () => ({
+  useGenerateWand: () => ({ trigger: null, panel: null, recordOutcome: vi.fn() }),
+}));
+
+const THREAD: Message[] = [
+  turn("character", "She leans on the window, rain streaking the glass."),
+  turn("user", "I sit down."),
+];
+
+/** The hook's rendered halves — the bar, the cards under the last turn, and the
+ *  chat-switch reset the panel calls during its own render. */
+function Harness() {
+  const image = useChatImageMode({
+    characterRef: "abc123",
+    characterName: "Mirelle",
+    description: "an alchemist",
+    userName: "You",
+    typing: false,
+    messages: THREAD,
+    onGenerated: () => {},
+  });
+  return (
+    <div>
+      {image.button}
+      {image.bar}
+      <button type="button" onClick={image.reset}>
+        switch chat
+      </button>
+      <div data-testid="thread">{image.cardsAfter(THREAD.length - 1, true)}</div>
+    </div>
+  );
+}
+
+function thread() {
+  const t = screen.getByTestId("thread");
+  return {
+    srcs: [...t.querySelectorAll("img")].map((i) => i.getAttribute("src")),
+    pending: t.querySelectorAll('[aria-label="Generating image"]').length,
+    cards: t.querySelectorAll('[role="group"]').length,
+  };
+}
+
+const delivered = (n: number) => {
+  const hash = String(n % 10).repeat(64);
+  return { id: `ref${n}`, hash, url: `/img/${hash}`, explicit: false, verdict: "allow" as const };
+};
+
+/** Open image mode with a prompt in the field (the deriving wand is mocked out). */
+function openBar() {
+  fireEvent.click(screen.getByRole("button", { name: /generate an image/i }));
+  fireEvent.change(screen.getByLabelText(/image prompt/i), { target: { value: "a lighthouse" } });
+}
+const generateButton = () => screen.getByRole("button", { name: /^generate$/i });
+
+/** Resolve queued POSTs and let the delivery callbacks land. */
+async function deliver(queue: ((image: unknown) => void)[], from = 0) {
+  await act(async () => {
+    queue.slice(from).forEach((resolve, i) => resolve(delivered(from + i + 1)));
+    await Promise.resolve();
+  });
+}
+
+/** Queue slot `i`, or a failed test — keeps the suite off `!` (fragility rule 9). */
+function slot<T>(queue: T[], i: number): T {
+  const entry = queue[i];
+  if (!entry) throw new Error(`expected a queued request at ${i}, saw ${queue.length}`);
+  return entry;
+}
+
+/** Fail one queued POST and let the engine's catch + finally settle. */
+async function failOne(reject: (err: unknown) => void, message = "Something went wrong on our side.") {
+  await act(async () => {
+    reject(new Error(message));
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+
+describe("result-card batches", () => {
+  beforeEach(() => {
+    apiSend.mockReset();
+    window.localStorage.clear();
+  });
+
+  it("gives each press its own card, and each delivery lands in exactly one of them", async () => {
+    const queue: ((image: unknown) => void)[] = [];
+    apiSend.mockImplementation(() => new Promise((resolve) => queue.push(resolve)));
+
+    render(<Harness />);
+    openBar();
+    // Two presses inside ONE React batch — the state a key would read is stale.
+    act(() => {
+      generateButton().click();
+      generateButton().click();
+    });
+
+    expect(thread().cards).toBe(2);
+    // One skeleton per in-flight request, not two cards' worth of the same ones.
+    expect(thread().pending).toBe(queue.length);
+
+    await deliver(queue);
+
+    const { srcs, pending } = thread();
+    expect(pending).toBe(0);
+    expect(srcs).toHaveLength(queue.length);
+    expect(new Set(srcs).size).toBe(srcs.length); // nothing rendered in both cards
+  });
+
+  it("a generation still in flight from the chat you left cannot fill the next chat's card", async () => {
+    const queue: ((image: unknown) => void)[] = [];
+    apiSend.mockImplementation(() => new Promise((resolve) => queue.push(resolve)));
+
+    render(<Harness />);
+    openBar();
+    act(() => {
+      generateButton().click();
+    });
+    const stale = queue.length;
+    expect(stale).toBeGreaterThan(0);
+
+    // Chat switch: the cards go, the in-flight requests do not (the panel is
+    // never unmounted, so `generateOne` keeps running and will still deliver).
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: /switch chat/i }));
+    });
+    expect(thread().cards).toBe(0);
+
+    // A batch in the NEW chat, then the OLD chat's images arrive.
+    openBar();
+    act(() => {
+      generateButton().click();
+    });
+    expect(thread().cards).toBe(1);
+    await deliver(queue, 0);
+
+    // Only the new chat's own generations may fill it.
+    expect(thread().srcs).toHaveLength(queue.length - stale);
+  });
+});
+

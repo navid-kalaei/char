@@ -20,7 +20,7 @@
 // Everything below the UI is the shared machinery: `useImageGeneration` (POST
 // loop, rate brake, notices, wallet) and the studio's own settings pills.
 
-import { useCallback, useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Download, Sparkles } from "lucide-react";
 import { useLocalStorage } from "usehooks-ts";
 import { Button } from "@/components/ui/button";
@@ -239,6 +239,18 @@ export function useChatImageMode({
     return () => document.removeEventListener("pointerdown", dismissCoachMark);
   }, [showCoachMark, dismissCoachMark]);
   const idPrefix = useId();
+  /**
+   * The batch key's counter. NOT `batches.length`: that is state, and state read
+   * at call time is whatever the last commit left there — two Generate presses
+   * inside one React batch both read the same length and mint the SAME key, so
+   * the two cards share one identity (every delivery renders in both, the
+   * pending count is doubled, and React sees duplicate keys). The same staleness
+   * bites across a chat switch: `reset()` empties `batches`, the next batch
+   * re-mints `…-0`, and a generation still in flight from the PREVIOUS chat
+   * delivers into it. A monotonic per-mount counter has neither problem — a key
+   * is never reused, so a late delivery has nowhere wrong to land.
+   */
+  const nextBatchKey = useRef(0);
 
   // The roster comes over the wire: the chat is a client surface with no server
   // component above it holding the catalog. An empty array is a real answer, a
@@ -292,7 +304,7 @@ export function useChatImageMode({
 
   const startBatch = useCallback(
     (text: string) => {
-      const key = `${idPrefix}-${batches.length}`;
+      const key = `${idPrefix}-${nextBatchKey.current++}`;
       setBatches((prev) => [
         ...prev,
         {
@@ -304,7 +316,7 @@ export function useChatImageMode({
       ]);
       fire(text, key);
     },
-    [idPrefix, batches.length, messages.length, fire],
+    [idPrefix, messages.length, fire],
   );
 
   const exit = useCallback(() => setActive(false), []);
