@@ -170,6 +170,7 @@ export async function register() {
       startReconcileLoop,
       startMemoryBackfillLoop,
       startStudioQueueLoop,
+      startImageTaskLoop,
       startCreatorDealLoop,
       startCreatorBuildLoop,
       startBalanceIntegrityLoop,
@@ -200,6 +201,12 @@ export async function register() {
     // kick or balance re-check) and reaps 24h-stale ones. ON by default;
     // CHAR_STUDIO_QUEUE_INTERVAL_MS=0 opts out.
     startStudioQueueLoop();
+
+    // Finishes provider image jobs that outlived their request (the 202
+    // `pending` handoff). Its own fast tick, not the 5-min reconcile one: an
+    // open row is a live skeleton tile someone is watching. ON by default;
+    // CHAR_IMAGE_TASK_INTERVAL_MS=0 opts out.
+    startImageTaskLoop();
 
     // Picks up Character Creator suggestion deals after a restart and reaps
     // stale ones (the deal route drains inline for the normal case). ON by

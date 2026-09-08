@@ -1,7 +1,7 @@
 // Durable render tasks — the §6.2 reclaim design (novita-outage-2026-08-28.md):
 // a provider job id persisted the moment it exists, a `pending` handoff when the
-// request's deadline passes, and a reconcile-tick sweeper that finishes the job
-// through the SAME delivery tail (deliver.ts) the in-request path uses.
+// request's deadline passes, and a sweeper that finishes the job through the
+// SAME delivery tail (deliver.ts) the in-request path uses.
 //
 // Money rules the sweeper relies on (verified in wallet.ts): settleTurn debits a
 // `held` OR `expired` reserve (only released/settled are skipped), and the
@@ -9,10 +9,12 @@
 // So a late delivery inside that window bills normally; releaseReserve on an
 // already-expired hold is a no-op by construction.
 //
-// Runs under the reconcile loop's advisory lock (instrumentation-node.ts), so
-// one instance sweeps at a time; rows are additionally leased with
-// FOR UPDATE SKIP LOCKED (the studio-queue shape) so a slow poll never blocks
-// the tick.
+// Runs on its OWN fast tick (`startImageTaskLoop`), not the 5-minute reconcile
+// one it used to share: an open row is a live skeleton tile someone is watching,
+// and five minutes of that reads as a broken image rather than a late one. No
+// fleet advisory lock is needed because rows lease themselves with FOR UPDATE
+// SKIP LOCKED (the studio-queue shape) — instances never collide on a row, and
+// a slow poll never blocks the tick.
 
 import { randomUUID } from "crypto";
 import { and, eq, sql } from "drizzle-orm";

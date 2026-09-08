@@ -85,15 +85,10 @@ export function startReconcileLoop() {
         // user side is fully refunded, so only this notices). Never throws.
         const { sweepImageFailureSpike } = await import("./lib/images/failure-watch");
         await sweepImageFailureSpike();
-        // Durable render tasks (§6.2 reclaim): finish provider jobs that outlived
-        // their request — deliver + settle, or release the hold. Never throws.
-        const { sweepImageRenderTasks } = await import("./lib/images/render-tasks");
-        const tasks = await sweepImageRenderTasks();
-        if (tasks.polled) {
-          console.warn(
-            `[reconcile-loop] image tasks polled=${tasks.polled} delivered=${tasks.delivered} failed=${tasks.failed} expired=${tasks.expired}`
-          );
-        }
+        // Durable render tasks used to ride this 5-minute tick. They don't any
+        // more (startImageTaskLoop): a `pending` row is a USER staring at a
+        // skeleton tile, and up to five minutes of that is indistinguishable
+        // from a broken one.
       } finally {
         await client.query("SELECT pg_advisory_unlock($1)", [RECONCILE_LOCK_KEY]).catch(() => {});
       }
@@ -295,6 +290,46 @@ export function startStudioQueueLoop() {
   const timer = setInterval(() => void tick(), intervalMs);
   timer.unref?.();
   console.log(`[studio-queue] worker enabled — every ${Math.round(intervalMs / 1000)}s`);
+}
+
+// Durable image render tasks (§6.2 reclaim): finish provider jobs that outlived
+// their request — deliver + settle, or release the hold.
+//
+// Its own loop, not the 5-minute reconcile tick it used to ride: every open row
+// is a client polling `GET /api/images/tasks/[ref]` with a skeleton tile on
+// screen, and a tile that sits there for five minutes reads as broken rather
+// than late. The rows lease themselves FOR UPDATE SKIP LOCKED (render-tasks.ts),
+// so a fleet needs no advisory lock here — the same reasoning as the studio
+// queue above. The per-row poll cadence is still the lease window; this only
+// decides how fast a newly-`pending` row is picked up at all.
+const DEFAULT_IMAGE_TASK_INTERVAL_MS = 5_000;
+
+export function startImageTaskLoop() {
+  const intervalMs = numEnv(process.env.CHAR_IMAGE_TASK_INTERVAL_MS, DEFAULT_IMAGE_TASK_INTERVAL_MS);
+  if (intervalMs <= 0) return; // explicit 0 = off
+  let running = false; // a sweep includes the delivery tail — never overlap ticks
+
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const { sweepImageRenderTasks } = await import("./lib/images/render-tasks");
+      const tasks = await sweepImageRenderTasks();
+      if (tasks.delivered || tasks.failed || tasks.expired) {
+        console.warn(
+          `[image-tasks] polled=${tasks.polled} delivered=${tasks.delivered} failed=${tasks.failed} expired=${tasks.expired}`
+        );
+      }
+    } catch (err) {
+      console.error("[image-tasks] tick failed (will retry):", err);
+    } finally {
+      running = false;
+    }
+  };
+
+  const timer = setInterval(() => void tick(), intervalMs);
+  timer.unref?.();
+  console.log(`[image-tasks] worker enabled — every ${Math.round(intervalMs / 1000)}s`);
 }
 
 // Character Creator v2: drains queued suggestion deals. Same shape and same

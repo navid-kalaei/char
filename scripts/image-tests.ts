@@ -246,6 +246,10 @@ function bootServer() {
       TURNSTILE_SECRET_KEY: "",
       NEXT_PUBLIC_TURNSTILE_SITE_KEY: "",
       AUTH_DISABLE_RATELIMIT: "1",
+      // §6.2 reclaim: this suite drives `sweepImageRenderTasks()` BY HAND
+      // (deterministic) from the TEST process, so the server's own worker must
+      // not race it for the same rows — the studio queue's rule, same reason.
+      CHAR_IMAGE_TASK_INTERVAL_MS: "0",
       // Slice 2b: fake ONLY the image provider (metering/screen/storage run
       // real) + the LLM provider (wand tasks + the marker-driven fake screen).
       CHAR_FAKE_IMAGE: "1",
