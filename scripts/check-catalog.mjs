@@ -232,6 +232,36 @@ if (dupes.length > 0) {
 
 const catalog = (cfg && Array.isArray(cfg.catalog) && cfg.catalog) || [];
 
+// IMAGE catalog, hosted-API rows (venice / fal — image-provider-options.md):
+// an enabled row needs its credential filled and free of paste artifacts
+// (whitespace, quotes). Venice keys have no fixed public shape; fal keys are
+// `<uuid>:<hex>`. The live halves: scripts/venice-preflight.mjs (deploy.sh);
+// fal has none — its post-deploy check is the $1 eval smoke.
+const HOSTED_IMAGE_KEY_RULES = {
+  venice: { re: /^[A-Za-z0-9_-]{20,}$/, hint: "a bare token of 20+ letters/digits (no quotes/whitespace)" },
+  fal: { re: /^[0-9a-f-]{36}:[0-9a-f]{32}$/i, hint: "<uuid>:<32 hex> — copy it from fal.ai/dashboard/keys" },
+};
+for (const [provider, rule] of Object.entries(HOSTED_IMAGE_KEY_RULES)) {
+  const rows = catalog.filter((m) => m && m.enabled && m.backend && m.backend.provider === provider);
+  if (rows.length === 0) continue;
+  const credName = rows[0].backend.credential ?? provider;
+  const key = credKey(credentials[credName]);
+  if (key === null || PLACEHOLDER.test(key)) {
+    console.error(
+      `✗ ${rows.length} enabled ${provider} model(s) but credentials.${credName} is missing/placeholder — ` +
+        `every render on those rows would 401. Fill it with 'npm run catalog:edit -- data/image-models.<env>.enc.yaml'.`
+    );
+    process.exit(1);
+  }
+  if (!rule.re.test(key)) {
+    console.error(
+      `✗ credentials.${credName} does not look like a ${provider} API key (expected ${rule.hint}, got ${key.length} chars` +
+        `${/\s|['"]/.test(key) ? ", contains whitespace/quotes" : ""}) — a paste artifact; re-copy it.`
+    );
+    process.exit(1);
+  }
+}
+
 // IMAGE catalog, runpod rows (runpod-image-generation.md §3.2): an enabled row
 // needs the `runpod` credential in a Runpod key's full shape (a truncated or
 // quoted paste is exactly what this catches) and an endpoint id the live

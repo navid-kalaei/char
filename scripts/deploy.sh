@@ -143,6 +143,10 @@ if [ -n "${IMAGE_CATALOG_PLAIN:-}" ]; then
   # Runpod serverless (the ComfyUI endpoint behind the runpod rows): the same
   # vendor doctrine — a revoked key or a deleted endpoint blocks, an outage warns.
   node scripts/runpod-preflight.mjs "$IMAGE_CATALOG_PLAIN"
+  # Venice (the hosted SDXL rows): same doctrine — a revoked key or a retired
+  # model id blocks, an outage warns. fal.ai has no cheap read-only auth probe;
+  # its post-deploy check is the $1 smoke in docs/operations/evals.md.
+  node scripts/venice-preflight.mjs "$IMAGE_CATALOG_PLAIN"
 fi
 
 DC="docker compose --env-file $ENV_FILE -f $COMPOSE_FILE${PROJECT:+ -p $PROJECT}"
