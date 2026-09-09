@@ -1395,9 +1395,9 @@ async function testBreaker(owner: ReturnType<typeof client>, ownerId: string): P
     owner.fetch("/api/images", json({ modelId: "imgtest", subject: { characterRef: LINEAGE_REF }, prompt }));
   const reserves = async () =>
     Number((await pgPool.query<{ n: string }>(`SELECT count(*) AS n FROM wallet_reserve WHERE user_id = $1`, [ownerId])).rows[0]?.n ?? 0);
-  // A pending handoff counts as a provider failure for the breaker (it missed
-  // its deadline), so the durable-task tests above left a streak behind. One
-  // successful render resets it — the streak must be CONSECUTIVE.
+  // A pending handoff is NEUTRAL to the breaker (audit S2; render.test.ts), so
+  // the durable-task tests above left no streak. The warm-up still pins the
+  // CONSECUTIVE rule: one success resets whatever came before.
   const warm = await gen("portrait warm-up");
   check("a success resets the streak (warm-up renders)", warm.status === 200, `got ${warm.status}`);
   const before = await reserves();
