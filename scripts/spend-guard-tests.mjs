@@ -45,6 +45,11 @@ const DEFINITION_FILES = new Set([
 // directly would bypass all three — which is exactly the state this replaced:
 // generate.ts called novitaRender by name and the promised dispatcher did not
 // exist. One importer, enforced, or the seam rots back into a comment.
+// Files UNDER providers/ are exempt: `providers/dispatch.ts` IS the switch (and
+// the fake seam), `providers/contract.ts` the shared types — render.ts is their
+// only importer in src/. scripts/ is outside this walk on purpose: the eval
+// harness (scripts/evals/images.ts) calls dispatchRender directly to spend
+// real money, behind its own $10 meter and --dry-run seam.
 const PROVIDER_DIR = "src/lib/images/providers/";
 const PROVIDER_IMPORTER = "src/lib/images/render.ts";
 

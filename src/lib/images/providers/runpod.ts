@@ -3,9 +3,10 @@
 //
 // This file is ONE provider's protocol and nothing else — the wall clock, the
 // CHAR_FAKE_IMAGE seam, the img2img strength and the "which provider" decision
-// live in the render seam (`render.ts`), the only module allowed to import this
-// one (scripts/spend-guard-tests.mjs). The graph itself comes from the pure
-// builder in comfy-workflow.ts, driven by the catalog row's loader recipe.
+// live in `providers/dispatch.ts` + `providers/contract.ts`, reached only through
+// the render seam (`render.ts`, scripts/spend-guard-tests.mjs). The graph itself
+// comes from the pure builder in comfy-workflow.ts, driven by the catalog row's
+// loader recipe.
 //
 // Durable job ids: the worker's job id outlives our request. When the seam
 // hands in `hooks`, the id is reported the moment /run returns and a missed
@@ -21,12 +22,17 @@ import { randomInt } from "crypto";
 import { z } from "zod";
 import { buildComfyWorkflow, comfyModelOf } from "@/lib/images/comfy-workflow";
 import type { RunpodBackend } from "@/lib/images/image-catalog";
-import type { ImageRenderRequest } from "@/lib/images/render";
+import {
+  BODY_SLICE,
+  RenderHttpError,
+  left,
+  type ImageRenderRequest,
+  type OnRenderMeta,
+  type RenderMeta,
+} from "@/lib/images/providers/contract";
 
 const RUNPOD_BASE = "https://api.runpod.ai/v2";
 const POLL_INTERVAL_MS = 2_000;
-/** How much of a bad body travels into the thrown error (and thence to Sentry). */
-const BODY_SLICE = 300;
 /** The name the img2img reference is uploaded under in the worker's input dir —
  *  what the graph's LoadImage node reads. */
 const REF_IMAGE_NAME = "ref.png";
@@ -43,7 +49,14 @@ const statusSchema = z.object({
     .object({ images: z.array(z.object({ data: z.string() })).optional() })
     .optional(),
   error: z.unknown().optional(),
+  // Runpod's own clock — reported on terminal states, absent while queued.
+  delayTime: z.number().optional(),
+  executionTime: z.number().optional(),
+  workerId: z.string().optional(),
 });
+
+/** The provider-side timing a status read carries; null when Runpod omitted it. */
+export type RunpodTiming = Pick<RenderMeta, "providerMs" | "queueMs" | "workerId">;
 
 /** The deadline passed while the job is still queued/running; the seam owns
  *  the job id from here on. */
@@ -72,8 +85,8 @@ export interface RenderTaskHooks {
 
 export type RunpodPollResult =
   | { state: "pending" }
-  | { state: "completed"; bytes: Uint8Array }
-  | { state: "failed"; reason: string };
+  | { state: "completed"; bytes: Uint8Array; timing: RunpodTiming }
+  | { state: "failed"; reason: string; timing: RunpodTiming };
 
 /** `JSON.parse` + `safeParse` behind one throw, in the "Runpod …" vocabulary. */
 function parseBody<T>(schema: z.ZodType<T>, text: string, what: string): T {
@@ -90,16 +103,16 @@ function parseBody<T>(schema: z.ZodType<T>, text: string, what: string): T {
   return parsed.data;
 }
 
-/** Remaining budget as an abort signal; always ≥1 ms so a spent deadline still
- *  produces a clean abort rather than a rejected AbortSignal.timeout(0). */
-const left = (deadline: number) => AbortSignal.timeout(Math.max(1, deadline - Date.now()));
-
 const authHeaders = (apiKey: string) => ({ authorization: `Bearer ${apiKey}` });
 
 function decodeImage(data: string): Uint8Array {
   // The worker returns raw base64; tolerate a data-URI prefix all the same.
   const comma = data.indexOf(",");
   return new Uint8Array(Buffer.from(comma >= 0 && data.startsWith("data:") ? data.slice(comma + 1) : data, "base64"));
+}
+
+function timingOf(s: z.infer<typeof statusSchema>): RunpodTiming {
+  return { providerMs: s.executionTime ?? null, queueMs: s.delayTime ?? null, workerId: s.workerId ?? null };
 }
 
 function statusDetail(s: z.infer<typeof statusSchema>): string {
@@ -121,18 +134,18 @@ export async function runpodPoll(
     ...(signal ? { signal } : {}),
   });
   const text = await res.text();
-  if (!res.ok) throw new Error(`Runpod status ${res.status}: ${text.slice(0, BODY_SLICE)}`);
+  if (!res.ok) throw new RenderHttpError("Runpod status", res.status, text, res.headers);
   const s = parseBody(statusSchema, text, "status");
   switch (s.status) {
     case "COMPLETED": {
       const data = s.output?.images?.[0]?.data;
       if (!data) throw new Error("Runpod job COMPLETED but returned no image");
-      return { state: "completed", bytes: decodeImage(data) };
+      return { state: "completed", bytes: decodeImage(data), timing: timingOf(s) };
     }
     case "FAILED":
     case "CANCELLED":
     case "TIMED_OUT":
-      return { state: "failed", reason: `Runpod job ${s.status}: ${statusDetail(s)}` };
+      return { state: "failed", reason: `Runpod job ${s.status}: ${statusDetail(s)}`, timing: timingOf(s) };
     default:
       return { state: "pending" };
   }
@@ -146,7 +159,7 @@ export async function runpodCancel(apiKey: string, backend: RunpodBackend, taskI
     headers: authHeaders(apiKey),
     signal: AbortSignal.timeout(10_000),
   });
-  if (!res.ok) throw new Error(`Runpod cancel ${res.status}: ${(await res.text()).slice(0, BODY_SLICE)}`);
+  if (!res.ok) throw new RenderHttpError("Runpod cancel", res.status, await res.text(), res.headers);
 }
 
 export async function runpodRender(
@@ -155,6 +168,7 @@ export async function runpodRender(
   r: ImageRenderRequest,
   deadline: number,
   hooks?: RenderTaskHooks,
+  onMeta?: OnRenderMeta,
 ): Promise<Uint8Array> {
   const workflow = buildComfyWorkflow({
     model: comfyModelOf(backend, r),
@@ -187,7 +201,7 @@ export async function runpodRender(
     signal: left(deadline),
   });
   const runText = await runRes.text();
-  if (!runRes.ok) throw new Error(`Runpod run ${runRes.status}: ${runText.slice(0, BODY_SLICE)}`);
+  if (!runRes.ok) throw new RenderHttpError("Runpod run", runRes.status, runText, runRes.headers);
   const { id: taskId } = parseBody(runSchema, runText, "run");
   await hooks?.onSubmitted(taskId);
 
@@ -221,7 +235,9 @@ export async function runpodRender(
       if (Date.now() > deadline) throw deadlineExit();
       throw err;
     }
+    if (poll.state === "pending") continue;
+    onMeta?.({ provider: "runpod", httpStatus: 200, rateLimit: null, ...poll.timing });
     if (poll.state === "completed") return poll.bytes;
-    if (poll.state === "failed") throw new Error(poll.reason);
+    throw new Error(poll.reason);
   }
 }

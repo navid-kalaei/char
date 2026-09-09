@@ -3,9 +3,9 @@
 //
 // This file is ONE provider's protocol and nothing else. The wall clock, the
 // CHAR_FAKE_IMAGE seam, the img2img strength and the "which provider" decision
-// all live in `render.ts`, which is the only module allowed to import this one
-// (enforced by scripts/spend-guard-tests.mjs). Keeping policy out of here is
-// what makes a second provider additive rather than a rewrite.
+// all live in `providers/dispatch.ts` + `providers/contract.ts`, reached only
+// through `render.ts` (enforced by scripts/spend-guard-tests.mjs). Keeping
+// policy out of here is what makes a second provider additive, not a rewrite.
 //
 // The API key comes from the image catalog's encrypted credentials (NEVER
 // scripts/.env — that file is script-tier). Errors carry upstream detail for
@@ -13,14 +13,17 @@
 // (upstream-error.ts discipline).
 
 import { z } from "zod";
-import type { ImageRenderRequest, ProviderRender } from "@/lib/images/render";
+import {
+  BODY_SLICE,
+  RenderHttpError,
+  left,
+  type ImageRenderRequest,
+  type OnRenderMeta,
+  type ProviderRender,
+} from "@/lib/images/providers/contract";
 
 const NOVITA_BASE = "https://api.novita.ai";
 const POLL_INTERVAL_MS = 2_000;
-
-/** How much of a bad body travels into the thrown error (and thence to Sentry).
- *  Enough to recognise an HTML interstitial; never a whole page. */
-const BODY_SLICE = 300;
 
 // Provider responses are an external boundary like any other (fragility rule 4):
 // parsed with zod, never `as T`. A 200 carrying an HTML error page — proxy, CDN
@@ -50,14 +53,11 @@ function parseBody<T>(schema: z.ZodType<T>, text: string, what: string): T {
   return parsed.data;
 }
 
-/** Remaining budget as an abort signal; always ≥1 ms so a spent deadline still
- *  produces a clean abort rather than a rejected AbortSignal.timeout(0). */
-const left = (deadline: number) => AbortSignal.timeout(Math.max(1, deadline - Date.now()));
-
 export const novitaRender: ProviderRender = async (
   apiKey: string,
   r: ImageRenderRequest,
   deadline: number,
+  onMeta?: OnRenderMeta,
 ): Promise<Uint8Array> => {
   const headers = { "content-type": "application/json", authorization: `Bearer ${apiKey}` };
 
@@ -86,9 +86,7 @@ export const novitaRender: ProviderRender = async (
     signal: left(deadline),
   });
   const submitText = await submitRes.text();
-  if (!submitRes.ok) {
-    throw new Error(`Novita submit ${submitRes.status}: ${submitText.slice(0, BODY_SLICE)}`);
-  }
+  if (!submitRes.ok) throw new RenderHttpError("Novita submit", submitRes.status, submitText, submitRes.headers);
   const { task_id: taskId } = parseBody(submitSchema, submitText, "submit");
 
   // Poll until SUCCEED / FAILED / deadline.
@@ -105,9 +103,7 @@ export const novitaRender: ProviderRender = async (
       { headers: { authorization: `Bearer ${apiKey}` }, signal: left(deadline) },
     );
     const pollText = await pollRes.text();
-    if (!pollRes.ok) {
-      throw new Error(`Novita task-result ${pollRes.status}: ${pollText.slice(0, BODY_SLICE)}`);
-    }
+    if (!pollRes.ok) throw new RenderHttpError("Novita task-result", pollRes.status, pollText, pollRes.headers);
     const poll = parseBody(pollSchema, pollText, "task-result");
     const status = poll.task?.status;
     if (status === "TASK_STATUS_FAILED") {
@@ -118,7 +114,9 @@ export const novitaRender: ProviderRender = async (
     const url = poll.images?.find((i) => i.image_url)?.image_url;
     if (!url) throw new Error("Novita succeeded but returned no image_url");
     const dl = await fetch(url, { signal: left(deadline) });
-    if (!dl.ok) throw new Error(`Novita image download ${dl.status}`);
+    if (!dl.ok) throw new RenderHttpError("Novita image download", dl.status, "", dl.headers);
+    // Novita reports no clock of its own; the caller's wall time is the only one.
+    onMeta?.({ provider: "novita", httpStatus: 200, providerMs: null, queueMs: null, workerId: null, rateLimit: null });
     return new Uint8Array(await dl.arrayBuffer());
   }
 };
