@@ -943,13 +943,62 @@ async function main() {
     check("durable-fail: the member is READY anyway (a failed portrait settles)", failedD?.status === "ready");
     check("durable: a second sweep finds nothing left open", (await sweepImageRenderTasks()).polled === 0);
 
-    // A handoff counts as a provider failure to the breaker ("the provider
-    // missed its deadline" — render.ts), so the two handoffs plus the swept
-    // failure above are BREAKER_THRESHOLD consecutive failures and would 503
-    // every render in the rest of this file for BREAKER_OPEN_MS. The image
-    // suite runs its breaker test last for the same reason; this block cannot,
-    // so it puts the streak back.
+    // A handoff is NEUTRAL to the breaker (audit S2), but the swept failure
+    // above is one real strike; put the streak back so nothing later in this
+    // file rides on it.
     const { __resetFailureWatchForTest } = await import("../src/lib/images/failure-watch.ts");
+    __resetFailureWatchForTest();
+
+    // 4. Platform-paid retry economics (audit C-H2 / C-H3). A refused portrait
+    //    is deterministic on its frozen seed, so (a) the seed is re-minted on
+    //    `screen_refused` and (b) the portrait re-fires ONLY from its own retry
+    //    — a text sibling's retry must not buy another platform render.
+    const seedOf = async (memberId: string) =>
+      (await pgPool.query<{ portrait_seed: number | null }>(`SELECT portrait_seed FROM creator_cast_member WHERE id = $1`, [memberId]))
+        .rows[0]?.portrait_seed ?? null;
+    const rendersOf = async (lineageId: string) =>
+      Number((await pgPool.query<{ n: string }>(`SELECT count(*) AS n FROM generated_image WHERE character_lineage_id = $1`, [lineageId])).rows[0]?.n ?? 0);
+    const seedBefore = await seedOf(bD.id);
+    check("refusal: the member carries a frozen seed going in", seedBefore !== null);
+    // This file runs with the screen OFF (every render allowed, no classifier
+    // call); the refusal needs it ON — the fake screen (screen.ts FAKE_MARKERS)
+    // is gated on the CHAR_FAKE_INFERENCE this suite already sets.
+    process.env.CHAR_IMAGE_SCREEN = "1";
+    await armPortraitRetry(bD.id, "FAKE_SCREEN_MINOR oilskin coat");
+    check("refusal: portrait retry accepted", (await builder.retryBuildSection(USER_A, bD.id, "portrait")).ok === true);
+    await drain();
+    delete process.env.CHAR_IMAGE_SCREEN;
+    const refused = await store.getMember(USER_A, bD.id);
+    check(
+      "refusal: the portrait fails `screen_refused` and the member stays READY",
+      refused?.sections.portrait?.state === "failed" && refused.sections.portrait.error === "screen_refused" && refused.status === "ready",
+      JSON.stringify(refused?.sections.portrait),
+    );
+    check("C-H3: a refused portrait DROPS its frozen seed (the retry will not repeat the same pixels)", (await seedOf(bD.id)) === null);
+
+    const rendersBefore = await rendersOf(bD.lineageId);
+    const mD = await store.getMember(USER_A, bD.id);
+    if (!mD) throw new Error("fixture: member vanished");
+    await store.setBuildState(USER_A, bD.id, { sections: { ...mD.sections, story: { state: "failed", error: "test", at: Date.now() } } });
+    check("C-H2: a TEXT retry is accepted with the portrait still failed", (await builder.retryBuildSection(USER_A, bD.id, "story")).ok === true);
+    await drain();
+    const afterText = await store.getMember(USER_A, bD.id);
+    check("C-H2: the text section landed", afterText?.sections.story?.state === "done");
+    check(
+      "C-H2: the failed portrait was NOT re-rendered by a sibling's retry (no new platform render)",
+      afterText?.sections.portrait?.state === "failed" && (await rendersOf(bD.lineageId)) === rendersBefore,
+      JSON.stringify({ portrait: afterText?.sections.portrait, renders: await rendersOf(bD.lineageId), rendersBefore }),
+    );
+
+    await setVisualOutfit(bD.id, "a clean oilskin coat");
+    check("C-H3: the portrait's OWN retry is accepted", (await builder.retryBuildSection(USER_A, bD.id, "portrait")).ok === true);
+    await drain();
+    const seedAfter = await seedOf(bD.id);
+    check(
+      "C-H3: its own retry mints a FRESH seed and lands",
+      (await store.getMember(USER_A, bD.id))?.sections.portrait?.state === "done" && seedAfter !== null && seedAfter !== seedBefore,
+      JSON.stringify({ seedBefore, seedAfter }),
+    );
     __resetFailureWatchForTest();
   }
 

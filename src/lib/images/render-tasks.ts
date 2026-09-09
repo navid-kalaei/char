@@ -342,7 +342,10 @@ async function sweepOne(row: TaskRow, now: number): Promise<"delivered" | "faile
     await notifyBuildPortraitFailure(row, result.code);
     return "failed";
   }
-  await finish(row, "delivered", result.id, null);
+  // Origin attach BEFORE the task's terminal status (theme T2): a task closed
+  // `delivered` with its origin never told is a stranded turn/member with
+  // nothing left to retry. The attaches never throw past their catch, so the
+  // row is always closed below.
   if (row.origin === "studio_turn" && row.originRef) {
     await attachDeliveredStudioImage(row.userId, row.originRef, result.id).catch((err: unknown) =>
       reportError("images.render-tasks/attach", err, { turnId: row.originRef }),
@@ -355,6 +358,7 @@ async function sweepOne(row: TaskRow, now: number): Promise<"delivered" | "faile
       reportError("images.render-tasks/attach-build", err, { memberId: row.originRef }),
     );
   }
+  await finish(row, "delivered", result.id, null);
   return "delivered";
 }
 
