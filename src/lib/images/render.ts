@@ -66,7 +66,7 @@ export async function renderImage(
     noteProviderRender(backend.provider, "ok");
     return bytes;
   } catch (err) {
-    noteProviderRender(backend.provider, "failed");
+    if (!(err instanceof RenderPendingError)) noteProviderRender(backend.provider, "failed");
     throw err;
   }
 }
