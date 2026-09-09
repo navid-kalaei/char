@@ -300,8 +300,8 @@ export function startStudioQueueLoop() {
 // screen, and a tile that sits there for five minutes reads as broken rather
 // than late. The rows lease themselves FOR UPDATE SKIP LOCKED (render-tasks.ts),
 // so a fleet needs no advisory lock here — the same reasoning as the studio
-// queue above. The per-row poll cadence is still the lease window; this only
-// decides how fast a newly-`pending` row is picked up at all.
+// queue above. A still-pending row re-arms itself for POLL_INTERVAL_MS
+// (render-tasks.ts), so this tick is the poll cadence end to end.
 const DEFAULT_IMAGE_TASK_INTERVAL_MS = 5_000;
 
 export function startImageTaskLoop() {

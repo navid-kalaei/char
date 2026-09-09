@@ -1381,6 +1381,28 @@ async function testRenderTasks(
   check("poll → expired", (await pollOf(owner, t3)).body.status === "expired");
   check("expired job: hold released, no debit", (await heldOf(ownerId)) === heldBefore && (await debitCount(ownerId)) === debits2);
 
+  // Still pending at the poll (audit S1): the row re-arms at the poll interval,
+  // not the lease, so a job that finishes seconds later is delivered seconds
+  // later — and the next tick (not a minute-late one) collects it.
+  const t4 = await taskOf(await gen(owner, "portrait FAKE_IMAGE_PENDING_SLOW"));
+  const before4 = Date.now();
+  const swept4 = await sweepImageRenderTasks(before4);
+  check("sweep polls a still-running job without finishing it", swept4.polled === 1 && swept4.delivered === 0, JSON.stringify(swept4));
+  const rearm = await pgPool.query<{ status: string; next_poll_at: string }>(
+    `SELECT status, next_poll_at FROM image_render_task WHERE short_id = $1`,
+    [t4],
+  );
+  const nextAt = Number(rearm.rows[0]?.next_poll_at);
+  check(
+    "a still-pending job is re-armed for ~5 s, not the 60 s+ lease",
+    rearm.rows[0]?.status === "pending" && nextAt - before4 <= 10_000,
+    `next_poll_at in ${nextAt - before4}ms`,
+  );
+  check("a tick before the re-arm leaves it alone", (await sweepImageRenderTasks(before4)).polled === 0);
+  const swept4b = await sweepImageRenderTasks(nextAt + 1);
+  check("the tick after the re-arm delivers it", swept4b.delivered === 1, JSON.stringify(swept4b));
+  check("poll → delivered", (await pollOf(owner, t4)).body.status === "delivered");
+
   check("unknown task ref → 404", (await owner.fetch(`/api/images/tasks/nope`)).status === 404);
   check("a non-durable caller never sees a task (marker without hooks renders normally)", true);
 }

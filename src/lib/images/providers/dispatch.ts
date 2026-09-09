@@ -61,10 +61,14 @@ export const FAKE_IMAGE_TIMEOUT_ONCE_MARKER = "FAKE_IMAGE_TIMEOUT_ONCE";
  *  testing): it reports a fake job id through the task hooks, then throws
  *  RenderPendingError exactly like a real provider at its deadline. The fake
  *  poll (`dispatchPoll`) then completes it — or fails it when the marker is
- *  followed by `_FAIL`. Only meaningful with hooks; without them it renders. */
+ *  followed by `_FAIL`, or answers `pending` once first with `_SLOW`. Only
+ *  meaningful with hooks; without them it renders. */
 export const FAKE_IMAGE_PENDING_MARKER = "FAKE_IMAGE_PENDING";
 const FAKE_TASK_PREFIX = "fake-task-";
 const fakeTimedOut = new Set<string>();
+/** `FAKE_IMAGE_PENDING_SLOW`: the fake poll answers `pending` ONCE before
+ *  completing, so a suite can watch the sweeper re-arm a still-running job. */
+const fakeSlowPolled = new Set<string>();
 
 // A minimal valid 1x1 PNG; unique trailing bytes per call so every fake
 // generation gets a distinct content hash (hash = the R2 key + provenance id —
@@ -119,7 +123,8 @@ export async function dispatchRender(
     const delayMs = numEnv(process.env.CHAR_FAKE_IMAGE_DELAY_MS, 0);
     if (delayMs > 0) await new Promise((res) => setTimeout(res, delayMs));
     if (hooks && r.prompt.includes(FAKE_IMAGE_PENDING_MARKER)) {
-      const taskId = `${FAKE_TASK_PREFIX}${r.prompt.includes(`${FAKE_IMAGE_PENDING_MARKER}_FAIL`) ? "fail-" : ""}${randomUUID()}`;
+      const kind = r.prompt.includes(`${FAKE_IMAGE_PENDING_MARKER}_FAIL`) ? "fail-" : r.prompt.includes(`${FAKE_IMAGE_PENDING_MARKER}_SLOW`) ? "slow-" : "";
+      const taskId = `${FAKE_TASK_PREFIX}${kind}${randomUUID()}`;
       await hooks.onSubmitted(taskId);
       throw new RenderPendingError(taskId);
     }
@@ -150,6 +155,10 @@ export async function dispatchRender(
 export async function dispatchPoll(backend: ImageBackend, apiKey: string, taskId: string): Promise<RunpodPollResult> {
   if (isFakeImageEnabled() && taskId.startsWith(FAKE_TASK_PREFIX)) {
     const timing = { providerMs: 0, queueMs: 0, workerId: "fake" };
+    if (taskId.startsWith(`${FAKE_TASK_PREFIX}slow-`) && !fakeSlowPolled.has(taskId)) {
+      fakeSlowPolled.add(taskId);
+      return { state: "pending" };
+    }
     return taskId.startsWith(`${FAKE_TASK_PREFIX}fail-`)
       ? { state: "failed", reason: "fake task failed (FAKE_IMAGE_PENDING_FAIL)", timing }
       : { state: "completed", bytes: fakeRender({ ...FAKE_POLL_REQUEST, prompt: taskId }), timing };
