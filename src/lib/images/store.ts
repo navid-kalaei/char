@@ -6,7 +6,7 @@
 import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/index";
-import { generatedImage } from "@/db/schema/images";
+import { generatedImage, imageRenderTask } from "@/db/schema/images";
 import { publishedImage } from "@/db/schema/community";
 import { deleteBlob, tileKey } from "@/lib/images/blobs";
 import { newPublicId } from "@/lib/short-id";
@@ -54,9 +54,23 @@ export interface NewGeneratedImage {
  *  callers: it is a storage concern, and one mint site means no generation path
  *  can forget it. Returned because the caller's own response has to carry it
  *  (§10 A2: the client-visible image id IS this ref). */
-export async function insertGeneratedImage(row: NewGeneratedImage): Promise<string> {
+export async function insertGeneratedImage(row: NewGeneratedImage, renderTaskId: string | null = null): Promise<string> {
   const shortId = newPublicId();
-  await db.insert(generatedImage).values({ ...row, shortId });
+  if (!renderTaskId) {
+    await db.insert(generatedImage).values({ ...row, shortId });
+    return shortId;
+  }
+  // Durable render (audit S3): "the bytes landed" and "which task they belong
+  // to" are ONE fact, written in one transaction. The task's terminal status is
+  // still a separate statement (after the origin attach), but a lost close can
+  // no longer re-deliver: the sweeper sees `image_id` and only finishes.
+  await db.transaction(async (tx) => {
+    await tx.insert(generatedImage).values({ ...row, shortId });
+    await tx
+      .update(imageRenderTask)
+      .set({ imageId: row.id, updatedAt: row.createdAt })
+      .where(eq(imageRenderTask.id, renderTaskId));
+  });
   return shortId;
 }
 

@@ -3,11 +3,16 @@
 // request's deadline passes, and a sweeper that finishes the job through the
 // SAME delivery tail (deliver.ts) the in-request path uses.
 //
-// Money rules the sweeper relies on (verified in wallet.ts): settleTurn debits a
-// `held` OR `expired` reserve (only released/settled are skipped), and the
-// reconciler abandons an unsettled reserve after DEFAULT_ABANDON_MIN (60 min).
-// So a late delivery inside that window bills normally; releaseReserve on an
-// already-expired hold is a no-op by construction.
+// Money rules the sweeper relies on (verified in wallet.ts + billing-wallet-tests):
+// settleTurn debits AND releaseReserve frees a `held` OR `expired` reserve (only
+// released/settled are skipped), and the reconciler abandons an unsettled reserve
+// after DEFAULT_ABANDON_MIN (60 min). So a late delivery inside that window bills
+// normally and a late failure frees the hold at once.
+//
+// Idempotency (audit S3): the record step writes the task's `image_id` in the
+// same transaction as the generated_image row. A row re-leased with `image_id`
+// already set (a lost close, a crash mid-attach, a second replica) is FINISHED —
+// origin attach + terminal status — never re-polled and re-delivered.
 //
 // Runs on its OWN fast tick (`startImageTaskLoop`), not the 5-minute reconcile
 // one it used to share: an open row is a live skeleton tile someone is watching,
@@ -154,7 +159,8 @@ export async function findUserRenderTask(userId: string, ref: string): Promise<R
   switch (row.status as ImageRenderTaskStatus) {
     case "running":
     case "pending":
-      return { status: "pending" };
+      if (!row.imageId) return { status: "pending" };
+      // falls through — the bytes landed; only the close is outstanding (audit S3).
     case "delivered": {
       if (!row.imageId) return { status: "failed", message: "Something went wrong on our side." };
       const imgs = await db
@@ -281,6 +287,19 @@ export async function sweepImageRenderTasks(now = nowMs()): Promise<RenderTaskSw
 }
 
 async function sweepOne(row: TaskRow, now: number): Promise<"delivered" | "failed" | "expired" | "polled"> {
+  if (row.imageId) {
+    // Already delivered (image_id is written with the row) — the close or the
+    // origin attach is what did not land. Finish those; never render again.
+    const imgs = await db
+      .select({ shortId: generatedImage.shortId })
+      .from(generatedImage)
+      .where(and(eq(generatedImage.userId, row.userId), eq(generatedImage.id, row.imageId)))
+      .limit(1);
+    const ref = imgs[0]?.shortId;
+    if (ref) await attachOrigin(row, row.imageId, ref);
+    await finish(row, "delivered", row.imageId, null);
+    return "delivered";
+  }
   const cfg = await loadImageCatalog();
   const model = cfg?.catalog.find((m) => m.id === row.modelId);
   const params = generatedImageParamsSchema.safeParse(row.params);
@@ -329,7 +348,7 @@ async function sweepOne(row: TaskRow, now: number): Promise<"delivered" | "faile
   // COMPLETED: the same tail as an in-request delivery.
   let result: Awaited<ReturnType<typeof deliverRenderedImage>>;
   try {
-    result = await deliverRenderedImage(ctx, poll.bytes, track);
+    result = await deliverRenderedImage(ctx, poll.bytes, track, row.id);
   } catch (err) {
     const failure = await recordRenderFailure(ctx, err, track);
     await finish(row, "failed", null, failure.message);
@@ -342,24 +361,29 @@ async function sweepOne(row: TaskRow, now: number): Promise<"delivered" | "faile
     await notifyBuildPortraitFailure(row, result.code);
     return "failed";
   }
-  // Origin attach BEFORE the task's terminal status (theme T2): a task closed
-  // `delivered` with its origin never told is a stranded turn/member with
-  // nothing left to retry. The attaches never throw past their catch, so the
-  // row is always closed below.
+  await attachOrigin(row, result.id, result.ref);
+  await finish(row, "delivered", result.id, null);
+  return "delivered";
+}
+
+/** Origin attach BEFORE the task's terminal status (theme T2): a task closed
+ *  `delivered` with its origin never told is a stranded turn/member with
+ *  nothing left to retry. Idempotent (the studio append dedupes on image id,
+ *  the build attach returns on a `done` portrait) because a re-leased row with
+ *  `image_id` runs it again. Never throws past its catch. */
+async function attachOrigin(row: TaskRow, imageId: string, imageRef: string): Promise<void> {
   if (row.origin === "studio_turn" && row.originRef) {
-    await attachDeliveredStudioImage(row.userId, row.originRef, result.id).catch((err: unknown) =>
+    await attachDeliveredStudioImage(row.userId, row.originRef, imageId).catch((err: unknown) =>
       reportError("images.render-tasks/attach", err, { turnId: row.originRef }),
     );
   }
   if (row.origin === "creator_build" && row.originRef) {
     // The build's pass ended long ago; this applies the avatar, lands the
     // portrait section and flips the member ready.
-    await attachDeliveredBuildPortrait(row.userId, row.originRef, result.ref).catch((err: unknown) =>
+    await attachDeliveredBuildPortrait(row.userId, row.originRef, imageRef).catch((err: unknown) =>
       reportError("images.render-tasks/attach-build", err, { memberId: row.originRef }),
     );
   }
-  await finish(row, "delivered", result.id, null);
-  return "delivered";
 }
 
 /** Every non-delivery exit of `sweepOne` tells a waiting creator build, so a

@@ -731,6 +731,7 @@ async function appendTurnImage(userId: string, turnId: string, sessionId: string
       .where(and(eq(studioTurn.userId, userId), eq(studioTurn.id, turnId)))
       .limit(1);
     const current = imageIdListSchema.parse(fresh[0]?.imageIds ?? []);
+    if (current.includes(imageId)) return current.length; // re-swept task (audit S3)
     const next = [...current, imageId];
     await tx
       .update(studioTurn)

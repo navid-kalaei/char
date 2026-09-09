@@ -1380,6 +1380,27 @@ async function testRenderTasks(
   );
   check("a second sweep finds nothing (terminal rows leave the lease index)", (await sweepImageRenderTasks()).polled === 0);
 
+  // Audit S3: image_id is written WITH the row, so a task whose close was lost
+  // (or that a second sweeper re-leases mid-tail) reads delivered and is only
+  // FINISHED on the next tick — never polled and delivered a second time.
+  const rowsBefore = Number(
+    (await pgPool.query<{ n: string }>(`SELECT count(*) AS n FROM generated_image WHERE user_id = $1`, [ownerId])).rows[0]?.n ?? 0,
+  );
+  await pgPool.query(`UPDATE image_render_task SET status = 'running', next_poll_at = 0 WHERE short_id = $1`, [t1]);
+  check("a re-opened task with image_id still polls as delivered", (await pollOf(owner, t1)).body.status === "delivered");
+  const sweptDup = await sweepImageRenderTasks();
+  check("re-leased delivered task is finished, not re-rendered", sweptDup.delivered === 1 && sweptDup.failed === 0, JSON.stringify(sweptDup));
+  const rowsAfter = Number(
+    (await pgPool.query<{ n: string }>(`SELECT count(*) AS n FROM generated_image WHERE user_id = $1`, [ownerId])).rows[0]?.n ?? 0,
+  );
+  check("no second generated_image row", rowsAfter === rowsBefore, `${rowsBefore} → ${rowsAfter}`);
+  const closed = await pgPool.query<{ status: string; image_id: string | null }>(
+    `SELECT status, image_id FROM image_render_task WHERE short_id = $1`,
+    [t1],
+  );
+  check("task closed `delivered` with the SAME image_id", closed.rows[0]?.status === "delivered" && !!closed.rows[0]?.image_id);
+  check("no extra debit from the re-sweep", (await debitCount(ownerId)) === debitsBefore + 1);
+
   // Failed at the provider.
   const debits2 = await debitCount(ownerId);
   const t2 = await taskOf(await gen(owner, "portrait FAKE_IMAGE_PENDING_FAIL"));

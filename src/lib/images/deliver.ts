@@ -59,6 +59,9 @@ export async function deliverRenderedImage(
   ctx: DeliveryContext,
   bytes: Uint8Array,
   track: { stage: RenderStage; hash: string | null },
+  /** The durable task this render belongs to, if any — its `image_id` is
+   *  written in the record step's transaction (audit S3). */
+  renderTaskId: string | null = null,
 ): Promise<GenerateImageResult> {
   const { userId, model } = ctx;
 
@@ -129,7 +132,7 @@ export async function deliverRenderedImage(
     screenVerdict: screen.verdict,
     screenReason: screen.reason,
     createdAt: nowMs(),
-  });
+  }, screen.verdict === "refuse" ? null : renderTaskId);
 
   const durationMs = Date.now() - ctx.startedAt;
   void recordEvent({

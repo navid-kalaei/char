@@ -50,6 +50,7 @@ import {
 } from "@/lib/images/render-tasks";
 import type { ImageRenderTaskOrigin } from "@/db/schema/images";
 import { acquireImageSlot, BUSY_RETRY_AFTER_SEC } from "@/lib/images/concurrency";
+import { reportError } from "@/lib/report-error";
 import { getBlob } from "@/lib/images/blobs";
 import { findUserImageById } from "@/lib/images/library";
 import { generatedImageParamsSchema } from "@/lib/images/store";
@@ -429,9 +430,15 @@ export async function generateImage(
 
     // 6–9. store → screen → record → settle (deliver.ts — the same tail the
     // sweeper runs for a late delivery).
-    const result = await deliverRenderedImage(ctx, bytes, track);
+    const result = await deliverRenderedImage(ctx, bytes, track, task.row?.id ?? null);
     if (task.row) {
-      await closeRenderTask(task.row.id, result.ok ? "delivered" : "failed", result.ok ? result.id : null).catch(() => {});
+      // A lost close is no longer a duplicate (the record step wrote image_id;
+      // the sweeper only finishes such a row) — but it is still a defect worth
+      // seeing (audit S3), so it is reported rather than swallowed.
+      const taskId = task.row.id;
+      await closeRenderTask(taskId, result.ok ? "delivered" : "failed", result.ok ? result.id : null).catch((err: unknown) =>
+        reportError("images.generate/close-task", err, { taskId }),
+      );
     }
     return result;
   } catch (err) {
@@ -463,7 +470,10 @@ export async function generateImage(
       err,
       track,
     );
-    if (task.row) await closeRenderTask(task.row.id, "failed", null).catch(() => {});
+    if (task.row) {
+      const taskId = task.row.id;
+      await closeRenderTask(taskId, "failed", null).catch((err: unknown) => reportError("images.generate/close-task", err, { taskId }));
+    }
     return failure;
   }
   } finally {
