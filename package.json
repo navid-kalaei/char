@@ -63,6 +63,7 @@
     "check:glitchtip": "node scripts/glitchtip-preflight.mjs",
     "check:novita": "node scripts/novita-preflight.mjs",
     "check:runpod": "node scripts/runpod-preflight.mjs",
+    "check:venice": "node scripts/venice-preflight.mjs",
     "check:langfuse": "node scripts/langfuse-preflight.mjs",
     "staging:smoke-user": "node scripts/staging-smoke-user.mjs",
     "seed:visual": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/seed-visual-fixtures.ts",

@@ -36,6 +36,8 @@
 credentials:
   novita: "sk-REPLACE-ME"
   runpod: "rpa_REPLACE-ME-00000000000000000000000000000000"
+  # venice: "<token>"            # api.venice.ai — needed once a venice row is enabled (check:catalog + check:venice)
+  # fal: "<uuid>:<32 hex>"       # fal.ai/dashboard/keys — needed once a fal row is enabled
 catalog:
   # ── Pony family — booru prompts, score_* vocabulary, explicit-capable ───────
   - id: realistic             # branded id — stable, referenced by generated_image.model_id
@@ -552,3 +554,78 @@ catalog:
         guidance: 3.5
         sampler: euler
         scheduler: simple
+
+  # ── Hosted-API rows (docs/operations/image-provider-options.md) ────────────
+  # PARKED until the §3a probe passes (`npm run eval:images -- --shape load
+  # --models wai-illustrious --include-disabled --seq 16 --par 8`). Bench them
+  # with --include-disabled; enable only after the eval matrix + repricing.
+  # Venice: synchronous, fixed roster, NO img2img (capabilities: []), sides ≤
+  # 1280, steps ≤ 30; `sampler` is documentation only (Venice picks its own).
+  # Cost is Venice's live per-image price; sell = 2× measured (image-model-pricing.md).
+  - id: wai-illustrious
+    name: Anime (WAI)
+    hintTag: anime, illustration
+    enabled: false
+    priceMicroPerImage: 20000
+    costMicroPerImage: 10000
+    promptFormat: booru
+    explicitCapable: true
+    capabilities: []
+    qualityPrefix: "masterpiece, best quality, amazing quality, very aesthetic, absurdres, adult"
+    negativeDefault: "speech bubble, dialogue, japanese text, bad quality, worst quality, worst detail, sketch, censored, jpeg artifacts, signature, watermark, child, loli, shota, toddler, underage, teenager, flat chest, deformed, bad anatomy, bad hands, extra fingers, fused fingers, extra limbs, missing limb, malformed, mutated, text"
+    backend:
+      provider: venice
+      credential: venice
+      checkpoint: wai-Illustrious      # Venice model id — civitai.com/models/827184 (WAI-illustrious-SDXL)
+      params:
+        width: 832
+        height: 1216
+        steps: 28
+        guidance: 5
+        sampler: euler_ancestral
+  - id: lustify-v8
+    name: Photo Real (Lustify)
+    hintTag: photorealistic
+    enabled: false
+    priceMicroPerImage: 20000
+    costMicroPerImage: 10000
+    promptFormat: prose
+    explicitCapable: true
+    capabilities: []
+    qualityPrefix: "photorealistic, raw photo, adult"
+    negativeDefault: *prose_negative
+    backend:
+      provider: venice
+      credential: venice
+      checkpoint: lustify-v8           # Venice model id — LUSTIFY APEX V8, SDXL 1.0 (civitai.com/models/573152)
+      params:
+        width: 832
+        height: 1216
+        steps: 30
+        guidance: 5
+        sampler: dpmpp_2m
+  # fal.ai `fal-ai/lora`: OUR checkpoint by URL (the same CyberRealistic Pony
+  # v18 CoreShift file realistic-v2 runs on Runpod), synchronous, img2img via
+  # /image-to-image. `sampler` is fal's scheduler name. Cost = compute-seconds
+  # × the fal rate — unmeasured until the harness records it (null in the bench).
+  - id: fal-cyberrealistic
+    name: Realistic (fal)
+    hintTag: photorealistic
+    enabled: false
+    priceMicroPerImage: 20000
+    costMicroPerImage: 10000
+    promptFormat: booru
+    explicitCapable: true
+    qualityPrefix: "score_9, score_8_up, score_7_up, source_realistic, adult"
+    negativeDefault: "score_6, score_5, score_4, child, loli, shota, toddler, underage, teenager, deformed, bad anatomy, bad hands, extra fingers, fused fingers, extra limbs, missing limb, malformed, mutated, watermark, signature, text"
+    backend:
+      provider: fal
+      credential: fal
+      checkpoint: https://civitai.com/api/download/models/2884631   # CyberRealistic Pony v18.0 CoreShift (NSFW downloads may need ?token=<civitai api token>)
+      architecture: sdxl
+      params:
+        width: 832
+        height: 1216
+        steps: 30
+        guidance: 5
+        sampler: DPM++ 2M Karras
