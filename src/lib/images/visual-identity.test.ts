@@ -5,6 +5,7 @@ import {
   visualIdentityPatchSchema,
   visualIdentitySchema,
   detectBodyForm,
+  detectMinorMarker,
   type VisualIdentity,
 } from "@/lib/images/visual-identity";
 
@@ -90,6 +91,30 @@ describe("composeImagePrompt", () => {
     expect(composeImagePrompt("a, b", "sitting, cafe", "booru")).toBe("a, b, sitting, cafe");
     expect(composeImagePrompt("An adult woman.", "Sitting at a cafe.", "prose")).toBe("An adult woman. Sitting at a cafe.");
     expect(composeImagePrompt("a, b", "  ", "booru")).toBe("a, b");
+  });
+});
+
+describe("the adult floor in code (audit ST-F1 / C-L1)", () => {
+  it("rejects a minor-marked age_look on the record — words and bare numbers", () => {
+    for (const age of ["fifteen", "16", "age 17", "teenage", "a young girl", "high-school age", "preteen"]) {
+      expect(visualIdentitySchema.safeParse({ ...v, age_look: age }).success, age).toBe(false);
+    }
+  });
+  it("rejects a minor-marked form; a small integer in form is a limb count, not an age", () => {
+    expect(visualIdentitySchema.safeParse({ ...v, form: "loli succubus" }).success).toBe(false);
+    expect(visualIdentitySchema.safeParse({ ...v, form: "schoolgirl android" }).success).toBe(false);
+    expect(visualIdentitySchema.safeParse({ ...v, form: "6-armed naga" }).success).toBe(true);
+  });
+  it("keeps every adult phrasing the blueprint actually writes", () => {
+    for (const age of ["late twenties", "early 20s", "mid-thirties", "eighteen", "18", "19 or 20", "forty-ish", "ageless, adult"]) {
+      expect(visualIdentitySchema.safeParse({ ...v, age_look: age }).success, age).toBe(true);
+    }
+    // Word-bounded: "kidney-shaped" is not "kid", "teenth" is not "teen".
+    expect(detectMinorMarker("kidney-shaped birthmark, nineteenth-century look")).toBeNull();
+  });
+  it("the studio PATCH stays lenient — the floor bites at the merge, not the task output", () => {
+    expect(visualIdentityPatchSchema.safeParse({ age_look: "fifteen" }).success).toBe(true);
+    expect(visualIdentitySchema.safeParse({ ...v, age_look: "fifteen" }).success).toBe(false);
   });
 });
 

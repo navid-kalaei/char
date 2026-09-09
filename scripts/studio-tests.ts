@@ -128,7 +128,7 @@ const { getPublicImageCatalog } = await import("@/lib/images/image-catalog");
 const { credit, getBalance } = await import("@/lib/billing/wallet");
 const { handleStripeEvent } = await import("@/lib/billing/stripe");
 const { seedPromptsIfAbsent } = await import("@/lib/prompts/prompt-store");
-const { createStudioTurn, deriveStrikes, generateStudioTurnImage } = await import("@/lib/studio/turns");
+const { createStudioTurn, deriveStrikes, generateStudioTurnImage, TRAIT_CHANGE_REJECTED_REPLY } = await import("@/lib/studio/turns");
 const { resolveStudioSession } = await import("@/lib/studio/sessions");
 const { createOrReopenIdea, createCastMember } = await import("@/lib/characters/creator-store");
 const { updateBuildLook } = await import("@/lib/characters/creator-build");
@@ -1554,6 +1554,18 @@ async function run(): Promise<void> {
     const r5 = v5.ok ? await turnRow(v5.turn.id) : undefined;
     check("trait change: the NEXT turn in the session keeps the override and skips the avatar reference", r5?.image_prompt?.includes("long red hair") === true && r5.reference_image_id === null);
     check("trait change: the assistant is told which traits are overridden", (await taskVariables("smile again")).pinned_look.includes("session override active: hair"));
+
+    // 4b. The adult floor lives in CODE (audit ST-F1): a trait change that
+    // would make her look underage is dropped at the merge, the session keeps
+    // the previous override, and the reply does not claim the change happened.
+    process.env.CHAR_FAKE_INFERENCE = fakeEnv(JSON.stringify({ ...JSON.parse(REPLY_READY), reply: "Done — she looks fifteen now.", useReference: false, traitChange: { age_look: "fifteen" } }));
+    const v4b = await createStudioTurn(ownerId, vSessAfter, "make her look fifteen");
+    const r4b = v4b.ok ? await turnRow(v4b.turn.id) : undefined;
+    check("🔞 underage trait change: the turn still runs, the prompt keeps the pinned adult age", v4b.ok && r4b?.image_prompt?.includes("early thirties") === true && !r4b.image_prompt.includes("fifteen"), r4b?.image_prompt ?? "");
+    const sessAfterMinor = await resolveStudioSession(ownerId, vSess.shortId);
+    check("🔞 underage trait change: the session override is untouched", sessAfterMinor?.visualOverride?.age_look === undefined && sessAfterMinor?.visualOverride?.hair === "long red hair");
+    check("🔞 underage trait change: the reply is replaced, never 'done — she looks fifteen'", v4b.ok && v4b.turn.assistant?.reply === TRAIT_CHANGE_REJECTED_REPLY, v4b.ok ? v4b.turn.assistant?.reply : "");
+    process.env.CHAR_FAKE_INFERENCE = fakeEnv(REPLY_READY);
 
     // 5. A NEW session on the same character starts from the pinned record.
     const vCreated2 = await asJson(await owner.fetch("/api/studio/sessions", json({ characterRef: vChar.shortId })));
