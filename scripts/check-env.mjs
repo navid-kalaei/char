@@ -456,7 +456,11 @@ if (gtVars.some(Boolean)) {
   const R2 = ["CHAR_R2_ENDPOINT", "CHAR_R2_BUCKET", "CHAR_R2_ACCESS_KEY_ID", "CHAR_R2_SECRET_ACCESS_KEY"];
   const present = R2.filter(set);
   if (present.length === 0) {
-    W(`R2 image storage not configured (CHAR_R2_* blank) — image generation has NO usable store in production (every read/write throws); required before the image generator ships`);
+    // Fatal in a prod env file (audit S6): with no store, every render burns
+    // provider COGS and then fails at `store` — the screen flag has the same split.
+    (charEnv === "production" ? E : W)(
+      `R2 image storage not configured (CHAR_R2_* blank) — image generation has NO usable store in production (every read/write throws); required before the image generator ships`,
+    );
   } else if (present.length < R2.length) {
     E(`R2 image storage is PARTIALLY configured — set ALL of ${R2.join(", ")} (missing: ${R2.filter((k) => !set(k)).join(", ")}); a partial set stores nothing`);
   } else {
