@@ -22,7 +22,7 @@
 // a slow poll never blocks the tick.
 
 import { randomUUID } from "crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import {
   generatedImage,
@@ -138,6 +138,26 @@ export async function closeRenderTask(id: string, status: "delivered" | "failed"
     .update(imageRenderTask)
     .set({ status, imageId, nextPollAt: null, updatedAt: nowMs() })
     .where(eq(imageRenderTask.id, id));
+}
+
+/** Does a LIVE (running/pending) task still own a render for this origin?
+ *  The creator build asks before treating a long-`running` portrait as a dead
+ *  runner (audit C-M1): the handoff marker is the task row itself, not a flag
+ *  in some process's memory. userId-scoped like every other read here. */
+export async function hasLiveRenderTask(userId: string, origin: ImageRenderTaskOrigin, originRef: string): Promise<boolean> {
+  const rows = await db
+    .select({ id: imageRenderTask.id })
+    .from(imageRenderTask)
+    .where(
+      and(
+        eq(imageRenderTask.userId, userId),
+        eq(imageRenderTask.origin, origin),
+        eq(imageRenderTask.originRef, originRef),
+        inArray(imageRenderTask.status, ["running", "pending"] satisfies ImageRenderTaskStatus[]),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
 }
 
 export type RenderTaskView =

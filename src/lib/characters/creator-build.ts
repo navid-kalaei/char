@@ -73,6 +73,7 @@ import type { ActivePrompt } from "@/lib/prompts/platform";
 import { renderTemplate, runTask } from "@/lib/prompts/task-executor";
 import { TASK_DEFS, type LlmTask } from "@/lib/prompts/tasks";
 import { generateImage } from "@/lib/images/generate";
+import { hasLiveRenderTask } from "@/lib/images/render-tasks";
 import { emitJobEvent } from "@/lib/analytics/job-lifecycle";
 import { applyImageAsAvatar } from "@/lib/images/library";
 import { resolveImageModel, type ImageModel } from "@/lib/images/image-catalog";
@@ -1512,10 +1513,10 @@ export async function runBuild(build: BuildRow): Promise<void> {
     return next;
   };
 
-  /** Sections whose provider job outlived this pass and now belong to the
-   *  render-task sweeper. They must survive the interrupted-sweep below —
-   *  local, not a DB read, because a process that dies never reaches that
-   *  sweep anyway. */
+  /** Sections whose provider job outlived a pass and now belong to the
+   *  render-task sweeper. They must survive the interrupted-sweep below and the
+   *  stale-`running` reset. Seeded from the task table at pass start (a handoff
+   *  by an EARLIER pass, audit C-M1) and added to when THIS pass hands off. */
   const handedOff = new Set<CreatorBuildSection>();
 
   const mark = async (
@@ -1581,12 +1582,22 @@ export async function runBuild(build: BuildRow): Promise<void> {
       return;
     }
 
+    // A `running` portrait that a LIVE render task still owns was handed to the
+    // sweeper by an earlier pass (this process or another) and is not a dead
+    // runner: the sweeper lands it. Re-derive the handoff from the task table
+    // (audit C-M1) so neither the stale reset below nor the interrupted-sweep in
+    // `finally` buys a second platform render while the first is still rendering.
+    if (sections.portrait?.state === "running" && (await hasLiveRenderTask(userId, "creator_build", memberId))) {
+      handedOff.add("portrait");
+    }
+
     // Dead-runner recovery: an orphaned `running` mark older than the freshness
     // window belongs to no live writer (SKIP LOCKED + the lease exclude one) —
     // re-run it. A FRESH one is a live reroll; leave it alone this pass.
     const now = nowMs();
     for (const s of CREATOR_BUILD_SECTIONS) {
       const st = sections[s];
+      if (handedOff.has(s)) continue;
       if (st?.state === "running" && now - st.at > RUNNING_STALE_MS) await mark(s, "pending");
     }
 

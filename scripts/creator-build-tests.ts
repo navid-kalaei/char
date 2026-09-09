@@ -915,6 +915,37 @@ async function main() {
     );
     check("durable: platform-paid, so the task carries no wallet hold", taskD?.reserve_id === null);
 
+    // 1b. Audit C-M1: the handoff lives in the TASK TABLE, not a process's
+    //     memory. Six minutes in (past RUNNING_STALE_MS) a text retry wakes a
+    //     fresh pass; it must read the live task and leave the portrait alone —
+    //     no second platform render, the section still `running`.
+    const tasksOf = async (memberId: string) =>
+      Number((await pgPool.query<{ n: string }>(`SELECT count(*) AS n FROM image_render_task WHERE origin_ref = $1`, [memberId])).rows[0]?.n ?? 0);
+    const tasksBeforeStale = await tasksOf(bD.id);
+    await pgPool.query(
+      `UPDATE creator_cast_member SET sections = jsonb_set(sections, '{portrait,at}', to_jsonb(((sections->'portrait'->>'at')::bigint - 400000))) WHERE id = $1`,
+      [bD.id],
+    );
+    const mStale = await store.getMember(USER_A, bD.id);
+    if (!mStale) throw new Error("fixture: member vanished");
+    await store.setBuildState(USER_A, bD.id, { sections: { ...mStale.sections, story: { state: "failed", error: "test", at: Date.now() } } });
+    check("C-M1: a text retry is accepted with the portrait stale-running", (await builder.retryBuildSection(USER_A, bD.id, "story")).ok === true);
+    await drain();
+    const afterStale = await store.getMember(USER_A, bD.id);
+    check("C-M1: the text section landed", afterStale?.sections.story?.state === "done");
+    check(
+      "C-M1: the handed-off portrait stays `running` (not reset, not interrupted)",
+      afterStale?.sections.portrait?.state === "running" && afterStale.sections.portrait.error !== "interrupted",
+      JSON.stringify(afterStale?.sections.portrait),
+    );
+    check("C-M1: no second render task was opened for the member", (await tasksOf(bD.id)) === tasksBeforeStale, `${tasksBeforeStale} → ${await tasksOf(bD.id)}`);
+    // Hand back the one build tap this block spent: USER_A's day budget
+    // (CHAR_CREATOR_BUILD_RATE_PER_DAY above) is sized to the rest of the file.
+    await pgPool.query(
+      `DELETE FROM chat_rate_hit WHERE ctid = (SELECT ctid FROM chat_rate_hit WHERE bucket = 'creator_build' AND user_id = $1 ORDER BY created_at DESC LIMIT 1)`,
+      [USER_A],
+    );
+
     // 2. The sweeper's late delivery finishes what the pass could not.
     const sweptD = await sweepImageRenderTasks();
     check("durable: the sweep delivers the late render", sweptD.delivered === 1, JSON.stringify(sweptD));
