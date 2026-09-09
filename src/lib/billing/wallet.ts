@@ -779,7 +779,10 @@ export async function debit(args: {
 }
 
 /** Release a hold without debiting — for a managed turn that errored before it
- * produced (or billed) any output. Idempotent. */
+ * produced (or billed) any output. Idempotent. Matches `expired` as well as
+ * `held` (audit S8): a durable image task that fails after the 10-min TTL has
+ * lazily flipped the row to `expired`, and a release that skipped it would leave
+ * the hold open (and still settle-able) until the 60-min abandon. */
 export async function releaseReserve(userId: string, reserveId: string): Promise<void> {
   await withWalletLock(userId, async (tx) => {
     await tx
@@ -789,7 +792,7 @@ export async function releaseReserve(userId: string, reserveId: string): Promise
         and(
           eq(walletReserve.id, reserveId),
           eq(walletReserve.userId, userId),
-          eq(walletReserve.status, "held")
+          inArray(walletReserve.status, ["held", "expired"])
         )
       );
   });

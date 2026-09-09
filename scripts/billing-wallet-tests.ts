@@ -123,6 +123,18 @@ async function main() {
     check("settle after release does NOT debit", s3.debited === false);
     check("balance still $0.92", (await bal()) === 920_000, `${await bal()}µ`);
 
+    // ── Release frees an EXPIRED hold too (audit S8) ──────────────────────────
+    console.log("\nRelease matches an expired hold");
+    const r3 = await reserveForTurn({ userId: USER, maxCostMicro: 100_000, priceKnown: true, model: "gpt-4o-mini", chatId: "c" });
+    const r3id = r3.ok ? r3.reserveId : "";
+    await pool.query("UPDATE wallet_reserve SET status='expired' WHERE id=$1", [r3id]);
+    await releaseReserve(USER, r3id);
+    const r3row = await pool.query<{ status: string }>("SELECT status FROM wallet_reserve WHERE id=$1", [r3id]);
+    check("releaseReserve flips an `expired` hold to released", r3row.rows[0]?.status === "released", r3row.rows[0]?.status);
+    const s4 = await settleTurn({ userId: USER, reserveId: r3id, actualCostMicro: 50_000, cogs: NO_COGS });
+    check("a late settle on the released hold does NOT debit", s4.debited === false);
+    check("balance still $0.92", (await bal()) === 920_000, `${await bal()}µ`);
+
     // ── Refund DELTA: cumulative amount_refunded isn't double-counted ──────────
     console.log("\nPartial refunds claw only the delta");
     const c1 = await clawbackForCharge({ userId: USER, chargeId: CHARGE, cumulativeClawMicro: 300_000, kind: "refund", source: "stripe", refId: "evt_1" });
