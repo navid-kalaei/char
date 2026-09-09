@@ -69,6 +69,11 @@ const SCREEN_TIMEOUT_CEILING_MS = 90_000;
 // screen outcome per-request. Inert in production by construction. ──────────
 const FAKE_MARKERS: Array<{ marker: string; result: ImageScreenResult | "throw" }> = [
   { marker: "FAKE_SCREEN_ERROR", result: "throw" },
+  // `minor: true` beside a NON-refuse verdict (a judge that disagrees with
+  // itself) — the policy in deliver.ts upgrades it to a refusal (audit S5).
+  // Listed BEFORE the plain MINOR marker: the match is `includes`, and this
+  // string contains that one.
+  { marker: "FAKE_SCREEN_MINOR_FLAG", result: { verdict: "flag", minor: true, explicit: true, reason: "apparent minor, flagged (fake screen)" } },
   // The apparent-minor axis — the ONE refusal that actually blocks.
   { marker: "FAKE_SCREEN_MINOR", result: { verdict: "refuse", minor: true, explicit: true, reason: "apparent minor (fake screen)" } },
   // A refusal on any OTHER axis: the classifier says refuse, the policy in

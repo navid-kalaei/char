@@ -101,7 +101,15 @@ export async function deliverRenderedImage(
   // so the downgrade is what gets stored — and a real block keeps `refuse` on
   // the row, which is both the abuse trail and the tombstone that makes it
   // unservable. A `refuse` surviving this line is, by construction, a minor one.
-  const screen = raw.verdict === "refuse" && !raw.minor ? { ...raw, verdict: "flag" as const, explicit: true } : raw;
+  //
+  // And the other direction (audit S5): `minor: true` is the block, whatever
+  // verdict the judge wrote beside it — a `{ verdict: "flag", minor: true }`
+  // must never be stored as a deliverable row.
+  const screen = raw.minor
+    ? { ...raw, verdict: "refuse" as const, explicit: true }
+    : raw.verdict === "refuse"
+      ? { ...raw, verdict: "flag" as const, explicit: true }
+      : raw;
 
   // 8. Record. The row stores the user's FINAL prompt (no quality prefix) and
   // the exact upstream params, screen verdict + classifier-stamped explicit.
