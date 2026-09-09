@@ -1654,6 +1654,13 @@ export async function runBuild(build: BuildRow): Promise<void> {
     const kickPortrait = (): void => {
       const st = sections.portrait?.state;
       if (st === "done" || st === "running") return;
+      // A portrait with a VERDICT (`screen_refused`, `generation_failed`,
+      // `model_unavailable`) re-fires only from its own retry, which resets it
+      // to `pending` — never because a text sibling's retry woke the pass
+      // (audit C-H2: platform-paid, and with a frozen seed a refusal repeats
+      // deterministically). `interrupted` is not a verdict: the pass died on
+      // it, so the resumed pass owes it.
+      if (st === "failed" && sections.portrait?.error !== "interrupted") return;
       if (!build.look) return;
       pendingWork.push(
         runFirstPortrait(userId, build, money, mark, serialized, handedOff).catch((err) => {
@@ -2203,20 +2210,50 @@ async function runFirstPortrait(
   }
   if (!result.ok) {
     await mark("portrait", "failed", result.code);
+    if (result.code === "screen_refused") await remintPortraitSeed(userId, build.id);
     return;
   }
   if (result.costMicro !== null) money.costMicro += result.costMicro;
   else money.costKnown = false;
-  const applied = await serialized(() =>
-    // The avatar apply takes the humane ref (§10 A2); `image_ids` keep the uuid.
-    applyImageAsAvatar(userId, result.ref, { kind: "character", characterLineageId: build.lineageId }),
-  );
-  if (!applied.ok) {
-    // The render EXISTS (gallery + bytes); only the avatar apply lost — landing
-    // the section keeps "never avatar-less" honest via the candidate tap.
-    reportError("creator.build/avatar", new Error(applied.code), { userId });
-  }
+  // The avatar apply takes the humane ref (§10 A2); `image_ids` keep the uuid.
+  await serialized(() => applyPortraitAvatar(userId, result.ref, build.lineageId));
   await mark("portrait", "done");
+}
+
+/** A refused portrait with a frozen seed refuses AGAIN, deterministically —
+ *  same prompt, same seed, same pixels — and the UI invites the retry (audit
+ *  C-H3: one platform render + screen per tap for nothing). Drop the seed so
+ *  the retry mints a fresh one; the model stays frozen (faithful rerolls). */
+async function remintPortraitSeed(userId: string, memberId: string): Promise<void> {
+  await db
+    .update(creatorCastMember)
+    .set({ portraitSeed: null, updatedAt: nowMs() })
+    .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.id, memberId)));
+}
+
+/**
+ * Apply a rendered portrait as the avatar and NEVER throw (audit C-H1 / C-L5).
+ * `applyImageAsAvatar` throws `CharacterEditConflict` when the card moved
+ * between its read and its CAS write — the user rerolling `voice` while the
+ * render was in flight is exactly that race. Thrown out of the late-attach path
+ * it left the section `running` forever (no retry, no ready); thrown out of the
+ * in-pass path it demoted a landed render to `interrupted`. So: retry the CAS
+ * once on a fresh read, then report and treat any miss as "apply lost". The
+ * render EXISTS either way — landing the section keeps "never avatar-less"
+ * honest via the candidate tap. Returns whether the avatar was applied.
+ */
+export async function applyPortraitAvatar(userId: string, imageRef: string, lineageId: string): Promise<boolean> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const applied = await applyImageAsAvatar(userId, imageRef, { kind: "character", characterLineageId: lineageId });
+      if (!applied.ok) reportError("creator.build/avatar", new Error(applied.code), { userId, lineageId });
+      return applied.ok;
+    } catch (err) {
+      if (err instanceof CharacterEditConflict && attempt === 0) continue;
+      reportError("creator.build/avatar", err, { userId, lineageId });
+      return false;
+    }
+  }
 }
 
 // `subjectTag` moved to images/visual-identity.ts (it is an image concern shared
@@ -2990,16 +3027,8 @@ export async function attachDeliveredBuildPortrait(
   if (!build) return;
   if (build.sections.portrait?.state === "done") return; // a re-swept tick
   // The humane ref (§10 A2), exactly like the in-request path one screen up.
-  const applied = await applyImageAsAvatar(userId, imageRef, {
-    kind: "character",
-    characterLineageId: build.lineageId,
-  });
-  if (!applied.ok) {
-    // The render EXISTS (gallery + bytes) — only the avatar apply lost. Landing
-    // the section anyway keeps "never avatar-less" honest via the candidate tap,
-    // the same call the in-request path makes.
-    reportError("creator.build/avatar-late", new Error(applied.code), { userId, memberId });
-  }
+  // Never throws: a CAS miss must not strand the member `running` (C-H1).
+  await applyPortraitAvatar(userId, imageRef, build.lineageId);
   await mergeSection(userId, memberId, "portrait", { state: "done", error: null });
   await settleLatePortrait(userId, memberId, build.lineageId);
 }
@@ -3016,6 +3045,7 @@ export async function failBuildPortrait(
   if (!build) return;
   if (build.sections.portrait?.state === "done") return;
   await mergeSection(userId, memberId, "portrait", { state: "failed", error: code });
+  if (code === "screen_refused") await remintPortraitSeed(userId, memberId);
   await settleLatePortrait(userId, memberId, build.lineageId);
 }
 
