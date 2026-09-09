@@ -84,9 +84,50 @@ const runpodBackendSchema = z
     message: "anima/krea2 rows need textEncoder + vae (diffusion-only files)",
   });
 
-const imageBackendSchema = z.discriminatedUnion("provider", [novitaBackendSchema, runpodBackendSchema]);
+/** Venice's largest side and its step ceiling on the SDXL/Illustrious rows
+ *  (docs.venice.ai image/generate; WAI caps at 30 steps). Refined here so a
+ *  row that would 400 at the provider fails at catalog load instead. */
+export const VENICE_MAX_SIDE = 1280;
+export const VENICE_MAX_STEPS = 30;
+
+/** Venice (api.venice.ai) — a hosted, fixed-roster, synchronous SDXL host.
+ *  `checkpoint` is Venice's own model id ("wai-Illustrious", "lustify-v8").
+ *  No img2img: a Venice row must not list the `img2img` capability (refined
+ *  on the model below). docs/operations/image-provider-options.md §3. */
+const veniceBackendSchema = z
+  .object({
+    provider: z.literal("venice"),
+    credential: z.string().min(1),
+    checkpoint: z.string().min(1),
+    params: z.object(renderParams),
+  })
+  .refine((b) => b.params.width <= VENICE_MAX_SIDE && b.params.height <= VENICE_MAX_SIDE && b.params.steps <= VENICE_MAX_STEPS, {
+    message: `venice rows: width/height ≤ ${VENICE_MAX_SIDE}, steps ≤ ${VENICE_MAX_STEPS}`,
+  });
+
+/** fal.ai `fal-ai/lora` — any Stable Diffusion checkpoint by URL or Hugging
+ *  Face id, synchronous, with img2img via `/image-to-image`. `checkpoint` is
+ *  that `model_name`; `params.sampler` is fal's scheduler name ("DPM++ 2M
+ *  Karras", "Euler A"). docs/operations/image-provider-options.md §3. */
+const falBackendSchema = z.object({
+  provider: z.literal("fal"),
+  credential: z.string().min(1),
+  checkpoint: z.string().min(1),
+  /** The base architecture fal loads the checkpoint as. */
+  architecture: z.enum(["sd", "sdxl"]).default("sdxl"),
+  params: z.object(renderParams),
+});
+
+const imageBackendSchema = z.discriminatedUnion("provider", [
+  novitaBackendSchema,
+  runpodBackendSchema,
+  veniceBackendSchema,
+  falBackendSchema,
+]);
 export type ImageBackend = z.infer<typeof imageBackendSchema>;
 export type RunpodBackend = Extract<ImageBackend, { provider: "runpod" }>;
+export type VeniceBackend = Extract<ImageBackend, { provider: "venice" }>;
+export type FalBackend = Extract<ImageBackend, { provider: "fal" }>;
 export type ImageProvider = ImageBackend["provider"];
 
 // The two wallet wire strings a metered image generation writes: the reserve's
@@ -133,6 +174,9 @@ export const imageModelSchema = z.object({
   // ponytail: single backend per model; add a priority list when a second image
   // provider exists.
   backend: imageBackendSchema,
+}).refine((m) => m.backend.provider !== "venice" || !m.capabilities.includes("img2img"), {
+  message: "venice has no img2img — the row must declare `capabilities: []`",
+  path: ["capabilities"],
 });
 
 const imageCatalogConfigSchema = z.object({

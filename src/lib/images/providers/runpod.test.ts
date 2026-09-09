@@ -224,7 +224,11 @@ describe("runpodPoll (the sweeper's read)", () => {
     stubFetch(res(JSON.stringify({ status: "IN_QUEUE" })));
     await expect(runpodPoll("k", BACKEND, "j")).resolves.toEqual({ state: "pending" });
     stubFetch(completed());
-    await expect(runpodPoll("k", BACKEND, "j")).resolves.toEqual({ state: "completed", bytes: PNG });
+    await expect(runpodPoll("k", BACKEND, "j")).resolves.toEqual({
+      state: "completed",
+      bytes: PNG,
+      timing: { providerMs: null, queueMs: null, workerId: null },
+    });
     stubFetch(res(JSON.stringify({ status: "TIMED_OUT" })));
     await expect(runpodPoll("k", BACKEND, "j")).resolves.toMatchObject({ state: "failed", reason: /^Runpod job TIMED_OUT/ });
   });

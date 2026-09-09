@@ -101,7 +101,37 @@ describe("imageBackendSchema (provider union)", () => {
     const { endpointId: _e, ...noEndpoint } = RUNPOD_SDXL;
     void _e;
     expect(imageModelSchema.safeParse(model({ backend: noEndpoint as never })).success).toBe(false);
-    expect(imageModelSchema.safeParse(model({ backend: { ...RUNPOD_SDXL, provider: "fal" as never } })).success).toBe(false);
+    expect(imageModelSchema.safeParse(model({ backend: { ...RUNPOD_SDXL, provider: "replicate" as never } })).success).toBe(false);
+  });
+
+  it("parses a venice row, and refuses one that exceeds Venice's side/step caps or claims img2img", () => {
+    const venice = {
+      provider: "venice" as const,
+      credential: "venice",
+      checkpoint: "wai-Illustrious",
+      params: { width: 832, height: 1216, steps: 28, guidance: 5, sampler: "euler_ancestral" },
+    };
+    expect(imageModelSchema.safeParse(model({ backend: venice, capabilities: [] })).success).toBe(true);
+    // capabilities defaults to ["img2img"] — a venice row must opt out explicitly.
+    expect(imageModelSchema.safeParse(model({ backend: venice })).success).toBe(false);
+    expect(imageModelSchema.safeParse(model({ backend: { ...venice, params: { ...venice.params, steps: 40 } }, capabilities: [] })).success).toBe(false);
+    expect(imageModelSchema.safeParse(model({ backend: { ...venice, params: { ...venice.params, height: 1536 } }, capabilities: [] })).success).toBe(false);
+  });
+
+  it("parses a fal row (architecture defaults to sdxl) and keeps img2img", () => {
+    // `architecture` is defaulted by the schema, so the INPUT shape omits it.
+    const fal = {
+      provider: "fal",
+      credential: "fal",
+      checkpoint: "https://civitai.com/api/download/models/123",
+      params: { width: 832, height: 1216, steps: 30, guidance: 5, sampler: "DPM++ 2M Karras" },
+    };
+    const parsed = imageModelSchema.safeParse({ ...model({}), backend: fal });
+    expect(parsed.success).toBe(true);
+    if (parsed.success && parsed.data.backend.provider === "fal") {
+      expect(parsed.data.backend.architecture).toBe("sdxl");
+      expect(parsed.data.capabilities).toEqual(["img2img"]);
+    }
   });
 
   it("the public projection leaks nothing that routes (endpoint, family, files)", () => {
