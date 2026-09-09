@@ -50,8 +50,13 @@ export const RENDER_TASK_RETENTION_MS = TASK_RETENTION_MS;
 /** A `running` row whose request should long have finished (crashed replica,
  *  killed process) is adopted by the sweeper after the request budget + grace. */
 const RUNNING_ADOPT_MS = numEnv(process.env.CHAR_IMAGE_TASK_ADOPT_MS, 4 * 60_000);
-/** Lease per poll — a slow provider read must not double-deliver. */
-const LEASE_MS = 60_000;
+/** How long a sweeper OWNS a row it leased: must outlast the whole delivery
+ *  tail (screen 60–90 s + R2 + sharp) or a second replica re-leases mid-tail
+ *  and delivers twice (audit S4). Poll cadence is a separate number below. */
+const LEASE_MS = 3 * 60_000;
+/** How soon a still-pending job is read again. Was the lease (60 s), which
+ *  made a job that finished at t=95 s land at t≈150 s (audit S1). */
+const POLL_INTERVAL_MS = 5_000;
 /** Rows one tick will touch. Cheap polls; the delivery tail dominates. */
 const SWEEP_BATCH = 20;
 
@@ -266,7 +271,7 @@ export async function sweepImageRenderTasks(now = nowMs()): Promise<RenderTaskSw
     out.polled += 1;
     try {
       const outcome = await sweepOne(row, now);
-      out[outcome] += 1;
+      if (outcome !== "polled") out[outcome] += 1; // `polled` already counted the lease
     } catch (err) {
       // Left leased; the next tick retries after LEASE_MS.
       reportError("images.render-tasks/sweep", err, { taskId: row.taskId, provider: row.provider });
@@ -305,7 +310,15 @@ async function sweepOne(row: TaskRow, now: number): Promise<"delivered" | "faile
   }
 
   const poll = await pollRenderTask(model.backend, apiKey, row.taskId);
-  if (poll.state === "pending") return "polled";
+  if (poll.state === "pending") {
+    // Still running: hand the lease back early so the next read is soon.
+    const t = nowMs();
+    await db
+      .update(imageRenderTask)
+      .set({ nextPollAt: t + POLL_INTERVAL_MS, updatedAt: t })
+      .where(eq(imageRenderTask.id, row.id));
+    return "polled";
+  }
   if (poll.state === "failed") {
     await recordRenderFailure(ctx, new Error(poll.reason), track);
     await finish(row, "failed", null, "Something went wrong on our side.");

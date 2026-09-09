@@ -511,8 +511,9 @@ four took this path):
    collect it in, single-sourced from `render-tasks.ts`.
 
 Verified end to end: the fourth image of a 4-image batch now returns 202, the
-tile stays live, and the reconcile-tick sweeper delivers it (~6 min later) into
-the same result card. Before, the same batch returned 502 and silently came back
+tile stays live, and the 5 s sweeper delivers it within seconds of completion
+(the lease used to double as the poll interval — ~6 min to reclaim; fixed with
+audit S1) into the same result card. Before, the same batch returned 502 and silently came back
 with three images.
 
 **Phase 3 — app integration (the feature-playbook slice)**
