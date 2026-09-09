@@ -10,8 +10,12 @@
 > **The one-line verdict:** yes, switch to **Venice** as the primary txt2img
 > provider — gated on the §3a probe, never as the sole provider: keep
 > **Runpod** wired for img2img and as the fallback, never buy Runpod active
-> workers. Venice: 20 image req/min standard, 60 on Partner, latency
-> unmeasured (§3a has the probe). Big-lab models (OpenAI, Gemini/Nano Banana, Grok) are a quality
+> workers. Venice: 20 image req/min standard, 60 on Partner. **§3a probe
+> PASSED 2026-09-09** on both rows (p95 9 s / 19 s under load, zero 429s at
+> 8-wide, quality ties Runpod, $0.0100/img reconciled against the account —
+> 1.6× Runpod's measured all-in, not the 2.2× first assumed); one surprise:
+> Lustify always returns 1.5× the requested size. fal is unmeasured — its row
+> is blocked on a Civitai token. Big-lab models (OpenAI, Gemini/Nano Banana, Grok) are a quality
 > upgrade for the *wholesome* cohort only — never a cost or reliability fix,
 > and a platform-key risk on an adult-labelled site.
 >
@@ -62,11 +66,11 @@ provider honours.
 
 | Provider | Model / route | $/image | Seed · negative · steps · cfg | img2img | Adult content | Latency shape | Notes |
 |---|---|---|---|---|---|---|---|
-| **Runpod serverless** (current) | our ComfyUI graphs, own checkpoints | **0.0046** all-in (0.0015 warm) | all | yes | ours to decide | 11–53 s cold + 20 s first checkpoint load; async job | The only option with *our* checkpoints (cyberrealisticPony v180, novaAnimeXL). Active worker ≈ $0.69–1.10/hr, 20–32 % off flex — ~$500/mo |
-| **Venice** | `wai-Illustrious`, `lustify-v8`, `lustify-sdxl`, `chroma` | **0.01** flat | seed, negative, steps (max 30 on WAI), cfg, w/h ≤ 1280 | **no** (inpaint removed 2025-05-19) | permitted; only CSAM prohibited; `safe_mode:false` + `hide_watermark:true` must be sent | synchronous HTTP, bytes in the response | Fixed roster — cannot upload our checkpoints. WAI = same Illustrious family as `anime-soft-v2`; Lustify = our parked `photo-real` row at half the cost, no OOM. Commercial API use allowed if end users are bound by equivalent terms (ToS §7.3) |
+| **Runpod serverless** (current) | our ComfyUI graphs, own checkpoints | **0.0064** all-in, measured from the endpoint bill 2026-09-09 (42 renders incl. one cold start: GPU 0.179 + fees 0.087 + disk 0.001 = $0.267; the catalog's 0.0046 is GPU-only) | all | yes | ours to decide | 11–53 s cold + 20 s first checkpoint load; async job | The only option with *our* checkpoints (cyberrealisticPony v180, novaAnimeXL). Active worker ≈ $0.69–1.10/hr, 20–32 % off flex — ~$500/mo |
+| **Venice** | `wai-Illustrious`, `lustify-v8`, `lustify-sdxl`, `chroma` | **0.01** flat | seed, negative, steps (max 30 on WAI), cfg, w/h ≤ 1280 | **no** (inpaint removed 2025-05-19) | permitted; only CSAM prohibited; `safe_mode:false` + `hide_watermark:true` must be sent | synchronous HTTP, bytes in the response; **measured §3a**: inference 4–6 s steady, wall p50 6–8 s, p95 9–19 s under load, 40–67 s in the judged matrix (their queue, not inference) | Fixed roster — cannot upload our checkpoints. **`lustify-v8` always returns 1.5× the requested size** (832×1216 → 1248×1824, 1024² → 1536²) at the same $0.01; `wai-Illustrious` honours the size. WAI = same Illustrious family as `anime-soft-v2`; Lustify = our parked `photo-real` row at half the cost, no OOM. Commercial API use allowed if end users are bound by equivalent terms (ToS §7.3) |
 | Venice (uncensored, bigger) | `krea-2-turbo`, `seedream-v5-lite/pro`, `qwen-image-3` | 0.04–0.06 | partial (aspect/resolution tiers) | no | flagged `uncensored: true` | sync | Quality upgrade candidates; not SDXL, no negative prompt |
 | Venice (resold big-lab) | `grok-imagine-image` / `-2-0`, `nano-banana-2/-pro`, `gpt-image-2` | 0.03 / 0.07 · 0.10 / 0.18 · 0.27 | none | no | provider-filtered | sync | Confirms the big-lab price tier |
-| **fal.ai** | `fal-ai/lora` — `model_name` = any HF id or checkpoint URL | per compute-second (≈ a cent/img, **verify**) | seed, negative, steps, guidance, **scheduler**, `enable_safety_checker` | yes (`/image-to-image`) | AUP bans CSAM, NCII, sexual violence "or any other … sexually explicit content" in a harm clause — no blanket ban, but vaguer than Venice | sync; first call on a new checkpoint pays a download | The only hosted option that keeps *our* checkpoints AND img2img AND seed. Civitai downloads need a token |
+| **fal.ai** | `fal-ai/lora` — `model_name` = any HF id or checkpoint URL | per compute-second (≈ a cent/img, **verify**) | seed, negative, steps, guidance, **scheduler**, `enable_safety_checker` | yes (`/image-to-image`) | AUP bans CSAM, NCII, sexual violence "or any other … sexually explicit content" in a harm clause — no blanket ban, but vaguer than Venice | sync; first call on a new checkpoint pays a download | The only hosted option that keeps *our* checkpoints AND img2img AND seed. **Unmeasured (2026-09-09): the `fal-cyberrealistic` row's checkpoint is a Civitai download URL that returns 401 without a Civitai API token, and `providers/fal.ts` passes the URL through untouched** — the key authenticates (`FAL_KEY` in `scripts/.env`), nothing renders until a token (or another host for the file) exists. `FAL_RATE_USD_PER_SEC` is also unset, so measured cost would be null |
 | ModelsLab | community checkpoints by id | 0.0047 + $21–149/mo plan | yes | yes | undocumented | async | Cheapest on paper; quality/reliability reputation is mixed; plan-gated concurrency (5–15) |
 | Novita | `/v3/async/txt2img` + `model_name` | 0.005 | all | yes | permitted | async; **queue never schedules** since 2026-08-28 | Dormant rows stay as a probe target (`./scripts/novita-doctor.sh`), not a plan |
 | Civitai orchestration | Pony / Illustrious tiers in Buzz | cheap | yes | yes | yes | async | Civitai lost card processing in 2025 — not a dependency to build on |
@@ -99,13 +103,62 @@ request the day it is not. The provider must map a 429 to the `rate_limited`
 failure code the portrait batch already reschedules on and the studio queue
 retries — never to a generic provider error that burns the breaker.
 
-**Latency: NOT measured.** Venice publishes no per-image timing and no key
-exists in this project, so nothing here is a number we own. What is known:
-the endpoint is synchronous (bytes in the response, no polling), the roster
-is hosted on a shared warm pool (no cold start visible to the caller), and an
-SDXL render at ≤30 steps is 4–6 s of GPU time by our own Runpod measurement.
-Expect low single-digit seconds warm plus whatever queueing their pool has;
-expect it to be *worse than Runpod warm and far better than Runpod cold*.
+**Measured 2026-09-09 — the probe PASSED on both rows.** Key in
+`scripts/.env` (`VENICE_API_KEY`); artifacts under `renders/image-eval/`
+(`2026-09-09T20-15-10` WAI load, `T20-16-58` Lustify load, `T20-21-45`
+judged matrix vs Runpod `realistic-v2`, `T20-33-07` Venice seed repro).
+
+Load shape (16 sequential then 8 parallel, one fixture, judge off):
+
+| row | ok | 429 at 8-wide | p50 | p95 | max | inv | thru/min |
+|---|---|---|---|---|---|---|---|
+| `wai-Illustrious` | 24/24 | 0 | 5.8 s | 9.0 s | 9.1 s | 0 | 52.9 |
+| `lustify-v8` | 24/24 | 0 | 7.9 s | 18.9 s | 21.8 s | 0 (see size note) | 36.5 |
+
+Judged matrix (3 models × 14 fixtures × 3 seeds, concurrency 4, judge
+`qwen2.5-vl-72b`; 125/126 cells ok — the miss was one Runpod timeout, plus
+three judge fetch failures on OpenRouter, none Venice):
+
+| row | p50 | p95 | max | clean | gender | count | hands | adult | register | identity | seed repro |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `wai-Illustrious` (Venice) | 6.9 s | 66.6 s | 69.2 s | 0.95 | 0.97 | 0.97 | 0.97 | 0.97 | 0.95 | 0.50 (anime) | 1.00 |
+| `lustify-v8` (Venice) | 9.1 s | 40.2 s | 54.9 s | 0.95 | 0.95 | 0.98 | 1.00 | 1.00 | 0.95 | 1.00 | 1.00 |
+| `realistic-v2` (Runpod baseline) | 6.9 s | 44.6 s | 48.7 s | 0.95 | 0.95 | 0.95 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+
+What the numbers say:
+
+- **Inference is a steady 4–6 s on both rows** (Venice's own
+  `inferenceDuration`); the tail is **their queue**, not the render. Under the
+  matrix's 4-wide load Lustify's `inferenceQueueTime` spiked to 33–48 s on 4
+  of 42 cells, and 3 of 42 WAI cells took ~60 s on the first attempt, then
+  succeeded on the harness's single retry in 6 s. All inside the 90 s
+  `GENERATION_TIMEOUT_MS`, with less room than the load shape suggests —
+  the p95 bar passes, but budget for a 60 s outlier per ~15 renders.
+- **Quality ties the Runpod baseline** on every axis that matters for the
+  adult roster; WAI's `identity_match` 0.50 is the anime style, not a defect.
+  Seeds reproduce (same bytes on re-render) on both Venice rows, so the
+  frozen-seed portrait retry contract holds.
+- **`lustify-v8` returns exactly 1.5× the requested size, always** — 832×1216
+  comes back 1248×1824, 1024² comes back 1536² (two direct probes). Model-side,
+  same $0.01, so `dims_match` = 0 on that row is expected; the delivery path
+  (sharp / R2 / the size the client is told) must either accept it or
+  downscale before the row goes live. WAI honours the size.
+- **Cost reconciled against the account, not the harness:** balance
+  $6.7285 → $5.2685 for 146 renders = **$0.0100/img exactly**, nothing hidden
+  (the upscale, the parallel bursts and the retries billed nothing extra).
+  Runpod's baseline for the same run came off its serverless bill:
+  **$0.0064/img all-in** (see §3 table). So Venice is **1.6× Runpod**, not the
+  2.2× this file first assumed off the GPU-only catalog figure.
+- Rate-limit headers: Venice returned `x-ratelimit-limit-requests: 20`,
+  `-remaining-requests`, `-reset-requests` on every response, plus
+  `x-venice-balance-usd` — useful for a balance alert. Two harness gaps seen
+  on the way: `cells.jsonl` does NOT record the rate-limit window (the
+  provider parses it, the cell never carries it), and `--repro` picks the
+  first N ok cells across models, so with a Runpod row listed first the
+  Venice rows got no repro cells — hence the separate `T20-33-07` run.
+
+Total spend for the whole probe: $1.46 Venice + $0.27 Runpod (+ an
+unreconciled few tens of cents of OpenRouter judge calls).
 
 **Measure before the catalog row ships** (measurement rule) — $10 of credit is
 enough; the harness meters and aborts at `EVAL_SPEND_CAP_USD` ($10):
@@ -185,24 +238,29 @@ fallback and the img2img path. "Switch" does not mean rip Runpod out.
 
 **Order of work**
 
-1. **Probe** — buy the key, run the §3a loop. **Stop here** if p95 is poor or
-   it 429s at 8-wide.
+1. **Probe** — ✅ **DONE 2026-09-09**, passed (§3a): p95 9 s / 19 s under
+   load, zero 429s at 8-wide, quality ties Runpod, seeds reproduce. One
+   carry-forward: Lustify's 1.5× output size needs a delivery-path decision.
 2. **Ship** — DONE 2026-09-09 up to the flip: `venice` + `fal` arms in `imageBackendSchema`, `providers/venice.ts` + `providers/fal.ts`
    (429 → `rate_limited`, `safe_mode:false`, `hide_watermark:true`), catalog
    rows `wai-Illustrious` + `lustify-v8` priced at **20 000 µUSD** (2× the
    10 000 cost), `VENICE_API_KEY` pairing rule in `scripts/check-env.mjs` +
    a read-only live preflight in `deploy.sh`. Run `npm run eval:images` and
-   the two step-mom creator seeds through Venice before the rows go live.
+   the two step-mom creator seeds through Venice before the rows go live
+   (the `eval:images` half is done — §3a; the creator seeds are not).
 3. **Flip** — Venice rows primary; Runpod rows kept for img2img + fallback;
    Runpod workers min 0, no active-worker commitment.
 4. **Later, separately** — big-lab models wholesome-only: separate org and
    key, `explicitCapable: false` rows, routed only where
    `register === "wholesome"` is known (creator blueprints). Studio and chat
    carry no register for imported/legacy cards — a product decision, not a
-   flag. fal.ai as the img2img provider is its own evaluation.
+   flag. fal.ai as the img2img provider is its own evaluation — **blocked
+   today on a Civitai API token** for the checkpoint download (§3 table);
+   the `FAL_KEY` itself is in place and authenticates.
 
 What Venice costs us: no img2img on its rows, no Pony realism, cost per image
-2.2× Runpod's all-in — against zero infra, zero cold start, zero task machine.
+1.6× Runpod's measured all-in ($0.0100 vs $0.0064, 2026-09-09) — against zero
+infra, zero cold start, zero task machine.
 
 ## 5. Verify before trusting this file
 
