@@ -26,6 +26,15 @@ not a jailbreak (nothing is circumvented; the block is on pixels), but it is
 the widest door in the product and the reason chat images drift from the
 character.
 
+**Status 2026-09-09 (end of day).** Of the four clusters, three are closed in
+code and tests: the durable task machine (S1, S2, S3, S4, S5, S6, S8), creator
+portrait retry economics (C-H1, C-H2, C-H3, C-M1, C-L5) and the refusal side of
+the prompt-policy cluster (S5, ST-F1, CH-M2). Still open: CH-A1/CH-A2 (the
+chat/avatar anchor — the one model-facing change, needs an eval run), the whole
+**silent short delivery** cluster (ST-F2 high, ST-F3, C-M6, CH-L1), the rule-13
+loaders, replica safety, and every low/nit. Every ✅ row below names its suite;
+§7 carries the order of what is left.
+
 ## Working from this document in a fresh session
 
 - **Line numbers are from the 2026-09-09 working tree.** Re-locate every
@@ -65,29 +74,36 @@ character.
 | 5 | high | `render-tasks.ts:331-343`, `creator-build.ts:2984-3008` | ✅ **DONE 2026-09-09** — Task marked `delivered` BEFORE the creator attach; a CAS throw strands the member `running` forever | S |
 | 6 | high | `creator-build.ts:1637-1646` | ✅ **DONE 2026-09-09** (with C-H3) — Any text-section retry re-renders a `failed` first portrait, platform-paid, deterministically | S |
 | 7 | high | `use-studio-thread.ts:375-377`, `studio-thread.tsx:316` | Leaving mid-turn strands a paid `ready` turn with 0 images and no Retry chip | S |
-| 8 | medium | `generate.ts:434`, `render-tasks.ts:319-332` | No idempotency between "bytes delivered" and "task closed" → duplicate image rows / double attach | M |
+| 8 | medium | `generate.ts:434`, `render-tasks.ts:319-332` | ✅ **DONE 2026-09-09** (= S3) — No idempotency between "bytes delivered" and "task closed" → duplicate image rows / double attach | M |
 | 9 | medium | `rate-limit.ts:125-151` | Count-then-insert with no lock; the UI's own N-fan-out bypasses `PER_MIN`; fail-open on DB error | S |
-| 10 | medium | `check-env.mjs:456-459` | Blank R2 set in a prod env file is a WARN; every render would burn COGS then fail at store | XS |
+| 10 | medium | `check-env.mjs:456-459` | ✅ **DONE 2026-09-09** (= S6) — Blank R2 set in a prod env file is a WARN; every render would burn COGS then fail at store | XS |
 | 11 | medium | `generate.ts:328`, `visual-identity.ts` | Chat + avatar prompts reach the checkpoint with NO server-side subject anchor; the count/gender/adult opening is only a wand suggestion the user can delete (§3.1) | S |
 
 ---
 
 ## 1. Cross-cutting themes
 
-**T1 — The durable task machine shares one number for two jobs.** `LEASE_MS`
+**T1 — The durable task machine shares one number for two jobs.** ✅ *Closed
+(S1+S4): `POLL_INTERVAL_MS` 5 s and `LEASE_MS` 3 min are separate constants.*
+`LEASE_MS`
 is both "how long a sweeper owns a row" and "how often a pending job is
 polled". The first needs to be ≥ the delivery tail (screen 60–90 s + R2 +
 sharp), the second needs to be ~5 s. Today it is 60 s for both: too slow for
 polling (§S1), too short for the tail on ≥2 replicas (§S4).
 
 **T2 — Terminal status is written in a separate statement from the effect.**
-In-request: row + settle, THEN `closeRenderTask().catch(() => {})`. Sweeper:
+✅ *Closed (S3 + C-H1): `image_id` is written in the record step's transaction
+and is the sweeper's idempotency key; the origin attach runs before `finish` and
+never throws.* In-request: row + settle, THEN `closeRenderTask().catch(() => {})`. Sweeper:
 `deliverRenderedImage`, THEN `finish("delivered")`, THEN the origin attach.
 Every gap is a re-delivery or a stranded row (§S3, §C-H1). Fix once: write the
 terminal task status inside the record step, and run the origin attach before
 finishing the task.
 
-**T3 — Policy in a prompt, not in code.** The adult anchor is deterministic
+**T3 — Policy in a prompt, not in code.** *Partly closed: S5 (`minor` ⇒
+refuse) and ST-F1 (schema-level adult floor on `age_look`/`form`, shared with
+the creator blueprint) are in code; CH-A1 and `identity.age` (C-L1) remain.*
+The adult anchor is deterministic
 and unremovable (`subjectTag`) where it is wired — Studio and Creator — which
 is the right shape. But it is NOT wired on the chat and avatar path, where the
 same opening is only a rule to the wand and the user can delete it (§3.1,
@@ -101,7 +117,10 @@ runner), a 1-of-2 batch, a stranded turn, a chat retry with no model: each
 ends with fewer images than paid-for-or-promised and no surface says so
 (§ST-F2, §ST-F3, §C-M6, §CH-L1).
 
-**T5 — Platform-paid retries have no budget.** The first portrait is
+**T5 — Platform-paid retries have no budget.** ✅ *Closed (C-H2, C-H3, C-M1,
+CH-M2): a portrait re-fires only from its own retry, a refusal re-mints the
+seed, the task row is the handoff marker, and refused renders count as
+per-user strikes (`CHAR_IMAGE_REFUSAL_STRIKES`).* The first portrait is
 platform-paid by design. Three separate paths re-fire it without the user
 asking or with a deterministic repeat (§C-H2, §C-H3, §C-M1). Refused chat
 renders are also free for the abuser (§CH-M2). Nothing counts per-user
@@ -164,12 +183,12 @@ consistency defect, not a safety one, but it is the one that users see.
 |----|-----|---------|------------------|-----------|
 | S1 | high | ✅ **DONE 2026-09-09** — a still-pending poll re-arms `next_poll_at = now + POLL_INTERVAL_MS` (5 s); `LEASE_MS` (now 3 min) only covers the delivery tail. Asserted in `image-tests.ts` §H (`FAKE_IMAGE_PENDING_SLOW` marker: re-armed ≤ 10 s, next tick delivers). Was: `LEASE_MS=60_000` set as `next_poll_at` on every lease; a still-pending poll never shortened it; "~6 min" to reclaim. | Job completes at t=95 s, delivered at t≈150 s; user watches a skeleton for a minute after the image exists. | On `"polled"`, set `next_poll_at = now + 5 s`; keep a long lease only for the delivery tail. |
 | S2 | high | ✅ **DONE 2026-09-09** — `renderImage` rethrows `RenderPendingError` without touching the streak (`render.test.ts`); the `image-tests.ts` warm-up comment now states neutrality instead of working around it. Was: `RenderPendingError` → `noteProviderRender("failed")`; threshold 3 / open 5 min. | 3 of 4 studio images go pending → breaker OPEN → every user 503 `model_unavailable` for 5 min while the worker was warming. | Note `"pending"` as neutral (neither ok nor failed), or a separate higher threshold. |
-| S3 | medium | In-request: row+settle then `closeRenderTask().catch(()=>{})` (`generate.ts:434`). Sweeper: deliver (`:319`) then `finish` (`:332`) as separate statements. Runpod keeps results 30 min; re-poll makes a second `generated_image` row; `appendTurnImage` (`studio/turns.ts:716-735`) has no dedupe. | DB blip on the close → 4 min later the same image attached to the turn twice and listed twice. One charge, two pictures. | Write terminal task status in the record step (same tx as the row insert); `reportError` the close failure. |
+| S3 | medium | ✅ **DONE 2026-09-09** — `insertGeneratedImage(row, renderTaskId)` writes the task's `image_id` in the SAME transaction as the row (never for a refusal); `sweepOne` short-circuits a leased row with `image_id` to origin-attach + `finish("delivered")` without polling; `appendTurnImage` dedupes on image id (the build attach already returned on `done`); the in-request poll reads a `running`/`pending` row with `image_id` as delivered; the lost close is `reportError`'d, not swallowed. Asserted in `image-tests.ts` §H (re-opened delivered task → finished, same `image_id`, no second row, no extra debit). Was: In-request: row+settle then `closeRenderTask().catch(()=>{})` (`generate.ts:434`). Sweeper: deliver (`:319`) then `finish` (`:332`) as separate statements. Runpod keeps results 30 min; re-poll makes a second `generated_image` row; `appendTurnImage` (`studio/turns.ts:716-735`) has no dedupe. | DB blip on the close → 4 min later the same image attached to the turn twice and listed twice. One charge, two pictures. | Write terminal task status in the record step (same tx as the row insert); `reportError` the close failure. |
 | S4 | medium | ✅ **DONE 2026-09-09** (with S1) — `LEASE_MS = 3 min`, separate from the 5 s poll cadence. Not asserted (needs two sweepers); the constant carries the rationale. Was: lease 60 s < tail worst case; no lease extension. | ≥2 replicas: second sweeper leases the row mid-tail → S3's duplicate without a crash. | Lease ≥ 3 min for the tail; poll cadence separate (S1). |
 | S5 | medium | ✅ **DONE 2026-09-09** — `minor === true` ⇒ stored `refuse` + `explicit` before the row is written (`deliver.ts`); new fake marker `FAKE_SCREEN_MINOR_FLAG` (`screen.ts`) + `image-tests.ts` asserts 422 `screen_refused`, stored `refuse`, no bill, 404 to owner. Was: nothing upgraded `minor && verdict !== "refuse"`. | Judge returns `{verdict:"flag", minor:true}` → stored, delivered, servable. | One line: `minor === true` ⇒ `refuse` + `explicit`. |
-| S6 | medium | `check-env.mjs:456-459` WARNs on all four `CHAR_R2_*` blank in prod ("required before the image generator ships"). `blobs.ts:93-100` throws on every put. | Prod deploys without R2; every render burns COGS then refunds at `store`. | `E` under `charEnv === "production"`, like the screen flag. |
+| S6 | medium | ✅ **DONE 2026-09-09** — blank set is `E` under `charEnv === "production"`, `W` elsewhere (verified against a stripped `.env.production.example` in both modes). Was: `check-env.mjs:456-459` WARNs on all four `CHAR_R2_*` blank in prod ("required before the image generator ships"). `blobs.ts:93-100` throws on every put. | Prod deploys without R2; every render burns COGS then refunds at `store`. | `E` under `charEnv === "production"`, like the screen flag. |
 | S7 | medium | `sweepOne` loads catalog + credential (`render-tasks.ts:279,292`) BEFORE the retention check (`:294`); a throw leaves the row leased, `attempts` unbounded, expiry never reached. | Catalog undecryptable after a key rotation → every open task re-alerts every 60 s forever; holds freed only by the 60 min abandon; Runpod job never cancelled. | Expiry check first; cap `attempts` → `failed` + release + cancel. |
-| S8 | medium | `releaseReserve` matches `held` only (`wallet.ts:783-795`); a hold flips to `expired` after 10 min lazily; the durable failure path then no-ops. `render-tasks.ts:6-10` calls this "verified" — only the settle half is. | Durable task expires at 25 min after another spend at min 12 → hold shows open until the 60 min abandon; a late settle would still debit. | Match `["held","expired"]` like `settleWithMeta`. |
+| S8 | medium | ✅ **DONE 2026-09-09** — `releaseReserve` matches `["held","expired"]`; `billing-wallet-tests.ts` asserts an expired hold flips to `released` and a late settle then does not debit. Was: `releaseReserve` matches `held` only (`wallet.ts:783-795`); a hold flips to `expired` after 10 min lazily; the durable failure path then no-ops. `render-tasks.ts:6-10` calls this "verified" — only the settle half is. | Durable task expires at 25 min after another spend at min 12 → hold shows open until the 60 min abandon; a late settle would still debit. | Match `["held","expired"]` like `settleWithMeta`. |
 | S9 | low | `onSubmitted` (task-row insert) throws after `/run` returned an id (`runpod.ts:191-192`); nobody cancels. | Orphan job burns up to 25 min of GPU. | Best-effort `runpodCancel` before rethrow. |
 | S10 | low | Bytes hit R2 (PNG + tile) before the screen (`deliver.ts:66-85`); no orphan sweep exists (`blobs.ts:195`). | Crash between put and delete leaves unscreened bytes with no row. | Screen before store, or add the sweep. |
 | S11 | low | Realised seed discarded on Runpod (`runpod.ts:163`); rows with `seed=-1` are not reproducible despite `store.ts:15-16`. | Every raw/studio render without a seed is unreproducible. | Pick the seed in `generate.ts` (creator already does). |
@@ -179,11 +198,10 @@ consistency defect, not a safety one, but it is the one that users see.
 | S15 | nit | Seam caps nothing on `prompt`/`negative` (route caps 4000/2000); subject anchor is a caller contract, not enforced here. Raw `POST /api/images` relies wholly on the screen. | A second caller without a cap ships an unbounded body. | |
 
 ### Not covered by any suite
-Duplicate delivery (S3, S4); pending-poll latency (S1); `minor` without
-`refuse` (S5); a throwing catalog in the sweeper (S7); release of an `expired`
-hold (S8 — `heldOf` in tests sums `held` only, so `image-tests.ts:1383` passes
-either way); orphaned job (S9); sweeper delivery to a deleted subject (FK
-cascade removes the task row; hold freed only by abandon, job never cancelled).
+Two sweepers on one row (S4 — needs two processes; the S3 short-circuit is what
+makes it safe and IS asserted); a throwing catalog in the sweeper (S7); orphaned
+job (S9); sweeper delivery to a deleted subject (FK cascade removes the task
+row; hold freed only by abandon, job never cancelled).
 
 ---
 
@@ -223,7 +241,7 @@ uncommitted grid change.
 | CH-A2 | medium | No character-identity composition on the chat path: a pinned `creator_cast_member.visual` reaches Studio + first portrait but never chat image mode; no canonical-avatar img2img default. §3.1. | Same character renders differently from chat vs Studio. | Compose `renderVisualIdentity(visual, …, {outfit:false})` + scene, and/or default the canonical reference as `resolveCanonicalReference` does. |
 | CH-A3 | low | No lexical guard on the typed prompt (seam S15); the minor axis is caught only after the render, at platform COGS. | Every probe of the blocked axis costs a render + a screen call and refunds the user (with CH-M2). | Reuse the marker pattern at `creator-build.ts:73-81` to refuse before spending. Defense in depth, not the gate. |
 | CH-M1 | medium | `rate-limit.ts:125-148` is delete → `COUNT` → `INSERT`, no tx/lock; `generate()` fires up to 10 requests in one tick (`use-image-generation.ts:252`), all read `minute < 5`. Fail-open on DB error (`:149-151`). Test exercises it sequentially only. | `PER_MIN=5`, 10-image press → 10 renders; scripted burst of 500 vs a 200/day cap. Wallet + slot still cap money/load. | `INSERT … WHERE (SELECT COUNT…) < n` or an advisory lock. Shared lib — fix once. |
-| CH-M2 | medium | Apparent-minor refusal refunds the user in full (`generate.ts:17-21`, tested); platform eats COGS; no per-user refusal counter anywhere (`screen_refused` grep = mapping sites only). | A user loops refusable prompts: every one is a free provider call. With CH-M1, unbounded per day. | Per-user refusal strike counter → lockout, or stop refunding after N. |
+| CH-M2 | medium | ✅ **DONE 2026-09-09** — `image_refusal` bucket on the shared limiter: `deliver.ts` records a hit per `screen_refused` (both paths), `generateImage` reads `rateHitsToday` before any hold and answers `rate_limited` (429, day window) at `CHAR_IMAGE_REFUSAL_STRIKES` (default 5/day, 0 disables; compose-forwarded). The refund stays unconditional. `image-tests.ts` §generation: three refusals → a CLEAN prompt 429s, no debit/hold; strikes are per user. Was: Apparent-minor refusal refunds the user in full (`generate.ts:17-21`, tested); platform eats COGS; no per-user refusal counter anywhere (`screen_refused` grep = mapping sites only). | A user loops refusable prompts: every one is a free provider call. With CH-M1, unbounded per day. | Per-user refusal strike counter → lockout, or stop refunding after N. |
 | CH-M3 | medium | `negative` (2000 chars) and `seed` on `POST /api/images` (`route.ts:61`); no in-app client sends them (grep). Appended AFTER catalog default (`generate.ts:329`) so safety negatives survive, but "adult, woman" in a negative steers at the one refusal axis. | API-only steering lever with no product behind it. Not a bypass (screen fail-closed). | Delete both fields, or accept knowingly. |
 | CH-L1 | low | "Try again" on a short card: `clearFailed` THEN `fire` (`chat-image-mode.tsx:464-468`); `fire` returns early on `!model` (`:317`); button not gated like "Another" (`:887`). | Roster loading/errored → tap → alert vanishes, nothing fires, no message. | Fire first, clear on success; gate the button. |
 | CH-L2 | low | `reset()` (`:509-515`) drops batches but not `gen.pending`; `pendingTotal` (`:483`) feeds the new chat's filmstrip (`chat-panel.tsx:671`). | In-flight gen from chat A shows a skeleton in chat B, then refreshes B's gallery for an image in A. | Per-chat tag prefix dropped on reset. |
@@ -294,9 +312,12 @@ images, or break character consistency? Verified path, 2026-09-09:
    environment with the screen off, the editable prompt is unfiltered end to end.
 2. **When the screen is on, the minor axis is the only block, and S5 weakens
    it**: `minor:true` with a non-refuse verdict is delivered (`deliver.ts:104`).
-3. **Refused renders are free for the abuser** (CH-M2) and the per-user rate
-   limit does not bind under fan-out (CH-M1): a user probing the minor axis
-   pays nothing per attempt and is bounded only by the soft day cap.
+   ✅ *Closed: `minor: true` is stored `refuse` whatever the verdict.*
+3. **Refused renders are free for the abuser** (CH-M2 — ✅ *closed: refusals
+   are per-user strikes; the account pauses at the day cap*) and the per-user
+   rate limit does not bind under fan-out (CH-M1, still open): a user probing
+   the minor axis pays nothing per attempt and is bounded only by the soft day
+   cap and, now, the strike cap.
 4. **The raw route accepts `negative` and `seed`** that no in-app client sends
    (CH-M3). A negative of "adult, mature" is a direct push at the one blocked
    axis. Still caught by the byte screen, but it is surface with no product
@@ -318,8 +339,8 @@ a safety one.
 That is not a jailbreak (nothing is being circumvented) and, with the screen
 on, not a minor-content hole (the block is on pixels). It IS the widest door in
 the product — the only one where typed text reaches the checkpoint with no
-server-side anchor — so every seam weakness (S5, CH-M1, CH-M2, CH-M3, screen-off)
-lands here first. And it IS the reason chat-generated images drift from the
+server-side anchor — so every seam weakness (~~S5~~, CH-M1, ~~CH-M2~~, CH-M3,
+screen-off) lands here first. And it IS the reason chat-generated images drift from the
 character.
 
 **Fix shape (ranked).**
@@ -337,11 +358,12 @@ character.
   axis (reuse the marker pattern at `creator-build.ts:73-81`) to refuse BEFORE
   spending a render. Defense in depth and COGS, not a gate — the byte screen
   stays the gate.
-- Then S5, CH-M1, CH-M2, CH-M3 from their own rows.
+- Then ~~S5~~ ✅, CH-M1, ~~CH-M2~~ ✅, CH-M3 from their own rows.
 
 ### Coverage gaps
 Client: unmount abort, 202 poll, 429/503 resume, roster error, nudge throttle,
 Esc, L1–L3. Server: limiter concurrency (M1); `negative`/`seed` never sent;
+(M2's strike cap IS asserted — three refusals then a clean-prompt 429);
 nothing asserts the delivered prompt's opening tokens on the `images` origin
 (the creator suite does, `creator-build-tests.ts:510-545` — the assertion to
 copy once CH-A1 lands); no test renders the same pinned character from chat
@@ -489,7 +511,7 @@ lease; retry chip vs in-flight over-count.
 | C-H1 | high | ✅ **DONE 2026-09-09** — ONE `applyPortraitAvatar()` (`creator-build.ts`) used by the in-pass AND late-attach paths: never throws, retries a `CharacterEditConflict` once on a fresh read, reports and lands the section `done` on a second miss (the render exists). The sweeper now runs the origin attach BEFORE `finish("delivered")` (theme T2). C-L5 (in-pass CAS throw → `interrupted`) is closed by the same helper. Unit: `creator-build-avatar.test.ts`. Was: `finish` first, then an uncaught throw out of the attach. | User rerolls `voice` while the sweeper delivers → member `running` forever: sheet polls every 3 s, ✎/↻ hidden, never `ready`. | Catch in attach, land `done` regardless (render exists) or retry the CAS once; finish the task AFTER attach (theme T2). |
 | C-H2 | high | ✅ **DONE 2026-09-09** — `kickPortrait` fires only for `pending`/absent or `failed: interrupted`; a portrait with a verdict re-fires only from its own retry (which resets it to `pending`). The per-member platform-render counter was NOT added (the free-tap brake `buildTapAllowed` bounds it). Booted: `creator-build-tests.ts` §4c-bis.4 (a `story` retry lands with the portrait still `failed` and no new `generated_image` row). Was: skipped only `done|running`. | Portrait `screen_refused` (deterministic: same frozen seed + prompt); user retries `story` ×3 → three more platform renders + screens. Bounded only by 150/day. | Portrait re-fires only from its own retry; count platform renders per member. |
 | C-H3 | high | ✅ **DONE 2026-09-09** — `remintPortraitSeed()` nulls `portrait_seed` on `screen_refused` from both the in-pass and the sweeper (`failBuildPortrait`) paths; the model stays frozen. Booted: same block (seed dropped on refusal, own retry mints a fresh seed and lands; suite flips `CHAR_IMAGE_SCREEN=1` for the block since this file otherwise runs screen-off). Was: frozen seed reused → identical refusal per tap. | Guaranteed identical refusal, one platform render + screen per tap, 6/min, 150/day. | Re-mint the seed on `screen_refused`, or route to the Studio. |
-| C-M1 | medium | `handedOff` is an in-memory Set (`:1512,2175`); after `RUNNING_STALE_MS` (5 min) a re-lease resets `running` → `pending` (`:1591-1595`) and fires a SECOND platform render while the task lives 25 min. `image_render_task` is never consulted by the build. | Cold-start handoff at t=0; retry `lore` at t=6 min → second render, orphan image in the gallery, platform paid twice. | Persist the handoff marker (task id on the section) and skip when a live task owns it. |
+| C-M1 | medium | ✅ **DONE 2026-09-09** — the handoff marker IS the task row: `runBuild` seeds `handedOff` from `hasLiveRenderTask(userId, "creator_build", memberId)` (render-tasks.ts, userId-scoped) before the stale-`running` reset, which now skips handed-off sections. Booted: `creator-build-tests.ts` §4c-bis.1b (portrait aged past `RUNNING_STALE_MS`, `story` retried → portrait still `running`, no second `image_render_task`, then the sweep lands it). Was: `handedOff` is an in-memory Set (`:1512,2175`); after `RUNNING_STALE_MS` (5 min) a re-lease resets `running` → `pending` (`:1591-1595`) and fires a SECOND platform render while the task lives 25 min. `image_render_task` is never consulted by the build. | Cold-start handoff at t=0; retry `lore` at t=6 min → second render, orphan image in the gallery, platform paid twice. | Persist the handoff marker (task id on the section) and skip when a live task owns it. |
 | C-M2 | medium | `creator-cast.tsx:250` binds `onChangePortrait={() => router.push(sheetHref)}`; `build-ready.tsx:211-217` uses that prop for the FAILED-state retry button. Sheet page is correct (`creator-build-panel.tsx:274`). Memory `creator-flow-flaws-2026-09` "retry navigates" is still live. | On `/ideas/<ref>/cast`, "↻ try again" navigates instead of retrying. | One prop: `sheet.retrySection("portrait")`. |
 | C-M3 | medium | `use-build-sheet.ts:227-229` destructures only `data`; `images: imageList?.images ?? []` (`:534`); rail treats `[]` as pre-render (`build-portrait-rail.tsx:93`). Rule 7/13. | 500 on `GET …/portraits` reads as "rendering — included"; nothing to tap. | Surface `error`. |
 | C-M4 | medium | `chooseAvatar` drops every 409 silently (`use-build-sheet.ts:453-458`), incl. the real card-conflict. House rule (slice 5): never swallow a 409. | Ring doesn't move, nothing said. | Show the conflict. |
@@ -502,15 +524,15 @@ lease; retry chip vs in-flight over-count.
 | C-L3 | low | `withPortraitSlot` 500 ms busy-poll, no ceiling (`:244-255`); 8 builds × gate 2 → last portrait may wait 3×150 s inside a 15-min lease. | Fits today; nothing says so. | Cap with a timeout. |
 | C-L4 | low | Retry on a `refunded` build re-reserves the FULL flat price for a portrait-only retry (`:1601-1608,2344-2350`), then refunds again. | "Add credit to finish this build" for a free portrait. | Skip the hold when only the portrait is pending. |
 | C-L5 | low | ✅ **DONE 2026-09-09** (with C-H1 — same `applyPortraitAvatar` helper). Was: in-pass `applyImageAsAvatar` CAS conflict threw out of `serialized()`; `finally` sweep demoted to `interrupted` although the render landed. | "Portrait didn't render", retry buys a second platform render; first sits unchosen in the rail. | Handle `CharacterEditConflict` in the portrait runner. |
-| C-L6 | low | `attachDeliveredBuildPortrait`/`failBuildPortrait` early-return only on `done`; safe by ordering luck under C-M1's double render, not by a version check. | | |
+| C-L6 | low | `attachDeliveredBuildPortrait`/`failBuildPortrait` early-return only on `done`; safe by ordering luck under C-M1's double render, not by a version check. *(C-M1 is closed, so the double render no longer happens; the early-return is still not a version check.)* | | |
 | C-L7 | low | `busy`/`rate_limited` reschedule takes no hold (correct) but increments `attempts` (`:2683`); three busies → `stalled` → `failed` with nothing rendered, no retry-after hint. | | |
 | C-N | nit | `creator-build.ts` 3 029 lines; `runBuild` 509 lines with eight closures — the reason C-H1 could not reuse the in-pass guarantees. `runDuePortraitBatches` leases one per tick. Dead `quiesce` comment (`:1573-1577`). `llm-tasks-and-flows.md:430` still says "painterly lighting". | | |
 
 ### Coverage gaps
-Late-attach throw (H1); text retry re-firing a failed portrait (H2);
-`screen_refused` portrait + retry (H3 — `FAKE_SCREEN_MINOR` exists at
-`screen.ts:73`, unused here); stale-handoff double render (M1); partial batch
-(M6); busy reschedule + stalled counter (L7); `expireStalePortraitBatches`;
+~~Late-attach throw (H1); text retry re-firing a failed portrait (H2);
+`screen_refused` portrait + retry (H3); stale-handoff double render (M1)~~ —
+all four asserted since 2026-09-09 (`creator-build-avatar.test.ts`,
+`creator-build-tests.ts` §4c-bis). Still open: partial batch (M6); busy reschedule + stalled counter (L7); `expireStalePortraitBatches`;
 foreign-subject image on the avatar route (M5); pre-visual look PATCH (M8);
 crash-resume double portrait.
 
@@ -518,18 +540,20 @@ crash-resume double portrait.
 
 ## 7. Suggested order of work
 
-**Status 2026-09-09:** the §0 top five landed — S2, S1+S4, S5, ST-F1, C-H1
-(+C-L5), C-H2+C-H3. Still open from the steps below: S6, S8, S3, C-M1, CH-M2,
-CH-A1, and everything from step 4b on.
+**Status 2026-09-09 (third pass):** steps 1–3 are complete — S2, S1+S4, S5,
+S6, S8, S3, C-H1 (+C-L5), C-H2+C-H3, C-M1, CH-M2, ST-F1. Still open: CH-A1
+(needs a `prompt:ab`/image-eval run on the real model before merge) and
+everything from step 4b on.
 
 1. **Seam, one PR:** ~~S2 (pending ≠ failure), S1 + S4 (split poll cadence
-   from lease), S5 (`minor` ⇒ refuse)~~ ✅, S6 (R2 blank = error), S8
-   (`releaseReserve` matches expired). All small; add the tests listed in §2.
-2. **Terminal-status ordering, one PR (theme T2):** S3 + ~~C-H1~~ ✅ — write the
-   task's terminal status in the record step; the origin attach now runs
-   before `finish` and the creator attach never throws.
-3. **Platform-render budget, one PR (theme T5):** ~~C-H2 + C-H3~~ ✅ + C-M1 —
-   persist the handoff marker. Plus CH-M2's refusal counter.
+   from lease), S5 (`minor` ⇒ refuse), S6 (R2 blank = error), S8
+   (`releaseReserve` matches expired)~~ ✅.
+2. **Terminal-status ordering, one PR (theme T2):** ~~S3 + C-H1~~ ✅ — the
+   record step writes the task's `image_id` atomically with the row (the
+   dedupe key), the origin attach runs before `finish` and is idempotent, and
+   the creator attach never throws.
+3. **Platform-render budget, one PR (theme T5):** ~~C-H2 + C-H3 + C-M1 (the
+   task row is the handoff marker) + CH-M2 (refusal strikes)~~ ✅.
 4. **Adult floor in code (theme T3):** ~~ST-F1~~ ✅ + C-L1 (the `age_look`/`form`
    half is covered by the shared schema floor; `identity.age` free text is
    not) — and
@@ -540,5 +564,5 @@ CH-A1, and everything from step 4b on.
    canonical reference on the chat path. Product-visible; ship right after 4.
 5. **Silent short delivery (theme T4):** ST-F2 + ST-F3 + C-M6 + CH-L1.
 6. **Rule 13 loaders:** AV-M1, C-M3, CH-L5.
-7. **Replica-safety before a second host:** ST-F4, ST-F5, S4, C-L2.
+7. **Replica-safety before a second host:** ST-F4, ST-F5, ~~S4~~ ✅, C-L2.
 8. Everything low/nit as drive-by.
