@@ -21,7 +21,49 @@ export type PromptFormat = ImageModel["promptFormat"];
 /** Short lowercase tag-like phrases — the booru branch is a plain join. */
 const phrase = (max: number) => z.string().trim().min(1).max(max);
 
-export const visualIdentitySchema = z.object({
+// ── The adult floor, in CODE (audit ST-F1 / C-L1) ───────────────────────────
+// `age_look` and `form` are the two identity fields an LLM writes freely and
+// that land in slot 2–3 of every image prompt, right after `adult woman`. The
+// template says "ALWAYS an adult"; this is the line that makes it true when
+// the model disagrees ("make her look fifteen" → a session-long override on a
+// stock install, where the byte screen is off by default).
+// ponytail: a lexical floor, deliberately over-inclusive — a false positive
+// fails a blueprint field (the creator retries) or drops a studio patch; a
+// false negative is what the screen is for. The upgrade path is a classifier.
+const MINOR_AGE_MARKERS = [
+  "teen", "teens", "teenage", "teenaged", "teenager", "preteen", "pre-teen", "tween",
+  "child", "children", "childlike", "child-like", "kid", "kids", "kiddo",
+  "minor", "underage", "under-age", "juvenile", "adolescent", "pubescent",
+  "loli", "lolita", "shota", "schoolgirl", "schoolboy", "school girl", "school boy",
+  "high school", "middle school", "grade school", "elementary",
+  "young girl", "young boy", "little girl", "little boy",
+  "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen",
+] as const;
+/** A bare number under 18 — "15", "16 years", "age 17". Only for `age_look`:
+ *  in `form` a small integer can be a limb count. */
+const UNDER_18_DIGITS = /\b(?:[1-9]|1[0-7])\b/;
+
+/** The first minor marker `text` mentions, or null. Word-bounded like
+ *  detectBodyForm, so "kidney" and "teenth" stay silent. */
+export function detectMinorMarker(text: string, opts: { digits: boolean } = { digits: false }): string | null {
+  const t = text.toLowerCase();
+  for (const m of MINOR_AGE_MARKERS) {
+    if (new RegExp(`\\b${m.replace(/[-\s]/g, "[-\\s]+")}\\b`).test(t)) return m;
+  }
+  if (opts.digits) {
+    const d = UNDER_18_DIGITS.exec(t);
+    if (d) return d[0];
+  }
+  return null;
+}
+
+const ADULT_ONLY = "must describe an adult";
+const adultAge = phrase(40).refine((s) => detectMinorMarker(s, { digits: true }) === null, ADULT_ONLY);
+const adultForm = z.string().trim().max(60).refine((s) => detectMinorMarker(s) === null, ADULT_ONLY);
+
+/** The fields WITHOUT the adult floor — the studio patch's shape (see
+ *  visualIdentityPatchSchema for why). */
+const identityShape = {
   // The subject anchor is a CLOSED vocabulary (`1girl`/`1boy`/`1person` — see
   // subjectTag) and deliberately stays that way: it is what keeps the render
   // from drifting, and a checkpoint has no token for "angel". This is the open
@@ -32,7 +74,8 @@ export const visualIdentitySchema = z.object({
   /** Species / non-baseline anatomy / non-human features ("futanari",
    *  "winged angel", "anthro fox"). Absent for an ordinary human. */
   form: z.string().trim().max(60).optional(),
-  /** Apparent age in words, ALWAYS an adult ("late twenties"). */
+  /** Apparent age in words, ALWAYS an adult ("late twenties") — enforced by
+   *  the code-side floor in visualIdentitySchema, not only by the template. */
   age_look: phrase(40),
   /** Colour + length + texture in one phrase ("long wavy auburn hair"). */
   hair: phrase(80),
@@ -53,7 +96,11 @@ export const visualIdentitySchema = z.object({
   marks: z.array(phrase(80)).max(3),
   /** DEFAULT wardrobe — the one field the studio varies freely per image. */
   outfit: phrase(120),
-});
+};
+
+/** The pinned record — every stored/blueprinted identity parses through THIS,
+ *  so the adult floor holds on `age_look`/`form` wherever a record is read. */
+export const visualIdentitySchema = z.object({ ...identityShape, form: adultForm.optional(), age_look: adultAge });
 export type VisualIdentity = z.infer<typeof visualIdentitySchema>;
 
 // ── `form` recovery ──────────────────────────────────────────────────────────
@@ -89,8 +136,13 @@ export function detectBodyForm(text: string): string | null {
 }
 
 /** A studio trait-change proposal: any subset of the traits. STRICT so a
- *  hallucinated key (`gender`, `pose`) is rejected, never silently dropped. */
-export const visualIdentityPatchSchema = visualIdentitySchema.partial().strict();
+ *  hallucinated key (`gender`, `pose`) is rejected, never silently dropped.
+ *  WITHOUT the adult floor on purpose: this is the `studio_turn` OUTPUT
+ *  contract, and a floor here would fail the whole paid turn (retries, then
+ *  `assistant_failed`). The floor bites where the patch is MERGED into the
+ *  record (`studio/turns.ts` parses the merge with visualIdentitySchema), which
+ *  drops the patch and keeps the reply honest. */
+export const visualIdentityPatchSchema = z.object(identityShape).partial().strict();
 export type VisualIdentityPatch = z.infer<typeof visualIdentityPatchSchema>;
 
 /** The load-bearing FIRST tokens of every image prompt (audit I1/I3): booru

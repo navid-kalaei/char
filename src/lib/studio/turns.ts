@@ -61,6 +61,10 @@ const QUEUE_FIRST_WAKE_MS = 60_000;
 const TITLE_MAX = 60;
 /** The template asks for exactly 2 chips; the server is what makes that true. */
 const MAX_CHIPS = 2;
+/** What the user reads when a trait change failed the record's floor (see the
+ *  merge below): the model's own reply would claim the change happened. */
+export const TRAIT_CHANGE_REJECTED_REPLY =
+  "I'll keep her look as it is — that's not a change I can make here. Want to try a different direction?";
 
 /** Low-balance aside threshold, in images left at the current tier price. */
 export const LOW_BALANCE_IMAGES_LEFT = 2;
@@ -326,6 +330,12 @@ export async function deriveAssistant(
       await setSessionVisualOverride(userId, ctx.session, { ...(override ?? {}), ...parsed.traitChange });
       visualForTurn = merged.data;
       overrideActive = true;
+    } else {
+      // The merge is where the adult floor on `age_look`/`form` bites (audit
+      // ST-F1 — visualIdentitySchema). The patch is dropped, and the reply must
+      // not claim a change that did not apply: the model wrote "done — she
+      // looks fifteen now", and the record still says late twenties.
+      assistant.reply = TRAIT_CHANGE_REJECTED_REPLY;
     }
   }
 
