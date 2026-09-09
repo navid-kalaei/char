@@ -266,6 +266,9 @@ function bootServer() {
       // unit-tested in-process below.
       CHAR_IMAGE_RATE_PER_MIN: "1000",
       CHAR_IMAGE_RATE_PER_DAY: "100000",
+      // CH-M2 strike cap: the owner takes two refusals in this file (minor +
+      // minor-flag); three lets the dedicated strike block below trip it.
+      CHAR_IMAGE_REFUSAL_STRIKES: "3",
       // Provider breaker (§6.1): high enough that the refund-path tests never
       // trip it, low enough that testBreaker can (it runs last).
       CHAR_IMAGE_BREAKER_THRESHOLD: "6",
@@ -1002,6 +1005,29 @@ async function testGeneration(
   check("…requiredMicro = the price, availableMicro = the wallet", insBody.requiredMicro === PRICE && insBody.availableMicro === 5_000);
   check("💰 blocked generation debits nothing", (await debitCount(poorId)) === 0);
   check("💰 blocked generation holds nothing", (await heldOf(poorId)) === 0);
+
+  // ── Refusal strikes (audit CH-M2): refunded refusals are not free forever ──
+  // The poor user now gets funded and probes the blocked axis three times
+  // (the suite's CHAR_IMAGE_REFUSAL_STRIKES); the fourth generation — a CLEAN
+  // prompt — is paused for the account, before any hold is taken.
+  await fund(poorId, 200_000);
+  const strikeGen = (prompt: string) => gen(poor, { subject: { characterRef: poorLineageRef }, prompt });
+  const strikeStatuses: number[] = [];
+  for (let i = 0; i < 3; i++) strikeStatuses.push((await strikeGen(`red hair, portrait ${M_MINOR}`)).status);
+  check("three refusals → three 422s (each refunded)", strikeStatuses.every((s) => s === 422), strikeStatuses.join(","));
+  const balAfterStrikes = await balanceOf(poorId);
+  const paused = await strikeGen("red hair, freckles, portrait");
+  const pausedBody = (await paused.json()) as GenErr & { retryAfterSec?: number };
+  check(
+    "a CLEAN prompt after the strike cap → 429 rate_limited naming the pause",
+    paused.status === 429 && pausedBody.code === "rate_limited" && /content check/.test(pausedBody.error ?? ""),
+    `status ${paused.status} ${JSON.stringify(pausedBody)}`,
+  );
+  check("💰 the paused generation debits nothing and holds nothing", (await balanceOf(poorId)) === balAfterStrikes && (await heldOf(poorId)) === 0);
+  const ownerStrikes = Number(
+    (await pgPool.query<{ n: string }>(`SELECT count(*) AS n FROM chat_rate_hit WHERE bucket = 'image_refusal' AND user_id = $1`, [ownerId])).rows[0]?.n ?? 0,
+  );
+  check("strikes are per user: the owner's two refusals sit under the cap", ownerStrikes === 2, `owner strikes ${ownerStrikes}`);
 
   // ── Isolation: foreign/unknown subjects are the SAME 404 ──
   check("🔒 another user's lineage → 404", (await gen(owner, { subject: { characterRef: OTHER_LINEAGE_REF } })).status === 404);

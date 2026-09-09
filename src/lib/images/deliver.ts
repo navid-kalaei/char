@@ -15,6 +15,7 @@ import { recordEvent } from "@/lib/analytics/analytics-events";
 import { emitJobEvent } from "@/lib/analytics/job-lifecycle";
 import { recordSettleInputs, releaseReserve, settleTurn, type DebitCogs } from "@/lib/billing/wallet";
 import { putBlob } from "@/lib/images/blobs";
+import { recordRateHit } from "@/lib/rate-limit";
 import { IMAGE_LEDGER_META_KIND, type ImageModel } from "@/lib/images/image-catalog";
 import type { GenerateImageResult } from "@/lib/images/generate";
 import { screenGeneratedImage } from "@/lib/images/screen";
@@ -175,6 +176,8 @@ export async function deliverRenderedImage(
     // retained, and the user pays nothing.
     await deleteBlobIfUnreferenced(hash);
     if (ctx.reserveId) await releaseReserve(userId, ctx.reserveId).catch(() => {});
+    // The refund is unconditional; the STRIKE is what bounds it (CH-M2).
+    await recordRateHit("image_refusal", userId);
     return {
       ok: false,
       code: "screen_refused",

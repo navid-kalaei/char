@@ -29,7 +29,8 @@ import { disabledEnv, numEnv } from "@/lib/env-flags";
 import { getLineage } from "@/lib/characters/character-store";
 import { getPersonaById } from "@/lib/personas/personas";
 import { resolveImageModel, imageCredentialKey, IMAGE_RESERVE_MODEL_PREFIX } from "@/lib/images/image-catalog";
-import { checkRateLimit } from "@/lib/rate-limit";
+import { checkRateLimit, rateHitsToday } from "@/lib/rate-limit";
+import { DAY_WINDOW_SEC } from "@/lib/billing/timing";
 import { reserveForTurn } from "@/lib/billing/wallet";
 // The provider-agnostic seam. `generate.ts` must never name a provider — adding
 // one is a catalog id + a `providers/*` module + a case in renderImage's switch.
@@ -62,6 +63,12 @@ import type { StudioOrientation } from "@/lib/studio/studio-schema";
 // constant). Same bucket machinery as every other limited action.
 const PER_MIN = numEnv(process.env.CHAR_IMAGE_RATE_PER_MIN, 5);
 const PER_DAY = numEnv(process.env.CHAR_IMAGE_RATE_PER_DAY, 200);
+/** Audit CH-M2: `screen_refused` renders per user per day before image
+ *  generation pauses for the account. A refusal is refunded in full and costs
+ *  the platform a render + a screen, so without this a probe of the blocked
+ *  axis is free and bounded only by PER_DAY. Applies to platform-paid renders
+ *  too (the account is what is paused). <= 0 disables. */
+const REFUSAL_STRIKES_PER_DAY = numEnv(process.env.CHAR_IMAGE_REFUSAL_STRIKES, 5);
 
 export type GenerateImageErrorCode =
   | "feature_disabled"
@@ -249,6 +256,18 @@ export async function generateImage(
       id: ref.id,
       hash: ref.hash,
       dims: params.success ? { width: params.data.width, height: params.data.height } : null,
+    };
+  }
+
+  // 2.7. Refusal strikes (CH-M2) — read-only; the hit is recorded where the
+  // refusal happens (deliver.ts). Before the tap bucket so a paused account
+  // does not also burn its per-day allowance finding out.
+  if (REFUSAL_STRIKES_PER_DAY > 0 && (await rateHitsToday("image_refusal", userId)) >= REFUSAL_STRIKES_PER_DAY) {
+    return {
+      ok: false,
+      code: "rate_limited",
+      message: "Too many generations were blocked by the content check today — image generation is paused for this account until tomorrow.",
+      retryAfterSec: DAY_WINDOW_SEC,
     };
   }
 

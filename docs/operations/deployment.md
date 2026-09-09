@@ -1397,8 +1397,10 @@ Setup:
      is forced by provider structured output), but a stale template will reason
      about it badly.
    - Knobs (all optional, compose-forwarded): `CHAR_IMAGE_RATE_PER_MIN` (5) /
-     `CHAR_IMAGE_RATE_PER_DAY` (200), `CHAR_IMAGE_MODELS_RELOAD_TTL_MS` (5000),
-     and the kill switch `CHAR_IMAGE_GENERATION=off` (blank = on).
+     `CHAR_IMAGE_RATE_PER_DAY` (200), `CHAR_IMAGE_REFUSAL_STRIKES` (5 — refused
+     renders per user per day before generation pauses for the account; audit
+     CH-M2), `CHAR_IMAGE_MODELS_RELOAD_TTL_MS` (5000), and the kill switch
+     `CHAR_IMAGE_GENERATION=off` (blank = on).
 
 6. **Prompt playground test key.** `CHAR_PROMPT_TEST_API_KEY` is the DEDICATED
    credential the `/admin/prompts` playground runs on — playground calls never

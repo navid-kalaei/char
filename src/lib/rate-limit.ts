@@ -89,7 +89,13 @@ export type RateBucket =
   // refunded — so, like the dealer, the wallet is not the cost bound here.
   // Separate from `creator_deal`: dealing and building are different taps and
   // one must not eat the other's allowance.
-  | "creator_build";
+  | "creator_build"
+  // Image-flows audit CH-M2: one row per `screen_refused` render. Not a tap
+  // brake — a STRIKE counter: a refused render is refunded in full and the
+  // platform eats the provider call + the screen, so every probe of the blocked
+  // axis was free. `recordRateHit` writes it, `rateHitsToday` reads it, and
+  // `generateImage` refuses to start at the day's strike cap.
+  | "image_refusal";
 
 export type RateScope = "minute" | "day";
 
@@ -105,6 +111,37 @@ export interface RateLimitArgs {
   perMin: number;
   /** Per-day allowance. <= 0 disables the day window. */
   perDay: number;
+}
+
+/** Record one hit WITHOUT checking — for buckets that count outcomes (a
+ *  refusal) rather than attempts. Never throws. */
+export async function recordRateHit(bucket: RateBucket, subject: string): Promise<void> {
+  try {
+    await db.insert(chatRateHit).values({ bucket, userId: subject });
+  } catch (err) {
+    console.warn(`[rate-limit] record failed for ${bucket} (dropped):`, err);
+  }
+}
+
+/** Read-only count of this subject's hits inside the day window. A DB error
+ *  reads as 0 (fail-open, like `checkRateLimit`). */
+export async function rateHitsToday(bucket: RateBucket, subject: string): Promise<number> {
+  try {
+    const rows = await db
+      .select({ n: sql<number>`COUNT(*)::int` })
+      .from(chatRateHit)
+      .where(
+        and(
+          eq(chatRateHit.bucket, bucket),
+          eq(chatRateHit.userId, subject),
+          sql`${chatRateHit.createdAt} > now() - make_interval(days => ${DAY_WINDOW_DAYS})`,
+        ),
+      );
+    return rows[0]?.n ?? 0;
+  } catch (err) {
+    console.warn(`[rate-limit] count failed for ${bucket} (reading 0):`, err);
+    return 0;
+  }
 }
 
 /**
