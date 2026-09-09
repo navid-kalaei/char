@@ -125,6 +125,7 @@ let OTHER_LINEAGE_REF = "";
 // novita.ts; the strings here are the test-side half of that contract).
 const M_REFUSE = "FAKE_SCREEN_REFUSE";
 const M_MINOR = "FAKE_SCREEN_MINOR";
+const M_MINOR_FLAG = "FAKE_SCREEN_MINOR_FLAG";
 const M_FLAG = "FAKE_SCREEN_FLAG";
 const M_EXPLICIT = "FAKE_SCREEN_EXPLICIT";
 const M_SCREEN_ERR = "FAKE_SCREEN_ERROR";
@@ -958,6 +959,21 @@ async function testGeneration(
   check("refused bytes are PURGED", !!rfHash && (await getBlob(rfHash)) === null);
   check("🔒 refused hash fails the provenance gate", !rfHash || !(await ownsGeneratedHash(ownerId, rfHash)));
   check("🔒 refused image serves 404 even to its owner", !rfHash || (await owner.fetch(imagePath(rfHash))).status === 404);
+
+  // ── `minor: true` with a NON-refuse verdict (audit S5): the minor flag is
+  // the block, whatever the judge wrote beside it — upgraded to refuse ──
+  b = await balanceOf(ownerId);
+  const mf = await gen(owner, { prompt: `red hair, portrait ${M_MINOR_FLAG}` });
+  check("minor:true + verdict:flag → 422 screen_refused (minor is the block, not the verdict)", mf.status === 422 && ((await mf.json()) as GenErr).code === "screen_refused", `got ${mf.status}`);
+  const mfRow = (
+    await pgPool.query<{ hash: string; screen_verdict: string; explicit: boolean }>(
+      `SELECT hash, screen_verdict, explicit FROM generated_image WHERE user_id = $1 AND prompt LIKE $2`,
+      [ownerId, `%${M_MINOR_FLAG}%`]
+    )
+  ).rows[0];
+  check("stored verdict is `refuse` + explicit (the tombstone every read filters on)", mfRow?.screen_verdict === "refuse" && mfRow.explicit === true);
+  check("💰 upgraded refusal is NOT billed", (await balanceOf(ownerId)) === b);
+  check("🔒 upgraded refusal serves 404 to its owner", !mfRow || (await owner.fetch(imagePath(mfRow.hash))).status === 404);
 
   // ── Screen FAILURE: fail-closed — refund, nothing delivered, no row ──
   b = await balanceOf(ownerId);
