@@ -163,6 +163,24 @@ function thread() {
   };
 }
 
+/** The `n`th result card's own wrapper + tile-grid class strings. */
+function cardClasses(n = 0) {
+  const card = screen.getAllByRole("group")[n];
+  if (!card) throw new Error(`expected a result card at ${n}`);
+  const grid = card.querySelector(":scope > div");
+  if (!grid) throw new Error("expected the card's tile grid as its first child");
+  return { wrapper: card.className, grid: grid.className };
+}
+
+/** Click "More images"/"Fewer images" `n` times (n<0 = fewer). */
+function bumpCount(n: number) {
+  const label = n < 0 ? /fewer images/i : /more images/i;
+  const button = screen.getByRole("button", { name: label });
+  act(() => {
+    for (let i = 0; i < Math.abs(n); i++) fireEvent.click(button);
+  });
+}
+
 const delivered = (n: number) => {
   const hash = String(n % 10).repeat(64);
   return { id: `ref${n}`, hash, url: `/img/${hash}`, explicit: false, verdict: "allow" as const };
@@ -333,5 +351,115 @@ describe("a batch that came back short", () => {
 
     await deliver([slot(settle, 1).res], 0);
     expect(screen.getByRole("alert")).toHaveTextContent(/1 of 2 didn.t arrive/i);
+  });
+});
+
+// ── the card fills the transcript, columns follow the batch (2c redesign) ──
+// The card lost its 330px cap so a batch can span the transcript's width; the
+// tile grid's column count is `min(delivered + pending, 4)`, not a fixed 2.
+// A lone tile is the one exception — it still caps near the old card width so
+// it doesn't balloon across the whole transcript.
+
+describe("result-card grid columns", () => {
+  beforeEach(() => {
+    apiSend.mockReset();
+    window.localStorage.clear();
+  });
+
+  it("a single tile stays capped and centered, not full width", async () => {
+    const queue: ((image: unknown) => void)[] = [];
+    apiSend.mockImplementation(() => new Promise((resolve) => queue.push(resolve)));
+
+    render(<Harness />);
+    openBar();
+    bumpCount(-1); // default is 2 — drop to 1
+    act(() => {
+      generateButton().click();
+    });
+
+    const { wrapper, grid } = cardClasses();
+    expect(wrapper).toContain("max-w-[330px]");
+    expect(grid).toContain("grid-cols-1");
+    expect(grid).not.toContain("sm:grid-cols");
+
+    await deliver(queue);
+    expect(cardClasses().wrapper).toContain("max-w-[330px]");
+  });
+
+  it("two tiles drop the cap and use two columns", async () => {
+    const queue: ((image: unknown) => void)[] = [];
+    apiSend.mockImplementation(() => new Promise((resolve) => queue.push(resolve)));
+
+    render(<Harness />);
+    openBar(); // default count is 2
+    act(() => {
+      generateButton().click();
+    });
+
+    const { wrapper, grid } = cardClasses();
+    expect(wrapper).not.toContain("max-w-[330px]");
+    expect(grid).toContain("grid-cols-2");
+  });
+
+  it("four tiles fill one row at four columns", async () => {
+    const queue: ((image: unknown) => void)[] = [];
+    apiSend.mockImplementation(() => new Promise((resolve) => queue.push(resolve)));
+
+    render(<Harness />);
+    openBar();
+    bumpCount(2); // default 2 → 4
+    act(() => {
+      generateButton().click();
+    });
+
+    const { wrapper, grid } = cardClasses();
+    expect(wrapper).not.toContain("max-w-[330px]");
+    expect(grid).toContain("grid-cols-2"); // the <sm fallback
+    expect(grid).toContain("sm:grid-cols-4");
+  });
+
+  it("columns cap at four even when the batch is bigger", async () => {
+    const queue: ((image: unknown) => void)[] = [];
+    apiSend.mockImplementation(() => new Promise((resolve) => queue.push(resolve)));
+
+    render(<Harness />);
+    openBar();
+    bumpCount(8); // default 2 → COUNT_MAX (10)
+    act(() => {
+      generateButton().click();
+    });
+
+    // 10 in flight, but the grid never asks for more than 4 columns.
+    expect(thread().pending).toBe(10);
+    const { grid } = cardClasses();
+    expect(grid).toContain("sm:grid-cols-4");
+    expect(grid).not.toMatch(/grid-cols-[5-9]|grid-cols-10/);
+  });
+
+  it("a failure shrinks the column count exactly like a delivery does — failed tiles get no placeholder", async () => {
+    const settle: { res: (v: unknown) => void; rej: (e: unknown) => void }[] = [];
+    apiSend.mockImplementation(() => new Promise((res, rej) => settle.push({ res, rej })));
+
+    render(<Harness />);
+    openBar();
+    bumpCount(2); // default 2 → 4
+    act(() => {
+      generateButton().click();
+    });
+    expect(cardClasses().grid).toContain("sm:grid-cols-4");
+
+    // One of the four fails immediately: 3 remain in flight, no tile for it.
+    await failOne(slot(settle, 0).rej);
+    expect(thread().pending).toBe(3);
+    expect(cardClasses().grid).toContain("sm:grid-cols-3");
+
+    // The other three land — still 3 columns, no 4th placeholder ever appears.
+    await deliver(
+      settle.slice(1).map((s) => s.res),
+      0,
+    );
+    expect(thread().srcs).toHaveLength(3);
+    expect(cardClasses().grid).toContain("sm:grid-cols-3");
+    expect(screen.getByRole("alert")).toHaveTextContent(/1 of 4 didn.t arrive/i);
   });
 });

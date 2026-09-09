@@ -784,6 +784,15 @@ function ImageModeBar({
   );
 }
 
+// Columns = min(tile count, 4), capped at 2 below `sm` so tiles stay
+// readable on a phone. Static strings — Tailwind v4 can't scan `grid-cols-${n}`.
+const GRID_COLS_CLASS: Record<number, string> = {
+  1: "grid grid-cols-1 gap-2",
+  2: "grid grid-cols-2 gap-2",
+  3: "grid grid-cols-2 gap-2 sm:grid-cols-3",
+  4: "grid grid-cols-2 gap-2 sm:grid-cols-4",
+};
+
 /** The payoff, centered in the thread (2c). */
 function ImageResultCard({
   batch,
@@ -821,13 +830,19 @@ function ImageResultCard({
     );
   const action =
     "text-[10.5px] text-foreground/80 transition-colors hover:text-foreground pointer-coarse:min-h-11 pointer-coarse:px-1";
+  const tileCount = batch.images.length + pending;
+  const columns = Math.min(tileCount, 4) || 1;
   return (
     <div
       role="group"
       aria-label={`Generated images of ${characterName}`}
-      className="mx-auto flex w-full max-w-[330px] flex-col gap-2"
+      className={cn(
+        "mx-auto flex w-full flex-col gap-2",
+        // A lone tile shouldn't stretch to the transcript's full width.
+        columns === 1 && "max-w-[330px]",
+      )}
     >
-      <div className="grid grid-cols-2 gap-2">
+      <div className={GRID_COLS_CLASS[columns] ?? "grid grid-cols-1 gap-2"}>
         {batch.images.map((img, i) => (
           <button
             key={img.id}
