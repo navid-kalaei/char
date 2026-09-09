@@ -587,3 +587,6 @@ breaker holds the honest "temporarily unavailable" state. No schema is burned.
    out of the repo (scripts/.env pattern, like `NOVITA_API_KEY`).
 7. Eval-judge blindness on new bases (§4.2) — human eyeballs on the matrix
    output for the first Krea 2/Anima pass, not judge scores alone.
+8. **Cold-start cost vs a hosted provider** — surveyed 2026-09-09 in
+   [`../../operations/image-provider-options.md`](../../operations/image-provider-options.md):
+   Venice primary for txt2img, Runpod kept for img2img + fallback, no active workers.
