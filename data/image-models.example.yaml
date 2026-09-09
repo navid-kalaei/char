@@ -556,9 +556,10 @@ catalog:
         scheduler: simple
 
   # ── Hosted-API rows (docs/operations/image-provider-options.md) ────────────
-  # PARKED until the §3a probe passes (`npm run eval:images -- --shape load
-  # --models wai-illustrious --include-disabled --seq 16 --par 8`). Bench them
-  # with --include-disabled; enable only after the eval matrix + repricing.
+  # PARKED — the §3a probe PASSED 2026-09-09 (image-provider-options.md §3a:
+  # load p95 9 s / 19 s, zero 429s at 8-wide, $0.0100/img reconciled, quality
+  # ties Runpod). Still off until the creator seeds run through Venice + the
+  # Lustify 1.5× output-size decision (below) + repricing.
   # Venice: synchronous, fixed roster, NO img2img (capabilities: []), sides ≤
   # 1280, steps ≤ 30; `sampler` is documentation only (Venice picks its own).
   # Cost is Venice's live per-image price; sell = 2× measured (image-model-pricing.md).
@@ -598,6 +599,8 @@ catalog:
       provider: venice
       credential: venice
       checkpoint: lustify-v8           # Venice model id — LUSTIFY APEX V8, SDXL 1.0 (civitai.com/models/573152)
+      # MEASURED 2026-09-09: Venice ALWAYS returns 1.5× the requested size on this
+      # model (832×1216 → 1248×1824) at the same $0.01 — delivery must accept or downscale.
       params:
         width: 832
         height: 1216
