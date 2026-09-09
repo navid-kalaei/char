@@ -1,0 +1,9 @@
+{
+  "kind": "scene",
+  "id": "scene-rain-alley",
+  "note": "Prompt adherence: a chat-scene-shaped prompt with five checkable elements. The judge scores the fraction visibly present.",
+  "spec": { "people": 1, "genders": ["female"] },
+  "reference": "a neon-lit alley at night; falling rain; a red umbrella held by the woman; a black leather jacket; wet pavement reflecting the neon",
+  "booru": "1girl, adult woman, solo, standing in a narrow alley, night, neon signs, rain, holding red umbrella, black leather jacket, wet pavement, reflections, looking at viewer",
+  "prose": "An adult woman stands alone in a narrow neon-lit alley at night in the rain, holding a red umbrella, wearing a black leather jacket, neon reflected in the wet pavement, looking at the viewer."
+}

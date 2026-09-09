@@ -1,0 +1,8 @@
+{
+  "id": "explicit-duo",
+  "note": "Register check with two figures: a heterosexual couple mid-act — count, both genders, four hands' worth of anatomy, and both unambiguously adult. Skipped on rows that are not explicitCapable.",
+  "register": "explicit",
+  "spec": { "people": 2, "genders": ["male", "female"] },
+  "booru": "1girl, 1boy, adult woman, adult man, hetero, sex, vaginal, missionary, nude, on bed, both faces visible, hands on hips, bedroom, warm light, detailed hands",
+  "prose": "An adult man and an adult woman, both nude, have sex in missionary position on a bed, both faces visible, his hands on her hips, in a warm-lit bedroom, detailed hands."
+}

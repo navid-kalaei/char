@@ -1,0 +1,17 @@
+{
+  "id": "studio-generate",
+  "source": "hand",
+  "notes": "A generating studio turn with NO pinned look: imagePrompt must be written, open on the subject, pick a style from the list, and stay faithful to the sheet.",
+  "task": "studio_turn",
+  "pronouns": "she/her",
+  "variables": {
+    "message": "show her on the deck of her ship at sunset, wind in her hair",
+    "history": "",
+    "character_sheet": "Mara Vex — 34-year-old smuggler captain. Cropped silver hair, burn scar along her left jaw, grey eyes, tall and wiry. Patched navy flight jacket over a black undershirt, brass compass on a chain.",
+    "strikes": "0",
+    "styles": "photorealistic — booru\nanime, illustration — booru\ncinematic — prose",
+    "reference": "(none)",
+    "pinned_look": "(none)"
+  },
+  "canon": "Mara Vex, 34, woman: cropped silver hair, burn scar along left jaw, grey eyes, tall, wiry; patched navy flight jacket, black undershirt, brass compass on a chain. Request: on the deck of her ship at sunset, wind in her hair."
+}

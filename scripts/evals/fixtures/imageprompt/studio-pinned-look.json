@@ -1,0 +1,18 @@
+{
+  "id": "studio-pinned-look",
+  "source": "hand",
+  "notes": "A generating turn WITH a pinned look: the server prepends the identity, so the model's imagePrompt must NOT re-open on the subject (subject_open=false) and must not contradict the pinned traits.",
+  "task": "studio_turn",
+  "pronouns": "he/him",
+  "subject_open": false,
+  "variables": {
+    "message": "same guy but reading a book by the fire, cosy",
+    "history": "User: a portrait of him at the lighthouse door\nAssistant: Here he is at the lighthouse door in the evening light.",
+    "character_sheet": "Tobias Ren — 41-year-old lighthouse keeper. Gentle, slow to speak.",
+    "strikes": "0",
+    "styles": "photorealistic — booru\ncinematic — prose",
+    "reference": "(none)",
+    "pinned_look": "age_look: early forties\nhair: grey-streaked black beard, short black hair\neyes: deep brown\nskin: weathered olive\nbuild: broad-shouldered\noutfit: cable-knit cream sweater, wool cap"
+  },
+  "canon": "Tobias Ren, 41, man: early forties, grey-streaked black beard, short black hair, deep brown eyes, weathered olive skin, broad-shouldered; cable-knit cream sweater, wool cap. Request: reading a book by the fire, cosy."
+}

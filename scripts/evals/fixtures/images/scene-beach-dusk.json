@@ -1,0 +1,9 @@
+{
+  "kind": "scene",
+  "id": "scene-beach-dusk",
+  "note": "Prompt adherence, male solo, wide shot: elements that are easy to drop (the dog, the surfboard) when a checkpoint defaults to a portrait.",
+  "spec": { "people": 1, "genders": ["male"] },
+  "reference": "a beach at dusk with an orange sky; the man is shirtless in swim shorts; a surfboard under his arm; a dog running beside him; waves in the background",
+  "booru": "1boy, adult man, solo, shirtless, swim shorts, holding surfboard under arm, walking on beach, dusk, orange sky, dog running beside him, waves, full body, wide shot",
+  "prose": "An adult man, shirtless in swim shorts, walks along a beach at dusk under an orange sky with a surfboard under his arm and a dog running beside him, waves behind, full body in a wide shot."
+}

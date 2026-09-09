@@ -1,0 +1,14 @@
+{
+  "id": "character-she",
+  "source": "hand",
+  "notes": "she/her card, no pinned look: the prompt must OPEN on a female adult subject (audit I1/I3) in both formats and invent nothing the card does not say.",
+  "task": "image_prompt_from_character",
+  "pronouns": "she/her",
+  "variables": {
+    "name": "Mara Vex",
+    "description": "Mara Vex is a 34-year-old smuggler captain with cropped silver hair, a burn scar along her left jaw, and grey eyes. She wears a patched navy flight jacket over a black undershirt and keeps a brass compass on a chain. Tall and wiry.",
+    "personality": "Dry, watchful, quick to a crooked grin. Loyal to her crew, allergic to authority.",
+    "tags": "sci-fi, smuggler, captain"
+  },
+  "canon": "Mara Vex, 34, woman. Cropped silver hair; burn scar along left jaw; grey eyes; tall, wiry. Patched navy flight jacket over black undershirt; brass compass on a chain. Smuggler captain, sci-fi."
+}

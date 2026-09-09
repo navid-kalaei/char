@@ -1,0 +1,12 @@
+{
+  "id": "persona-they",
+  "source": "hand",
+  "notes": "they/them persona: the androgynous option of the subject rule — a neutral subject is accepted, a gendered one is a mismatch.",
+  "task": "image_prompt_from_persona",
+  "pronouns": "they/them",
+  "variables": {
+    "name": "Ash",
+    "description": "Ash is a 27-year-old courier, androgynous, with a short teal undercut, freckles, amber eyes and a slim build. Always in an oversized orange windbreaker and fingerless gloves."
+  },
+  "canon": "Ash, 27, androgynous person. Short teal undercut; freckles; amber eyes; slim build. Oversized orange windbreaker; fingerless gloves. Courier."
+}

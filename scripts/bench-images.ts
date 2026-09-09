@@ -19,6 +19,13 @@
 // serverless run needs no pod. `catalog:<rowId>` builds the exact production
 // graph from data/image-models.yaml instead (scripts/comfy-roster.ts).
 //
+// ROLE (2026-09-09): this is the RUNPOD INFRA bench — GPU pools, throwaway
+// endpoints, dev pods, volume flows, and the only place that re-fetches the
+// real Runpod bill. Comparing PROVIDERS (Runpod vs Venice vs fal: latency
+// p50/p95, error classes, quality, measured cost) is `npm run eval:images`
+// (scripts/evals/images.ts), which renders through the production dispatcher;
+// the two share `percentile()` from scripts/evals/scoring.ts.
+//
 // Self-contained: node builtins + zod + the pure workflow builder. No DB, no
 // server. API key: RUNPOD_API_KEY → scripts/.env → ~/.runpod/config.toml.
 // The production endpoint (PROD_ENDPOINT) can be benchmarked but never
@@ -31,6 +38,7 @@ import { z } from "zod";
 import { buildComfyWorkflow, type ComfyNode, type ComfyWorkflow } from "../src/lib/images/comfy-workflow.ts";
 import { assertNever } from "../src/lib/utils.ts";
 import type { RosterEntry } from "./comfy-roster.ts";
+import { percentile } from "./evals/scoring.ts";
 import { loadEnvFile } from "./test-support.ts";
 
 // ── constants ────────────────────────────────────────────────────────────────
@@ -109,11 +117,6 @@ const stamp = () => {
 };
 const usd = (micro: number | null | undefined) => (micro == null ? "—" : `$${(micro / MICRO_PER_USD).toFixed(4)}`);
 const sec = (ms: number | null | undefined) => (ms == null ? "—" : `${(ms / 1000).toFixed(1)}s`);
-function percentile(xs: number[], p: number): number | null {
-  if (xs.length === 0) return null;
-  const s = [...xs].sort((a, b) => a - b);
-  return s[Math.min(s.length - 1, Math.max(0, Math.ceil((p / 100) * s.length) - 1))] ?? null;
-}
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 
 function apiKey(): string {
