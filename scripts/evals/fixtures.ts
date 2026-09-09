@@ -15,7 +15,7 @@ import { SceneStateSchema, type MemoryEntity } from "../../src/lib/memory/chat-m
 import { ENTITY_TYPES } from "../../src/lib/memory/entity-types.ts";
 import type { ChatMessage } from "../../src/lib/chat/chats.ts";
 
-export const EVAL_FLOWS = ["chargen", "memory", "summariser"] as const;
+export const EVAL_FLOWS = ["chargen", "memory", "summariser", "imageprompt"] as const;
 export type EvalFlow = (typeof EVAL_FLOWS)[number];
 
 const FIXTURES_DIR = path.join(process.cwd(), "scripts", "evals", "fixtures");
@@ -158,12 +158,46 @@ export const summariserCaseSchema = z.object({
 });
 export type SummariserCase = z.infer<typeof summariserCaseSchema>;
 
+// ── imageprompt ──────────────────────────────────────────────────────────────
+// The LLM tasks that WRITE image prompts (the text half of the image bench —
+// docs/operations/evals.md). A case carries the task's own variables minus the
+// catalog-supplied `prompt_format`/`hint_tag` (the runner supplies those per
+// format), the card's pronouns (subject-anchor grader), and `canon` — the text
+// the judge checks the prompt's visual claims against.
+
+export const IMAGE_PROMPT_TASKS = [
+  "image_prompt_from_character",
+  "image_prompt_from_persona",
+  "image_prompt_from_scene",
+  "studio_turn",
+] as const;
+export type ImagePromptTask = (typeof IMAGE_PROMPT_TASKS)[number];
+
+export const imagePromptCaseSchema = z.object({
+  ...caseBase,
+  task: z.enum(IMAGE_PROMPT_TASKS),
+  pronouns: z.string().min(1),
+  /** Which prompt formats to derive (studio_turn ignores this — it picks a style). */
+  formats: z.array(z.enum(["booru", "prose"])).min(1).default(["booru", "prose"]),
+  /** Must the prompt OPEN on the subject? False for a studio turn with a pinned
+   *  look, where the server prepends the identity and the model must not. */
+  subject_open: z.boolean().default(true),
+  hint_tag: z.string().default("photorealistic"),
+  /** The task's variables, verbatim, minus prompt_format/hint_tag. */
+  variables: z.record(z.string(), z.string()),
+  /** What the prompt must stay faithful to (card, persona, scene, sheet). */
+  canon: z.string().min(1),
+});
+export type ImagePromptCase = z.infer<typeof imagePromptCaseSchema>;
+
 // ── loader ───────────────────────────────────────────────────────────────────
 
-const CASE_SCHEMAS: Record<EvalFlow, z.ZodType<ChargenCase | MemoryCase | SummariserCase>> = {
+type AnyCase = ChargenCase | MemoryCase | SummariserCase | ImagePromptCase;
+const CASE_SCHEMAS: Record<EvalFlow, z.ZodType<AnyCase>> = {
   chargen: chargenCaseSchema,
   memory: memoryCaseSchema,
   summariser: summariserCaseSchema,
+  imageprompt: imagePromptCaseSchema,
 };
 
 export interface LoadedFixtures<T> {
@@ -176,8 +210,9 @@ export interface LoadedFixtures<T> {
 export function loadFixtures(flow: "chargen"): LoadedFixtures<ChargenCase>;
 export function loadFixtures(flow: "memory"): LoadedFixtures<MemoryCase>;
 export function loadFixtures(flow: "summariser"): LoadedFixtures<SummariserCase>;
-export function loadFixtures(flow: EvalFlow): LoadedFixtures<ChargenCase | MemoryCase | SummariserCase>;
-export function loadFixtures(flow: EvalFlow): LoadedFixtures<ChargenCase | MemoryCase | SummariserCase> {
+export function loadFixtures(flow: "imageprompt"): LoadedFixtures<ImagePromptCase>;
+export function loadFixtures(flow: EvalFlow): LoadedFixtures<AnyCase>;
+export function loadFixtures(flow: EvalFlow): LoadedFixtures<AnyCase> {
   const dir = path.join(FIXTURES_DIR, flow);
   const files = readdirSync(dir).filter((f) => f.endsWith(".json")).sort();
   if (files.length === 0) throw new Error(`no fixtures in ${dir}`);

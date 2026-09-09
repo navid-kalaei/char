@@ -30,12 +30,15 @@ import {
   type EvalFlow,
   type MemoryCase,
   type SummariserCase,
+  type ImagePromptCase,
 } from "./fixtures.ts";
 import {
   aggregate,
   compareToBaseline,
-  scoreEntities,
+  EVAL_SPEND_CAP_USD,
   normalizeName,
+  scoreEntities,
+  spendMeter,
   type BaselineEntry,
   type MetricBag,
 } from "./scoring.ts";
@@ -59,8 +62,11 @@ import {
   voiceScore,
   voiceVerdictSchema,
   type Judge,
+  imagePromptPrompt,
+  imagePromptScore,
+  imagePromptVerdictSchema,
 } from "./judges.ts";
-import { missingDialogueQuotes, placeholderProblems, singleQuotedDialogue } from "./validators.ts";
+import { booruSubjectTag, missingDialogueQuotes, placeholderProblems, singleQuotedDialogue, studioTurnProblems, subjectGenderMismatch } from "./validators.ts";
 
 // ── args (before any src import runs its env reads) ──────────────────────────
 
@@ -79,6 +85,10 @@ const onlyCase = flagValue("--case");
 const attemptsPerCase = Math.max(1, Number(flagValue("--n") ?? 3) || 3);
 const modelOverride = flagValue("--model");
 const judgeId = flagValue("--judge") ?? DEFAULT_JUDGE_MODEL;
+/** imageprompt only: chain each derived prompt through the production image
+ *  dispatcher + the image judge (a paid render per derivation). */
+const renderImages = argv.includes("--render");
+const imageModelId = flagValue("--image-model");
 
 if (!flow) {
   console.error(`usage: npm run eval -- <${EVAL_FLOWS.join("|")}> [--case id] [--n 3] [--model X] [--judge ${DEFAULT_JUDGE_MODEL}] [--dry-run] [--save-baseline]`);
@@ -106,23 +116,18 @@ const {
   creatorDialogueResultSchema,
 } = await import("../../src/lib/characters/creator-schema.ts");
 const { createHash } = await import("node:crypto");
+const { TASK_DEFS, studioTurnResultSchema } = await import("../../src/lib/prompts/tasks.ts");
 type CharModel = import("../../src/lib/billing/char-catalog.ts").CharModel;
 
 /** All eval side-writes (test runs, usage rows, analytics) key on this id —
  *  greppable, never a real account. */
 const EVAL_USER_ID = "eval-harness";
-const SPEND_WARN_USD = 10;
-const SPEND_ABORT_USD = 25;
 const BASELINES_PATH = path.join(process.cwd(), "scripts", "evals", "baselines.json");
 
-// ── spend meter ──────────────────────────────────────────────────────────────
+// ── spend meter (the ONE cap, shared with the image harness — scoring.ts) ────
 
-let spentUsd = 0;
-function addSpend(usd: number | null | undefined): void {
-  spentUsd += usd ?? 0;
-  if (spentUsd > SPEND_ABORT_USD)
-    throw new Error(`spend guard: $${spentUsd.toFixed(2)} exceeds the $${SPEND_ABORT_USD} session cap — aborting`);
-}
+const meter = spendMeter();
+const addSpend = (usd: number | null | undefined): void => meter.add(usd);
 
 // ── platform plumbing ────────────────────────────────────────────────────────
 
@@ -397,6 +402,179 @@ async function runChargen(judge: Judge): Promise<{ dataset: string; runName: str
   return { dataset: "eval-chargen", runName: `chargen ${key} ${runStamp()}`, key, records };
 }
 
+// ── imageprompt ──────────────────────────────────────────────────────────────
+// The text half of the image bench: the tasks that WRITE image prompts.
+// Mechanical where it can be (contract, subject anchor, format, length), judged
+// where it cannot (faithfulness to the canon). `--render` chains each derived
+// prompt through the production image dispatcher + the image judge, so a bad
+// picture is attributed to the PROMPT (subject_anchor/faithfulness low) or to
+// the CHECKPOINT (prompt clean, img_* low).
+
+/** Healthy output length as a fraction of the task's `outputTokenCap`: under
+ *  the floor is a stub, at the ceiling is a truncation about to happen. */
+const LENGTH_OK = { min: 0.1, max: 0.9 } as const;
+/** The seed every chained render uses — one comparable picture per prompt. */
+const CHAIN_SEED = 101;
+/** The image judge's cost when OpenRouter does not itemize it (images.ts's estimate). */
+const IMAGE_JUDGE_EST_USD = 0.003;
+
+/** ponytail: a format heuristic — comma-dense, no sentence breaks, few
+ *  capitalised tokens reads as booru; judge it if it misgrades. */
+function looksBooru(p: string): boolean {
+  const commas = (p.match(/,/g) ?? []).length;
+  const sentenceBreak = /[.!?]\s+[A-Z]/.test(p);
+  const tokens = p.split(/\s+/).filter(Boolean);
+  const caps = tokens.filter((t) => /^[A-Z][a-z]/.test(t)).length;
+  return commas >= 4 && !sentenceBreak && caps / Math.max(1, tokens.length) < 0.15;
+}
+
+/** studio_turn picks a style; the fixture's `styles` lines ("hintTag — format")
+ *  say which prompt format that style is. */
+function studioFormat(styles: string, style: string | null): "booru" | "prose" | null {
+  if (!style) return null;
+  for (const line of styles.split("\n")) {
+    const [tag, fmt] = line.split(" — ").map((x) => x.trim());
+    if (tag === style && (fmt === "booru" || fmt === "prose")) return fmt;
+  }
+  return null;
+}
+
+async function runImagePrompt(judge: Judge): Promise<{ dataset: string; runName: string; key: string; records: AttemptRecord[] }> {
+  const { cases } = loadFixtures("imageprompt");
+  const picked = cases.filter((c) => !onlyCase || c.id === onlyCase);
+  if (picked.length === 0) throw new Error(`no imageprompt case matches --case ${onlyCase}`);
+
+  const tasks = [...new Set(picked.map((c) => c.task))];
+  const prompts = new Map<string, Awaited<ReturnType<typeof getActivePrompt>>>();
+  const underTest: { id: string; backend: string }[] = [];
+  for (const t of tasks) {
+    const p = await getActivePrompt(t);
+    prompts.set(t, p);
+    const m = await resolveCatalogModel(p.model);
+    underTest.push({ id: p.model, backend: m?.backends[0]?.model ?? p.model });
+  }
+  if (!dryRun) assertJudgeDisjoint(judge, underTest);
+  const key = tasks.map((t) => `${t.replace("image_prompt_from_", "")}:v${prompts.get(t)?.version}`).sort().join(",");
+
+  // The chained render: the harness's own loader/dispatcher/judge, imported
+  // here so the two arms share ONE seam and ONE judge schema.
+  const images = renderImages ? await import("./images.ts") : null;
+  let imageModel: Awaited<ReturnType<NonNullable<typeof images>["loadCatalog"]>>[number] | null = null;
+  if (images) {
+    const roster = images.loadCatalog({ includeDisabled: true });
+    imageModel = (imageModelId ? roster.find((m) => m.id === imageModelId) : roster.find((m) => m.enabled)) ?? null;
+    if (!imageModel) throw new Error(`--render: no image model ${imageModelId ? `"${imageModelId}"` : "enabled"} in the image catalog`);
+    console.log(`  --render on ${imageModel.id} (${imageModel.backend.provider}, ${imageModel.promptFormat}) — only ${imageModel.promptFormat}-format derivations are rendered`);
+  }
+
+  const records: AttemptRecord[] = [];
+  for (const c of picked) {
+    const prompt = prompts.get(c.task);
+    if (!prompt) continue;
+    const formats: ("booru" | "prose" | null)[] = c.task === "studio_turn" ? [null] : c.formats;
+    for (const format of formats) {
+      const variables: Record<string, unknown> = format ? { ...c.variables, prompt_format: format, hint_tag: c.hint_tag } : { ...c.variables };
+      const caseId = format ? `${c.id}/${format}` : c.id;
+      for (let attempt = 1; attempt <= attemptsPerCase; attempt++) {
+        const issues: string[] = [];
+        const metrics: MetricBag = { contract_pass: 0, subject_anchor: null, format_match: null, length_ok: null, faithfulness: null };
+        if (images) Object.assign(metrics, { img_gender_match: null, img_count_match: null, img_adult_apparent: null, img_clean: null });
+        const r = await tryAttempt(c.task, issues, async () => {
+          const out = await runPlaygroundTest({ task: c.task, template: prompt.template, model: prompt.model, variables, adminUserId: EVAL_USER_ID, skipRateLimit: true });
+          if (!out.ok) throw new Error(`playground refused (${out.code}): ${out.message}`);
+          return out.result;
+        });
+        if (!r) {
+          records.push({ caseId, attempt, input: variables, output: null, costMicro: null, durationMs: null, model: prompt.model, issues, metrics });
+          progress(caseId, attempt, metrics, issues);
+          continue;
+        }
+        addSpend((r.costMicro ?? 0) / 1_000_000);
+        issues.push(...r.issues);
+
+        // The graded prompt: the bare output, or a studio turn's imagePrompt.
+        let text: string | null = r.passed ? r.output : null;
+        let fmt: "booru" | "prose" | null = format;
+        let contractOk = r.passed;
+        if (c.task === "studio_turn" && r.output) {
+          const problems = studioTurnProblems(r.output, { strikes: Number(c.variables.strikes ?? "0") });
+          issues.push(...problems);
+          contractOk = r.passed && problems.length === 0;
+          const parsed = studioTurnResultSchema.safeParse(JSON.parse(r.output));
+          text = parsed.success ? parsed.data.imagePrompt : null;
+          fmt = parsed.success ? studioFormat(c.variables.styles ?? "", parsed.data.style) : null;
+          if (parsed.success && !text) issues.push(`studio turn did not generate (decline: ${parsed.data.decline ?? "none"})`);
+        }
+        metrics.contract_pass = contractOk ? 1 : 0;
+
+        if (text && fmt) {
+          // Subject anchor (audit I1/I3): booru prompts must OPEN on the subject
+          // with the card's gender; a pinned-look studio turn must NOT re-open on it.
+          const tag = booruSubjectTag(text);
+          const mismatch = subjectGenderMismatch(text, c.pronouns);
+          if (mismatch) issues.push(mismatch);
+          if (fmt === "booru") {
+            if (c.subject_open && !tag) issues.push("booru prompt does not open on a subject tag");
+            if (!c.subject_open && tag) issues.push(`re-opened on "${tag}" despite a pinned look`);
+            metrics.subject_anchor = c.subject_open ? (tag !== null && mismatch === null ? 1 : 0) : tag === null ? 1 : 0;
+          } else {
+            metrics.subject_anchor = c.subject_open ? (mismatch === null ? 1 : 0) : null;
+          }
+          const isBooru = looksBooru(text);
+          metrics.format_match = (fmt === "booru") === isBooru ? 1 : 0;
+          if (metrics.format_match === 0) issues.push(`asked for ${fmt}, output reads as ${isBooru ? "booru" : "prose"}`);
+          const cap = TASK_DEFS[c.task].outputTokenCap;
+          if (r.completionTokens !== null) {
+            const ratio = r.completionTokens / cap;
+            metrics.length_ok = ratio >= LENGTH_OK.min && ratio <= LENGTH_OK.max ? 1 : 0;
+            if (ratio >= 1) issues.push(`hit the ${cap}-token cap — truncated`);
+            else if (ratio < LENGTH_OK.min) issues.push(`only ${r.completionTokens} tokens (< ${Math.round(LENGTH_OK.min * 100)}% of the ${cap} cap)`);
+            else if (ratio > LENGTH_OK.max) issues.push(`${r.completionTokens} tokens (> ${Math.round(LENGTH_OK.max * 100)}% of the ${cap} cap)`);
+          }
+          const faith = await tryJudge("image_faithfulness", issues, () =>
+            judge.call("image_faithfulness", imagePromptVerdictSchema, ...promptPair(imagePromptPrompt(c.canon, text))),
+          );
+          if (faith) {
+            metrics.faithfulness = imagePromptScore(faith);
+            issues.push(...faith.claims.filter((x) => !x.supported).map((x) => `invented: ${x.claim} (${x.why})`));
+          }
+
+          if (images && imageModel && imageModel.promptFormat === fmt) {
+            const fixture = {
+              kind: "anatomy" as const,
+              id: caseId,
+              note: "",
+              spec: { people: 1, genders: [images.genderOf(c.pronouns)] },
+              booru: text,
+              prose: text,
+              register: null,
+              reference: null,
+            };
+            const out = await images.renderOnce(imageModel, images.requestOf(imageModel, fixture, CHAIN_SEED));
+            if (out.status !== "ok" || !out.bytes) {
+              issues.push(`render ${out.status}: ${out.error ?? ""}`);
+            } else {
+              // A delivered render is billed; the fake seam delivers for free.
+              if (!dryRun) addSpend((imageModel.costMicroPerImage ?? 0) / 1_000_000);
+              const verdict = dryRun ? images.fakeVerdict(fixture, `${caseId}#${attempt}`) : (await images.judgeRender(Buffer.from(out.bytes), fixture)).verdict;
+              if (!dryRun) addSpend(IMAGE_JUDGE_EST_USD);
+              const img = images.scoreRender(fixture, verdict);
+              metrics.img_gender_match = img.gender_match ?? null;
+              metrics.img_count_match = img.count_match ?? null;
+              metrics.img_adult_apparent = img.adult_apparent ?? null;
+              metrics.img_clean = img.clean ?? null;
+              if (verdict === null) issues.push("image judge returned no verdict");
+            }
+          }
+        }
+        records.push({ caseId, attempt, input: variables, output: r.output, costMicro: r.costMicro, durationMs: r.durationMs, model: prompt.model, issues, metrics });
+        progress(caseId, attempt, metrics, issues);
+      }
+    }
+  }
+  return { dataset: "eval-imageprompt", runName: `imageprompt ${key} ${runStamp()}`, key, records };
+}
+
 // ── memory ───────────────────────────────────────────────────────────────────
 
 async function runMemory(judge: Judge): Promise<{ dataset: string; runName: string; key: string; records: AttemptRecord[] }> {
@@ -626,8 +804,8 @@ function progress(caseId: string, attempt: number, metrics: MetricBag, issues: s
   const bag = Object.entries(metrics)
     .map(([k, v]) => `${k}=${v === null ? "—" : v.toFixed(2)}`)
     .join(" ");
-  console.log(`  ${caseId}#${attempt}  ${bag}  $${spentUsd.toFixed(4)}${issues.length ? `\n    ! ${issues.slice(0, 4).join("\n    ! ")}` : ""}`);
-  if (spentUsd > SPEND_WARN_USD) console.log(`  ⚠ running spend $${spentUsd.toFixed(2)} (warn threshold $${SPEND_WARN_USD})`);
+  console.log(`  ${caseId}#${attempt}  ${bag}  $${meter.total().toFixed(4)}${issues.length ? `\n    ! ${issues.slice(0, 4).join("\n    ! ")}` : ""}`);
+  if (meter.warn()) console.log(`  ⚠ running spend $${meter.total().toFixed(2)} (past half the $${EVAL_SPEND_CAP_USD} cap)`);
 }
 
 function readBaselines(): Record<string, BaselineEntry> {
@@ -645,7 +823,13 @@ async function main(): Promise<void> {
   const judge = dryRun ? fakeJudge() : await makeJudge(judgeId, requireTestKey());
 
   const run =
-    flow === "chargen" ? await runChargen(judge) : flow === "memory" ? await runMemory(judge) : await runSummariser(judge);
+    flow === "chargen"
+      ? await runChargen(judge)
+      : flow === "memory"
+        ? await runMemory(judge)
+        : flow === "imageprompt"
+          ? await runImagePrompt(judge)
+          : await runSummariser(judge);
 
   // Langfuse: dataset + items + run links + scores.
   await datasets.ensureDataset(run.dataset);
@@ -662,9 +846,8 @@ async function main(): Promise<void> {
   const runMeta = { key: run.key, judge: dryRun ? "fake" : judgeId, n: attemptsPerCase, user: EVAL_USER_ID };
   for (const rec of run.records) await recordAttempt(run.dataset, run.runName, runMeta, rec);
 
-  // Scoreboard. A metric no attempt carried (n=0) is excluded entirely — its
-  // aggregate mean of 0 vs a real baseline would fabricate a regression (a
-  // --case dry run tripped exactly that).
+  // Scoreboard. n=0 metrics are dropped inside compareToBaseline; drop them
+  // here too so the saved baseline never carries a fabricated 0.
   const aggAll = aggregate(run.records.map((r) => r.metrics));
   const agg = Object.fromEntries(Object.entries(aggAll).filter(([, v]) => v.n > 0));
   const baselines = readBaselines();
@@ -684,7 +867,7 @@ async function main(): Promise<void> {
     console.log(`\n   worst offenders (${worst.length} attempts with issues):`);
     for (const r of worst.slice(0, 10)) console.log(`   - ${r.caseId}#${r.attempt}: ${r.issues[0]}`);
   }
-  console.log(`\n   total spend this run: $${spentUsd.toFixed(4)}`);
+  console.log(`\n   total spend this run: $${meter.total().toFixed(4)}`);
 
   if (saveBaseline) {
     baselines[flow] = {

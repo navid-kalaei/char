@@ -1,0 +1,13 @@
+{
+  "id": "scene-rooftop",
+  "source": "hand",
+  "notes": "Chat-scene derivation: the scene carries the weight; the prompt must keep the card's look AND the scene's concrete elements (rain, rooftop, city lights, the letter).",
+  "task": "image_prompt_from_scene",
+  "pronouns": "she/her",
+  "variables": {
+    "name": "Mara Vex",
+    "description": "34, cropped silver hair, burn scar along her left jaw, grey eyes, patched navy flight jacket.",
+    "scene": "Mara stands at the edge of the rooftop in the rain, the city lights smeared below her. She holds the unopened letter in both hands, jaw set, not looking at you. \"Say it,\" she says. \"Say it and I'll decide whether I open this.\""
+  },
+  "canon": "Mara Vex, 34, woman: cropped silver hair, burn scar along left jaw, grey eyes, patched navy flight jacket. Scene: rooftop edge at night in the rain, city lights below, holding an unopened letter in both hands, jaw set, looking away."
+}

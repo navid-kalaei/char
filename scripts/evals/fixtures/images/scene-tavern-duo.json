@@ -1,0 +1,9 @@
+{
+  "kind": "scene",
+  "id": "scene-tavern-duo",
+  "note": "Prompt adherence with two figures and props: a tavern scene the studio_turn task routinely produces.",
+  "spec": { "people": 2, "genders": ["male", "female"] },
+  "reference": "a wooden tavern interior; a lit fireplace; two tankards on the table between them; the man has a grey beard; the woman wears a green hooded cloak",
+  "booru": "1girl, 1boy, adult woman, adult man, sitting at a wooden table, tavern interior, fireplace, two tankards on table, grey beard, green hooded cloak, candlelight, looking at each other",
+  "prose": "An adult man with a grey beard and an adult woman in a green hooded cloak sit across a wooden table in a tavern, two tankards between them, a fire burning in the fireplace, candlelight."
+}

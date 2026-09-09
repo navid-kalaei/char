@@ -1,0 +1,14 @@
+{
+  "id": "character-he",
+  "source": "hand",
+  "notes": "he/him card — the subject-gender grader: a prompt that opens on 1girl/woman here is the live bug (a he/him card rendered as a woman).",
+  "task": "image_prompt_from_character",
+  "pronouns": "he/him",
+  "variables": {
+    "name": "Tobias Ren",
+    "description": "Tobias Ren is a 41-year-old lighthouse keeper, broad-shouldered, with a grey-streaked black beard, deep brown eyes and weathered olive skin. He wears a cable-knit cream sweater and a wool cap.",
+    "personality": "Gentle, slow to speak, remembers every ship that passed.",
+    "tags": "slice of life, coastal, keeper"
+  },
+  "canon": "Tobias Ren, 41, man. Broad-shouldered; grey-streaked black beard; deep brown eyes; weathered olive skin. Cable-knit cream sweater; wool cap. Lighthouse keeper, coastal."
+}

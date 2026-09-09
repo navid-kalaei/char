@@ -92,6 +92,41 @@ export function mean(xs: number[]): number {
   return xs.length === 0 ? 0 : xs.reduce((a, b) => a + b, 0) / xs.length;
 }
 
+/** Nearest-rank percentile (p in 0–100); null on an empty sample. The one
+ *  latency statistic every bench reports — moved here from bench-images.ts so
+ *  the provider harness and the Runpod infra bench agree on the definition. */
+export function percentile(xs: number[], p: number): number | null {
+  if (xs.length === 0) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  return s[Math.min(s.length - 1, Math.max(0, Math.ceil((p / 100) * s.length) - 1))] ?? null;
+}
+
+// ── spend meter ──────────────────────────────────────────────────────────────
+
+/** The hard cap on real provider money ONE eval/bench run may burn — both the
+ *  text runner and the image harness meter against this single number. */
+export const EVAL_SPEND_CAP_USD = 10;
+
+export interface SpendMeter {
+  /** Add a charge; throws once the running total passes the cap. */
+  add(usd: number | null | undefined): void;
+  total(): number;
+  /** True once past half the cap — the runner prints a warning line. */
+  warn(): boolean;
+}
+
+export function spendMeter(cap: number = EVAL_SPEND_CAP_USD): SpendMeter {
+  let spent = 0;
+  return {
+    add(usd) {
+      spent += usd ?? 0;
+      if (spent > cap) throw new Error(`spend guard: $${spent.toFixed(2)} exceeds the $${cap} run cap — aborting`);
+    },
+    total: () => spent,
+    warn: () => spent > cap / 2,
+  };
+}
+
 /** One attempt's metric bag; null = metric not applicable to this attempt
  *  (e.g. judges skipped because the output failed its contract). */
 export type MetricBag = Record<string, number | null>;
@@ -125,12 +160,16 @@ export interface MetricDelta {
   delta: number | null;
 }
 
-/** Current aggregates vs a saved baseline (null baseline = first run). */
+/** Current aggregates vs a saved baseline (null baseline = first run). A metric
+ *  no attempt carried (n=0) is excluded entirely — its aggregate mean of 0 vs a
+ *  real baseline would fabricate a regression (a `--case` dry run and a
+ *  `--fixtures` subset both tripped exactly that). */
 export function compareToBaseline(
   current: Record<string, { mean: number; n: number }>,
   baseline: BaselineEntry | null,
 ): MetricDelta[] {
   return Object.entries(current)
+    .filter(([, v]) => v.n > 0)
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([metric, { mean: m }]) => {
       const b = baseline?.metrics[metric];

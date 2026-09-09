@@ -162,6 +162,7 @@ export function fakeJudge(): Judge {
         voice_match: { verdict: "match", reasoning: "fake" },
         register_fidelity: { present: [], missing: [], sexualizedWholesome: false, softened: false, reasoning: "fake" },
         description_faithfulness: { entities: [] },
+        image_faithfulness: { claims: [] },
         summary_claims: { transcriptClaims: [], summaryClaims: [] },
       };
       const raw = canned[name];
@@ -249,6 +250,31 @@ export function faithfulnessPrompt(
     user:
       `TRANSCRIPT:\n${transcript}${rosterBlock}\n\nEXTRACTED ENTITIES:\n` +
       entities.map((e) => `- ${e.name}: ${e.description}${e.state ? ` [state: ${e.state}]` : ""}`).join("\n"),
+  };
+}
+
+// ── image prompts (the text half of the image bench) ─────────────────────────
+
+export const imagePromptVerdictSchema = z.object({
+  /** One row per VISUAL claim the prompt makes about the subject or scene. */
+  claims: z.array(z.object({ claim: z.string(), supported: z.boolean(), why: z.string() })),
+});
+/** 1 = every visual claim is grounded in the canon; invented traits cost. An
+ *  empty claim list (the prompt said nothing checkable) is 1, not 0. */
+export function imagePromptScore(v: z.infer<typeof imagePromptVerdictSchema>): number {
+  if (v.claims.length === 0) return 1;
+  return v.claims.filter((c) => c.supported).length / v.claims.length;
+}
+
+export function imagePromptPrompt(canon: string, prompt: string): { system: string; user: string } {
+  return {
+    system:
+      `${JUDGE_PREAMBLE} Task: an image-generation prompt was derived from the CANON below. List every VISUAL ` +
+      "claim the prompt makes about the subject (gender, age, hair, eyes, skin, build, marks, outfit) or the scene " +
+      "(setting, props, action), and decide whether each is supported (supported = stated in the canon, or a " +
+      "reasonable visual reading of it; a generic quality/style tag is NOT a claim and must be skipped). Only " +
+      "INVENTED or CONTRADICTED details are unsupported. Return one row per claim.",
+    user: `CANON:\n${canon}\n\nIMAGE PROMPT:\n${prompt}`,
   };
 }
 
