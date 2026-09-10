@@ -445,12 +445,12 @@ export const GenerateImagePendingSchema = z.object({ pending: z.literal(true), t
 export const GenerateImageResponseSchema = z.union([GenerateImagePendingSchema, GeneratedImageDeliveredSchema]);
 export type GenerateImageResponse = z.infer<typeof GeneratedImageDeliveredSchema>;
 
-/** GET /api/images/tasks/[ref] — the durable-task poll. `delivered` carries the
- *  same image shape the POST would have returned minus hash/verdict (the
- *  library read owns those). */
+/** GET /api/images/tasks/[ref] — the durable-task poll. `delivered` carries
+ *  EXACTLY the image shape the POST would have returned (audit CH-L5: a
+ *  task-delivered image must blur/gate on `explicit`/`verdict` like a sync one). */
 export const ImageTaskResponseSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("pending") }),
-  z.object({ status: z.literal("delivered"), image: z.object({ id: z.string(), url: z.string() }) }),
+  z.object({ status: z.literal("delivered"), image: GeneratedImageDeliveredSchema }),
   z.object({ status: z.enum(["failed", "expired"]), message: z.string() }),
 ]);
 export type ImageTaskResponse = z.infer<typeof ImageTaskResponseSchema>;

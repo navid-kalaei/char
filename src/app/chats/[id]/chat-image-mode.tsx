@@ -311,12 +311,14 @@ export function useChatImageMode({
     gen.availableMicro < model.priceMicroPerImage * count;
   const showInsufficient = gen.notice === "insufficient" || cantAfford;
 
-  /** Fire one press worth of generations into a card. */
+  /** Fire one press worth of generations into a card. False when nothing
+   *  fired (no model loaded yet) — the caller must not clear state on a no-op. */
   const fire = useCallback(
-    (text: string, batchKey: string, howMany = count) => {
-      if (!model) return;
+    (text: string, batchKey: string, howMany = count): boolean => {
+      if (!model) return false;
       setGenerations((n) => n + 1);
       gen.generate(text, model, howMany, batchKey);
+      return true;
     },
     [model, count, gen, setGenerations],
   );
@@ -462,9 +464,10 @@ export function useChatImageMode({
       canGenerate={model !== null}
       onAnother={() => fire(b.prompt, b.key)}
       onRetryFailed={() => {
-        const missing = b.failed;
-        clearFailed(b.key);
-        fire(b.prompt, b.key, missing);
+        // Audit CH-L1: fire FIRST, clear only if it fired — with the roster
+        // still loading (or errored) the tap used to erase the "n didn't
+        // arrive" notice and buy nothing.
+        if (fire(b.prompt, b.key, b.failed)) clearFailed(b.key);
       }}
       onDismissFailed={() => clearFailed(b.key)}
       onRegenerate={() => {

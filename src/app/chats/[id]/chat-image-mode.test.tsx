@@ -106,13 +106,16 @@ const MODEL = {
   promptFormat: "booru" as const,
 };
 
+/** The roster the mocked query answers with — `undefined` = still loading. */
+let rosterData: { models: (typeof MODEL)[] } | undefined = { models: [MODEL] };
+
 vi.mock("@/lib/hooks/use-api-query", () => ({
   useApiQuery: (key: string | null) => ({
     data:
       key == null
         ? undefined
         : key.includes("models")
-          ? { models: [MODEL] }
+          ? rosterData
           : { availableMicro: 50_000_000, availableUsd: 50 },
     error: undefined,
     isLoading: false,
@@ -331,6 +334,33 @@ describe("a batch that came back short", () => {
 
     await deliver([slot(settle, 2).res], 0);
     expect(thread().srcs).toHaveLength(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("Try again with the roster not loaded keeps the notice and fires nothing (audit CH-L1)", async () => {
+    const settle: { res: (v: unknown) => void; rej: (e: unknown) => void }[] = [];
+    apiSend.mockImplementation(() => new Promise((res, rej) => settle.push({ res, rej })));
+
+    const { rerender } = render(<Harness />);
+    openBar();
+    act(() => {
+      generateButton().click();
+    });
+    await deliver([slot(settle, 0).res], 0);
+    await failOne(slot(settle, 1).rej);
+
+    // The roster drops out from under the card (a refetch in flight).
+    rosterData = undefined;
+    rerender(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: /try again/i }));
+    expect(settle).toHaveLength(2); // nothing fired…
+    expect(screen.getByRole("alert")).toHaveTextContent(/1 of 2 didn.t arrive/i); // …and nothing erased
+
+    // Roster back: the same tap now buys exactly the missing one.
+    rosterData = { models: [MODEL] };
+    rerender(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: /try again/i }));
+    expect(settle).toHaveLength(3);
     expect(screen.queryByRole("alert")).toBeNull();
   });
 

@@ -233,6 +233,10 @@ export function AvatarGenerationModal({
                   Retry
                 </Button>
               </div>
+            ) : listData === undefined ? (
+              // Not loaded is not empty (rule 13, audit AV-M1): the teaching card
+              // below tells a user with 50 images they have none.
+              <p className="text-sm text-muted-foreground">Loading…</p>
             ) : existing.length === 0 ? (
               // "empty state points at the studio" (§04) — one teaching card with
               // one action, not a dead sentence.

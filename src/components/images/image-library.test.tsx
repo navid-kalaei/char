@@ -193,6 +193,15 @@ describe("AvatarGenerationModal", () => {
     expect(screen.queryByTestId("studio")).not.toBeInTheDocument();
   });
 
+  it("a list that has not LOADED is not an empty one (rule 13, audit AV-M1)", () => {
+    delete responses[LIST_KEY]; // in flight: useApiQuery has neither data nor error
+    render(<AvatarGenerationModal open onClose={vi.fn()} subject={SUBJECT} onApply={vi.fn()} />);
+    fireEvent.click(screen.getByRole("tab", { name: /pick from existing/i }));
+    expect(screen.getByText(/loading/i)).toBeInTheDocument();
+    expect(screen.queryByText(/no images of this subject yet/i)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("studio")).not.toBeInTheDocument(); // no fallback either
+  });
+
   it("the profile variant is PICK-ONLY — no Generate tab at all (§10.2)", () => {
     responses["/api/images?scope=all"] = { data: { images: [IMG] } };
     render(

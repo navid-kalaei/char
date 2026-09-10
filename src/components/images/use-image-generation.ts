@@ -34,13 +34,13 @@ export type ImageSubject = { characterRef: string } | { personaRef: string };
  *  stays live during a run and every extra press queues more requests. */
 export type ImageNotice = "idle" | "failed" | "refused" | "insufficient";
 
-/** Poll cadence for a durable render task (server-side sweeper runs every few
- *  minutes; the job itself usually lands within one). */
+/** Poll cadence for a durable render task (the server-side sweeper ticks every
+ *  5 s; the job itself usually lands within a minute). */
 const TASK_POLL_MS = 3_000;
 
-/** Poll a 202 task until it resolves. Delivered → the image (hash/verdict are
- *  not on the task read, and no consumer of `onDelivered` needs them beyond the
- *  id + url); failed/expired → null with the server's message applied by the
+/** Poll a 202 task until it resolves. Delivered → the image, in the SAME shape
+ *  the POST returns (hash + classifier stamps ride on the task read, audit
+ *  CH-L5); failed/expired → null with the server's message applied by the
  *  caller; aborted → null. */
 async function awaitImageTask(taskId: string, signal: AbortSignal): Promise<GenerateImageResponse | null> {
   for (;;) {
@@ -62,10 +62,7 @@ async function awaitImageTask(taskId: string, signal: AbortSignal): Promise<Gene
     if (signal.aborted) return null;
     const task = await apiGet(imageTaskApi(taskId), ImageTaskResponseSchema, { signal });
     if (task.status === "pending") continue;
-    if (task.status === "delivered") {
-      return { id: task.image.id, url: task.image.url, hash: "", explicit: false, verdict: "allow" };
-    }
-    return null;
+    return task.status === "delivered" ? task.image : null;
   }
 }
 
