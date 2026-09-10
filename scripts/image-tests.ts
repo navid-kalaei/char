@@ -884,7 +884,9 @@ async function testGeneration(
   const okRow = await rowById(okBody.id);
   deliveredHashes.push(okBody.hash);
   check("provenance row written, owner-scoped", okRow?.user_id === ownerId && okRow?.hash === okBody.hash);
-  check("row stores the user's FINAL prompt (no quality prefix)", okRow?.prompt === "red hair, freckles, portrait");
+  // The stored prompt is the anchored one (CH-A1: the fixture card has no
+  // pronouns → the adult floor), still without the catalog quality prefix.
+  check("row stores the user's FINAL prompt (anchored, no quality prefix)", okRow?.prompt === "adult, red hair, freckles, portrait", okRow?.prompt);
   check("row records the real upstream params", okRow?.params?.checkpoint === "test-checkpoint.safetensors" && okRow?.params?.seed === -1);
   check("row verdict/explicit stamped from the screen", okRow?.screen_verdict === "allow" && okRow?.explicit === false);
   check("bytes are in the blob store", (await getBlob(okBody.hash)) !== null);
@@ -1066,6 +1068,73 @@ async function testGeneration(
 // that matter: a listing that leaked another user's images, or a DELETE that
 // accepted a foreign id, would be an IDOR the auth wrapper cannot catch — the
 // wrapper gates WHO, these queries gate WHOSE.
+// ── K. Subject anchor on the `images` origin (audit CH-A1 / CH-A2) ──────────
+// The human-typed prompt (chat image mode + the avatar modal) reaches the
+// checkpoint behind a server-side opening the textarea cannot delete: the
+// pinned visual identity when the character has one, else the count/gender/
+// adult anchor from `identity.pronouns`, else the bare adult floor. Asserted on
+// the stored row's `prompt` (what deliver.ts records = the composed positive
+// minus the quality prefix) — the creator suite's opening-token assertion,
+// copied to this origin.
+async function testSubjectAnchor(owner: ReturnType<typeof client>, ownerId: string): Promise<void> {
+  console.log("\nSubject anchor — POST /api/images opens on the identity (CH-A1 / CH-A2)\n");
+  const { createOrReopenIdea, createCastMember } = await import("@/lib/characters/creator-store");
+  const { renderVisualIdentity } = await import("@/lib/images/visual-identity");
+  // Exactly this section's seven renders, so the breaker block's balance
+  // arithmetic after it is untouched.
+  await fund(ownerId, 7 * PRICE);
+
+  const promptOf = async (res: Response): Promise<string> => {
+    const body = (await res.json()) as GenOk;
+    if (res.status !== 200) throw new Error(`anchor: generate ${res.status} ${JSON.stringify(body)}`);
+    const row = await pgPool.query<{ prompt: string }>(`SELECT prompt FROM generated_image WHERE short_id = $1`, [body.id]);
+    return row.rows[0]?.prompt ?? "";
+  };
+  const gen = (subject: Record<string, string>, prompt: string) =>
+    owner.fetch("/api/images", json({ modelId: "imgtest", subject, prompt }));
+
+  // A card with pronouns: the fixture roster is booru, so the count tag leads.
+  const cardId = `imgcard-she-${RUN}`;
+  await pgPool.query(
+    `INSERT INTO character_card (card_id, card, created_at) VALUES ($1, $2::jsonb, 1000) ON CONFLICT (card_id) DO NOTHING`,
+    [cardId, JSON.stringify({ name: "Vera", spec: "chara_card_v3", description: "Vera description", data: { extensions: { identity: { age: "31", pronouns: "she/her", hook: "she owes you" } } } })],
+  );
+  const sheLineage = `imglin-she-${RUN}`;
+  await seedLineage(pgPool, ownerId, sheLineage, cardId);
+  const sheRef = await shortIdOf(pgPool, "character_lineage", sheLineage);
+
+  const p1 = await promptOf(await gen({ characterRef: sheRef }, "red hair, freckles, portrait"));
+  check("she/her card: the stored prompt opens on the pronoun-derived anchor", p1 === "1girl, adult woman, red hair, freckles, portrait", p1);
+  const p2 = await promptOf(await gen({ characterRef: sheRef }, "1boy, adult man, red hair"));
+  check("…a typed prompt that contradicts it still lands BEHIND the anchor", p2.startsWith("1girl, adult woman, 1boy"), p2);
+  const p3 = await promptOf(await gen({ characterRef: sheRef }, "1girl, adult woman, red hair"));
+  check("…a wand-shaped prompt that already opens on it is not doubled", p3 === "1girl, adult woman, red hair", p3);
+
+  // No pronouns (the fixture card, every import without the extension): only
+  // the adult floor — a genderless count tag would fight the wand's `1girl`.
+  const p4 = await promptOf(await gen({ characterRef: LINEAGE_REF }, "red hair, freckles, portrait"));
+  check("no-pronouns card: the adult floor leads, no count tag", p4 === "adult, red hair, freckles, portrait", p4);
+  const persona = await createPersona(ownerId, { name: "Anchor Persona", description: "A wanderer." });
+  const p5 = await promptOf(await gen({ personaRef: persona.id }, "red hair, freckles, portrait"));
+  check("persona subject: the adult floor leads", p5 === "adult, red hair, freckles, portrait", p5);
+
+  // CH-A2: a pinned visual renders the SAME identity block the studio and the
+  // first portrait use, then the user's scene.
+  const { idea } = await createOrReopenIdea(ownerId, `anchor visual ${RUN}`);
+  const member = await createCastMember(ownerId, { lineageId: sheLineage, ideaId: idea.id });
+  if (!member) throw new Error("anchor: cast member insert failed");
+  const VISUAL = { age_look: "early thirties", hair: "cropped silver hair", eyes: "grey eyes", skin: "pale skin", build: "tall, wiry", marks: ["harbour tattoo"], outfit: "oilskin coat" };
+  await pgPool.query(`UPDATE creator_cast_member SET visual = $2::jsonb WHERE id = $1`, [member.id, JSON.stringify(VISUAL)]);
+  const identity = renderVisualIdentity(VISUAL, "she/her", "booru", { outfit: false });
+  const p6 = await promptOf(await gen({ characterRef: sheRef }, "standing on the quay at dusk"));
+  check("pinned visual: the prompt opens on the pinned identity block (studio parity)", p6 === `${identity}, standing on the quay at dusk`, p6);
+  check("…without the outfit (the scene owns wardrobe)", !p6.includes("oilskin"));
+  check("…and the pinned hair is in it", p6.includes("cropped silver hair"));
+  // The anchor is per-subject: the fixture card is untouched by the pin.
+  const p7 = await promptOf(await gen({ characterRef: LINEAGE_REF }, "red hair"));
+  check("…another subject of the same user is not anchored by it", p7 === "adult, red hair", p7);
+}
+
 async function testStudioRoutes(
   owner: ReturnType<typeof client>,
   other: ReturnType<typeof client>,
@@ -1585,6 +1654,56 @@ async function testCheckEnv(): Promise<void> {
   }
 }
 
+// ── J. Image-flows audit CH-M1 + CH-L5 (2026-09-09) ─────────────────────────
+// CH-M1: the limiter is atomic per (bucket, subject) — a burst of parallel
+// checks admits EXACTLY the cap, which is the shape the image bar produces (a
+// whole press fires in one tick). CH-L5: the 202 poll answers with the full
+// delivered shape (hash + classifier stamps), not a fabricated clean one.
+async function testAuditClientSeams(owner: ReturnType<typeof client>): Promise<void> {
+  console.log("\nAudit CH-M1 (atomic limiter) + CH-L5 (task poll wire shape)\n");
+
+  const burstSubject = `imgburst-${RUN}`;
+  const results = await Promise.all(
+    Array.from({ length: 10 }, () =>
+      checkRateLimit({ bucket: "image_generate", subject: burstSubject, perMin: 3, perDay: 100 }),
+    ),
+  );
+  const admitted = results.filter((r) => r.ok).length;
+  check("10 parallel checks against a 3/min cap admit exactly 3", admitted === 3, `admitted ${admitted}`);
+  const rows = Number(
+    (await pgPool.query<{ n: string }>(`SELECT count(*) AS n FROM chat_rate_hit WHERE user_id = $1`, [burstSubject])).rows[0]?.n ?? 0,
+  );
+  check("…and record exactly 3 hits", rows === 3, `${rows} rows`);
+  await pgPool.query(`DELETE FROM chat_rate_hit WHERE user_id = $1`, [burstSubject]).catch(() => {});
+
+  process.env.CHAR_FAKE_IMAGE = "1";
+  const { sweepImageRenderTasks } = await import("@/lib/images/render-tasks");
+  const res = await owner.fetch(
+    "/api/images",
+    json({ modelId: "imgtest", subject: { characterRef: LINEAGE_REF }, prompt: "portrait FAKE_IMAGE_PENDING" }),
+  );
+  const pending = (await res.json()) as { taskId?: string };
+  const taskId = typeof pending.taskId === "string" ? pending.taskId : "";
+  check("202 task minted for the wire-shape check", res.status === 202 && taskId !== "");
+  await sweepImageRenderTasks();
+  const poll = await owner.fetch(`/api/images/tasks/${encodeURIComponent(taskId)}`);
+  const body = (await poll.json()) as { status?: string; image?: { hash?: string; explicit?: boolean; verdict?: string } };
+  const stored = await pgPool.query<{ hash: string; explicit: boolean; screen_verdict: string }>(
+    `SELECT hash, explicit, screen_verdict FROM generated_image WHERE user_id = (SELECT user_id FROM image_render_task WHERE short_id = $1) ORDER BY created_at DESC LIMIT 1`,
+    [taskId],
+  );
+  const row = stored.rows[0];
+  check(
+    "task poll → delivered carries the row's hash, explicit and verdict (not a fabricated clean shape)",
+    poll.status === 200 &&
+      body.status === "delivered" &&
+      body.image?.hash === row?.hash &&
+      body.image?.explicit === row?.explicit &&
+      body.image?.verdict === row?.screen_verdict,
+    JSON.stringify({ wire: body.image, row }),
+  );
+}
+
 // ── Main ─────────────────────────────────────────────────────────────────────
 async function main(): Promise<void> {
   if (!process.env.DATABASE_URL) {
@@ -1645,8 +1764,10 @@ async function main(): Promise<void> {
     await testImageCatalog();
     await testPromptTasks(owner);
     await testGeneration(owner, other, minor, poor, ownerId, otherId, poorId);
+    await testSubjectAnchor(owner, ownerId);
     await testStudioRoutes(owner, other, ownerId, otherId);
     await testRenderTasks(owner, other, ownerId);
+    await testAuditClientSeams(owner);
     await testCheckEnv();
     await testBreaker(owner, ownerId); // LAST — opens the breaker server-wide
 

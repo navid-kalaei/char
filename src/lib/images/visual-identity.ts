@@ -177,6 +177,20 @@ export function subjectTag(pronouns: string, format: PromptFormat): string {
   }
 }
 
+/** The server-side anchor for a HUMAN-TYPED prompt (audit CH-A1: chat image
+ *  mode + the avatar modal, where the count/gender/adult opening used to be a
+ *  wand suggestion the user could delete). The full `subjectTag` when the
+ *  pronouns name a gender; when they do not (a hand-made or imported card with
+ *  no `identity.pronouns`, every persona) only the adult half — the genderless
+ *  default carries a count tag (`1person`) that would fight the count the wand
+ *  infers from the description (`1girl`), and two count tags is how a
+ *  checkpoint draws two people. The wand/user keep the gender; the platform
+ *  owns "adult". */
+export function subjectAnchor(pronouns: string, format: PromptFormat): string {
+  const tag = subjectTag(pronouns, format);
+  return tag === subjectTag("", format) ? "adult" : tag;
+}
+
 /** Render the pinned identity in the target model's prompt family. `outfit`
  *  is included for portraits (the record alone must render a first avatar) and
  *  left out for studio turns, where the assistant owns the outfit per image.
@@ -203,7 +217,13 @@ export function renderVisualIdentity(
 /** Identity first, scene second — the checkpoint reads the opening tokens as
  *  the subject. Booru joins with a comma; prose with a sentence break. */
 export function composeImagePrompt(identity: string, scene: string, format: PromptFormat): string {
-  const s = scene.trim();
+  let s = scene.trim();
+  // A scene that already OPENS on this identity (the wand is told the same
+  // subject rule the anchor enforces) is not repeated. Whole-tag only: "adult"
+  // must not eat the front of "adult woman, …".
+  if (s.toLowerCase().startsWith(identity.toLowerCase()) && /^\s*(?:[,.]|$)/.test(s.slice(identity.length))) {
+    s = s.slice(identity.length).replace(/^[\s,.]+/, "");
+  }
   if (!s) return identity;
   return format === "booru" ? `${identity}, ${s}` : `${identity.replace(/[.\s]+$/, "")}. ${s}`;
 }

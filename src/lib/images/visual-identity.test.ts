@@ -6,6 +6,7 @@ import {
   visualIdentitySchema,
   detectBodyForm,
   detectMinorMarker,
+  subjectAnchor,
   type VisualIdentity,
 } from "@/lib/images/visual-identity";
 
@@ -139,5 +140,32 @@ describe("schemas", () => {
     expect(visualIdentityPatchSchema.safeParse({ hair: "silver hair" }).success).toBe(true);
     expect(visualIdentityPatchSchema.safeParse({ gender: "male" }).success).toBe(false);
     expect(visualIdentityPatchSchema.safeParse({}).success).toBe(true);
+  });
+});
+
+// Audit CH-A1: the anchor a human-typed prompt gets server-side.
+describe("subjectAnchor", () => {
+  it("is the full subject tag when the pronouns name a gender", () => {
+    expect(subjectAnchor("she/her", "booru")).toBe("1girl, adult woman");
+    expect(subjectAnchor("he/him", "prose")).toBe("adult man");
+    expect(subjectAnchor("they/them", "booru")).toBe("1person, androgynous, adult");
+  });
+  it("is only the adult floor when the gender is unknown (no count tag to fight the wand's)", () => {
+    expect(subjectAnchor("", "booru")).toBe("adult");
+    expect(subjectAnchor("xe/xem", "prose")).toBe("adult");
+  });
+});
+
+describe("composeImagePrompt dedupe", () => {
+  it("does not repeat an identity the scene already opens on", () => {
+    expect(composeImagePrompt("1girl, adult woman", "1girl, adult woman, red hair", "booru")).toBe("1girl, adult woman, red hair");
+    expect(composeImagePrompt("1girl, adult woman", "1GIRL, Adult Woman. red hair", "booru")).toBe("1girl, adult woman, red hair");
+    expect(composeImagePrompt("1girl, adult woman", "1girl, adult woman", "booru")).toBe("1girl, adult woman");
+  });
+  it("strips whole tags only — 'adult' never eats the front of 'adult woman'", () => {
+    expect(composeImagePrompt("adult", "adult woman, red hair", "booru")).toBe("adult, adult woman, red hair");
+  });
+  it("keeps a contradicting opening after the anchor (the anchor still leads)", () => {
+    expect(composeImagePrompt("1girl, adult woman", "1boy, adult man, red hair", "booru")).toBe("1girl, adult woman, 1boy, adult man, red hair");
   });
 });

@@ -55,6 +55,14 @@ import { reportError } from "@/lib/report-error";
 import { getBlob } from "@/lib/images/blobs";
 import { findUserImageById } from "@/lib/images/library";
 import { generatedImageParamsSchema } from "@/lib/images/store";
+import { getCharacterById } from "@/lib/characters/characters";
+import { getMemberByLineage } from "@/lib/characters/creator-store";
+import {
+  composeImagePrompt,
+  renderVisualIdentity,
+  subjectAnchor,
+  type PromptFormat,
+} from "@/lib/images/visual-identity";
 import { assertNever } from "@/lib/utils";
 // Type-only (erased): the ONE orientation union lives in the pure studio schema.
 import type { StudioOrientation } from "@/lib/studio/studio-schema";
@@ -129,8 +137,18 @@ export interface GenerateImageInput {
   flowName?: string;
   characterLineageId?: string;
   personaId?: string;
-  /** The FINAL user-approved prompt (post-wand). Stored verbatim on the row. */
+  /** The FINAL user-approved prompt (post-wand). Stored verbatim on the row —
+   *  after the anchor when `rawPrompt` is set. */
   prompt: string;
+  /**
+   * The prompt is HUMAN-TYPED (the `images` origin: chat image mode + the
+   * avatar modal), so the seam prepends the subject anchor — the pinned visual
+   * identity when the character has one (audit CH-A2), else the count/gender/
+   * adult opening (CH-A1) — and it cannot be deleted from the textarea. Studio
+   * and creator compose their identity half themselves and leave this unset.
+   * SERVER-INTERNAL: set by the route, never parsed from a body.
+   */
+  rawPrompt?: boolean;
   negative?: string;
   seed?: number;
   /** Studio framing: swaps/averages the model's configured dims. Absent =
@@ -190,6 +208,22 @@ export function renderDims(
   }
 }
 
+/** Identity first, the user's text second (CH-A1/CH-A2). A character with a
+ *  pinned visual renders the same identity block the studio and the first
+ *  portrait use; any other subject gets the format-aware anchor. Both loads
+ *  are userId-scoped; a subject that resolves to nothing (already rejected by
+ *  step 1) degrades to the genderless anchor rather than failing. */
+async function anchorRawPrompt(userId: string, input: GenerateImageInput, format: PromptFormat): Promise<string> {
+  const lineageId = input.characterLineageId;
+  if (!lineageId) return composeImagePrompt(subjectAnchor("", format), input.prompt, format);
+  const [character, member] = await Promise.all([getCharacterById(userId, lineageId), getMemberByLineage(userId, lineageId)]);
+  const pronouns = character?.identity?.pronouns ?? "";
+  const identity = member?.visual
+    ? renderVisualIdentity(member.visual, pronouns, format, { outfit: false })
+    : subjectAnchor(pronouns, format);
+  return composeImagePrompt(identity, input.prompt, format);
+}
+
 export async function generateImage(
   userId: string,
   input: GenerateImageInput,
@@ -225,6 +259,15 @@ export async function generateImage(
       message: "Image generation is temporarily unavailable. Try again in a few minutes.",
     };
   }
+
+  // 2.2. Subject anchor for a human-typed prompt (CH-A1/CH-A2) — in the PICKED
+  // model's prompt family, so it needs the catalog row; before any hold.
+  // ponytail: no default img2img from the canonical avatar here — this path
+  // has no `useReference` judgement (the studio's LLM says when a scene shot
+  // can't be seeded from a portrait), and a 0.65-strength portrait seed would
+  // fight every "visualize this moment" scene prompt. Add a client flag when
+  // the avatar modal wants it.
+  const prompt = input.rawPrompt ? await anchorRawPrompt(userId, input, model.promptFormat) : input.prompt;
 
   // 2.5. Reference resolve (studio ↪ Reference, img2img). BEFORE the rate
   // limit / slot / reserve: a dead reference must cost nothing — no token, no
@@ -345,7 +388,7 @@ export async function generateImage(
   try {
     // 5. Generate. Quality prefix + default negatives are CATALOG fields applied
     // here, server-side — never part of (or visible in) the user's prompt.
-    const positive = [model.qualityPrefix, input.prompt].filter(Boolean).join(", ");
+    const positive = [model.qualityPrefix, prompt].filter(Boolean).join(", ");
     const negative = [model.negativeDefault, input.negative].filter(Boolean).join(", ");
     const seed = input.seed ?? -1;
     const dims = reference?.dims ?? renderDims(model.backend.params, input.orientation);
@@ -375,7 +418,7 @@ export async function generateImage(
       model,
       characterLineageId: input.characterLineageId ?? null,
       personaId: input.personaId ?? null,
-      prompt: input.prompt,
+      prompt,
       negative: input.negative?.trim() ? input.negative : null,
       positive,
       negativeComposed: negative,
@@ -470,9 +513,9 @@ export async function generateImage(
         model,
         characterLineageId: input.characterLineageId ?? null,
         personaId: input.personaId ?? null,
-        prompt: input.prompt,
+        prompt,
         negative: input.negative?.trim() ? input.negative : null,
-        positive: input.prompt,
+        positive: prompt,
         negativeComposed: input.negative ?? "",
         params: {
           checkpoint: model.backend.checkpoint,
