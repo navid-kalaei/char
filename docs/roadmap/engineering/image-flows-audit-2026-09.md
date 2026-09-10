@@ -54,7 +54,7 @@ lows/nits).
   image eval before merge, per the CLAUDE.md measurement rule.
 - **These are OWNER DECISIONS, not tasks** — do not "fix" them without a
   ruling: AV-M3 (may an `explicit` image be a crawlable public profile
-  avatar?), CH-M3 (keep or delete `negative`/`seed` on the raw route?), ST-F12
+  avatar?), ~~CH-M3~~ (ruled 2026-09-10: deleted), ST-F12
   (say that a decline still charges the LLM fee?), ST-F7 (accept that a
   referenced image's stored prompt re-enters `studio_turn`?), and the §3.1
   policy that only the minor axis blocks.
@@ -254,7 +254,7 @@ uncommitted grid change.
 | CH-A3 | low | No lexical guard on the typed prompt (seam S15); the minor axis is caught only after the render, at platform COGS. | Every probe of the blocked axis costs a render + a screen call and refunds the user (with CH-M2). | Reuse the marker pattern at `creator-build.ts:73-81` to refuse before spending. Defense in depth, not the gate. |
 | CH-M1 | medium | ✅ **DONE 2026-09-09** — `checkRateLimit` runs delete → count → insert in ONE `db.transaction` under `pg_advisory_xact_lock(hashtextextended("rate <bucket> <subject>"))`; API unchanged. New `FAIL_CLOSED` set (`card_import`, `chat_publish`, `character_publish`, `creator_deal`, `creator_build`, `image_generate`, `promo_redeem`): a DB error there answers `ok:false` with a minute-window Retry-After; other buckets stay fail-open. Unit `rate-limit.test.ts`; booted `image-tests.ts` §J (10 parallel vs a 3/min cap → exactly 3 admitted, 3 rows). Was: `rate-limit.ts:125-148` is delete → `COUNT` → `INSERT`, no tx/lock; `generate()` fires up to 10 requests in one tick (`use-image-generation.ts:252`), all read `minute < 5`. Fail-open on DB error (`:149-151`). Test exercises it sequentially only. | `PER_MIN=5`, 10-image press → 10 renders; scripted burst of 500 vs a 200/day cap. Wallet + slot still cap money/load. | `INSERT … WHERE (SELECT COUNT…) < n` or an advisory lock. Shared lib — fix once. |
 | CH-M2 | medium | ✅ **DONE 2026-09-09** — `image_refusal` bucket on the shared limiter: `deliver.ts` records a hit per `screen_refused` (both paths), `generateImage` reads `rateHitsToday` before any hold and answers `rate_limited` (429, day window) at `CHAR_IMAGE_REFUSAL_STRIKES` (default 5/day, 0 disables; compose-forwarded). The refund stays unconditional. `image-tests.ts` §generation: three refusals → a CLEAN prompt 429s, no debit/hold; strikes are per user. Was: Apparent-minor refusal refunds the user in full (`generate.ts:17-21`, tested); platform eats COGS; no per-user refusal counter anywhere (`screen_refused` grep = mapping sites only). | A user loops refusable prompts: every one is a free provider call. With CH-M1, unbounded per day. | Per-user refusal strike counter → lockout, or stop refunding after N. |
-| CH-M3 | medium | `negative` (2000 chars) and `seed` on `POST /api/images` (`route.ts:61`); no in-app client sends them (grep). Appended AFTER catalog default (`generate.ts:329`) so safety negatives survive, but "adult, woman" in a negative steers at the one refusal axis. | API-only steering lever with no product behind it. Not a bypass (screen fail-closed). | Delete both fields, or accept knowingly. |
+| CH-M3 | medium | ✅ **DONE 2026-09-10** — both fields deleted from the route body (owner ruling: delete); unknown keys are stripped so an old caller still renders with the catalog negatives and a fresh seed. `image-tests.ts` §K: a body carrying both still 200s, the negative is not stored, the seed is not used. Was: `negative` (2000 chars) and `seed` on `POST /api/images` (`route.ts:61`); no in-app client sends them (grep). Appended AFTER catalog default (`generate.ts:329`) so safety negatives survive, but "adult, woman" in a negative steers at the one refusal axis. | API-only steering lever with no product behind it. Not a bypass (screen fail-closed). | Delete both fields, or accept knowingly. |
 | CH-L1 | low | ✅ **DONE 2026-09-09** — `fire()` returns whether it fired; retry is `if (fire(...)) clearFailed(...)`, so a tap with no roster keeps the notice (vitest in `chat-image-mode.test.tsx`). The button is not `disabled` (needs a prop on `GenerationFailed` in `image-states.tsx`; the ordering already makes the tap harmless). Was: "Try again" on a short card: `clearFailed` THEN `fire` (`chat-image-mode.tsx:464-468`); `fire` returns early on `!model` (`:317`); button not gated like "Another" (`:887`). | Roster loading/errored → tap → alert vanishes, nothing fires, no message. | Fire first, clear on success; gate the button. |
 | CH-L2 | low | `reset()` (`:509-515`) drops batches but not `gen.pending`; `pendingTotal` (`:483`) feeds the new chat's filmstrip (`chat-panel.tsx:671`). | In-flight gen from chat A shows a skeleton in chat B, then refreshes B's gallery for an image in A. | Per-chat tag prefix dropped on reset. |
 | CH-L3 | low | Esc listener on `document` (`:396-403`) guarded only by `!modelOpen`; lightbox also listens on `document` (`use-dialog-chrome.ts:72-75`). | Open a tile → Esc → lightbox closes AND image mode exits. | Copy the `[role="dialog"]` guard from `chat-panel.tsx:425-428`. |
@@ -331,10 +331,8 @@ images, or break character consistency? Verified path, 2026-09-09:
    atomic under an advisory lock and `image_generate` fails CLOSED on a DB
    error*): a user probing the minor axis pays nothing per attempt and is
    bounded by the per-minute cap, the day cap and the strike cap.
-4. **The raw route accepts `negative` and `seed`** that no in-app client sends
-   (CH-M3). A negative of "adult, mature" is a direct push at the one blocked
-   axis. Still caught by the byte screen, but it is surface with no product
-   behind it.
+4. ~~**The raw route accepts `negative` and `seed`** that no in-app client sends
+   (CH-M3).~~ ✅ *Closed 2026-09-10: both fields deleted from the body.*
 
 **Consistency (the product half of the question) — true and unmitigated.**
 Flow 1 has no character-identity anchor at all: no pinned `visual`, no
@@ -352,7 +350,7 @@ a safety one.
 That is not a jailbreak (nothing is being circumvented) and, with the screen
 on, not a minor-content hole (the block is on pixels). It IS the widest door in
 the product — the only one where typed text reaches the checkpoint with no
-server-side anchor — so every seam weakness (~~S5~~, ~~CH-M1~~, ~~CH-M2~~, CH-M3,
+server-side anchor — so every seam weakness (~~S5~~, ~~CH-M1~~, ~~CH-M2~~, ~~CH-M3~~,
 screen-off) lands here first. *Since the fourth pass the anchor IS server-side
 (CH-A1) and a pinned identity is composed (CH-A2), so the typed text can no
 longer remove the opening or change the character's fixed traits.* And it IS the reason chat-generated images drift from the
@@ -417,11 +415,11 @@ Runpod rows, judged by the image eval's vision judge. 80 renders, 79 judged
   axis (reuse the marker pattern at `creator-build.ts:73-81`) to refuse BEFORE
   spending a render. Defense in depth and COGS, not a gate — the byte screen
   stays the gate.
-- Then ~~S5~~ ✅, ~~CH-M1~~ ✅, ~~CH-M2~~ ✅, CH-M3 (owner decision) from their own rows.
+- Then ~~S5~~ ✅, ~~CH-M1~~ ✅, ~~CH-M2~~ ✅, ~~CH-M3~~ ✅ from their own rows.
 
 ### Coverage gaps
 Client: unmount abort, 202 poll, 429/503 resume, roster error, nudge throttle,
-Esc, L1–L3. Server: limiter concurrency (M1); `negative`/`seed` never sent;
+Esc, L1–L3. Server: ~~limiter concurrency (M1)~~ (§J); ~~`negative`/`seed` never sent~~ (§K asserts they are stripped);
 (M2's strike cap IS asserted — three refusals then a clean-prompt 429);
 ~~nothing asserts the delivered prompt's opening tokens on the `images` origin~~
 (`image-tests.ts` §K does since 2026-09-09, incl. the pinned-visual block); no
@@ -602,7 +600,8 @@ crash-resume double portrait.
 **Status 2026-09-09 (fourth pass):** steps 1–7 are complete in code and
 tests (C-L2 deferred with its ceiling written down). The one gate left before
 merge is the MEASUREMENT of CH-A1/CH-A2 on the real model (§3.1 names the
-commands). After that: the owner decisions (AV-M3, CH-M3, ST-F12, ST-F7), the
+commands — done, §3.2). After that: the owner decisions (AV-M3, ST-F12, ST-F7;
+CH-M3 ruled and closed 2026-09-10), the
 remaining lows/nits (C-M2, C-M4, C-M5, C-M7, C-M8, ST-F6..F11, CH-L2..L4,
 AV-L1..L5) as drive-bys. Full verification of the combined tree on
 2026-09-09: `typecheck`, `lint`, `test:guards`, vitest 1116/1116,
