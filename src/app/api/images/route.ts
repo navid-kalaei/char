@@ -58,8 +58,10 @@ const BodySchema = z.object({
       "exactly one of characterRef or personaRef is required",
     ),
   prompt: z.string().min(1).max(4_000),
-  negative: z.string().max(2_000).optional(),
-  seed: z.number().int().min(0).max(2_147_483_647).optional(),
+  // No `negative`, no `seed` (audit CH-M3): no in-app client ever sent them,
+  // and a caller-supplied negative ("adult, mature") is a lever aimed at the
+  // one refusal axis. Unknown keys are stripped, so an old caller still gets a
+  // render — with the catalog's negatives and a fresh seed.
 });
 
 const STATUS: Record<GenerateImageErrorCode, number> = {
@@ -84,7 +86,7 @@ const STATUS: Record<GenerateImageErrorCode, number> = {
 export const POST = withUser(async (req, _ctx, userId) => {
   const parsed = await readJsonBody(req, BodySchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
-  const { modelId, subject, prompt, negative, seed } = parsed.data;
+  const { modelId, subject, prompt } = parsed.data;
 
   const result = await generateImage(userId, {
     modelId,
@@ -98,8 +100,6 @@ export const POST = withUser(async (req, _ctx, userId) => {
     // Human-typed: the seam prepends the subject anchor / pinned identity
     // (audit CH-A1/CH-A2) — the one opening the textarea cannot delete.
     rawPrompt: true,
-    negative,
-    seed,
     // Interactive caller: a provider job that misses the deadline goes
     // durable (202 + task ref) instead of a refund + spinner.
     durable: { origin: "images" },

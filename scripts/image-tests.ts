@@ -1080,9 +1080,9 @@ async function testSubjectAnchor(owner: ReturnType<typeof client>, ownerId: stri
   console.log("\nSubject anchor — POST /api/images opens on the identity (CH-A1 / CH-A2)\n");
   const { createOrReopenIdea, createCastMember } = await import("@/lib/characters/creator-store");
   const { renderVisualIdentity } = await import("@/lib/images/visual-identity");
-  // Exactly this section's seven renders, so the breaker block's balance
+  // Exactly this section's eight renders, so the breaker block's balance
   // arithmetic after it is untouched.
-  await fund(ownerId, 7 * PRICE);
+  await fund(ownerId, 8 * PRICE);
 
   const promptOf = async (res: Response): Promise<string> => {
     const body = (await res.json()) as GenOk;
@@ -1133,6 +1133,21 @@ async function testSubjectAnchor(owner: ReturnType<typeof client>, ownerId: stri
   // The anchor is per-subject: the fixture card is untouched by the pin.
   const p7 = await promptOf(await gen({ characterRef: LINEAGE_REF }, "red hair"));
   check("…another subject of the same user is not anchored by it", p7 === "adult, red hair", p7);
+
+  // CH-M3: `negative` / `seed` are not part of the body any more — sent anyway,
+  // they are stripped, never stored, never handed to the provider.
+  const r8 = await owner.fetch(
+    "/api/images",
+    json({ modelId: "imgtest", subject: { characterRef: sheRef }, prompt: "red hair", negative: "adult, mature", seed: 7 }),
+  );
+  const b8 = (await r8.json()) as GenOk;
+  check("🔒 a body carrying `negative`/`seed` still renders (keys stripped, not rejected)", r8.status === 200, `status ${r8.status}`);
+  const row8 = await pgPool.query<{ negative: string | null; params: { seed?: number } }>(
+    `SELECT negative, params FROM generated_image WHERE short_id = $1`,
+    [b8.id],
+  );
+  check("🔒 …the caller's negative is NOT stored", row8.rows[0]?.negative === null, JSON.stringify(row8.rows[0]?.negative));
+  check("🔒 …and the caller's seed is NOT used", row8.rows[0]?.params.seed !== 7, JSON.stringify(row8.rows[0]?.params));
 }
 
 async function testStudioRoutes(
