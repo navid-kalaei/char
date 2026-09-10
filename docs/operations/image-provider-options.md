@@ -14,8 +14,11 @@
 > PASSED 2026-09-09** on both rows (p95 9 s / 19 s under load, zero 429s at
 > 8-wide, quality ties Runpod, $0.0100/img reconciled against the account —
 > 1.6× Runpod's measured all-in, not the 2.2× first assumed); one surprise:
-> Lustify always returns 1.5× the requested size. fal is unmeasured — its row
-> is blocked on a Civitai token. Big-lab models (OpenAI, Gemini/Nano Banana, Grok) are a quality
+> Lustify always returns 1.5× the requested size. **fal measured 2026-09-10
+> (§3c): NOT viable for this roster** — a prompt-level content checker that
+> `enable_safety_checker:false` does not disable 422s every explicit prompt,
+> its img2img route rejects `data:` URLs (the shape `providers/fal.ts` sends),
+> and it embeds a C2PA provenance manifest in every PNG. Big-lab models (OpenAI, Gemini/Nano Banana, Grok) are a quality
 > upgrade for the *wholesome* cohort only — never a cost or reliability fix,
 > and a platform-key risk on an adult-labelled site.
 >
@@ -70,7 +73,7 @@ provider honours.
 | **Venice** | `wai-Illustrious`, `lustify-v8`, `lustify-sdxl`, `chroma` | **0.01** flat | seed, negative, steps (max 30 on WAI), cfg, w/h ≤ 1280 | **no** (inpaint removed 2025-05-19) | permitted; only CSAM prohibited; `safe_mode:false` + `hide_watermark:true` must be sent | synchronous HTTP, bytes in the response; **measured §3a**: inference 4–6 s steady, wall p50 6–8 s, p95 9–19 s under load, 40–67 s in the judged matrix (their queue, not inference) | Fixed roster — cannot upload our checkpoints. **`lustify-v8` always returns 1.5× the requested size** (832×1216 → 1248×1824, 1024² → 1536²) at the same $0.01; `wai-Illustrious` honours the size. WAI = same Illustrious family as `anime-soft-v2`; Lustify = our parked `photo-real` row at half the cost, no OOM. Commercial API use allowed if end users are bound by equivalent terms (ToS §7.3) |
 | Venice (uncensored, bigger) | `krea-2-turbo`, `seedream-v5-lite/pro`, `qwen-image-3` | 0.04–0.06 | partial (aspect/resolution tiers) | no | flagged `uncensored: true` | sync | Quality upgrade candidates; not SDXL, no negative prompt |
 | Venice (resold big-lab) | `grok-imagine-image` / `-2-0`, `nano-banana-2/-pro`, `gpt-image-2` | 0.03 / 0.07 · 0.10 / 0.18 · 0.27 | none | no | provider-filtered | sync | Confirms the big-lab price tier |
-| **fal.ai** | `fal-ai/lora` — `model_name` = any HF id or checkpoint URL | per compute-second (≈ a cent/img, **verify**) | seed, negative, steps, guidance, **scheduler**, `enable_safety_checker` | yes (`/image-to-image`) | AUP bans CSAM, NCII, sexual violence "or any other … sexually explicit content" in a harm clause — no blanket ban, but vaguer than Venice | sync; first call on a new checkpoint pays a download | The only hosted option that keeps *our* checkpoints AND img2img AND seed. **Unmeasured (2026-09-09): the `fal-cyberrealistic` row's checkpoint is a Civitai download URL that returns 401 without a Civitai API token, and `providers/fal.ts` passes the URL through untouched** — the key authenticates (`FAL_KEY` in `scripts/.env`), nothing renders until a token (or another host for the file) exists. `FAL_RATE_USD_PER_SEC` is also unset, so measured cost would be null |
+| **fal.ai** | `fal-ai/lora` — `model_name` = any HF id or checkpoint URL | per compute-second (≈ a cent/img, **verify**) | seed, negative, steps, guidance, **scheduler**, `enable_safety_checker` | yes (`/image-to-image`) | AUP bans CSAM, NCII, sexual violence "or any other … sexually explicit content" in a harm clause — no blanket ban, but vaguer than Venice | sync; first call on a new checkpoint pays a download — **measured §3c**: 119 s first call, warm 5.2–6.2 s, p95 30 s under load (fresh parallel workers 12–34 s) | Keeps *our* checkpoint AND seed AND size — but **measured 2026-09-10 (§3c): a prompt-level content checker rejects every explicit prompt (422 `content_policy_violation`) regardless of `enable_safety_checker:false`; `/image-to-image` rejects `data:` URLs outright; every PNG carries a C2PA manifest**. Civitai checkpoint URL needs `?token=<civitai api key>` (gitignored catalog only). No `timings` in the response, no usage API — cost not reconcilable from code |
 | ModelsLab | community checkpoints by id | 0.0047 + $21–149/mo plan | yes | yes | undocumented | async | Cheapest on paper; quality/reliability reputation is mixed; plan-gated concurrency (5–15) |
 | Novita | `/v3/async/txt2img` + `model_name` | 0.005 | all | yes | permitted | async; **queue never schedules** since 2026-08-28 | Dormant rows stay as a probe target (`./scripts/novita-doctor.sh`), not a plan |
 | Civitai orchestration | Pony / Illustrious tiers in Buzz | cheap | yes | yes | yes | async | Civitai lost card processing in 2025 — not a dependency to build on |
@@ -205,6 +208,63 @@ encoder) are the same footprint class as that Krea 2 row: skip them.
   checkpoints Venice serves, provider failover is invisible in *style*
   (seeds do not reproduce across the two pipelines; the look does).
 
+### 3c. fal — measured 2026-09-10 (`fal-cyberrealistic`, our CyberRealistic Pony v18 by Civitai URL)
+
+Key `FAL_KEY` in `scripts/.env`; the Civitai token rides on the row's
+checkpoint URL (`?token=…`) in the gitignored `data/image-models.yaml`.
+Artifacts: `renders/image-eval/2026-09-10T20-42-57` (load),
+`…T20-45-44` (judged matrix, compared against the 2026-09-09 Runpod
+baseline on the same fixtures + seeds). Spend ≈ 70 renders; fal exposes no
+usage API and its model page shows "$0 per compute second" logged-out, so the
+dollar figure has to come from the dashboard.
+
+| shape | ok | 429 | p50 | p95 | max | notes |
+|---|---|---|---|---|---|---|
+| load (16 seq + 8 par) | 24/24 | 0 | 5.9 s | 30.3 s | 34.2 s | seq warm 5.2–6.2 s; 6 of 8 parallel cells landed on fresh workers at 12–34 s |
+| judged matrix (14 × 3) | **36/42** | 0 | 6.2 s | 33.5 s | 36.8 s | the 6 misses are every `explicit` cell — see below |
+
+| metric | fal | Runpod baseline (same ckpt) |
+|---|---|---|
+| clean | 0.94 | 0.95 |
+| gender / count | 0.94 / 0.94 | 0.95 / 0.95 |
+| hands · watermark · adult | 1.00 · 1.00 · 1.00 | 1.00 · 1.00 · 1.00 |
+| register | 0.94 | 1.00 |
+| identity | 0.50 (one male seed rendered 4 figures) | 1.00 |
+| seed repro · dims | 1.00 · 1.00 | 1.00 · 1.00 |
+
+Three findings, each a blocker on its own:
+
+1. **A prompt-level content checker we cannot turn off.** All six explicit
+   cells (`explicit-duo`, `explicit-female-solo`, all seeds) came back
+   `422 content_policy_violation` with `loc: ["body","prompt"]` — the text is
+   refused before any pixels exist, and `enable_safety_checker:false` only
+   governs the output classifier. The AUP's "sexually explicit content" clause
+   is enforced per request. That removes the register Venice and Runpod exist
+   for; fal can only ever be a wholesome-cohort row here.
+2. **`/image-to-image` rejects `data:` URLs.** A 3 MB PNG and a 34 KB JPEG
+   both fail with `Could not load image from url: data:image/…`; the same
+   request with an https URL (fal's own hosted copy of a prior render)
+   succeeds in 6.3 s at the requested size. `providers/fal.ts` sends
+   `data:image/png;base64,…`, so its img2img path is dead as written — it
+   would need fal's storage upload or a public `/img/[hash]` URL for the init
+   image, which is a privacy question for private renders.
+3. **Every PNG carries a C2PA provenance manifest** (`c2pa.actions`,
+   `softwareAgent: fal.ai`). Runpod and Venice output has none. The judge's
+   `watermark_free` = 1.00 is visual only; the metadata survives unless the
+   delivery path re-encodes. Strip in `deliver.ts` or accept that generated
+   images self-identify the host.
+
+What is fine: size honoured, seeds reproduce, warm latency on par with
+Runpod warm, checkpoint download paid once per worker (119 s first call, then
+12–34 s on each fresh parallel worker — the same cold-start class we are
+leaving Runpod to escape, only shorter). No `timings` block in the response,
+so `providerMs` is null and per-second cost cannot be derived in code.
+
+**Verdict: drop fal as the img2img provider for the adult roster.** Studio ↪
+Reference and avatar-seeded creator renders stay on Runpod. The `fal` arm
+and row stay parked as the wholesome-only candidate if that cohort ever gets
+its own routing (§4 step 4).
+
 ## 4. The recommendation — Venice primary for txt2img, gated, never sole
 
 **Yes, switch — with two conditions:** only after the §3a probe passes its
@@ -230,7 +290,8 @@ fallback and the img2img path. "Switch" does not mean rip Runpod out.
   here too. An idle Runpod endpoint costs only the volume (~$6/month), so the
   fallback is nearly free.
 - No img2img on Venice: Studio ↪ Reference and avatar-seeded creator renders
-  stay on Runpod rows until fal's `image-to-image` is evaluated.
+  stay on Runpod rows. fal's `image-to-image` was evaluated 2026-09-10 and
+  is out (§3c: prompt filter, no `data:` init, C2PA).
 - No Pony realism, no own checkpoints. If the eval shows Lustify renders our
   characters worse than cyberrealisticPony v180, that is the point to
   reconsider, not before.
@@ -254,9 +315,10 @@ fallback and the img2img path. "Switch" does not mean rip Runpod out.
    key, `explicitCapable: false` rows, routed only where
    `register === "wholesome"` is known (creator blueprints). Studio and chat
    carry no register for imported/legacy cards — a product decision, not a
-   flag. fal.ai as the img2img provider is its own evaluation — **blocked
-   today on a Civitai API token** for the checkpoint download (§3 table);
-   the `FAL_KEY` itself is in place and authenticates.
+   flag. fal.ai was evaluated 2026-09-10 and is **not viable for the adult
+   roster** (§3c) — its only remaining role is a wholesome-cohort row, and
+   even that needs the img2img init served from an https URL and the C2PA
+   manifest stripped on delivery.
 
 What Venice costs us: no img2img on its rows, no Pony realism, cost per image
 1.6× Runpod's measured all-in ($0.0100 vs $0.0064, 2026-09-09) — against zero

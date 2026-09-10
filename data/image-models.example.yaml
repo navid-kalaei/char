@@ -609,8 +609,14 @@ catalog:
         sampler: dpmpp_2m
   # fal.ai `fal-ai/lora`: OUR checkpoint by URL (the same CyberRealistic Pony
   # v18 CoreShift file realistic-v2 runs on Runpod), synchronous, img2img via
-  # /image-to-image. `sampler` is fal's scheduler name. Cost = compute-seconds
-  # × the fal rate — unmeasured until the harness records it (null in the bench).
+  # /image-to-image. `sampler` is fal's scheduler name.
+  # MEASURED 2026-09-10 (image-provider-options.md §3c) — NOT viable for the
+  # adult roster: a prompt-level content checker 422s every explicit prompt
+  # (enable_safety_checker:false does not disable it), /image-to-image rejects
+  # data: URLs (the shape providers/fal.ts sends), and every PNG carries a C2PA
+  # manifest. Warm 5–6 s, first call 119 s (checkpoint download). Kept parked
+  # as a wholesome-only candidate. Civitai URL needs ?token=<civitai api key>
+  # in the LOCAL catalog only. Cost: no timings in the response, no usage API.
   - id: fal-cyberrealistic
     name: Realistic (fal)
     hintTag: photorealistic
