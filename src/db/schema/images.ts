@@ -108,8 +108,11 @@ const TASK_STATUSES = IMAGE_RENDER_TASK_STATUSES.map((s) => `'${s}'`).join(", ")
  *  `creator_build` = a cast member's FIRST portrait (platform-paid, so the row
  *  carries no reserve): the build hands the job off rather than cancelling it,
  *  because a cancelled render throws away the worker cold start and its retry
- *  pays for another one. */
-export const IMAGE_RENDER_TASK_ORIGINS = ["images", "studio_turn", "creator_build"] as const;
+ *  pays for another one. `portrait_batch` = the same bargain for a "↻ 2 more"
+ *  tap (2026-09-10): also a detached queue runner with nobody on the other end
+ *  of an HTTP response, and it was left behind by the 2026-09-07 handoff — a
+ *  cold endpoint ate its 90 s and both candidates were cancelled for nothing. */
+export const IMAGE_RENDER_TASK_ORIGINS = ["images", "studio_turn", "creator_build", "portrait_batch"] as const;
 export type ImageRenderTaskOrigin = (typeof IMAGE_RENDER_TASK_ORIGINS)[number];
 const TASK_ORIGINS = IMAGE_RENDER_TASK_ORIGINS.map((s) => `'${s}'`).join(", ");
 

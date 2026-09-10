@@ -84,5 +84,6 @@
   "0082_lively_paibok.sql": "fde1b89a7b95f5114f93bb8817c316ae581094b66834d8ba44537494f9943dd4",
   "0083_durable_build_portrait.sql": "76a57dcc226bb68b121004e6ab6bec132b7a1ec5845eefb25d4977dd5a1e931f",
   "0084_usage_failure_code.sql": "30cb4dc3002043e1d2ec6f34db99d96bfcbe509adf688d0ac2838df1ec0dce09",
-  "0085_studio_turn_lease.sql": "c4277586c39ad59dff48c86449089f522a2805aa3f3cb92dccb48316ff970a79"
+  "0085_studio_turn_lease.sql": "c4277586c39ad59dff48c86449089f522a2805aa3f3cb92dccb48316ff970a79",
+  "0086_durable_portrait_batch.sql": "cd592a0bbb7f5b773c94979c1b329ae7c0fb8c0afad55c3553054ee11a5ecffd"
 }

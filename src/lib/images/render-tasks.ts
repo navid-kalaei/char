@@ -40,7 +40,12 @@ import { imagePath } from "@/lib/images/urls";
 import { nowMs } from "@/lib/now";
 import { newPublicId } from "@/lib/short-id";
 import { attachDeliveredStudioImage } from "@/lib/studio/turns";
-import { attachDeliveredBuildPortrait, failBuildPortrait } from "@/lib/characters/creator-build";
+import {
+  attachDeliveredBatchImage,
+  attachDeliveredBuildPortrait,
+  failBatchRender,
+  failBuildPortrait,
+} from "@/lib/characters/creator-build";
 import { postDiscordBilling, reportError } from "@/lib/report-error";
 
 /** How long a task may stay open before the sweeper cancels it and releases
@@ -145,6 +150,17 @@ export async function closeRenderTask(id: string, status: "delivered" | "failed"
  *  runner (audit C-M1): the handoff marker is the task row itself, not a flag
  *  in some process's memory. userId-scoped like every other read here. */
 export async function hasLiveRenderTask(userId: string, origin: ImageRenderTaskOrigin, originRef: string): Promise<boolean> {
+  return (await countLiveRenderTasks(userId, origin, originRef)) > 0;
+}
+
+/** How many of one origin's renders are still open. A portrait batch owes N
+ *  candidates, so "is anything live?" is not enough: it needs the COUNT to know
+ *  how many renders a resumed pass still has to start. */
+export async function countLiveRenderTasks(
+  userId: string,
+  origin: ImageRenderTaskOrigin,
+  originRef: string,
+): Promise<number> {
   const rows = await db
     .select({ id: imageRenderTask.id })
     .from(imageRenderTask)
@@ -155,9 +171,8 @@ export async function hasLiveRenderTask(userId: string, origin: ImageRenderTaskO
         eq(imageRenderTask.originRef, originRef),
         inArray(imageRenderTask.status, ["running", "pending"] satisfies ImageRenderTaskStatus[]),
       ),
-    )
-    .limit(1);
-  return rows.length > 0;
+    );
+  return rows.length;
 }
 
 export type RenderTaskView =
@@ -318,6 +333,7 @@ async function sweepOne(row: TaskRow, now: number): Promise<"delivered" | "faile
     const ref = imgs[0]?.shortId;
     if (ref) await attachOrigin(row, row.imageId, ref);
     await finish(row, "delivered", row.imageId, null);
+    await notifyOriginDelivered(row, row.imageId);
     return "delivered";
   }
   const cfg = await loadImageCatalog();
@@ -327,7 +343,7 @@ async function sweepOne(row: TaskRow, now: number): Promise<"delivered" | "faile
     // Nothing to deliver against — release the hold, record the failure.
     if (row.reserveId) await releaseReserve(row.userId, row.reserveId).catch(() => {});
     await finish(row, "failed", null, "Something went wrong on our side.");
-    await notifyBuildPortraitFailure(row, "generation_failed");
+    await notifyOriginFailure(row, "generation_failed");
     reportError("images.render-tasks/orphan", new Error(`task ${row.id}: model ${row.modelId} gone or params unparseable`));
     return "failed";
   }
@@ -341,7 +357,7 @@ async function sweepOne(row: TaskRow, now: number): Promise<"delivered" | "faile
     timeout.name = "TimeoutError";
     await recordRenderFailure(ctx, timeout, track);
     await finish(row, "expired", null, null);
-    await notifyBuildPortraitFailure(row, "generation_timeout");
+    await notifyOriginFailure(row, "generation_timeout");
     postDiscordBilling(
       `⏱ **[${process.env.CHAR_ENV || "dev"}] image task expired** — provider ${row.provider} job ${row.taskId} never completed in ${Math.round(TASK_RETENTION_MS / 60_000)} min; hold released.`,
     );
@@ -361,7 +377,7 @@ async function sweepOne(row: TaskRow, now: number): Promise<"delivered" | "faile
   if (poll.state === "failed") {
     await recordRenderFailure(ctx, new Error(poll.reason), track);
     await finish(row, "failed", null, "Something went wrong on our side.");
-    await notifyBuildPortraitFailure(row, "generation_failed");
+    await notifyOriginFailure(row, "generation_failed");
     return "failed";
   }
 
@@ -372,17 +388,18 @@ async function sweepOne(row: TaskRow, now: number): Promise<"delivered" | "faile
   } catch (err) {
     const failure = await recordRenderFailure(ctx, err, track);
     await finish(row, "failed", null, failure.message);
-    await notifyBuildPortraitFailure(row, "generation_failed");
+    await notifyOriginFailure(row, "generation_failed");
     return "failed";
   }
   if (!result.ok) {
     // screen_refused: refunded + purged inside the tail; surface the reason.
     await finish(row, "failed", null, result.message);
-    await notifyBuildPortraitFailure(row, result.code);
+    await notifyOriginFailure(row, result.code);
     return "failed";
   }
   await attachOrigin(row, result.id, result.ref);
   await finish(row, "delivered", result.id, null);
+  await notifyOriginDelivered(row, result.id);
   return "delivered";
 }
 
@@ -406,13 +423,34 @@ async function attachOrigin(row: TaskRow, imageId: string, imageRef: string): Pr
   }
 }
 
-/** Every non-delivery exit of `sweepOne` tells a waiting creator build, so a
- *  handed-off portrait can never leave the member stuck `running` forever —
- *  that state is what makes the sheet and the cast cell keep watching. A failed
- *  portrait is a settled portrait: the build flips ready with an inline retry. */
-async function notifyBuildPortraitFailure(row: TaskRow, code: string): Promise<void> {
-  if (row.origin !== "creator_build" || !row.originRef) return;
-  await failBuildPortrait(row.userId, row.originRef, code).catch((err: unknown) =>
-    reportError("images.render-tasks/fail-build", err, { memberId: row.originRef }),
+/** Every non-delivery exit of `sweepOne` tells its origin, so a handed-off
+ *  render can never leave a member stuck `running` or a batch stuck `queued` —
+ *  those states are what make the sheet and the cast cell keep watching. A
+ *  failed portrait is a settled portrait: the build flips ready with an inline
+ *  retry, and a batch closes short with its hold already released.
+ *
+ *  Called AFTER `finish` in every branch, which is what lets the batch settle
+ *  read the true remainder (its own row is terminal by then). */
+async function notifyOriginFailure(row: TaskRow, code: string): Promise<void> {
+  if (row.origin === "creator_build" && row.originRef) {
+    await failBuildPortrait(row.userId, row.originRef, code).catch((err: unknown) =>
+      reportError("images.render-tasks/fail-build", err, { memberId: row.originRef }),
+    );
+  }
+  if (row.origin === "portrait_batch" && row.originRef) {
+    await failBatchRender(row.userId, row.originRef, code).catch((err: unknown) =>
+      reportError("images.render-tasks/fail-batch", err, { batchId: row.originRef }),
+    );
+  }
+}
+
+/** The delivery twin of `notifyOriginFailure`, and the one hook that must run
+ *  after the terminal write rather than before it: a batch closes on "no open
+ *  render left", which is only true once THIS row is `delivered`. The member
+ *  attach stays in `attachOrigin` (theme T2) — it has no such condition. */
+async function notifyOriginDelivered(row: TaskRow, imageId: string): Promise<void> {
+  if (row.origin !== "portrait_batch" || !row.originRef) return;
+  await attachDeliveredBatchImage(row.userId, row.originRef, imageId).catch((err: unknown) =>
+    reportError("images.render-tasks/attach-batch", err, { batchId: row.originRef }),
   );
 }

@@ -73,7 +73,7 @@ import type { ActivePrompt } from "@/lib/prompts/platform";
 import { renderTemplate, runTask } from "@/lib/prompts/task-executor";
 import { TASK_DEFS, type LlmTask } from "@/lib/prompts/tasks";
 import { generateImage } from "@/lib/images/generate";
-import { hasLiveRenderTask } from "@/lib/images/render-tasks";
+import { countLiveRenderTasks, hasLiveRenderTask } from "@/lib/images/render-tasks";
 import { emitJobEvent } from "@/lib/analytics/job-lifecycle";
 import { applyImageAsAvatar } from "@/lib/images/library";
 import { resolveImageModel, type ImageModel } from "@/lib/images/image-catalog";
@@ -2757,10 +2757,16 @@ async function finishBatch(
   status: "done" | "failed",
   failure?: string | null,
 ): Promise<void> {
-  await db
+  // CAS on `queued`: since the durable handoff (2026-09-10) the closer can be a
+  // sweeper tick on another replica, so two settles can race for the same batch.
+  // The one whose UPDATE matches owns the terminal write AND the job event —
+  // without this the loser emits a second job_succeeded/job_failed for one batch.
+  const closed = await db
     .update(creatorPortraitBatch)
     .set({ status, failure: failure ?? null, nextAttemptAt: null, updatedAt: nowMs() })
-    .where(eq(creatorPortraitBatch.id, batch.id));
+    .where(and(eq(creatorPortraitBatch.id, batch.id), eq(creatorPortraitBatch.status, "queued")))
+    .returning({ id: creatorPortraitBatch.id });
+  if (closed.length === 0) return;
   emitJobEvent(batch.userId, status === "done" ? "job_succeeded" : "job_failed", {
     kind: "portrait_batch",
     job_id: batch.id,
@@ -2790,6 +2796,12 @@ export async function runPortraitBatch(batch: BatchRow): Promise<void> {
       await finishBatch(batch, "failed", "character_gone");
       return;
     }
+    // Everything still owed is already in the sweeper's hands: leave the row
+    // alone. This sits ABOVE the `stalled` guard on purpose — `attempts` counts
+    // LEASES, and a handed-off render outliving three of them is normal, not a
+    // stall. Settling it here would call a live render dead.
+    const inFlight = await countLiveRenderTasks(batch.userId, "portrait_batch", batch.id);
+    if (batch.imageIds.length + inFlight >= batch.requested) return;
     if (batch.attempts > MAX_BATCH_ATTEMPTS) {
       await finishBatch(batch, batch.imageIds.length > 0 ? "done" : "failed", "stalled");
       return;
@@ -2807,9 +2819,13 @@ export async function runPortraitBatch(batch: BatchRow): Promise<void> {
       model.promptFormat,
     );
 
-    const remaining = Math.max(0, batch.requested - batch.imageIds.length);
+    // What is STILL OWED = what was promised, minus what landed, minus what a
+    // previous pass handed to the sweeper and is still in flight. Without the
+    // in-flight term a rate-limit reschedule would re-render a candidate the
+    // sweeper is already paying for.
+    const remaining = Math.max(0, batch.requested - batch.imageIds.length - inFlight);
     let retryAfterSec: number | null = null;
-    const delivered: string[] = [];
+    let handedOff = 0;
     const failures: string[] = [];
     await Promise.all(
       Array.from({ length: remaining }, async () => {
@@ -2829,43 +2845,107 @@ export async function runPortraitBatch(batch: BatchRow): Promise<void> {
           // on its generated_image row.
           seed: randomInt(0, 2 ** 31 - 1),
           orientation: "portrait",
+          // The build's first portrait struck this bargain on 2026-09-07; the
+          // batch was left on the interactive 90 s + CANCEL shape and paid for
+          // it on 2026-09-10 — a scale-to-zero endpoint spent the whole 90 s on
+          // a cold start, both candidates were cancelled mid-boot, and the user
+          // got a `failed` batch with nothing rendered. A batch is a detached
+          // queue runner: nobody is holding an HTTP response open for it, so
+          // handing the job off is strictly better than throwing away the boot.
+          timeoutMs: PORTRAIT_TIMEOUT_MS,
+          durable: { origin: "portrait_batch", originRef: batch.id },
         });
-        if (result.ok) delivered.push(result.id);
+        // Appended one at a time, in SQL: a handed-off sibling can land in the
+        // sweeper WHILE this pass is still rendering, so a read-modify-write of
+        // the whole array here would clobber it (fragility rule 8).
+        if (result.ok) await appendBatchImage(batch.id, result.id);
+        // Handed to the sweeper: the hold is KEPT and the delivery lands later.
+        // Not a failure, and explicitly not something to re-render.
+        else if (result.code === "pending") handedOff += 1;
         else if (result.code === "rate_limited" || result.code === "busy") {
           retryAfterSec = Math.max(retryAfterSec ?? 0, result.retryAfterSec ?? 30);
         } else failures.push(result.code);
       }),
     );
 
-    const imageIds = [...batch.imageIds, ...delivered];
-    if (delivered.length > 0) {
-      await db
-        .update(creatorPortraitBatch)
-        .set({ imageIds, updatedAt: nowMs() })
-        .where(eq(creatorPortraitBatch.id, batch.id));
-    }
-    if (imageIds.length >= batch.requested) {
-      await finishBatch({ ...batch, imageIds }, "done");
-    } else if (retryAfterSec !== null) {
+    if (retryAfterSec !== null) {
       // The per-user image bucket is the abuse brake — reschedule behind it
-      // rather than bypassing it (the delivered candidate stays delivered).
+      // rather than bypassing it (delivered and handed-off candidates stay).
       await db
         .update(creatorPortraitBatch)
         .set({ nextAttemptAt: nowMs() + retryAfterSec * 1000, updatedAt: nowMs() })
         .where(eq(creatorPortraitBatch.id, batch.id));
-    } else {
-      await finishBatch(
-        { ...batch, imageIds },
-        imageIds.length > 0 ? "done" : "failed",
-        failures[0] ?? "generation_failed",
-      );
+      return;
     }
+    // Nothing left for THIS pass to do. The batch is only terminal once no
+    // handed-off render is still open — `settleBatch` is what both this pass
+    // and the sweeper call, so whichever finishes last closes the row.
+    await settleBatch(batch.userId, batch.id, failures[0] ?? null);
   } catch (err) {
     reportError("creator.build/batch", err, { userId: batch.userId });
     await finishBatch(batch, batch.imageIds.length > 0 ? "done" : "failed", "generation_failed").catch(
       () => {},
     );
   }
+}
+
+/** Append ONE delivered candidate, atomically and idempotently. The sweeper may
+ *  re-run a delivered task's attach (a re-leased row with `image_id` already
+ *  set), so the same id must never land twice. */
+async function appendBatchImage(batchId: string, imageId: string): Promise<void> {
+  const one = JSON.stringify([imageId]);
+  await db.execute(sql`
+    UPDATE ${creatorPortraitBatch}
+    SET image_ids = CASE WHEN image_ids @> ${one}::jsonb THEN image_ids ELSE image_ids || ${one}::jsonb END,
+        updated_at = ${nowMs()}
+    WHERE id = ${batchId}
+  `);
+}
+
+/** The ONE terminal write for a batch whose renders have all been accounted for:
+ *  `done` when everything promised landed, `done` + a failure code when it came
+ *  up short (the rail says so, and per-image holds mean the missing one was
+ *  refunded), `failed` when nothing landed at all. Returns without touching the
+ *  row while a handed-off render is still open — the sweeper calls this again
+ *  when that one lands, and BATCH_STALE_MS is the backstop if it never does. */
+async function settleBatch(userId: string, batchId: string, failure: string | null): Promise<void> {
+  if (await hasLiveRenderTask(userId, "portrait_batch", batchId)) return;
+  const rows = await db
+    .select()
+    .from(creatorPortraitBatch)
+    .where(and(eq(creatorPortraitBatch.userId, userId), eq(creatorPortraitBatch.id, batchId)))
+    .limit(1);
+  const row = rows[0];
+  if (!row || row.status !== "queued") return;
+  const landed = row.imageIds.length;
+  await finishBatch(
+    row,
+    landed > 0 ? "done" : "failed",
+    landed >= row.requested ? null : (failure ?? "generation_failed"),
+  );
+}
+
+// ── The sweeper's two doors into a batch (images/render-tasks.ts) ────────────
+// Both are called AFTER the task row is terminal, so `settleBatch`'s live-task
+// check sees the true remainder. Idempotent: the append dedupes on image id and
+// `finishBatch` CASes on `queued`.
+
+/** A handed-off candidate landed: record it, then close the batch if it was the
+ *  last one outstanding. */
+export async function attachDeliveredBatchImage(
+  userId: string,
+  batchId: string,
+  imageId: string,
+): Promise<void> {
+  await appendBatchImage(batchId, imageId);
+  await settleBatch(userId, batchId, null);
+}
+
+/** A handed-off candidate will never land (provider failure, screen refusal, or
+ *  the task expired). Its hold was released by the sweeper; the batch closes
+ *  short — or `failed`, if this was the only candidate. */
+export async function failBatchRender(userId: string, batchId: string, code: string): Promise<void> {
+  await settleBatch(userId, batchId, code);
 }
 
 /** Lease and run at most one due portrait batch. */
