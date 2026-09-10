@@ -54,9 +54,11 @@ caller ──► generateImage()  src/lib/images/generate.ts
 
 **Doors that converge, not separate flows:** the filmstrip ✨ tile and the
 "Visualize this moment" pill → flow 1. The four modal mounts → flow 2.
-"More like this" in the chat gallery, the editor library strip,
-`/start?to=images`, Discover, `/images/[ref]` "Open in Studio", the sidebar
-and the creator's portrait rail all deep-link to `/studio?prompt=…` → flow 3.
+"More like this" in the chat gallery, the editor library strip and
+`/images/[ref]` "Open in Studio" deep-link to `/studio?prompt=…` (the prompt of
+an image the user already made); `/start?to=images`, Discover, the sidebar and
+the creator's portrait rail + Ready card open the Studio EMPTY — it is a
+conversation, and the look reaches the model server-side on every turn → flow 3.
 
 ---
 

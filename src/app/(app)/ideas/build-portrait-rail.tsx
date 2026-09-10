@@ -12,14 +12,6 @@ import { RefreshCw } from "lucide-react";
 import { studioUrl } from "@/lib/app-urls";
 import { usdFromMicro } from "@/components/images/price";
 
-/** The one studio deep-link that pre-fills the look line — shared with the
- *  Ready card so the two doors can never point at different prompts. Pre-birth
- *  (no characterRef yet) it lands on the studio home: an unborn character has
- *  no studio session to open. */
-export function lookStudioHref(detail: CreatorBuildDetailWire): string {
-  return `${studioUrl(detail.characterRef ?? undefined)}?prompt=${encodeURIComponent(detail.look ?? "")}`;
-}
-
 import { cn } from "@/lib/utils";
 import type { GeneratedImageView } from "@/lib/validators";
 import type { CreatorBuildDetailWire } from "@/lib/characters/creator-schema";
@@ -168,8 +160,11 @@ export function BuildPortraitRail({
             onOrder={onOrder}
           />
 
+          {/* Opens the Studio EMPTY (no `?prompt=`): it's a conversation, and
+              every turn already carries the look server-side. Pre-birth (no
+              characterRef) it lands on the studio home. */}
           <Link
-            href={lookStudioHref(detail)}
+            href={studioUrl(detail.characterRef ?? undefined)}
             className="self-start text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
           >
             tweak the look →

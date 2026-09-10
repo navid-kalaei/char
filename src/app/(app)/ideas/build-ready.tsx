@@ -30,14 +30,13 @@ import { CharacterPortrait } from "@/components/character-portrait";
 import { CharacterPublishFlow } from "@/components/community/character-publish-flow";
 import { applyTemplating } from "@/lib/prompts/templating";
 import { cn } from "@/lib/utils";
-import { chatUrl, characterEditorUrl } from "@/lib/app-urls";
+import { chatUrl, characterEditorUrl, studioUrl } from "@/lib/app-urls";
 import { type CreatorBuildDetailWire } from "@/lib/characters/creator-schema";
 import type { GeneratedImageView } from "@/lib/validators";
 import {
   BatchShortNotice,
   OrderPortraitsButton,
   PortraitCandidateGrid,
-  lookStudioHref,
   possessive,
 } from "./build-portrait-rail";
 
@@ -113,7 +112,7 @@ export function BuildReady({
                 }
                 lightboxAction={
                   <Link
-                    href={lookStudioHref(detail)}
+                    href={studioUrl(characterRef)}
                     className="rounded-full border border-white/20 bg-white/10 px-4 py-2 text-[13px] font-medium text-white backdrop-blur-xs transition-colors hover:bg-white/20"
                   >
                     ✦ Generate more in the Studio
@@ -300,9 +299,13 @@ export function BuildReady({
               with the generative (remix) accent; Edit is the ONE edit door
               ("AI vs manual" is a false split — the editor's fields each
               carry a ✦ wand, so that choice happens at the point of action);
-              Lore is the editor's lore section, surfaced for its count. */}
+              Lore is the editor's lore section, surfaced for its count.
+              The Studio door carries NO `?prompt=`: the Studio is a
+              conversation, and the model already gets the look on every
+              turn (character sheet + pinned identity, lib/studio/turns.ts)
+              — a pre-filled look line only ever read as machine text. */}
           <div className="grid gap-2 sm:grid-cols-3">
-            <Link href={lookStudioHref(detail)} className={STUDIO_TILE}>
+            <Link href={studioUrl(characterRef)} className={STUDIO_TILE}>
               <Sparkles className="h-3.5 w-3.5" aria-hidden />
               Studio
             </Link>
