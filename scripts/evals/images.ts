@@ -409,7 +409,7 @@ function identityUser(n: number): string {
 }
 
 /** ONE call, all N renders of a (checkpoint, identity fixture) group. */
-async function judgeIdentity(files: string[]): Promise<{ verdict: IdentityVerdict | null; costUsd: number | null }> {
+export async function judgeIdentity(files: string[]): Promise<{ verdict: IdentityVerdict | null; costUsd: number | null }> {
   const r = await visionCall(IDENTITY_SYSTEM, identityUser(files.length), files.map((f) => readFileSync(f)));
   return { verdict: parseIdentityVerdict(r.text), costUsd: r.costUsd };
 }
