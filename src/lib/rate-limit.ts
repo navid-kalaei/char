@@ -8,10 +8,14 @@
 // its own budget, and lets the same machinery limit a per-IP subject (a hashed IP)
 // alongside a per-user one.
 //
-// Soft cap by design: count-then-insert isn't atomic, so a tight burst may admit a
-// few over the limit. That's fine — this is an abuse/infra brake, not a money gate
-// (the prepaid wallet is the hard one). It also fails OPEN: a limiter hiccup must
-// never lock a paying user out of their own data.
+// Hard cap per subject (image-flows audit CH-M1): count + insert run inside ONE
+// transaction under a per-(bucket, subject) advisory lock — the pattern of
+// `mutateDoc` / `withChatTx` — so a burst of N parallel requests (the image
+// bar fires a whole press in one tick) admits exactly the cap, on every
+// replica. It fails OPEN by default: a limiter hiccup must never lock a paying
+// user out of their own data. The exception is `FAIL_CLOSED`: buckets whose hit
+// is a PLATFORM cost or a money grant answer "try again shortly" on a DB error
+// rather than waving an unmetered request through.
 
 import { and, eq, lt, sql } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): also loaded by the strip-only script
@@ -144,10 +148,24 @@ export async function rateHitsToday(bucket: RateBucket, subject: string): Promis
   }
 }
 
+/** Buckets that fail CLOSED on a DB error: each hit is platform-paid (a
+ *  screen, a dealt hand, a build stage) or grants money, so "the limiter is
+ *  down" must not read as "no limit". Everything else stays fail-open. */
+const FAIL_CLOSED: ReadonlySet<RateBucket> = new Set<RateBucket>([
+  "card_import",
+  "chat_publish",
+  "character_publish",
+  "creator_deal",
+  "creator_build",
+  "image_generate",
+  "promo_redeem",
+]);
+
 /**
  * Record-and-check one hit. Returns ok:false (naming the window that tripped) when
  * the bucket is exhausted for this subject; otherwise records the hit and returns
- * ok:true. Both limits <= 0 → disabled. A DB error fails OPEN (allow).
+ * ok:true. Both limits <= 0 → disabled. A DB error fails OPEN (allow) unless the
+ * bucket is in `FAIL_CLOSED`, where it reads as a minute-window trip.
  */
 export async function checkRateLimit(args: RateLimitArgs): Promise<RateResult> {
   const { bucket, subject, perMin, perDay } = args;
@@ -155,35 +173,46 @@ export async function checkRateLimit(args: RateLimitArgs): Promise<RateResult> {
   const dayOn = perDay > 0;
   if (!minOn && !dayOn) return { ok: true };
   try {
-    // Keep the table bounded: drop this subject's rows older than the day window.
-    // make_interval(days => 1) is exactly `interval '1 day'` (calendar/DST day),
-    // sourced from DAY_WINDOW_DAYS so the prune, the day count, and the day-scope
-    // Retry-After all move together.
-    await db
-      .delete(chatRateHit)
-      .where(
-        and(
-          eq(chatRateHit.bucket, bucket),
-          eq(chatRateHit.userId, subject),
-          lt(chatRateHit.createdAt, sql`now() - make_interval(days => ${DAY_WINDOW_DAYS})`)
-        )
-      );
-    const rows = await db
-      .select({
-        minute: sql<number>`COUNT(*) FILTER (WHERE created_at > now() - make_interval(mins => ${MINUTE_WINDOW_MINUTES}))::int`,
-        day: sql<number>`COUNT(*)::int`,
-      })
-      .from(chatRateHit)
-      .where(and(eq(chatRateHit.bucket, bucket), eq(chatRateHit.userId, subject)));
-    const minute = rows[0]?.minute ?? 0;
-    const day = rows[0]?.day ?? 0;
-    if (minOn && minute >= perMin)
-      return { ok: false, scope: "minute", limit: perMin, retryAfterSec: retryAfterSecFor(MINUTE_WINDOW_SEC) };
-    if (dayOn && day >= perDay)
-      return { ok: false, scope: "day", limit: perDay, retryAfterSec: retryAfterSecFor(DAY_WINDOW_SEC) };
-    await db.insert(chatRateHit).values({ bucket, userId: subject });
-    return { ok: true };
+    return await db.transaction(async (tx) => {
+      // Serialize per (bucket, subject): count + insert are one unit across all
+      // instances, so N concurrent checks admit exactly the cap. Released at
+      // COMMIT/ROLLBACK. Keyed by both halves — a user's chat budget must not
+      // queue behind their image budget.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`rate ${bucket} ${subject}`}, 0))`);
+      // Keep the table bounded: drop this subject's rows older than the day window.
+      // make_interval(days => 1) is exactly `interval '1 day'` (calendar/DST day),
+      // sourced from DAY_WINDOW_DAYS so the prune, the day count, and the day-scope
+      // Retry-After all move together.
+      await tx
+        .delete(chatRateHit)
+        .where(
+          and(
+            eq(chatRateHit.bucket, bucket),
+            eq(chatRateHit.userId, subject),
+            lt(chatRateHit.createdAt, sql`now() - make_interval(days => ${DAY_WINDOW_DAYS})`)
+          )
+        );
+      const rows = await tx
+        .select({
+          minute: sql<number>`COUNT(*) FILTER (WHERE created_at > now() - make_interval(mins => ${MINUTE_WINDOW_MINUTES}))::int`,
+          day: sql<number>`COUNT(*)::int`,
+        })
+        .from(chatRateHit)
+        .where(and(eq(chatRateHit.bucket, bucket), eq(chatRateHit.userId, subject)));
+      const minute = rows[0]?.minute ?? 0;
+      const day = rows[0]?.day ?? 0;
+      if (minOn && minute >= perMin)
+        return { ok: false, scope: "minute", limit: perMin, retryAfterSec: retryAfterSecFor(MINUTE_WINDOW_SEC) };
+      if (dayOn && day >= perDay)
+        return { ok: false, scope: "day", limit: perDay, retryAfterSec: retryAfterSecFor(DAY_WINDOW_SEC) };
+      await tx.insert(chatRateHit).values({ bucket, userId: subject });
+      return { ok: true };
+    });
   } catch (err) {
+    if (FAIL_CLOSED.has(bucket)) {
+      console.warn(`[rate-limit] check failed for ${bucket} (DENYING — platform-paid bucket):`, err);
+      return { ok: false, scope: "minute", limit: minOn ? perMin : perDay, retryAfterSec: retryAfterSecFor(MINUTE_WINDOW_SEC) };
+    }
     console.warn(`[rate-limit] check failed for ${bucket} (allowing):`, err);
     return { ok: true };
   }
