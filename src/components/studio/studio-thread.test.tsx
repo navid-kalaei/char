@@ -25,6 +25,8 @@ function turn(over: Partial<StudioTurnWire> = {}): StudioTurnWire {
     images: [],
     failures: [],
     reference: null,
+    filling: false,
+    createdAt: 0,
     ...over,
   };
 }
@@ -151,6 +153,37 @@ describe("StudioThread", () => {
     fireEvent.click(screen.getByRole("button", { name: /more like this/i }));
     expect(onReference).toHaveBeenCalledWith({ id: "img-1", url: "/img/x" });
     expect(onSelectImage).not.toHaveBeenCalled();
+  });
+
+  // Audit ST-F2/F3: a delivered-short turn with nothing in flight ALWAYS has a
+  // way forward, and server-side work never reads as "didn't finish".
+  it("a ready turn with zero images, no failures and nothing pending offers Retry", () => {
+    thread([turn()]);
+    expect(screen.getByText(/didn't finish/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /retry/i }));
+    expect(onRetryImages).toHaveBeenCalledWith("t1");
+  });
+
+  it("…but not while images are in flight locally", () => {
+    thread([turn()], { t1: 2 });
+    expect(screen.queryByRole("button", { name: /retry/i })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("status", { name: /generating image/i })).toHaveLength(2);
+  });
+
+  it("…nor while the server is filling it (spinner tiles instead)", () => {
+    thread([turn({ filling: true })]);
+    expect(screen.queryByRole("button", { name: /retry/i })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("status", { name: /generating image/i })).toHaveLength(2);
+  });
+
+  it("a mid-loop balance failure says so and offers Top up + Retry", () => {
+    const t = turn({ images: [{ id: "i1", url: "/img/1" }], failures: [{ code: "insufficient_balance", at: 1 }] });
+    thread([t]);
+    expect(screen.getByText(/balance ran out before/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /top up/i }));
+    expect(onTopUp).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /retry/i }));
+    expect(onRetryImages).toHaveBeenCalledWith("t1");
   });
 
   it("Retry on a failed reference turn re-sends WITH the reference", () => {

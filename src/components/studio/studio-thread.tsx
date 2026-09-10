@@ -190,9 +190,11 @@ export function StudioThread({
       ) : null}
 
       {turns.map((turn, i) => {
-        const pending = pendingByTurn[turn.id] ?? 0;
         const missing = turn.imagesRequested - turn.images.length;
-        const failed = turn.failures.length > 0;
+        // Server-side work (queue runner / durable task) shows as spinner
+        // tiles too — the wire's `filling` stands in for a local in-flight count.
+        const pending = pendingByTurn[turn.id] ?? (turn.filling ? missing : 0);
+        const balanceRanOut = turn.failures.some((f) => f.code === "insufficient_balance");
         const strikes = trailingContentDeclines(turns, i);
         return (
           <div key={turn.id} className="flex flex-col gap-2">
@@ -313,16 +315,31 @@ export function StudioThread({
               </div>
             ) : null}
 
-            {/* Generation-level failure on a delivered-short turn: platform-
-                failure framing (screen refusals included — never a violation). */}
-            {turn.status === "ready" && failed && missing > 0 && pending === 0 ? (
+            {/* A delivered-short turn with nothing in flight ALWAYS gets a way
+                forward (audit ST-F2) — whatever cut it short: a platform failure
+                (screen refusals included — never a violation), the wallet running
+                dry mid-loop (ST-F3), or the tab leaving before the loop ran. */}
+            {turn.status === "ready" && missing > 0 && pending === 0 ? (
               <div className={ASSISTANT_BUBBLE}>
                 <p>
-                  {turn.failures.some((f) => f.code === "screen_refused")
-                    ? "That one didn't come out usable — nothing was charged."
-                    : "That one failed on my end — nothing was charged. Want me to try again?"}
+                  {balanceRanOut
+                    ? "Your balance ran out before I could finish these — top up and I'll make the rest."
+                    : turn.failures.some((f) => f.code === "screen_refused")
+                      ? "That one didn't come out usable — nothing was charged."
+                      : turn.failures.length > 0
+                        ? "That one failed on my end — nothing was charged. Want me to try again?"
+                        : "This one didn't finish — want me to pick it back up?"}
                 </p>
-                <div className="mt-2">
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {balanceRanOut ? (
+                    <button
+                      type="button"
+                      onClick={onTopUp}
+                      className={cn(CHIP, "border-primary/50 bg-primary/10 text-primary hover:bg-primary/20")}
+                    >
+                      ✦ Top up
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     onClick={() => onRetryImages(turn.id)}

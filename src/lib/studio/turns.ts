@@ -34,6 +34,7 @@ import {
   toTurnRow,
   turnToWire,
   imageHashMap,
+  fillingTurnIds,
   type StudioSessionRow,
   type StudioTurnRow,
 } from "@/lib/studio/sessions";
@@ -635,6 +636,7 @@ async function insertTurn(
       failures: shape.failure ? [{ code: shape.failure, at: now }] : [],
       attempts: 0,
       nextAttemptAt: shape.nextAttemptAt,
+      leasedUntil: null,
       createdAt: now,
     };
     await tx.insert(studioTurn).values(raw);
@@ -708,7 +710,14 @@ export async function generateStudioTurnImage(
   });
 
   if (!result.ok) {
-    if (result.code === "generation_failed" || result.code === "screen_refused") {
+    // ST-F3: a mid-loop 402 is a short delivery too — record it, so BOTH
+    // callers (the client loop and the queue runner) leave a failure entry the
+    // thread renders, instead of a turn that quietly stops at 1 of 4.
+    if (
+      result.code === "generation_failed" ||
+      result.code === "screen_refused" ||
+      result.code === "insufficient_balance"
+    ) {
       await recordTurnFailure(userId, turn, result.code);
     }
     return result;
@@ -795,5 +804,6 @@ export async function turnWireById(
   if (!raw) return null;
   const turn = toTurnRow(raw);
   const ids = turn.referenceImageId ? [...turn.imageIds, turn.referenceImageId] : turn.imageIds;
-  return turnToWire(turn, await imageHashMap(userId, ids));
+  const live = await fillingTurnIds(userId, [turn]);
+  return turnToWire(turn, await imageHashMap(userId, ids), live.has(turn.id));
 }

@@ -28,6 +28,9 @@ export const STUDIO_FAILURE_CODES = [
   "screen_refused",
   "assistant_failed",
   "payment_timeout",
+  /** The wallet ran dry mid-loop (audit ST-F3): fewer images than requested,
+   *  said out loud — the thread offers Top up + Retry instead of going quiet. */
+  "insufficient_balance",
 ] as const;
 export type StudioFailureCode = (typeof STUDIO_FAILURE_CODES)[number];
 
@@ -70,6 +73,12 @@ export const studioTurnWireSchema = z.object({
    *  already client-known. Resolved like `images` (a deleted reference silently
    *  drops to null). Defaulted so pre-slice-3 payloads/fixtures keep parsing. */
   reference: z.object({ id: z.string(), url: z.string() }).nullable().default(null),
+  /** The SERVER is still producing this turn's images — the queue runner owns
+   *  the row (lease), or a durable render task is live (audit ST-F2/F5). The
+   *  client polls, shows spinner tiles, and must NOT offer Retry. */
+  filling: z.boolean().default(false),
+  /** ms — lets the client tell "left mid-flight" from "rendering right now". */
+  createdAt: z.number().default(0),
 });
 export type StudioTurnWire = z.infer<typeof studioTurnWireSchema>;
 

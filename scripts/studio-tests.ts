@@ -125,7 +125,7 @@ process.env.CHAR_FAKE_INFERENCE = fakeEnv(REPLY_READY);
 
 const { pgPool } = await import("@/lib/auth/db");
 const { getPublicImageCatalog } = await import("@/lib/images/image-catalog");
-const { credit, getBalance } = await import("@/lib/billing/wallet");
+const { adjust, credit, getBalance } = await import("@/lib/billing/wallet");
 const { handleStripeEvent } = await import("@/lib/billing/stripe");
 const { seedPromptsIfAbsent } = await import("@/lib/prompts/prompt-store");
 const { createStudioTurn, deriveStrikes, generateStudioTurnImage, TRAIT_CHANGE_REJECTED_REPLY } = await import("@/lib/studio/turns");
@@ -147,7 +147,7 @@ const imageUuid = async (ref: string): Promise<string> =>
 const turnUuid = async (ref: string): Promise<string> =>
   (await pgPool.query<{ id: string }>(`SELECT id FROM studio_turn WHERE short_id = $1`, [ref]))
     .rows[0]!.id;
-const { leaseDueStudioTurn, runQueuedStudioTurn, expireStaleStudioTurns } = await import(
+const { leaseDueStudioTurn, runQueuedStudioTurn, expireStaleStudioTurns, kickQueuedStudioTurns } = await import(
   "@/lib/studio/queue"
 );
 const { ensureStudioFreeGrant } = await import("@/lib/billing/promo/studio-free-grant");
@@ -1107,6 +1107,119 @@ async function run(): Promise<void> {
   } as unknown as Parameters<typeof handleStripeEvent>[0]);
   check("a PI with NO topup row credits NOTHING (Checkout double-credit guard)", strayPi.applied === false);
   check("…balance unchanged after the stray PI", (await getBalance(poor2Id)).balanceMicro === 5_000_000);
+
+  // ── Queue lease vs kick, run-time clamp, durable runner (audit ST-F3/F4/F5) ─
+  console.log("\nQueue: lease vs kick (F4), run-time clamp (F3), durable renders (F5)\n");
+  const p2Uuid = await turnUuid(p2Turn.id);
+  const leasedP2 = await leaseDueStudioTurn();
+  check("the kicked PI turn leases", leasedP2?.id === p2Uuid);
+  await kickQueuedStudioTurns(poor2Id);
+  const afterKick = await pgPool.query<{ next_attempt_at: string; leased_until: string | null }>(
+    `SELECT next_attempt_at, leased_until FROM studio_turn WHERE id = $1`,
+    [p2Uuid],
+  );
+  check(
+    "a payment kick does NOT pull a LEASED turn back to now (no second replica can re-run it)",
+    Number(afterKick.rows[0]?.next_attempt_at) > Date.now() + 5 * 60_000 &&
+      Number(afterKick.rows[0]?.leased_until) > Date.now(),
+    JSON.stringify(afterKick.rows[0]),
+  );
+  check("…and it is not leaseable again", (await leaseDueStudioTurn()) === null);
+  // The lease expiring (a runner that died) makes the row kickable again.
+  await pgPool.query(`UPDATE studio_turn SET leased_until = $1 WHERE id = $2`, [Date.now() - 1, p2Uuid]);
+  await kickQueuedStudioTurns(poor2Id);
+  const afterExpiredKick = await pgPool.query<{ next_attempt_at: string }>(
+    `SELECT next_attempt_at FROM studio_turn WHERE id = $1`,
+    [p2Uuid],
+  );
+  check("an EXPIRED lease is kicked normally", Number(afterExpiredKick.rows[0]?.next_attempt_at) <= Date.now());
+
+  // F3: the enqueue froze 4 images (settings), the wallet affords 2 → the turn
+  // admits to 2, delivers 2, records nothing — not "1–2 of 4" in silence.
+  await pgPool.query(`UPDATE studio_turn SET images_requested = 4 WHERE id = $1`, [p2Uuid]);
+  const p2Bal = (await getBalance(poor2Id)).balanceMicro;
+  // Just under 3 images: the assistant task's transient reserve fits in the
+  // remainder (< one image), so the turn runs live and clamps to 2.
+  await adjust({ userId: poor2Id, amountMicro: 3 * STD_PRICE - 1 - p2Bal, kind: "adjustment", source: "admin", refId: `clamp-${RUN}` });
+  const leasedP2b = await leaseDueStudioTurn();
+  check("the turn leases again", leasedP2b?.id === p2Uuid);
+  if (leasedP2b) await runQueuedStudioTurn(leasedP2b);
+  const p2Detail = await asJson(await poor2.fetch(`/api/studio/sessions/${p2Session.id}`));
+  const p2Fired = (p2Detail.turns as (Turn & { filling: boolean })[]).find((t) => t.id === p2Turn.id);
+  check(
+    "the runner clamps imagesRequested to what the wallet affords (2 of the frozen 4)",
+    p2Fired?.status === "ready" && p2Fired.imagesRequested === 2,
+    JSON.stringify({ status: p2Fired?.status, requested: p2Fired?.imagesRequested, balance: (await getBalance(poor2Id)).availableMicro }),
+  );
+  check(
+    "…delivers exactly those, with NO failure entry",
+    !!p2Fired && p2Fired.images.length === 2 && p2Fired.failures.length === 0,
+    JSON.stringify({ images: p2Fired?.images.length, failures: p2Fired?.failures }),
+  );
+  const p2Lease = await pgPool.query<{ leased_until: string | null }>(`SELECT leased_until FROM studio_turn WHERE id = $1`, [p2Uuid]);
+  check("the lease is released when the run exits", p2Lease.rows[0]?.leased_until === null);
+  check("…so the wire no longer says filling", p2Fired?.filling === false);
+
+  // F3: a mid-loop 402 leaves a failure entry — in the ONE per-image entry
+  // point both the client loop and the runner call. (Re-open the turn by one
+  // image; the wallet now holds < one image.)
+  await pgPool.query(`UPDATE studio_turn SET images_requested = 3 WHERE id = $1`, [p2Uuid]);
+  const shortRes = await generateStudioTurnImage(poor2Id, p2Turn.id);
+  check("a broke per-image request is insufficient_balance", !shortRes.ok && shortRes.code === "insufficient_balance");
+  const p2Short = (
+    (await asJson(await poor2.fetch(`/api/studio/sessions/${p2Session.id}`))).turns as Turn[]
+  ).find((t) => t.id === p2Turn.id);
+  check(
+    "…and the turn carries an insufficient_balance failure entry (the thread says so)",
+    !!p2Short && p2Short.failures.some((f) => f.code === "insufficient_balance"),
+    JSON.stringify(p2Short?.failures),
+  );
+
+  // F5: the runner renders DURABLY — a provider past the deadline hands the
+  // job to the sweeper (one task row, no per-retry re-submission), the wire
+  // says `filling` meanwhile, and the sweep attaches the image to the turn.
+  process.env.CHAR_FAKE_INFERENCE = fakeEnv(
+    JSON.stringify({ ...JSON.parse(REPLY_READY), imagePrompt: "portrait FAKE_IMAGE_PENDING", useReference: false }),
+  );
+  const { sweepImageRenderTasks } = await import("@/lib/images/render-tasks");
+  const qDurableId = randomUUID();
+  await pgPool.query(
+    `INSERT INTO studio_turn (id, short_id, session_id, user_id, seq, user_text, status, images_requested,
+       image_ids, failures, attempts, next_attempt_at, created_at)
+     VALUES ($1, ${shortIdSql()}, $2, $3, 91, 'queued, slow provider', 'queued', 1, '[]'::jsonb, '[]'::jsonb, 0, $4, $5)`,
+    [qDurableId, await sessionUuid(poor2Id, p2Session.id), poor2Id, Date.now() - 1000, Date.now()],
+  );
+  await fund(poor2Id, STD_PRICE + 10_000);
+  const leasedDurable = await leaseDueStudioTurn();
+  check("the slow-provider queued turn leases", leasedDurable?.id === qDurableId);
+  if (leasedDurable) await runQueuedStudioTurn(leasedDurable);
+  const durableTasks = await pgPool.query<{ status: string }>(
+    `SELECT status FROM image_render_task WHERE user_id = $1 AND origin = 'studio_turn' AND origin_ref = $2`,
+    [poor2Id, qDurableId],
+  );
+  check(
+    "the runner's render went durable: exactly ONE live task row, no retry re-submissions",
+    durableTasks.rows.length === 1 && durableTasks.rows[0]?.status !== "failed",
+    JSON.stringify(durableTasks.rows),
+  );
+  const durableShort = await shortIdOf(pgPool, "studio_turn", qDurableId);
+  const pendingWire = ((await asJson(await poor2.fetch(`/api/studio/sessions/${p2Session.id}`))).turns as (Turn & { filling: boolean })[])
+    .find((t) => t.id === durableShort);
+  check(
+    "…the wire reports the turn as FILLING (no Retry chip, spinner tiles) with no failure entry",
+    pendingWire?.status === "ready" && pendingWire.filling === true && pendingWire.images.length === 0 && pendingWire.failures.length === 0,
+    JSON.stringify(pendingWire),
+  );
+  const sweptStudio = await sweepImageRenderTasks();
+  check("the sweeper delivers the job", sweptStudio.delivered >= 1, JSON.stringify(sweptStudio));
+  const deliveredWire = ((await asJson(await poor2.fetch(`/api/studio/sessions/${p2Session.id}`))).turns as (Turn & { filling: boolean })[])
+    .find((t) => t.id === durableShort);
+  check(
+    "…attaching the image to the turn; filling drops",
+    deliveredWire?.images.length === 1 && deliveredWire.filling === false,
+    JSON.stringify(deliveredWire),
+  );
+  process.env.CHAR_FAKE_INFERENCE = fakeEnv(REPLY_READY);
 
   // ── Session delete keeps images ────────────────────────────────────────────
   console.log("\nThread-only delete\n");

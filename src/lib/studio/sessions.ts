@@ -20,6 +20,7 @@ import { nowMs } from "@/lib/now";
 import { emitJobEvent } from "@/lib/analytics/job-lifecycle";
 import { imagePath } from "@/lib/images/urls";
 import { findUserImage } from "@/lib/images/library";
+import { hasLiveRenderTask } from "@/lib/images/render-tasks";
 import {
   studioAssistantBlobSchema,
   imageIdListSchema,
@@ -83,6 +84,8 @@ export interface StudioTurnRow {
   failures: StudioTurnFailure[];
   attempts: number;
   nextAttemptAt: number | null;
+  /** Queue-runner ownership deadline (audit ST-F4); null = unleased. */
+  leasedUntil: number | null;
   createdAt: number;
 }
 
@@ -139,6 +142,7 @@ export function toTurnRow(r: RawTurn): StudioTurnRow {
     failures: failureListSchema.parse(r.failures),
     attempts: r.attempts,
     nextAttemptAt: r.nextAttemptAt,
+    leasedUntil: r.leasedUntil,
     createdAt: r.createdAt,
   };
 }
@@ -167,6 +171,8 @@ export function sessionToWire(s: StudioSessionRow): StudioSessionWire {
 export function turnToWire(
   t: StudioTurnRow,
   byId: Map<string, { hash: string; ref: string }>,
+  /** A live durable render task owns a missing image (`fillingTurnIds`). */
+  liveTask = false,
 ): StudioTurnWire {
   const images: { id: string; url: string }[] = [];
   for (const id of t.imageIds) {
@@ -186,7 +192,21 @@ export function turnToWire(
     images,
     failures: t.failures,
     reference: refRow ? { id: refRow.ref, url: imagePath(refRow.hash) } : null,
+    filling: t.status === "ready" && ((t.leasedUntil ?? 0) > nowMs() || liveTask),
+    createdAt: t.createdAt,
   };
+}
+
+/** Which of these turns have a live durable render task (a 202'd image the
+ *  sweeper will still attach). Only short READY turns can — usually none, so
+ *  this is at most one cheap indexed read per such turn. */
+export async function fillingTurnIds(userId: string, turns: StudioTurnRow[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (const t of turns) {
+    if (t.status !== "ready" || t.imageIds.length >= t.imagesRequested) continue;
+    if (await hasLiveRenderTask(userId, "studio_turn", t.id)) out.add(t.id);
+  }
+  return out;
 }
 
 /** internal id → { hash, humane ref } for the OWNER's non-refused images
@@ -459,13 +479,14 @@ export async function getStudioSessionTurns(
     .where(eq(studioTurn.sessionId, session.id))
     .orderBy(studioTurn.seq);
   const turns = raw.map(toTurnRow);
+  const live = await fillingTurnIds(userId, turns);
   const hashById = await imageHashMap(
     userId,
     turns.flatMap((t) =>
       t.referenceImageId ? [...t.imageIds, t.referenceImageId] : t.imageIds,
     ),
   );
-  return turns.map((t) => turnToWire(t, hashById));
+  return turns.map((t) => turnToWire(t, hashById, live.has(t.id)));
 }
 
 export async function renameStudioSession(

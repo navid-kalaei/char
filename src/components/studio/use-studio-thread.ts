@@ -47,9 +47,22 @@ async function awaitImageTask(taskId: string, signal: AbortSignal): Promise<{ id
     return task.status === "delivered" ? task.image : null;
   }
 }
-/** Keep polling this long after the last queued sighting — covers the runner
- *  filling a just-unqueued turn's images server-side. */
-const QUEUE_POLL_TAIL_MS = 3 * 60_000;
+/** A ready turn short of images with nothing in flight, no failure entry and
+ *  no server-side work (`filling`) is STRANDED — the tab left mid-turn before
+ *  the image loop ran (audit ST-F2). Older than this it is resumed on mount;
+ *  younger, only the Retry chip offers it, because another tab's in-request
+ *  loop (≤ the route's 120 s maxDuration) may still own those images. */
+export const STRANDED_AFTER_MS = 3 * 60_000;
+
+export function isStrandedTurn(t: StudioTurnWire, now: number): boolean {
+  return (
+    t.status === "ready" &&
+    t.imagesRequested > t.images.length &&
+    t.failures.length === 0 &&
+    !t.filling &&
+    now - t.createdAt > STRANDED_AFTER_MS
+  );
+}
 
 export type SendResult = { ok: true; queued: boolean } | { ok: false; message: string };
 
@@ -100,8 +113,6 @@ export function useStudioThread(args: {
   const [streamingReply, setStreamingReply] = useState<string | null>(null);
   const [pendingByTurn, setPendingByTurn] = useState<Readonly<Record<string, number>>>({});
 
-  const lastQueuedSeenAt = useRef(0);
-
   const {
     data,
     error,
@@ -109,17 +120,12 @@ export function useStudioThread(args: {
   } = useApiQuery(detailKey(sessionRef), DetailSchema, {
     fallbackData: { session: args.fallback.session, turns: args.fallback.turns },
     revalidateOnFocus: false,
-    // Poll while a queued turn waits on payment — and for a tail window after,
-    // while the background runner fills the fired turn's images server-side.
+    // Poll while a queued turn waits on payment, and while the server is still
+    // producing a turn's images (`filling`: the queue runner's lease or a live
+    // durable render task) — the wire says so, no tail-window guessing.
     refreshInterval: (latest) => {
       const turns = latest?.turns ?? [];
-      const hasQueued = turns.some((t) => t.status === "queued");
-      if (hasQueued) lastQueuedSeenAt.current = Date.now();
-      const incompleteReady = turns.some(
-        (t) => t.status === "ready" && t.images.length < t.imagesRequested,
-      );
-      const inTail = Date.now() - lastQueuedSeenAt.current < QUEUE_POLL_TAIL_MS;
-      return hasQueued || (incompleteReady && inTail) ? QUEUE_POLL_MS : 0;
+      return turns.some((t) => t.status === "queued" || t.filling) ? QUEUE_POLL_MS : 0;
     },
   });
 
@@ -402,6 +408,19 @@ export function useStudioThread(args: {
     },
     [data, runTurnImages],
   );
+
+  // ST-F2: resume a stranded turn's image loop once per mount (the LLM half
+  // was paid for; the images were never even requested). Tracked per turn id
+  // so a revalidate mid-loop cannot fire it twice.
+  const resumedRef = useRef(new Set<string>());
+  useEffect(() => {
+    const now = Date.now();
+    for (const t of data?.turns ?? []) {
+      if (resumedRef.current.has(t.id) || !isStrandedTurn(t, now)) continue;
+      resumedRef.current.add(t.id);
+      runTurnImages(t);
+    }
+  }, [data, runTurnImages]);
 
   return {
     session: data?.session ?? args.fallback.session,

@@ -10,7 +10,7 @@
 // merely accelerates that to "immediately after payment". A turn still queued
 // after STALE_MS fails as payment_timeout (nothing was ever charged).
 
-import { and, eq, lte, sql } from "drizzle-orm";
+import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import { toSessionRow } from "@/lib/studio/sessions";
 import { db } from "@/db/index";
 import { studioSession, studioTurn } from "@/db/schema/studio";
@@ -46,24 +46,37 @@ const IMAGE_RETRIES = 2;
  * the next runner tick fires it. Called from the payment webhooks; NEVER
  * throws (a studio bug must not 500 a money webhook) and is idempotent — a
  * Stripe redelivery just re-runs a no-op UPDATE.
+ *
+ * A LEASED row is skipped (audit ST-F4): a kick landing while replica A is
+ * mid-derive must not hand the same turn to replica B — that was a second
+ * user-metered LLM charge and 2×N renders. The lease expiring (runner crash)
+ * makes the row due again on its own.
  */
 export async function kickQueuedStudioTurns(userId: string): Promise<void> {
   try {
+    const now = nowMs();
     await db
       .update(studioTurn)
-      .set({ nextAttemptAt: nowMs() })
-      .where(and(eq(studioTurn.userId, userId), eq(studioTurn.status, "queued")));
+      .set({ nextAttemptAt: now })
+      .where(
+        and(
+          eq(studioTurn.userId, userId),
+          eq(studioTurn.status, "queued"),
+          or(isNull(studioTurn.leasedUntil), lte(studioTurn.leasedUntil, now)),
+        ),
+      );
   } catch (err) {
     reportError("studio.queue/kick", err);
   }
 }
 
 /** Lease ONE due queued turn (fleet-safe): pushes its wake time out by the
- *  lease window so no sibling instance picks it up mid-run. */
+ *  lease window so no sibling instance picks it up mid-run, and stamps
+ *  `leased_until` so a payment kick cannot pull it back in either. */
 export async function leaseDueStudioTurn(): Promise<StudioTurnRow | null> {
   const now = nowMs();
   const res = await db.execute<Record<string, unknown>>(sql`
-    UPDATE ${studioTurn} SET next_attempt_at = ${now + LEASE_MS}
+    UPDATE ${studioTurn} SET next_attempt_at = ${now + LEASE_MS}, leased_until = ${now + LEASE_MS}
     WHERE id = (
       SELECT id FROM ${studioTurn}
       WHERE status = 'queued' AND next_attempt_at <= ${now}
@@ -126,8 +139,21 @@ async function failTurn(turn: StudioTurnRow, code: "assistant_failed" | "payment
 /**
  * Run one leased queued turn end-to-end. Every failure path either re-queues
  * (balance still short, rate limited) or fails the turn — never throws out.
+ * The lease is released on EVERY exit (finally): while it is held the wire
+ * reports the turn as `filling`, so the client polls and shows spinner tiles
+ * instead of a Retry chip for images the runner is still making.
  */
 export async function runQueuedStudioTurn(turn: StudioTurnRow): Promise<void> {
+  try {
+    await runLeasedTurn(turn);
+  } finally {
+    await updateQueuedTurn(turn, { leasedUntil: null }).catch((err: unknown) =>
+      reportError("studio.queue/unlease", err),
+    );
+  }
+}
+
+async function runLeasedTurn(turn: StudioTurnRow): Promise<void> {
   try {
     const session = await sessionForTurn(turn);
     if (!session) return; // session cascade-deleted the turn under us — done
@@ -154,12 +180,17 @@ export async function runQueuedStudioTurn(turn: StudioTurnRow): Promise<void> {
     }
     await updateQueuedTurn(turn, { attempts: attempt });
 
+    // ST-F3: the enqueue froze the SETTINGS count (the wallet was empty, so no
+    // clamp was possible then). Clamp here, like the live path does, so a $2
+    // top-up on a 4-image tier makes 1–2 images the turn ADMITS to, not 1–2 of
+    // 4 with silence about the rest. >= 1 is established by the check above.
+    const affordable = Math.max(1, Math.floor(availableMicro / priceMicro));
     const outcome = await deriveAssistant(
       turn.userId,
       {
         session,
         tier,
-        imagesPerTurn: turn.imagesRequested,
+        imagesPerTurn: Math.min(turn.imagesRequested, affordable),
         referenceImageId: turn.referenceImageId,
       },
       turn.userText,
@@ -234,8 +265,11 @@ export async function runQueuedStudioTurn(turn: StudioTurnRow): Promise<void> {
       let done = false;
       for (let r = 0; r <= IMAGE_RETRIES && !done; r++) {
         // Ref-keyed since §10 A2 — `turn.id` is the uuid PK the queue works in.
-        const res = await generateStudioTurnImage(turn.userId, turn.shortId);
-        if (res.ok) done = true;
+        // Durable (ST-F5): a provider past the deadline hands the job to the
+        // sweeper, which attaches the image to this turn — instead of a refund
+        // and a fresh job per retry with the first ones still rendering.
+        const res = await generateStudioTurnImage(turn.userId, turn.shortId, { durable: true });
+        if (res.ok || res.code === "pending") done = true;
         else if (
           (res.code === "rate_limited" || res.code === "busy") &&
           res.retryAfterSec &&

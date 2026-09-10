@@ -134,6 +134,12 @@ export const studioTurn = pgTable(
     // nextAttemptAt to "now" when a payment credits; the runner leases due rows.
     attempts: integer().default(0).notNull(),
     nextAttemptAt: bigint("next_attempt_at", { mode: "number" }),
+    // The runner that owns this row, as a deadline (audit ST-F4): set on lease,
+    // cleared when the run exits. A payment kick pulls next_attempt_at to now
+    // ONLY for unleased rows, so a webhook landing mid-derive on one replica
+    // cannot hand the same turn to a second one. Also what the wire's
+    // `filling` reads while the runner renders a fired turn's images.
+    leasedUntil: bigint("leased_until", { mode: "number" }),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
   },
   (table) => [

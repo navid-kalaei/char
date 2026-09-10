@@ -238,7 +238,10 @@ fresh session): [`feature-prompts.md`](../archive/studio/feature-prompts.md).
   client; the reference column is migration 0045)**, `image_ids`
   JSONB with **deliberately no FK** to `generated_image`, `failures` JSONB,
   and the queue fields (`attempts`, `next_attempt_at` + a partial lease index
-  on `status='queued'`).
+  on `status='queued'`, and `leased_until` — migration 0085 — the runner's
+  lease stamp: a payment kick skips a row whose lease is live, and the wire's
+  `filling` flag on a short `ready` turn is derived from it plus a live
+  `image_render_task`).
 - `studio_active` — per-character resume pointer (chat_active's twin).
 
 ### Invariants
@@ -273,7 +276,10 @@ fresh session): [`feature-prompts.md`](../archive/studio/feature-prompts.md).
   re-checks the balance and runs the same pipeline as the HTTP route; a
   periodic balance re-check makes ANY credit rail fire it within ~2 min even
   without a kick; >24h queued → `failed`/`payment_timeout` (the reaper rides
-  the same loop).
+  the same loop). The runner clamps `imagesRequested` at run time to what the
+  balance affords, renders `{ durable: true }` like the HTTP route, and a 402
+  mid-loop (either path) is recorded as an `insufficient_balance` failure
+  entry — never a silent short delivery (audit ST-F3/ST-F4/ST-F5).
 - **Failures never charge** — inherited by construction: every image goes
   through `generateImage()` (reserve → generate → screen → settle/release)
   unchanged.
