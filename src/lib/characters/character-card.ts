@@ -28,6 +28,9 @@
 import { z } from "zod";
 import type { SamplingOverride } from "@/lib/inference/sampling";
 import { MAX_DEPTH_SOURCE_CHARS, depthSourceTooLong } from "@/lib/text-limits";
+// Pure + client-safe, like this module: the ONE lexical adult floor (audit
+// ST-F1 / C-L1), shared with the pinned visual's `age_look`.
+import { detectMinorMarker } from "@/lib/images/visual-identity";
 
 export const DEPTH_PROMPT_ROLES = ["system", "user", "assistant"] as const;
 export type DepthPromptRole = (typeof DEPTH_PROMPT_ROLES)[number];
@@ -112,6 +115,11 @@ const TALKATIVENESS_DEFAULT = 0.5;
 const cappedText = (label: string) =>
   z.string().max(MAX_DEPTH_SOURCE_CHARS, depthSourceTooLong(label));
 
+/** The 18+ floor on a free-text age (C-L1). Exported for the creator's
+ *  identity-stage schema so the blueprint fails BEFORE a card lands. */
+export const ADULT_ONLY = "must describe an adult";
+export const adultAge = (s: string): boolean => detectMinorMarker(s, { digits: true }) === null;
+
 /**
  * The per-character sampling override, as it arrives at ANY boundary (form
  * payload, stored card JSONB). One schema, mirroring {@link SamplingValues} in
@@ -163,7 +171,10 @@ export const CharacterCardInputSchema = z.object({
   sampling: SamplingOverrideSchema.optional(),
   identity: z
     .object({
-      age: cappedText("Age").optional(),
+      // Free text ("34", "late 20s", "ageless") with the 18+ floor in CODE
+      // (audit C-L1): "15" / "fifteen" is refused at every card boundary —
+      // the editor, the creator's card PATCH, the built card's identity stage.
+      age: cappedText("Age").refine(adultAge, ADULT_ONLY).optional(),
       pronouns: cappedText("Pronouns").optional(),
       hook: cappedText("Hook").optional(),
     })

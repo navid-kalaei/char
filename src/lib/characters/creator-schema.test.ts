@@ -8,6 +8,7 @@ import {
   SUGGESTION_PRICES_MICRO,
   creatorDealEstimate,
   creatorGreetingsResultSchema,
+  creatorIdentityResultSchema,
 } from "@/lib/characters/creator-schema";
 
 // The drift guard fragility rule 3 prescribes, for the two flat per-action
@@ -101,5 +102,21 @@ describe("finishedProse — the truncation guard", () => {
   });
   it("still rejects prose cut off mid-sentence", () => {
     expect(greeting("she reaches for the door and then")).toBe(false);
+  });
+});
+
+// Audit C-L1: the identity stage's free-text age carries the card's 18+ floor,
+// so a steered blueprint fails the stage instead of landing a minor-aged card.
+describe("creatorIdentityResultSchema age floor", () => {
+  const base = { name: "Maren Voss", pronouns: "she/her", hook: "she owes you", tags: ["coastal"] };
+  it("keeps adult free-text ages", () => {
+    for (const age of ["34", "late 20s", "ageless"]) {
+      expect(creatorIdentityResultSchema.safeParse({ ...base, age }).success, age).toBe(true);
+    }
+  });
+  it("refuses a minor", () => {
+    for (const age of ["16", "seventeen"]) {
+      expect(creatorIdentityResultSchema.safeParse({ ...base, age }).success, age).toBe(false);
+    }
   });
 });

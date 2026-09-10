@@ -8,7 +8,7 @@
 
 import { z } from "zod";
 import { visualIdentitySchema } from "@/lib/images/visual-identity";
-import { CharacterCardInputSchema } from "@/lib/characters/character-card";
+import { ADULT_ONLY, CharacterCardInputSchema, adultAge } from "@/lib/characters/character-card";
 
 /**
  * Guard-rail ceiling on an idea sentence, in characters. Not a product limit —
@@ -574,8 +574,10 @@ export const creatorBuildAcceptedWireSchema = z.object({
  */
 export const creatorIdentityResultSchema = z.object({
   name: z.string().trim().min(1).max(80),
-  /** Free text on purpose — "34", "late 20s", "ageless" are all real answers. */
-  age: z.string().trim().max(32),
+  /** Free text on purpose — "34", "late 20s", "ageless" are all real answers —
+   *  with the card's 18+ floor (C-L1): a steered "16" fails the stage here,
+   *  before the card write would have refused it. */
+  age: z.string().trim().max(32).refine(adultAge, ADULT_ONLY),
   pronouns: z.string().trim().max(32),
   /** The italic you↔character angle (regenerated even when a suggestion seeded
    *  it — the identity stage owns the final wording). */
