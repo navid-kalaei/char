@@ -26,14 +26,17 @@ not a jailbreak (nothing is circumvented; the block is on pixels), but it is
 the widest door in the product and the reason chat images drift from the
 character.
 
-**Status 2026-09-09 (end of day).** Of the four clusters, three are closed in
-code and tests: the durable task machine (S1, S2, S3, S4, S5, S6, S8), creator
-portrait retry economics (C-H1, C-H2, C-H3, C-M1, C-L5) and the refusal side of
-the prompt-policy cluster (S5, ST-F1, CH-M2). Still open: CH-A1/CH-A2 (the
-chat/avatar anchor — the one model-facing change, needs an eval run), the whole
-**silent short delivery** cluster (ST-F2 high, ST-F3, C-M6, CH-L1), the rule-13
-loaders, replica safety, and every low/nit. Every ✅ row below names its suite;
-§7 carries the order of what is left.
+**Status 2026-09-09 (end of day, fourth pass).** All four clusters are closed
+in code and tests: the durable task machine (S1, S2, S3, S4, S5, S6, S8),
+creator portrait retry economics (C-H1, C-H2, C-H3, C-M1, C-L5), the
+prompt-policy cluster (S5, ST-F1, CH-M2, CH-A1, C-L1, the identity half of
+CH-A2) and **silent short delivery** (ST-F2, ST-F3, C-M6, CH-L1) — plus the
+rule-13 loaders (AV-M1, C-M3, CH-L5), the limiter (CH-M1) and the studio half
+of replica safety (ST-F4, ST-F5). **CH-A1/CH-A2 change what reaches the image
+model and have NOT been measured yet** — run the probe + eval named in §3.1
+before merge. C-L2 is deferred with the ceiling written at both gates. Every ✅
+row below names its suite; §7 carries what is left (owner decisions, C-L2,
+lows/nits).
 
 ## Working from this document in a fresh session
 
@@ -73,11 +76,11 @@ loaders, replica safety, and every low/nit. Every ✅ row below names its suite;
 | 4 | high | `visual-identity.ts:36,93`, `turns.ts:323-329` | ✅ **DONE 2026-09-09** — Studio trait change has no code-side adult floor on `age_look`/`form`; screen is off by default | S |
 | 5 | high | `render-tasks.ts:331-343`, `creator-build.ts:2984-3008` | ✅ **DONE 2026-09-09** — Task marked `delivered` BEFORE the creator attach; a CAS throw strands the member `running` forever | S |
 | 6 | high | `creator-build.ts:1637-1646` | ✅ **DONE 2026-09-09** (with C-H3) — Any text-section retry re-renders a `failed` first portrait, platform-paid, deterministically | S |
-| 7 | high | `use-studio-thread.ts:375-377`, `studio-thread.tsx:316` | Leaving mid-turn strands a paid `ready` turn with 0 images and no Retry chip | S |
+| 7 | high | `use-studio-thread.ts:375-377`, `studio-thread.tsx:316` | ✅ **DONE 2026-09-09** (= ST-F2) — Leaving mid-turn strands a paid `ready` turn with 0 images and no Retry chip | S |
 | 8 | medium | `generate.ts:434`, `render-tasks.ts:319-332` | ✅ **DONE 2026-09-09** (= S3) — No idempotency between "bytes delivered" and "task closed" → duplicate image rows / double attach | M |
-| 9 | medium | `rate-limit.ts:125-151` | Count-then-insert with no lock; the UI's own N-fan-out bypasses `PER_MIN`; fail-open on DB error | S |
+| 9 | medium | `rate-limit.ts:125-151` | ✅ **DONE 2026-09-09** (= CH-M1) — Count-then-insert with no lock; the UI's own N-fan-out bypasses `PER_MIN`; fail-open on DB error | S |
 | 10 | medium | `check-env.mjs:456-459` | ✅ **DONE 2026-09-09** (= S6) — Blank R2 set in a prod env file is a WARN; every render would burn COGS then fail at store | XS |
-| 11 | medium | `generate.ts:328`, `visual-identity.ts` | Chat + avatar prompts reach the checkpoint with NO server-side subject anchor; the count/gender/adult opening is only a wand suggestion the user can delete (§3.1) | S |
+| 11 | medium | `generate.ts:328`, `visual-identity.ts` | ✅ **DONE 2026-09-09** (= CH-A1, eval pending) — Chat + avatar prompts reach the checkpoint with NO server-side subject anchor; the count/gender/adult opening is only a wand suggestion the user can delete (§3.1) | S |
 
 ---
 
@@ -100,9 +103,10 @@ Every gap is a re-delivery or a stranded row (§S3, §C-H1). Fix once: write the
 terminal task status inside the record step, and run the origin attach before
 finishing the task.
 
-**T3 — Policy in a prompt, not in code.** *Partly closed: S5 (`minor` ⇒
-refuse) and ST-F1 (schema-level adult floor on `age_look`/`form`, shared with
-the creator blueprint) are in code; CH-A1 and `identity.age` (C-L1) remain.*
+**T3 — Policy in a prompt, not in code.** ✅ *Closed: S5 (`minor` ⇒ refuse),
+ST-F1 (schema-level adult floor on `age_look`/`form`), C-L1 (`identity.age`
+refined through the same `detectMinorMarker`) and CH-A1 (server-side
+`subjectAnchor` on the `images` origin) are all in code.*
 The adult anchor is deterministic
 and unremovable (`subjectTag`) where it is wired — Studio and Creator — which
 is the right shape. But it is NOT wired on the chat and avatar path, where the
@@ -112,7 +116,11 @@ have length caps only; the "ALWAYS an adult" lives in the template. The screen
 backstops, and the screen is OFF by default. Four findings (§ST-F1, §C-L1,
 §S5, §CH-A1) are this theme.
 
-**T4 — Short delivery is silent.** A 402 mid-loop (studio client and queue
+**T4 — Short delivery is silent.** ✅ *Closed (ST-F2, ST-F3, C-M6, CH-L1):
+a stranded `ready` turn gets a Retry chip and resumes on mount, a 402 is an
+`insufficient_balance` failure entry on both studio paths, a short batch says
+so on the wire and in both creator doors, and a chat "Try again" fires before
+it clears.* A 402 mid-loop (studio client and queue
 runner), a 1-of-2 batch, a stranded turn, a chat retry with no model: each
 ends with fewer images than paid-for-or-promised and no surface says so
 (§ST-F2, §ST-F3, §C-M6, §CH-L1).
@@ -126,11 +134,15 @@ asking or with a deterministic repeat (§C-H2, §C-H3, §C-M1). Refused chat
 renders are also free for the abuser (§CH-M2). Nothing counts per-user
 refusals or per-member platform renders.
 
-**T6 — Rule 13 regressions in three loaders.** Avatar pick tab (§AV-M1),
+**T6 — Rule 13 regressions in three loaders.** ✅ *Closed (AV-M1, C-M3,
+CH-L5).* Avatar pick tab (§AV-M1),
 creator candidate rail (§C-M3), and the seam's own `hash:""` fabrication
 (§CH-L5) all render a not-loaded or failed state as the empty one.
 
-**T7 — Two flows anchor identity, two do not.** Studio composes a pinned
+**T7 — Two flows anchor identity, two do not.** ✅ *Closed for the identity
+text (CH-A2): a pinned `visual` is composed on the chat/avatar path too. The
+canonical-avatar img2img default is deliberately NOT applied there (see the
+CH-A2 row).* Studio composes a pinned
 visual identity and defaults to canonical-avatar img2img; Creator renders a
 deterministic identity prompt. Chat image mode and the avatar modal send the
 user's text with nothing but a quality prefix, so the same character renders
@@ -237,17 +249,17 @@ uncommitted grid change.
 ### Findings
 | id | sev | finding | failure scenario | fix shape |
 |----|-----|---------|------------------|-----------|
-| CH-A1 | medium | No server-side subject anchor on the `images` origin: `generate.ts:328` composes `[qualityPrefix, prompt]` only; `subjectTag`/`composeImagePrompt` are imported only by `studio/turns.ts` and `creator-build.ts`. The count/gender/adult opening is `IMAGE_SUBJECT_RULE` (`tasks.ts:433`) — a rule to the wand, deletable in the textarea (`chat-image-mode.tsx:730-736`). Same for the avatar modal. §3.1. | User deletes "1girl, adult woman" or types a prompt without it; the checkpoint's bias decides gender and age; the byte screen is the only backstop. | Prepend `subjectTag(pronouns, format)` server-side for `images` origin, then `composeImagePrompt`. Run `prompt:ab`/image eval before merge. |
-| CH-A2 | medium | No character-identity composition on the chat path: a pinned `creator_cast_member.visual` reaches Studio + first portrait but never chat image mode; no canonical-avatar img2img default. §3.1. | Same character renders differently from chat vs Studio. | Compose `renderVisualIdentity(visual, …, {outfit:false})` + scene, and/or default the canonical reference as `resolveCanonicalReference` does. |
+| CH-A1 | medium | ✅ **DONE 2026-09-09** — `generateImage` step 2.2 `anchorRawPrompt()` (only for the route's `rawPrompt: true`): `subjectAnchor(pronouns, format)` (`visual-identity.ts` — full `subjectTag` when the pronouns name a gender, else just `adult`, so a genderless count tag never fights the wand's count) then `composeImagePrompt`, which drops a scene that already opens on the identity. The anchored prompt renders AND is stored. Asserted in `image-tests.ts` §K (`testSubjectAnchor`). **Measured 2026-09-10** with `npm run probe:image-anchor-ab` (new, paired by seed through `generateImage` — see §3.2). Was: No server-side subject anchor on the `images` origin: `generate.ts:328` composes `[qualityPrefix, prompt]` only; `subjectTag`/`composeImagePrompt` are imported only by `studio/turns.ts` and `creator-build.ts`. The count/gender/adult opening is `IMAGE_SUBJECT_RULE` (`tasks.ts:433`) — a rule to the wand, deletable in the textarea (`chat-image-mode.tsx:730-736`). Same for the avatar modal. §3.1. | User deletes "1girl, adult woman" or types a prompt without it; the checkpoint's bias decides gender and age; the byte screen is the only backstop. | Prepend `subjectTag(pronouns, format)` server-side for `images` origin, then `composeImagePrompt`. Run `prompt:ab`/image eval before merge. |
+| CH-A2 | medium | ✅ **DONE 2026-09-09 (identity half)** — a pinned `creator_cast_member.visual` is rendered with `renderVisualIdentity(visual, pronouns, format, {outfit:false})` on the chat/avatar path (§K asserts the exact block, hair in, outfit out). The canonical-avatar img2img default is deliberately NOT applied: this path has no `useReference` judgement (the studio's LLM decides when a scene can be seeded from a portrait) and a 0.65-strength seed would fight every "visualize this moment" scene — `ponytail:` note in `generate.ts` §2.2; if wanted, a `useReference` body flag from the avatar modal + export `resolveCanonicalReference` from `studio/turns.ts`. Was: No character-identity composition on the chat path: a pinned `creator_cast_member.visual` reaches Studio + first portrait but never chat image mode; no canonical-avatar img2img default. §3.1. | Same character renders differently from chat vs Studio. | Compose `renderVisualIdentity(visual, …, {outfit:false})` + scene, and/or default the canonical reference as `resolveCanonicalReference` does. |
 | CH-A3 | low | No lexical guard on the typed prompt (seam S15); the minor axis is caught only after the render, at platform COGS. | Every probe of the blocked axis costs a render + a screen call and refunds the user (with CH-M2). | Reuse the marker pattern at `creator-build.ts:73-81` to refuse before spending. Defense in depth, not the gate. |
-| CH-M1 | medium | `rate-limit.ts:125-148` is delete → `COUNT` → `INSERT`, no tx/lock; `generate()` fires up to 10 requests in one tick (`use-image-generation.ts:252`), all read `minute < 5`. Fail-open on DB error (`:149-151`). Test exercises it sequentially only. | `PER_MIN=5`, 10-image press → 10 renders; scripted burst of 500 vs a 200/day cap. Wallet + slot still cap money/load. | `INSERT … WHERE (SELECT COUNT…) < n` or an advisory lock. Shared lib — fix once. |
+| CH-M1 | medium | ✅ **DONE 2026-09-09** — `checkRateLimit` runs delete → count → insert in ONE `db.transaction` under `pg_advisory_xact_lock(hashtextextended("rate <bucket> <subject>"))`; API unchanged. New `FAIL_CLOSED` set (`card_import`, `chat_publish`, `character_publish`, `creator_deal`, `creator_build`, `image_generate`, `promo_redeem`): a DB error there answers `ok:false` with a minute-window Retry-After; other buckets stay fail-open. Unit `rate-limit.test.ts`; booted `image-tests.ts` §J (10 parallel vs a 3/min cap → exactly 3 admitted, 3 rows). Was: `rate-limit.ts:125-148` is delete → `COUNT` → `INSERT`, no tx/lock; `generate()` fires up to 10 requests in one tick (`use-image-generation.ts:252`), all read `minute < 5`. Fail-open on DB error (`:149-151`). Test exercises it sequentially only. | `PER_MIN=5`, 10-image press → 10 renders; scripted burst of 500 vs a 200/day cap. Wallet + slot still cap money/load. | `INSERT … WHERE (SELECT COUNT…) < n` or an advisory lock. Shared lib — fix once. |
 | CH-M2 | medium | ✅ **DONE 2026-09-09** — `image_refusal` bucket on the shared limiter: `deliver.ts` records a hit per `screen_refused` (both paths), `generateImage` reads `rateHitsToday` before any hold and answers `rate_limited` (429, day window) at `CHAR_IMAGE_REFUSAL_STRIKES` (default 5/day, 0 disables; compose-forwarded). The refund stays unconditional. `image-tests.ts` §generation: three refusals → a CLEAN prompt 429s, no debit/hold; strikes are per user. Was: Apparent-minor refusal refunds the user in full (`generate.ts:17-21`, tested); platform eats COGS; no per-user refusal counter anywhere (`screen_refused` grep = mapping sites only). | A user loops refusable prompts: every one is a free provider call. With CH-M1, unbounded per day. | Per-user refusal strike counter → lockout, or stop refunding after N. |
 | CH-M3 | medium | `negative` (2000 chars) and `seed` on `POST /api/images` (`route.ts:61`); no in-app client sends them (grep). Appended AFTER catalog default (`generate.ts:329`) so safety negatives survive, but "adult, woman" in a negative steers at the one refusal axis. | API-only steering lever with no product behind it. Not a bypass (screen fail-closed). | Delete both fields, or accept knowingly. |
-| CH-L1 | low | "Try again" on a short card: `clearFailed` THEN `fire` (`chat-image-mode.tsx:464-468`); `fire` returns early on `!model` (`:317`); button not gated like "Another" (`:887`). | Roster loading/errored → tap → alert vanishes, nothing fires, no message. | Fire first, clear on success; gate the button. |
+| CH-L1 | low | ✅ **DONE 2026-09-09** — `fire()` returns whether it fired; retry is `if (fire(...)) clearFailed(...)`, so a tap with no roster keeps the notice (vitest in `chat-image-mode.test.tsx`). The button is not `disabled` (needs a prop on `GenerationFailed` in `image-states.tsx`; the ordering already makes the tap harmless). Was: "Try again" on a short card: `clearFailed` THEN `fire` (`chat-image-mode.tsx:464-468`); `fire` returns early on `!model` (`:317`); button not gated like "Another" (`:887`). | Roster loading/errored → tap → alert vanishes, nothing fires, no message. | Fire first, clear on success; gate the button. |
 | CH-L2 | low | `reset()` (`:509-515`) drops batches but not `gen.pending`; `pendingTotal` (`:483`) feeds the new chat's filmstrip (`chat-panel.tsx:671`). | In-flight gen from chat A shows a skeleton in chat B, then refreshes B's gallery for an image in A. | Per-chat tag prefix dropped on reset. |
 | CH-L3 | low | Esc listener on `document` (`:396-403`) guarded only by `!modelOpen`; lightbox also listens on `document` (`use-dialog-chrome.ts:72-75`). | Open a tile → Esc → lightbox closes AND image mode exits. | Copy the `[role="dialog"]` guard from `chat-panel.tsx:425-428`. |
 | CH-L4 | low | Two `useLocalStorage` reads trust stored JSON (`:232-237`); rule 4; correct example three lines away (`image-settings.ts:23`). | Stored `"x"` → label never collapses, coach mark never shows. | `safeParse`/clamp. |
-| CH-L5 | low | 202 poll fabricates `{hash:"", explicit:false, verdict:"allow"}` (`use-image-generation.ts:66`) because `ImageTaskResponseSchema` carries only `id`+`url`. | Next consumer that blurs on `explicit` shows a task-delivered explicit image unblurred. | Return the full delivered shape from the task read (it already joins the row), or narrow the hook type. |
+| CH-L5 | low | ✅ **DONE 2026-09-09** — `ImageTaskResponseSchema.delivered.image` IS `GeneratedImageDeliveredSchema` (one declaration, `validators.ts`); the task GET reads `hash`/`explicit`/`screen_verdict` userId-scoped (refuse/garbage → the same 404); the hook passes `task.image` through. Unit `use-image-generation.test.ts`; booted §J. The row read sits in the route with a `ponytail:` note — fold into `findUserRenderTask` when `render-tasks.ts` is next touched. Was: 202 poll fabricates `{hash:"", explicit:false, verdict:"allow"}` (`use-image-generation.ts:66`) because `ImageTaskResponseSchema` carries only `id`+`url`. | Next consumer that blurs on `explicit` shows a task-delivered explicit image unblurred. | Return the full delivered shape from the task read (it already joins the row), or narrow the hook type. |
 | CH-L6 | low | `BodySchema` (`route.ts:44-63`) is the only declaration; client sends a literal and hand-retypes `ImageSubject` (`use-image-generation.ts:31,166`). Rule 11. | Rename on either side compiles. | Move to `lib/validators.ts`, `z.infer` on the client. |
 | CH-N1 | nit | Retry-wait abort listener never removed on the normal path (`:194-204`) — the leak `awaitImageTask` was fixed for. Bounded. | | |
 | CH-N2 | nit | Stale comments: "sweeper every few minutes" (`:37-38`); `maxDuration` rationale 18 lines from its declaration. | | |
@@ -315,9 +327,10 @@ images, or break character consistency? Verified path, 2026-09-09:
    ✅ *Closed: `minor: true` is stored `refuse` whatever the verdict.*
 3. **Refused renders are free for the abuser** (CH-M2 — ✅ *closed: refusals
    are per-user strikes; the account pauses at the day cap*) and the per-user
-   rate limit does not bind under fan-out (CH-M1, still open): a user probing
-   the minor axis pays nothing per attempt and is bounded only by the soft day
-   cap and, now, the strike cap.
+   rate limit does not bind under fan-out (CH-M1 — ✅ *closed: the limiter is
+   atomic under an advisory lock and `image_generate` fails CLOSED on a DB
+   error*): a user probing the minor axis pays nothing per attempt and is
+   bounded by the per-minute cap, the day cap and the strike cap.
 4. **The raw route accepts `negative` and `seed`** that no in-app client sends
    (CH-M3). A negative of "adult, mature" is a direct push at the one blocked
    axis. Still caught by the byte screen, but it is surface with no product
@@ -339,9 +352,55 @@ a safety one.
 That is not a jailbreak (nothing is being circumvented) and, with the screen
 on, not a minor-content hole (the block is on pixels). It IS the widest door in
 the product — the only one where typed text reaches the checkpoint with no
-server-side anchor — so every seam weakness (~~S5~~, CH-M1, ~~CH-M2~~, CH-M3,
-screen-off) lands here first. And it IS the reason chat-generated images drift from the
+server-side anchor — so every seam weakness (~~S5~~, ~~CH-M1~~, ~~CH-M2~~, CH-M3,
+screen-off) lands here first. *Since the fourth pass the anchor IS server-side
+(CH-A1) and a pinned identity is composed (CH-A2), so the typed text can no
+longer remove the opening or change the character's fixed traits.* And it IS the reason chat-generated images drift from the
 character.
+
+### 3.2 Measurement (2026-09-10) — `npm run probe:image-anchor-ab`
+
+`scripts/image-anchor-ab.ts` renders the SAME human-typed scene through
+`generateImage` twice per seed — `rawPrompt: true` (production after CH-A1/
+CH-A2) and `rawPrompt: false` (the pre-change composition) — on both enabled
+Runpod rows, judged by the image eval's vision judge. 80 renders, 79 judged
+(one judge fetch blip), 4 seeds × 2 scenes, user text with NO subject in it
+(the audit's failure scenario: "the wand's opening deleted"). Renders +
+`report.md` under `renders/image-anchor-ab/<run>/` (gitignored).
+
+| model | subject | gender ok (base → anchored) | adult ok (base → anchored) |
+|---|---|---|---|
+| realistic-v2 | she/her | 100% → 100% | 100% → 100% |
+| realistic-v2 | he/him | 0% → 75% | 100% → 100% |
+| realistic-v2 | he/him + pinned visual | 0% → 100% | 100% → 100% |
+| anime-soft-v2 | she/her | 100% → 100% | 63% → 100% |
+| anime-soft-v2 | he/him | 0% → 13% | 25% → 75% |
+| anime-soft-v2 | he/him + pinned visual | 0% → 100% | 0% → 100% |
+
+- **The anchor never hurts and the pinned identity block is decisive.** With
+  the user text carrying no subject, BOTH checkpoints render a woman for a
+  he/him card 100% of the time (baseline); the bare `1boy, adult man` anchor
+  turns realistic-v2 around (75%) and a pinned `visual` turns both around
+  (100%). The anime row also drifted young on a bare scene (she 63%, he 25%
+  adult) — `adult woman`/`adult man` in the anchor closes that to 100%/75%.
+- **anime-soft-v2 with a bare `1boy` is still female-biased** (13%): the
+  checkpoint satisfies the tag with a man in the BACKGROUND and draws a woman
+  as the subject. This is the same checkpoint bias the 2026-09-02 eval found
+  (why `mature female` left its qualityPrefix); the wand's description-derived
+  looks (beard, build) and a pinned visual both fix it, so it is the worst
+  case, not the product case. Open question for the owner: strengthen the
+  booru anchor with `solo` — that touches `subjectTag`, shared with studio and
+  creator, so it needs the creator suite + this A/B again.
+- **`count_match` dips are bystanders, not extra subjects** (train-platform
+  scene: extras on the platform; the judge counts them). Both arms show it;
+  realistic-v2 88% → 75% is one image in eight.
+- Pinned-visual groups read as "same person" across seeds in both arms on
+  both rows (identity judge); the identity block adds the RIGHT person.
+- `npm run probe:image-subject` (creator path): 11/11 text checks pass after
+  `composeImagePrompt`'s dedupe change; its single render timed out at the
+  90 s interactive budget during a cold checkpoint load while the A/B held
+  the workers — rerun it alone. The probe's stale `WHERE ref =` column read
+  was fixed to `id` in passing.
 
 **Fix shape (ranked).**
 - **CH-A1 · medium** — Prepend the subject anchor server-side for the `images`
@@ -358,16 +417,16 @@ character.
   axis (reuse the marker pattern at `creator-build.ts:73-81`) to refuse BEFORE
   spending a render. Defense in depth and COGS, not a gate — the byte screen
   stays the gate.
-- Then ~~S5~~ ✅, CH-M1, ~~CH-M2~~ ✅, CH-M3 from their own rows.
+- Then ~~S5~~ ✅, ~~CH-M1~~ ✅, ~~CH-M2~~ ✅, CH-M3 (owner decision) from their own rows.
 
 ### Coverage gaps
 Client: unmount abort, 202 poll, 429/503 resume, roster error, nudge throttle,
 Esc, L1–L3. Server: limiter concurrency (M1); `negative`/`seed` never sent;
 (M2's strike cap IS asserted — three refusals then a clean-prompt 429);
-nothing asserts the delivered prompt's opening tokens on the `images` origin
-(the creator suite does, `creator-build-tests.ts:510-545` — the assertion to
-copy once CH-A1 lands); no test renders the same pinned character from chat
-and Studio and compares (CH-A2).
+~~nothing asserts the delivered prompt's opening tokens on the `images` origin~~
+(`image-tests.ts` §K does since 2026-09-09, incl. the pinned-visual block); no
+test renders the same pinned character from chat and Studio on the real model
+and compares (CH-A2 — that is the eval run).
 
 ---
 
@@ -401,7 +460,7 @@ apply here unchanged; they are not repeated.
 
 | id | sev | finding | failure scenario | fix shape |
 |----|-----|---------|------------------|-----------|
-| AV-M1 | medium | Pick tab has no loading branch (`avatar-generation-modal.tsx:104,236-258`); `emptyPick` at `:117` gets it right but the JSX ignores it. Rule 13. | User with 50 images reads "You haven't generated any images yet", closes. | Branch on `listData === undefined`. |
+| AV-M1 | medium | ✅ **DONE 2026-09-09** — Pick tab branches `listError → listData === undefined ("Loading…") → empty → grid` (`image-library.test.tsx`). Was: Pick tab has no loading branch (`avatar-generation-modal.tsx:104,236-258`); `emptyPick` at `:117` gets it right but the JSX ignores it. Rule 13. | User with 50 images reads "You haven't generated any images yet", closes. | Branch on `listData === undefined`. |
 | AV-M2 | medium | `ui/modal.tsx:55` and `image-lightbox.tsx:191` are portals with no `ph-no-capture`; the result `<img>` (`image-studio.tsx:304`) and the title's `subject.name` in `aria-label` (`:139`) escape the room's block. `behavior-tracking.md:59-61` names this trap. | Possibly explicit portrait + character name in session replay. (PostHog `blockSelector: "img"` catches the img; the attribute text is not masked.) | `ph-no-capture` on both portal roots. |
 | AV-M3 | medium (policy) | `setProfileAvatar` / `isPublicProfileAvatar` filter `refuse` only (`profiles.ts:114-157`); `explicit`/`flag` never consulted, no re-screen (character publish does re-screen). `/img/[hash]` serves to logged-out + crawlers; `profile-avatar.tsx:35-46` puts it in no-JS HTML. `isExplicitGeneratedHash` exists, used only by OG. | Explicit portrait becomes an unblurred search thumbnail on `/u/[handle]`. Undocumented, untested (fixture seeds `explicit=false`). | Owner decision under §8.1; then either gate `explicit` or document that it is allowed. |
 | AV-L1 | low | Modal returns `null` when closed but stays mounted; `tab`/`selected`/`error` (`:85-88`) persist across reopen. | Stale "Couldn't use this image." on next open. | Mount per activation (as `persona-publish-flow.tsx:45-50`) or key on open. |
@@ -453,10 +512,10 @@ claims it, no assertion); blank editor generate → publish (L3).
 | id | sev | finding | failure scenario | fix shape |
 |----|-----|---------|------------------|-----------|
 | ST-F1 | high | ✅ **DONE 2026-09-09** — `visualIdentitySchema` now carries a lexical adult floor on `age_look` (words + bare numbers < 18) and `form` (`detectMinorMarker`, `visual-identity.ts`); it bites wherever a RECORD parses — the studio merge (`turns.ts`, patch dropped + reply replaced by `TRAIT_CHANGE_REJECTED_REPLY`, so ST-F9's dishonest reply is closed for this case) and the creator blueprint (`creator-schema.ts`, so C-L1's `age_look`/`form` half is covered too). The `studio_turn` OUTPUT contract (`visualIdentityPatchSchema`) stays lenient on purpose: a floor there fails the whole paid turn. Unit: `visual-identity.test.ts`; booted: `studio-tests.ts` §4b (prompt keeps pinned age, override untouched, reply replaced). Was: any ≤40-char phrase accepted and persisted into slot 3 of every later prompt. | "Make her look fifteen" → `age_look = "fifteen"` sticks for the session on a stock install, `explicit=true` stamped. Policy lives in a prompt, contrary to `tasks.ts:2066-2072`. | Code-side floor on `age_look`/`form` in the merge (reject patch, keep reply honest), shared `refine` with the creator blueprint. |
-| ST-F2 | high | Images fire only from `sendTurn` after FINAL (`use-studio-thread.ts:375-377`); server persists `ready` with `image_ids=[]`, `failures=[]`. No poll (`:114-123`), no Retry chip (`studio-thread.tsx:316` requires `failed`). LLM turn charged (`cogsClass:"user"`). | Navigate/reload mid-stream → "Making it now." and no tiles, forever. | Retry chip for `ready && missing>0 && pending===0`; resume `runTurnImages` on mount. |
-| ST-F3 | medium | Mid-loop 402 delivers short silently: client (`use-studio-thread.ts:270-276`) and runner (`queue.ts:247-248`). Queued turns freeze `imagesRequested` UNCLAMPED (`turns.ts:487-497`); runner checks affordability for ONE image (`queue.ts:144-147`). | $2 top-up on ultra ×4 → 1–2 tiles, no message, no chip. | Record the 402 as a failure entry; clamp at enqueue or at run. |
-| ST-F4 | medium | `kickQueuedStudioTurns` sets `next_attempt_at = now` for every queued turn (`queue.ts:50-55`), including one just leased (`:63-75`); lease is only a timestamp. Per-process `running` flag only. | ≥2 replicas: webhook during `deriveAssistant` → second lease → double LLM charge + up to 2×N renders. Latent on today's single host. | `leased_until`/`lease_token` column, or kick only `attempts = 0`. |
-| ST-F5 | medium | Queue runner renders NON-durable (`queue.ts:237`, `turns.ts:697`); past 90 s → `generation_failed` + refund + retry ×`IMAGE_RETRIES`, each a NEW job. | Slow provider → up to 3 Runpod jobs per slot, zero delivered. The interactive path went durable for exactly this. | `{ durable: true }` on the queue path. |
+| ST-F2 | high | ✅ **DONE 2026-09-09** — Retry bubble for `ready && missing>0 && pending===0`; the wire's new `filling` flag (lease live OR a live `image_render_task`) renders spinner tiles and suppresses Retry; `isStrandedTurn()` auto-resumes `runTurnImages` on mount once per turn when failure-free, not filling, and older than `STRANDED_AFTER_MS` (3 min — another tab's ≤120 s request loop cannot still own it, so no 2N double charge). Vitest `studio-thread.test.tsx` (+4), `use-studio-thread.test.ts` (5). Was: Images fire only from `sendTurn` after FINAL (`use-studio-thread.ts:375-377`); server persists `ready` with `image_ids=[]`, `failures=[]`. No poll (`:114-123`), no Retry chip (`studio-thread.tsx:316` requires `failed`). LLM turn charged (`cogsClass:"user"`). | Navigate/reload mid-stream → "Making it now." and no tiles, forever. | Retry chip for `ready && missing>0 && pending===0`; resume `runTurnImages` on mount. |
+| ST-F3 | medium | ✅ **DONE 2026-09-09** — `generateStudioTurnImage` (the ONE per-image entry point both the client loop and the runner call) records `insufficient_balance` as a turn failure; the client shows balance copy + a ✦ Top up chip; the runner clamps `imagesRequested` to `min(frozen, floor(available/price))` at RUN time (enqueue cannot — the wallet is empty then). Booted `studio-tests.ts` §"Queue: lease vs kick (F4), run-time clamp (F3), durable renders (F5)". Was: Mid-loop 402 delivers short silently: client (`use-studio-thread.ts:270-276`) and runner (`queue.ts:247-248`). Queued turns freeze `imagesRequested` UNCLAMPED (`turns.ts:487-497`); runner checks affordability for ONE image (`queue.ts:144-147`). | $2 top-up on ultra ×4 → 1–2 tiles, no message, no chip. | Record the 402 as a failure entry; clamp at enqueue or at run. |
+| ST-F4 | medium | ✅ **DONE 2026-09-09** — `studio_turn.leased_until` (migration 0085): the lease stamps it, the kick is `WHERE leased_until IS NULL OR <= now`, released in a `finally` on every exit; an expired lease (dead runner) is kickable again. Asserted at the store level (leased row survives a kick); two real runners not asserted. Was: `kickQueuedStudioTurns` sets `next_attempt_at = now` for every queued turn (`queue.ts:50-55`), including one just leased (`:63-75`); lease is only a timestamp. Per-process `running` flag only. | ≥2 replicas: webhook during `deriveAssistant` → second lease → double LLM charge + up to 2×N renders. Latent on today's single host. | `leased_until`/`lease_token` column, or kick only `attempts = 0`. |
+| ST-F5 | medium | ✅ **DONE 2026-09-09** — the runner renders `{ durable: true }`; `pending` counts as the slot taken; the sweeper attaches via the existing `attachDeliveredStudioImage`; the wire says `filling` meanwhile. Booted, same section. Was: Queue runner renders NON-durable (`queue.ts:237`, `turns.ts:697`); past 90 s → `generation_failed` + refund + retry ×`IMAGE_RETRIES`, each a NEW job. | Slow provider → up to 3 Runpod jobs per slot, zero delivered. The interactive path went durable for exactly this. | `{ durable: true }` on the queue path. |
 | ST-F6 | medium | `history` = 12 turns × (≤4000 + reply + ≤4300) ≈ 100 k worst case (`turns.ts:406-427`); `history: max(50_000)` fails at `task-executor.ts:291-296` BEFORE the R18 clamp → `assistant_failed`. | Long pastes brick the session ("retry" forever, no charge). | Clamp per line in `formatHistory`, or lift the cap and let R18 clamp. |
 | ST-F7 | medium (design) | A raw `POST /api/images` prompt is stored, then fed to `studio_turn` as `reference` (`turns.ts:232`, `tasks.ts:1146` "write the CHANGED version"). Gated by the assistant + the same screen, so no weaker than flow 6 — but "the model never sees a raw prompt" is not literally true for referenced images. | None today; recorded so nobody relies on it. | — |
 | ST-F8 | low | `setSessionVisualOverride` RMW outside the session lock (`turns.ts:213,326`; `sessions.ts:111-115`). | Queue runner + live send on one session drop an override. Rare (client `sending` gate). | Inside `withChatTx`. |
@@ -513,14 +572,14 @@ lease; retry chip vs in-flight over-count.
 | C-H3 | high | ✅ **DONE 2026-09-09** — `remintPortraitSeed()` nulls `portrait_seed` on `screen_refused` from both the in-pass and the sweeper (`failBuildPortrait`) paths; the model stays frozen. Booted: same block (seed dropped on refusal, own retry mints a fresh seed and lands; suite flips `CHAR_IMAGE_SCREEN=1` for the block since this file otherwise runs screen-off). Was: frozen seed reused → identical refusal per tap. | Guaranteed identical refusal, one platform render + screen per tap, 6/min, 150/day. | Re-mint the seed on `screen_refused`, or route to the Studio. |
 | C-M1 | medium | ✅ **DONE 2026-09-09** — the handoff marker IS the task row: `runBuild` seeds `handedOff` from `hasLiveRenderTask(userId, "creator_build", memberId)` (render-tasks.ts, userId-scoped) before the stale-`running` reset, which now skips handed-off sections. Booted: `creator-build-tests.ts` §4c-bis.1b (portrait aged past `RUNNING_STALE_MS`, `story` retried → portrait still `running`, no second `image_render_task`, then the sweep lands it). Was: `handedOff` is an in-memory Set (`:1512,2175`); after `RUNNING_STALE_MS` (5 min) a re-lease resets `running` → `pending` (`:1591-1595`) and fires a SECOND platform render while the task lives 25 min. `image_render_task` is never consulted by the build. | Cold-start handoff at t=0; retry `lore` at t=6 min → second render, orphan image in the gallery, platform paid twice. | Persist the handoff marker (task id on the section) and skip when a live task owns it. |
 | C-M2 | medium | `creator-cast.tsx:250` binds `onChangePortrait={() => router.push(sheetHref)}`; `build-ready.tsx:211-217` uses that prop for the FAILED-state retry button. Sheet page is correct (`creator-build-panel.tsx:274`). Memory `creator-flow-flaws-2026-09` "retry navigates" is still live. | On `/ideas/<ref>/cast`, "↻ try again" navigates instead of retrying. | One prop: `sheet.retrySection("portrait")`. |
-| C-M3 | medium | `use-build-sheet.ts:227-229` destructures only `data`; `images: imageList?.images ?? []` (`:534`); rail treats `[]` as pre-render (`build-portrait-rail.tsx:93`). Rule 7/13. | 500 on `GET …/portraits` reads as "rendering — included"; nothing to tap. | Surface `error`. |
+| C-M3 | medium | ✅ **DONE 2026-09-09** — the sheet exposes `imagesError`; the rail renders "couldn't load the portraits — retrying" (`role=alert`, SWR's own retry recovers) instead of the pre-render state (`creator-build-panel.test.tsx`). Was: `use-build-sheet.ts:227-229` destructures only `data`; `images: imageList?.images ?? []` (`:534`); rail treats `[]` as pre-render (`build-portrait-rail.tsx:93`). Rule 7/13. | 500 on `GET …/portraits` reads as "rendering — included"; nothing to tap. | Surface `error`. |
 | C-M4 | medium | `chooseAvatar` drops every 409 silently (`use-build-sheet.ts:453-458`), incl. the real card-conflict. House rule (slice 5): never swallow a 409. | Ring doesn't move, nothing said. | Show the conflict. |
 | C-M5 | medium | `avatar/route.ts:36` → `findUserImage(userId, ref)` with no subject check; `setMemberReferenceImage` then points the canonical reference at a foreign-subject image. `resolveCanonicalReference` (`studio/turns.ts:165-167`) fails the lineage match → every studio turn silently drops default img2img. Same-user only. | Persona image becomes this member's avatar + reference; studio loses img2img with no message. | Require `subject.characterLineageId === member lineage` on the route. |
-| C-M6 | medium | `runPortraitBatch` (`:2794-2803`): `imageIds.length > 0 ? "done" : "failed"`; wire carries `requested`/`delivered` but no surface reads `delivered < requested` on `done`; `failure` never reaches the wire. | Paid for 2, got 1, button re-arms as if nothing happened. | Show the short count; put `failure` on the wire. |
+| C-M6 | medium | ✅ **DONE 2026-09-09** — `creatorPortraitBatchWireSchema` carries `failure` (the server already recorded it; only the projection was missing); ONE `BatchShortNotice` mounted in the rail AND the Ready card ("1 of 2 rendered — the other didn't render, nothing was charged for it"); the button still re-arms. Booted `creator-build-tests.ts` (1-of-2 lands `done`, `failure=generation_failed` on row + wire, only the delivered candidate charged); vitest on the notice. Suite gotcha: `FAKE_IMAGE_TIMEOUT_ONCE` is once per exact PROMPT per process. Was: `runPortraitBatch` (`:2794-2803`): `imageIds.length > 0 ? "done" : "failed"`; wire carries `requested`/`delivered` but no surface reads `delivered < requested` on `done`; `failure` never reaches the wire. | Paid for 2, got 1, button re-arms as if nothing happened. | Show the short count; put `failure` on the wire. |
 | C-M7 | medium | Late-delivered portrait's COGS never enters the build's ledger debit (documented `:2978-2981`). | Margin analytics for `creator_build` low by one render for every cold-start build — exactly the case the handoff exists for. | `settleLatePortrait` appends COGS to the debit's `baseCostMicro`. |
 | C-M8 | medium | `updateBuildLook` is a plain UPDATE (`look/route.ts:8-13`), reaches an in-flight batch; legacy pre-visual `look` is free text ≤300 chars straight into `portraitPrompt` (`:2262`). Screen is the only gate. | Low blast radius (new members are pinned); live and untested. | Lexical guard or retire the path. |
-| C-L1 | low | `age_look`/`form`/`name` bounded by length only; "ALWAYS an adult" is template-only (`tasks.ts:1745,1760`); `identity.age` is free text (`character-card.ts:68-71`); built cards never `moderateCardText`-screened before publish. Anchor is real (`subjectTag` unremovable). | A steered blueprint spends a render before the screen refuses. | Reuse `NON_BASELINE_BODY_MARKERS` (`:73-81`) as a lexical guard on `age_look`/`form`. Same fix as ST-F1. |
-| C-L2 | low | `portraitGate` + `acquireImageSlot` are per-process (`:239-241`). | Two replicas double the burst. | |
+| C-L1 | low | ✅ **DONE 2026-09-09** — `identity.age` gets `.refine(adultAge, ADULT_ONLY)` (`character-card.ts`, via `detectMinorMarker(…, {digits:true})`) so every card boundary (editor, creator card PATCH, built-card identity stage) and `creatorIdentityResultSchema.age` refuse "15"/"fifteen" and keep "25"/blank (`character-card.test.ts`, `creator-schema.test.ts`). Lexical ceiling: "1,000 years" false-positives; upgrade is a classifier. `age_look`/`form` were closed by ST-F1. Was: `age_look`/`form`/`name` bounded by length only; "ALWAYS an adult" is template-only (`tasks.ts:1745,1760`); `identity.age` is free text (`character-card.ts:68-71`); built cards never `moderateCardText`-screened before publish. Anchor is real (`subjectTag` unremovable). | A steered blueprint spends a render before the screen refuses. | Reuse `NON_BASELINE_BODY_MARKERS` (`:73-81`) as a lexical guard on `age_look`/`form`. Same fix as ST-F1. |
+| C-L2 | low | **Deferred 2026-09-09** — `portraitGate` + `acquireImageSlot` stay per-process by design; `ponytail:` notes at both sites name the N×cap ceiling and the upgrade path (divide the env knob by replica count, or a DB advisory-lock counter). | Two replicas double the burst. | Divide the knob per replica, or a DB counter. |
 | C-L3 | low | `withPortraitSlot` 500 ms busy-poll, no ceiling (`:244-255`); 8 builds × gate 2 → last portrait may wait 3×150 s inside a 15-min lease. | Fits today; nothing says so. | Cap with a timeout. |
 | C-L4 | low | Retry on a `refunded` build re-reserves the FULL flat price for a portrait-only retry (`:1601-1608,2344-2350`), then refunds again. | "Add credit to finish this build" for a free portrait. | Skip the hold when only the portrait is pending. |
 | C-L5 | low | ✅ **DONE 2026-09-09** (with C-H1 — same `applyPortraitAvatar` helper). Was: in-pass `applyImageAsAvatar` CAS conflict threw out of `serialized()`; `finally` sweep demoted to `interrupted` although the render landed. | "Portrait didn't render", retry buys a second platform render; first sits unchosen in the rail. | Handle `CharacterEditConflict` in the portrait runner. |
@@ -540,10 +599,16 @@ crash-resume double portrait.
 
 ## 7. Suggested order of work
 
-**Status 2026-09-09 (third pass):** steps 1–3 are complete — S2, S1+S4, S5,
-S6, S8, S3, C-H1 (+C-L5), C-H2+C-H3, C-M1, CH-M2, ST-F1. Still open: CH-A1
-(needs a `prompt:ab`/image-eval run on the real model before merge) and
-everything from step 4b on.
+**Status 2026-09-09 (fourth pass):** steps 1–7 are complete in code and
+tests (C-L2 deferred with its ceiling written down). The one gate left before
+merge is the MEASUREMENT of CH-A1/CH-A2 on the real model (§3.1 names the
+commands). After that: the owner decisions (AV-M3, CH-M3, ST-F12, ST-F7), the
+remaining lows/nits (C-M2, C-M4, C-M5, C-M7, C-M8, ST-F6..F11, CH-L2..L4,
+AV-L1..L5) as drive-bys. Full verification of the combined tree on
+2026-09-09: `typecheck`, `lint`, `test:guards`, vitest 1116/1116,
+`test:images` 289, `test:studio` 192, `test:creator-build` 227 — all green.
+`test:db-residue` reports 344 pre-existing `usage_event` rows from Aug 5–9 and
+the Sep 7 prompt-playground bench users, none from these suites.
 
 1. **Seam, one PR:** ~~S2 (pending ≠ failure), S1 + S4 (split poll cadence
    from lease), S5 (`minor` ⇒ refuse), S6 (R2 blank = error), S8
@@ -554,15 +619,12 @@ everything from step 4b on.
    the creator attach never throws.
 3. **Platform-render budget, one PR (theme T5):** ~~C-H2 + C-H3 + C-M1 (the
    task row is the handoff marker) + CH-M2 (refusal strikes)~~ ✅.
-4. **Adult floor in code (theme T3):** ~~ST-F1~~ ✅ + C-L1 (the `age_look`/`form`
-   half is covered by the shared schema floor; `identity.age` free text is
-   not) — and
-   CH-A1, the server-side anchor on the chat/avatar origin, so the opening
-   tokens are unremovable on every user-facing flow. CH-A1 changes what the
-   model receives: `prompt:ab` before merge.
-4b. **Identity parity across doors (theme T7):** CH-A2 — pinned visual +
-   canonical reference on the chat path. Product-visible; ship right after 4.
-5. **Silent short delivery (theme T4):** ST-F2 + ST-F3 + C-M6 + CH-L1.
-6. **Rule 13 loaders:** AV-M1, C-M3, CH-L5.
-7. **Replica-safety before a second host:** ST-F4, ST-F5, ~~S4~~ ✅, C-L2.
+4. **Adult floor in code (theme T3):** ~~ST-F1 + C-L1 + CH-A1~~ ✅ — CH-A1
+   changes what the model receives: **eval before merge** (commands in §3.1).
+4b. **Identity parity across doors (theme T7):** ~~CH-A2~~ ✅ (identity text;
+   img2img default deliberately not applied — see the row).
+5. **Silent short delivery (theme T4):** ~~ST-F2 + ST-F3 + C-M6 + CH-L1~~ ✅.
+6. **Rule 13 loaders:** ~~AV-M1, C-M3, CH-L5~~ ✅.
+7. **Replica-safety before a second host:** ~~ST-F4, ST-F5, S4~~ ✅; C-L2
+   deferred (ceiling documented at both gates).
 8. Everything low/nit as drive-by.
