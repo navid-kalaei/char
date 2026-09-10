@@ -65,9 +65,28 @@ export function possessive(pronouns: string): string {
   return "Their";
 }
 
+/** A `done` batch that delivered fewer than it promised: the missing render
+ *  failed (and was refunded by construction — per-image holds), so the rail
+ *  says so instead of silently re-arming "↻ 2 more". Shared with §05's Ready
+ *  card so the two doors can't disagree. Renders nothing otherwise. */
+export function BatchShortNotice({ detail }: { detail: CreatorBuildDetailWire }) {
+  const batch = detail.portraitBatch;
+  if (!batch || batch.status !== "done" || batch.delivered >= batch.requested) return null;
+  return (
+    <p role="status" className="font-mono text-[10.5px] leading-relaxed text-destructive">
+      {batch.delivered} of {batch.requested} rendered —{" "}
+      {batch.failure === "screen_refused"
+        ? "the other didn’t come out usable"
+        : "the other didn’t render"}
+      , nothing was charged for it
+    </p>
+  );
+}
+
 export function BuildPortraitRail({
   detail,
   images,
+  imagesError,
   orderingPortraits,
   busyRetry,
   notice,
@@ -78,6 +97,9 @@ export function BuildPortraitRail({
 }: {
   detail: CreatorBuildDetailWire;
   images: GeneratedImageView[];
+  /** The portraits list could not be loaded — its own state (rule 13), never
+   *  the pre-render one: a 500 must not read as "rendering — included". */
+  imagesError?: Error;
   orderingPortraits: boolean;
   busyRetry: boolean;
   notice?: React.ReactNode;
@@ -98,7 +120,12 @@ export function BuildPortraitRail({
       {images.length === 0 ? (
         <div className="flex aspect-[3/4] flex-col items-center justify-center gap-3 rounded-[13px] border-[1.5px] border-dashed bg-[radial-gradient(ellipse_at_50%_30%,hsl(var(--muted))_0%,transparent_75%)] p-4 text-center">
           <LookLine look={detail.look} pinned={detail.visualPinned} pronouns={detail.character.pronouns} onSave={onSaveLook} />
-          {phase === "failed" ? (
+          {imagesError ? (
+            // SWR retries on its own; the text just has to be honest.
+            <p role="alert" className="font-mono text-[10.5px] text-destructive">
+              couldn’t load the portraits — retrying
+            </p>
+          ) : phase === "failed" ? (
             <SectionFailed onRetry={onRetry} busy={busyRetry} />
           ) : firstRendering ? (
             <span className="font-mono text-[10.5px] text-warning">
@@ -109,6 +136,7 @@ export function BuildPortraitRail({
       ) : (
         <>
           <PortraitCandidateGrid detail={detail} images={images} onChoose={onChoose} />
+          <BatchShortNotice detail={detail} />
           {phase === "failed" ? <SectionFailed onRetry={onRetry} busy={busyRetry} /> : null}
           <LookLine look={detail.look} pinned={detail.visualPinned} pronouns={detail.character.pronouns} onSave={onSaveLook} />
         </>

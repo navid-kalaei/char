@@ -108,6 +108,9 @@ export interface BuildSheet {
   cast: CreatorCastMemberWire[];
   /** Every render for this character, newest first (the portrait rail). */
   images: GeneratedImageView[];
+  /** The portraits list failed to load (rule 13: NOT the pre-render empty
+   *  state — the rail says "couldn't load", never "rendering"). */
+  imagesError: Error | undefined;
   /** The section a reroll/retry currently occupies — busy THAT section only. */
   busySection: CreatorBuildSection | null;
   /** A card PUT is in flight (commits are serialized). */
@@ -220,7 +223,11 @@ export function useBuildSheet(ideaRef: string, memberRef: string): BuildSheet {
   // as the library's) — no interval of its own; the detail poll is the newness
   // signal (effect below).
   const imagesKey = castMemberPartApi(ideaRef, memberRef, "portraits");
-  const { data: imageList, mutate: mutateImages } = useApiQuery(imagesKey, ImageListResponseSchema, {
+  const {
+    data: imageList,
+    error: imagesError,
+    mutate: mutateImages,
+  } = useApiQuery(imagesKey, ImageListResponseSchema, {
     revalidateOnFocus: false,
   });
   const delivered = detail?.portraitBatch?.delivered;
@@ -541,6 +548,7 @@ export function useBuildSheet(ideaRef: string, memberRef: string): BuildSheet {
     detailError,
     cast: ideaDetail?.cast ?? [],
     images: imageList?.images ?? [],
+    imagesError,
     busySection,
     saving,
     orderingPortraits,

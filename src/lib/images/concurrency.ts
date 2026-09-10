@@ -7,6 +7,9 @@
 // raise toward ~32 via env after watching real RSS, not before.
 //
 // Per-PROCESS: N replicas give N×cap — bounded, which is the point.
+// ponytail: that N×cap is the ceiling — before a second replica, divide the
+// env knob by the replica count (or move the counter behind a DB advisory
+// lock); the same note sits on the creator's `portraitGate`.
 //
 // The counter itself lives in `@/lib/slot-pool` (shared with chat inference);
 // this file is the image pipeline's cap + its knob.

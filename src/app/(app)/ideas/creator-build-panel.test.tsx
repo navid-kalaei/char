@@ -346,6 +346,31 @@ describe("the portrait rail", () => {
     );
   });
 
+  // C-M6: a SHORT batch (paid for 2, one failed) used to re-arm as if nothing
+  // happened; the failed one was refunded by construction but nobody said so.
+  it("says a done batch delivered short instead of silently re-arming", () => {
+    wire(
+      detailWire({
+        portraitBatch: { status: "done", requested: 2, delivered: 1, failure: "generation_failed" },
+      }),
+    );
+    responses[IMAGES_KEY] = { data: { images: [image("img-1", "hash-1"), image("img-2", "hash-2")] } };
+    renderSheet();
+    expect(screen.getByRole("status")).toHaveTextContent(/1 of 2 rendered/);
+    // Still re-armed — the notice is information, not a lock.
+    expect(screen.getByRole("button", { name: /2 more/i })).toBeEnabled();
+  });
+
+  // C-M3 (rule 13): a failed portraits load is its OWN state — never the
+  // pre-render "rendering — included" one, which invites a wait that ends nowhere.
+  it("shows a failed portraits load as such, not as still rendering", () => {
+    wire(detailWire());
+    responses[IMAGES_KEY] = { error: new Error("500") };
+    renderSheet();
+    expect(screen.getByRole("alert")).toHaveTextContent(/couldn’t load the portraits/);
+    expect(screen.queryByText(/rendering — included/i)).not.toBeInTheDocument();
+  });
+
   it("reads as state, not a dead control, while a batch renders", () => {
     wire(detailWire({ portraitBatch: { status: "queued", requested: 2, delivered: 0 } }));
     renderSheet();

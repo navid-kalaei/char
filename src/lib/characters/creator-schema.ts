@@ -808,11 +808,15 @@ export const CREATOR_REROLL_SECTIONS = CREATOR_BUILD_SECTIONS.filter(
   (s): s is Exclude<CreatorBuildSection, "portrait"> => s !== "portrait",
 );
 
-/** One live portrait batch as the sheet sees it ("rendering 2… ~15s"). */
+/** One live portrait batch as the sheet sees it ("rendering 2… ~15s"). A
+ *  `done` batch may still be SHORT (`delivered < requested`: one candidate
+ *  failed, refunded by construction) — `failure` carries the classified code
+ *  so the rail can say so instead of re-arming as if nothing happened. */
 export const creatorPortraitBatchWireSchema = z.object({
   status: z.enum(CREATOR_PORTRAIT_BATCH_STATUSES),
   requested: z.number(),
   delivered: z.number(),
+  failure: z.string().nullable(),
 });
 export type CreatorPortraitBatchWire = z.infer<typeof creatorPortraitBatchWireSchema>;
 

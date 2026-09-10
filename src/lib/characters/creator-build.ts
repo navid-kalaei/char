@@ -237,7 +237,10 @@ const PORTRAIT_TIMEOUT_RETRIES = 1;
 /** Per-process cap on first-portrait renders IN FLIGHT — the burst brake. A
  *  4-way fan-out is what stalled the provider queue; two at a time keeps every
  *  render inside its budget. Excess kicks wait (poll), they are not refused.
- *  `=0` disables. */
+ *  `=0` disables.
+ *  ponytail: per-PROCESS, like `acquireImageSlot` — N replicas give N× the
+ *  burst. Fine on today's single host; a second replica halves this knob or
+ *  moves the counter behind a DB advisory lock (`withChatTx`-style). */
 const portraitGate = makeSlotPool(() =>
   numEnv(process.env.CHAR_CREATOR_PORTRAIT_MAX_CONCURRENT, 2),
 );
@@ -2977,7 +2980,12 @@ export async function getMemberDetail(
     loreRestorable: prevLoreSchema.safeParse(build.prevLore).success,
     charge: build.charge,
     portraitBatch: latest
-      ? { status: latest.status, requested: latest.requested, delivered: latest.imageIds.length }
+      ? {
+          status: latest.status,
+          requested: latest.requested,
+          delivered: latest.imageIds.length,
+          failure: latest.failure ?? null,
+        }
       : null,
     character: {
       name: character.name,

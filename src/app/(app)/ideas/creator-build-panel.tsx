@@ -266,6 +266,7 @@ export function CreatorBuildPanel({
             <BuildPortraitRail
               detail={detail}
               images={sheet.images}
+              imagesError={sheet.imagesError}
               orderingPortraits={sheet.orderingPortraits}
               busyRetry={sheet.busySection === "portrait"}
               notice={noticeFor("portrait")}

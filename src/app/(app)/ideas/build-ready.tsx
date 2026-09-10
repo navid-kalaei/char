@@ -34,6 +34,7 @@ import { chatUrl, characterEditorUrl } from "@/lib/app-urls";
 import { type CreatorBuildDetailWire } from "@/lib/characters/creator-schema";
 import type { GeneratedImageView } from "@/lib/validators";
 import {
+  BatchShortNotice,
   OrderPortraitsButton,
   PortraitCandidateGrid,
   lookStudioHref,
@@ -217,7 +218,10 @@ export function BuildReady({
               ↻ try the portrait again
             </button>
           ) : (
-            notice
+            <>
+              <BatchShortNotice detail={detail} />
+              {notice}
+            </>
           )}
         </div>
 

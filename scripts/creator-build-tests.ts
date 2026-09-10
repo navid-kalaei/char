@@ -124,6 +124,10 @@ process.env.CHAR_MODELS_CONFIG = CHAR_YAML;
 // §1-§10 instead of in the case that means to. (The dealer suite's reasoning.)
 process.env.CHAR_CREATOR_BUILD_RATE_PER_MIN = "0";
 process.env.CHAR_CREATOR_BUILD_RATE_PER_DAY = "24";
+// Same reasoning for the IMAGE bucket: one user's batches back-to-back exceed
+// the default 5/min, and a rate-limited candidate is RESCHEDULED (still
+// queued), which is not the short-delivery case §8 means to assert.
+process.env.CHAR_IMAGE_RATE_PER_MIN = "0";
 
 process.env.CHAR_CATALOG_SOURCE = "file";
 process.env.CHAR_MODELS_RELOAD_TTL_MS = "0";
@@ -1479,6 +1483,44 @@ async function main() {
       [rearm.batchId],
     );
     check("batch: the failed batch is terminal (slot freed)", failedRow.rows[0]?.status === "failed");
+    // C-M6: ONE of two fails (the fake times out once per PROMPT; the two
+    // candidates share it) → `done` but SHORT, `failure` on the wire, and only
+    // the delivered candidate charged. The outfit must differ from the fake
+    // blueprint's own `<marker> oilskin coat` (§4d already spent that prompt's
+    // once in this process).
+    await setVisualOutfit(b1.id, "FAKE_IMAGE_TIMEOUT_ONCE short-batch coat");
+    const shortBatch = await builder.enqueuePortraitBatch(USER_A, b1.id);
+    check("batch: re-arms after a failed batch", shortBatch.ok === true);
+    if (shortBatch.ok) {
+      const beforeShort = await wallet.getBalance(USER_A);
+      await drain();
+      const afterShort = await wallet.getBalance(USER_A);
+      const shortRow = await pgPool.query<{ status: string; image_ids: string[]; failure: string | null }>(
+        `SELECT status, image_ids, failure FROM creator_portrait_batch WHERE id = $1`,
+        [shortBatch.batchId],
+      );
+      check(
+        "batch: a 1-of-2 delivery lands done + short with the failure recorded",
+        shortRow.rows[0]?.status === "done" &&
+          shortRow.rows[0]?.image_ids.length === 1 &&
+          shortRow.rows[0]?.failure === "generation_failed",
+        JSON.stringify(shortRow.rows[0]),
+      );
+      const shortDetail = await builder.getMemberDetail(USER_A, b1.id);
+      check(
+        "wire: the short batch says delivered < requested and carries failure",
+        shortDetail?.portraitBatch?.status === "done" &&
+          shortDetail.portraitBatch.delivered === 1 &&
+          shortDetail.portraitBatch.requested === 2 &&
+          shortDetail.portraitBatch.failure === "generation_failed",
+        JSON.stringify(shortDetail?.portraitBatch),
+      );
+      check(
+        "batch: only the delivered candidate is charged",
+        beforeShort.balanceMicro - afterShort.balanceMicro === IMG_PRICE && afterShort.heldMicro === 0,
+        `moved ${beforeShort.balanceMicro - afterShort.balanceMicro}`,
+      );
+    }
     await setVisualOutfit(b1.id, "patched oilskin coat");
   }
   // --- 9. isolation ------------------------------------------------------------
