@@ -568,6 +568,20 @@ breaker holds the honest "temporarily unavailable" state. No schema is burned.
 > (5) No production traffic exists to size `idleTimeout` from: the images
 > feature has not been deployed to prod (no `generated_image` table there;
 > staging has zero runpod renders). Both env catalogs point at this endpoint.
+>
+> **2026-09-10 — sized from the first real session, and raised 60 → 300 s.**
+> The endpoint was still on `idleTimeout: 60`. Measured on `image_render_task`
+> (submit → delivered, so screen + R2 are inside these numbers): **6.7–11 s**
+> warm on a resident checkpoint; **40–50 s** for the first pair of a wave;
+> **205–275 s** from fully scaled to zero. A same-instant burst of six renders
+> came back 6.8 / 13.1 / 17.2 / 23.4 / 28.0 / 32.2 s — a QUEUE against
+> `workers.max: 4` draining ~one image every 5–6 s, not per-image cost. So the
+> GPU is ~7 s and everything above it is boot: a 4-member cast pays one cold
+> start, and a "↻ 2 more" tap 13 minutes later paid a SECOND one (the C-M9
+> incident in `image-flows-audit-2026-09.md`). At $0.000306/s an idle ADA_24
+> worker costs ~$0.09 per 300 s held against a 200–275 s cold start, so the
+> raise pays for itself the moment a session has a second wave. `min: 0`
+> stands — a warm floor is a 24/7 bill at this volume.
 
 ---
 
