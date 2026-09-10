@@ -65,20 +65,33 @@ export function possessive(pronouns: string): string {
   return "Their";
 }
 
-/** A `done` batch that delivered fewer than it promised: the missing render
- *  failed (and was refunded by construction — per-image holds), so the rail
+/** A SETTLED batch that delivered fewer than it promised: the missing renders
+ *  failed (and were refunded by construction — per-image holds), so the rail
  *  says so instead of silently re-arming "↻ 2 more". Shared with §05's Ready
- *  card so the two doors can't disagree. Renders nothing otherwise. */
+ *  card so the two doors can't disagree. Renders nothing otherwise.
+ *
+ *  Gated on "not still queued", NOT on `done`: a batch where EVERY candidate
+ *  failed settles `failed`, and that used to fall through this guard and render
+ *  nothing at all — a tap that visibly did nothing, with no reason given and no
+ *  clue the money came back (2026-09-10). `queued` is the only status with
+ *  nothing to say yet; the rail is already showing its skeletons. */
 export function BatchShortNotice({ detail }: { detail: CreatorBuildDetailWire }) {
   const batch = detail.portraitBatch;
-  if (!batch || batch.status !== "done" || batch.delivered >= batch.requested) return null;
+  if (!batch || batch.status === "queued" || batch.delivered >= batch.requested) return null;
+  const unusable = batch.failure === "screen_refused";
   return (
     <p role="status" className="font-mono text-[10.5px] leading-relaxed text-destructive">
-      {batch.delivered} of {batch.requested} rendered —{" "}
-      {batch.failure === "screen_refused"
-        ? "the other didn’t come out usable"
-        : "the other didn’t render"}
-      , nothing was charged for it
+      {batch.delivered === 0 ?
+        <>
+          Nothing rendered — {unusable ? "neither came out usable" : "the renders didn’t finish"}, you
+          weren’t charged. Tap ↻ to try again.
+        </>
+      : <>
+          {batch.delivered} of {batch.requested} rendered —{" "}
+          {unusable ? "the other didn’t come out usable" : "the other didn’t render"}, nothing was
+          charged for it
+        </>
+      }
     </p>
   );
 }

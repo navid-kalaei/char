@@ -361,6 +361,22 @@ describe("the portrait rail", () => {
     expect(screen.getByRole("button", { name: /2 more/i })).toBeEnabled();
   });
 
+  // 2026-09-10: a batch where BOTH candidates failed settles `failed`, and the
+  // notice was gated on `done` — so the tap visibly did nothing, gave no reason
+  // and never said the money came back. The real one was a cold-start timeout.
+  it("says a fully failed batch failed, instead of rendering nothing", () => {
+    wire(
+      detailWire({
+        portraitBatch: { status: "failed", requested: 2, delivered: 0, failure: "generation_failed" },
+      }),
+    );
+    responses[IMAGES_KEY] = { data: { images: [image("img-1", "hash-1")] } };
+    renderSheet();
+    expect(screen.getByRole("status")).toHaveTextContent(/Nothing rendered/);
+    expect(screen.getByRole("status")).toHaveTextContent(/weren’t charged/);
+    expect(screen.getByRole("button", { name: /2 more/i })).toBeEnabled();
+  });
+
   // C-M3 (rule 13): a failed portraits load is its OWN state — never the
   // pre-render "rendering — included" one, which invites a wait that ends nowhere.
   it("shows a failed portraits load as such, not as still rendering", () => {
