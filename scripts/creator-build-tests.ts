@@ -1521,6 +1521,126 @@ async function main() {
         `moved ${beforeShort.balanceMicro - afterShort.balanceMicro}`,
       );
     }
+    // C-M7 (2026-09-10): the BATCH is durable too. It used to run on the
+    // interactive 90 s budget with a deadline that CANCELLED the job, so a
+    // scale-to-zero endpoint ate the whole budget on a cold start and both
+    // candidates died mid-boot — a `failed` batch, nothing rendered, and a rail
+    // that rendered NOTHING because its only notice was gated on `done`.
+    await setVisualOutfit(b1.id, "FAKE_IMAGE_PENDING handoff coat");
+    const pending = await builder.enqueuePortraitBatch(USER_A, b1.id);
+    check("batch-durable: re-arms after the short batch", pending.ok === true);
+    if (pending.ok) {
+      const { sweepImageRenderTasks } = await import("../src/lib/images/render-tasks.ts");
+      const batchRowOf = async (id: string) =>
+        (
+          await pgPool.query<{ status: string; image_ids: string[]; failure: string | null }>(
+            `SELECT status, image_ids, failure FROM creator_portrait_batch WHERE id = $1`,
+            [id],
+          )
+        ).rows[0];
+      const beforePending = await wallet.getBalance(USER_A);
+      await drain();
+      const handedOff = await batchRowOf(pending.batchId);
+      check(
+        "batch-durable: the pass leaves the batch QUEUED, nothing delivered yet",
+        handedOff?.status === "queued" && handedOff.image_ids.length === 0,
+        JSON.stringify(handedOff),
+      );
+      const openTasks = await pgPool.query<{ status: string; reserve_id: string | null }>(
+        `SELECT status, reserve_id FROM image_render_task WHERE origin = 'portrait_batch' AND origin_ref = $1`,
+        [pending.batchId],
+      );
+      check(
+        "batch-durable: BOTH candidates own a portrait_batch task id",
+        openTasks.rows.length === 2 && openTasks.rows.every((r) => r.status === "pending"),
+        JSON.stringify(openTasks.rows),
+      );
+      check(
+        "batch-durable: a handed-off render KEEPS its hold (never refunded early)",
+        openTasks.rows.every((r) => r.reserve_id !== null) &&
+          (await wallet.getBalance(USER_A)).heldMicro === IMG_PRICE * 2,
+        `held ${(await wallet.getBalance(USER_A)).heldMicro}`,
+      );
+      const midDetail = await builder.getMemberDetail(USER_A, b1.id);
+      check(
+        "batch-durable: the wire still says queued, so the tap stays busy (no double-spend)",
+        midDetail?.portraitBatch?.status === "queued",
+      );
+      // A re-lease while the sweeper still owns both renders must be a NO-OP:
+      // it must not re-render, and it must not call a live batch `stalled`.
+      await pgPool.query(`UPDATE creator_portrait_batch SET next_attempt_at = 0, attempts = 99 WHERE id = $1`, [
+        pending.batchId,
+      ]);
+      await drain();
+      const stillOpen = await batchRowOf(pending.batchId);
+      check(
+        "batch-durable: a re-lease with everything in flight neither re-renders nor stalls it",
+        stillOpen?.status === "queued" &&
+          Number(
+            (
+              await pgPool.query<{ n: string }>(
+                `SELECT count(*) AS n FROM image_render_task WHERE origin_ref = $1`,
+                [pending.batchId],
+              )
+            ).rows[0]?.n ?? 0,
+          ) === 2,
+        JSON.stringify(stillOpen),
+      );
+      const swept = await sweepImageRenderTasks();
+      check("batch-durable: the sweep delivers both late renders", swept.delivered === 2, JSON.stringify(swept));
+      const settled = await batchRowOf(pending.batchId);
+      check(
+        "batch-durable: the LAST delivery closes the batch done with both images",
+        settled?.status === "done" && settled.image_ids.length === 2 && settled.failure === null,
+        JSON.stringify(settled),
+      );
+      const afterPending = await wallet.getBalance(USER_A);
+      check(
+        "batch-durable: both late renders settle at the image price, nothing left held",
+        beforePending.balanceMicro - afterPending.balanceMicro === IMG_PRICE * 2 &&
+          afterPending.heldMicro === 0,
+        `moved ${beforePending.balanceMicro - afterPending.balanceMicro}`,
+      );
+
+      // The failure twin: every candidate handed off, every one lost. The batch
+      // must settle `failed` (not hang queued) and refund both holds — this is
+      // the exact shape the 2026-09-10 cold start produced.
+      await setVisualOutfit(b1.id, "FAKE_IMAGE_PENDING_FAIL handoff coat");
+      const lost = await builder.enqueuePortraitBatch(USER_A, b1.id);
+      check("batch-durable: re-arms after a delivered batch", lost.ok === true);
+      if (lost.ok) {
+        const beforeLost = await wallet.getBalance(USER_A);
+        await drain();
+        check(
+          "batch-durable-fail: still handed off, still queued",
+          (await batchRowOf(lost.batchId))?.status === "queued",
+        );
+        const sweptLost = await sweepImageRenderTasks();
+        check("batch-durable-fail: the sweep marks both jobs failed", sweptLost.failed === 2, JSON.stringify(sweptLost));
+        const failedBatch = await batchRowOf(lost.batchId);
+        check(
+          "batch-durable-fail: nothing landed → the batch is terminal `failed`, slot freed",
+          failedBatch?.status === "failed" && failedBatch.image_ids.length === 0,
+          JSON.stringify(failedBatch),
+        );
+        const afterLost = await wallet.getBalance(USER_A);
+        check(
+          "batch-durable-fail: both holds refunded by construction",
+          beforeLost.balanceMicro === afterLost.balanceMicro && afterLost.heldMicro === 0,
+        );
+        const lostDetail = await builder.getMemberDetail(USER_A, b1.id);
+        check(
+          "wire: a fully-failed batch reaches the rail as failed + 0 of 2 (it used to render nothing)",
+          lostDetail?.portraitBatch?.status === "failed" &&
+            lostDetail.portraitBatch.delivered === 0 &&
+            lostDetail.portraitBatch.requested === 2,
+          JSON.stringify(lostDetail?.portraitBatch),
+        );
+        check("batch-durable: no render task is left open", (await sweepImageRenderTasks()).polled === 0);
+        const { __resetFailureWatchForTest } = await import("../src/lib/images/failure-watch.ts");
+        __resetFailureWatchForTest();
+      }
+    }
     await setVisualOutfit(b1.id, "patched oilskin coat");
   }
   // --- 9. isolation ------------------------------------------------------------
