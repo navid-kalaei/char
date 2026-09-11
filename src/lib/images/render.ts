@@ -24,6 +24,7 @@ export {
   GENERATION_TIMEOUT_MS,
   IMG2IMG_STRENGTH,
   RenderHttpError,
+  SEED_MAX,
   type ImageRenderRequest,
   type OnRenderMeta,
   type ProviderRender,

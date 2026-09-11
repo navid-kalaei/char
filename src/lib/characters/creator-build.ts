@@ -44,6 +44,10 @@
 // on the build row, never by an id handed in from a request.
 
 import { randomInt, randomUUID } from "crypto";
+// Through render.ts, never `providers/*` — a domain module reaching into a
+// provider directory is what the spend guard exists to catch, and render.ts is
+// the seam that re-exports the contract's constants for exactly this.
+import { SEED_MAX } from "@/lib/images/render";
 import { and, desc, eq, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/index";
@@ -2157,7 +2161,7 @@ async function runFirstPortrait(
       return;
     }
     build.portraitModelId = build.portraitModelId ?? model.id;
-    build.portraitSeed = build.portraitSeed ?? randomInt(0, 2 ** 31 - 1);
+    build.portraitSeed = build.portraitSeed ?? randomInt(0, SEED_MAX);
     await db
       .update(creatorCastMember)
       .set({
@@ -2843,7 +2847,7 @@ export async function runPortraitBatch(batch: BatchRow): Promise<void> {
           // Fresh seed per candidate — rerolls VARY; faithfulness lives in the
           // frozen checkpoint + look line, and each realized seed is recorded
           // on its generated_image row.
-          seed: randomInt(0, 2 ** 31 - 1),
+          seed: randomInt(0, SEED_MAX),
           orientation: "portrait",
           // The build's first portrait struck this bargain on 2026-09-07; the
           // batch was left on the interactive 90 s + CANCEL shape and paid for

@@ -27,6 +27,14 @@
 > replacement, §3f Civitai Orchestration (evaluated, out), §4b the measured
 > owner cost per image, §4c the "Venice while Runpod is cold" routing idea.
 >
+> **Re-verified 2026-09-11** against the live API and Venice's own docs: the
+> $0.01 roster and its per-model caps, 20/60 req/min, ToS §7.3, the
+> CSAM-only prohibition, the privacy statement (still silent on image bytes),
+> a clean status page, and the six uncensored edit models at exactly the §3e
+> prices. Three numbers were wrong and are fixed in place: the abuse guard
+> (§3a), the WAI checkpoint version (§3b), and the big-lab price tiers (§3
+> table). Three things this pass changed in code — see §3g.
+>
 > Companions: [`image-model-pricing.md`](image-model-pricing.md) (the
 > sell = 2× measured cost rule), [`novita-outage-2026-08-28.md`](novita-outage-2026-08-28.md)
 > (why Novita is parked), [`../roadmap/engineering/runpod-image-generation.md`](../roadmap/engineering/runpod-image-generation.md)
@@ -76,8 +84,8 @@ provider honours.
 |---|---|---|---|---|---|---|---|
 | **Runpod serverless** (current) | our ComfyUI graphs, own checkpoints | **0.0064** all-in, measured from the endpoint bill 2026-09-09 (42 renders incl. one cold start: GPU 0.179 + fees 0.087 + disk 0.001 = $0.267; the catalog's 0.0046 is GPU-only) | all | yes | ours to decide | 11–53 s cold + 20 s first checkpoint load; async job | The only option with *our* checkpoints (cyberrealisticPony v180, novaAnimeXL). Active worker ≈ $0.69–1.10/hr, 20–32 % off flex — ~$500/mo |
 | **Venice** | `wai-Illustrious`, `lustify-v8`, `lustify-sdxl`, `chroma` | **0.01** flat | seed, negative, steps (max 30 on WAI), cfg, w/h ≤ 1280 | **no** (inpaint removed 2025-05-19) | permitted; only CSAM prohibited; `safe_mode:false` + `hide_watermark:true` must be sent | synchronous HTTP, bytes in the response; **measured §3a**: inference 4–6 s steady, wall p50 6–8 s, p95 9–19 s under load, 40–67 s in the judged matrix (their queue, not inference) | Fixed roster — cannot upload our checkpoints. **`lustify-v8` always returns 1.5× the requested size** (832×1216 → 1248×1824, 1024² → 1536²) at the same $0.01; `wai-Illustrious` honours the size. WAI = same Illustrious family as `anime-soft-v2`; Lustify = our parked `photo-real` row at half the cost, no OOM. Commercial API use allowed if end users are bound by equivalent terms (ToS §7.3) |
-| Venice (uncensored, bigger) | `krea-2-turbo`, `seedream-v5-lite/pro`, `qwen-image-3` | 0.04–0.06 | partial (aspect/resolution tiers) | no | flagged `uncensored: true` | sync | Quality upgrade candidates; not SDXL, no negative prompt |
-| Venice (resold big-lab) | `grok-imagine-image` / `-2-0`, `nano-banana-2/-pro`, `gpt-image-2` | 0.03 / 0.07 · 0.10 / 0.18 · 0.27 | none | no | provider-filtered | sync | Confirms the big-lab price tier |
+| Venice (uncensored, bigger) | `krea-2-turbo`, `seedream-v4`, `seedream-v5-lite/pro`, `qwen-image-3`(`-pro`) | 0.05 where still flat | partial (aspect/resolution tiers) | no | flagged `uncensored: true` | sync | Quality upgrade candidates; not SDXL, no negative prompt |
+| Venice (resold big-lab) | `grok-imagine-image` / `-2-0`, `nano-banana-2/-pro`, `gpt-image-2`, `gpt-image-1-5`, `recraft-v4-pro` | 0.26 / 0.29 flat; the rest now **tiered, not flat** | none | no | provider-filtered | sync | Confirms the big-lab price tier |
 | **fal.ai** | `fal-ai/lora` — `model_name` = any HF id or checkpoint URL | per compute-second (≈ a cent/img, **verify**) | seed, negative, steps, guidance, **scheduler**, `enable_safety_checker` | yes (`/image-to-image`) | AUP bans CSAM, NCII, sexual violence "or any other … sexually explicit content" in a harm clause — no blanket ban, but vaguer than Venice | sync; first call on a new checkpoint pays a download — **measured §3c**: 119 s first call, warm 5.2–6.2 s, p95 30 s under load (fresh parallel workers 12–34 s) | Keeps *our* checkpoint AND seed AND size — but **measured 2026-09-10 (§3c): a prompt-level content checker rejects every explicit prompt (422 `content_policy_violation`) regardless of `enable_safety_checker:false`; `/image-to-image` rejects `data:` URLs outright; every PNG carries a C2PA manifest**. Civitai checkpoint URL needs `?token=<civitai api key>` (gitignored catalog only). No `timings` in the response, no usage API — cost not reconcilable from code |
 | ModelsLab | community checkpoints by id | 0.0047 + $21–149/mo plan | yes | yes | undocumented | async | Cheapest on paper; quality/reliability reputation is mixed; plan-gated concurrency (5–15) |
 | Novita | `/v3/async/txt2img` + `model_name` | 0.005 | all | yes | permitted | async; **queue never schedules** since 2026-08-28 | Dormant rows stay as a probe target (`./scripts/novita-doctor.sh`), not a plan |
@@ -97,8 +105,10 @@ and text rendering, not pixels — only OpenAI even bills by pixels.
 API tier, **60 / minute** on Partner tier (granted by emailing api@venice.ai
 once usage shows sustained demand; "limits can be adjusted"). No per-day cap
 on the API (the 1 000/day figure is the consumer Pro app, not the API), no
-documented concurrency cap, no documented request timeout. Abuse guard: more
-than 20 *failed* requests in 30 s blocks the key for 30 s. Limits are exposed
+documented concurrency cap, no documented request timeout. Abuse guard:
+**50 *failed* requests in 30 s, per model per key**, blocks that key for 30 s
+(corrected 2026-09-11 against the published table — this line said 20, §3e
+always said 50). Limits are exposed
 per response in `x-ratelimit-limit-requests` / `-remaining-requests` /
 `-reset-requests`; a 429 carries the reset timestamp.
 
@@ -192,13 +202,20 @@ npm run eval:images -- --include-disabled --models realistic-v2,wai-illustrious,
 
 ### 3b. Running Venice's checkpoints on Runpod (roster alignment)
 
-Verified on Civitai 2026-09-09 (licence flags re-read 2026-09-11): `wai-Illustrious`
-= WAI-illustrious-SDXL (model 827184, latest v17.0, Illustrious, 6.5 GB);
-`lustify-v8` = LUSTIFY APEX V8 (model 573152, **version 2808677**, SDXL 1.0,
-6 GB); `lustify-v7`/`lustify-sdxl` = older SDXL versions of the same model.
-**Download version 2808677 by id, never "latest"** — Lustify's current v10 is
-a 12–25 GB Krea 2 build, the exact footprint that OOMed the 38 GB worker.
-Both files are NSFW-flagged, so the download needs a Civitai API token.
+Verified on Civitai 2026-09-09 (versions + licence flags re-read 2026-09-11):
+`wai-Illustrious` = WAI-illustrious-SDXL (model 827184, Illustrious, 6.8 GB)
+pinned by Venice to **version 1761560 = v14.0**, *not* the model's latest
+(v17.0) — Venice's own `model_spec.modelSource` carries the
+`?modelVersionId=` and that is the file to match; `lustify-v8` = LUSTIFY APEX
+V8 (model 573152, **version 2808677**, SDXL 1.0, 6.48 GB,
+`lustifyNSFWCheckpoint_apexV8.safetensors`); `lustify-v7`/`lustify-sdxl` =
+older SDXL versions of the same model.
+**Download both by version id, never "latest"** — on the Lustify side the
+current v10 is a 12–25 GB Krea 2 build, the exact footprint that OOMed the
+38 GB worker; on the WAI side "latest" is a different model than the one
+Venice serves, so the look would not match across a failover (which is the
+whole point of §3b). Both files are NSFW-flagged, so the download needs a
+Civitai API token.
 
 **Licence (Civitai flags):** both authors grant `Image` (sell generated
 images) and `RentCivit` (Civitai may run generation) — **neither grants
@@ -445,6 +462,39 @@ Only fit: a wholesome-only cohort, where it would be the cheapest hosted
 option running our exact checkpoints with img2img and seeds. Probe = a new
 `civitai` provider arm + `eval:images`, ~a day + a few dollars of Buzz.
 
+### 3g. What the 2026-09-11 re-verification changed in code
+
+1. **The Venice preflight was a no-op on key validity.** It authenticated
+   against `GET /models?type=image` on the belief that the endpoint returns a
+   per-key view — it does not: that endpoint answers **200 with a bogus key and
+   200 with no key at all** (both probed). Its `✓ key authenticates` line could
+   never fail, so a revoked key would have deployed clean past a check written
+   specifically to stop that. It now calls **`GET /api_keys/rate_limits`**, the
+   one key-scoped endpoint an *inference* key may call ("the one exception in
+   that group — it works with either key type"), which 401s on a bad key and
+   returns `{ data: { accessPermitted, apiTier, balances: { USD, DIEM } } }`.
+   So the same call also covers the low-balance alert this file asked for
+   (§3e "a free low-balance alert hook we do not have yet"): **$0 or
+   `accessPermitted: false` blocks the deploy, under $5 warns**. The row↔roster
+   check stayed — that is all the public list is good for.
+2. **The `x-venice-is-*` content headers ride on a 200 and we ignored them.**
+   `x-venice-is-blurred` now **fails the render** (we send `safe_mode: false`,
+   so a blurred image means the host overrode us — defective bytes the delivery
+   tail would otherwise store and bill as clean; the caller refunds and purges).
+   `x-venice-is-content-violation` / `-adult-model-content-violation` ride on
+   `RenderMeta.safety` instead: our own fail-closed screen is the gate, and
+   their behaviour on an *uncensored* roster model is unmeasured — the first
+   time one fires on a live render is the moment to decide policy, and now it
+   will be visible.
+3. **Lustify's 1.5× output size is accepted, not downscaled — and recorded.**
+   The extra resolution is free at the same $0.01, so the delivery-path decision
+   §3a carried forward is "take the bytes". What had to change is the *record*:
+   `generated_image.params` was written from the REQUEST, so a Lustify row would
+   claim 832×1216 for a 1248×1824 PNG, and those params are read back as the
+   reference dims a later img2img derives its size from. `deliver.ts` now
+   decodes the dimensions off the bytes (provider-blind, one site, covering both
+   the live path and the sweeper's late delivery).
+
 ## 4. The recommendation — Venice primary for txt2img, gated, never sole
 
 **Yes, switch — with two conditions:** only after the §3a probe passes its
@@ -484,13 +534,73 @@ fallback and the img2img path. "Switch" does not mean rip Runpod out.
    carry-forward: Lustify's 1.5× output size needs a delivery-path decision.
 2. **Ship** — DONE 2026-09-09 up to the flip: `venice` + `fal` arms in `imageBackendSchema`, `providers/venice.ts` + `providers/fal.ts`
    (429 → `rate_limited`, `safe_mode:false`, `hide_watermark:true`), catalog
-   rows `wai-Illustrious` + `lustify-v8` priced at **20 000 µUSD** (2× the
-   10 000 cost), `VENICE_API_KEY` pairing rule in `scripts/check-env.mjs` +
-   a read-only live preflight in `deploy.sh`. Run `npm run eval:images` and
-   the two step-mom creator seeds through Venice before the rows go live
-   (the `eval:images` half is done — §3a; the creator seeds are not).
-3. **Flip** — Venice rows primary; Runpod rows kept for img2img + fallback;
-   Runpod workers min 0, no active-worker commitment.
+   rows `wai-Illustrious` + `lustify-v8` priced at 20 000 µUSD (**wrong — 2× the
+   10 000 cost against a 3× house margin; corrected to 30 000 at the flip**),
+   a key-format rule for the `venice` credential in `scripts/check-catalog.mjs`
+   (`HOSTED_IMAGE_KEY_RULES`, live only once a row is enabled) + a read-only
+   live preflight in `deploy.sh`. **Correction 2026-09-11:** this step used to
+   claim a "`VENICE_API_KEY` pairing rule in `scripts/check-env.mjs`" — there is
+   none, and there should not be: the key lives in the (encrypted) image
+   catalog, not the env, so the catalog rule above plus `check:venice` are its
+   pre-deploy validation. `VENICE_API_KEY` in `scripts/.env` is harness-tier
+   only (`eval:images` falls back to it when the catalog has no credential).
+3. **Flip** — ✅ **DONE 2026-09-11** in the dev catalog; the encrypted per-env
+   catalogs + the post-deploy reseed are the remaining half (below). What it
+   took, beyond `enabled: true`:
+   - **Order is the default.** There is no `default` flag anywhere: the house
+     default is the FIRST ENABLED ROW IN CATALOG ORDER (`pickStudioModel` →
+     `models[0]`; the clients do the same). So the flip is a reordering — both
+     Venice rows moved above the Runpod rows, `lustify-v8` first so the default
+     stays photoreal as it was on `realistic-v2`.
+   - **Priced at 30 000 µUSD**, not the 20 000 the rows carried: `MARGIN_TARGET`
+     is **3×** and `assertLiveCostsMeasured` refuses to write a catalog whose
+     enabled rows sell under it. The rows' old 2× was the exact regression that
+     assertion exists to catch.
+   - **Both Runpod rows stay enabled** — they are the img2img path and the
+     fallback, and at $0.0138 they remain the roster's cheapest.
+   - **An explicit ↪ Reference now renders on the reference image's OWN model**
+     (`studio/turns.ts`), and a reference against a row that cannot img2img is
+     refused before the hold (`generate.ts` §2.5). Without the second half a
+     reference request reached `veniceRender`, which throws — and three throws
+     open the per-provider breaker for five minutes, so three ↪ taps would have
+     taken all Venice generation offline.
+   - **The default avatar-seeded img2img is consequently OFF** platform-wide:
+     it requires the tier's own model to img2img, and that is now a Venice row.
+     Identity rests on the server-composed visual identity + seed anchoring
+     (§3e) — which is the direction that section already argued for. Putting an
+     img2img-capable row first in catalog order restores it.
+   - **Seeds had to be narrowed to Venice's range.** Venice documents `seed` as
+     −999999999…999999999 and **400s** anything outside it; our seed ceiling was
+     a bare `2 ** 31 - 1` copied to three sites, so roughly half of all FROZEN
+     creator portrait seeds were out of range and those portraits failed with
+     `Invalid request parameters`. Now ONE `SEED_MAX` in `providers/contract.ts`
+     (the narrowest ceiling on the roster) imported by `providers/runpod.ts` and
+     both mint sites in `creator-build.ts`, pinned by a test. No data migration:
+     an existing cast member froze its Runpod model alongside its seed, and an
+     int32 seed is still valid there.
+   Verified live: `eval:images` 8/8 on both rows at $0.0100/img exactly, every
+   quality axis 1.00; `probe:studio-e2e` 17/17 through the real app seam (real
+   Venice render, the refusal, and a real Runpod img2img as the reference path);
+   **`probe:creator-portrait` 14/14** — the two step-mom seeds, which is the
+   gate step 2 below has been carrying since 2026-09-09. That probe is what
+   caught the seed bug, and it is the check to re-run on any future image
+   provider change (`npm run probe:creator-portrait`, a few tens of cents).
+
+   **One open quality question, for the owner, not a blocker.** Both step-mom
+   portraits came back `explicit = true` — including the **wholesome** control,
+   whose image is fully clothed (tank top, cardigan, jeans) but framed
+   cleavage-forward. `lustify-v8` is an NSFW photoreal checkpoint, so it
+   sexualizes a wholesome character by default, and the screen then labels it.
+   That label is not cosmetic: it drives the explicit gates in publishing and
+   browse. Levers if it matters: soften the row's `qualityPrefix` (it currently
+   ends `…, adult`), add the register to the negative for wholesome builds, or
+   route `register: "wholesome"` builds to `wai-Illustrious` / a Runpod row.
+4. **Per-env + deploy** — add both rows AND `credentials.venice` to
+   `data/image-models.{staging,production}.enc.yaml` (`npm run catalog:edit`);
+   neither encrypted catalog contains the Venice rows at all yet. `deploy.sh`
+   validates and preflights them but **does not reseed an already-seeded env**,
+   so each env needs a manual `npm run image-catalog:seed -- --force` with that
+   env's `CHAR_SECRETS_KEY` after the deploy. Staging first.
 4. **Later, separately** — big-lab models wholesome-only: separate org and
    key, `explicitCapable: false` rows, routed only where
    `register === "wholesome"` is known (creator blueprints). Studio and chat

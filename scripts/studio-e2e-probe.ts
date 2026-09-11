@@ -51,6 +51,9 @@ const { loadImageCatalog } = await import("../src/lib/images/image-catalog.ts");
 const { createStudioSession } = await import("../src/lib/studio/sessions.ts");
 const { createStudioTurn, generateStudioTurnImage } = await import("../src/lib/studio/turns.ts");
 const { getBlob, deleteBlob } = await import("../src/lib/images/blobs.ts");
+// Direct render: the reference SOURCE must land on a specific (img2img-capable)
+// row, and the studio's own pick is the tier default — see step 3.
+const { generateImage } = await import("../src/lib/images/generate.ts");
 
 const RUN = Date.now();
 const EMAIL = `studio-e2e-${RUN}@local.dev`;
@@ -186,17 +189,63 @@ async function main(): Promise<void> {
 
   // ── Slice 3: ↪ Reference turn — one REAL img2img render ────────────────────
   if (!image?.id) return;
-  console.log("\n3. Real REFERENCE turn (img2img against image 1)");
+  // Since Venice became the primary txt2img provider (2026-09-11) the studio's
+  // own pick is a `capabilities: []` row, so image 1 above cannot be img2img'd —
+  // an explicit ↪ Reference renders on the REFERENCE'S OWN model (studio/turns.ts),
+  // so the source has to come from an img2img-capable row to exercise the real
+  // img2img payload at all. Prove BOTH halves on real providers: image 1 is
+  // refused honestly (and never reaches the provider, which would burn the
+  // breaker), then a purpose-rendered source goes all the way through.
+  const i2iRow = (await loadImageCatalog())?.catalog.find(
+    (m) => m.enabled && m.capabilities.includes("img2img"),
+  );
+  if (!i2iRow) {
+    console.log("\n⊘ no enabled img2img-capable row — skipping the reference half");
+    return;
+  }
+  const refusedShortId = (
+    await pgPool.query<{ short_id: string }>(`SELECT short_id FROM generated_image WHERE id = $1`, [image.id])
+  ).rows[0]?.short_id;
+  const refusedTurn = refusedShortId
+    ? // Must read as an IMAGE request, not small talk: a conversational reply
+      // derives no generation and the check below would have nothing to refuse.
+      await createStudioTurn(USER_ID, session, "Same cliff, but at night — moonlight instead of golden hour", refusedShortId)
+    : null;
+  // Never pass by omission: a turn that fails to derive is itself a failure of
+  // this check, not a reason to skip it.
+  const refused =
+    refusedTurn?.ok && refusedTurn.turn.status === "ready"
+      ? await generateStudioTurnImage(USER_ID, refusedTurn.turn.id)
+      : null;
+  check(
+    `🔒 a reference on the non-img2img default (${derived?.model_id ?? "?"}) is refused, not sent upstream`,
+    refused !== null && !refused.ok && refused.code === "generation_failed",
+    refused === null
+      ? `the probe turn never derived (${refusedTurn === null ? "no short_id for image 1" : refusedTurn.ok ? refusedTurn.turn.status : refusedTurn.code})`
+      : refused.ok
+        ? "it RENDERED — the capability guard is gone, and a provider throw would burn the breaker"
+        : `${refused.code}: ${refused.message}`,
+  );
+
+  console.log(`\n3. Real REFERENCE turn (img2img) — source rendered on ${i2iRow.id} (a cold Runpod worker can take 200–275 s)`);
+  const i2iSource = await generateImage(USER_ID, {
+    modelId: i2iRow.id,
+    characterLineageId: lineageId,
+    prompt: "a portrait on the sea cliff, golden hour",
+    orientation: "portrait",
+  });
+  check("img2img source rendered on the capable row", i2iSource.ok, i2iSource.ok ? "" : `${i2iSource.code}: ${i2iSource.message}`);
+  if (!i2iSource.ok) return;
   const refTurn = await createStudioTurn(
     USER_ID,
     session,
     "Keep this exact scene, but make it night — moonlight instead of golden hour",
-    image.id,
+    i2iSource.ref,
   );
   check("reference turn derives on the real model", refTurn.ok && refTurn.turn.status === "ready", refTurn.ok ? "" : `${refTurn.code}: ${refTurn.message}`);
   if (!refTurn.ok || refTurn.turn.status !== "ready") return;
   console.log(`    reply: ${refTurn.turn.assistant?.reply?.slice(0, 140)}`);
-  check("…the wire echoes the reference {id,url}", refTurn.turn.reference?.id === image.id);
+  check("…the wire echoes the reference {id,url}", refTurn.turn.reference?.id === i2iSource.ref);
   const refDerived = (
     await pgPool.query<{ image_prompt: string; reference_image_id: string | null }>(
       `SELECT image_prompt, reference_image_id FROM studio_turn WHERE short_id = $1`,
@@ -204,7 +253,15 @@ async function main(): Promise<void> {
     )
   ).rows[0];
   console.log(`    prompt: ${refDerived?.image_prompt?.slice(0, 140)}`);
-  check("…the reference persisted on the turn row", refDerived?.reference_image_id === image.id);
+  // The COLUMN holds the internal id; `ref` is the humane wire id (§10 A2).
+  check("…the reference persisted on the turn row", refDerived?.reference_image_id === i2iSource.id);
+  const srcRec = (
+    await pgPool.query<{ hash: string; params: { width?: number; height?: number } }>(
+      `SELECT hash, params FROM generated_image WHERE id = $1`,
+      [i2iSource.id],
+    )
+  ).rows[0];
+  if (srcRec?.hash) imageHashes.push(srcRec.hash);
 
   console.log("\n4. Real img2img render + screen (60–90s)");
   const refImg = await generateStudioTurnImage(USER_ID, refTurn.turn.id);
@@ -216,25 +273,28 @@ async function main(): Promise<void> {
       params: { width?: number; height?: number; referenceImageId?: string; strength?: number };
       screen_verdict: string;
     }>(
-      `SELECT hash, params, screen_verdict FROM generated_image WHERE id = $1`,
+      // By SHORT_ID: `image.id` on the wire is the humane ref, not the uuid
+      // (§10 A2 — this lookup had been silently returning no row since the URL
+      // redesign, which is why every assertion below read `undefined`).
+      `SELECT hash, params, screen_verdict FROM generated_image WHERE short_id = $1`,
       [refImg.image.id],
     )
   ).rows[0];
   if (refRec?.hash) imageHashes.push(refRec.hash);
   check(
     "params record referenceImageId + strength (provenance)",
-    refRec?.params?.referenceImageId === image.id && typeof refRec?.params?.strength === "number",
+    refRec?.params?.referenceImageId === i2iSource.id && typeof refRec?.params?.strength === "number",
     JSON.stringify(refRec?.params),
   );
   check(
     "output dims FOLLOW the reference (orientation moot under img2img)",
-    refRec?.params?.width === image.params?.width && refRec?.params?.height === image.params?.height,
-    `ref ${String(image.params?.width)}×${String(image.params?.height)} vs out ${String(refRec?.params?.width)}×${String(refRec?.params?.height)}`,
+    refRec?.params?.width === srcRec?.params?.width && refRec?.params?.height === srcRec?.params?.height,
+    `ref ${String(srcRec?.params?.width)}×${String(srcRec?.params?.height)} vs out ${String(refRec?.params?.width)}×${String(refRec?.params?.height)}`,
   );
   const refBytes = refRec?.hash ? await getBlob(refRec.hash) : null;
   check(
     "distinct real bytes stored for the img2img output",
-    !!refBytes && refBytes.length > 10_000 && refRec?.hash !== image.hash,
+    !!refBytes && refBytes.length > 10_000 && refRec?.hash !== srcRec?.hash,
     `bytes=${refBytes?.length ?? 0}`,
   );
   if (refBytes) {

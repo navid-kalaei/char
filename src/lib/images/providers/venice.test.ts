@@ -5,7 +5,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { VeniceBackend } from "@/lib/images/image-catalog";
-import { RenderHttpError, rateLimitOf, retryAfterMs, type ImageRenderRequest, type RenderMeta } from "@/lib/images/providers/contract";
+import { RenderHttpError, SEED_MAX, rateLimitOf, retryAfterMs, safetyOf, type ImageRenderRequest, type RenderMeta } from "@/lib/images/providers/contract";
 import { veniceRender } from "@/lib/images/providers/venice";
 
 const BACKEND: VeniceBackend = {
@@ -55,8 +55,34 @@ describe("veniceRender", () => {
     const body = bodyOf(spy);
     expect(body).toMatchObject({ model: "wai-Illustrious", safe_mode: false, hide_watermark: true, seed: 7, steps: 28, cfg_scale: 5, format: "png" });
     expect(metas).toEqual([
-      { provider: "venice", httpStatus: 200, providerMs: 4200, queueMs: 300, workerId: null, rateLimit: { limit: 20, remaining: 19, resetAt: 1893456000 * 1000 } },
+      {
+        provider: "venice",
+        httpStatus: 200,
+        providerMs: 4200,
+        queueMs: 300,
+        workerId: null,
+        rateLimit: { limit: 20, remaining: 19, resetAt: 1893456000 * 1000 },
+        safety: null,
+      },
     ]);
+  });
+
+  it("throws when the host blurred the image despite safe_mode:false — paid bytes we did not ask for", async () => {
+    stubFetch(JSON.stringify({ images: [b64] }), 200, { "x-venice-is-blurred": "true" });
+    const metas: RenderMeta[] = [];
+    await expect(veniceRender("k", BACKEND, REQ, DEADLINE(), (m) => metas.push(m))).rejects.toThrow(/blurred/);
+    // Reported before the throw, so the failure is not a silent one.
+    expect(metas[0]?.httpStatus).toBe(200);
+  });
+
+  it("carries the host's content flags on a delivered render instead of reading it as clean", async () => {
+    stubFetch(JSON.stringify({ images: [b64] }), 200, {
+      "x-venice-is-content-violation": "false",
+      "x-venice-is-adult-model-content-violation": "true",
+    });
+    const metas: RenderMeta[] = [];
+    await veniceRender("k", BACKEND, REQ, DEADLINE(), (m) => metas.push(m));
+    expect(metas[0]?.safety).toEqual({ violation: false, adultViolation: true });
   });
 
   it("omits the seed when the request asks for provider-random (-1)", async () => {
@@ -108,5 +134,24 @@ describe("contract helpers", () => {
   });
   it("rateLimitOf is all-or-nothing", () => {
     expect(rateLimitOf(new Headers({ "x-ratelimit-limit-requests": "20" }))).toBeNull();
+  });
+  it("SEED_MAX is inside Venice's documented seed range — the narrowest on the roster", () => {
+    // Venice documents seed as −999999999…999999999 and 400s anything outside
+    // it. Half of all frozen creator portrait seeds were above that ceiling
+    // when the seed range was a per-arm int32 literal, so this pins the shared
+    // constant to the provider that binds it. A wider value here means a
+    // provider-specific clamp is now required, not a bigger number.
+    expect(SEED_MAX).toBeLessThanOrEqual(999_999_999);
+    expect(SEED_MAX).toBeGreaterThan(0);
+  });
+  it("a seed at the ceiling rides the wire unchanged (no silent clamp)", async () => {
+    const spy = stubFetch(JSON.stringify({ images: [b64] }));
+    await veniceRender("k", BACKEND, { ...REQ, seed: SEED_MAX }, DEADLINE());
+    expect(bodyOf(spy).seed).toBe(SEED_MAX);
+  });
+  it("safetyOf is null only when the host set NO flag", () => {
+    expect(safetyOf(new Headers())).toBeNull();
+    expect(safetyOf(new Headers({ "x-venice-is-content-violation": "false" }))).toEqual({ violation: false, adultViolation: false });
+    expect(safetyOf(new Headers({ "x-venice-is-adult-model-content-violation": "TRUE" }))).toEqual({ violation: false, adultViolation: true });
   });
 });

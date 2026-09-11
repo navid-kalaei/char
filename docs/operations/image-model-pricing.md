@@ -83,6 +83,16 @@ Raw log (for comparing a future re-measure):
 | `anime`, `anime-soft`, `anime-ink`, `anthro` (Illustrious) · `cinematic`, `photo`, `natural`, `intimate` (prose) | 30 | 5 000 | 15 000 | $0.015 / image |
 | `anime-classic` | 28 | 5 000 | 15 000 | $0.015 / image |
 | `quick` | 6 | 1 250 | 3 750 | $0.00375 / image |
+| `lustify-v8`, `wai-illustrious` (Venice, hosted — **primary txt2img since 2026-09-11**) | 30 / 28 | 10 000 | 30 000 | $0.03 / image |
+
+The two Venice rows are the only rows whose cost is a **published per-image
+price** rather than GPU-seconds: $0.0100 exactly, reconciled against the account
+balance over 146 renders and re-confirmed at 8/8 on 2026-09-11
+(`docs/operations/image-provider-options.md` §3a/§4). Nothing about them varies
+with load, so there is no cold/warm mix to re-measure — re-check only when
+Venice reprices (`curl` in §5 of that doc). They shipped at 20 000 (2×) while
+the house margin was already 3×; the catalog write path rejected that at the
+flip, which is what the assertion is for.
 
 Margin at these prices is exactly 2/3 of the sell price by construction (3×
 cost). History: launch (2026-07-26) seeded a flat $0.02 (~2–3× an *estimated*

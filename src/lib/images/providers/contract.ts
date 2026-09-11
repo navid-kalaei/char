@@ -24,6 +24,19 @@ export const IMG2IMG_STRENGTH = 0.65;
  *  Sentry). Enough to recognise an HTML interstitial; never a whole page. */
 export const BODY_SLICE = 300;
 
+/** Largest seed any provider on the roster accepts — so the NARROWEST of their
+ *  ceilings, not ours. Venice documents `seed` as −999999999…999999999 and
+ *  **400s** anything outside it; ComfyUI/Runpod take a full int32. This lived as
+ *  a bare `2 ** 31 - 1` at three sites (a local `SEED_MAX` in providers/runpod.ts
+ *  and two literals in creator-build.ts), none of which knew about Venice — so
+ *  when Venice became the primary row, roughly half of all FROZEN creator
+ *  portrait seeds were above its ceiling and those portraits failed with
+ *  `Invalid request parameters` (caught by probe:creator-portrait, 2026-09-11).
+ *  One constant, imported: a seed valid for one provider is valid for all of
+ *  them, which is what makes a row swap safe. Widen it only for a value EVERY
+ *  arm accepts. */
+export const SEED_MAX = 999_999_999;
+
 /** One render, in the vocabulary every SDXL host speaks. Deliberately not
  *  provider-shaped: a provider translates this into its own wire body. */
 export interface ImageRenderRequest {

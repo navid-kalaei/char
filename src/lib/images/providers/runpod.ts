@@ -25,6 +25,7 @@ import type { RunpodBackend } from "@/lib/images/image-catalog";
 import {
   BODY_SLICE,
   RenderHttpError,
+  SEED_MAX,
   left,
   type ImageRenderRequest,
   type OnRenderMeta,
@@ -36,8 +37,10 @@ const POLL_INTERVAL_MS = 2_000;
 /** The name the img2img reference is uploaded under in the worker's input dir —
  *  what the graph's LoadImage node reads. */
 const REF_IMAGE_NAME = "ref.png";
-/** ComfyUI has no "provider-random" seed; -1 on the request becomes one here. */
-const SEED_MAX = 2 ** 31 - 1;
+// ComfyUI has no "provider-random" seed; -1 on the request becomes one here —
+// drawn against the SHARED `SEED_MAX` (contract.ts), never this arm's own
+// int32 ceiling, so a seed minted on a Runpod render stays replayable on every
+// other provider in the roster.
 /** A job's own execution cap can never be shorter than this — a cold worker
  *  needs a few seconds before the first sample. */
 const MIN_EXECUTION_TIMEOUT_MS = 5_000;
