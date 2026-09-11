@@ -561,6 +561,15 @@ There is no calendar rule; none of these are periodic:
   trouble";
 - you re-pin, re-price, or repoint the backend to a different model id;
 - a provider changes hands, terms, or headquarters;
+- **the upstream lab re-routes the slug.** Live case, noted 2026-09-11:
+  DeepSeek ships V4.1 Flash (~2026-09-10) and from 12:00 Beijing time
+  2026-09-14 its own API routes every `deepseek-v4-pro` request to V4.1 Flash
+  at Flash pricing until a V4.1 Pro exists. Any OpenRouter host fronting
+  DeepSeek's first-party API then serves a different model under the same
+  name. `char-deep-0813` pins `baseten/fp4` → `sail-research/fp4` (both FP4
+  quantizations of the 1.6T / 49B-active model, 1 048 576 ctx; the catalog
+  declares 1 000 000 = the min across the 20 reachable hosts); after the
+  14th, read `servedHost` and re-run `prompt:ab` before trusting the pin;
 - ~3 months have passed with none of the above — hosts appear, disappear, and
   re-quantize under the same slug; run `npm run provider:survey` and read the
   warnings.

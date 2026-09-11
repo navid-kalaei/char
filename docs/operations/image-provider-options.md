@@ -22,6 +22,11 @@
 > upgrade for the *wholesome* cohort only — never a cost or reliability fix,
 > and a platform-key risk on an adult-labelled site.
 >
+> Added 2026-09-11 from the owner Q&A: §3d Runpod cold-start anatomy (weights
+> are NOT the bottleneck), §3e Venice limits + its edit endpoint as the img2img
+> replacement, §3f Civitai Orchestration (evaluated, out), §4b the measured
+> owner cost per image, §4c the "Venice while Runpod is cold" routing idea.
+>
 > Companions: [`image-model-pricing.md`](image-model-pricing.md) (the
 > sell = 2× measured cost rule), [`novita-outage-2026-08-28.md`](novita-outage-2026-08-28.md)
 > (why Novita is parked), [`../roadmap/engineering/runpod-image-generation.md`](../roadmap/engineering/runpod-image-generation.md)
@@ -76,7 +81,7 @@ provider honours.
 | **fal.ai** | `fal-ai/lora` — `model_name` = any HF id or checkpoint URL | per compute-second (≈ a cent/img, **verify**) | seed, negative, steps, guidance, **scheduler**, `enable_safety_checker` | yes (`/image-to-image`) | AUP bans CSAM, NCII, sexual violence "or any other … sexually explicit content" in a harm clause — no blanket ban, but vaguer than Venice | sync; first call on a new checkpoint pays a download — **measured §3c**: 119 s first call, warm 5.2–6.2 s, p95 30 s under load (fresh parallel workers 12–34 s) | Keeps *our* checkpoint AND seed AND size — but **measured 2026-09-10 (§3c): a prompt-level content checker rejects every explicit prompt (422 `content_policy_violation`) regardless of `enable_safety_checker:false`; `/image-to-image` rejects `data:` URLs outright; every PNG carries a C2PA manifest**. Civitai checkpoint URL needs `?token=<civitai api key>` (gitignored catalog only). No `timings` in the response, no usage API — cost not reconcilable from code |
 | ModelsLab | community checkpoints by id | 0.0047 + $21–149/mo plan | yes | yes | undocumented | async | Cheapest on paper; quality/reliability reputation is mixed; plan-gated concurrency (5–15) |
 | Novita | `/v3/async/txt2img` + `model_name` | 0.005 | all | yes | permitted | async; **queue never schedules** since 2026-08-28 | Dormant rows stay as a probe target (`./scripts/novita-doctor.sh`), not a plan |
-| Civitai orchestration | Pony / Illustrious tiers in Buzz | cheap | yes | yes | yes | async | Civitai lost card processing in 2025 — not a dependency to build on |
+| Civitai Orchestration | `textToImage` recipe, any Civitai-hosted checkpoint by AIR | ~0.005 (4–6 Buzz) | all, incl. clip skip, LoRA by AIR, 25 schedulers | yes (`sourceImage` + denoise) | **ToS §9.6 (eff. 2026-08-26) prohibits pornography / nudity in a sexual context**; prompt moderation (XGuard, Shieldstral) inside every workflow | async, `wait=` inline, webhooks | Best contract match on paper, cheapest hosted SDXL — and exiting adult content. §3f |
 | OpenAI `gpt-image-1` | tokens × size × quality tier | 0.011 low · 0.04 med · 0.17 high (1536×1024 high ≈ 0.25) | none | edits endpoint, no strength | **refuses nudity/suggestive; adult services banned by policy** | sync | Wholesome cohort only, separate org + key |
 | Google Gemini image (Nano Banana) | flat tokens per image | 0.04 (Flash) · 0.13–0.24 (Pro) | none | image input | same posture as OpenAI | sync | Same |
 | xAI Grok image | flat | 0.07 | none | edit | looser in practice, ToS still bans sexual content; worst real-person-likeness record (we ban likeness) | sync | Same |
@@ -187,9 +192,26 @@ npm run eval:images -- --include-disabled --models realistic-v2,wai-illustrious,
 
 ### 3b. Running Venice's checkpoints on Runpod (roster alignment)
 
-Verified on Civitai 2026-09-09: `wai-Illustrious` = WAI-illustrious-SDXL
-(Illustrious, 6.5 GB); `lustify-v8` = LUSTIFY APEX V8 (SDXL 1.0, 6.5 GB);
-`lustify-v7`/`lustify-sdxl` = older SDXL versions of the same model. These
+Verified on Civitai 2026-09-09 (licence flags re-read 2026-09-11): `wai-Illustrious`
+= WAI-illustrious-SDXL (model 827184, latest v17.0, Illustrious, 6.5 GB);
+`lustify-v8` = LUSTIFY APEX V8 (model 573152, **version 2808677**, SDXL 1.0,
+6 GB); `lustify-v7`/`lustify-sdxl` = older SDXL versions of the same model.
+**Download version 2808677 by id, never "latest"** — Lustify's current v10 is
+a 12–25 GB Krea 2 build, the exact footprint that OOMed the 38 GB worker.
+Both files are NSFW-flagged, so the download needs a Civitai API token.
+
+**Licence (Civitai flags):** both authors grant `Image` (sell generated
+images) and `RentCivit` (Civitai may run generation) — **neither grants
+`Rent`** (running the model as a generation service elsewhere) and Lustify
+forbids derivatives. Strictly read, hosting either on Runpod is not a
+permission we hold on paper; Venice hosts them regardless and the flag is
+set loosely by hobby authors, but note it. The current Runpod pair
+(cyberrealisticPony, novaAnimeXL) has not been checked the same way.
+
+**Do they cohabit on the 4090?** Yes — two SDXL-class files, the same size
+and architecture as the pair the 2026-09-03 residency bench measured: ~13 GB
+VRAM + ~13 GB of the 38 GB worker RAM with both loaded, alternating renders
+at 4.5–4.7 s, no eviction. These
 are the SDXL line — **not** the 11.9 GB Krea 2 build our parked `photo-real`
 row uses, which is what OOMs the 38 GB worker. `chroma` (Chroma1-HD,
 Flux-class, ~9 GB + 5 GB encoder) and `z-image-turbo` (6B DiT, ~12 GB +
@@ -265,6 +287,164 @@ Reference and avatar-seeded creator renders stay on Runpod. The `fal` arm
 and row stay parked as the wholesome-only candidate if that cohort ever gets
 its own routing (§4 step 4).
 
+### 3d. Runpod cold start — anatomy, measured 2026-09-10 (weights are NOT the bottleneck)
+
+A validation-only job was sent to the live endpoint from scaled-to-zero: a
+graph naming a checkpoint, UNET, CLIP and VAE that do not exist, so ComfyUI
+rejects it before any weight is read and returns the lists it can see.
+
+| phase | measured |
+|---|---|
+| Runpod scheduling a worker (`delayTime`) | **166 s** |
+| container boot + ComfyUI start (`executionTime`, no render, no model load) | **72 s** |
+| checkpoint read from the volume | **0 s** — none happened |
+
+So the 200–275 s from zero is Runpod finding a machine plus ComfyUI booting;
+the ~20 s volume read per checkpoint (§3b) is a fifth of it at most. Two of
+the five workers were `THROTTLED` during the probe — 4090 hosts busy with
+other tenants in US-IL-1 — which is part of the 166 s.
+
+The same probe **verified the volume + symlinks** as the worker resolves them:
+checkpoints `cyberrealisticPony_v180Coreshift`, `novaAnimeXL_ilV190`,
+`ponyRealism_V23ULTRA`; `unet → diffusion_models`: `lustifyNSFWCheckpoint_v10Krea2`,
+`miaomiaoHarem_anima16`, `novaAnimeAM_v40`, `realDream_animaV4`;
+`clip → text_encoders`: `miaomiaoHarem_anima16_txt`, `qwen3vl_4b_fp8_scaled`,
+`qwen_3_06b_base`; vae `qwen_image_vae`. Every catalog row's file is present.
+
+**Therefore, what does NOT help:** baking checkpoints into the image (saves
+≤ 20 s, adds a 15–20 GB image whose first pull on a fresh host took > 20 min
+in Runpod's own golden path, needs the 20 GB container disk raised, and a
+build/registry pipeline), Runpod's HF model cache (weights must be on
+HuggingFace; ComfyUI does not read the HF cache dir — unverified symlink
+spike), and the Model Repository (runtime-load path not yet documented).
+
+**What does, per lever (ADA_24 = $1.10/h flex, $0.000306/s):**
+
+| lever | effect | cost |
+|---|---|---|
+| widen the GPU pool (`ADA_32_PRO`, `AMPERE_24`) and/or a second DC | more hosts for the scheduler; attacks the 166 s | free; a second DC needs its own volume copy |
+| `idleTimeout` 300 s (set 2026-09-10) | bursts inside a session never re-boot | ~$0.09 per idle tail |
+| FlashBoot (on) | faster revive of a recently stopped worker | free; only with frequent traffic |
+| scheduled active worker (`workers.min: 1` in peak hours via cron) | zero cold start inside the window — the "reserved, not warm, not cold" tier | ~$0.75–0.88/h with the active discount ≈ **$180/mo for 8 h/day** |
+| always-on active worker | never cold | ~$550–650/mo |
+| keep-alive pings | holds a flex worker at full flex rate | worse than an active worker |
+| Venice primary for txt2img (§4) | cold start only ever hits img2img + fallback | — |
+
+Recommended order: widen the pool → keep idle 300 → flip Venice primary →
+add the peak-hours active worker only if img2img traffic shows a daily shape.
+All four are endpoint configuration, none is code. None has been applied yet.
+
+**What fits on the 4090 worker (24 GB VRAM, 38 GB RAM — the RAM staging is
+the real ceiling):** two SDXL-class checkpoints resident (measured); Z-Image
+/ Chroma / Flux.1-dev fp8 / SD3.5 / quantised Qwen-Image(-Edit) each fit
+*alone* (estimates; Qwen-Image-Edit ≈ 1–2 min per edit vs 6 s + $0.04 on
+Venice); Krea 2 rows need a separate 48 GB endpoint; Flux 2 Max / Seedream /
+Nano Banana / GPT-Image are API-only. LoRAs are negligible (50–500 MB).
+
+### 3e. Venice — the limits beyond throughput, and its img2img replacement
+
+Published + measured (146 renders, 2026-09-09):
+
+- **Rate:** 20 image req/min/key standard, 60 Partner (email api@venice.ai
+  after "sustained demand"; adjustable). No published concurrency or daily
+  cap. Abuse guard: 50 failed requests in 30 s blocks the key per model for
+  30 s — a fast-failing deploy could lock us out briefly (the preflight
+  catches a bad key first). Measured: 0 × 429 at `--par 8`, twice.
+- **Latency shape:** inference 4–6 s always; the tail is **their queue**
+  (`inferenceQueueTime` 33–48 s on 4/42 lustify cells at 4-wide; 3/42 WAI
+  cells ~60 s first attempt then 6 s on retry). Budget one ~60 s outlier per
+  ~15 renders. No cold start.
+- **Synchronous only:** bytes in the HTTP reply, no job id, no polling — a
+  dropped socket is a paid render we never receive.
+- **Capability caps:** no img2img/inpaint on the SDXL rows; max side 1280;
+  steps ≤ 30 (WAI) / 50 (lustify); ≤ 4 variants per JSON request; fixed
+  roster (no own checkpoints, no LoRA on any roster model, no Pony realism);
+  `sampler` ignored; prompt ≤ 1 500 chars on these rows; lustify returns 1.5×
+  the requested size.
+- **Reliability:** status page all-operational, no incidents in the 30 days
+  to 2026-09-11; third-party monitoring only since 2026-05, so no long
+  history. Structural risk = Novita's class (hosted fixed roster, opaque
+  queue) — hence primary, never sole.
+- **Content/privacy:** adult permitted at account level (only CSAM
+  prohibited); `safe_mode:false` + `hide_watermark:true` required on every
+  call (both sent). Venice states it does not store or log prompt/response
+  content for inference; it says nothing specific about image bytes or what
+  its GPU providers see in flight.
+- **Business:** one key, one tier, no SLA; prices moved monthly during the
+  survey; prepaid balance. `x-venice-balance-usd` rides on every response —
+  a free low-balance alert hook we do not have yet.
+
+**What Venice does instead of img2img — `POST /image/edit`.** It removed
+SDXL img2img/inpaint (2025-05-19) and replaced them with instruction editing:
+reference image + plain-language instruction, 24 editing models, of which six
+are flagged uncensored:
+
+| model | $/edit |
+|---|---|
+| `qwen-edit-uncensored` | 0.04 |
+| `qwen-image-3-edit` | 0.04 |
+| `qwen-image-3-pro-edit` | 0.05 |
+| `seedream-v4-edit` | 0.05 |
+| `seedream-v5-lite-edit` | 0.05 |
+| `seedream-v5-pro-edit` | 0.06 |
+
+This is almost certainly how Venice's own character agent keeps a face
+consistent — not LoRA tags (no roster model exposes LoRA). For OUR need,
+"generate images of the same character", not "denoise from these pixels":
+
+1. **Text identity anchoring** — already shipped (`renderVisualIdentity` from
+   the blueprint `visual`); free, provider-portable.
+2. **Seed anchoring** — Venice seeds reproduce byte-for-byte (`seed_reproducible`
+   1.00); same seed + one changed clause keeps composition for outfit /
+   expression deltas. A camera-angle change drifts it (creator-flaws memo).
+3. **Venice edit as the "same character, new scene" path** — 4–6× a render's
+   price, prose instructions (own prompt seam), and the default edit model
+   documents blocking explicit content, so the uncensored six must be probed on
+   the register first. **Not measured.** Probe ≈ $1: six canonical avatars ×
+   one scene instruction on `qwen-edit-uncensored` + `seedream-v5-lite-edit`,
+   judged for `identity_match`.
+4. **Runpod stays the true img2img path** (Studio ↪ Reference).
+5. **Per-character LoRA** — the heavy version; Runpod-only; only if 3 falls short.
+
+The lesson behind it: character consistency is a *semantic* problem (keep
+this person) that instruction editors solve, not a *pixel* problem (start
+from this image) that img2img half-solves. Write the product contract as the
+outcome — "renders the pinned character in a described scene" — and judge it
+by `identity_match` against the canonical avatar, and probe every hosted
+feature on the explicit register before anything else.
+
+### 3f. Civitai Orchestration — evaluated 2026-09-11, out for the adult roster
+
+How it works: `POST https://orchestration.civitai.com/v2/consumer/recipes/textToImage`
+(bearer token), async with `wait=` inline / polling / webhooks; backends are
+Civitai's own workers plus fal, Google and ByteDance. The `textToImage`
+recipe matches the whole §2 contract — checkpoint by AIR (any Civitai-hosted
+file, i.e. our exact CyberRealistic Pony / Nova Anime), seed, negative,
+steps, `cfgScale`, `clipSkip`, 25 schedulers incl. `dpM2MKarras`, img2img via
+`sourceImage` + `sourceImageDenoiseStrenght`, LoRA via `additionalNetworks`.
+Cost in Buzz per workflow (`WorkflowCost`); an SDXL image is ~4–6 Buzz ≈
+**$0.005** at ~$1 per 1 000 Buzz — cheaper than Runpod all-in, half of Venice.
+
+Why it is out, in order of weight:
+
+1. **Exiting adult content.** ToS effective 2026-08-26 §9.6 prohibits
+   "pornography and other mature audience content depicting nudity or
+   explicit sexual acts" and "sexually explicit or suggestive content"; the
+   April 2025 policy cuts, model shadowbans and the SFW "Civitai Green" spin-off
+   point the same way (a widely-shared community post predicts NSFW gone
+   within a year — opinion, but the terms already say it).
+2. **Moderation is inside the API:** every workflow carries XGuard /
+   Shieldstral prompt-moderation steps and outputs carry `nsfwLevel` +
+   `blockedReason` — fal's failure mode with a tightening policy.
+3. **Payment fragility:** open dispute with card processors since mid-2025;
+   the Buzz split exists to route around them.
+4. **Licence:** §6.1 grants a personal, non-commercial licence; reselling
+   generation to end users is unaddressed (Venice's terms allow it).
+
+Only fit: a wholesome-only cohort, where it would be the cheapest hosted
+option running our exact checkpoints with img2img and seeds. Probe = a new
+`civitai` provider arm + `eval:images`, ~a day + a few dollars of Buzz.
+
 ## 4. The recommendation — Venice primary for txt2img, gated, never sole
 
 **Yes, switch — with two conditions:** only after the §3a probe passes its
@@ -324,6 +504,65 @@ What Venice costs us: no img2img on its rows, no Pony realism, cost per image
 1.6× Runpod's measured all-in ($0.0100 vs $0.0064, 2026-09-09) — against zero
 infra, zero cold start, zero task machine.
 
+## 4b. What one image costs the owner — measured, not estimated (2026-09-10)
+
+| provider | $/image | how measured | confidence |
+|---|---|---|---|
+| Runpod serverless | **0.0064** all-in | endpoint bill for the matrix hour, 42 renders incl. one cold start: GPU 0.179 + fees 0.087 + disk 0.001 = $0.267 | measured |
+| Venice | **0.0100** flat | balance 6.7285 → 5.2685 over 146 renders | measured |
+| fal | ~0.006–0.007 | no usage API, no `timings` in the response; fal's $4.50/h H100 list × ~5.5 s | estimate |
+
+What the headline hides: Runpod's 0.0064 is a *batch* number — warm GPU time
+alone is ~0.0015, the rest is one cold start + the 300 s idle tail spread over
+42 renders; **a single render from a cold endpoint is ~$0.10** (250 s ×
+$0.000306 + fees), so at sparse traffic Runpod is the dearest of the three and
+at steady traffic the cheapest. Venice's 0.0100 is exact every time (upscale,
+bursts and retries billed nothing extra). Fixed: Runpod volume ~$6/mo; Venice
+and fal nothing.
+
+Margin at the current catalog sell prices:
+
+| row | sell | cost | gross margin / image |
+|---|---|---|---|
+| `realistic-v2` (Runpod) | 0.0138 | 0.0064 | 0.0074 (54 %) |
+| `wai-Illustrious` (Venice) | 0.0200 | 0.0100 | 0.0100 (50 %) |
+| `lustify-v8` (Venice) | 0.0200 | 0.0100 | 0.0100 (50 %) |
+| `fal-cyberrealistic` | 0.0200 | ~0.0065 est. | ~0.0135 est. — not shippable (§3c) |
+
+**Catalog correction due:** the Runpod row declares `costMicroPerImage: 4600`
+(GPU-only); the bill says 6 400, so its 3× target is really ~2.2× today.
+
+## 4c. "Route to Venice while Runpod is cold, then to Runpod" — assessed
+
+Sound as a *latency floor + cost floor* pair; three conditions and one verdict:
+
+1. **Same look on both sides or the switch is visible** — today Venice serves
+   WAI/Lustify and Runpod serves CyberRealistic/NovaAnime, so a character's
+   second portrait would change face. Prerequisite = §3b (same two SDXL
+   checkpoints on the volume). Seeds still won't cross pipelines; style will.
+2. **Something must wake Runpod** — if every request goes to Venice, no worker
+   ever warms. Needs a warm-up job (~$0.10 per wake) fired on the first
+   request of a quiet period, amortised only if a second wave follows inside
+   the 300 s idle.
+3. **Readiness is cheap** — Runpod's endpoint `/health` returns idle / running
+   / initializing counts; one GET before dispatch. **Route per batch, not per
+   image**, or a four-portrait batch splits across pipelines.
+
+Build cost: the catalog allows exactly ONE backend per row ("no failover
+chain yet"); this needs a chain per row, a health probe in the dispatcher, a
+wake path, and cost-plus reading the *served* backend's cost — a real change
+to the render seam plus a re-run of the eval matrix.
+
+| monthly images | Venice only | hybrid (optimistic) | saving |
+|---|---|---|---|
+| 10 000 | $100 | ~$50 | ~$50 |
+| 100 000 | $1 000 | ~$400 | ~$600 |
+
+**Verdict:** ship the static form first — Venice primary for txt2img, Runpod
+for img2img + fallback on 429/5xx, §3b so a fallback is invisible. Add the
+health-aware switch when the image bill is a few hundred dollars a month; the
+wake trigger and per-batch routing are the two details to get right then.
+
 ## 5. Verify before trusting this file
 
 ```sh
@@ -338,4 +577,9 @@ Sources: [Venice image endpoint](https://docs.venice.ai/api-reference/endpoint/i
 [fal AUP](https://fal.ai/legal/acceptable-use-policy) · [ModelsLab pricing](https://modelslab.com/pricing) ·
 [Runpod pricing](https://www.runpod.io/pricing) · [Runpod serverless billing](https://docs.runpod.io/serverless/pricing) ·
 [Runpod FlashBoot](https://www.runpod.io/blog/serverless-gpu-cold-starts-flashboot) ·
-[Civitai orchestration](https://developer.civitai.com/orchestration/recipes/).
+[Civitai orchestration](https://developer.civitai.com/orchestration/recipes/) ·
+[Civitai API reference](https://developer.civitai.com/orchestration/reference/) · [Civitai ToS](https://civitai.com/content/tos) ·
+[Civitai policy adjustments 2025-04](https://civitai.com/articles/13632/policy-and-content-adjustments) ·
+[Venice image edit](https://docs.venice.ai/api-reference/endpoint/image/edit) · [Venice status](https://veniceai-status.com/) ·
+[Venice privacy](https://docs.venice.ai/overview/privacy) ·
+[vLLM NVFP4 on Hopper (issue)](https://github.com/vllm-project/vllm/issues/49070).

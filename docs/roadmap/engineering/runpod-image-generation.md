@@ -582,6 +582,17 @@ breaker holds the honest "temporarily unavailable" state. No schema is burned.
 > worker costs ~$0.09 per 300 s held against a 200–275 s cold start, so the
 > raise pays for itself the moment a session has a second wave. `min: 0`
 > stands — a warm floor is a 24/7 bill at this volume.
+>
+> **2026-09-10 — the cold start decomposed (validation-only probe).** A job
+> naming non-existent loaders, sent from scaled-to-zero, took **166 s of
+> `delayTime` + 72 s of `executionTime`** with ZERO weights read — so the wait
+> is Runpod scheduling (two of five workers were THROTTLED on busy 4090
+> hosts) plus ComfyUI boot, not the volume. Baking checkpoints into the image
+> or Runpod's model cache would not move it; widening the GPU pool / DC, the
+> 300 s idle, and a scheduled peak-hours active worker (~$180/mo for 8 h/day)
+> are the levers. The same probe verified every catalog file + symlink on the
+> volume. Full anatomy + lever table:
+> `docs/operations/image-provider-options.md` §3d.
 
 ---
 
