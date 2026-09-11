@@ -124,7 +124,17 @@ const fakeEnv = (reply: string) => `prompt=200;completion=80;cost=0.0005;reply=$
 process.env.CHAR_FAKE_INFERENCE = fakeEnv(REPLY_READY);
 
 const { pgPool } = await import("@/lib/auth/db");
-const { getPublicImageCatalog } = await import("@/lib/images/image-catalog");
+const { getPublicImageCatalog, loadImageCatalog } = await import("@/lib/images/image-catalog");
+
+/** The first enabled row that can img2img, in catalog order — the model a
+ *  reference turn must land on (studio/turns.ts). Reads the FULL catalog on
+ *  purpose: `capabilities` is deliberately absent from the public projection. */
+async function firstImg2ImgModelId(): Promise<string> {
+  const cfg = await loadImageCatalog();
+  const row = (cfg?.catalog ?? []).find((m) => m.enabled && m.capabilities.includes("img2img"));
+  if (!row) throw new Error("dev catalog has no enabled img2img-capable row — the ↪ Reference path cannot be tested");
+  return row.id;
+}
 const { adjust, credit, getBalance } = await import("@/lib/billing/wallet");
 const { handleStripeEvent } = await import("@/lib/billing/stripe");
 const { seedPromptsIfAbsent } = await import("@/lib/prompts/prompt-store");
@@ -760,9 +770,26 @@ async function run(): Promise<void> {
 
   // ── ↪ Reference (slice 3, img2img) ─────────────────────────────────────────
   console.log("\n↪ Reference (img2img)\n");
-  const libNow = await asJson(await owner.fetch(`/api/images?characterLineageId=${lineageId}`));
-  const refSource = (libNow.images as { id: string; url: string }[])[0];
-  if (!refSource) throw new Error("no owner image to reference");
+  // The reference SOURCE is rendered on an img2img-capable row on purpose.
+  // Since Venice became the primary txt2img provider (2026-09-11) the studio's
+  // own pick is a `capabilities: []` row, so an image produced by a studio turn
+  // can never be img2img'd — and a reference turn renders on the REFERENCE'S OWN
+  // model (studio/turns.ts), which is the behaviour under test here. `/api/images`
+  // is the only door that takes an explicit modelId, so it is how the suite
+  // plants a reference the feature can actually work from. The Venice half — a
+  // reference whose own model cannot img2img — is asserted further down.
+  const img2imgModel = await firstImg2ImgModelId();
+  const seededRef = await asJson(
+    await owner.fetch(
+      "/api/images",
+      json({ modelId: img2imgModel, subject: { characterRef: charRef }, prompt: "a portrait to reference later" }),
+    ),
+  );
+  const refSource =
+    typeof seededRef.id === "string" && typeof seededRef.url === "string"
+      ? { id: seededRef.id, url: seededRef.url }
+      : undefined;
+  if (!refSource) throw new Error(`could not seed an img2img-capable reference on ${img2imgModel}: ${JSON.stringify(seededRef)}`);
   // Captured while the row still exists: this image is DELETED further down, and
   // the queue pre-check below needs its internal id to plant a dangling
   // `reference_image_id` (that column is deliberately FK-less — images outlive
@@ -821,6 +848,52 @@ async function run(): Promise<void> {
     (t) => t.id === refTurn.id,
   );
   check("the thread read resolves the turn's reference too", refThreadTurn?.reference?.id === refSource.id);
+  check(
+    "…and the render landed on the REFERENCE'S model, not the tier default",
+    (
+      await pgPool.query<{ model_id: string }>(`SELECT model_id FROM generated_image WHERE short_id = $1`, [
+        refDelivered?.id ?? "",
+      ])
+    ).rows[0]?.model_id === img2imgModel,
+    `expected ${img2imgModel}`,
+  );
+
+  // The other half of that rule: a reference whose OWN model cannot img2img —
+  // every Venice row, `capabilities: []` — is refused HONESTLY. It must cost
+  // nothing and, critically, must not reach the provider: `veniceRender` throws
+  // on `init`, and every provider throw feeds the breaker, so three ↪ taps would
+  // take all generation on that provider offline for five minutes
+  // (generate.ts §2.5, failure-watch.ts).
+  const studioRendered = (
+    await pgPool.query<{ short_id: string; model_id: string }>(
+      `SELECT g.short_id, g.model_id FROM generated_image g
+        WHERE g.user_id = $1 AND g.model_id <> $2 AND g.character_lineage_id = $3
+        ORDER BY g.created_at DESC LIMIT 1`,
+      [ownerId, img2imgModel, lineageId],
+    )
+  ).rows[0];
+  if (studioRendered) {
+    const noI2iTurn = await asJson(
+      await owner.fetch(
+        `/api/studio/sessions/${session.id}/turns`,
+        json({ text: "use this one as a reference", referenceImageRef: studioRendered.short_id }),
+      ),
+    );
+    const noI2iTurnId = (noI2iTurn.turn as Turn | undefined)?.id;
+    // AFTER the turn: deriving it charges the assistant task like any other turn
+    // (that is asserted elsewhere). What must cost nothing is the IMAGE call.
+    const balBefore = (await getBalance(ownerId)).balanceMicro;
+    const noI2iRes = await owner.fetch(`/api/studio/turns/${noI2iTurnId ?? ""}/images`, json({}));
+    const noI2iBody = await asJson(noI2iRes);
+    check(
+      `🔒 a reference on a non-img2img model (${studioRendered.model_id}) is refused, not sent upstream`,
+      noI2iBody.code === "generation_failed",
+      `status ${noI2iRes.status} ${JSON.stringify(noI2iBody).slice(0, 160)}`,
+    );
+    check("…and charges NOTHING (refused before the hold)", (await getBalance(ownerId)).balanceMicro === balBefore);
+  } else {
+    check("🔒 a reference on a non-img2img model is refused", false, "no studio-rendered image to test with");
+  }
 
   // Foreign / refused / unknown — all the SAME 404-shaped miss.
   const otherChar = await seedCharacter(otherId, "o", "Sable");
@@ -1617,11 +1690,32 @@ async function run(): Promise<void> {
       )).rows[0];
 
     // 1. Default reference + server-composed identity.
+    //
+    // The default avatar-seeded img2img fires only when the tier's model can
+    // img2img (studio/turns.ts `defaultReference`). Since Venice became the
+    // primary txt2img provider (2026-09-11) the tier default is a
+    // `capabilities: []` row, so on this roster the DEFAULT reference is off
+    // platform-wide and identity rests on the server-composed visual identity
+    // below plus seed anchoring (image-provider-options.md §3e) — an explicit
+    // ↪ Reference still works, because it renders on the reference's own model.
+    // So the assertion here is conditional on the live roster rather than
+    // hard-coded: put an img2img-capable row first in catalog order and the
+    // original behaviour (and this test) comes back unchanged.
+    const defaultRefPossible = vModel.capabilities.includes("img2img");
     process.env.CHAR_FAKE_INFERENCE = fakeEnv(REPLY_READY);
     const v1 = await createStudioTurn(ownerId, vSess, "smile at the camera");
-    check("default reference: the turn renders img2img from the canonical avatar", v1.ok && v1.turn.reference?.id === canon.ref);
     const r1 = v1.ok ? await turnRow(v1.turn.id) : undefined;
-    check("default reference: persisted on the turn row", r1?.reference_image_id === canon.id);
+    if (defaultRefPossible) {
+      check("default reference: the turn renders img2img from the canonical avatar", v1.ok && v1.turn.reference?.id === canon.ref);
+      check("default reference: persisted on the turn row", r1?.reference_image_id === canon.id);
+    } else {
+      check(
+        `default reference: OFF on a non-img2img tier model (${vModel.id}) — and the turn still renders txt2img`,
+        v1.ok && v1.turn.status === "ready" && v1.turn.reference === null,
+        v1.ok ? `status ${v1.turn.status}, reference ${JSON.stringify(v1.turn.reference)}` : v1.code,
+      );
+      check("…and nothing is persisted as a reference on the turn row", r1?.reference_image_id === null);
+    }
     check(
       "pinned look: identity composed SERVER-side in the model's format, the assistant's scene after it",
       r1?.image_prompt?.startsWith(identity(VISUAL)) === true && (r1?.image_prompt?.includes("a striking portrait, warm light") ?? false),
@@ -1636,8 +1730,12 @@ async function run(): Promise<void> {
         ? (await pgPool.query<{ params: { referenceImageId?: string; strength?: number } }>(`SELECT params FROM generated_image WHERE id = $1`, [await imageUuid(img1.image.id)])).rows[0]?.params
         : undefined;
       check(
-        "default reference: the render's provenance carries the canonical id + strength",
-        p1?.referenceImageId === canon.id && typeof p1?.strength === "number",
+        defaultRefPossible
+          ? "default reference: the render's provenance carries the canonical id + strength"
+          : "default reference: OFF → the render's provenance carries NO reference (and it still delivered)",
+        defaultRefPossible
+          ? p1?.referenceImageId === canon.id && typeof p1?.strength === "number"
+          : img1.ok && p1?.referenceImageId === undefined && p1?.strength === undefined,
         img1.ok ? JSON.stringify(p1) : `${img1.code}: ${img1.message}`,
       );
     }
@@ -1686,7 +1784,12 @@ async function run(): Promise<void> {
     if (!vSess2) throw new Error("second visual session vanished");
     const v6 = await createStudioTurn(ownerId, vSess2, "a quiet portrait");
     const r6 = v6.ok ? await turnRow(v6.turn.id) : undefined;
-    check("new session: no override — pinned hair and the avatar reference are back", r6?.image_prompt?.includes("cropped silver hair") === true && r6.reference_image_id === canon.id);
+    check(
+      "new session: no override — the PINNED hair is back (and the avatar reference with it, where the tier model can img2img)",
+      r6?.image_prompt?.includes("cropped silver hair") === true &&
+        r6.reference_image_id === (defaultRefPossible ? canon.id : null),
+      `${r6?.image_prompt ?? ""} / ref ${String(r6?.reference_image_id)}`,
+    );
 
     // 6. An explicit ↪ reference wins over the gate, even when useReference is false.
     process.env.CHAR_FAKE_INFERENCE = fakeEnv(JSON.stringify({ ...JSON.parse(REPLY_READY), useReference: false }));

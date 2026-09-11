@@ -279,6 +279,22 @@ export async function generateImage(
   let reference: { id: string; hash: string; dims: { width: number; height: number } | null } | null =
     null;
   if (input.referenceImageId) {
+    // The picked model must be able to USE an init image. Unchecked, a reference
+    // on a non-img2img row — every `venice` row, which the catalog refine forces
+    // to `capabilities: []` — reaches the provider and throws THERE, and every
+    // throw inside renderImage feeds the breaker: three reference taps would
+    // take the whole provider offline for 5 minutes (failure-watch.ts). A
+    // capability mismatch is a routing problem, not a provider failure, so it
+    // answers here like every other dead reference (before the hold, costing
+    // nothing) and the provider's own `if (r.init) throw` stays the assertion it
+    // was written as. Provider-blind on purpose: the rule is the capability.
+    if (!model.capabilities.includes("img2img")) {
+      return {
+        ok: false,
+        code: "generation_failed",
+        message: "This style can't continue from a reference image. Generate without the reference, or pick a style that can.",
+      };
+    }
     const ref = await findUserImageById(userId, input.referenceImageId);
     // The reference must be an image OF THIS SUBJECT (product rule: the studio
     // generates around ONE character) — a same-user image of another character,

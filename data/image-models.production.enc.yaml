@@ -45,6 +45,7 @@
 credentials:
     novita: ENC[AES256_GCM,data:2iWb/sMqReseHBoV7JWQJfRNVwOceUzzDuc5s6si4IoafGN496jTIeRiEsu2MA==,iv:vRaD438i/KDjSVcOpqwmeFoq0lGDvWn332UDY3ogSAA=,tag:rTYZXG32/kga8ncayb8K7g==,type:str]
     runpod: ENC[AES256_GCM,data:vQT9Vw/AC7JVjsy+JT/k7Aom4dPPKPuqnBjVSWqGvfC9mIceQVEmKbk+ctNabBjqEFc=,iv:1Ad4Wr8Ij3DbbFKG3oO626kRkcIMYxrpOUn0QnEiXLM=,tag:r7VWySr9VVpURRYlUhZD3A==,type:str]
+    venice: ENC[AES256_GCM,data:bGDsHlriljZ/IjR8HbgaOYDGhOujCwxN6GzUdTDBoZlKy/ZfDTPxiS0rtZG0R/VJMuldiSTz1H+zhvQSYc2m,iv:D6DSv4QkGcMBQRT9/RSDtXNEtDPNziFYfVmwpMV6T0A=,tag:KfDM1r2RMLtNPaEg+9deeA==,type:str]
 catalog:
     # ── Pony family — booru prompts, score_* vocabulary, explicit-capable ───────
     - id: realistic
@@ -430,6 +431,63 @@ catalog:
             # ComfyUI worker + char-vol. `family` picks the loader head; anima/krea2 rows
             # are diffusion-only files and name their encoder + VAE. Costs are the
             # 2026-09-01 endpoint-smoke planning figures (docs/operations/image-model-pricing.md).
+    # ── Hosted-API rows (docs/operations/image-provider-options.md) ────────────
+    # PRIMARY for txt2img since 2026-09-11 (§4 step 3 — the flip). These two rows
+    # sit ABOVE the runpod rows deliberately: there is no `default` flag anywhere,
+    # so the house default IS the first enabled row in this array (studio/models.ts
+    # `pickStudioModel` → models[0]; the clients do the same). lustify-v8 leads so
+    # the default stays photoreal, as it was on realistic-v2.
+    # Venice: synchronous, fixed roster, NO img2img (`capabilities: []`, enforced by
+    # the schema refine), sides ≤ 1280, steps ≤ 30; `sampler` is documentation only
+    # (Venice picks its own). Cost is Venice's live per-image price — measured
+    # $0.0100 exactly over 146 renders (§3a) — and sell = MARGIN_TARGET (3×) × cost,
+    # which the catalog write path asserts (image-catalog.ts assertLiveCostsMeasured).
+    # The runpod rows below stay ENABLED on purpose: they are the img2img path (an
+    # explicit ↪ Reference renders on the reference image's OWN model, studio/turns.ts)
+    # and the fallback — a hosted fixed roster is Novita's failure class, so Venice
+    # is primary, never sole.
+    - id: lustify-v8
+      name: Photo Real (Lustify)
+      hintTag: photorealistic
+      enabled: true
+      priceMicroPerImage: 30000 # 3× the measured 10 000 cost (MARGIN_TARGET)
+      costMicroPerImage: 10000
+      promptFormat: prose
+      explicitCapable: true
+      capabilities: []
+      qualityPrefix: photorealistic, raw photo, adult
+      negativeDefault: blurry, lowres, watermark, text, signature, bad anatomy, deformed hands, extra fingers, disfigured, child, underage, teenager
+      backend:
+        provider: venice
+        credential: venice
+        checkpoint: lustify-v8 # Venice model id — LUSTIFY APEX V8, SDXL 1.0 (civitai.com/models/573152)
+        params:
+            width: 832
+            height: 1216
+            steps: 30
+            guidance: 5
+            sampler: dpmpp_2m
+    - id: wai-illustrious
+      name: Anime (WAI)
+      hintTag: anime, illustration
+      enabled: true
+      priceMicroPerImage: 30000 # 3× the measured 10 000 cost (MARGIN_TARGET)
+      costMicroPerImage: 10000
+      promptFormat: booru
+      explicitCapable: true
+      capabilities: []
+      qualityPrefix: masterpiece, best quality, amazing quality, very aesthetic, absurdres, adult
+      negativeDefault: speech bubble, dialogue, japanese text, bad quality, worst quality, worst detail, sketch, censored, jpeg artifacts, signature, watermark, child, loli, shota, toddler, underage, teenager, flat chest, deformed, bad anatomy, bad hands, extra fingers, fused fingers, extra limbs, missing limb, malformed, mutated, text
+      backend:
+        provider: venice
+        credential: venice
+        checkpoint: wai-Illustrious # Venice model id — civitai.com/models/827184 (WAI-illustrious-SDXL)
+        params:
+            width: 832
+            height: 1216
+            steps: 28
+            guidance: 5
+            sampler: euler_ancestral
     - id: realistic-v2
       name: Realistic
       hintTag: photorealistic
@@ -613,6 +671,6 @@ sops:
             -----END AGE ENCRYPTED FILE-----
           recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
     encrypted_regex: ^credentials$
-    lastmodified: "2026-09-03T14:51:26Z"
-    mac: ENC[AES256_GCM,data:BCXDa5FqrEakZlroVJEsPE3L8Vfsg5BCtNSuGuhWQRuhURvEZWpJFuIOJLFnktOY9fw6rc+uFoI7js5CYNSPxSut0wC0pA8LMqxqlyQwj8EwhNMpBWdpjCzu5bB7o24yhxns+MzlzVEoW9ME5GeJW1QCS44FQUXtf1KPeE7DKDE=,iv:fgZctpZKWITb6Xdz9BMRZCQsU50nEE09x30JXX7iucY=,tag:/doE4CM7FqvHgUQNQelRfA==,type:str]
+    lastmodified: "2026-09-11T23:14:12Z"
+    mac: ENC[AES256_GCM,data:8kptmDMx8cqCR3kv7DcRLouN1Zoh8xJJP2nRboZ6uTRccC9XX9UTkpRx0IcghJ6zDEApE96cfG8W11iZEOZXKxrHxykzEYCG6qt9UC641ft71POAobT6DKJSXQEh5nV8e8QLzc0/iRdwxWBmlERvwM6pu1Tgg0UIQAZb1O3SHrw=,iv:40XRysoeQqn7QZkb0v3yW8Tl24ShD//+C1wNPX4etAA=,tag:N4g+z9I9vKUSALanGkO0vg==,type:str]
     version: 3.13.3

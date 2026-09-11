@@ -556,18 +556,23 @@ catalog:
         scheduler: simple
 
   # ── Hosted-API rows (docs/operations/image-provider-options.md) ────────────
-  # PARKED — the §3a probe PASSED 2026-09-09 (image-provider-options.md §3a:
-  # load p95 9 s / 19 s, zero 429s at 8-wide, $0.0100/img reconciled, quality
-  # ties Runpod). Still off until the creator seeds run through Venice + the
-  # Lustify 1.5× output-size decision (below) + repricing.
+  # PRIMARY for txt2img in the real catalogs since 2026-09-11 (§4 step 3), where
+  # these rows are ENABLED and sit ABOVE the runpod rows — there is no `default`
+  # flag, so the house default is the first enabled row in the array.
+  # **They stay `enabled: false` in THIS template on purpose**: CI and the
+  # nightly load it as `CHAR_IMAGE_MODELS_CONFIG` and have no venice credential,
+  # so enabling them here makes `reimportImageCatalogFromFile` throw on
+  # `modelsMissingCredential` and turns the run red. Prices mirror the real
+  # catalogs so the template never re-teaches the old 2× rule.
   # Venice: synchronous, fixed roster, NO img2img (capabilities: []), sides ≤
   # 1280, steps ≤ 30; `sampler` is documentation only (Venice picks its own).
-  # Cost is Venice's live per-image price; sell = 2× measured (image-model-pricing.md).
+  # Cost is Venice's measured per-image price; sell = MARGIN_TARGET (3×) × cost,
+  # asserted on the catalog write path (image-model-pricing.md).
   - id: wai-illustrious
     name: Anime (WAI)
     hintTag: anime, illustration
     enabled: false
-    priceMicroPerImage: 20000
+    priceMicroPerImage: 30000   # 3× the measured 10 000 cost (MARGIN_TARGET)
     costMicroPerImage: 10000
     promptFormat: booru
     explicitCapable: true
@@ -588,7 +593,7 @@ catalog:
     name: Photo Real (Lustify)
     hintTag: photorealistic
     enabled: false
-    priceMicroPerImage: 20000
+    priceMicroPerImage: 30000   # 3× the measured 10 000 cost (MARGIN_TARGET)
     costMicroPerImage: 10000
     promptFormat: prose
     explicitCapable: true
@@ -621,7 +626,7 @@ catalog:
     name: Realistic (fal)
     hintTag: photorealistic
     enabled: false
-    priceMicroPerImage: 20000
+    priceMicroPerImage: 30000   # 3× the measured 10 000 cost (MARGIN_TARGET)
     costMicroPerImage: 10000
     promptFormat: booru
     explicitCapable: true

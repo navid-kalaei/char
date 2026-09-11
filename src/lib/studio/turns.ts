@@ -26,6 +26,7 @@ import { readSettings } from "@/lib/settings/settings";
 import { runTask } from "@/lib/prompts/task-executor";
 import { studioTurnResultSchema, type StudioTurnResult } from "@/lib/prompts/tasks";
 import { generateImage, type GenerateImageResult } from "@/lib/images/generate";
+import { resolveImageModel } from "@/lib/images/image-catalog";
 import { findUserImage, findUserImageById } from "@/lib/images/library";
 import { newPublicId } from "@/lib/short-id";
 import { pickStudioModel, tierPriceMicro, tierStyleLines, type StudioTier } from "@/lib/studio/models";
@@ -357,7 +358,22 @@ export async function deriveAssistant(
     };
   }
 
-  const model = await pickStudioModel(ctx.tier, parsed.style);
+  // An explicit ↪ Reference renders on the REFERENCE'S OWN model, not the
+  // tier's default — and it outranks the assistant's style hint, because
+  // "continue from this image" is an identity constraint and a style is a
+  // preference. Two reasons it has to work this way: img2img across checkpoints
+  // carries no identity (the same rule the default gate below states), and since
+  // the Venice rows became primary the tier's default model cannot img2img at
+  // all, so without this every ↪ tap would meet generate.ts §2.5's honest
+  // refusal instead of rendering. A reference whose own model is disabled or
+  // can't img2img falls through to the normal pick and gets that refusal.
+  // Money is safe by construction: `resolveImageModel` is enabled-only, so this
+  // row is inside the set `tierPriceMicro` took its max over.
+  const referenceModel = refImage ? await resolveImageModel(refImage.modelId) : null;
+  const model =
+    referenceModel?.capabilities.includes("img2img") === true
+      ? referenceModel
+      : await pickStudioModel(ctx.tier, parsed.style);
   if (!model) {
     // Tier has no enabled models — an operator/config problem, not the user's.
     reportError("studio.turn/no-tier-model", new Error(`no enabled models for tier ${ctx.tier}`));
