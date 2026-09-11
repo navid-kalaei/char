@@ -129,7 +129,7 @@ export async function dispatchRender(
       throw new RenderPendingError(taskId);
     }
     const bytes = fakeRender(r);
-    onMeta?.({ provider: backend.provider, httpStatus: 200, providerMs: delayMs, queueMs: 0, workerId: "fake", rateLimit: null });
+    onMeta?.({ provider: backend.provider, httpStatus: 200, providerMs: delayMs, queueMs: 0, workerId: "fake", rateLimit: null, safety: null });
     return bytes;
   }
 

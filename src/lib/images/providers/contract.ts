@@ -60,6 +60,12 @@ export interface RenderMeta {
   workerId: string | null;
   /** The request-rate window, when the provider exposes one in headers. */
   rateLimit: { limit: number; remaining: number; resetAt: number } | null;
+  /** Provider-declared content flags on a SUCCESSFUL render (Venice's
+   *  `x-venice-is-*`), null when the provider declares none. These ride on a
+   *  200: a violation flag is a render we paid for and stored, so it must be
+   *  visible rather than read as clean. Our own screen is still the gate that
+   *  blocks (deliver.ts step 7) — this is the host's opinion beside it. */
+  safety: { violation: boolean; adultViolation: boolean } | null;
 }
 
 export type OnRenderMeta = (meta: RenderMeta) => void;
@@ -119,6 +125,25 @@ export function rateLimitOf(headers: Headers): RenderMeta["rateLimit"] {
   if (![limit, remaining, reset].every(Number.isFinite)) return null;
   return { limit, remaining, resetAt: reset > UNIX_MS_FLOOR ? reset : reset * 1000 };
 }
+
+/** Content flags from the `x-venice-is-*` headers (Venice shape), or null when
+ *  the provider set none of them. `x-venice-is-blurred` is deliberately NOT
+ *  here: a blurred render is a defective render, so the provider throws on it
+ *  rather than reporting it (providers/venice.ts). */
+export function safetyOf(headers: Headers): RenderMeta["safety"] {
+  const flag = (name: string): boolean | null => {
+    const v = headers.get(name);
+    return v === null ? null : v.toLowerCase() === "true";
+  };
+  const violation = flag("x-venice-is-content-violation");
+  const adultViolation = flag("x-venice-is-adult-model-content-violation");
+  if (violation === null && adultViolation === null) return null;
+  return { violation: violation ?? false, adultViolation: adultViolation ?? false };
+}
+
+/** Did the host blur the image despite `safe_mode: false`? Then the bytes are
+ *  not the render we asked for or paid for (docs.venice.ai response headers). */
+export const isBlurred = (headers: Headers): boolean => headers.get("x-venice-is-blurred")?.toLowerCase() === "true";
 
 /** What every `providers/*` module exports. `deadline` is an epoch-ms wall clock
  *  the SEAM owns — a provider may finish early, never late. `onMeta` is called

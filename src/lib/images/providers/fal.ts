@@ -62,7 +62,7 @@ export async function falRender(
   });
   const text = await res.text();
   if (!res.ok) {
-    onMeta?.({ provider: "fal", httpStatus: res.status, providerMs: null, queueMs: null, workerId: null, rateLimit: null });
+    onMeta?.({ provider: "fal", httpStatus: res.status, providerMs: null, queueMs: null, workerId: null, rateLimit: null, safety: null });
     throw new RenderHttpError("fal run", res.status, text, res.headers);
   }
   let raw: unknown;
@@ -82,6 +82,7 @@ export async function falRender(
     providerMs: inference === undefined ? null : Math.round(inference * MS_PER_S),
     queueMs: null,
     workerId: null,
+    safety: null,
     rateLimit: null,
   });
   const dl = await fetch(url, { signal: left(deadline) });

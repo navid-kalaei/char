@@ -11,6 +11,7 @@
 // settled), which is what lets a late delivery bill without a re-reserve.
 
 import { createHash, randomUUID } from "crypto";
+import sharp from "sharp";
 import { recordEvent } from "@/lib/analytics/analytics-events";
 import { emitJobEvent } from "@/lib/analytics/job-lifecycle";
 import { recordSettleInputs, releaseReserve, settleTurn, type DebitCogs } from "@/lib/billing/wallet";
@@ -54,6 +55,24 @@ export interface DeliveryContext {
 
 const referenceOf = (ctx: DeliveryContext) => ctx.params.referenceImageId != null;
 
+/** The bytes are the truth about size, not the request. A provider may return a
+ *  resolution it was not asked for — Venice's `lustify-*` rows always come back
+ *  exactly 1.5× (832×1216 → 1248×1824, same price; image-provider-options.md
+ *  §3a) — and `params` is read back as the REAL dims of an owned image twice
+ *  over: as the provenance record, and as the reference dims a later img2img
+ *  render derives its size from (generate.ts). So it records what ARRIVED.
+ *  Provider-blind on purpose: this is every provider's contract, not a Venice
+ *  patch. Undecodable bytes keep the requested dims — the screen below is what
+ *  rejects garbage, not this. */
+export async function withDecodedDims(params: GeneratedImageParams, bytes: Uint8Array): Promise<GeneratedImageParams> {
+  try {
+    const { width, height } = await sharp(Buffer.from(bytes)).metadata();
+    return width && height ? { ...params, width, height } : params;
+  } catch {
+    return params;
+  }
+}
+
 /** Steps 6–9. Throws on store/screen/record failure with `track.stage` set to
  *  the failing step — the caller hands the error to `recordRenderFailure`. */
 export async function deliverRenderedImage(
@@ -74,6 +93,7 @@ export async function deliverRenderedImage(
   // 6b. Tile derivative beside it — best-effort (never throws); the serving
   // route falls back to the PNG. Same key namespace, same purge lifecycle.
   await putTile(hash, bytes);
+  const params = await withDecodedDims(ctx.params, bytes);
 
   // 7. Screen — throws on ANY failure (fail-closed; the caller refunds, purges
   // the bytes, delivers nothing).
@@ -128,7 +148,7 @@ export async function deliverRenderedImage(
     modelId: model.id,
     prompt: ctx.prompt,
     negative: ctx.negative,
-    params: ctx.params,
+    params,
     explicit: screen.explicit,
     screenVerdict: screen.verdict,
     screenReason: screen.reason,
@@ -243,8 +263,8 @@ export async function deliverRenderedImage(
       hash,
       imageId: id,
       provider: model.backend.provider,
-      width: ctx.params.width,
-      height: ctx.params.height,
+      width: params.width,
+      height: params.height,
       referenceImageId: ctx.params.referenceImageId ?? null,
       screenVerdict: screen.verdict,
     },

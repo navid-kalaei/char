@@ -63,7 +63,7 @@ describe("falRender", () => {
       image_size: { width: 832, height: 1216 },
     });
     expect(dl?.[0]).toBe("https://cdn.fal/x.png");
-    expect(metas).toEqual([{ provider: "fal", httpStatus: 200, providerMs: 4250, queueMs: null, workerId: null, rateLimit: null }]);
+    expect(metas).toEqual([{ provider: "fal", httpStatus: 200, safety: null, providerMs: 4250, queueMs: null, workerId: null, rateLimit: null }]);
   });
 
   it("img2img: routes to /image-to-image with a data-URI init and the strength", async () => {

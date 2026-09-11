@@ -18,8 +18,10 @@ import { z } from "zod";
 import type { VeniceBackend } from "@/lib/images/image-catalog";
 import {
   RenderHttpError,
+  isBlurred,
   left,
   rateLimitOf,
+  safetyOf,
   type ImageRenderRequest,
   type OnRenderMeta,
 } from "@/lib/images/providers/contract";
@@ -77,9 +79,21 @@ export async function veniceRender(
   });
   const text = await res.text();
   const rateLimit = rateLimitOf(res.headers);
+  const safety = safetyOf(res.headers);
   if (!res.ok) {
-    onMeta?.({ provider: "venice", httpStatus: res.status, providerMs: null, queueMs: null, workerId: null, rateLimit });
+    onMeta?.({ provider: "venice", httpStatus: res.status, providerMs: null, queueMs: null, workerId: null, rateLimit, safety });
     throw new RenderHttpError("Venice generate", res.status, text, res.headers);
+  }
+  // A 200 can still not be the render we asked for. We send `safe_mode: false`
+  // on every call, so a blurred image means the host overrode us — defective
+  // bytes we already paid for, and the delivery tail would store and bill them
+  // as clean. Fail instead: the caller refunds the hold and purges (deliver.ts
+  // `recordRenderFailure`). The violation flags are reported, not thrown on —
+  // our own fail-closed screen is the gate, and their behaviour on an
+  // uncensored roster model is unmeasured (image-provider-options.md §3e).
+  if (isBlurred(res.headers)) {
+    onMeta?.({ provider: "venice", httpStatus: res.status, providerMs: null, queueMs: null, workerId: null, rateLimit, safety });
+    throw new Error("Venice generate: host blurred the image despite safe_mode:false (x-venice-is-blurred)");
   }
   let raw: unknown;
   try {
@@ -98,6 +112,7 @@ export async function veniceRender(
     queueMs: parsed.data.timing?.inferenceQueueTime ?? null,
     workerId: null,
     rateLimit,
+    safety,
   });
   return decodeImage(first);
 }

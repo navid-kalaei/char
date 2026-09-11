@@ -236,7 +236,7 @@ export async function runpodRender(
       throw err;
     }
     if (poll.state === "pending") continue;
-    onMeta?.({ provider: "runpod", httpStatus: 200, rateLimit: null, ...poll.timing });
+    onMeta?.({ provider: "runpod", httpStatus: 200, rateLimit: null, safety: null, ...poll.timing });
     if (poll.state === "completed") return poll.bytes;
     throw new Error(poll.reason);
   }

@@ -116,7 +116,7 @@ export const novitaRender: ProviderRender = async (
     const dl = await fetch(url, { signal: left(deadline) });
     if (!dl.ok) throw new RenderHttpError("Novita image download", dl.status, "", dl.headers);
     // Novita reports no clock of its own; the caller's wall time is the only one.
-    onMeta?.({ provider: "novita", httpStatus: 200, providerMs: null, queueMs: null, workerId: null, rateLimit: null });
+    onMeta?.({ provider: "novita", httpStatus: 200, providerMs: null, queueMs: null, workerId: null, rateLimit: null, safety: null });
     return new Uint8Array(await dl.arrayBuffer());
   }
 };
