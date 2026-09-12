@@ -1,46 +1,24 @@
 "use client";
 
 import * as React from "react";
-import { Clock, Flame, Heart, Moon, ScrollText, Search, Shuffle, Sparkles, Star, X } from "lucide-react";
+import { Moon, Search, Shuffle, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import {
-  DISCOVER_SORTS,
-  VIEW_ENGAGING,
-  VIEW_LOVED,
-  VIEW_NEW,
-  VIEW_STAFF_PICKS,
-  VIEW_STORIES,
-  VIEW_TRENDING,
-  sortLabel,
-  type SortKey,
-} from "@/lib/discover/discover-rank";
+import { DISCOVER_SORTS, sortLabel, type SortKey } from "@/lib/discover/discover-rank";
 
 export type { SortKey };
 
-// The curated views get an icon so they read as sections-turned-chips rather
-// than as more tags. Keyed by the same lowercased label the filter matches on,
-// single-sourced from discover-rank — an unknown chip simply renders bare.
-const VIEW_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
-  [VIEW_TRENDING.toLowerCase()]: Flame,
-  [VIEW_NEW.toLowerCase()]: Sparkles,
-  [VIEW_LOVED.toLowerCase()]: Heart,
-  [VIEW_STAFF_PICKS.toLowerCase()]: Star,
-  [VIEW_ENGAGING.toLowerCase()]: Clock,
-  [VIEW_STORIES.toLowerCase()]: ScrollText,
-};
-
-// The After Dark gradient fill — shared by the toggle button and the nsfw chip
-// so the (fragile) CSS-var color stops live in exactly one place. Defined as the
+// The After Dark gradient fill for the toggle button, so the (fragile) CSS-var
+// color stops live in exactly one place. Defined as the
 // `bg-after-dark` @utility in globals.css (an inline `from-[…] to-[…]` arbitrary
 // gradient over `var(--ad-from/to)` breaks Tailwind v4's CSS generation).
 const AD_GRADIENT = "bg-after-dark";
 
 /**
  * The sticky search + sort bar above Discover: free-text search, sort select,
- * "Surprise me", the After Dark (NSFW) toggle, and the suggestion/trait chips.
+ * "Surprise me" and the After Dark (NSFW) toggle.
  * Pure presentation — every piece of state and every handler is owned by
  * DiscoverBrowser and passed in.
  */
@@ -56,12 +34,6 @@ export function DiscoverToolbar({
   hasNsfw,
   showNsfw,
   onToggleNsfw,
-  suggestions,
-  tag,
-  nsfwTag,
-  onToggleTag,
-  filtering,
-  onClear,
 }: {
   query: string;
   onSearchChange: (value: string) => void;
@@ -75,15 +47,6 @@ export function DiscoverToolbar({
   hasNsfw: boolean;
   showNsfw: boolean;
   onToggleNsfw: () => void;
-  /** Suggestion/trait chips to render (nsfw leads the list when unlocked). */
-  suggestions: string[];
-  /** The active tag, already lowercased; null when none. */
-  tag: string | null;
-  /** The reserved NSFW tag, so the nsfw chip can render its After Dark styling. */
-  nsfwTag: string;
-  onToggleTag: (tag: string) => void;
-  filtering: boolean;
-  onClear: () => void;
 }) {
   return (
     // Sticky search + sort bar. Bleeds to the container edges (1rem gutters
@@ -174,62 +137,9 @@ export function DiscoverToolbar({
         </div>
       </div>
 
-      {suggestions.length ? (
-        // One-tap rabbit holes: the curated views first, then segments + popular
-        // tags. Below sm the row scrolls sideways (the clipped edge signals
-        // more) instead of wrapping the toolbar to three lines tall.
-        <div className="-mx-4 mt-3 flex items-center gap-2 overflow-x-auto px-4 pb-0.5 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
-          {suggestions.map((s) => {
-            const on = tag === s.toLowerCase();
-            const isNsfwChip = s.toLowerCase() === nsfwTag;
-            const ViewIcon = VIEW_ICONS[s.toLowerCase()];
-            return (
-              <button
-                key={s}
-                type="button"
-                aria-pressed={on}
-                onClick={() => onToggleTag(s)}
-                data-attr={`discover:chip:${s.toLowerCase()}`}
-                className={cn(
-                  "shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors",
-                  isNsfwChip
-                    ? on
-                      ? `border-transparent ${AD_GRADIENT} text-white shadow-[0_2px_10px_-2px_hsl(var(--ad-to)/0.5)]`
-                      : "border-ad-accent/40 bg-ad-accent/10 text-ad-accent hover:bg-ad-accent/20 hover:text-ad-accent"
-                    : on
-                      ? "border-primary/60 bg-primary/20 text-primary"
-                      : "border-border bg-muted/40 text-muted-foreground hover:border-primary/40 hover:text-foreground"
-                )}
-              >
-                {isNsfwChip ? (
-                  <span className="inline-flex items-center gap-1">
-                    <Moon className="h-3 w-3 fill-current" />
-                    After Dark
-                  </span>
-                ) : ViewIcon ? (
-                  <span className="inline-flex items-center gap-1">
-                    <ViewIcon className="h-3 w-3" />
-                    {s}
-                  </span>
-                ) : (
-                  s
-                )}
-              </button>
-            );
-          })}
-          {filtering ? (
-            <button
-              type="button"
-              onClick={onClear}
-              data-attr="discover:clear-filters"
-              className="ml-1 inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
-            >
-              <X className="h-3 w-3" />
-              Clear
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+      {/* ponytail: the category chip row (curated views + segments + popular
+          tags) was removed 2026-09-12 — restore from git history if wanted.
+          Filtered results still offer "← Back to browse". */}
     </div>
   );
 }

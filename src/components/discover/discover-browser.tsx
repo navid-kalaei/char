@@ -157,16 +157,6 @@ export function DiscoverBrowser({
     return pinned ? [pinned, ...visible.slice(0, i), ...visible.slice(i + 1)] : visible;
   }, [visible, spotlightId]);
 
-  // With the gate open, surface `nsfw` as the FIRST suggestion chip — the lead
-  // search doorway — ahead of the server's SFW popular tags.
-  const displaySuggestions = React.useMemo(
-    () =>
-      nsfwUnlocked
-        ? [NSFW_TAG, ...suggestions.filter((s) => s.toLowerCase() !== NSFW_TAG)]
-        : suggestions,
-    [nsfwUnlocked, suggestions]
-  );
-
   const results = React.useMemo(() => {
     if (!filtering) return visible;
     return visible.filter((it) => {
@@ -212,12 +202,6 @@ export function DiscoverBrowser({
           hasNsfw={hasNsfw}
           showNsfw={showNsfw}
           onToggleNsfw={toggleNsfw}
-          suggestions={displaySuggestions}
-          tag={tag}
-          nsfwTag={NSFW_TAG}
-          onToggleTag={toggleTag}
-          filtering={filtering}
-          onClear={clear}
         />
 
         <DiscoverFeed
