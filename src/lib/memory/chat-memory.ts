@@ -25,10 +25,10 @@ export interface RecallArgs {
   history: ChatMessage[];
   settings: AppSettings;
   characterName: string;
-  /** Active persona name, if any (first choice for the embedded speaker label). */
-  personaName?: string;
-  /** Request-body userName fallback (body.userName). */
-  userNameFallback?: string;
+  /** The resolved speaker label for the user's turns — persona name, else the
+   *  account first name, else "you". Resolved ONCE by the caller via
+   *  `resolveUserName` (prompts/speaker-names.ts); never re-derived here. */
+  userName: string;
   /** Dry-run previews never mutate the store (no indexing). */
   dryRun: boolean;
 }
@@ -51,8 +51,7 @@ export async function recallMemories(args: RecallArgs): Promise<MemoryItem[]> {
   // protect window — they're always in context verbatim, so embedding them
   // now would just waste work and pollute recall with near-duplicates.
   const indexTarget = Math.max(0, total - settings.vectorProtectRecent);
-  const userLabel =
-    (args.personaName ?? args.userNameFallback ?? "User").trim() || "User";
+  const userLabel = args.userName;
   if (!dryRun && indexTarget > chat.vectorIndexedThrough) {
     const toIndex: MemoryItem[] = history
       .slice(chat.vectorIndexedThrough, indexTarget)

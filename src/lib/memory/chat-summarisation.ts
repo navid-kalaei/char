@@ -45,10 +45,10 @@ export interface SummariseArgs {
   settings: AppSettings;
   characterName: string;
   characterId: string;
-  /** Active persona name, if any (first choice for the summariser's userName). */
-  personaName?: string;
-  /** Request-body userName fallback (body.userName). */
-  userNameFallback?: string;
+  /** The resolved name the summariser calls the user — persona name, else the
+   *  account first name, else "you". Resolved ONCE by the caller via
+   *  `resolveUserName` (prompts/speaker-names.ts); never re-derived here. */
+  userName: string;
   /** Resolved catalog model for a managed turn; null for BYOK. */
   charModel: CharModel | null;
   /** P0 budget for the CURRENT model: keep-recent and the summary length cap
@@ -234,7 +234,7 @@ export async function maybeSummarise(args: SummariseArgs): Promise<void> {
     summariseSlice({
       userId,
       characterName,
-      userName: args.personaName ?? args.userNameFallback ?? "User",
+      userName: args.userName,
       promptTemplate: settings.summaryPrompt,
       persona: settings.summaryPersona,
       previousSummary: chat.summary,

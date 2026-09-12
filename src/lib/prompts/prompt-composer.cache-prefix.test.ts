@@ -108,6 +108,7 @@ const historyTurn2: ChatMessage[] = [
 const args = (over: Partial<ComposeArgs>): ComposeArgs => ({
   character,
   persona,
+  userName: persona.name,
   settings: { ...DEFAULT_SETTINGS },
   lorebooks: [lorebook],
   history: historyTurn1,

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { NextResponse } from "next/server";
-import { withUser } from "@/lib/auth/current-user";
+import { accountDisplayName, withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
 import { getCharacterById, getCharacterSnapshot } from "@/lib/characters/characters";
 import { isImported } from "@/lib/characters/character-trust";
@@ -13,6 +13,7 @@ import { readEffectiveSettings } from "@/lib/settings/settings";
 import { getModelContextLimit, preloadTokenizer } from "@/lib/prompts/tokenizer";
 import { resolveCatalogModel, catalogTokenizerId } from "@/lib/billing/char-catalog";
 import { isManagedSource } from "@/lib/connection/providers";
+import { resolveUserName } from "@/lib/prompts/speaker-names";
 import { resolveReplyCap } from "@/lib/billing/reply-cap";
 
 export const runtime = "nodejs";
@@ -120,6 +121,9 @@ export const POST = withUser(async (req, _ctx, userId) => {
   const composed = compose({
     character,
     persona,
+    // Mirror the chat route's resolution exactly — the inspector must read out
+    // the prompt generation will actually send, names included.
+    userName: resolveUserName(persona?.name, await accountDisplayName(userId)),
     settings,
     lorebooks,
     history,

@@ -2,6 +2,8 @@ import { readChatById } from "@/lib/chat/chats";
 import { readEffectiveSettings } from "@/lib/settings/settings";
 import { getCharacterById } from "@/lib/characters/characters";
 import { getActivePersona } from "@/lib/personas/personas";
+import { accountDisplayName } from "@/lib/auth/current-user";
+import { resolveUserName } from "@/lib/prompts/speaker-names";
 import { resolveCatalogModel, catalogTokenizerId, type CharModel } from "@/lib/billing/char-catalog";
 import { getModelCapabilities } from "@/lib/connection/model-capabilities";
 import { resolveContextWindow, computeContextBudget } from "@/lib/prompts/context-budget";
@@ -94,7 +96,7 @@ export async function runManualExtraction(
     settings,
     characterName: character?.name ?? "Character",
     characterId,
-    personaName: persona?.name,
+    userName: resolveUserName(persona?.name, await accountDisplayName(userId)),
     charModel,
     budget: contextBudget,
     model: settings.connection.model,

@@ -706,8 +706,10 @@ export interface MaybeExtractArgs {
   settings: AppSettings;
   characterName: string;
   characterId: string;
-  personaName?: string;
-  userNameFallback?: string;
+  /** The resolved name the extractor calls the user — persona name, else the
+   *  account first name, else "you". Resolved ONCE by the caller via
+   *  `resolveUserName` (prompts/speaker-names.ts); never re-derived here. */
+  userName: string;
   charModel: CharModel | null;
   budget?: ContextBudget;
   model?: string;
@@ -860,8 +862,7 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<Extr
       settings,
       characterName,
       characterId,
-      personaName: args.personaName,
-      userNameFallback: args.userNameFallback,
+      userName: args.userName,
       charModel,
       budget,
       model: args.model,
@@ -930,7 +931,7 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<Extr
     let currentScene: SceneState | null = await readCurrentScene(userId, chat.id)
       .then((s) => s?.scene ?? null)
       .catch(() => null);
-    const userName = args.personaName ?? args.userNameFallback ?? "User";
+    const userName = args.userName;
     // Concern 5 — the OUTPUT cap is derived from the budget allocator's world tier,
     // never a magic 800. This ceiling bounds every chunk's slice-sized cap (below)
     // and is what chunk planning reserves for output so input + output ≤ context.

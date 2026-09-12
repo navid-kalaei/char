@@ -120,8 +120,8 @@ const settings = { ...DEFAULT_SETTINGS };
 const big = computeContextBudget({ contextWindow: 200000, maxOutput: 200000, targetReply: 512, reasoningReserveMultiplier: 1, exactTokenizer: false });
 const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, targetReply: 512, reasoningReserveMultiplier: 1, exactTokenizer: false });
 {
-  const rBig = compose({ character, persona: null, settings, lorebooks: [], history, summary: "", budget: big });
-  const rSmall = compose({ character, persona: null, settings, lorebooks: [], history, summary: "", budget: tiny });
+  const rBig = compose({ character, persona: null, userName: "User", settings, lorebooks: [], history, summary: "", budget: big });
+  const rSmall = compose({ character, persona: null, userName: "User", settings, lorebooks: [], history, summary: "", budget: tiny });
   check("200k keeps more history than 8k", rBig.budget.includedHistory > rSmall.budget.includedHistory, `${rBig.budget.includedHistory} vs ${rSmall.budget.includedHistory}`);
   check("8k still keeps the latest turn", rSmall.budget.includedHistory >= 1);
 }
@@ -154,7 +154,7 @@ const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, target
     { id: "g2", role: "user", content: "GOLDEN-marker-U2" },
     { id: "g3", role: "character", content: "GOLDEN-marker-C3" },
   ] as ChatMessage[];
-  const gold = compose({ character, persona: null, settings, lorebooks: [], history: goldenHistory, summary: "", budget: big });
+  const gold = compose({ character, persona: null, userName: "User", settings, lorebooks: [], history: goldenHistory, summary: "", budget: big });
   const wireFor = (marker: string) => gold.messages.find((m) => m.content.includes(marker))?.role;
   const goldenWire = ["GOLDEN-marker-U0", "GOLDEN-marker-C1", "GOLDEN-marker-U2", "GOLDEN-marker-C3"].map(wireFor);
   check(
@@ -218,7 +218,7 @@ const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, target
   check("item#5 DEFAULT_SUMMARY_PROMPT is the settings default", DEFAULT_SETTINGS.summaryPrompt === DEFAULT_SUMMARY_PROMPT);
 
   // Integration: the composed system message carries the centralized fragments.
-  const c5 = compose({ character, persona: null, settings, lorebooks: [], history: [{ id: "m0", role: "user", content: "hi" }] as ChatMessage[], summary: "", budget: big });
+  const c5 = compose({ character, persona: null, userName: "User", settings, lorebooks: [], history: [{ id: "m0", role: "user", content: "hi" }] as ChatMessage[], summary: "", budget: big });
   // The head is TWO system messages since the C1 stable/volatile split: the
   // preamble leads the stable prefix, the style guard tails the volatile message.
   const sys5 = c5.messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
@@ -226,7 +226,7 @@ const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, target
   check("item#5 composed head embeds the style guard", sys5.includes(buildStyleGuard(character.name, "User", 0)));
   // Composed WITH a reply cap, the head must carry that band — the wiring from
   // ComposeArgs.reservedReplyTokens (= resolveReplyCap().visible) to the prompt.
-  const c5long = compose({ character, persona: null, settings, lorebooks: [], history: [{ id: "m0", role: "user", content: "hi" }] as ChatMessage[], summary: "", budget: big, reservedReplyTokens: 768 });
+  const c5long = compose({ character, persona: null, userName: "User", settings, lorebooks: [], history: [{ id: "m0", role: "user", content: "hi" }] as ChatMessage[], summary: "", budget: big, reservedReplyTokens: 768 });
   check("the composed head carries the RESOLVED reply length", c5long.messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n").includes("Keep replies to at most about 450 words."));
 
   const composerSrc5 = readFileSync(new URL("../src/lib/prompts/prompt-composer.ts", import.meta.url), "utf8");
@@ -275,7 +275,7 @@ const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, target
     content: `Turn ${i}: ` + "alpha ".repeat(80),
   } as ChatMessage));
   const base = {
-    character: marginChar, persona: null, settings,
+    character: marginChar, persona: null, userName: "User", settings,
     lorebooks: [], history: marginHistory, summary: "",
   };
   // Smallest budget at which ALL history fits (droppedForBudget === 0). Fit is
@@ -445,10 +445,10 @@ const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, target
 // --- graceful degradation (§3.2): tiny model, latest turn protected ---------
 {
   const heavy = { ...character, messageExample: "X ".repeat(40000) } as Character;
-  const r = compose({ character: heavy, persona: null, settings, lorebooks: [], history, summary: "scene: a tavern.", budget: tiny });
+  const r = compose({ character: heavy, persona: null, userName: "User", settings, lorebooks: [], history, summary: "scene: a tavern.", budget: tiny });
   check("example dialogue dropped first", r.budget.degraded.includes("example-dialogue"));
   check("never overflows: still ≥1 history", r.budget.includedHistory >= 1);
-  check("no degradation on a 200k model", compose({ character: heavy, persona: null, settings, lorebooks: [], history, summary: "", budget: big }).budget.degraded.length === 0);
+  check("no degradation on a 200k model", compose({ character: heavy, persona: null, userName: "User", settings, lorebooks: [], history, summary: "", budget: big }).budget.degraded.length === 0);
 }
 
 // --- live model-capabilities parser (resilient BYOK C/O_max) ----------------
@@ -575,7 +575,7 @@ const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, target
   check("branded turn WITHOUT the field falls to the HEURISTIC margin", mk(isExactTokenizer(BRANDED)).safetyMargin === SAFETY_MARGIN_HEURISTIC);
 
   // Through the composer: budget.tokenizer reflects the threaded hint.
-  const c = { character, persona: null, settings, lorebooks: [], history, summary: "" };
+  const c = { character, persona: null, userName: "User", settings, lorebooks: [], history, summary: "" };
   check("composer reports heuristic for the branded id alone", compose({ ...c, model: BRANDED }).budget.tokenizer === "heuristic");
   check("composer reports the explicit tokenizer for a managed turn", compose({ ...c, model: BRANDED, tokenizer: "o200k_base" }).budget.tokenizer === "o200k_base");
 }

@@ -16,7 +16,7 @@
 
 import { z } from "zod";
 import { NextResponse } from "next/server";
-import { getSession, isActiveAdmin } from "@/lib/auth/current-user";
+import { accountDisplayName, getSession, isActiveAdmin } from "@/lib/auth/current-user";
 import { checkChatRateLimit } from "@/lib/billing/chat-rate-limit";
 import {
   resolveCatalogModel,
@@ -50,6 +50,7 @@ import {
 } from "@/lib/memory/chat-memory-entities";
 import { getActivePersona } from "@/lib/personas/personas";
 import { type Persona } from "@/lib/personas/persona-types";
+import { resolveUserName } from "@/lib/prompts/speaker-names";
 import { readEffectiveSettings, type AppSettings } from "@/lib/settings/settings";
 import { isManagedSource } from "@/lib/connection/providers";
 import { resolveEffectiveSampling } from "@/lib/inference/sampling";
@@ -75,7 +76,10 @@ const ChatRequestSchema = z.object({
    * model's window?". A message far under this cap can still overflow a
    * 4k-context model, and the composer is what bounds it there. */
   message: z.string().max(MAX_MESSAGE_CHARS).optional(),
-  userName: z.string().optional(),
+  // NOTE: there is deliberately no `userName` here. It used to exist as a
+  // client-supplied override, no client ever sent it, and it took precedence
+  // over the server's own persona lookup. The name is now resolved server-side
+  // below (resolveUserName) from the active persona + the account display name.
   /** ST-style swipe: regenerate the LAST character reply as a new alternative. */
   swipe: z.boolean().optional(),
   /** ST-style continue: extend the LAST character reply in place. */
@@ -115,6 +119,10 @@ interface ChatTurnContext {
   continueTurn: boolean;
   character: Character;
   persona: Persona | null;
+  /** What `{{user}}` expands to and what the model is told the player is
+   *  called — resolved once here (persona → account first name → "you") so no
+   *  downstream consumer invents its own fallback. */
+  userName: string;
   settings: AppSettings;
   lorebooks: Lorebook[];
   chat: ChatSession;
@@ -216,11 +224,20 @@ export async function prepareChatTurn(
 
   // `current` resolves the lineage's live snapshot; the chat may be PINNED to an
   // older one (see getCharacterSnapshot below).
-  const [current, persona, settings] = await Promise.all([
+  const [current, persona, settings, accountName] = await Promise.all([
     getCharacterById(userId, lineageId),
     getActivePersona(userId),
     readEffectiveSettings(userId),
+    // The fallback for `{{user}}` when no persona is active. Folded into the
+    // fetch that already runs, so it costs no extra round trip.
+    accountDisplayName(userId),
   ]);
+
+  // The ONE resolution of what the model calls the player. Everything
+  // downstream — the composer's {{user}} substitution, the style guard, stop
+  // strings, the summariser and the entity extractor — reads this value rather
+  // than re-deriving its own fallback.
+  const userName = resolveUserName(persona?.name, accountName);
 
   if (!current) {
     return { ok: false, response: NextResponse.json({ error: "Character not found" }, { status: 404 }) };
@@ -401,6 +418,7 @@ export async function prepareChatTurn(
       continueTurn,
       character,
       persona,
+      userName,
       settings,
       lorebooks,
       chat,

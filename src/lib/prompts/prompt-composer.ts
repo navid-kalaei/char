@@ -94,8 +94,16 @@ export interface ComposeArgs {
    * so recall fills the gap left by summarised / budget-dropped history.
    */
   retrievedMemories?: MemoryItem[];
-  /** Defaults to persona name, then "User". */
-  userNameOverride?: string;
+  /**
+   * What `{{user}}` expands to, and what the style guard tells the model the
+   * player is called. REQUIRED, and resolved by the caller via
+   * `resolveUserName` (prompts/speaker-names.ts) — deliberately not defaulted
+   * here. A default is what produced the "the character calls me User" bug: the
+   * old `userNameOverride ?? persona?.name ?? "User"` silently invented a name
+   * whenever a caller forgot to pass one. Making it required means `tsc` names
+   * every call site instead.
+   */
+  userName: string;
   /**
    * Whether this card may drive the operator's prompt-override slots. A card the
    * user authored is trusted; an imported one is not — its `system_prompt` /
@@ -1364,8 +1372,9 @@ export function assembleMessages(
 
 export function compose(args: ComposeArgs): ComposeResult {
   const { character, persona } = args;
-  const userName =
-    (args.userNameOverride ?? persona?.name ?? "User").trim() || "User";
+  // Resolved by the caller (resolveUserName) — never defaulted here; see the
+  // `userName` field doc on ComposeArgs.
+  const userName = args.userName;
   const charName = character.name;
 
   const tmpl = (text: string) => applyTemplating(text, charName, userName);

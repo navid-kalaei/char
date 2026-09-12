@@ -249,6 +249,7 @@ async function replyObediencePart(): Promise<{ obeyed: number; leaked: number; c
   const absentArgs = {
     character,
     persona,
+    userName: USER_NAME,
     settings,
     lorebooks: [],
     history: departureHistory,
@@ -258,6 +259,7 @@ async function replyObediencePart(): Promise<{ obeyed: number; leaked: number; c
   const presentArgs = {
     character,
     persona,
+    userName: USER_NAME,
     settings,
     lorebooks: [],
     history: lessonHistory,

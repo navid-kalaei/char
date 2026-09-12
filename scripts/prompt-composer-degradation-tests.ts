@@ -139,6 +139,7 @@ const LATEST = "Turn 5:";
 const baseArgs = (over: Partial<ComposeArgs> = {}): ComposeArgs => ({
   character: character(),
   persona: null,
+  userName: "User",
   settings: { ...DEFAULT_SETTINGS },
   lorebooks: [],
   history,
@@ -781,6 +782,7 @@ console.log("\n12. §11.16 item 2 — the assembled prompt is re-measured and sh
   const r = compose({
     character: character({ characterNote: { prompt: "N", depth: 2, role: "system" } }),
     persona: persona({ description: "P", position: PERSONA_POSITION.AT_DEPTH, depth: 1 }),
+    userName: "User",
     settings: {
       ...DEFAULT_SETTINGS,
       authorsNote: "A",
@@ -817,6 +819,7 @@ console.log("\n12. §11.16 item 2 — the assembled prompt is re-measured and sh
   const roomy = compose({
     character: character({ characterNote: { prompt: "N", depth: 2, role: "system" } }),
     persona: persona({ description: "P", position: PERSONA_POSITION.AT_DEPTH, depth: 1 }),
+    userName: "User",
     settings: { ...DEFAULT_SETTINGS, authorsNote: "A", authorsNotePosition: PERSONA_POSITION.AT_DEPTH },
     lorebooks: [], history: tinyTurns, summary: "", budget: BIG,
   });
@@ -853,6 +856,7 @@ console.log("\n13. Finding #1 — overflow agrees with/without recalled memories
       characterNote: { prompt: filler("note", 775), depth: 2, role: "system" },
     }),
     persona: persona({ description: filler("persona", 775) }),
+    userName: "User",
     settings: {
       ...DEFAULT_SETTINGS,
       authorsNote: filler("an", 775),

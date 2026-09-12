@@ -203,6 +203,9 @@ async function main() {
     characterName: "Mara",
     characterId: cardId,
     charModel: null,
+    // The composer used to default this to "User"; pinned here so these
+    // fixtures keep asserting against exactly the same transcript text.
+    userName: "User",
     dryRun: false,
   });
 
@@ -1033,6 +1036,7 @@ async function main() {
         characterName: "Mara",
         characterId: "e2e-card",
         charModel: null,
+        userName: "User",
         extractionModel: null, // BYOK: no dedicated extractor → extract on the turn model
         dryRun: false,
       });

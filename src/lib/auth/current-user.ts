@@ -97,6 +97,24 @@ export async function getUserId(): Promise<string | null> {
   return (await getSession())?.user?.id ?? null;
 }
 
+/**
+ * The account display name for a userId — the fallback `{{user}}` resolves to
+ * when no persona is active (see `resolveUserName` in prompts/speaker-names.ts).
+ *
+ * A by-id lookup rather than a session read on purpose: the background memory
+ * jobs have a userId and no request, and a single-column PK select is cheap
+ * enough to fold into a fetch that is already running. Returns null when the
+ * row is gone, so the caller falls through the same chain as an empty name.
+ */
+export async function accountDisplayName(userId: string): Promise<string | null> {
+  const rows = await db
+    .select({ name: userTable.name })
+    .from(userTable)
+    .where(eq(userTable.id, userId))
+    .limit(1);
+  return rows[0]?.name ?? null;
+}
+
 /** Server components/pages: returns the user id or redirects to /login. */
 export async function requireUserId(): Promise<string> {
   const session = await getSession();
