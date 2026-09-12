@@ -19,6 +19,8 @@ filesystem).
 | File | Exports | Consumed by |
 |---|---|---|
 | `prompts/composer.ts` | `PRECEDENCE_PREAMBLE`, `buildStyleGuard(char,user)`, `CONTINUITY_REMINDER` | `prompt-composer.ts` |
+| `prompts/speaker-names.ts` | `resolveUserName`, `shortCharName`, `FALLBACK_USER_NAME` | `prompt-composer.ts`, `composer.ts`, `prepare-chat-turn.ts`, the memory pipeline, every `{{user}}` display surface |
+| `prompts/templating.ts` | `applyTemplating`, `normalizePlaceholders`, `MANGLED_PLACEHOLDER` | the composer + every preview surface; `creator-build.ts` (repair), `evals/validators.ts` (report) |
 | `prompts/memory.ts` | `SUMMARISER_PERSONA`, `buildExtractorSystemPrompt(shapeHint)`, `COMBINED_SYSTEM_PROMPT_SUFFIX` | `summariser.ts`, `settings-schema.ts`, `entity-extraction/schema.ts` |
 | `prompts/defaults.ts` | `DEFAULT_SYSTEM_PROMPT`, `DEFAULT_SUMMARY_PROMPT` | `settings-schema.ts` `.default(…)` |
 | `prompts/moderation-policy.ts` | `loadModerationPolicy()`, `moderationPolicyText()` (server-only, fs) | `card-moderation.ts`, `publish-screen.ts` (the `policy` variable of the `card_screen` / `publish_screen` tasks) |
@@ -40,6 +42,68 @@ never reach `fs` through the pure prompt modules.
 > reads are captured as `ProviderUsage.cachedTokens` → `usage_event.cached_tokens` →
 > the /admin/analytics Tokens card, and BYOK `claude` turns additionally stamp an
 > Anthropic `cache_control` breakpoint on the stable prefix (`resolveUpstream`).
+
+### Who the two speakers are — one resolver (2026-09-11)
+
+`{{char}}` and `{{user}}` are substituted by `applyTemplating` (`templating.ts`),
+which is an exact, case-sensitive `replaceAll`. That part was never wrong. What
+was wrong was the **name handed to it**.
+
+`{{user}}` now resolves in exactly one place — `resolveUserName(personaName,
+accountName)` in `prompts/speaker-names.ts`:
+
+> **active persona name → first token of the account display name → `"you"`.**
+> Never the literal `"User"`.
+
+Why it matters more than a label: the resolved name is *stated to the model* by
+`buildStyleGuard` ("The user's name is X … Never narrate X's actions or
+speech"), and it becomes a stop string and the transcript speaker label for the
+summariser and the entity extractor. The old code hand-copied
+`?? "User"` into ~10 modules (with three spellings — `"User"`, `"You"`, `"you"`,
+so the prompt and the UI disagreed about the same message), which meant a user
+with no persona was told to the model as being named "User" — and the character
+addressed them that way in every reply. A real trace shows the whole blast
+radius: not just the style guard but the card's own `{{user}}` expansions
+("She is User's stepsister", `User: Yvonne, what are you —`).
+
+Rules that follow:
+
+- **The caller resolves; the composer never defaults.** `ComposeArgs.userName`
+  is **required** — that is the guard. A defaulted field is what let a call site
+  silently invent a name. `prepareChatTurn` resolves once (persona +
+  `accountDisplayName(userId)`, folded into the fetch it already runs) and puts
+  `userName` on the turn context; the memory pipeline and the prompt inspector
+  take the same resolved value rather than re-deriving one.
+- **`{{char}}` stays the FULL card name** (SillyTavern card spec — imported
+  cards depend on it). The style guard separately tells the model the short
+  form via `shortCharName` ("Reply as Vossin Marek; in dialogue they are usually
+  called Vossin"), which is where a first-name-in-dialogue need belongs.
+- **When no name is known**, the style guard switches to second person instead
+  of asserting one — so the `"you"` rung is never spoken as a name.
+- Deliberate exceptions, each commented at the site: a moderation-scrubbed
+  persona chip flattens to a neutral "User" (community §5), the public card page
+  previews a greeting as "you" for anonymous visitors, and publisher bylines
+  read "You" (chrome, never a prompt).
+- Guards: `prompts/speaker-names.test.ts` — behaviour, plus a **drift guard**
+  that fails if `?? "User"` reappears in any of the 14 modules that decide what
+  the model is told.
+
+**Not retroactive.** Summaries and extracted entities written before this fix
+still contain "User"; only new writes carry the resolved name.
+
+### Placeholder repair on the card write path
+
+Creator templates ask the model to emit `{{user}}` / `{{char}}` *literally*, and
+`applyTemplating` matches only the exact lower-case form — so a mangled variant
+(`{{User}}`, `{{ user }}`, `{user}`, `[user]`) is text that shows up in every
+future chat. `placeholderProblems` had caught this offline in the evals for a
+while; nothing repaired it at write time. `normalizePlaceholders`
+(`templating.ts`) now runs beside `enforceDialogueQuotes` in `creator-build.ts`'s
+`applyCardStage`, over `scenario` / `firstMessage` / `messageExample` /
+`alternateGreetings`, on the fields a stage actually changed. `MANGLED_PLACEHOLDER`
+is the ONE declaration, imported by the evals validator. A **bare** word "User"
+with no brackets is left alone — ambiguous in prose, and a wrong rewrite
+corrupts the card rather than repairing it.
 
 ### Coexistence with `memory-prompts.ts` (Item #6)
 

@@ -72,7 +72,13 @@ noise; fix the code, don't disable the rule (a genuine exception uses a scoped
    literal returns (the audit's enforcement for magic numbers — `no-magic-numbers`
    lint is too noisy here). LLM prompts + duplicated wire/contract strings live in
    `src/lib/prompts/` (`docs/architecture/prompts.md`), derived from one schema —
-   not scattered or re-typed.
+   not scattered or re-typed. **A NAME the model is told is a single-source
+   constant too**: `{{user}}` resolves ONLY through `resolveUserName`
+   (`prompts/speaker-names.ts` — persona → account first name → `"you"`, never
+   the literal `"User"`), and `ComposeArgs.userName` is REQUIRED so no call site
+   can default one. A hand-copied `?? "User"` in ~10 modules is what made
+   characters address the player as "User" — the style guard states the resolved
+   name to the model verbatim. Drift guard: `prompts/speaker-names.test.ts`.
 4. **zod `safeParse` at EVERY external boundary** — not just request bodies:
    stored JSONB, provider/API responses, `localStorage`. Never `as T` a raw shape.
 5. **Closed sets are discriminated unions / derived types, not parallel string
