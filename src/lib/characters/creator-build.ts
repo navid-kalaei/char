@@ -100,6 +100,7 @@ import {
 } from "@/lib/characters/characters";
 import { normalizeCharacterCard, type CharacterCardInput } from "@/lib/characters/character-card";
 import { normalizeDialogueQuotes } from "@/lib/prompts/dialogue-quotes";
+import { normalizePlaceholders } from "@/lib/prompts/templating";
 import { rejectsReasoningKnob } from "@/lib/prompts/task-call";
 import { getLineage } from "@/lib/characters/character-store";
 import {
@@ -1020,6 +1021,37 @@ function enforceDialogueQuotes(
   };
 }
 
+/**
+ * Repair a mangled `{{user}}` / `{{char}}` the model wrote instead of the
+ * literal placeholder — `{{User}}`, `{{ user }}`, `{user}`, `[user]`.
+ *
+ * Several creator templates require the placeholder VERBATIM (the scenario,
+ * first message, greetings and messageExample), because the chat runtime
+ * substitutes it per-reader at compose time. `applyTemplating` matches the
+ * exact lower-case form only, so any mangled variant is text that shows up in
+ * every future chat forever. `placeholderProblems` has caught this offline in
+ * the evals for a while; nothing repaired it on the write path.
+ *
+ * Same shape as `enforceDialogueQuotes`: only fields THIS stage changed are
+ * rewritten. A bare word "User" with no brackets is deliberately left alone —
+ * in prose it is ambiguous, and a wrong rewrite corrupts rather than repairs.
+ */
+function repairPlaceholders(
+  before: CharacterCardInput,
+  next: CharacterCardInput,
+): CharacterCardInput {
+  const fix = (was: string, now: string) => (now === was ? now : normalizePlaceholders(now));
+  return {
+    ...next,
+    scenario: fix(before.scenario, next.scenario),
+    firstMessage: fix(before.firstMessage, next.firstMessage),
+    messageExample: fix(before.messageExample, next.messageExample),
+    alternateGreetings: next.alternateGreetings.map((g, i) =>
+      g === before.alternateGreetings[i] ? g : normalizePlaceholders(g),
+    ),
+  };
+}
+
 async function applyCardStage(
   userId: string,
   lineageId: string,
@@ -1030,7 +1062,7 @@ async function applyCardStage(
     if (!c) return false; // character deleted mid-build → canceled
     try {
       const before = characterToCardInput(c);
-      const next = enforceDialogueQuotes(before, mutate(before));
+      const next = repairPlaceholders(before, enforceDialogueQuotes(before, mutate(before)));
       await updateCharacterCard(userId, lineageId, next, null, c.cardId);
       return true;
     } catch (err) {

@@ -18,6 +18,7 @@ import {
   studioTurnResultSchema,
   type LlmTask,
 } from "@/lib/prompts/tasks";
+import { MANGLED_PLACEHOLDER } from "@/lib/prompts/templating";
 import {
   BLUEPRINT_WORD_CAP,
   blueprintDriftWarnings,
@@ -407,11 +408,9 @@ export async function openingAngleTwins(
 
 // ── Placeholders ─────────────────────────────────────────────────────────────
 
-/** Ways a model mangles a card placeholder instead of reproducing it: dropped
- *  braces, spaces inside, capitalised, or square-bracketed. Each one lands in a
- *  card as literal text the chat runtime will never substitute. */
-const MANGLED_PLACEHOLDER =
-  /\{\s*\{?\s*(user|char)\s*\}?\s*\}|\[\s*(user|char)\s*\]|\{\{\s*(User|Char|USER|CHAR)\s*\}\}/g;
+// The pattern lives in src (prompts/templating.ts) — ONE declaration, shared
+// with `normalizePlaceholders`, which REPAIRS these on the creator's card write
+// path. This module only REPORTS them.
 
 /**
  * `{{user}}` / `{{char}}` preservation. Several templates require the
