@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { characterEditorUrl } from "@/lib/app-urls";
-import { requireUserId, getSession } from "@/lib/auth/current-user";
+import { accountDisplayName, requireUserId, getSession } from "@/lib/auth/current-user";
 import {
   isCharacterCardPublic,
   publishedStateForChat,
@@ -29,6 +29,7 @@ import { readEffectiveSettings } from "@/lib/settings/settings";
 import { getProvider } from "@/lib/connection/providers";
 import { resolveChatCreditGate } from "@/lib/billing/chat-billing";
 import { applyTemplating } from "@/lib/prompts/templating";
+import { resolveUserName } from "@/lib/prompts/speaker-names";
 import { upstreamCharacterUpdate } from "@/lib/community/published-characters";
 import { livePublishedByLineage } from "@/lib/characters/published-catalog";
 import { ChatPanel } from "./[id]/chat-panel";
@@ -141,7 +142,9 @@ export async function ChatRoom({ lineageId, requestedChatId }: ChatRoomProps) {
     ? await resolveChatCreditGate(userId, settings)
     : ({ blocked: false } as const);
   const activePersona = personas.find((p) => p.id === activeId) ?? null;
-  const userName = activePersona?.name ?? "User";
+  // The session is resolved further down (it is needed for publishing state),
+  // so read the display name by id here rather than reordering that fetch.
+  const userName = resolveUserName(activePersona?.name, await accountDisplayName(userId));
 
   // The active persona may bind a lorebook by name/id (ST's persona→world
   // link). The inference path (api/chat) merges that book into the scan set,
@@ -309,6 +312,7 @@ export async function ChatRoom({ lineageId, requestedChatId }: ChatRoomProps) {
         }))}
         activePersonaId={activeId}
         personaName={activePersona?.name ?? null}
+        userName={userName}
         initialMessages={initialMessages}
         summary={chat.summary}
         siblingChats={siblingChats.map((c) => ({

@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { getSession } from "@/lib/auth/current-user";
 import { redirect } from "next/navigation";
 import { listPersonas } from "@/lib/personas/personas";
+import { resolveUserName } from "@/lib/prompts/speaker-names";
 import { resolveIdeaRef } from "@/lib/characters/creator-store";
 import { CreatorCast } from "../../creator-cast";
 import { CreatorChrome } from "@/app/(app)/characters/creator-chrome";
@@ -29,7 +30,10 @@ export default async function CastPage(props: { params: Promise<{ ideaRef: strin
   const viewer = {
     name: session.user.name || "You",
     handle: session.user.handle ?? null,
-    personaName: personas.personas.find((p) => p.id === personas.activeId)?.name ?? "User",
+    personaName: resolveUserName(
+      personas.personas.find((p) => p.id === personas.activeId)?.name,
+      session.user.name,
+    ),
   };
   return (
     <CreatorChrome wide>

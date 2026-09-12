@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
-import { withUser } from "@/lib/auth/current-user";
+import { accountDisplayName, withUser } from "@/lib/auth/current-user";
 import {
   readChatById,
   resolveChatRef,
 } from "@/lib/chat/chats";
 import { getCharacterById } from "@/lib/characters/characters";
 import { getActivePersona } from "@/lib/personas/personas";
+import { resolveUserName } from "@/lib/prompts/speaker-names";
 import { stChatExportFilename } from "@/lib/chat/chat-export";
 import { toStJsonl } from "@/lib/chat-import/st-export";
 import { enforceTransferLimit } from "@/lib/chat/chat-transfer-rate";
@@ -64,11 +65,14 @@ export const GET = withUser(async (req, { params }: Ctx, userId) => {
     if (!chat) return NextResponse.json({ error: "Chat not found." }, { status: 404 });
 
     const character = chat.lineageId ? await getCharacterById(userId, chat.lineageId) : null;
-    const persona = await getActivePersona(userId).catch(() => null);
+    const [persona, accountName] = await Promise.all([
+      getActivePersona(userId).catch(() => null),
+      accountDisplayName(userId).catch(() => null),
+    ]);
 
     const body = toStJsonl(chat.messages, {
       characterName: character?.name ?? "Character",
-      userName: (persona?.name ?? "You").trim() || "You",
+      userName: resolveUserName(persona?.name, accountName),
       authorsNote: chat.authorsNote,
       createdAt: chat.createdAt,
     });

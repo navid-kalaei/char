@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Archive } from "lucide-react";
-import { getSession, isActiveAdmin } from "@/lib/auth/current-user";
+import { accountDisplayName, getSession, isActiveAdmin } from "@/lib/auth/current-user";
 import { listCharacters, type Character } from "@/lib/characters/characters";
 import { lineageRefsById } from "@/lib/characters/character-store";
 import { listPublishedSourceIds } from "@/lib/characters/public-library";
@@ -21,6 +21,7 @@ import {
 import { firstValue, withParam } from "@/lib/url-params";
 import { previewFor } from "@/lib/chat/chat-preview";
 import { applyTemplating } from "@/lib/prompts/templating";
+import { resolveUserName } from "@/lib/prompts/speaker-names";
 import { ContinueStrip, type ContinueRow } from "./continue-strip";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { FilterChip } from "@/components/community/filter-chip";
@@ -197,7 +198,7 @@ export default async function CharactersPage(props: {
 
   const activePersona =
     personaStore.personas.find((p) => p.id === personaStore.activeId) ?? null;
-  const userName = activePersona?.name ?? "User";
+  const userName = resolveUserName(activePersona?.name, session.user.name);
 
   // §10 A2: `Character.id` is the humane ref, while chats and the catalog key on
   // the lineage uuid. ONE translation table for the page, so every map below is
@@ -466,13 +467,14 @@ export default async function CharactersPage(props: {
  * rather than the `/characters/archived` sibling it used to be.
  */
 async function ArchivedGrid({ userId }: { userId: string }) {
-  const [characters, personaStore] = await Promise.all([
+  const [characters, personaStore, accountName] = await Promise.all([
     listCharacters(userId),
     listPersonas(userId),
+    accountDisplayName(userId),
   ]);
   const activePersona =
     personaStore.personas.find((p) => p.id === personaStore.activeId) ?? null;
-  const userName = activePersona?.name ?? "User";
+  const userName = resolveUserName(activePersona?.name, accountName);
   const archived = characters.filter((c) => c.archived);
 
   return (

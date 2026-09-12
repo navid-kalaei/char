@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { getActiveChatMap, lastActivityAt, listChats } from "@/lib/chat/chats";
-import { requireUserId } from "@/lib/auth/current-user";
+import { accountDisplayName, requireUserId } from "@/lib/auth/current-user";
 import { reportError } from "@/lib/report-error";
 import { lineageRefsById } from "@/lib/characters/character-store";
 import { listCharacters } from "@/lib/characters/characters";
 import { previewFor } from "@/lib/chat/chat-preview";
+import { resolveUserName } from "@/lib/prompts/speaker-names";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { listPersonas } from "@/lib/personas/personas";
 import { livePublishedChatsBySource } from "@/lib/community/published-chats";
@@ -29,7 +30,7 @@ export default async function ChatsPage() {
   const charById = new Map(characters.map((c) => [c.id, c]));
   const activePersona =
     personaStore.personas.find((p) => p.id === personaStore.activeId) ?? null;
-  const userName = activePersona?.name ?? "User";
+  const userName = resolveUserName(activePersona?.name, await accountDisplayName(userId));
 
   // Chats group + navigate by character identity, which the chat row holds as a
   // lineage uuid while every surface id here is a ref (§10 A2). This is the one

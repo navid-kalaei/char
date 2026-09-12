@@ -4,6 +4,7 @@ import { MS_PER_DAY, nowMs } from "@/lib/now";
 import { Plus } from "lucide-react";
 import { getSession } from "@/lib/auth/current-user";
 import { CONSENT_COOKIE } from "@/lib/auth/consent";
+import { resolveUserName } from "@/lib/prompts/speaker-names";
 import { listCharacters, NO_DESCRIPTION, type Character } from "@/lib/characters/characters";
 import { listPublicCharacters } from "@/lib/characters/public-library";
 import { listCatalog } from "@/lib/characters/published-catalog";
@@ -228,7 +229,7 @@ export default async function Home(
 
   const activePersona =
     personaStore?.personas.find((p) => p.id === personaStore.activeId) ?? null;
-  const userName = activePersona?.name ?? user?.name ?? "User";
+  const userName = resolveUserName(activePersona?.name, user?.name);
 
   // A user "has" a public character when they own a lineage over the SAME
   // immutable snapshot — the clone shares the cardId, but it's a DIFFERENT

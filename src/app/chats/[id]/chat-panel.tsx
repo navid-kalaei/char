@@ -158,6 +158,10 @@ interface ChatPanelProps {
   personas: PersonaRef[];
   activePersonaId: string | null;
   personaName: string | null;
+  /** What `{{user}}` renders as — resolved server-side (persona → account first
+   *  name → "you"). Distinct from `personaName`, which is null when no persona
+   *  is active and drives only the "Speaking as …" chip. */
+  userName: string;
   initialMessages: Message[];
   summary: string;
   siblingChats: SiblingChatRef[];
@@ -203,6 +207,7 @@ export function ChatPanel({
   personas,
   activePersonaId,
   personaName,
+  userName,
   initialMessages,
   summary,
   siblingChats,
@@ -412,7 +417,7 @@ export function ChatPanel({
     typing: draft.trim().length > 0,
     characterName,
     description: sheet.description,
-    userName: personaName ?? "You",
+    userName,
     messages,
     onGenerated: () => void retryImages(),
   });
@@ -977,11 +982,7 @@ export function ChatPanel({
                     key={i}
                     message={{
                       ...m,
-                      content: applyTemplating(
-                        m.content,
-                        characterName,
-                        personaName ?? "You"
-                      ),
+                      content: applyTemplating(m.content, characterName, userName),
                     }}
                     avatarPath={avatarPath}
                     characterName={characterName}
