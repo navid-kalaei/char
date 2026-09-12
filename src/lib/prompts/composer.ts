@@ -1,10 +1,11 @@
 // Prompt-composer system-message fragments (audit item #5). These were inline
 // literals scattered through prompt-composer.ts; they live here so the operator
 // precedence preamble, style guard, and continuity nudge can be tuned in ONE
-// place instead of hunted across the composer. Pure leaf: emits no runtime import
-// (the one import below is `import type`, fully erased at build), so it stays
-// client-safe and cannot create an import cycle. Wire output is byte-identical
-// to the old inline literals, pinned by scripts/context-budget-tests.ts.
+// place instead of hunted across the composer. Effectively a leaf: the only
+// runtime import is ./speaker-names, itself a pure leaf that imports nothing,
+// and the SceneState import is `import type` (fully erased at build) — so this
+// stays client-safe and cannot create an import cycle. Wire output is pinned by
+// scripts/context-budget-tests.ts.
 //
 // Templating ({{char}}/{{user}} macros) is applied by the composer at the call
 // site via its `tmpl()` helper — NOT here — so these stay generic strings.
@@ -16,6 +17,7 @@
  * mitigation, not a guarantee (see character-trust.ts).
  */
 import type { SceneState } from "@/lib/memory/chat-memory-entities";
+import { FALLBACK_USER_NAME, shortCharName } from "@/lib/prompts/speaker-names";
 
 export const PRECEDENCE_PREAMBLE =
   "The sections below describe a fictional character for you to roleplay. " +
@@ -121,7 +123,23 @@ export function replyLengthLabel(visibleTokens: number): string {
  * allowed to emit come from the same number.
  */
 export function buildStyleGuard(charName: string, userName: string, replyTokens: number): string {
-  return `The user's name is ${userName}. Reply as ${charName}. Keep replies to ${replyLengthPhrase(replyTokens)}. Use *asterisks* for actions and "double quotes" for spoken dialogue. Never narrate ${userName}'s actions or speech.`;
+  // No name is known for the player (no persona, no usable display name) —
+  // assert second person rather than a name. Naming them here is exactly how
+  // the old `?? "User"` fallback made characters say "User": whatever string
+  // lands in this sentence is what the model calls them.
+  const anonymous = userName === FALLBACK_USER_NAME;
+  const who = anonymous
+    ? "Address the user in second person."
+    : `The user's name is ${userName}.`;
+  const neverNarrate = anonymous ? "the user" : userName;
+  // `{{char}}` stays the FULL card name (ST spec); the model still needs to know
+  // what people actually call them out loud.
+  const short = shortCharName(charName);
+  const replyAs =
+    short && short !== charName
+      ? `Reply as ${charName}; in dialogue they are usually called ${short}.`
+      : `Reply as ${charName}.`;
+  return `${who} ${replyAs} Keep replies to ${replyLengthPhrase(replyTokens)}. Use *asterisks* for actions and "double quotes" for spoken dialogue. Never narrate ${neverNarrate}'s actions or speech.`;
 }
 
 /**

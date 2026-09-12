@@ -231,6 +231,9 @@ export async function publishChat(
   // report target id that must be stable and meaningless. {{char}}/{{user}}
   // macros render here because readers have no live template context (the live
   // room renders them the same way, chat-room.tsx).
+  // Not routed through resolveUserName: publishing REQUIRES a published persona,
+  // so this is a frozen public transcript with a name already guaranteed — the
+  // fallback is unreachable belt-and-braces, not a live name resolution.
   const personaName = persona.name || "User";
   const sourceMessages = await db
     .select({ role: chatMessage.role, content: chatMessage.content })
