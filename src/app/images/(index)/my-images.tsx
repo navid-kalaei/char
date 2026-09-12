@@ -26,7 +26,6 @@ import {
   DEFAULT_IMAGE_SORT,
   DEFAULT_PUBLISHED_FILTER,
   IMAGE_SORTS,
-  IMAGE_SORT_CAPTIONS,
   IMAGE_SORT_LABELS,
   IMAGE_SORT_PARAM,
   IMAGE_STATUS_PARAM,
@@ -45,7 +44,12 @@ const PUBLISHED_LABELS: Record<PublishedFilter, string> = {
   unpublished: "Not published",
 };
 
-/** One row of chips with its own label. The toolbar is three of these. */
+/**
+ * One labelled GROUP of the toolbar — three of them sit side by side on one
+ * line. Stacking them (a row each) spent three lines of the fold on controls
+ * and left a ragged label column; a group is self-contained, so the row wraps
+ * group-by-group as the viewport narrows instead of never fitting at all.
+ */
 function ChipRow({
   label,
   children,
@@ -185,14 +189,13 @@ export function MyImages() {
       <MarkImagesSeen at={images[0]?.createdAt ?? 0} />
 
       {/* Nothing to arrange while the first generation is still in flight. */}
-      <div className={images.length === 0 ? "hidden" : "flex flex-col gap-2 pb-3.5"}>
-        <ChipRow label="Sort">
-          {IMAGE_SORTS.map((option) => (
-            <Chip key={option} active={sort === option} onClick={() => pickSort(option)}>
-              {IMAGE_SORT_LABELS[option]}
-            </Chip>
-          ))}
-        </ChipRow>
+      <div
+        className={
+          images.length === 0
+            ? "hidden"
+            : "flex flex-wrap items-center gap-x-5 gap-y-2.5 pb-4"
+        }
+      >
         {/* A SELECT, not chips: the browse pass hit an account with 37
             characters, and 37 pills is a wall, not a filter. A native select is
             the one control that works at two subjects and at forty — and it
@@ -200,31 +203,64 @@ export function MyImages() {
             subject, where it could only ever say "everything". */}
         {subjects.length > 1 ? (
           <ChipRow label="Character">
-            <select
-              value={activeSubject ?? ""}
-              onChange={(e) => pickSubject(e.target.value === "" ? null : e.target.value)}
-              aria-label="Filter by character"
-              data-attr="my-images:subject"
-              className="min-h-9 rounded-full border border-border bg-card px-3 py-[5px] text-xs text-foreground/85 transition-colors hover:bg-secondary pointer-coarse:min-h-11"
-            >
-              <option value="">All characters</option>
-              {/* Value is the REF, label is the name: two characters can share a
-                  name, and it is the ref that goes in the URL. */}
-              {subjects.map((s) => (
-                <option key={s.ref} value={s.ref}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
+            {/* `appearance-none` + our own chevron: the native control renders at
+                its own height and with its own arrow, which is what made this row
+                sit taller than the two chip rows around it. Same pill metrics as
+                `filterChipClass` so all three rows read as one toolbar. */}
+            <div className="relative inline-flex">
+              <select
+                value={activeSubject ?? ""}
+                onChange={(e) => pickSubject(e.target.value === "" ? null : e.target.value)}
+                aria-label="Filter by character"
+                data-attr="my-images:subject"
+                className={`h-8 max-w-[240px] cursor-pointer appearance-none truncate rounded-full border py-0 pl-[11px] pr-7 text-xs transition-colors pointer-coarse:h-11 pointer-coarse:pl-4 ${
+                  activeSubject === null
+                    ? "border-border bg-card text-foreground/85 hover:bg-secondary hover:text-foreground"
+                    : "border-primary/45 bg-primary/15 font-medium text-primary"
+                }`}
+              >
+                <option value="">All characters</option>
+                {/* Value is the REF, label is the name: two characters can share a
+                    name, and it is the ref that goes in the URL. */}
+                {subjects.map((s) => (
+                  <option key={s.ref} value={s.ref}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+              <span
+                aria-hidden
+                className="pointer-events-none absolute right-[9px] top-1/2 -translate-y-1/2 text-[8px] text-muted-foreground"
+              >
+                ▼
+              </span>
+            </div>
           </ChipRow>
         ) : null}
-        <ChipRow label="Status">
-          {PUBLISHED_FILTERS.map((option) => (
-            <Chip key={option} active={published === option} onClick={() => pickPublished(option)}>
-              {PUBLISHED_LABELS[option]}
-            </Chip>
-          ))}
-        </ChipRow>
+        {/* Sort and Status ride the right edge; the character filter — the one
+            that changes WHICH images you are looking at — leads on the left.
+            `ml-auto` only once there is something to its left, or a row with no
+            character filter would sit right-aligned against nothing. */}
+        <div
+          className={`flex flex-wrap items-center gap-x-5 gap-y-2.5 ${
+            subjects.length > 1 ? "ml-auto" : ""
+          }`}
+        >
+          <ChipRow label="Sort">
+            {IMAGE_SORTS.map((option) => (
+              <Chip key={option} active={sort === option} onClick={() => pickSort(option)}>
+                {IMAGE_SORT_LABELS[option]}
+              </Chip>
+            ))}
+          </ChipRow>
+          <ChipRow label="Status">
+            {PUBLISHED_FILTERS.map((option) => (
+              <Chip key={option} active={published === option} onClick={() => pickPublished(option)}>
+                {PUBLISHED_LABELS[option]}
+              </Chip>
+            ))}
+          </ChipRow>
+        </div>
       </div>
 
       {/* Filtered down to nothing is NOT the "no images yet" state above — that
@@ -253,8 +289,12 @@ export function MyImages() {
              default view — under a filter or another order, the arriving image
              may not land there at all. */
           pending={sort === "newest" && activeSubject === null && published === "all" ? inflight : 0}
-          orderLabel={IMAGE_SORT_CAPTIONS[sort]}
+          /* No count/order strip: the h1 and the Sort chips already say both. */
+          header={false}
           href={(img) => myImageUrl(img.id)}
+          /* A page, not the studio's bordered panel: the panel padding would
+             indent the count strip and the tiles past the filter toolbar. */
+          flush
         />
       )}
     </>
