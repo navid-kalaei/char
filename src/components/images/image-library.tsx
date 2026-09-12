@@ -743,14 +743,20 @@ export function ImageGridView({
   onOpen,
   onBack,
   onReference,
-  orderLabel = "newest first",
+  header = true,
+  flush = false,
 }: {
   images: GeneratedImageView[];
   pending?: number;
-  /** What the header says about the order. The studio's library is always
-   *  newest-first; My images lets the viewer change it, and a caption that kept
-   *  claiming "newest first" over an A→Z grid is worse than no caption. */
-  orderLabel?: string;
+  /** The count + order strip above the grid. It is the studio PANEL's title bar;
+   *  on a page (My images) the <h1> names the list and the Sort chips state the
+   *  order, so the strip only repeats what is already on screen. */
+  header?: boolean;
+  /** Drop the side padding. The defaults are a PANEL's inner padding, right
+   *  inside the studio's bordered stack; on a page (My images) they indent the
+   *  strip and the tiles past the page's own gutter, so nothing on the page
+   *  shares a left edge with the filter toolbar above it. */
+  flush?: boolean;
   /** Absent together on a standalone library page (My images): no batch bar
    *  there, so the thumbs offer no checkbox at all. */
   selected?: ReadonlySet<string>;
@@ -769,18 +775,24 @@ export function ImageGridView({
   const open = onOpen;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-2.5 border-b px-4 py-2.5">
-        {onBack ? (
-          <Button type="button" variant="outline" size="sm" onClick={onBack} className="pointer-coarse:min-h-11">
-            ← Viewer
-          </Button>
-        ) : null}
-        <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-          Library · {images.length}
-        </span>
-        <span className="ml-auto font-mono text-xs text-muted-foreground">{orderLabel}</span>
-      </div>
-      <div className="grid flex-1 grid-cols-3 content-start gap-2.5 overflow-y-auto p-3.5 sm:grid-cols-4">
+      {header ? (
+        <div className={`flex items-center gap-2.5 border-b py-2.5 ${flush ? "" : "px-4"}`}>
+          {onBack ? (
+            <Button type="button" variant="outline" size="sm" onClick={onBack} className="pointer-coarse:min-h-11">
+              ← Viewer
+            </Button>
+          ) : null}
+          <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+            Library · {images.length}
+          </span>
+          <span className="ml-auto font-mono text-xs text-muted-foreground">newest first</span>
+        </div>
+      ) : null}
+      <div
+        className={`grid flex-1 grid-cols-3 content-start gap-2.5 overflow-y-auto py-3.5 sm:grid-cols-4 ${
+          flush ? "" : "px-3.5"
+        }`}
+      >
         {Array.from({ length: pending }, (_, i) => (
           <PendingImageTile key={`pending-${i}`} />
         ))}

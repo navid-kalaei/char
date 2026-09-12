@@ -27,17 +27,11 @@ export const IMAGE_SORTS = ["newest", "oldest", "az"] as const;
 export type ImageSort = (typeof IMAGE_SORTS)[number];
 export const DEFAULT_IMAGE_SORT: ImageSort = "newest";
 
-/** Chip labels and the grid header's order caption, single-sourced so the two
- *  can't drift into saying different things about the same list. */
+/** Chip labels for the `?sort=` values. */
 export const IMAGE_SORT_LABELS: Record<ImageSort, string> = {
   newest: "Newest",
   oldest: "Oldest",
   az: "A→Z",
-};
-export const IMAGE_SORT_CAPTIONS: Record<ImageSort, string> = {
-  newest: "newest first",
-  oldest: "oldest first",
-  az: "by character",
 };
 
 /** The `?status=` values. */
