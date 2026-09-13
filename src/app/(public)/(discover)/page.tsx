@@ -1,9 +1,7 @@
 import Link from "next/link";
-import { cookies } from "next/headers";
 import { MS_PER_DAY, nowMs } from "@/lib/now";
 import { Plus } from "lucide-react";
 import { getSession } from "@/lib/auth/current-user";
-import { CONSENT_COOKIE } from "@/lib/auth/consent";
 import { resolveUserName } from "@/lib/prompts/speaker-names";
 import { listCharacters, NO_DESCRIPTION, type Character } from "@/lib/characters/characters";
 import { listPublicCharacters } from "@/lib/characters/public-library";
@@ -11,7 +9,6 @@ import { listCatalog } from "@/lib/characters/published-catalog";
 import { attributionUsers } from "@/lib/community/profiles";
 import { remixSourcesFor } from "@/lib/community/remix";
 import { displayTags, popularTags } from "@/lib/community/tags";
-import { tagKey } from "@/lib/community/types";
 import { characterUrl, startChatUrl, startUrl } from "@/lib/community/urls";
 import { listGalleryForCharacters } from "@/lib/community/gallery";
 import { favoritedTargetIds } from "@/lib/community/favorites";
@@ -71,9 +68,6 @@ const RESUME_CAP = 4;
 
 // The tag stoplist + display filter moved to @/lib/community/tags in slice 6c:
 // /t/[tag] has to agree with Discover about which tags are real doorways.
-
-/** Marked NSFW via the reserved `nsfw` tag (any casing). */
-const isNsfw = (c: Character) => c.tags.some((t) => tagKey(t) === "nsfw");
 
 const MAX_SUGGESTIONS = 8;
 
@@ -289,11 +283,6 @@ export default async function Home(
     a.character.name.localeCompare(b.character.name)
   );
 
-  // The spotlight is server-rendered into the SSR payload and can't react to
-  // the client-side age toggle, so it's picked from the SFW set only.
-  const sfwItems = items.filter((i) => !isNsfw(i.character));
-  const sfwByName = byName.filter((i) => !isNsfw(i.character));
-
   // Curation = `featured_at` on the catalog row (decision 10's editorial layer),
   // NOT the card-level `favorite` flag it replaces. `favorite` arrives inside
   // imported cards' `extensions.fav` and has no toggle anywhere, so it made
@@ -307,8 +296,8 @@ export default async function Home(
   // Today's spotlight: rotate daily so the top feels alive without flickering
   // within a day. Prefer featured picks (the curated best); fall back to the
   // whole catalog. Sort the pool by id so the daily index is deterministic.
-  const featured = sfwItems.filter((i) => featuredIds.has(i.character.id));
-  const spotlightPool = (featured.length ? featured : sfwItems)
+  const featured = items.filter((i) => featuredIds.has(i.character.id));
+  const spotlightPool = (featured.length ? featured : items)
     .slice()
     .sort((a, b) => a.character.id.localeCompare(b.character.id));
   const spotlightItem = spotlightPool.length
@@ -328,16 +317,6 @@ export default async function Home(
           );
   }
   const spotlightId = spotlightItem?.card.id ?? null;
-
-  // NSFW payload gate for Discover. Char is an 18+-only platform (accounts are
-  // adult by invariant), so the only condition is the per-visit consent cookie
-  // the ConsentGate modal sets: until it's accepted this session, NSFW cards
-  // are dropped from the payload entirely — hasNsfw goes false in the browser,
-  // no After Dark affordance can render, and the SSR HTML under the blocking
-  // consent overlay stays SFW. One rule for logged-in and logged-out alike.
-  const consented = (await cookies()).get(CONSENT_COOKIE)?.value === "1";
-  const hideNsfw = !consented;
-  const browserSource = hideNsfw ? byName.filter((i) => !isNsfw(i.character)) : byName;
 
   // Gender-segment membership → synthetic search keywords. A character ranked
   // into a segment gets that segment's title (lowercased) as an extra keyword,
@@ -404,7 +383,7 @@ export default async function Home(
   // sort. keywords (traits + tags + segment + view tokens) power both chip
   // filtering and free-text match. Built off byName so the pre-sort baseline is
   // alphabetical.
-  const browserItems: DiscoverBrowserItem[] = browserSource.map((item) => {
+  const browserItems: DiscoverBrowserItem[] = byName.map((item) => {
     // ONE key for every global signal: the catalog public id. (Before slice 5a's
     // version table these were keyed by the snapshot cardId, which meant a
     // character lost its whole standing the moment its creator published an
@@ -435,7 +414,6 @@ export default async function Home(
       ...(remixSources.has(publicId)
         ? { remixOfId: remixSources.get(publicId)?.sourcePublicId }
         : {}),
-      nsfw: isNsfw(item.character),
     };
   });
 
@@ -455,9 +433,7 @@ export default async function Home(
   const suggestions = [
     ...DISCOVER_VIEWS.filter(present),
     ...segmentSuggestions,
-    // Popular tags stay SFW-only: the After Dark chip is the one doorway to the
-    // explicit set, so the default chip row never advertises it by tag.
-    ...buildPopularTags(sfwByName),
+    ...buildPopularTags(byName),
   ];
 
   // "Jump back in": the viewer's live conversations, newest first — the row that
