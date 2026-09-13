@@ -27,8 +27,7 @@ Jump back in                          See all →     ← signed-in + has chats 
 1. **No banner hero.** The daily spotlight is the top-left `col-span-2
    row-span-2` cell of the grid — it reads as content, not as an ad, and costs
    zero vertical space. Same daily rotation as the old hero (**featured** picks
-   first, deterministic within a UTC day), picked from the SFW set only because
-   it is server-rendered and can't react to the client After Dark toggle.
+   first, deterministic within a UTC day).
 2. **Sections are chips, not shelves.** Trending / New / Most loved / Staff
    picks / Where the hours go are filter chips over the same grid. Membership ships as a
    **synthetic keyword** on the card (`viewTokensById` in `page.tsx`), exactly
@@ -85,8 +84,9 @@ Jump back in                          See all →     ← signed-in + has chats 
    "whatever the import happened to carry" — untenable now that Discover is
    user-generated. A fresh instance shows Staff picks empty until an admin
    features something, which is the honest state, and the chip self-hides.
-12. **Grid cards carry no 18+ badge.** The After Dark toggle and its chip are the
-   affordance; a per-card badge on an adults-only platform was noise. The
+12. **Grid cards carry no 18+ badge, and there is no After Dark / SFW filter.**
+   Every visitor has passed the 18+ consent modal, so a per-card badge or an
+   NSFW toggle on an adults-only platform was noise (removed 2026-09-12). The
    spotlight badge and the `Saved ✓` marker stay.
 
 ## Where the pieces live
@@ -110,9 +110,6 @@ Jump back in                          See all →     ← signed-in + has chats 
 - **`line-clamp-*` sets `display:-webkit-box`.** Any responsive `display`
   utility that wins the cascade (`hidden … sm:block`) silently un-clamps the
   text. Use `max-sm:hidden` instead — this shipped as a real bug once.
-- **The After Dark gate is a payload gate, not a CSS one.** Until the per-visit
-  consent cookie is set, NSFW cards are dropped from the browser payload
-  entirely (`hideNsfw` in `page.tsx`), so no After Dark affordance can render.
 - Rankings (trending / engaging / segments) are keyed by the snapshot
   **`cardId`**; the viewer's own lineage id keys ownership and recent use. Mixing
   them up produces silently empty views.

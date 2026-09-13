@@ -566,12 +566,12 @@ anywhere, including admin. Two independent mechanisms, both structural:
   keeps serving `handle: null` and the onboarding gate bounces the user back for
   minutes after a successful claim.
 
-- **NSFW is not age-conditional anymore.** The old `viewerIsAdult()` /
-  `nsfw-gate.ts` branches are deleted; After Dark is a pure content preference,
-  **ON by default** once consented (the consent modal is the attestation, so
-  the toggle is a discretion/"SFW mode" filter — an explicit stored off is
-  respected). Discover withholds NSFW cards from the SSR payload only until
-  the per-visit consent cookie is present.
+- **There is no NSFW gate or filter anywhere.** The old `viewerIsAdult()` /
+  `nsfw-gate.ts` branches, the After Dark toggle, the reserved `nsfw` tag
+  marker and the per-user NSFW prompt addendum are all deleted (2026-09-12).
+  The per-visit consent modal is the attestation; declining it exits the
+  platform. The only remaining explicit-content label is the image `explicit`
+  flag, which drives blurred OG cards and gallery blur for off-platform unfurls.
 
 ### The 18+/onboarding gate is enforced in FIVE places
 

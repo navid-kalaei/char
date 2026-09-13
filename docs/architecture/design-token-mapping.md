@@ -338,7 +338,9 @@ paired with `transition-[grid-template-columns]`), and ×1 each:
 
 Two constants: Discord brand blurple + its hover. Note the existing themed
 `--color-discord` (`227 58% 55%`) is a *different* value — converging onto it
-is a later design decision, out of scope. The `--ad-to` rows ride the existing
+is a later design decision, out of scope. (The After Dark tokens — `--ad-from`/`--ad-to`,
+`ad-accent`, `shadow-ad-glow*`, `bg-after-dark` — were deleted with the toggle on
+2026-09-12; their rows below are historical.) The `--ad-to` rows ride the existing
 After-Dark variables; the token name deliberately avoids `from`/`to` substrings
 (see the `bg-after-dark` JIT-hazard comment in globals.css — that hazard is
 about var names inside *arbitrary values*, but no reason to court it).

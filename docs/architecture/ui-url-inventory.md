@@ -506,7 +506,7 @@ Each rule is falsifiable: point at a URL and check it.
 12. **Filterable list pages keep their filters in the URL.** If the API call
     behind a table takes filter params, the page URL carries the same filters
     (`/settings/usage`, `/admin/usage` graduate). Exceptions, deliberate:
-    consent/NSFW treatment (cookie state, never URL — 18+ platform invariant)
+    consent treatment (cookie state, never URL — 18+ platform invariant)
     and mid-mutation UI state.
 13. **Hash fragments are scroll positions only** — `#stories` `#highlights`
     `#gallery` `#chats` `#comments` `#msg-<seq>` `#comment-<id>` all comply
