@@ -698,26 +698,8 @@ export async function deleteCharacterCard(
 }
 
 /**
- * The reserved tag that marks a character not-safe-for-work. NSFW status is
- * modeled as a tag (not a separate field) so it rides the existing data.tags
- * plumbing and the Discover tag stoplist; "marking NSFW" is just adding it.
- */
-const NSFW_TAG = "nsfw";
-
-/** True when a tag is the reserved NSFW marker, in any casing/punctuation. */
-function isNsfwTag(tag: string): boolean {
-  return normTagKey(tag) === NSFW_TAG;
-}
-
-/** True when a character is marked NSFW (carries the reserved `nsfw` tag). */
-export function characterIsNsfw(c: { tags: string[] }): boolean {
-  return c.tags.some(isNsfwTag);
-}
-
-/**
  * Clean a raw tag list for storage: trim, drop blanks, dedupe
- * case-insensitively (first spelling wins), and canonicalize any NSFW spelling
- * (NSFW / Nsfw / "n.s.f.w") to the reserved lowercase `nsfw` tag.
+ * case-insensitively (first spelling wins).
  */
 export function normalizeTags(tags: string[]): string[] {
   const seen = new Set<string>();
@@ -729,7 +711,7 @@ export function normalizeTags(tags: string[]): string[] {
     const key = normTagKey(trimmed);
     if (!key || seen.has(key)) continue;
     seen.add(key);
-    out.push(key === NSFW_TAG ? NSFW_TAG : trimmed);
+    out.push(trimmed);
   }
   return out;
 }

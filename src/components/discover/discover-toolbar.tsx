@@ -1,8 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Moon, Search, Shuffle, X } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { Search, Shuffle, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -10,15 +9,9 @@ import { DISCOVER_SORTS, sortLabel, type SortKey } from "@/lib/discover/discover
 
 export type { SortKey };
 
-// The After Dark gradient fill for the toggle button, so the (fragile) CSS-var
-// color stops live in exactly one place. Defined as the
-// `bg-after-dark` @utility in globals.css (an inline `from-[…] to-[…]` arbitrary
-// gradient over `var(--ad-from/to)` breaks Tailwind v4's CSS generation).
-const AD_GRADIENT = "bg-after-dark";
-
 /**
  * The sticky search + sort bar above Discover: free-text search, sort select,
- * "Surprise me" and the After Dark (NSFW) toggle.
+ * and "Surprise me".
  * Pure presentation — every piece of state and every handler is owned by
  * DiscoverBrowser and passed in.
  */
@@ -31,9 +24,6 @@ export function DiscoverToolbar({
   sort,
   onSortChange,
   onSurprise,
-  hasNsfw,
-  showNsfw,
-  onToggleNsfw,
 }: {
   query: string;
   onSearchChange: (value: string) => void;
@@ -44,9 +34,6 @@ export function DiscoverToolbar({
   sort: SortKey;
   onSortChange: (sort: SortKey) => void;
   onSurprise: () => void;
-  hasNsfw: boolean;
-  showNsfw: boolean;
-  onToggleNsfw: () => void;
 }) {
   return (
     // Sticky search + sort bar. Bleeds to the container edges (1rem gutters
@@ -110,30 +97,6 @@ export function DiscoverToolbar({
             <Shuffle className="h-4 w-4 transition-transform group-hover/surprise:rotate-12" />
             <span className="hidden sm:inline">Surprise me</span>
           </Button>
-          {hasNsfw ? (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={onToggleNsfw}
-              aria-pressed={showNsfw}
-              data-attr="discover:after-dark"
-              className={cn(
-                "group/dark h-10 gap-2 transition-all",
-                showNsfw
-                  ? `border-transparent ${AD_GRADIENT} text-white shadow-[0_4px_16px_-4px_hsl(var(--ad-to)/0.5)] hover:brightness-110 hover:text-white`
-                  : "border-ad-accent/40 bg-ad-accent/6 text-ad-accent hover:border-ad-accent/70 hover:bg-ad-accent/15 hover:text-ad-accent"
-              )}
-              title={showNsfw ? "Hide After Dark — browse safe-for-work" : "Show After Dark"}
-            >
-              <Moon
-                className={cn(
-                  "h-4 w-4 transition-transform group-hover/dark:-rotate-12",
-                  showNsfw && "fill-current"
-                )}
-              />
-              <span className="hidden sm:inline">After Dark</span>
-            </Button>
-          ) : null}
         </div>
       </div>
 

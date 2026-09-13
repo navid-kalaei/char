@@ -62,7 +62,7 @@ export function toggleFavoriteModel(
 
 /**
  * Instance-wide, admin-only settings. Two flavors of knob live here:
- *  - operator POLICY framing: the system/NSFW/jailbreak prompt texts, jailbreak
+ *  - operator POLICY framing: the system/jailbreak prompt texts, jailbreak
  *    enablement, and whether character cards may override them. Exposing these
  *    per-user would hand every user a UI to rewrite the operator's rules.
  *  - shared RESOURCE knobs: summary model routing, the embedding engine the ST
@@ -71,12 +71,9 @@ export function toggleFavoriteModel(
  * They are stored ONCE in data/admin-settings.json, editable only by admins,
  * and override every user's per-user values at read time (readEffectiveSettings)
  * — so a stale value in a user's settings.json is dead weight, never live.
- * nsfwEnabled deliberately stays per-user: opting in is the user's choice; the
- * text of the addendum is the operator's.
  */
 export const ADMIN_SETTING_KEYS = [
   "systemPrompt",
-  "nsfwPrompt",
   "jailbreakPrompt",
   "jailbreakEnabled",
   "preferCardPrompts",
@@ -188,7 +185,6 @@ export function redactAdminFieldsForUser(s: AppSettings): AppSettings {
   return {
     ...s,
     systemPrompt: "",
-    nsfwPrompt: "",
     jailbreakPrompt: "",
     summaryModel: "",
   };

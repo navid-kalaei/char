@@ -12,8 +12,7 @@ export const dynamic = "force-dynamic";
 const MetaSchema = z.object({ tags: z.array(z.string()) });
 
 /**
- * Admin-only character metadata edit. Currently scoped to tags (which is how
- * NSFW is marked — the reserved `nsfw` tag). `[id]` is the character's humane
+ * Admin-only character metadata edit. Currently scoped to tags. `[id]` is the character's humane
  * SHORT ref (§10 A2); the SOURCE account is always the calling admin's own
  * (session-derived) — a userId is never accepted from request input, preserving
  * the isolation invariant (see current-user.ts). `resolveLineageRef` is

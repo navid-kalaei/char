@@ -257,7 +257,6 @@ function isShrinkable(source: string): boolean {
     source === "character.scenario" ||
     source === "persona.description" ||
     source === "settings.systemPrompt" ||
-    source === "settings.nsfwPrompt" ||
     source.startsWith("character.systemPrompt") ||
     source.startsWith("character.postHistoryInstructions") ||
     source.startsWith("settings.authorsNote") ||
@@ -590,13 +589,6 @@ export function buildSystemParts(
     });
   } else if (settings.systemPrompt.trim()) {
     systemParts.push({ body: tmpl(settings.systemPrompt), source: "settings.systemPrompt" });
-  }
-  if (settings.nsfwEnabled && settings.nsfwPrompt.trim()) {
-    systemParts.push({
-      label: "Content rules",
-      body: tmpl(settings.nsfwPrompt),
-      source: "settings.nsfwPrompt",
-    });
   }
 
   // Character info.

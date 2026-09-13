@@ -862,7 +862,6 @@ console.log("\n13. Finding #1 — overflow agrees with/without recalled memories
       authorsNote: filler("an", 775),
       authorsNotePosition: PERSONA_POSITION.AT_DEPTH,
       systemPrompt: "",
-      nsfwEnabled: false,
     },
     lorebooks: [],
     history,

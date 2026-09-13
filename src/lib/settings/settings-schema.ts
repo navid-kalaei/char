@@ -139,8 +139,6 @@ function normalizeTaskBindings(value: unknown): Record<string, ModelRef> {
 
 export const AppSettingsSchema = z.object({
   systemPrompt: z.string().default(DEFAULT_SYSTEM_PROMPT),
-  nsfwPrompt: z.string().default(""),
-  nsfwEnabled: z.boolean().default(false),
   jailbreakPrompt: z.string().default(""),
   jailbreakEnabled: z.boolean().default(false),
   preferCardPrompts: z.boolean().default(true),

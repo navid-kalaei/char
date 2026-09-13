@@ -13,8 +13,7 @@
 //     path); a user who has to ask has already lost trust in the meter.
 //
 // Colour semantics (README): amber = insufficient balance + safety refusal, red =
-// the failure moment, green = money and "you were not charged", After-Dark
-// gradient = the 18+ flag (informational, never a warning).
+// the failure moment, green = money and "you were not charged".
 
 import Link from "next/link";
 import { Button } from "@/components/ui/button";

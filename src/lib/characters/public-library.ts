@@ -269,7 +269,7 @@ export type EditTagsOutcome =
 /**
  * Admin tag edit: overwrite a character's tags on the admin's own source card and
  * — when the card is published — on its public Discover copy too, keeping the two
- * in sync. NSFW marking rides this path (the reserved `nsfw` tag). The source write
+ * in sync. The source write
  * is authoritative; the catalog sync is best-effort (a later republish re-captures
  * the tags anyway). The source account is always the calling admin's own.
  */

@@ -35,14 +35,9 @@ const SettingsResponseSchema = z.object({ settings: AppSettingsSchema });
 export function SettingsForm({
   initial,
   isAdmin,
-  nsfwConfigured,
 }: {
   initial: AppSettings;
   isAdmin: boolean;
-  // True when the operator has authored the NSFW addendum text. Non-admins can't
-  // see that text (it's redacted), so this boolean gates whether the toggle —
-  // which is inert without operator text — is worth showing them.
-  nsfwConfigured: boolean;
 }) {
   const router = useRouter();
   const [form, setForm] = useState<AppSettings>(initial);
@@ -73,34 +68,6 @@ export function SettingsForm({
             onChange={(e) => update("systemPrompt", e.target.value)}
             rows={8}
           />
-        </Section>
-      ) : null}
-
-      {/* Admins always see this (they author the text). Non-admins only see it
-          when the operator configured the addendum — otherwise the toggle is
-          inert (`nsfwEnabled && nsfwPrompt.trim()` short-circuits on empty). */}
-      {isAdmin || nsfwConfigured ? (
-        <Section
-          title="NSFW prompt"
-          description={
-            isAdmin
-              ? "Appended to the system prompt when a user enables it. The text is instance-wide; enabling it is each user's own choice."
-              : "Appended to the system prompt when enabled."
-          }
-          admin={isAdmin}
-        >
-          <Toggle
-            label="Enable NSFW addendum"
-            checked={form.nsfwEnabled}
-            onChange={(v) => update("nsfwEnabled", v)}
-          />
-          {isAdmin ? (
-            <Textarea
-              value={form.nsfwPrompt}
-              onChange={(e) => update("nsfwPrompt", e.target.value)}
-              rows={4}
-            />
-          ) : null}
         </Section>
       ) : null}
 

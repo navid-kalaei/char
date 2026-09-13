@@ -53,9 +53,6 @@ export async function ChatRoom({ lineageId, requestedChatId }: ChatRoomProps) {
   if (!current) notFound();
   const characterRef = current.id;
 
-  // No NSFW age gate here anymore: Char is 18+-only, every account that gets
-  // past requireUserId (which locks out stored minors) is an adult by invariant.
-
   let chat: ChatSession | null = null;
   if (requestedChatId) {
     // A soft-deleted chat keeps its file but is permanently hidden — a stale

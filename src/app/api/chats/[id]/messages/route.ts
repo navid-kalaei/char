@@ -84,7 +84,7 @@ async function runTurn(
   claimSlot: () => () => void
 ): Promise<Response> {
   // Parse, authorise, and load the turn — every can-fail precondition
-  // (validation, rate limit, dry-run/NSFW/managed gates, chat ownership,
+  // (validation, rate limit, dry-run/managed gates, chat ownership,
   // swipe/continue guards) returns its own response from here.
   const prep = await prepareChatTurn(req, userId, chatId);
   if (!prep.ok) return prep.response;

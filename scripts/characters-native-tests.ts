@@ -40,7 +40,7 @@ async function main() {
     console.log("  \x1b[33m⊘ SKIP\x1b[0m DATABASE_URL not set / .env.local not found");
     return;
   }
-  const { createCharacterCard, listCharacters, getCharacterById, deleteCharacterCard, writeCharacterTags, characterIsNsfw, parseStoredCard } =
+  const { createCharacterCard, listCharacters, getCharacterById, deleteCharacterCard, writeCharacterTags, parseStoredCard } =
     await import("../src/lib/characters/characters.ts");
   const cstore = await import("../src/lib/characters/character-store.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
@@ -106,7 +106,6 @@ async function main() {
   await writeCharacterTags(USER, lineageId, "Seraphina", ["Fantasy", "OC", "nsfw"]);
   const tagged = await getCharacterById(USER, lineageId);
   check("tags: override applied, ref unchanged", tagged?.id === ref && tagged?.tags.includes("nsfw"));
-  check("tags: characterIsNsfw true", tagged ? characterIsNsfw(tagged) : false);
 
   // --- isolation ------------------------------------------------------------
   check("isolation: other user's list empty", (await listCharacters(USER_B)).length === 0);

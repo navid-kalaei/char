@@ -97,7 +97,7 @@ async function request<T>(
     const message = errBody.error || res.statusText || "Request failed";
     // An un-enrolled admin hitting a `withAdmin` route gets 403 TwoFactorRequired.
     // Enrolling is the ONLY resolution, so steer them there globally instead of
-    // failing silently — this covers every admin action (publish, NSFW metadata,
+    // failing silently — this covers every admin action (publish, tag metadata,
     // char-models, …) from one place. A throw still follows so the caller's
     // busy/loading state clears even as the navigation begins.
     if (

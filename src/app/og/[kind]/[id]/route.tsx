@@ -29,8 +29,8 @@ const size = { width: 1200, height: 630 };
  * The tokens, spelled out. This file renders through satori, which resolves no
  * CSS custom properties and inherits no stylesheet — so `globals.css` cannot
  * reach here and every colour is the token's own value, copied with its name.
- * `--ad-from`/`--ad-to` are the After Dark gradient; the per-theme retints do
- * not apply, a card has no viewer theme.
+ * AD_FROM/AD_TO are the 18+ pill's own gradient (no CSS token backs it); a card
+ * has no viewer theme.
  */
 const BG = "hsl(222, 24%, 7%)"; // --background
 const PANEL = "hsl(222, 20%, 12%)"; // between --card and --secondary
@@ -38,8 +38,8 @@ const BORDER = "hsl(222, 18%, 22%)"; // --border, lifted for a 1200px canvas
 const FG = "hsl(220, 14%, 92%)"; // --foreground
 const MUTED = "rgba(220, 226, 240, 0.62)"; // --muted-foreground
 const BRAND = "hsl(217, 91%, 60%)"; // --primary
-const AD_FROM = "hsl(350, 85%, 62%)"; // --ad-from
-const AD_TO = "hsl(300, 80%, 62%)"; // --ad-to
+const AD_FROM = "hsl(350, 85%, 62%)";
+const AD_TO = "hsl(300, 80%, 62%)";
 
 /** Art panel width for the portrait layouts (§5a–5c draw 150 of 380); the image
  *  layout, where the art IS the subject, takes half the card. */
@@ -97,7 +97,7 @@ function StatChip({ children }: { children: string }) {
   );
 }
 
-/** The After Dark 18+ pill — the ONE place the gradient appears on a card. */
+/** The 18+ pill — the ONE place the gradient appears on a card. */
 function AdultChip({ children }: { children: string }) {
   return (
     <div
@@ -120,7 +120,7 @@ function AdultChip({ children }: { children: string }) {
  * The blurred variant (§5a–5c, right frame): the real art, full-bleed, blurred
  * past any legible detail and scaled up so the crop keeps no edge sharp — an
  * enticing silhouette, per the design — under a flat dark scrim with a CENTRED
- * wordmark / title / subtitle and the After Dark 18+ pill. Same card, one flag.
+ * wordmark / title / subtitle and the 18+ pill. Same card, one flag.
  */
 function BlurredCard({ card }: { card: OgCard }) {
   return (

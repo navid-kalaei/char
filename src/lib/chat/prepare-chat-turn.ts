@@ -3,7 +3,7 @@
 // (behavior-preserving) out of the top of api/chat/route.ts's POST.
 //
 // Unlike the other chat-* modules this one is deliberately HTTP-coupled: it owns
-// every can-fail precondition (validation, rate limit, dry-run gate, NSFW gate,
+// every can-fail precondition (validation, rate limit, dry-run gate,
 // managed misconfig, chat ownership, swipe/continue guards) and returns the
 // user-facing error response for each. The route stays a thin orchestrator:
 //   const prep = await prepareChatTurn(req, userId);
@@ -255,10 +255,6 @@ export async function prepareChatTurn(
     };
   }
   const characterBooks = await lorebooksForCharacter(userId, lineageId);
-
-  // No per-character NSFW age gate here anymore: Char is an 18+-only platform,
-  // so every account that reaches this point is an adult by invariant
-  // (validateBirthdate at signup/onboarding + the isMinor lockout in withUser).
 
   // Managed inference (Char catalog: char's own server-side credentials +
   // prepaid wallet) vs BYOK. A turn is managed iff the user picked the "char"

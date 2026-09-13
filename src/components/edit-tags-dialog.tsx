@@ -8,12 +8,6 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { adminCharacterMetadataApi } from "@/lib/api-urls";
 
-// Local mirror of the server's reserved NSFW tag + matcher. Kept inline (rather
-// than imported from characters.ts) so this client component doesn't pull the
-// server-only ST/fs code in that module into the browser bundle.
-const NSFW_TAG = "nsfw";
-const isNsfw = (t: string) => t.toLowerCase().replace(/[^a-z0-9]/g, "") === NSFW_TAG;
-
 interface EditTagsDialogProps {
   open: boolean;
   /** The character's humane SHORT ref (§10 A2). */
@@ -25,11 +19,9 @@ interface EditTagsDialogProps {
 }
 
 /**
- * Admin-only tag editor: add/remove free-form tags and toggle NSFW (the
- * reserved `nsfw` tag). Saves via PATCH /api/admin/characters/[id]/metadata,
- * which also syncs the published Discover copy. NSFW is surfaced as a dedicated
- * toggle rather than a tag chip, so the chip list stays free-form and the NSFW
- * marker can't be half-edited.
+ * Admin-only tag editor: add/remove free-form tags. Saves via PATCH
+ * /api/admin/characters/[id]/metadata, which also syncs the published Discover
+ * copy.
  */
 export function EditTagsDialog({ open, characterRef, name, tags, onClose }: EditTagsDialogProps) {
   const router = useRouter();
@@ -51,9 +43,6 @@ export function EditTagsDialog({ open, characterRef, name, tags, onClose }: Edit
     }
   }
 
-  const chips = working.filter((t) => !isNsfw(t));
-  const nsfwOn = working.some(isNsfw);
-
   const addTags = React.useCallback((raw: string) => {
     const parts = raw
       .split(",")
@@ -72,12 +61,6 @@ export function EditTagsDialog({ open, characterRef, name, tags, onClose }: Edit
 
   const removeTag = React.useCallback((tag: string) => {
     setWorking((prev) => prev.filter((t) => t !== tag));
-  }, []);
-
-  const toggleNsfw = React.useCallback(() => {
-    setWorking((prev) =>
-      prev.some(isNsfw) ? prev.filter((t) => !isNsfw(t)) : [...prev, NSFW_TAG]
-    );
   }, []);
 
   async function save() {
@@ -111,23 +94,10 @@ export function EditTagsDialog({ open, characterRef, name, tags, onClose }: Edit
       }
     >
       <div className="space-y-4">
-        {/* NSFW toggle — marking NSFW just adds the reserved `nsfw` tag. */}
-        <label className="flex items-center gap-2 text-sm text-foreground">
-          <input
-            type="checkbox"
-            checked={nsfwOn}
-            onChange={toggleNsfw}
-            className="h-4 w-4 rounded border-input bg-background accent-primary"
-          />
-          <span>
-            Mark as <span className="font-medium">After Dark</span> — shown in Discover only when After Dark is on
-          </span>
-        </label>
-
         <div className="space-y-2">
-          {chips.length ? (
+          {working.length ? (
             <div className="flex flex-wrap gap-1.5">
-              {chips.map((t) => (
+              {working.map((t) => (
                 <span
                   key={t}
                   className="inline-flex items-center gap-1 rounded-full border border-primary/20 bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary"

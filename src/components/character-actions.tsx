@@ -66,7 +66,7 @@ interface CharacterActionsProps {
     target: Omit<CharacterPublishTarget, "id" | "ref">;
   };
   /**
-   * Admin-only tag/NSFW editing. Server-gated like `publish`: the library page
+   * Admin-only tag editing. Server-gated like `publish`: the library page
    * only passes this for admin sessions (and the metadata endpoint rejects
    * non-admins anyway).
    */

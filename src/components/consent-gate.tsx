@@ -55,8 +55,7 @@ export function ConsentGate({ open, helplineText, helplineUrl, safeExitUrl }: Co
     const secure = window.location.protocol === "https:" ? "; secure" : "";
     document.cookie = `${CONSENT_COOKIE}=1; path=/; samesite=lax${secure}`;
     setAccepted(true);
-    // Re-render server components: Discover's payload includes NSFW cards only
-    // once the cookie is present.
+    // Re-render server components so the root layout sees the cookie.
     router.refresh();
   }
 

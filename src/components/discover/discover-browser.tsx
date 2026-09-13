@@ -3,7 +3,6 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
-import { useNsfwGate } from "@/lib/hooks/use-nsfw-gate";
 import { useDiscoverFilters } from "@/lib/hooks/use-discover-filters";
 import {
   DEFAULT_DISCOVER_SORT,
@@ -34,8 +33,6 @@ export interface DiscoverBrowserItem {
   /** Position in the global trending ranking; absent when not trending. Leads
    *  the "Recommended" sort. */
   trendingRank?: number;
-  /** Marked NSFW — shown in the feed/search only with the After Dark toggle on. */
-  nsfw: boolean;
   /** The catalog public id this card is a remix OF (H3) — what the grid groups a
    *  co-ranking family by. Absent for originals. */
   remixOfId?: string;
@@ -58,10 +55,6 @@ interface Props {
   /** Today's spotlight card id — the 2×2 lead cell of the browse grid. */
   spotlightId?: string | null;
 }
-
-// The reserved NSFW tag (mirrors NSFW_TAG in characters.ts). When the gate is
-// open, this becomes the lead chip — the doorway to the After Dark set.
-const NSFW_TAG = "nsfw";
 
 /**
  * The interactive shell around Discover: "Jump back in", then a sticky search +
@@ -97,22 +90,6 @@ export function DiscoverBrowser({
     clear,
   } = useDiscoverFilters({ initialTag, initialQuery, initialSort });
 
-  // After Dark preference. `hasNsfw` is the server's permission signal: the
-  // page strips every NSFW card from the payload until the per-visit consent
-  // cookie is set (see page.tsx hideNsfw), so an empty NSFW set means "not
-  // consented yet OR none exist". `showNsfw` is a separate client *preference*
-  // (the toggle, persisted in localStorage); the effective unlock is the AND of
-  // the two so a stale localStorage flag never surfaces After Dark affordances
-  // the server already excluded.
-  const hasNsfw = React.useMemo(() => items.some((i) => i.nsfw), [items]);
-  const { showNsfw, nsfwUnlocked, toggleNsfw } = useNsfwGate({ hasNsfw });
-
-  // Closing the gate while filtered on nsfw would strand the user on an empty
-  // result (the nsfw cards just vanished) — clear the filter back to browse.
-  React.useEffect(() => {
-    if (!nsfwUnlocked && activeTag?.toLowerCase() === NSFW_TAG) clear();
-  }, [nsfwUnlocked, activeTag, clear]);
-
   const needle = query.trim().toLowerCase();
   const tag = activeTag?.toLowerCase() ?? null;
 
@@ -140,26 +117,19 @@ export function DiscoverBrowser({
     return items.slice().sort((a, b) => compare(rankable(a), rankable(b)));
   }, [items, sort]);
 
-  // The NSFW gate is the base layer: until it's passed, NSFW cards are absent
-  // from the feed, search results, and "Surprise me" alike.
-  const visible = React.useMemo(
-    () => (nsfwUnlocked ? sorted : sorted.filter((it) => !it.nsfw)),
-    [sorted, nsfwUnlocked]
-  );
-
   // The browse grid leads with today's spotlight wherever the sort would
   // otherwise have put it — it's the daily editorial moment, so it owns the
   // top-left 2×2 cell. Filtered results are left alone (see DiscoverFeed).
   const browse = React.useMemo(() => {
-    const i = spotlightId ? visible.findIndex((it) => it.card.id === spotlightId) : -1;
-    if (i <= 0) return visible; // absent, or already first
-    const pinned = visible[i];
-    return pinned ? [pinned, ...visible.slice(0, i), ...visible.slice(i + 1)] : visible;
-  }, [visible, spotlightId]);
+    const i = spotlightId ? sorted.findIndex((it) => it.card.id === spotlightId) : -1;
+    if (i <= 0) return sorted; // absent, or already first
+    const pinned = sorted[i];
+    return pinned ? [pinned, ...sorted.slice(0, i), ...sorted.slice(i + 1)] : sorted;
+  }, [sorted, spotlightId]);
 
   const results = React.useMemo(() => {
-    if (!filtering) return visible;
-    return visible.filter((it) => {
+    if (!filtering) return sorted;
+    return sorted.filter((it) => {
       if (tag && !it.keywords.includes(tag)) return false;
       if (needle) {
         const matches =
@@ -170,18 +140,18 @@ export function DiscoverBrowser({
       }
       return true;
     });
-  }, [visible, filtering, tag, needle]);
+  }, [sorted, filtering, tag, needle]);
 
   // "Surprise me": jump straight into a random character — the one-tap rabbit
   // hole. Pulls from the currently-visible set, so it respects an active filter
   // ("surprise me, but make it sci-fi") and otherwise roams the whole catalog.
   const surprise = React.useCallback(() => {
-    const pool = results.length ? results : visible;
+    const pool = results.length ? results : sorted;
     if (!pool.length) return;
     const pick = pool[Math.floor(Math.random() * pool.length)];
     if (!pick) return;
     router.push(pick.card.href);
-  }, [results, visible, router]);
+  }, [results, sorted, router]);
 
   return (
     <DiscoverFilterContext.Provider value={filterApi}>
@@ -199,9 +169,6 @@ export function DiscoverBrowser({
           sort={sort}
           onSortChange={setSort}
           onSurprise={surprise}
-          hasNsfw={hasNsfw}
-          showNsfw={showNsfw}
-          onToggleNsfw={toggleNsfw}
         />
 
         <DiscoverFeed

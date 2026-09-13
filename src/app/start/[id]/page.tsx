@@ -63,8 +63,7 @@ export default async function StartPage(props: {
   // clonePublicCharacter reuses the author's own source lineage, and reuses an
   // existing public-sourced clone of the same card.
 
-  // Copy the public card into their library, then chat with the copy. No NSFW
-  // gate here anymore: every account is 18+ by platform invariant.
+  // Copy the public card into their library, then chat with the copy.
   const cloned = await clonePublicCharacter(userId, id, version);
   if (!cloned) notFound();
   // The character page's "N chats" stat (§3.1). Bumped after the clone succeeds,
