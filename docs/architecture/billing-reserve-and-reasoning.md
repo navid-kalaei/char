@@ -71,8 +71,12 @@ const maxCostMicro = managedReserveMicro(charModel.price, estPrompt, reserveComp
     caps, min across catalog backends; BYOK caps otherwise), bounded by the ceiling.
     Never truly uncapped — the hold and a looping reply stay bounded.
   - Default is `DEFAULT_REPLY_TOKENS` (`0` = model max, since 2026-09-03; was 1024)
-    for NEW users; `CHAR_DEFAULT_MAX_TOKENS`
-    seeds it (blank = code default; `check:env` rejects values above the ceiling) and
+    for NEW users; migration `0087` moved EXISTING users (and their saved
+    connection profiles) to `0` too on 2026-09-12, because the seed only ever
+    reached rows that lacked the field — per-chat overrides were left alone.
+    `CHAR_DEFAULT_MAX_TOKENS`
+    seeds it (blank = code default, and it is now blank in every env file;
+    `check:env` rejects values above the ceiling) and
     `test:context-budget` fails if compose or `.env.production.example` reintroduce a
     literal. Unit: `reply-cap.test.ts`; store + isolation: `test:chat-store`; HTTP:
     `test:e2e:smoke` ("Reply length" block).
