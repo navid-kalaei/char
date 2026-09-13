@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Archive } from "lucide-react";
+import { Archive, ArrowRight } from "lucide-react";
 import { accountDisplayName, getSession, isActiveAdmin } from "@/lib/auth/current-user";
 import { listCharacters, type Character } from "@/lib/characters/characters";
 import { lineageRefsById } from "@/lib/characters/character-store";
@@ -9,14 +9,14 @@ import { livePublishedByLineage } from "@/lib/characters/published-catalog";
 import { listPersonas } from "@/lib/personas/personas";
 import { getResumeChatMap, lastActivityAt, listChats } from "@/lib/chat/chats";
 import { listIdeas } from "@/lib/characters/creator-store";
-import { type CreatorIdeaWire } from "@/lib/characters/creator-schema";
+import { pickShelfIdeas, type ShelfPreview } from "@/lib/characters/idea-shelf";
 import {
   CHARACTERS_PATH,
   IDEA_NEW_PATH,
   CHAT_IMPORT_PATH,
   chatUrl,
   creatorIdeaCastUrl,
-  creatorIdeaUrl,
+  creatorIdeasUrl,
 } from "@/lib/app-urls";
 import { firstValue, withParam } from "@/lib/url-params";
 import { previewFor } from "@/lib/chat/chat-preview";
@@ -26,6 +26,7 @@ import { ContinueStrip, type ContinueRow } from "./continue-strip";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { FilterChip } from "@/components/community/filter-chip";
 import { CharacterPortrait } from "@/components/character-portrait";
+import { CastAvatars } from "@/components/creator/cast-avatars";
 import { CharacterActions } from "@/components/character-actions";
 import { CharacterPeekButton } from "@/components/discover/character-peek";
 import { buildCharacterPeek } from "@/components/discover/peek-data";
@@ -66,74 +67,69 @@ function parseStatus(raw: string | undefined): CharacterStatus {
 const ARCHIVED_PATH = withParam(CHARACTERS_PATH, "status", "archived");
 
 /**
- * The creator's IDEA rows (design §05b): "the library shows an idea row
- * ('Lighthouse cast · 3 · ＋ more') alongside single characters".
+ * The creator's casts (design §05b), as a capped PREVIEW of the /ideas shelf.
  *
  * The idea is the shelf — every character remembers the sentence it came from
- * (its lineage root), so this is a group-by, not new state. Both doors are plain
- * links into the creator: "open cast" is the §05b grid, "＋ more" is the idea's
- * Suggestions screen, where the priced Build bar already lives. No money is
- * spent from this page.
+ * (its lineage root), so this is a group-by, not new state. It used to list
+ * every idea as a full row, which grew without bound above the grid it mostly
+ * duplicates; now it shows `pickShelfIdeas`' few (the ones that need the user
+ * first) and "See all" hands off to /ideas, where the priced ＋ more lives. No
+ * money is spent from this page.
+ *
+ * The whole card is ONE link to the cast grid — so a stalled cast reads as a
+ * label, not a nested "retry" link (an <a> in an <a> is invalid markup); the
+ * cast page is where retry lives.
  */
-function IdeaRows({ ideas }: { ideas: CreatorIdeaWire[] }) {
-  if (ideas.length === 0) return null;
+function CastShelf({ shelf }: { shelf: ShelfPreview }) {
+  if (shelf.total === 0) return null;
   return (
     <section className="mb-8">
-      <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-        Your casts
-      </h2>
-      <ul className="flex flex-col gap-2.5">
-        {ideas.map((idea) => {
-          const building = idea.buildingCount;
-          return (
-            <li
-              key={idea.ref}
-              className="flex flex-wrap items-center gap-3 rounded-xl border bg-card px-3.5 py-2.5"
+      <div className="mb-3 flex items-baseline gap-3">
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          Your casts
+        </h2>
+        <Link
+          href={creatorIdeasUrl()}
+          className="ml-auto inline-flex items-center gap-1 rounded-sm text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          See all {shelf.total}
+          <ArrowRight aria-hidden className="h-3 w-3" />
+        </Link>
+      </div>
+      <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {shelf.shown.map((idea) => (
+          <li key={idea.ref}>
+            <Link
+              href={creatorIdeaCastUrl(idea.ref)}
+              className="group block h-full focus-visible:outline-hidden"
             >
-              <span className="min-w-40 flex-1 text-[12.5px] text-foreground/85">
-                {idea.text ? (
-                  <>“{idea.text}”</>
-                ) : (
-                  <span className="italic text-muted-foreground">pure inspiration — no words</span>
-                )}
-              </span>
-              {building > 0 ? (
-                <span className="shrink-0 whitespace-nowrap font-mono text-[10px] text-warning">
-                  ⏳ {building} building
-                </span>
-              ) : null}
-              {idea.stalledCount > 0 ? (
-                <Link
-                  href={creatorIdeaCastUrl(idea.ref)}
-                  className="shrink-0 whitespace-nowrap font-mono text-[10px] text-destructive underline decoration-border underline-offset-[3px]"
-                >
-                  ⚠ {idea.stalledCount} stalled · retry
-                </Link>
-              ) : null}
-              <span className="shrink-0 whitespace-nowrap font-mono text-[10px] text-muted-foreground">
-                cast · {idea.castCount}
-              </span>
-              <Link
-                href={creatorIdeaCastUrl(idea.ref)}
-                className="shrink-0 rounded-lg border bg-card px-3 py-1.5 text-[11.5px] transition-colors hover:bg-accent pointer-coarse:min-h-11"
-              >
-                open cast
-              </Link>
-              {/* NOT "＋ more": this is a LINK, and the identically-labelled
-                  control on /ideas is a button that actually deals a hand. The
-                  mismatch landed people on the suggestions screen expecting new
-                  cards, and when every card of the idea was already picked they
-                  met an empty deck under a dead Build button. The label now
-                  names the destination; the priced ＋ more lives there. */}
-              <Link
-                href={creatorIdeaUrl(idea.ref)}
-                className="shrink-0 rounded-lg border bg-card px-3 py-1.5 text-[11.5px] transition-colors hover:bg-accent pointer-coarse:min-h-11"
-              >
-                suggestions
-              </Link>
-            </li>
-          );
-        })}
+              <Card className="flex h-full flex-row items-start gap-3 p-3 transition-[translate,box-shadow,border-color] group-hover:-translate-y-0.5 group-hover:border-ring group-hover:shadow-lg group-focus-visible:ring-2 group-focus-visible:ring-ring group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-background">
+                <CastAvatars paths={idea.castAvatars} />
+                <div className="min-w-0 flex-1">
+                  <p className="line-clamp-2 break-words text-[12.5px] text-foreground/85">
+                    {idea.text ? (
+                      <>“{idea.text}”</>
+                    ) : (
+                      <span className="italic text-muted-foreground">
+                        pure inspiration — no words
+                      </span>
+                    )}
+                  </p>
+                  <p className="mt-1.5 font-mono text-[10px] text-muted-foreground">
+                    {idea.stalledCount > 0 ? (
+                      <span className="text-destructive">⚠ {idea.stalledCount} stalled</span>
+                    ) : idea.buildingCount > 0 ? (
+                      <span className="text-warning">⏳ {idea.buildingCount} building</span>
+                    ) : (
+                      <>✓ {idea.readyCount} ready</>
+                    )}{" "}
+                    · {idea.castCount} in cast
+                  </p>
+                </div>
+              </Card>
+            </Link>
+          </li>
+        ))}
       </ul>
     </section>
   );
@@ -186,11 +182,12 @@ export default async function CharactersPage(props: {
     livePublishedByLineage(userId),
     // The idea rows: with birth-at-ready the grid holds only FINISHED
     // characters (listCharacters excludes unborn lineages), so an in-flight
-    // build's only face here is its idea's row — which is why every idea with
-    // a cast gets one, not just the multi-member ones.
+    // build's only face here is its idea's card — which is why every idea with
+    // a cast qualifies (not just multi-member ones) and why pickShelfIdeas
+    // ranks building/stalled casts ahead of finished ones.
     listIdeas(userId),
   ]);
-  const castIdeas = ideas.filter((i) => i.castCount >= 1);
+  const shelf = pickShelfIdeas(ideas);
   const publisher = {
     name: session.user.name || "You",
     handle: session.user.handle ?? null,
@@ -313,7 +310,7 @@ export default async function CharactersPage(props: {
       ) : (
         <>
           <ContinueStrip rows={continueRows} />
-          <IdeaRows ideas={castIdeas} />
+          <CastShelf shelf={shelf} />
           {/* The heading now always renders: it anchors the sort chips, which
               are plain links carrying server state (see LIBRARY_SORTS). */}
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
