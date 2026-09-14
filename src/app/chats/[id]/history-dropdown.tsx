@@ -4,7 +4,8 @@ import { useState } from "react";
 import { CHATS_PATH, chatUrl } from "@/lib/app-urls";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Plus } from "lucide-react";
+import { IconButton } from "@/components/ui/icon-button";
 import { apiSend } from "@/lib/api-client";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
@@ -28,6 +29,10 @@ export interface SiblingChatRef {
  * The chat-title chip + its history dropdown: sibling chats for this character,
  * "+ New chat", and "Manage all chats". Replaces the retired history rail.
  * Desktop: an anchored dropdown under the title chip. Mobile: a bottom sheet.
+ *
+ * A split control (audit H2): the title opens history, and a `+` glued to its
+ * right starts a new chat through the SAME `newChat` the dropdown row uses —
+ * starting over is a first-class action, not a row under a list.
  */
 export function HistoryDropdown({
   characterRef,
@@ -76,22 +81,42 @@ export function HistoryDropdown({
 
   return (
     <div className={cn("min-w-0", variant === "chip" && "relative")}>
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        aria-label={`Chat history — current: ${title}`}
-        data-testid="history-dropdown-trigger"
-        className={cn(
-          "flex max-w-full min-w-0 items-center gap-1.5",
-          variant === "chip"
-            ? "rounded-lg border bg-card px-3 py-1.5 text-[13px] font-medium transition-colors hover:bg-accent"
-            : "text-[11.5px] text-muted-foreground"
-        )}
-      >
-        <span className="truncate">{title}</span>
-        <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
-      </button>
+      <div className="flex max-w-full min-w-0 items-center">
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          aria-label={`Chat history — current: ${title}`}
+          data-testid="history-dropdown-trigger"
+          className={cn(
+            "flex min-w-0 items-center gap-1.5",
+            variant === "chip"
+              ? "h-9 rounded-l-lg border bg-card px-3 pointer-coarse:h-11 text-[13px] font-medium transition-colors hover:bg-accent"
+              : "text-[11.5px] text-muted-foreground"
+          )}
+        >
+          <span className="truncate">{title}</span>
+          <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
+        </button>
+        <IconButton
+          variant={variant === "chip" ? "header" : "scrim"}
+          onClick={newChat}
+          disabled={busy}
+          aria-label="New chat"
+          title="New chat"
+          data-testid="history-new-chat"
+          className={
+            variant === "chip"
+              // Glued: square left edge, shared border, no gap — one control.
+              ? "rounded-l-none rounded-r-lg border border-l-0 bg-card"
+              // Beside the scrim's small title line; the negative margin keeps
+              // the 44px touch target from making the scrim taller.
+              : "-my-3 ml-0.5"
+          }
+        >
+          <Plus className="h-4 w-4" aria-hidden />
+        </IconButton>
+      </div>
       {open ? (
         <>
           <div
