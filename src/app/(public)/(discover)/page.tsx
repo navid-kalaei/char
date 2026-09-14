@@ -9,9 +9,8 @@ import { listCatalog } from "@/lib/characters/published-catalog";
 import { attributionUsers } from "@/lib/community/profiles";
 import { remixSourcesFor } from "@/lib/community/remix";
 import { displayTags, popularTags } from "@/lib/community/tags";
-import { characterUrl, startChatUrl, startUrl } from "@/lib/community/urls";
+import { characterUrl, startChatUrl } from "@/lib/community/urls";
 import { listGalleryForCharacters } from "@/lib/community/gallery";
-import { favoritedTargetIds } from "@/lib/community/favorites";
 import { type Attribution } from "@/components/community/attribution-chip";
 import {
   DISCOVER_SEGMENTS,
@@ -36,7 +35,7 @@ import {
 } from "@/lib/discover/discover-rank";
 import { listPersonas } from "@/lib/personas/personas";
 import { getResumeInfoMap } from "@/lib/chat/chats";
-import { CHARACTERS_PATH, IDEA_NEW_PATH, chatUrl, studioUrl } from "@/lib/app-urls";
+import { CHARACTERS_PATH, IDEA_NEW_PATH, chatUrl } from "@/lib/app-urls";
 import { applyTemplating } from "@/lib/prompts/templating";
 import { getDiscordOnlineCount } from "@/lib/discord/discord-widget";
 import { Button } from "@/components/ui/button";
@@ -75,8 +74,8 @@ const MAX_SUGGESTIONS = 8;
  *  live catalog, and every card wants a handful of shots — one capped feed
  *  query beats N per-character reads by the whole width of the grid. */
 const GALLERY_FEED_FOR_CARDS = 600;
-/** How many shots per character actually cross to the client: the carousel
- *  cycles them and the peek shows two rows of four. */
+/** How many shots per character actually cross to the client — the card's
+ *  carousel cycles these; the full gallery lives on the /c/ page. */
 const CARD_GALLERY_WIRE_CAP = 8;
 
 /** The most-used (non-stoplisted) tags, as one-tap filter chips. */
@@ -87,10 +86,11 @@ const buildPopularTags = (items: DiscoverItem[]): string[] =>
 // inverted relative to a shelf-per-theme layout — "Jump back in" leads for a
 // returning viewer, a sticky toolbar carries search + sort + the curated views
 // as chips, and everything below is a single grid led by today's spotlight
-// tile. Filtering happens in place; nothing navigates. For signed-in viewers,
-// cards they already own are marked "Saved ✓" and link to their existing chat;
-// everything else opens via /start (clone-then-chat). Their own characters live
-// on /characters.
+// tile. Filtering happens in place; nothing navigates. A card opens the
+// character sheet (the /c/ page, as an overlay — see discover-card.tsx); its
+// Chat pill is the one door into a conversation: the viewer's existing chat for a
+// card they already own ("Saved ✓"), else /start (clone-then-chat). Their own
+// characters live on /characters.
 export default async function Home(
   props: {
     searchParams: Promise<{
@@ -166,21 +166,18 @@ export default async function Home(
   // was actually taken from, and keeps naming it after the original is renamed
   // or tombstoned.
   const remixSources = await remixSourcesFor(catalogEntries.map((e) => e.publicId));
-  // The cards' carousels + the gallery peek (entry points 3a/3b): ONE feed query
-  // for the whole grid, newest-first, then bucketed per character below. Never
-  // one request per card — this is a browse page.
+  // The cards' carousels (entry point 3a): ONE feed query for the whole grid,
+  // newest-first, then bucketed per character below. Never one request per
+  // card — this is a browse page.
   const catalogIds = catalogEntries.map((e) => e.publicId);
-  const [galleryTiles, favoritedIds] = await Promise.all([
-    listGalleryForCharacters(catalogIds, "new", GALLERY_FEED_FOR_CARDS),
-    favoritedTargetIds(userId, "character", catalogIds),
-  ]);
+  const galleryTiles = await listGalleryForCharacters(catalogIds, "new", GALLERY_FEED_FOR_CARDS);
   const galleryByCharacter = new Map<string, { publicId: string; url: string }[]>();
   const galleryTotals = new Map<string, number>();
   for (const t of galleryTiles) {
     galleryTotals.set(t.characterPublicId, (galleryTotals.get(t.characterPublicId) ?? 0) + 1);
     const bucket = galleryByCharacter.get(t.characterPublicId) ?? [];
-    // Only the first few travel to the client — the carousel cycles them and the
-    // peek shows two rows; the rest live on the /c/ page.
+    // Only the first few travel to the client — the carousel cycles them; the
+    // rest live on the /c/ page.
     if (bucket.length < CARD_GALLERY_WIRE_CAP) {
       bucket.push({ publicId: t.publicId, url: t.url });
       galleryByCharacter.set(t.characterPublicId, bucket);
@@ -253,23 +250,15 @@ export default async function Home(
         name: c.name,
         avatarPath: c.avatarPath,
         blurb: applyTemplating(c.summary.blurb, c.name, userName),
-        traits: c.summary.traits,
         tags: displayTags(c.tags),
         saved,
         href,
-        // The name's own door (5a) — the /c/ page, always canonical.
+        // The card's own door — the /c/ page, always canonical.
         characterHref: characterUrl(c.id, c.name),
         gallery: {
           images: galleryByCharacter.get(c.id) ?? [],
           total: galleryTotals.get(c.id) ?? 0,
         },
-        // ✨ Generate images: straight to the studio when the viewer already
-        // owns a clone, otherwise the clone-then-studio entry, which re-runs
-        // every gate /start owns (auth, 18+, onboarding).
-        generateHref: ownedClone
-          ? studioUrl(ownedClone.id)
-          : startUrl(c.id, { to: "images" }),
-        favorited: favoritedIds.has(c.id),
         attribution: attributionFor(c.id),
         stories: storyCountMap[c.id] ?? 0,
         ...remixBadgeFor(c.id),
