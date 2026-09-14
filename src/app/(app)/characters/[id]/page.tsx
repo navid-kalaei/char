@@ -81,6 +81,7 @@ export default async function EditCharacterPage(props: {
         lineageRef={resolved.shortId}
         initial={cardInput}
         initialAvatarUrl={character.avatarPath}
+        initialAvatarFocalY={character.avatarFocalY ?? null}
         baseCardId={character.cardId}
         currentVersion={currentVersion}
         // Data, not JSX — the form renders the lore + library rows itself (see
