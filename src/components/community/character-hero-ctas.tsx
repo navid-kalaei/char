@@ -22,9 +22,13 @@ const START_CHAT_CLASS =
 export function CharacterHeroCtas({
   startHref,
   remix,
+  overlay = false,
 }: {
   startHref: string;
   remix: RemixButtonProps;
+  /** Rendered inside the Discover RouteModal: the app's tab bar and footer are
+   *  behind the overlay, so the bar docks to the true bottom and ignores them. */
+  overlay?: boolean;
 }) {
   const rowRef = React.useRef<HTMLDivElement | null>(null);
   const [pinned, setPinned] = React.useState(false);
@@ -48,7 +52,7 @@ export function CharacterHeroCtas({
     const footers = document.querySelectorAll("footer");
     const footer = footers[footers.length - 1];
     let footerObs: IntersectionObserver | null = null;
-    if (footer) {
+    if (footer && !overlay) {
       footerObs = new IntersectionObserver(([entry]) => {
         setFooterVisible(entry?.isIntersecting ?? false);
       });
@@ -73,13 +77,13 @@ export function CharacterHeroCtas({
       footerObs?.disconnect();
       ro?.disconnect();
     };
-  }, []);
+  }, [overlay]);
 
   // The signed-in mobile shell has its own fixed tab bar (AppNav, max-lg); the
   // Start-chat bar docks ABOVE it, and the tab bar already owns the safe-area
   // inset there. Logged out it docks to the true bottom and owns the inset
   // itself (inline style, not an arbitrary class — the Turbopack env() trap).
-  const signedIn = remix.signedIn;
+  const docked = remix.signedIn && !overlay;
 
   return (
     <>
@@ -96,10 +100,10 @@ export function CharacterHeroCtas({
           // Floating pill from sm up; docked full-width bar below.
           "sm:inset-x-auto sm:left-[var(--cta-center,50%)] sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:rounded-2xl sm:border sm:shadow-xl",
           footerVisible ? "hidden" : pinned ? "flex" : "hidden max-sm:flex",
-          signedIn ? "bottom-[68px] sm:bottom-[84px] lg:bottom-4" : "bottom-0 sm:bottom-4",
+          docked ? "bottom-[68px] sm:bottom-[84px] lg:bottom-4" : "bottom-0 sm:bottom-4",
         )}
         style={{
-          paddingBottom: signedIn ? "0.625rem" : "max(0.625rem, env(safe-area-inset-bottom))",
+          paddingBottom: docked ? "0.625rem" : "max(0.625rem, env(safe-area-inset-bottom))",
           ...(center !== null ? ({ "--cta-center": `${center}px` } as React.CSSProperties) : {}),
         }}
       >

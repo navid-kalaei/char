@@ -12,15 +12,27 @@ import { isMinor, needsOnboarding } from "@/lib/auth/demographics";
 // layout resolves before render and emits a clean HTTP 307, whereas the same call
 // in the force-dynamic Discover page degrades to a 1s meta-refresh. Logged-out
 // visitors (no session) fall through and see the public Discover page.
+//
+// `modal` is the parallel slot for the character overlay
+// (`@modal/(.)c/[id]/[[...slug]]`): a soft navigation to `/c/…` from any page in
+// this group renders the character sheet HERE, over the still-mounted page,
+// instead of replacing it. Rendered after `children` so it stacks above.
 export default async function PublicLayout({
   children,
+  modal,
 }: {
   children: React.ReactNode;
+  modal: React.ReactNode;
 }) {
   const session = await getSession();
   // 18+ lockout first (stored minor account), then the demographics gate.
   // Logged-out visitors (no session) fall through to the public page.
   if (isMinor(session?.user)) redirect(AGE_RESTRICTED_PATH);
   if (needsOnboarding(session?.user)) redirect("/onboarding");
-  return <>{children}</>;
+  return (
+    <>
+      {children}
+      {modal}
+    </>
+  );
 }
