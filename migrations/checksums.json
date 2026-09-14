@@ -86,5 +86,6 @@
   "0084_usage_failure_code.sql": "30cb4dc3002043e1d2ec6f34db99d96bfcbe509adf688d0ac2838df1ec0dce09",
   "0085_studio_turn_lease.sql": "c4277586c39ad59dff48c86449089f522a2805aa3f3cb92dccb48316ff970a79",
   "0086_durable_portrait_batch.sql": "cd592a0bbb7f5b773c94979c1b329ae7c0fb8c0afad55c3553054ee11a5ecffd",
-  "0087_reply_length_model_max.sql": "95e72f9ad8a5cdb8e9770b314d290b4ad7cdc249a15d61386a4bb28a8a60f7dc"
+  "0087_reply_length_model_max.sql": "95e72f9ad8a5cdb8e9770b314d290b4ad7cdc249a15d61386a4bb28a8a60f7dc",
+  "0088_lineage_avatar_focal_y.sql": "fa09dcd9ae603740546d0acfadd1be299146e95559eb4de25c929f731a07f4fe"
 }

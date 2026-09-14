@@ -5,7 +5,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { sceneLine } from "@/lib/memory/remember-fact";
-import { GalleryFilmstrip, MemoryButton, SceneChip } from "./chat-header";
+import { GalleryFilmstrip, MemoryButton, MobileArtHeader, SceneChip } from "./chat-header";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ back: vi.fn(), push: vi.fn() }) }));
 
@@ -78,5 +78,41 @@ describe("filmstrip ✨ tile (audit I3)", () => {
     expect(tile.className).not.toContain("border-dashed");
     fireEvent.click(tile);
     expect(onGenerate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("MobileArtHeader", () => {
+  const base = {
+    name: "A very long character name that must truncate",
+    avatarPath: "/a.png",
+    onOpenSheet: vi.fn(),
+    controls: null,
+    titleSlot: <span>{"A very long chat title"}</span>,
+  };
+  const art = (c: HTMLElement) => c.querySelector("img");
+
+  it("anchors the crop on the default focal point, not the old 20% (M1)", () => {
+    const { container } = render(<MobileArtHeader {...base} avatarFocalY={null} />);
+    expect(art(container)?.style.objectPosition).toBe("50% 35%");
+    expect(art(container)?.className).not.toContain("center_20%");
+  });
+
+  it("uses the saved focal point when set", () => {
+    const { container } = render(<MobileArtHeader {...base} avatarFocalY={0.62} />);
+    expect(art(container)?.style.objectPosition).toBe("50% 62%");
+  });
+
+  it("the gallery pill sits in flow beside a shrinkable title column (M3)", () => {
+    render(
+      <MobileArtHeader {...base} avatarFocalY={null} galleryPill={<button type="button">{"Gallery"}</button>} />,
+    );
+    const pillSlot = screen.getByRole("button", { name: "Gallery" }).parentElement;
+    const titleCol = screen.getByText("A very long chat title").parentElement;
+    // Siblings in one flex row: the title column takes the rest (min-w-0 so the
+    // name truncates) and the pill never shrinks under it.
+    expect(pillSlot?.parentElement).toBe(titleCol?.parentElement);
+    expect(pillSlot).toHaveClass("shrink-0");
+    expect(titleCol).toHaveClass("min-w-0", "flex-1");
+    expect(pillSlot?.parentElement).not.toHaveClass("pr-24");
   });
 });

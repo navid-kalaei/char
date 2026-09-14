@@ -25,12 +25,18 @@ import { CharacterImageLibrary } from "@/components/images/image-library";
 import { CHARACTERS_PATH } from "@/lib/app-urls";
 import { characterApi } from "@/lib/api-urls";
 import { CharacterSaveResponseSchema } from "@/lib/validators";
+import {
+  AvatarFocalResponseSchema,
+  DEFAULT_AVATAR_FOCAL_Y,
+  avatarObjectPosition,
+} from "@/lib/characters/avatar-focal";
 
 export function EditCharacterForm({
   lineageId,
   lineageRef,
   initial,
   initialAvatarUrl,
+  initialAvatarFocalY,
   baseCardId,
   currentVersion,
   lore,
@@ -42,6 +48,8 @@ export function EditCharacterForm({
   initial: CharacterCardInput;
   /** Existing avatar to show as the portrait preview; reused unless replaced. */
   initialAvatarUrl: string | null;
+  /** Saved focal point for the chat room's art crops (null = default). */
+  initialAvatarFocalY: number | null;
   /** The snapshot this edit is based on (optimistic concurrency). */
   baseCardId: string;
   /** Current version number, for the "Saves as version {n+1}" note. Null → omit it. */
@@ -63,6 +71,11 @@ export function EditCharacterForm({
   // portrait is this screen's visual anchor, so degrade to the initials fallback
   // instead of rendering a broken image.
   const [avatarFailed, setAvatarFailed] = useState(false);
+  // Where the face sits (audit M1). Saved with the form but NOT a version: the
+  // PATCH writes the lineage, so moving the crop never bumps chats' "v7 is
+  // available" banner. `savedFocalY` is what the server holds.
+  const [focalY, setFocalY] = useState<number>(initialAvatarFocalY ?? DEFAULT_AVATAR_FOCAL_Y);
+  const [savedFocalY, setSavedFocalY] = useState<number | null>(initialAvatarFocalY);
   const [dirty, setDirty] = useState(false);
   // In-place confirmations. `success`/`error` clear the moment the user edits again;
   // `conflict` persists until the next save attempt (the edits stay in the form).
@@ -149,6 +162,18 @@ export function EditCharacterForm({
         tags: form.tags.map((t) => t.trim()).filter(Boolean),
         alternateGreetings: form.alternateGreetings.filter((g) => g.trim()),
       };
+      // The crop first: it's a small PATCH, and a card that didn't change still
+      // needs "saved" to mean the slider stuck.
+      const focalChanged = focalY !== (savedFocalY ?? DEFAULT_AVATAR_FOCAL_Y);
+      if (focalChanged) {
+        const saved = await apiSend(
+          "PATCH",
+          characterApi(lineageRef),
+          { avatarFocalY: focalY },
+          AvatarFocalResponseSchema,
+        );
+        setSavedFocalY(saved.avatarFocalY);
+      }
       const fd = new FormData();
       fd.append("payload", JSON.stringify(payload));
       fd.append("baseCardId", base);
@@ -165,7 +190,9 @@ export function EditCharacterForm({
       setSavedAt((n) => n + 1); // refresh History (versions stay secondary)
       setSuccess(
         data.changed === false
-          ? "No changes to save."
+          ? focalChanged
+            ? "Saved the chat crop."
+            : "No changes to save."
           : data.version != null
             ? `Saved as version ${data.version}. Existing chats keep their version — new chats use this one.`
             : "Saved. Existing chats keep their version — new chats use this one.",
@@ -270,6 +297,42 @@ export function EditCharacterForm({
           >
             Replace image…
           </Button>
+          {avatarPreview && !avatarFailed ? (
+            <div className="space-y-1.5 pt-1">
+              <label htmlFor="edit-focal-y" className="text-xs font-medium">
+                Chat crop
+              </label>
+              {/* The phone chat header shows a short band of the art: preview
+                  that band at its real proportion (390×210). */}
+              <div className="aspect-[390/210] w-full overflow-hidden rounded-lg border">
+                {/* eslint-disable-next-line @next/next/no-img-element -- a data: URL or the avatar route, previewed as-is */}
+                <img
+                  src={avatarPreview}
+                  alt=""
+                  className="h-full w-full object-cover"
+                  style={{ objectPosition: avatarObjectPosition(focalY) }}
+                />
+              </div>
+              <input
+                id="edit-focal-y"
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                value={Math.round(focalY * 100)}
+                onChange={(e) => {
+                  setFocalY(Number(e.target.value) / 100);
+                  setDirty(true);
+                  setSuccess(null);
+                }}
+                aria-describedby="edit-focal-y-hint"
+                className="w-full accent-primary"
+              />
+              <p id="edit-focal-y-hint" className="text-[11px] text-muted-foreground">
+                Slide until the face sits in the band. Not a new version.
+              </p>
+            </div>
+          ) : null}
         </div>
 
         {/* Name — left column top; on mobile it shares row 1 with the portrait. */}

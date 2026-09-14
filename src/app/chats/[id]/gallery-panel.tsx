@@ -600,7 +600,9 @@ export function MobileGalleryPill({
       type="button"
       onClick={onClick}
       aria-label={label}
-      className="absolute bottom-2.5 right-2.5 z-10 flex min-h-11 items-center gap-1.5 rounded-full border border-border/80 bg-background/85 py-[5px] pl-3 pr-[5px] text-[11px] font-semibold text-foreground backdrop-blur-xs transition-colors hover:bg-background"
+      // Positioned by its host (the art header's bottom scrim lays it out in
+      // flow beside the title, audit M3) — the pill itself carries no offsets.
+      className="relative flex min-h-11 items-center gap-1.5 rounded-full border border-border/80 bg-background/85 py-[5px] pl-3 pr-[5px] text-[11px] font-semibold text-foreground backdrop-blur-xs transition-colors hover:bg-background"
     >
       <span aria-hidden className="text-[10px] leading-none">{"▤"}</span>
       {count !== null ? <span className="tabular-nums leading-none">{count}</span> : null}

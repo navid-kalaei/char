@@ -283,6 +283,27 @@ async function runSmoke() {
     check("POST persona non-image avatar → 415", (await f(`/api/personas/${encodeURIComponent(avpId)}/avatar`, { method: "POST", body: pBad })).status === 415);
   }
 
+  // ── Avatar focal point (PATCH avatarFocalY, audit M1) ───────────────────────
+  // A display preference on the lineage: 0–1 or null, never a new version.
+  // Cross-user isolation is asserted in test:character-store (the store's
+  // owner-scoped update); here the HTTP edges: shape, range, auth, unknown ref.
+  if (characterRef) {
+    console.log("\nAvatar focal point — PATCH /api/characters/[id]");
+    const focal = (body, ref = characterRef) => f(`/api/characters/${encodeURIComponent(ref)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const set = await focal({ avatarFocalY: 0.42 });
+    check("PATCH avatarFocalY:0.42 → 200 and echoes it", set.status === 200 && (await set.json())?.avatarFocalY === 0.42, `status ${set.status}`);
+    const cleared = await focal({ avatarFocalY: null });
+    check("PATCH avatarFocalY:null clears it", cleared.status === 200 && (await cleared.json())?.avatarFocalY === null, `status ${cleared.status}`);
+    for (const [label, bad] of [["negative", -0.1], ["above 1", 1.01], ["string", "0.5"]]) {
+      const res = await focal({ avatarFocalY: bad });
+      check(`PATCH avatarFocalY ${label} → 400`, res.status === 400, `status ${res.status}`);
+    }
+    const unknown = await focal({ avatarFocalY: 0.5 }, "zzzzzzzzzzzz");
+    check("PATCH avatarFocalY on an unknown ref → 404", unknown.status === 404, `status ${unknown.status}`);
+    const noCookie = await fetch(`${BASE}/api/characters/${encodeURIComponent(characterRef)}`, { method: "PATCH", headers: { "Content-Type": "application/json", Origin: BASE }, body: JSON.stringify({ avatarFocalY: 0.5 }) });
+    check("PATCH avatarFocalY without a session → 401", noCookie.status === 401, `status ${noCookie.status}`);
+  }
+
   // ── Per-chat reply length (PATCH replyTokens) + the settings default ────────
   // The per-chat override and the user default both allow 0 ("model max") and
   // reject anything above the platform ceiling. Wrong shapes are 400s, a

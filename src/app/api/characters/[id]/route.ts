@@ -11,7 +11,8 @@ import {
   updateCharacterCard,
   CharacterEditConflict,
 } from "@/lib/characters/characters";
-import { resolveLineageRef } from "@/lib/characters/character-store";
+import { resolveLineageRef, setLineageAvatarFocalY } from "@/lib/characters/character-store";
+import { AvatarFocalYSchema } from "@/lib/characters/avatar-focal";
 import { CharacterRenameSchema } from "@/lib/community/validators";
 import { normalizeCharacterCard, CharacterCardInputSchema, cardBodyError } from "@/lib/characters/character-card";
 import { archiveCharacter, restoreCharacter } from "@/lib/characters/character-archive";
@@ -133,6 +134,8 @@ export const PUT = withUser(async (req, { params }: Ctx, userId) => {
  *
  *   { archived: boolean }  archive / restore (reversible, char-side only)
  *   { name: string }       rename — was `POST /api/characters/[id]/rename`
+ *   { avatarFocalY: number | null }  where the face sits in the avatar (audit M1).
+ *                          Display-only, on the lineage — never a new version.
  *
  * The rename absorbed the verb route (§10 A5: CRUD never gets a verb; a narrow
  * field edit is what PATCH is FOR). It still exists as its own field rather than
@@ -146,6 +149,7 @@ export const PUT = withUser(async (req, { params }: Ctx, userId) => {
 const PatchSchema = z.union([
   z.object({ archived: z.boolean() }),
   z.object({ name: CharacterRenameSchema.shape.name }),
+  z.object({ avatarFocalY: AvatarFocalYSchema.nullable() }),
 ]);
 
 export const PATCH = withUser(async (req, { params }: Ctx, userId) => {
@@ -154,6 +158,13 @@ export const PATCH = withUser(async (req, { params }: Ctx, userId) => {
   const parsed = await readJsonBody(req, PatchSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   const body = parsed.data;
+
+  if ("avatarFocalY" in body) {
+    // Owner-scoped in the store: a lineage the caller doesn't own (or a
+    // tombstone) updates nothing and reads as the same 404.
+    const ok = await setLineageAvatarFocalY(userId, id, body.avatarFocalY);
+    return ok ? NextResponse.json({ avatarFocalY: body.avatarFocalY }) : notFound();
+  }
 
   if ("name" in body) {
     const character = await getCharacterById(userId, id);

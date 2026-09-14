@@ -59,6 +59,7 @@ import { HistoryDropdown, type SiblingChatRef } from "./history-dropdown";
 import { PersonaPicker, type PersonaRef } from "./persona-picker";
 import { CharacterSheet, type CharacterSheetData } from "./character-sheet";
 import { PortraitPanel, MobileArtHeader, MemoryButton, SceneChip, GalleryFilmstrip } from "./chat-header";
+import { NoticeDismiss, NoticeStack, NoticeStrip, NOTICE_ACTION, type Notice } from "./notice-stack";
 import { factFromText, sceneLine } from "@/lib/memory/remember-fact";
 import { GalleryDoor, MobileGalleryPill, type GalleryData } from "./gallery-panel";
 import { useChatImageMode } from "./chat-image-mode";
@@ -164,6 +165,8 @@ interface ChatPanelProps {
   replyTokens: ReplyTokensInfo;
   characterName: string;
   avatarPath: string;
+  /** Where the face sits in the avatar (0–1 from the top; null = default). */
+  avatarFocalY: number | null;
   /** One-line trait/scenario summary for the portrait scrim. */
   shortDescription: string;
   tags: string[];
@@ -215,6 +218,7 @@ export function ChatPanel({
   replyTokens,
   characterName,
   avatarPath,
+  avatarFocalY,
   shortDescription,
   tags,
   sheet,
@@ -460,6 +464,9 @@ export function ChatPanel({
   // only (10a's caption) — never persisted, reset on chat switch.
   const [portraitOverride, setPortraitOverride] = useState<string | null>(null);
   const portraitSrc = portraitOverride ?? avatarPath;
+  // The saved focal point describes the CARD art; a gallery image picked as the
+  // portrait falls back to the default crop.
+  const portraitFocalY = portraitOverride ? null : avatarFocalY;
 
   // Composer image mode (entry points 2a + 2c): the ✨ that flips this bar in
   // place, and the result cards that land in the thread. A delivered image
@@ -734,6 +741,107 @@ export function ChatPanel({
     />
   );
 
+  const notices: Notice[] = [];
+  if (newerSnapshotAvailable && !updateDismissed) {
+    const sentence =
+      pinnedVersion != null
+        ? currentVersion != null
+          ? `You’re on ${versionText(pinnedVersion.version, pinnedVersion.label)} — ${versionText(currentVersion.version, currentVersion.label)} is available.`
+          : `You’re on ${versionText(pinnedVersion.version, pinnedVersion.label)} — a newer version is available.`
+        : `A newer version of ${characterName} is available.`;
+    notices.push({
+      key: "version",
+      render: (more) => (
+        <NoticeStrip
+          icon={<Sparkles className="h-3.5 w-3.5 text-primary" />}
+          title={`${sentence} Your messages so far stay the same — this only changes new replies.`}
+          className="bg-primary/5"
+          actions={
+            <>
+              <button type="button" className={NOTICE_ACTION} disabled={updating} onClick={useLatestSnapshot}>
+                {updating ? "Updating…" : "Use latest"}
+              </button>
+              {more}
+              <NoticeDismiss onClick={() => setUpdateDismissed(true)} />
+            </>
+          }
+        >
+          {sentence}
+        </NoticeStrip>
+      ),
+    });
+  }
+  // §10.4 offer-never-push: the creator shipped a new version, and this chat
+  // stays exactly as it is. Taking it starts a NEW chat on the new version
+  // (owner call 2026-07-28) — nothing here is rewritten, so nothing to lose.
+  if (upstreamUpdate && !updateDismissed) {
+    const sentence =
+      upstreamUpdate.yourSeq != null
+        ? `The creator published v${upstreamUpdate.latestSeq} of ${upstreamUpdate.characterName} — this chat stays on v${upstreamUpdate.yourSeq}.`
+        : `The creator published a newer version of ${upstreamUpdate.characterName} — this chat stays as it is.`;
+    notices.push({
+      key: "upstream",
+      render: (more) => (
+        <NoticeStrip
+          icon={<Sparkles className="h-3.5 w-3.5 text-primary" />}
+          title={sentence}
+          className="bg-primary/5"
+          actions={
+            <>
+              <Link href={upstreamUpdate.startUrl} className={NOTICE_ACTION}>
+                {`Chat with v${upstreamUpdate.latestSeq} →`}
+              </Link>
+              {more}
+              <NoticeDismiss onClick={() => setUpdateDismissed(true)} />
+            </>
+          }
+        >
+          {sentence}
+        </NoticeStrip>
+      ),
+    });
+  }
+  // "Forked from …" (slice 4b, wireframe §03 "Landed") — persistent, never
+  // dismissable: it is this chat's provenance and the one way back to the story.
+  // Folded behind a higher strip's chip, never dropped. The primary TINT is what
+  // makes the link read as provenance rather than chrome.
+  if (forkedFrom) {
+    notices.push({
+      key: "fork",
+      render: (more) => (
+        <NoticeStrip
+          icon={<GitBranch className="h-3 w-3 text-primary" />}
+          className="border-primary/25 bg-primary/6"
+          actions={more}
+        >
+          {"Forked from "}
+          <Link
+            href={forkedFrom.url}
+            className="font-semibold text-primary underline-offset-2 hover:underline"
+          >
+            {forkedFrom.title}
+          </Link>
+          {/* ONE expression per label: `@{handle}` would be split by React's
+              SSR `<!-- -->` text separator (the slice-1b trap). */}
+          {forkedFrom.handle ? ` · @${forkedFrom.handle}` : null}
+          {forkedFrom.removed ? " · removed" : null}
+        </NoticeStrip>
+      ),
+    });
+  }
+  // Lowest priority, so it never carries the chip (`more` is always null here).
+  if (summary) {
+    notices.push({
+      key: "summary",
+      render: () => (
+        <details className="ph-no-capture border-b bg-muted/40 px-4 py-1.5 text-xs text-muted-foreground">
+          <summary className="cursor-pointer font-medium">Story so far (auto-summary)</summary>
+          <p className="mt-2 whitespace-pre-wrap leading-relaxed">{summary}</p>
+        </details>
+      ),
+    });
+  }
+
   return (
     // ph-no-capture on the WHOLE room: rrweb masks text but NOT attributes, and
     // the header/history/gallery chrome carries character names + chat titles
@@ -747,6 +855,7 @@ export function ChatPanel({
       <PortraitPanel
         name={characterName}
         avatarPath={portraitSrc}
+        avatarFocalY={portraitFocalY}
         summary={shortDescription}
         tags={tags}
         onOpenSheet={() => setSheetOpen(true)}
@@ -770,6 +879,7 @@ export function ChatPanel({
         <MobileArtHeader
           name={characterName}
           avatarPath={portraitSrc}
+          avatarFocalY={portraitFocalY}
           collapsed={headerCollapsed}
           onOpenSheet={() => setSheetOpen(true)}
           controls={
@@ -795,11 +905,15 @@ export function ChatPanel({
           }
           titleSlot={
             // The scene chip rides the title line only when the line has room
-            // for it (container query); otherwise the title keeps the space.
+            // for it (container query); otherwise the title keeps the space. The
+            // gallery pill shares the scrim row now (M3), so a phone's title
+            // column is ~17rem: the chip waits for 20rem (tablets) instead of
+            // truncating both (Session 2 leftover). The memory door is on the
+            // top row either way.
             <div className="@container flex min-w-0 items-center gap-2">
               <HistoryDropdown characterRef={characterRef} chats={siblingChats} variant="scrim" />
               {scene ? (
-                <span className="hidden min-w-0 @min-[15rem]:flex">
+                <span className="hidden min-w-0 @min-[20rem]:flex">
                   <SceneChip line={scene} onClick={openMemory} />
                 </span>
               ) : null}
@@ -873,130 +987,11 @@ export function ChatPanel({
             everything under the header lives in this relative wrapper. */}
         <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
 
-        {/* "Forked from …" (slice 4b, wireframe §03 "Landed") — persistent, not
-            dismissable: it is this chat's provenance, and the one way back to the
-            story it continues. */}
-        {forkedFrom ? (
-          // §03 "Landed": a primary TINT, not a neutral strip — this chat came
-          // from somewhere public, and the tint is what makes the link read as
-          // provenance rather than chrome.
-          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 border-b border-primary/25 bg-primary/6 px-4 py-2 text-[10.5px]">
-            <GitBranch className="h-3 w-3 shrink-0 text-primary" aria-hidden />
-            <span className="text-muted-foreground">Forked from</span>
-            <Link
-              href={forkedFrom.url}
-              className="min-w-0 truncate font-semibold text-primary underline-offset-2 hover:underline"
-            >
-              {forkedFrom.title}
-            </Link>
-            {/* ONE expression per label: `@{handle}` would be split by React's
-                SSR `<!-- -->` text separator (the slice-1b trap). */}
-            {forkedFrom.handle ? (
-              <span className="text-muted-foreground">{`· @${forkedFrom.handle}`}</span>
-            ) : null}
-            {forkedFrom.removed ? (
-              <span className="text-muted-foreground">· removed</span>
-            ) : null}
-          </div>
-        ) : null}
-
-        {/* §10.4 offer-never-push: the creator shipped a new version, and this
-            chat stays exactly as it is. Taking it starts a NEW chat on the new
-            version (owner call 2026-07-28) — nothing here is rewritten, so
-            there is no reconciliation and nothing to lose. */}
-        {upstreamUpdate && !updateDismissed ? (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-primary/5 px-4 py-2 text-xs">
-            <Sparkles className="h-3.5 w-3.5 text-primary" />
-            <span className="text-muted-foreground">
-              {upstreamUpdate.yourSeq != null ? (
-                <>
-                  {`The creator published v${upstreamUpdate.latestSeq} of `}
-                  <span className="font-medium text-foreground">
-                    {upstreamUpdate.characterName}
-                  </span>
-                  {`. This chat stays on v${upstreamUpdate.yourSeq}.`}
-                </>
-              ) : (
-                <>
-                  {"The creator published a newer version of "}
-                  <span className="font-medium text-foreground">
-                    {upstreamUpdate.characterName}
-                  </span>
-                  {". This chat stays as it is."}
-                </>
-              )}
-            </span>
-            <div className="ml-auto flex items-center gap-1">
-              <Link href={upstreamUpdate.startUrl}>
-                <Button type="button" variant="outline" size="sm">
-                  {`Chat with v${upstreamUpdate.latestSeq} →`}
-                </Button>
-              </Link>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setUpdateDismissed(true)}
-                aria-label="Dismiss"
-              >
-                Dismiss
-              </Button>
-            </div>
-          </div>
-        ) : null}
-
-        {newerSnapshotAvailable && !updateDismissed ? (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-primary/5 px-4 py-2 text-xs">
-            <Sparkles className="h-3.5 w-3.5 text-primary" />
-            <span className="text-muted-foreground">
-              {pinnedVersion != null ? (
-                <>
-                  You’re on{" "}
-                  <span className="font-medium text-foreground">
-                    {versionText(pinnedVersion.version, pinnedVersion.label)}
-                  </span>
-                  {currentVersion != null ? (
-                    <>
-                      {" "}
-                      —{" "}
-                      <span className="font-medium text-foreground">
-                        {versionText(currentVersion.version, currentVersion.label)}
-                      </span>{" "}
-                      is available.
-                    </>
-                  ) : (
-                    " — a newer version is available."
-                  )}
-                </>
-              ) : (
-                <>A newer version of {characterName} is available.</>
-              )}{" "}
-              Your messages so far stay the same — this only changes new replies.
-            </span>
-            <div className="ml-auto flex items-center gap-1">
-              <Button type="button" variant="outline" size="sm" disabled={updating} onClick={useLatestSnapshot}>
-                {updating ? "Updating…" : "Use latest"}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setUpdateDismissed(true)}
-                aria-label="Dismiss"
-              >
-                Dismiss
-              </Button>
-            </div>
-          </div>
-        ) : null}
-        {summary ? (
-          <details className="ph-no-capture border-b bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
-            <summary className="cursor-pointer font-medium">
-              Story so far (auto-summary)
-            </summary>
-            <p className="mt-2 whitespace-pre-wrap leading-relaxed">{summary}</p>
-          </details>
-        ) : null}
+        {/* The strips above the transcript, at most ONE visible (audit B1/B2):
+            version > upstream > "Forked from" > "Story so far"; the rest fold
+            behind the first strip's "+N more" chip. Error/credit notices sit
+            below the transcript and are not part of this stack. */}
+        <NoticeStack notices={notices} />
 
         <div className="relative flex min-h-0 flex-1 flex-col">
         {/* Zen's one piece of chrome: the way out. Over the TRANSCRIPT, below any
