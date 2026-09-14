@@ -1,0 +1,280 @@
+# Chat room design audit — 2026-09-14
+
+> ⚠ **OPEN.** A design review of the chat room (`/chats/[id]`), not a build
+> plan. Every finding has a stable ID (`H1`, `T3`, …) so fix sessions can
+> reference it; tick the checkbox and note the commit when one ships. Nothing
+> here is built.
+
+**Method.** Code read of `src/app/chats/[id]/*`, `src/app/chats/chat-room.tsx`,
+`src/components/memory-drawer.tsx`, `src/components/token-count.tsx`, then a
+signed-in browser pass (QA account, character *Sander Yeo*, 69 messages, 41
+gallery images) at 1440×900 and 390×844. Evidence screenshots live in
+[`chat-room-design-audit-2026-09/`](chat-room-design-audit-2026-09/). Checked
+against the Vercel Web Interface Guidelines (`web-design-guidelines` skill).
+
+**Scope.** UI/UX only. No data-model, billing or prompt changes are proposed.
+Every recommendation must keep the invariants in `CLAUDE.md` (isolation, the
+`ph-no-capture` replay block on the whole room, the ONE-generate-door rule for
+images, `AppShell`/`RailShell` as the only shell mounts).
+
+---
+
+## 0. Summary and suggested order
+
+The bones are right: portrait column, transcript, composer. The problems are
+(a) the header speaks four visual vocabularies at once, (b) two important
+features (zen, character sheet) have no visible door, (c) images generate in
+place from some tiles and navigate to the studio from others, (d) up to three
+notice strips stack above the first message, and (e) the mobile art crop shows
+forehead instead of face.
+
+Suggested order (each step is roughly one session):
+
+1. **Header vocabulary** — H1–H7. Resolves owner points 1, 4, 5, 6, 7 together.
+2. **One image rule** — I1–I3.
+3. **Mobile art focal point + banner compaction** — M1, B1–B2.
+4. **Character sheet in the right-hand slot with a visible door** — S1–S3.
+5. **Zen reading surface** — Z1–Z7.
+6. **Menu grouping, shared popover primitive, per-message overflow** — N1–N3, T1–T2, A2.
+
+---
+
+## 1. Owner-reported points
+
+Each item: the owner's observation, what the code does today, the recommendation.
+
+### P1 · Zen mode is hidden behind ⋯  → **H1**
+- [x] **Status:** resolved 2026-09-14 (Session 1) — zen header/scrim button + Cmd/Ctrl+. shortcut (`ee19af668`, `fdc2176c4`)
+- **Today.** `chat-menu.tsx` "Zen mode" row is the only entry; exit is the
+  floating pill in `chat-panel.tsx` (`Minimize2`). Two clicks and a menu read.
+- **Recommend.** A first-class icon button in the header beside ⋯ (desktop) and
+  on the art-header scrim (mobile). Keyboard shortcut (`Cmd/Ctrl+.` or `z` when
+  the composer is unfocused) with the hint in the tooltip. Keep the menu row as
+  the secondary door. Entry/exit become a symmetrical pair.
+
+### P2 · Character info is not reachable from the chat  → **S1, S2, S3**
+- [ ] **Status:** open
+- **Today.** `character-sheet.tsx` exists (tags, description, personality,
+  scenario, lorebooks, editor link) but the only doors are the portrait and the
+  name, and the only hint is a 14px chevron. In the screenshots the portrait
+  reads as a poster, not a button. On desktop the sheet is a modal drawer over a
+  black scrim, so the scenario cannot be read beside the last reply.
+- **Recommend.**
+  - **S1** Visible affordance: hover state on the portrait ("View character")
+    and a persistent small "About" pill on the scrim; an "About {name}" row in ⋯.
+  - **S2** Desktop: render the sheet in the same right-hand slot memory and
+    gallery use (`openPanel` gains `"sheet"`), no scrim, so the conversation
+    stays readable. Mobile keeps the bottom sheet.
+  - **S3** Keep the footer "Open in editor →" as the door to the full page.
+
+### P3 · Image generation behaves two ways  → **I1, I2, I3**
+- [ ] **Status:** open
+- **Today (confirmed in code).**
+  - *In-place composer bar* (`useChatImageMode.visualize`): composer ✨ Image,
+    filmstrip ✨ tile, message-row "image" action, "Visualize this moment" nudge.
+  - *Navigates to `/studio`*: gallery panel "Generate" tile
+    (`gallery-panel.tsx` → `studioHref`), lightbox "✨ More like this" /
+    "✨ Generate" pill.
+- **Recommend.** One rule, stated in the UI: **inside the room, generation
+  happens in place; the studio is reached only through an explicit "Open in
+  Studio" link.**
+  - **I1** Gallery "Generate" tile calls `visualize` (close the panel, flip the
+    bar) exactly like the filmstrip tile.
+  - **I2** Lightbox pill becomes "Regenerate here" (prompt prefilled via the
+    existing `onRegenerate` path) with a small secondary "Open in Studio ↗".
+  - **I3** The filmstrip ✨ tile is a dashed empty box with a 14px icon and reads
+    as a placeholder. Fill it violet and label it ("Make image") or drop the
+    dash.
+
+### P4 · "New chat" is inside the history dropdown  → **H2**
+- [x] **Status:** resolved 2026-09-14 (Session 1) — split history chip with a glued `+` (`e018562d9`)
+- **Today.** `history-dropdown.tsx`: "+ New chat" is a row under the list.
+- **Recommend.** Split control: the title chip opens history; a `+` icon button
+  glued to its right starts a new chat (calls the same `newChat`). Mobile: the
+  `+` goes on the scrim next to the title line. Keep the dropdown row too.
+
+### P5 · Context / token ⓘ in the header  → **H3**
+- [x] **Status:** resolved 2026-09-14 (Session 1) — readout in the composer hint line, "Context…" row in ⋯, one-line condensed notice (`2293e8278`, `fdc2176c4`)
+- **Today.** `ContextInfoButton` is a header peer of Memory and Gallery on both
+  breakpoints; its real job is the condensed/near-window warning.
+- **Recommend.** No header button. Desktop: a tiny "≈1.4k / 8k" readout in the
+  composer hint line (the "Enter to send" line, which currently wastes that
+  space). A "Context…" row in ⋯ opens the existing popover. When the condensed
+  note fires, show a one-line notice above the composer, not a dot on an icon.
+
+### P6 · Header buttons are inconsistent  → **H4, H5**
+- [x] **Status:** resolved 2026-09-14 (Session 1) — one `IconButton` header/scrim vocabulary, neutral gallery door + pill (`20159780f`, `fdc2176c4`)
+- **Today.** Desktop header, left to right: text pill "+ persona" · bare icon ⓘ
+  · violet labelled outline "▤ Gallery 41" · bare brain icon · "⋯" glyph. The
+  violet reads as the page's primary CTA, but Gallery is not a generate action.
+- **Recommend.**
+  - **H4** One icon-button style for every header control (persona = avatar
+    only, gallery, memory, zen, ⋯): same size, same hover, tooltip on each,
+    optional count badge in the **neutral** accent. `IconButton` from
+    `components/ui` already exists.
+  - **H5** Reserve violet (`remix`) strictly for ✨ generation surfaces
+    (composer button, filmstrip tile, nudge, "Another"). The 8px "new" dot on
+    Gallery stays but neutral.
+
+### P7 · Memory button is too small  → **H6, H7**
+- [ ] **Status:** open
+- **Today.** 36px `Brain` icon with a 6px status dot; invisible unless you know
+  it exists.
+- **Recommend.**
+  - **H6** Labelled button ("Memory", brain icon, live entity count as badge)
+    on desktop; 44px icon with badge on mobile.
+  - **H7** A live signal that is visible every turn: the scene line from the
+    drawer ("Skerry Point lighthouse · night") as a subtle chip under the chat
+    title, itself the door to the panel.
+
+### P8 · Zen mode could be much better  → **Z1–Z7**
+- [ ] **Status:** open
+- **Today.** Zen only removes chrome (`zen ? null : …` in `chat-panel.tsx`);
+  the transcript, banners and composer are unchanged. The version banner is the
+  loudest element on the zen screen (`desktop-zen.png`).
+- **Recommend.**
+  - **Z1** Narrow the measure to ~65–72 characters and centre it (`max-w-4xl`
+    at 1440 is a long line).
+  - **Z2** Type: one step larger, line-height ~1.7; speaker labels and
+    timestamps faded to near-invisible.
+  - **Z3** Banners/notices collapse to a single dimmed one-liner (or hide until
+    hover).
+  - **Z4** Composer: borderless, blends into the background, expands on focus;
+    no "Enter to send" hint.
+  - **Z5** A hover-revealed thin top strip: name · swipe pill · exit, so the
+    reader never leaves zen to regenerate and is never trapped.
+  - **Z6** Optional "cinematic" variant: the portrait as a blurred full-bleed
+    background at low opacity.
+  - **Z7** Persist per browser (already done via `useZenMode`); honour
+    `prefers-reduced-motion` on the enter/leave fade; exit button at full
+    opacity for keyboard focus (partly done).
+
+### P9 · The ⋯ menu and the overall page  → **N1, N2**
+- [ ] **Status:** open
+- **Today.** Ten rows across five concerns, no group labels; "Connection &
+  model…" shows the internal id `char-deep-0813`.
+- **Recommend.**
+  - **N1** Group and label: **This chat** (Rename, Reply length, Download,
+    Delete) · **Character** (About, Edit, Connection & model) · **Share**
+    (Publish / Manage story). After H1 and H3 the menu loses Zen and gains
+    Context, net shorter.
+  - **N2** Show the catalog display name for the model, never the id.
+  - Overall page: see §2. The layout is sound; the fixes are header vocabulary,
+    banner stacking, and the mobile crop.
+
+---
+
+## 2. Additional findings
+
+### Header and banners
+- [ ] **B1** The version banner ("You're on v6 — v7 is available…") sits between
+  header and transcript on every load until dismissed; ~110px tall on mobile.
+  Make it a compact one-liner with a single "Use latest" text link, or fold it
+  into the history chip as a badge.
+- [ ] **B2** "Story so far (auto-summary)" `<details>`, the fork strip and the
+  version/upstream banners stack, so one chat can carry three strips above the
+  first message. Cap at one visible strip; the rest go behind the chat title.
+- [ ] **B3** At 1440 the title chip is far left and the controls far right,
+  leaving a dead centre. Centre the title or move the persona chip beside it.
+- [ ] **B4** History dropdown rows show only title + "2d". Add a first-line
+  preview or message count so same-titled sessions are distinguishable.
+
+### Portrait column and sheet
+- [ ] **C1** Portrait tag chips look clickable but are not. Either link to
+  Discover by tag or reduce their visual weight.
+- [ ] **C2** See I3 (filmstrip ✨ tile reads as a placeholder).
+- [ ] **C3** See S2 (sheet as a right-hand slot panel, not a modal).
+
+### Transcript
+- [ ] **T1** Hover bar carries six labelled actions plus two icon buttons
+  (regenerate · edit · continue · image · remember · hide · delete). Split into
+  primary (regenerate, continue, image) and a per-message ⋯ for the rest; keep
+  the same order in the mobile long-press sheet.
+- [ ] **T2** The swipe pill shows "1 / 1" with one alternative. Hide the counter
+  until `count > 1`; show the "generate another" arrow alone.
+- [ ] **T3** The 32px avatar repeats on every reply beside a 300px portrait of
+  the same face. On desktop drop it (name only) or show it only when consecutive
+  speakers differ.
+- [ ] **T4** Whole paragraphs of dialogue are amber *italic*. Keep the colour,
+  drop the italic (reserve italic for action beats).
+- [ ] **T5** Empty state is one grey line ("Say hi to {name}…"). Offer the
+  greeting picker and two or three starter prompts.
+
+### Composer
+- [ ] **K1** "Enter to send, Shift+Enter for newline" is permanent. Show once
+  per browser or on focus only; use the line for the H3 context readout.
+- [ ] **K2** The ✨ Image label collapses after three generations even at `lg+`,
+  where space is not scarce. Keep the label at `lg+` always.
+- [ ] **K3** In image mode the chat draft disappears from view. Keep it visible
+  (greyed) above the bar so users trust it survived.
+
+### Mobile
+- [ ] **M1** Art header crops with `object-[center_20%]`; on this card that is
+  forehead and hair only (`mobile.png`). Use a per-avatar focal point saved in
+  the editor, or default to `center 35%`.
+- [ ] **M2** Top scrim row holds five controls on 390px (back, persona, ⓘ,
+  gallery, ⋯) and the persona pill dominates. After H3/H4: back · persona
+  avatar · memory · zen · ⋯.
+- [ ] **M3** The gallery pill overlaps the name/title line when the title is
+  long. Give the bottom scrim right padding equal to the pill width.
+- [ ] **M4** The composer hint is hidden on mobile, so the typed
+  `(remember: …)` / `(scene: …)` / `(forget: …)` commands are undiscoverable
+  there. Make them rows (memory drawer or ⋯), not incantations.
+
+### States, accessibility, primitives
+- [ ] **A1** Context popover: verify the `failed` state renders with a retry
+  (code has the flag; the live pass only showed "Counting…").
+- [ ] **A2** ⋯ menu, history dropdown and persona picker are hand-rolled with a
+  `fixed inset-0` backdrop, each with slightly different Escape/outside-click
+  behaviour and no focus trap. Replace all three with one shadcn
+  `DropdownMenu`/`Popover`. Fixes the inconsistency and the keyboard gaps
+  together.
+- [ ] **A3** "Delete chat" uses `window.confirm`; `ConfirmDialog` already exists
+  (gallery uses it). Use it, and keep the published-story warning text.
+- [ ] **A4** Zen exit button is 60% opacity at rest; full opacity on
+  `focus-visible` and under `prefers-reduced-motion`, shortcut in the tooltip.
+- [ ] **A5** History dropdown `newChat` failure is `alert("Failed to start a new
+  chat")`. Inline error in the dropdown instead.
+
+---
+
+## 3. Master checklist (by ID)
+
+| ID | Area | Change | Owner point | Done |
+|----|------|--------|-------------|------|
+| H1 | Header | Zen as a header icon button + shortcut | P1 | ✅ `ee19af668` `fdc2176c4` |
+| H2 | Header | `+` new-chat button split from the history chip | P4 | ✅ `e018562d9` |
+| H3 | Header | Context ⓘ out of the header; readout in hint line; row in ⋯ | P5 | ✅ `2293e8278` `fdc2176c4` |
+| H4 | Header | One icon-button style for every header control | P6 | ✅ `20159780f` `fdc2176c4` |
+| H5 | Header | Violet only for ✨ generation surfaces | P6 | ✅ `fdc2176c4` |
+| H6 | Header | Memory as a labelled button with live count | P7 | ⬜ |
+| H7 | Header | Scene chip under the title as the memory door | P7 | ⬜ |
+| I1 | Images | Gallery "Generate" tile → in-place bar | P3 | ⬜ |
+| I2 | Images | Lightbox pill → "Regenerate here" + "Open in Studio" | P3 | ⬜ |
+| I3 | Images | Filmstrip ✨ tile filled + labelled | P3 | ⬜ |
+| S1 | Sheet | Visible "About" affordance on portrait/scrim + ⋯ row | P2 | ⬜ |
+| S2 | Sheet | Desktop sheet in the right-hand slot, no scrim | P2 | ⬜ |
+| S3 | Sheet | Keep editor link as the full-page door | P2 | ⬜ |
+| Z1–Z7 | Zen | Reading surface: measure, type, dimmed chrome, hover strip, cinematic, motion | P8 | ⬜ |
+| N1 | Menu | Grouped + labelled ⋯ menu | P9 | ⬜ |
+| N2 | Menu | Model display name, not id | P9 | ⬜ |
+| B1–B4 | Banners | Compact version banner, one strip max, centred title, richer history rows | — | ⬜ |
+| C1 | Portrait | Tag chips: link or de-emphasise | — | ⬜ |
+| T1–T5 | Transcript | Action split, swipe pill, avatar repeat, italic dialogue, empty state | — | ⬜ |
+| K1–K3 | Composer | Hint once, label at lg+, draft visible in image mode | — | ⬜ |
+| M1–M4 | Mobile | Focal point, scrim row, pill overlap, memory commands | — | ⬜ |
+| A1–A5 | A11y/primitives | Context failed state, shared popover, ConfirmDialog, zen exit focus, inline error | — | ⬜ |
+
+---
+
+## 4. Verification recipe for fix sessions
+
+- `/browse` pass at 1440×900 and 390×844 using the QA account
+  (memory `dev-browser-pass-account`), character `k8u8tjrpe38j`; screenshot the
+  header, ⋯ menu, history, memory, gallery, sheet, zen, hover bar and mobile
+  scrim, and compare against the folder next to this file.
+- Any change to the image tiles: `npx vitest run src/app/chats/[id]/chat-image-mode.test.tsx`
+  and `chat-menu.test.tsx`, and the ONE-generate-door comment in
+  `chat-image-mode.tsx` still holds.
+- Any change to the shell/rail: `src/components/app-shell-mounts.test.ts`.
+- `npm run typecheck && npm run lint && npm run test:guards`.

@@ -1,0 +1,596 @@
+# Chat room design audit — execution sessions
+
+Source spec: `docs/roadmap/engineering/chat-room-design-audit-2026-09.md` (the
+audit). Each session below is a **self-contained prompt** to paste into a clean
+Claude Code session. The audit's finding IDs (H1, I2, Z4, …) are the stable
+anchors: the audit's text is the spec, this document only packages it into
+sessions and records what each one left behind.
+
+**Rules for every session** (baked into each prompt; listed here for the human):
+
+- **Run the sessions in order, one at a time, on `main`.** Almost every session
+  edits `src/app/chats/[id]/chat-panel.tsx`, so parallel worktrees will conflict.
+  Session 1 must land before 2, 7 and 8 (they build on the new header).
+- **How to start a session.** Open a fresh Claude Code session in the repo,
+  select the model and effort from the status board (`/model`), and paste the
+  prompt. Every prompt begins with `/feature`, which loads the project's
+  definition-of-done skill. Where the board says **plan mode → /feature**, the
+  prompt itself tells the agent to enter plan mode first and wait for your
+  approval before writing code.
+- The agent verifies with a real `/browse` pass (both viewports, the QA account
+  from memory `dev-browser-pass-account`), commits through the `git-committer`
+  agent on a branch, merges into `main`, ticks the finding checkboxes in the
+  audit doc, flips this board to ✅, and writes its leftovers under its prompt.
+  It never pushes.
+- The agent may boot its own dev server but must **never** touch a running
+  `next dev`: separate port (Cursor holds 3002–3019 on this machine, so use
+  3030+) and `NEXT_DIST_DIR=.next-<session>`, deleted afterwards.
+- No session changes billing, prompts, isolation, or the ONE-generate-door rule
+  in `chat-image-mode.tsx`. Every image action inside the room must keep going
+  through `useChatImageMode`.
+
+## Status board
+
+| # | Session | IDs | Model | Effort | Mode | Status |
+|---|---------|-----|-------|--------|------|--------|
+| 1 | Header vocabulary | H1 H2 H3 H4 H5 | Opus 5 | high | plan mode → /feature | ✅ |
+| 2 | Memory prominence + scene chip | H6 H7 M4 | Sonnet 5 | medium | /feature | ⬜ |
+| 3 | One image rule | I1 I2 I3 | Sonnet 5 | medium | /feature | ⬜ |
+| 4 | Mobile art crop + banner compaction | M1 M2 M3 B1 B2 | Opus 5 | medium | /feature | ⬜ |
+| 5 | Character sheet door + right-hand slot | S1 S2 S3 C1 | Opus 5 | medium | plan mode → /feature | ⬜ |
+| 6 | Zen reading surface | Z1 Z2 Z3 Z4 Z5 Z6 Z7 A4 | Fable 5.1 | high | plan mode → /feature | ⬜ |
+| 7 | ⋯ menu + shared popover primitive | N1 N2 A2 A3 A5 | Opus 5 | medium | /feature | ⬜ |
+| 8 | Transcript density + composer | T1 T2 T3 T4 T5 K1 K2 K3 | Sonnet 5 | medium | /feature | ⬜ |
+| 9 | Sweep | B3 B4 A1 | Sonnet 5 | low | /feature | ⬜ |
+
+Legend: ⬜ not started · 🔄 in progress · ✅ DONE.
+
+---
+
+## Session 1 — Header vocabulary (H1 H2 H3 H4 H5) — ✅
+
+**Model:** Opus 5 · **Effort:** high · **Mode:** plan mode → /feature
+
+```text
+/feature Chat room header restructure — findings H1, H2, H3, H4, H5 of
+docs/roadmap/engineering/chat-room-design-audit-2026-09.md. Read that doc's §1
+(P1, P4, P5, P6) and §3 first; it is the spec. Look at the screenshots in
+docs/roadmap/engineering/chat-room-design-audit-2026-09/ (desktop.png,
+desktop-menu.png, mobile.png) so you know what "today" looks like.
+
+Enter plan mode before writing any code. Present the plan (files, the new header
+composition on desktop AND on the mobile art-header scrim, what moves where) and
+wait for my approval.
+
+What must be true when you are done:
+- H4: every desktop header control (persona, gallery, memory, zen, ⋯) is the SAME
+  icon-button style (reuse components/ui/icon-button), same size, same hover,
+  each with a tooltip/aria-label; counts are neutral badges, not violet. The
+  persona control is an avatar-only button (keep the "+ persona" dashed link when
+  the user has no personas). The mobile scrim row gets the same treatment.
+- H5: the violet `remix` colour is used ONLY by ✨ generation surfaces (composer
+  ✨ Image, filmstrip ✨ tile, the nudge, "Another"). The GalleryDoor loses its
+  violet; its unseen dot becomes the neutral accent.
+- H1: zen mode is a first-class header icon button (desktop) and a scrim button
+  (mobile), with a keyboard shortcut (Cmd/Ctrl+. — pick one, document it in the
+  tooltip) that works when the composer is not focused and does not fire while a
+  dialog is open. Keep the "Zen mode" row in the ⋯ menu as the secondary door.
+- H2: the history chip becomes a split control: title opens history, a `+`
+  icon button glued to its right starts a new chat via the existing newChat
+  path in history-dropdown.tsx. On mobile the `+` sits on the scrim beside the
+  title line. Keep "+ New chat" inside the dropdown as well.
+- H3: ContextInfoButton leaves BOTH headers. Desktop: a small "≈1.4k / 8k"
+  readout in the composer hint line (the "Enter to send" line) that opens the
+  existing popover UPWARD. A "Context…" row in the ⋯ menu opens the same
+  popover on both breakpoints. When the condensed note fires, show a one-line
+  notice above the composer instead of a dot on an icon. Keep the paused /
+  failed / counting states (rule 13: a failed fetch is never rendered as a
+  count).
+- The mobile art-header scrim row after this session reads: back · persona
+  avatar · memory · zen · ⋯ (five controls, all 44px on touch).
+
+Constraints: no changes to chat-image-mode.tsx behaviour; the whole room stays
+under ph-no-capture; no new hand-rolled popovers (if you need one, use the
+shadcn primitive already in components/ui); update chat-menu.test.tsx and add
+tests for the shortcut guard and the split chip.
+
+Verify: npm run typecheck && npm run lint && npm run test:guards, the vitest
+files under src/app/chats/[id]/, then a /browse pass at 1440x900 and 390x844
+signed in as the QA account (memory dev-browser-pass-account; character short
+id k8u8tjrpe38j has 69 messages and 41 images). Boot your own server on port
+3030+ with NEXT_DIST_DIR=.next-s1 and delete that dir after; never touch a
+running next dev. Screenshot the header, the split chip, the ⋯ menu, the
+context popover from the hint line, and the mobile scrim, and include an error
+path (context fetch failing).
+
+When everything passes: create a branch, commit with the git-committer agent
+(small Conventional Commits), merge the branch into main (do not push), then
+1) tick H1–H5 in §3 of the audit doc and mark P1/P4/P5/P6 resolved in §1,
+2) flip Session 1 to ✅ in the status board AND its heading in
+docs/roadmap/engineering/chat-room-design-execution-sessions.md,
+3) under "Leftovers" for Session 1 in that file write anything you skipped,
+deferred, or discovered (one bullet each, with file paths), or "none".
+Commit the doc updates too. Report honestly what is tested vs not.
+```
+
+**Leftovers:** (shipped 2026-09-14 as `20159780f`…`fdc2176c4`, merged to `main`)
+
+- **M3 partly done, needs Session 4's check.** The mobile `+` beside the title sat under the gallery pill, so the bottom scrim now gets a fixed `pr-24` whenever the pill renders (`src/app/chats/[id]/chat-header.tsx`, `MobileArtHeader`). The padding is a constant, not the pill's measured width. Session 4 should check a 3-digit count and a pill with no thumb.
+- **Discovered + fixed: the condensed note could never show.** `ContextInfoButton` defaulted its per-chat `char:condensed-seen:*` flag to `"1"`, so the "older scenes condensed" dot was unreachable. The new hook defaults to unseen, and `src/components/token-count.test.tsx` pins that. There is no SSR flash, because the note also needs the fetched reading.
+- **H5 reached past the header door.** The filmstrip NEW ring and tag and the mobile gallery pill moved from violet to neutral or `primary` (`chat-header.tsx`, `gallery-panel.tsx`). The gallery panel's own "Generate" tile and "✨ More like this" pill stay violet: they generate. Session 3 decides their final shape.
+- **No shadcn Popover/DropdownMenu exists in `src/components/ui`**, so nothing was replaced (that is A2, Session 7).
+  - The ⋯ menu, history dropdown and persona picker keep their hand-rolled backdrops.
+  - The context popover was moved, not rebuilt (`ContextPopover` in `src/components/token-count.tsx`). It is `role="dialog"` (non-modal) so the room's Escape-exits-zen guard yields to it.
+- **Two zen guards, two predicates.** The Cmd/Ctrl+. shortcut refuses under `[aria-modal="true"]` (`isZenShortcut`, `src/lib/hooks/use-zen-mode.ts`). The Esc exit in `src/app/chats/[id]/chat-panel.tsx` refuses under any visible `role="dialog"`. The shortcut deliberately ignores the non-modal memory and gallery panels, because entering zen closes them. Session 6 may unify the two.
+- **44px on touch is not measured in a real touch browser.** The browse daemon's CDP allowlist refuses touch emulation. What was verified instead:
+  - the compiled `(pointer: coarse)` rule (`height: calc(var(--spacing) * 11)`);
+  - the `pointer-coarse:h-11/w-11` classes on all five scrim controls.
+  Worth a real-phone look.
+- **The no-persona "+ persona" dashed link is kept, as the spec says.** It is 26px tall, not 44px, on the mobile scrim (`src/app/chats/[id]/persona-picker.tsx`).
+- **The context readout is desktop-only** (the composer hint line is `hidden sm:flex`). On phones the popover is reachable only via ⋯ → Context… The K1 hint-line rework (Session 8) should keep the readout.
+- **Pre-existing, untouched:**
+  - `newChat` failure is still `alert()` (A5, Session 7). Verified live that it alerts and does not navigate.
+  - The context fetch still uses `as ContextTokens` with no zod `safeParse` (fragility rule 4) in `src/components/token-count.tsx`.
+
+---
+
+## Session 2 — Memory prominence + scene chip (H6 H7 M4) — ⬜
+
+**Model:** Sonnet 5 · **Effort:** medium · **Mode:** /feature
+
+```text
+/feature Make memory visible in the chat room — findings H6, H7, M4 of
+docs/roadmap/engineering/chat-room-design-audit-2026-09.md. Read §1 P7 and §2
+"Mobile" M4; that doc is the spec. Session 1 (header vocabulary) has already
+landed: keep its icon-button style, do not reintroduce a different one.
+
+What must be true when you are done:
+- H6: on desktop the memory control is a labelled button ("Memory" + brain icon)
+  whose badge is the LIVE entity count (cast + places + facts from the memory
+  view the drawer already fetches), not only the authored-lore dot. Fetch the
+  count where chat-panel.tsx already fetches lore, so the badge shows without
+  opening the panel; a failed fetch shows no number (rule 13), never 0. Mobile:
+  44px icon with the same badge.
+- H7: a subtle scene chip under the chat title ("Skerry Point lighthouse ·
+  night", from the scene state the drawer renders as SCENE) on desktop, and on
+  the mobile scrim title line when it fits. The chip is a button that opens the
+  memory panel. Absent (not empty) when there is no scene yet.
+- M4: the typed memory commands "(remember: …)", "(forget: …)", "(scene: …)"
+  become discoverable on mobile: a "Remember / set scene" row in the memory
+  drawer header (or a ⋯ row) that opens the same inline forms the drawer already
+  has. Do not remove the typed commands.
+
+Constraints: memory reads stay scoped by userId through the existing
+/api/chats/[ref]/memory routes (no new routes unless needed; if you add one it
+is withUser + zod + a cross-user isolation test); no changes to extraction; the
+room stays ph-no-capture.
+
+Verify: npm run typecheck && npm run lint && npm run test:guards, the
+memory-drawer.test.tsx suite, then a /browse pass at 1440x900 and 390x844 as
+the QA account (memory dev-browser-pass-account; character k8u8tjrpe38j has a
+scene and cast). Own server on port 3030+ with NEXT_DIST_DIR=.next-s2, deleted
+after; never touch a running next dev. Screenshot the badge, the scene chip,
+the panel opening from the chip, and the error state (memory fetch failing shows
+no count).
+
+When everything passes: branch, commit with the git-committer agent, merge into
+main (do not push), tick H6/H7/M4 in the audit doc §3 (and P7 in §1), flip
+Session 2 to ✅ in the board and its heading in
+docs/roadmap/engineering/chat-room-design-execution-sessions.md, write your
+leftovers under Session 2 (or "none"), commit the doc updates. Report honestly
+what is tested vs not.
+```
+
+**Leftovers:** _(agent fills in)_
+
+---
+
+## Session 3 — One image rule (I1 I2 I3) — ⬜
+
+**Model:** Sonnet 5 · **Effort:** medium · **Mode:** /feature
+
+```text
+/feature One image-generation behaviour inside the chat room — findings I1, I2,
+I3 of docs/roadmap/engineering/chat-room-design-audit-2026-09.md. Read §1 P3;
+that doc is the spec. Read the header comment of
+src/app/chats/[id]/chat-image-mode.tsx first: the composer bar is the ONE
+generator in the room and every door must call `visualize`, never a second
+generator. Also read docs/architecture/image-generation-flows.md.
+
+The rule to implement, stated in the UI: inside the room, generation happens in
+place; the studio is reached only through an explicit "Open in Studio" link.
+
+What must be true when you are done:
+- I1: the gallery panel's "Generate" tile (gallery-panel.tsx, currently a Link
+  to studioHref) closes the panel and calls the chat's `visualize` (flip the
+  composer bar in place), exactly like the filmstrip ✨ tile. Add an explicit
+  "Open in Studio ↗" text link in the gallery footer so the studio is still one
+  click away.
+- I2: the lightbox bottom pill in the gallery becomes "Regenerate here" for the
+  viewer's own images (prefills the composer bar with that image's prompt via
+  the existing onRegenerate-style path: setPrompt + setSuggestion(null) +
+  active) and "Make an image" for card art; a small secondary "Open in Studio ↗"
+  link sits beside it. The per-image ⋯ menu is unchanged.
+- I3: the filmstrip ✨ tile in chat-header.tsx is no longer a dashed empty box:
+  filled violet with a short label ("Make image") so it reads as an action.
+  Keep the row as ONE row of quarter tiles.
+- The violet colour rule from Session 1 holds: these tiles are generation
+  surfaces, so violet is correct here.
+
+Constraints: no new generation path, no spend outside the existing
+useChatImageMode; do not fire a real generation during verification (the wand
+auto-derive on entering image mode IS metered — entering the bar once is fine,
+pressing Generate is not).
+
+Verify: npm run typecheck && npm run lint && npm run test:guards, then
+npx vitest run src/app/chats/[id]/chat-image-mode.test.tsx and extend it (or
+gallery tests) to assert the gallery tile and lightbox pill call visualize and
+never navigate. /browse pass at 1440x900 and 390x844 as the QA account (memory
+dev-browser-pass-account; character k8u8tjrpe38j has 41 images): open the
+gallery, click Generate, confirm the bar flips and the URL did not change; open
+a thumb, confirm the pill; screenshot both. Own server on port 3030+ with
+NEXT_DIST_DIR=.next-s3, deleted after; never touch a running next dev.
+
+When everything passes: branch, commit with the git-committer agent, merge into
+main (do not push), tick I1/I2/I3 in the audit doc §3 (and P3 in §1), flip
+Session 3 to ✅ in the board and its heading in
+docs/roadmap/engineering/chat-room-design-execution-sessions.md, write your
+leftovers under Session 3 (or "none"), commit the doc updates. Report honestly
+what is tested vs not.
+```
+
+**Leftovers:** _(agent fills in)_
+
+---
+
+## Session 4 — Mobile art crop + banner compaction (M1 M2 M3 B1 B2) — ⬜
+
+**Model:** Opus 5 · **Effort:** medium · **Mode:** /feature
+
+```text
+/feature Mobile art header and banner stacking in the chat room — findings M1,
+M2, M3, B1, B2 of docs/roadmap/engineering/chat-room-design-audit-2026-09.md.
+Read §2 "Header and banners" and "Mobile"; that doc is the spec. Look at
+mobile.png in docs/roadmap/engineering/chat-room-design-audit-2026-09/: the art
+crop shows forehead and hair only, and the version banner is ~110px tall.
+Session 1 has landed, so the scrim row already holds back · persona · memory ·
+zen · ⋯ (M2 may already be satisfied; verify and record it).
+
+What must be true when you are done:
+- M1: the mobile art header (MobileArtHeader in chat-header.tsx) no longer
+  hard-codes `object-[center_20%]`. Implement the cheapest correct fix: a
+  per-avatar focal point. Preferred: an optional `focalY` (0–1) on the avatar
+  record, set in the character editor with a simple slider/preview, defaulting
+  to 0.35, and read by the art header and by the desktop portrait scrim. If the
+  avatar store cannot carry it without a migration you are not comfortable
+  writing, ship the 0.35 default now and write the focal-point editor as a
+  leftover with the exact schema you would add. State which you did.
+- M2: confirm the scrim row after Session 1 is five 44px controls; fix any
+  overflow at 390px and at 360px.
+- M3: the gallery pill no longer overlaps a long character name / chat title:
+  the bottom scrim reserves right padding equal to the pill width, and the name
+  truncates.
+- B1: the version banners ("You're on v6 — v7 is available…" and the upstream
+  "The creator published v…") become a compact single line on every breakpoint:
+  one sentence, one "Use latest" (or "Chat with vN →") text button, one ✕. On
+  mobile they must be at most two lines.
+- B2: at most ONE strip is visible above the transcript. Priority: error/credit
+  (already below the transcript, leave them) > version/upstream > "Forked from" >
+  "Story so far". Lower-priority strips collapse into a single small "1 more
+  notice" chip that expands them, or move behind the history chip as a badge.
+  The fork provenance must stay reachable (it is the only way back to the
+  story).
+
+Constraints: gates and layouts untouched; nothing new mounts AppNav; the room
+stays ph-no-capture; a schema change follows docs/operations/db-migrations.md
+with a reviewed Drizzle migration and a test.
+
+Verify: npm run typecheck && npm run lint && npm run test:guards (plus
+test:migration-checksums if you added a migration), then a /browse pass at
+390x844 and 360x780 and 1440x900 as the QA account (memory
+dev-browser-pass-account; character k8u8tjrpe38j currently shows the v6/v7
+banner — do NOT click "Use latest", you need the banner). Screenshot the art
+header with the face in frame, the compact banner, the collapsed second strip,
+and a long-title pill overlap check. Own server on port 3030+ with
+NEXT_DIST_DIR=.next-s4, deleted after; never touch a running next dev.
+
+When everything passes: branch, commit with the git-committer agent, merge into
+main (do not push), tick M1/M2/M3/B1/B2 in the audit doc §2 and §3, flip
+Session 4 to ✅ in the board and its heading in
+docs/roadmap/engineering/chat-room-design-execution-sessions.md, write your
+leftovers under Session 4 (or "none"), commit the doc updates. Report honestly
+what is tested vs not.
+```
+
+**Leftovers:** _(agent fills in)_
+
+---
+
+## Session 5 — Character sheet door + right-hand slot (S1 S2 S3 C1) — ⬜
+
+**Model:** Opus 5 · **Effort:** medium · **Mode:** plan mode → /feature
+
+```text
+/feature Character sheet reachable from the chat room — findings S1, S2, S3, C1
+of docs/roadmap/engineering/chat-room-design-audit-2026-09.md. Read §1 P2 and
+§2 "Portrait column and sheet"; that doc is the spec. Look at desktop-sheet.png
+in docs/roadmap/engineering/chat-room-design-audit-2026-09/ (today: a modal
+drawer over a black scrim, so the scenario cannot be read beside the last
+reply).
+
+Enter plan mode before writing code. Present the plan (how the sheet joins the
+`openPanel` right-hand slot in chat-panel.tsx beside memory and gallery, how
+mobile keeps the bottom sheet, what the doors are) and wait for my approval.
+
+What must be true when you are done:
+- S2: on desktop (lg+) the character sheet renders in the SAME right-hand slot
+  the memory drawer and gallery panel use — below the header, no scrim, one
+  panel open at a time — so the conversation stays readable beside it. Mobile
+  keeps the existing bottom sheet + scrim. The sheet payload stays the curated
+  whitelist in chat-room.tsx (no prompt-side fields cross to the client).
+- S1: visible doors. Desktop portrait: a hover overlay with "View character"
+  and the chevron the name already carries; the whole portrait stays the
+  button. Mobile scrim: a small persistent "About" pill next to the name (44px
+  on touch). ⋯ menu: an "About {name}" row on both breakpoints.
+- S3: the sheet footer keeps "Open in editor →" as the full-page door.
+- C1: the four tag chips on the portrait either link to Discover filtered by
+  that tag (use the existing url builders in lib/app-urls or community/urls;
+  hand-built paths fail test:community-urls) or are de-emphasised to plain text.
+  Pick one and say why.
+
+Constraints: the sheet stays ph-no-capture (it portals); Escape/focus handling
+goes through the existing useDialogChrome or the slot's existing pattern, not a
+third hand-rolled variant; the character-sheet aria-label must still carry the
+name for tests.
+
+Verify: npm run typecheck && npm run lint && npm run test:guards, the vitest
+files under src/app/chats/[id]/ (extend the sheet tests for the slot behaviour
+and for "opening the sheet closes memory/gallery"), then a /browse pass at
+1440x900 and 390x844 as the QA account (memory dev-browser-pass-account;
+character k8u8tjrpe38j). Screenshot: hover overlay, the sheet in the slot with
+the transcript readable, the mobile About pill and bottom sheet, the ⋯ row.
+Own server on port 3030+ with NEXT_DIST_DIR=.next-s5, deleted after; never
+touch a running next dev.
+
+When everything passes: branch, commit with the git-committer agent, merge into
+main (do not push), tick S1/S2/S3/C1 in the audit doc §2 and §3 (and P2 in
+§1), flip Session 5 to ✅ in the board and its heading in
+docs/roadmap/engineering/chat-room-design-execution-sessions.md, write your
+leftovers under Session 5 (or "none"), commit the doc updates. Report honestly
+what is tested vs not.
+```
+
+**Leftovers:** _(agent fills in)_
+
+---
+
+## Session 6 — Zen reading surface (Z1–Z7, A4) — ⬜
+
+**Model:** Fable 5.1 · **Effort:** high · **Mode:** plan mode → /feature
+
+```text
+/feature Redesign zen mode in the chat room as a reading surface — findings Z1,
+Z2, Z3, Z4, Z5, Z6, Z7 and A4 of
+docs/roadmap/engineering/chat-room-design-audit-2026-09.md. Read §1 P8; that doc
+is the spec. Look at desktop-zen.png in
+docs/roadmap/engineering/chat-room-design-audit-2026-09/: today zen only removes
+chrome, and the version banner is the loudest element on screen. Read
+src/lib/hooks/use-zen-mode.ts (the <html data-zen> attribute the rail reads) and
+the `zen ?` branches in src/app/chats/[id]/chat-panel.tsx. Load the
+web-design-guidelines skill before designing.
+
+Enter plan mode before writing code. Present the design as a short spec (type
+scale, measure, what dims, the hover strip, the cinematic variant, motion) and
+wait for my approval. Keep it small: this is CSS and a few conditional classes,
+not a new component tree.
+
+What must be true when you are done:
+- Z1: in zen the transcript measure is ~65–72ch and centred (not max-w-4xl).
+- Z2: one type step larger, line-height ~1.7, speaker labels and timestamps at
+  low opacity until the row is hovered.
+- Z3: every banner/notice strip collapses to a single dimmed one-liner in zen
+  (hidden until hover is acceptable on desktop, never on touch).
+- Z4: composer is borderless in zen, blends into the background, gains its
+  border on focus; the "Enter to send" hint line is hidden (the context readout
+  from Session 1 stays reachable from the ⋯ menu).
+- Z5: a thin top strip appears on hover / on scroll-up with: character name ·
+  the swipe pill for the last reply · exit. The reader never has to leave zen
+  to regenerate. On touch the strip is always visible but compact.
+- Z6: a "cinematic" toggle inside zen (persisted next to the zen flag in
+  localStorage, initializeWithValue:false like the house rule) that paints the
+  portrait as a blurred, low-opacity full-bleed background. Off by default.
+- Z7 + A4: enter/leave fade honours prefers-reduced-motion; the exit button is
+  full opacity under focus-visible and under reduced motion; the tooltip names
+  the shortcut from Session 1.
+- The Session 1 zen header button and shortcut toggle this same state.
+
+Constraints: the rail stays hidden via the existing data-zen hook (do not mount
+AppNav anywhere new); ph-no-capture on the room is unchanged; no message text in
+any aria-label you add.
+
+Verify: npm run typecheck && npm run lint && npm run test:guards, the vitest
+files under src/app/chats/[id]/, a test for the cinematic flag persistence, then
+a /browse pass at 1440x900, 1920x1080 and 390x844 as the QA account (memory
+dev-browser-pass-account; character k8u8tjrpe38j). Screenshot zen plain, zen
+cinematic, the hover strip, the collapsed banner, and confirm Escape exits and
+does not steal Escape from an open dialog. Own server on port 3030+ with
+NEXT_DIST_DIR=.next-s6, deleted after; never touch a running next dev.
+
+When everything passes: branch, commit with the git-committer agent, merge into
+main (do not push), tick Z1–Z7 and A4 in the audit doc §2 and §3 (and P8 in
+§1), flip Session 6 to ✅ in the board and its heading in
+docs/roadmap/engineering/chat-room-design-execution-sessions.md, write your
+leftovers under Session 6 (or "none"), commit the doc updates. Report honestly
+what is tested vs not.
+```
+
+**Leftovers:** _(agent fills in)_
+
+---
+
+## Session 7 — ⋯ menu + shared popover primitive (N1 N2 A2 A3 A5) — ⬜
+
+**Model:** Opus 5 · **Effort:** medium · **Mode:** /feature
+
+```text
+/feature Chat room ⋯ menu grouping and one popover primitive — findings N1, N2,
+A2, A3, A5 of docs/roadmap/engineering/chat-room-design-audit-2026-09.md. Read
+§1 P9 and §2 "States, accessibility, primitives"; that doc is the spec. Sessions
+1, 2 and 5 have landed, so the menu already has Context… and About {name} rows
+and no longer needs Zen as a primary door (keep the Zen row). Load
+vercel-composition-patterns and web-design-guidelines before refactoring.
+
+What must be true when you are done:
+- A2: the ⋯ menu (chat-menu.tsx), the history dropdown (history-dropdown.tsx)
+  and the persona picker (persona-picker.tsx) all use ONE shadcn primitive from
+  components/ui (DropdownMenu or Popover, whichever the repo already has; add it
+  via the shadcn CLI if missing) instead of three hand-rolled `fixed inset-0`
+  backdrops. Escape, outside-click, focus trap and arrow-key navigation then
+  behave identically. The Rename and Reply-length inline forms keep working
+  inside the menu (or become small dialogs via the existing Modal — your call,
+  say why). Keep data-testid="history-dropdown-trigger" and data-attr="chat:zen"
+  for the tests and analytics.
+- N1: the ⋯ menu is grouped with labels: "This chat" (Rename, Reply length…,
+  Context…, Download chat, Delete chat) · "Character" (About {name}, Edit
+  character, Connection & model…) · "Share" (Publish chat… / View public page /
+  Manage story… / the removed-story note). Zen mode stays as the first row above
+  the groups. Same grouping on mobile.
+- N2: the right-hint on "Connection & model…" shows the model's catalog display
+  name (the label the model picker dialog shows), never an internal id like
+  char-deep-0813. Pass it from chat-room.tsx / the connection object rather than
+  re-deriving on the client.
+- A3: "Delete chat" uses components/ui/confirm-dialog (as the gallery does)
+  instead of window.confirm; the published-story warning text is preserved.
+- A5: history-dropdown newChat failure renders an inline error row inside the
+  dropdown instead of alert().
+
+Constraints: the DESIGN-DEVIATION comment in chat-menu.tsx explains why Publish
+is in the menu — keep the feature and the comment; every menu action keeps its
+existing API call and zod body; the room stays ph-no-capture.
+
+Verify: npm run typecheck && npm run lint && npm run test:guards, then
+chat-menu.test.tsx (extend for grouping, the ConfirmDialog path, and the model
+display name) and any persona/history tests, then a /browse pass at 1440x900
+and 390x844 as the QA account (memory dev-browser-pass-account; character
+k8u8tjrpe38j). Screenshot the grouped menu on both breakpoints, the delete
+confirm (cancel it), a persona popover, and keyboard navigation (Tab/arrows/
+Escape) working. Own server on port 3030+ with NEXT_DIST_DIR=.next-s7, deleted
+after; never touch a running next dev.
+
+When everything passes: branch, commit with the git-committer agent, merge into
+main (do not push), tick N1/N2/A2/A3/A5 in the audit doc §2 and §3 (and P9 in
+§1), flip Session 7 to ✅ in the board and its heading in
+docs/roadmap/engineering/chat-room-design-execution-sessions.md, write your
+leftovers under Session 7 (or "none"), commit the doc updates. Report honestly
+what is tested vs not.
+```
+
+**Leftovers:** _(agent fills in)_
+
+---
+
+## Session 8 — Transcript density + composer (T1–T5, K1–K3) — ⬜
+
+**Model:** Sonnet 5 · **Effort:** medium · **Mode:** /feature
+
+```text
+/feature Chat room transcript and composer polish — findings T1, T2, T3, T4, T5,
+K1, K2, K3 of docs/roadmap/engineering/chat-room-design-audit-2026-09.md. Read
+§2 "Transcript" and "Composer"; that doc is the spec. Look at desktop-hover.png
+in docs/roadmap/engineering/chat-room-design-audit-2026-09/ (the hover bar with
+six labelled actions plus two icons). Session 1 has landed, so the composer hint
+line already carries the context readout (K1 must keep it).
+
+What must be true when you are done:
+- T1: the desktop hover bar (HoverActionBar in message-row.tsx) shows only the
+  primary actions (regenerate · continue · image, whichever apply) plus a
+  per-message ⋯ that holds edit, remember, hide/show, delete-from-here (use the
+  shadcn primitive Session 7 introduced). The mobile long-press ActionSheet
+  keeps every action, in the same order as primary-then-overflow.
+- T2: the swipe pill is hidden while count === 1; only the "next → generates"
+  arrow shows. Swipe gestures on touch unchanged.
+- T3: on lg+ the 32px avatar on character rows is dropped (name only); below lg
+  it stays. Consecutive replies from the same speaker keep their name row.
+- T4: quoted dialogue keeps its colour but is no longer italic; action beats
+  (*asterisk* text) keep italic. Find where MessageContent styles quotes and
+  change it once.
+- T5: the empty-chat state offers the greeting picker (alternate greetings are
+  already passed to the panel) and 2–3 starter prompts that fill the composer
+  (not send). Absent when the chat has any message.
+- K1: the "Enter to send, Shift+Enter for newline" sentence shows only until
+  the user has sent once in this browser (localStorage,
+  initializeWithValue:false); the context readout stays.
+- K2: the ✨ Image label never collapses at lg+ (typing/third-generation
+  collapse applies below lg only).
+- K3: while image mode is active, a non-empty chat draft is shown greyed above
+  the image bar so the user can see it survived; Esc restores it exactly.
+
+Constraints: no changes to send(), streaming, swipes data, or
+chat-image-mode.tsx's generator; the room stays ph-no-capture; no message text
+in aria-labels; touch targets stay 44px.
+
+Verify: npm run typecheck && npm run lint && npm run test:guards, the vitest
+files under src/app/chats/[id]/ (extend for T1 overflow, T2 hiding, T5 starter
+fill, K3 draft survival), then a /browse pass at 1440x900 and 390x844 as the
+QA account (memory dev-browser-pass-account; character k8u8tjrpe38j; start a
+new chat there for T5 and delete it afterwards). Screenshot the hover bar, the
+per-message ⋯, the empty state, and the greyed draft in image mode. Do not
+press Generate. Own server on port 3030+ with NEXT_DIST_DIR=.next-s8, deleted
+after; never touch a running next dev.
+
+When everything passes: branch, commit with the git-committer agent, merge into
+main (do not push), tick T1–T5 and K1–K3 in the audit doc §2 and §3, flip
+Session 8 to ✅ in the board and its heading in
+docs/roadmap/engineering/chat-room-design-execution-sessions.md, write your
+leftovers under Session 8 (or "none"), commit the doc updates. Report honestly
+what is tested vs not.
+```
+
+**Leftovers:** _(agent fills in)_
+
+---
+
+## Session 9 — Sweep (B3 B4 A1 + all leftovers) — ⬜
+
+**Model:** Sonnet 5 · **Effort:** low · **Mode:** /feature
+
+```text
+/feature Chat room design audit sweep — findings B3, B4, A1 of
+docs/roadmap/engineering/chat-room-design-audit-2026-09.md PLUS every bullet
+written under "Leftovers" in
+docs/roadmap/engineering/chat-room-design-execution-sessions.md by Sessions
+1–8. Read both docs first; the audit is the spec, the leftovers are the
+backlog. Triage each leftover: fix it here if it is under ~1 hour, otherwise
+leave it and say why in this session's Leftovers.
+
+What must be true when you are done:
+- B3: at lg+ the header no longer has a dead centre: either the title chip
+  (with its scene chip from Session 2) is centred, or the persona control sits
+  beside it. Pick the one that keeps the split `+` chip readable.
+- B4: history dropdown rows show a one-line preview (last message, macros
+  applied, clipped) or the message count beside the relative time, so
+  same-titled sessions are distinguishable. Whatever you add is computed in
+  chat-room.tsx (server), not fetched by the client.
+- A1: the context popover has a rendered failed state with a Retry (the
+  component already tracks `failed`); verify by making /api/tokens/context
+  return 500 in the browse pass.
+- Every leftover from Sessions 1–8 is either fixed (tick it in place) or
+  re-listed under Session 9 Leftovers with a reason.
+
+Verify: npm run typecheck && npm run lint && npm run test:guards, the vitest
+files under src/app/chats/[id]/, then a /browse pass at 1440x900 and 390x844 as
+the QA account (memory dev-browser-pass-account; character k8u8tjrpe38j) with
+the context-fetch error path. Own server on port 3030+ with
+NEXT_DIST_DIR=.next-s9, deleted after; never touch a running next dev.
+
+When everything passes: branch, commit with the git-committer agent, merge into
+main (do not push), tick B3/B4/A1 in the audit doc §2 and §3, flip Session 9
+to ✅ in the board and its heading in
+docs/roadmap/engineering/chat-room-design-execution-sessions.md, write your
+leftovers under Session 9 (or "none"). If every checkbox in the audit doc is
+now ticked, change its header from "⚠ OPEN" to "✅ SHIPPED (date)" and add one
+line to docs/README.md saying so. Commit the doc updates. Report honestly what
+is tested vs not.
+```
+
+**Leftovers:** _(agent fills in)_
