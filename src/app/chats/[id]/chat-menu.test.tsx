@@ -29,6 +29,7 @@ afterEach(() => vi.clearAllMocks());
 
 const onZen = vi.fn();
 const onOpenContext = vi.fn();
+const onOpenSheet = vi.fn();
 
 function open(replyTokens: { override: number | null; default: number }) {
   render(
@@ -45,6 +46,8 @@ function open(replyTokens: { override: number | null; default: number }) {
       onOpenManage={vi.fn()}
       onZen={onZen}
       onOpenContext={onOpenContext}
+      characterName="Sander Yeo"
+      onOpenSheet={onOpenSheet}
     />
   );
   fireEvent.click(screen.getByRole("button", { name: "Chat menu" }));
@@ -54,6 +57,15 @@ function openLength(replyTokens: { override: number | null; default: number }) {
   open(replyTokens);
   fireEvent.click(screen.getByRole("button", { name: /reply length/i }));
 }
+
+describe("the About item (audit S1)", () => {
+  it("is named for the character, closes the menu and opens the sheet", () => {
+    open({ override: null, default: 0 });
+    fireEvent.click(screen.getByRole("button", { name: "About Sander Yeo" }));
+    expect(onOpenSheet).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "About Sander Yeo" })).not.toBeInTheDocument();
+  });
+});
 
 describe("the Zen mode item", () => {
   it("closes the menu and hands the room the enter signal", () => {

@@ -27,7 +27,7 @@ function patchSession(chatRef: string, body: unknown): Promise<unknown> {
   return apiSend("PATCH", chatSessionApi(chatRef), body);
 }
 
-/** The chat ⋯ menu — exactly: Connection & model…, Edit character, Rename chat,
+/** The chat ⋯ menu — exactly: Connection & model…, About {name}, Edit character, Rename chat,
  * Download chat (.jsonl), Publish chat…/Manage story…, Delete chat.
  *
  * DESIGN-DEVIATION (Nav Hi-Fi, IMPLEMENTATION SPEC §9): the spec lists five
@@ -49,6 +49,8 @@ export function ChatMenu({
   onOpenManage,
   onZen,
   onOpenContext,
+  characterName,
+  onOpenSheet,
   scrim = false,
 }: {
   /** Humane URL ref (short id) — the ONLY id this menu holds; every push and
@@ -75,6 +77,10 @@ export function ChatMenu({
   /** Opens the context breakdown popover (above the composer). The composer
    *  hint line is the desktop door; this row is the one on every breakpoint. */
   onOpenContext: () => void;
+  /** Names the "About {name}" row. */
+  characterName: string;
+  /** Opens the character sheet in the room's right-hand slot (audit S1). */
+  onOpenSheet: () => void;
   /** Restyle the trigger for the mobile art-header scrim. */
   scrim?: boolean;
 }) {
@@ -329,6 +335,17 @@ export function ChatMenu({
                   </span>
                 </button>
                 <div className="border-t" />
+                <button
+                  className={item}
+                  data-attr="chat:about"
+                  onClick={() => {
+                    setOpen(false);
+                    onOpenSheet();
+                  }}
+                  disabled={busy}
+                >
+                  {`About ${characterName}`}
+                </button>
                 <button
                   className={item}
                   onClick={() => router.push(characterEditorUrl(characterRef))}

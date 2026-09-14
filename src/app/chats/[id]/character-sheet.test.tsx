@@ -1,0 +1,100 @@
+// Audit S2/S3: the character sheet is a right-hand SLOT panel on desktop (no
+// scrim, not modal — the composer beside it stays usable) and a modal bottom
+// sheet on mobile. Its payload is a whitelist, its label carries the name, and
+// the footer keeps the editor as the full-page door.
+
+import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { CharacterSheet, type CharacterSheetData } from "./character-sheet";
+
+vi.mock("next/link", () => ({
+  default: ({
+    href,
+    children,
+    ...rest
+  }: { href: string; children: React.ReactNode } & React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+
+const data: CharacterSheetData = {
+  name: "Sander Yeo",
+  avatarPath: "/api/avatars/sander.png",
+  tags: ["lighthouse-keeper"],
+  description: "Keeps the light at Skerry Point.",
+  personality: "Careful and unhurried.",
+  scenario: "Letter 848 arrived today.",
+  lorebooks: [],
+  editHref: "/characters/k8u8tjrpe38j/edit",
+};
+
+function viewport(desktop: boolean) {
+  vi.spyOn(window, "matchMedia").mockImplementation(
+    (query: string) =>
+      ({
+        matches: desktop,
+        media: query,
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      })
+  );
+}
+
+const sheet = () => screen.getByRole("dialog", { name: "Sander Yeo — character sheet" });
+const scrim = (c: HTMLElement) => c.querySelector("div.fixed.inset-0");
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("CharacterSheet", () => {
+  it("renders nothing while closed (it mounts with the slot, like memory/gallery)", () => {
+    viewport(true);
+    const { container } = render(<CharacterSheet data={data} open={false} onClose={vi.fn()} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("desktop: a slot panel — no scrim, not modal, focus stays with the conversation, Escape closes", () => {
+    viewport(true);
+    const onClose = vi.fn();
+    const { container } = render(<CharacterSheet data={data} open onClose={onClose} />);
+    expect(sheet()).not.toHaveAttribute("aria-modal");
+    expect(sheet()).toHaveClass("lg:absolute", "lg:right-0", "ph-no-capture");
+    // The only fixed layer is the mobile scrim, and it is lg:hidden.
+    expect(scrim(container)).toHaveClass("lg:hidden");
+    expect(sheet().contains(document.activeElement)).toBe(false);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("mobile: a modal bottom sheet over a scrim — focus moves in, scrim and Escape close", () => {
+    viewport(false);
+    const onClose = vi.fn();
+    const { container } = render(<CharacterSheet data={data} open onClose={onClose} />);
+    expect(sheet()).toHaveAttribute("aria-modal", "true");
+    expect(sheet().contains(document.activeElement)).toBe(true);
+    const s = scrim(container);
+    expect(s).not.toBeNull();
+    if (s) fireEvent.click(s);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it("S3: the footer keeps 'Open in editor →' as the full-page door", () => {
+    viewport(true);
+    render(<CharacterSheet data={data} open onClose={vi.fn()} />);
+    expect(screen.getByRole("link", { name: "Open in editor →" })).toHaveAttribute("href", data.editHref);
+  });
+
+  it("renders only whitelisted fields, even if a caller smuggles more in", () => {
+    viewport(true);
+    const leaky = { ...data, systemPrompt: "SECRET_SYSTEM", firstMessage: "SECRET_FIRST" };
+    render(<CharacterSheet data={leaky} open onClose={vi.fn()} />);
+    expect(screen.getByText("Letter 848 arrived today.")).toBeInTheDocument();
+    expect(screen.queryByText(/SECRET_/)).not.toBeInTheDocument();
+  });
+});

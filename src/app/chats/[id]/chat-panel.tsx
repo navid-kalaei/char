@@ -280,9 +280,7 @@ export function ChatPanel({
   const showCreditNotice =
     insufficientCreditNoByok && !error && !messages.some((m) => m.role === "user");
 
-  // Overlays: the character sheet (portrait / art-header tap) and the
-  // connection & model switcher (⋯ menu, truncation notice).
-  const [sheetOpen, setSheetOpen] = useState(false);
+  // Overlay: the connection & model switcher (⋯ menu, truncation notice).
   const [connOpen, setConnOpen] = useState(false);
   // Which publish-flow surface the ⋯ menu asked for (slice 4a); null = closed.
   const [publishOpen, setPublishOpen] = useState<"publish" | "manage" | null>(null);
@@ -358,13 +356,16 @@ export function ChatPanel({
   // Shift+Enter), and auto-focusing would pop the keyboard over the chat.
   const coarse = useCoarsePointer();
 
-  // The right-hand slot holds ONE panel at a time (Nav Hi-Fi 10a): the Memory
-  // drawer or the Gallery — opening one closes the other. memoryRefresh forces
-  // the drawer to re-fetch after an external capture.
-  const [openPanel, setOpenPanel] = useState<"memory" | "gallery" | null>(null);
+  // The right-hand slot holds ONE panel at a time (Nav Hi-Fi 10a, audit S2):
+  // the Memory drawer, the Gallery or the character sheet — opening one closes
+  // the others. memoryRefresh forces the drawer to re-fetch after an external
+  // capture.
+  const [openPanel, setOpenPanel] = useState<"memory" | "gallery" | "sheet" | null>(null);
   const memoryOpen = openPanel === "memory";
   const togglePanel = (panel: "memory" | "gallery") =>
     setOpenPanel((p) => (p === panel ? null : panel));
+  // Every sheet door (portrait, name, About pill, ⋯ row) OPENS — never toggles.
+  const openSheet = () => setOpenPanel("sheet");
   // Zen: transcript + composer only. The side panels' buttons live in the
   // header zen hides, so an open one is closed on the way in rather than
   // stranded without its toggle.
@@ -737,6 +738,8 @@ export function ChatPanel({
       onOpenManage={() => setPublishOpen("manage")}
       onZen={enterZen}
       onOpenContext={openContext}
+      characterName={characterName}
+      onOpenSheet={openSheet}
       scrim={scrim}
     />
   );
@@ -858,7 +861,7 @@ export function ChatPanel({
         avatarFocalY={portraitFocalY}
         summary={shortDescription}
         tags={tags}
-        onOpenSheet={() => setSheetOpen(true)}
+        onOpenSheet={openSheet}
         filmstrip={
           <GalleryFilmstrip
             images={galleryImages}
@@ -881,7 +884,7 @@ export function ChatPanel({
           avatarPath={portraitSrc}
           avatarFocalY={portraitFocalY}
           collapsed={headerCollapsed}
-          onOpenSheet={() => setSheetOpen(true)}
+          onOpenSheet={openSheet}
           controls={
             // back · persona · memory · zen · ⋯ — one icon-button vocabulary (H4).
             <div className="flex items-center gap-1">
@@ -981,11 +984,22 @@ export function ChatPanel({
         </div>
         )}
 
-        {/* Positioning context for the right-hand panels (memory / gallery):
+        {/* Positioning context for the right-hand panels (memory / gallery /
+            character sheet):
             on desktop they start BELOW the header (Nav Hi-Fi 4e/10a — the
             header's memory button and title stay visible and tappable), so
-            everything under the header lives in this relative wrapper. */}
-        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+            everything under the header lives in this relative wrapper. While a
+            panel is open the wrapper's flow content reflows LEFT of it (the
+            panels are absolute, so they stay at the edge): the transcript is
+            read beside the panel, not clipped under it (audit S2). 340px = the
+            widest panel (the sheet). */}
+        <div
+          data-testid="slot-wrapper"
+          className={cn(
+            "relative flex min-h-0 flex-1 flex-col overflow-hidden",
+            openPanel !== null && "lg:pr-[340px]",
+          )}
+        >
 
         {/* The strips above the transcript, at most ONE visible (audit B1/B2):
             version > upstream > "Forked from" > "Story so far"; the rest fold
@@ -1270,7 +1284,8 @@ export function ChatPanel({
           </div>
         </div>
 
-        {/* The right-hand slot (4e/10a): memory or gallery, never both. Their
+        {/* The right-hand slot (4e/10a, S2): memory, gallery or the character
+            sheet, one at a time. Their
             desktop `absolute` boxes resolve against the wrapper above, so they
             start below the header; on mobile each takes the whole screen. */}
         <MemoryDrawer
@@ -1298,6 +1313,7 @@ export function ChatPanel({
           data={galleryData}
           openImageId={galleryImageId}
         />
+        <CharacterSheet data={sheet} open={openPanel === "sheet"} onClose={() => setOpenPanel(null)} />
         </div>
       </section>
 
@@ -1306,7 +1322,6 @@ export function ChatPanel({
       {!coarse ? (
         <MemorySelectionToolbar scrollRef={scrollRef} onRemember={rememberText} />
       ) : null}
-      <CharacterSheet data={sheet} open={sheetOpen} onClose={() => setSheetOpen(false)} />
       <ChatPublishModals
         info={publish}
         chatTitle={currentTitle}

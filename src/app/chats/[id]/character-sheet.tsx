@@ -1,14 +1,14 @@
 "use client";
 
 import * as React from "react";
-import { createPortal } from "react-dom";
-import { useIsClient } from "usehooks-ts";
+import { useMediaQuery } from "usehooks-ts";
 import Link from "next/link";
 import { Maximize2, X } from "lucide-react";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
 import { IconButton } from "@/components/ui/icon-button";
 import { FadeInImage } from "@/components/fade-in-image";
 import { useDialogChrome } from "@/lib/hooks/use-dialog-chrome";
+import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
 import { cn } from "@/lib/utils";
 
 /** The curated character sheet payload — deliberately a WHITELIST. Prompt-side
@@ -29,10 +29,16 @@ export interface CharacterSheetData {
   editHref: string;
 }
 
+/** Tailwind's `lg` — where the sheet stops being a modal and joins the slot. */
+const DESKTOP_QUERY = "(min-width: 1024px)";
+
 /**
- * The curated character sheet: a right-side drawer on desktop, a bottom sheet
- * on mobile. Opened from the portrait panel (desktop) or the art header
- * (mobile). Tapping the header image opens the full art in a lightbox.
+ * The curated character sheet (audit S2). Desktop (lg+): a panel in the room's
+ * right-hand slot beside memory and gallery — below the header, no scrim, not
+ * modal, so the conversation stays readable and usable beside it. Mobile: a
+ * bottom sheet over a scrim, modal. Rendered inline (not portalled) inside the
+ * slot wrapper, which is what positions the desktop box; like its siblings it
+ * mounts only while open. Tapping the header image opens the full art.
  */
 export function CharacterSheet({
   data,
@@ -43,42 +49,41 @@ export function CharacterSheet({
   open: boolean;
   onClose: () => void;
 }) {
-  const mounted = useIsClient();
   const [lightbox, setLightbox] = React.useState(false);
+  const desktop = useMediaQuery(DESKTOP_QUERY);
 
-  // The drawer stays MOUNTED when closed (that's what makes it slide), so the
-  // hook is what scopes Escape/scroll-lock/focus to the open state.
-  const panelRef = useDialogChrome<HTMLElement>(open, onClose);
+  // Mobile is a real modal (trap, scroll lock, focus restore); the desktop slot
+  // panel is not — trapping focus there would lock the composer beside it — so
+  // it only takes Escape, the same way the memory and gallery panels do. The
+  // lightbox owns Escape while it is up.
+  const panelRef = useDialogChrome<HTMLElement>(open && !desktop, onClose);
+  useEscapeToClose(open && desktop && !lightbox, onClose);
 
-  if (!mounted) return null;
+  if (!open) return null;
 
-  return createPortal(
+  return (
     <>
-      {open ? (
-        <div
-          className="fixed inset-0 z-40 bg-black/70 backdrop-blur-xs"
-          onClick={onClose}
-          aria-hidden
-        />
-      ) : null}
+      <div
+        className="fixed inset-0 z-40 bg-black/70 backdrop-blur-xs duration-200 animate-in fade-in lg:hidden"
+        onClick={onClose}
+        aria-hidden
+      />
       <aside
         ref={panelRef}
         tabIndex={-1}
         role="dialog"
-        aria-modal="true"
+        aria-modal={desktop ? undefined : true}
         aria-label={`${data.name} — character sheet`}
-        aria-hidden={!open}
         className={cn(
-          // ph-no-capture: this PORTALS to <body>, escaping the chat room's
-          // replay block — and its aria-labels carry the character's name.
+          // ph-no-capture: the room's own block already covers this inline
+          // panel, but the aria-labels carry the character's name — keep it
+          // blocked even if the panel is ever portalled again.
           "ph-no-capture",
-          // Mobile: bottom sheet. Desktop (lg+): right-side drawer.
-          "fixed z-50 flex flex-col overflow-hidden bg-card shadow-xl transition-transform duration-200",
-          "max-lg:inset-x-0 max-lg:bottom-0 max-lg:max-h-[85dvh] max-lg:rounded-t-2xl max-lg:border-t",
-          "lg:inset-y-0 lg:right-0 lg:w-full lg:max-w-sm lg:border-l",
-          open
-            ? "translate-x-0 translate-y-0"
-            : "max-lg:translate-y-full lg:translate-x-full lg:translate-y-0"
+          "flex flex-col overflow-hidden bg-card duration-200 animate-in fade-in",
+          // Mobile: bottom sheet over the scrim.
+          "max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-50 max-lg:max-h-[85dvh] max-lg:rounded-t-2xl max-lg:border-t max-lg:shadow-xl max-lg:slide-in-from-bottom-4",
+          // Desktop: the memory/gallery slot — below the header, no scrim.
+          "lg:absolute lg:inset-y-0 lg:right-0 lg:z-30 lg:w-[340px] lg:border-l lg:shadow-2xl lg:slide-in-from-right-8"
         )}
       >
         {/* Art header with the name overlaid. Tapping the image opens the full,
@@ -87,7 +92,7 @@ export function CharacterSheet({
             blurred cover copy of itself, so the face is always in frame no
             matter the art's aspect ratio or the sheet's width (the same
             blur-fill pattern as the Discover hero). */}
-        <div className="relative h-44 shrink-0 overflow-hidden lg:h-52">
+        <div className="relative h-44 shrink-0 overflow-hidden">
           <button
             type="button"
             onClick={() => setLightbox(true)}
@@ -169,6 +174,7 @@ export function CharacterSheet({
           </SheetSection>
         </div>
 
+        {/* S3: the sheet is the curated view; the editor is the full page. */}
         <footer className="mt-auto flex items-center gap-2 border-t px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-xs text-muted-foreground">
           Full details & prompt fields
           <Link
@@ -187,8 +193,7 @@ export function CharacterSheet({
         open={lightbox}
         onClose={() => setLightbox(false)}
       />
-    </>,
-    document.body
+    </>
   );
 }
 
