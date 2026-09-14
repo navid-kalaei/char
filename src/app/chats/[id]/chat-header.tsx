@@ -144,10 +144,13 @@ export function GalleryFilmstrip({
           onClick={onGenerate}
           aria-label="Generate an image"
           title="Generate an image"
-          className="flex basis-1/4 flex-col items-center justify-center gap-0.5 rounded-7 border-[1.5px] border-dashed border-remix/60 bg-remix/10 text-remix transition-colors hover:bg-remix/20"
+          // Filled, labelled violet (audit I3): the dashed empty box read as a
+          // placeholder slot, not an action.
+          className="flex basis-1/4 flex-col items-center justify-center gap-1 rounded-7 border border-remix/50 bg-remix-deep/90 px-1 text-center text-[10px] font-semibold leading-tight text-white transition-colors hover:bg-remix-deep"
           style={{ aspectRatio: "3 / 4" }}
         >
-          <Sparkles className="size-3.5" aria-hidden />
+          <Sparkles className="size-4" aria-hidden />
+          <span aria-hidden>{"Make image"}</span>
         </button>
         {Array.from({ length: pending }, (_, i) => (
           <span
