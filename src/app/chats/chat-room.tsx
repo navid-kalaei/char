@@ -294,6 +294,7 @@ export async function ChatRoom({ lineageId, requestedChatId }: ChatRoomProps) {
         replyTokens={{ override: chat.replyTokensOverride, default: settings.connection.maxTokens }}
         characterName={character.name}
         avatarPath={character.avatarPath}
+        avatarFocalY={character.avatarFocalY ?? null}
         shortDescription={tmpl(character.shortDescription)}
         tags={character.tags}
         sheet={sheet}

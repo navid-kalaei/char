@@ -164,6 +164,8 @@ interface ChatPanelProps {
   replyTokens: ReplyTokensInfo;
   characterName: string;
   avatarPath: string;
+  /** Where the face sits in the avatar (0–1 from the top; null = default). */
+  avatarFocalY: number | null;
   /** One-line trait/scenario summary for the portrait scrim. */
   shortDescription: string;
   tags: string[];
@@ -215,6 +217,7 @@ export function ChatPanel({
   replyTokens,
   characterName,
   avatarPath,
+  avatarFocalY,
   shortDescription,
   tags,
   sheet,
@@ -460,6 +463,9 @@ export function ChatPanel({
   // only (10a's caption) — never persisted, reset on chat switch.
   const [portraitOverride, setPortraitOverride] = useState<string | null>(null);
   const portraitSrc = portraitOverride ?? avatarPath;
+  // The saved focal point describes the CARD art; a gallery image picked as the
+  // portrait falls back to the default crop.
+  const portraitFocalY = portraitOverride ? null : avatarFocalY;
 
   // Composer image mode (entry points 2a + 2c): the ✨ that flips this bar in
   // place, and the result cards that land in the thread. A delivered image
@@ -747,6 +753,7 @@ export function ChatPanel({
       <PortraitPanel
         name={characterName}
         avatarPath={portraitSrc}
+        avatarFocalY={portraitFocalY}
         summary={shortDescription}
         tags={tags}
         onOpenSheet={() => setSheetOpen(true)}
@@ -770,6 +777,7 @@ export function ChatPanel({
         <MobileArtHeader
           name={characterName}
           avatarPath={portraitSrc}
+          avatarFocalY={portraitFocalY}
           collapsed={headerCollapsed}
           onOpenSheet={() => setSheetOpen(true)}
           controls={
@@ -795,11 +803,15 @@ export function ChatPanel({
           }
           titleSlot={
             // The scene chip rides the title line only when the line has room
-            // for it (container query); otherwise the title keeps the space.
+            // for it (container query); otherwise the title keeps the space. The
+            // gallery pill shares the scrim row now (M3), so a phone's title
+            // column is ~17rem: the chip waits for 20rem (tablets) instead of
+            // truncating both (Session 2 leftover). The memory door is on the
+            // top row either way.
             <div className="@container flex min-w-0 items-center gap-2">
               <HistoryDropdown characterRef={characterRef} chats={siblingChats} variant="scrim" />
               {scene ? (
-                <span className="hidden min-w-0 @min-[15rem]:flex">
+                <span className="hidden min-w-0 @min-[20rem]:flex">
                   <SceneChip line={scene} onClick={openMemory} />
                 </span>
               ) : null}

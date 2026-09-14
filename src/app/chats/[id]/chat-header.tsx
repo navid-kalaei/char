@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { FadeInImage } from "@/components/fade-in-image";
 import { IconButton } from "@/components/ui/icon-button";
+import { avatarObjectPosition } from "@/lib/characters/avatar-focal";
 
 /** How many tag chips the portrait/scrim shows — the sheet lists them all. */
 const PORTRAIT_TAG_LIMIT = 4;
@@ -18,6 +19,7 @@ const PORTRAIT_TAG_LIMIT = 4;
 export function PortraitPanel({
   name,
   avatarPath,
+  avatarFocalY,
   summary,
   tags,
   onOpenSheet,
@@ -25,6 +27,8 @@ export function PortraitPanel({
 }: {
   name: string;
   avatarPath: string;
+  /** Where the face sits (0–1 from the top); null = the shared default. */
+  avatarFocalY: number | null;
   summary: string;
   tags: string[];
   onOpenSheet: () => void;
@@ -51,6 +55,7 @@ export function PortraitPanel({
           alt=""
           fetchPriority="high"
           className="absolute inset-0 h-full w-full object-cover"
+          style={{ objectPosition: avatarObjectPosition(avatarFocalY) }}
         />
         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-background via-background/55 to-transparent px-[18px] pb-[18px] pt-[72px]">
           <span className="flex items-center gap-1.5 text-xl font-semibold text-foreground">
@@ -241,6 +246,7 @@ export function GalleryFilmstrip({
 export function MobileArtHeader({
   name,
   avatarPath,
+  avatarFocalY,
   onOpenSheet,
   controls,
   titleSlot,
@@ -249,6 +255,8 @@ export function MobileArtHeader({
 }: {
   name: string;
   avatarPath: string;
+  /** Where the face sits (0–1 from the top); null = the shared default (M1). */
+  avatarFocalY: number | null;
   onOpenSheet: () => void;
   /** Right side of the top scrim: persona chip, memory, ⋯ menu. */
   controls: React.ReactNode;
@@ -256,7 +264,10 @@ export function MobileArtHeader({
   titleSlot: React.ReactNode;
   /** The 44px glass gallery pill, bottom-right against the scrim (4c). It sits
    *  here rather than in `controls` because the frame anchors it to the ART, and
-   *  its live thumb needs the room the top control row does not have. */
+   *  its live thumb needs the room the top control row does not have. It rides
+   *  IN FLOW beside the name/title column, so the space it takes is always its
+   *  own width — a 3-digit count or a missing thumb can't slide under the name
+   *  (audit M3). */
   galleryPill?: React.ReactNode;
   /** Collapse to a compact bar while the reader scrolls up through history. */
   collapsed?: boolean;
@@ -277,9 +288,11 @@ export function MobileArtHeader({
         src={avatarPath}
         alt=""
         fetchPriority="high"
-        // Upper-quarter anchor keeps the face in this short strip of tall card
-        // art (center → torso, hard top → hair/headroom).
-        className="absolute inset-0 h-full w-full object-cover object-[center_20%]"
+        // A 210px strip of tall card art: anchor on the character's saved focal
+        // point (editor slider), else the default — a fixed 20% cut most cards
+        // at the forehead (audit M1).
+        className="absolute inset-0 h-full w-full object-cover"
+        style={{ objectPosition: avatarObjectPosition(avatarFocalY) }}
       />
       {/* Collapsed wash: the 52px art sliver alone is too busy behind text. */}
       <div
@@ -326,35 +339,24 @@ export function MobileArtHeader({
       </div>
       <div
         className={cn(
-          "absolute inset-x-0 bottom-0 bg-gradient-to-t from-background via-background/60 to-transparent px-4 pb-2 pt-11 transition-opacity duration-300 motion-reduce:transition-none",
-          // Clear the gallery pill (bottom-right, ~86px with its inset) so the
-          // title line and its `+` new-chat button are never drawn under it.
-          galleryPill ? "pr-24" : null,
+          "absolute inset-x-0 bottom-0 flex items-end gap-2 bg-gradient-to-t from-background via-background/60 to-transparent pb-2 pl-4 pr-2.5 pt-11 transition-opacity duration-300 motion-reduce:transition-none",
           collapsed && "opacity-0",
         )}
         inert={collapsed || undefined}
       >
-        <button
-          type="button"
-          onClick={onOpenSheet}
-          aria-label={`${name} — view character sheet`}
-          className="flex max-w-full items-center gap-1 text-[17px] font-semibold text-foreground"
-        >
-          <span className="truncate">{name}</span>
-          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-        </button>
-        {titleSlot}
-      </div>
-      {/* Plain wrapper: the pill inside stays absolutely positioned against the
-          header, and the wrapper's opacity still fades the whole subtree. */}
-      <div
-        className={cn(
-          "transition-opacity duration-300 motion-reduce:transition-none",
-          collapsed && "opacity-0",
-        )}
-        inert={collapsed || undefined}
-      >
-        {galleryPill}
+        <div className="min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={onOpenSheet}
+            aria-label={`${name} — view character sheet`}
+            className="flex max-w-full items-center gap-1 text-[17px] font-semibold text-foreground"
+          >
+            <span className="truncate">{name}</span>
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          </button>
+          {titleSlot}
+        </div>
+        {galleryPill ? <div className="shrink-0">{galleryPill}</div> : null}
       </div>
     </div>
   );
