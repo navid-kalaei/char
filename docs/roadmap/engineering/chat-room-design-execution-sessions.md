@@ -35,7 +35,7 @@ sessions and records what each one left behind.
 |---|---------|-----|-------|--------|------|--------|
 | 1 | Header vocabulary | H1 H2 H3 H4 H5 | Opus 5 | high | plan mode → /feature | ✅ |
 | 2 | Memory prominence + scene chip | H6 H7 M4 | Sonnet 5 | medium | /feature | ✅ |
-| 3 | One image rule | I1 I2 I3 | Sonnet 5 | medium | /feature | ⬜ |
+| 3 | One image rule | I1 I2 I3 | Sonnet 5 | medium | /feature | ✅ |
 | 4 | Mobile art crop + banner compaction | M1 M2 M3 B1 B2 | Opus 5 | medium | /feature | ⬜ |
 | 5 | Character sheet door + right-hand slot | S1 S2 S3 C1 | Opus 5 | medium | plan mode → /feature | ⬜ |
 | 6 | Zen reading surface | Z1 Z2 Z3 Z4 Z5 Z6 Z7 A4 | Fable 5.1 | high | plan mode → /feature | ⬜ |
@@ -195,7 +195,7 @@ what is tested vs not.
 
 ---
 
-## Session 3 — One image rule (I1 I2 I3) — ⬜
+## Session 3 — One image rule (I1 I2 I3) — ✅
 
 **Model:** Sonnet 5 · **Effort:** medium · **Mode:** /feature
 
@@ -249,7 +249,12 @@ leftovers under Session 3 (or "none"), commit the doc updates. Report honestly
 what is tested vs not.
 ```
 
-**Leftovers:** _(agent fills in)_
+**Leftovers:** (shipped 2026-09-14 as `e653ed384`, `6515d8809`, merged to `main` in `1aa942aab`)
+- **Two generate-tile looks now.** The gallery grid's Generate tile keeps its dashed neutral box with a violet wand (the spec only changed its behaviour). The filmstrip tile is filled violet with a label. One shared tile style would be a small follow-up.
+- **Spend per door, as designed.** The gallery Generate tile and the card-art "Make an image" pill enter the bar with an empty field, so the wand auto-derive runs. That is `image_prompt_from_scene`, metered, the same as the composer ✨ and the filmstrip tile. "Regenerate here" prefills the prompt, so the wand does not auto-start. Verified in the DB: the whole browse pass recorded exactly one task run (573 µUSD), from the single desktop Generate-tile entry.
+- **Not verified live:** the studio `?prompt=` deep link behind "Open in Studio ↗" (the href is asserted in tests and read in the DOM, but it was never clicked); real touch (390×844 was viewport emulation only); that the wand's derived text lands in the field (the screenshot caught the bar before the derive returned); pressing Generate (by rule).
+- **Unchanged, worth knowing:** the filmstrip is desktop-only and absent when the character has no images. On a phone, the in-room doors are the composer ✨, the "Visualize this moment" pill, and the gallery pill → Generate. Generating closes the gallery panel, and the user reopens it from the door to see the result.
+- **Browse gotcha (saved to memory `dev-browser-pass-account`):** drive an own dev server at `localhost:<port>`, not `127.0.0.1`. Next 16 blocks HMR from that origin, so the room never hydrates and every click silently does nothing.
 
 ---
 

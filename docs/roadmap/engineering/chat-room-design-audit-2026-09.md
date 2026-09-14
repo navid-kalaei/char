@@ -68,7 +68,7 @@ Each item: the owner's observation, what the code does today, the recommendation
   - **S3** Keep the footer "Open in editor →" as the door to the full page.
 
 ### P3 · Image generation behaves two ways  → **I1, I2, I3**
-- [ ] **Status:** open
+- [x] **Status:** resolved 2026-09-14 (Session 3) — gallery Generate tile + lightbox "Regenerate here"/"Make an image" flip the composer bar in place, "Open in Studio ↗" links, filled "Make image" filmstrip tile (`e653ed384`, `6515d8809`)
 - **Today (confirmed in code).**
   - *In-place composer bar* (`useChatImageMode.visualize`): composer ✨ Image,
     filmstrip ✨ tile, message-row "image" action, "Visualize this moment" nudge.
@@ -182,7 +182,7 @@ Each item: the owner's observation, what the code does today, the recommendation
 ### Portrait column and sheet
 - [ ] **C1** Portrait tag chips look clickable but are not. Either link to
   Discover by tag or reduce their visual weight.
-- [ ] **C2** See I3 (filmstrip ✨ tile reads as a placeholder).
+- [x] **C2** (✅ `6515d8809`, via I3) See I3 (filmstrip ✨ tile reads as a placeholder).
 - [ ] **C3** See S2 (sheet as a right-hand slot panel, not a modal).
 
 ### Transcript
@@ -249,9 +249,9 @@ Each item: the owner's observation, what the code does today, the recommendation
 | H5 | Header | Violet only for ✨ generation surfaces | P6 | ✅ `fdc2176c4` |
 | H6 | Header | Memory as a labelled button with live count | P7 | ✅ `e948fbde9` |
 | H7 | Header | Scene chip under the title as the memory door | P7 | ✅ `e948fbde9` |
-| I1 | Images | Gallery "Generate" tile → in-place bar | P3 | ⬜ |
-| I2 | Images | Lightbox pill → "Regenerate here" + "Open in Studio" | P3 | ⬜ |
-| I3 | Images | Filmstrip ✨ tile filled + labelled | P3 | ⬜ |
+| I1 | Images | Gallery "Generate" tile → in-place bar | P3 | ✅ `e653ed384` |
+| I2 | Images | Lightbox pill → "Regenerate here" + "Open in Studio" | P3 | ✅ `e653ed384` |
+| I3 | Images | Filmstrip ✨ tile filled + labelled | P3 | ✅ `6515d8809` |
 | S1 | Sheet | Visible "About" affordance on portrait/scrim + ⋯ row | P2 | ⬜ |
 | S2 | Sheet | Desktop sheet in the right-hand slot, no scrim | P2 | ⬜ |
 | S3 | Sheet | Keep editor link as the full-page door | P2 | ⬜ |
