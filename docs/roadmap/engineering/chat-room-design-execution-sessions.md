@@ -36,7 +36,7 @@ sessions and records what each one left behind.
 | 1 | Header vocabulary | H1 H2 H3 H4 H5 | Opus 5 | high | plan mode → /feature | ✅ |
 | 2 | Memory prominence + scene chip | H6 H7 M4 | Sonnet 5 | medium | /feature | ✅ |
 | 3 | One image rule | I1 I2 I3 | Sonnet 5 | medium | /feature | ✅ |
-| 4 | Mobile art crop + banner compaction | M1 M2 M3 B1 B2 | Opus 5 | medium | /feature | ⬜ |
+| 4 | Mobile art crop + banner compaction | M1 M2 M3 B1 B2 | Opus 5 | medium | /feature | ✅ |
 | 5 | Character sheet door + right-hand slot | S1 S2 S3 C1 | Opus 5 | medium | plan mode → /feature | ⬜ |
 | 6 | Zen reading surface | Z1 Z2 Z3 Z4 Z5 Z6 Z7 A4 | Fable 5.1 | high | plan mode → /feature | ⬜ |
 | 7 | ⋯ menu + shared popover primitive | N1 N2 A2 A3 A5 | Opus 5 | medium | /feature | ⬜ |
@@ -258,7 +258,7 @@ what is tested vs not.
 
 ---
 
-## Session 4 — Mobile art crop + banner compaction (M1 M2 M3 B1 B2) — ⬜
+## Session 4 — Mobile art crop + banner compaction (M1 M2 M3 B1 B2) — ✅
 
 **Model:** Opus 5 · **Effort:** medium · **Mode:** /feature
 
@@ -317,7 +317,33 @@ leftovers under Session 4 (or "none"), commit the doc updates. Report honestly
 what is tested vs not.
 ```
 
-**Leftovers:** _(agent fills in)_
+**Leftovers:** (shipped 2026-09-14 as `d869dceb5`, `ed92b6862`, `b8008c2a3`, `2161a1d73`, merged to `main` in `4b01388c3`)
+
+- **M1 shipped the full focal point, not the default-only fallback.** Migration 0088 adds a nullable `character_lineage.avatar_focal_y` (real, CHECK 0–1). Null means `DEFAULT_AVATAR_FOCAL_Y` = 0.35 (`src/lib/characters/avatar-focal.ts`).
+  - It lives on the lineage, not the card, so moving the crop never creates a version (no "v7 is available" banner). It is not on `character_avatar` either: those hash-keyed blobs are shared across users.
+  - Written only through `PATCH /api/characters/[id] { avatarFocalY }` → `setLineageAvatarFocalY`. That setter is owner-scoped and refuses tombstones. Tests: `test:character-store` (cross-user, range, tombstone, no history row) and `test:e2e:smoke` (400 range/type, 401, 404).
+  - The editor's "Chat crop" slider saves with the form's Save button. When only the crop changed, the PUT reports `changed: false` and the form says "Saved the chat crop."
+- **Where the focal point does not follow.**
+  - A clone or a public catalog view (`publicCardToCharacter`) starts at null. The crop is the viewer's own lineage preference.
+  - Replacing the avatar keeps the old value.
+  - A gallery image picked as the portrait (`portraitOverride`) uses the default crop.
+  - The desktop portrait column also reads it, but that column mostly crops horizontally, so the y value rarely shows.
+- **Migration gotcha.** drizzle-kit also emitted a drop/re-add of `image_render_task_origin`. 0086/0087 were hand-written with no snapshot, so it diffed against 0085. The DDL was removed from 0088 (it is already live); the 0088 snapshot is now current, so the next generate starts clean.
+- **The editor slider on phones is not verified.** The crop preview sits in the portrait column, which is `w-24` below `sm`, so the preview is ~96px wide there. The browse pass covered the editor at 1440 only. The crop preview block itself was checked by DOM `objectPosition` (35% → 60% → the room read `50% 60%`), not by a screenshot of the preview.
+- **M2 needed no change.** Measured at 360×780: top row `scrollWidth − clientWidth = 0`; controls are back · "+ persona" · memory · zen · ⋯.
+  - The QA account has no persona, so the dashed "+ persona" link (79×26) is what renders, not the avatar button.
+  - 44px is still only proven by the `pointer-coarse:` classes (no touch emulation on the browse CDP allowlist).
+- **M3: the pill no longer floats.** `MobileGalleryPill` lost its `absolute` offsets; the art header's bottom scrim is a flex row `[title column min-w-0 flex-1][pill shrink-0]`. At 360px the title column ends at 266px and the pill starts at 274px. A name injected at ~60 characters truncates. The old fixed `pr-24` is gone.
+- **Scene chip threshold 15rem → 20rem (the Session 2 leftover's decision).** With the pill in flow a phone's title column is ~17rem, so the chip is now hidden on phones and shows on tablets; the memory door is on the top row either way.
+- **B1 wording.** Each strip is one sentence. The version strip's second clause ("Your messages so far stay the same…") moved into the sentence's `title` tooltip.
+  - It is one line at 1440 (measured 34px) and at 390 (screenshot, not measured). At 360px "You're on v6 — v7 is available." wraps to two lines (45px), which is within the phone limit.
+  - The text buttons are 28px (36px on coarse pointers), not 44.
+- **B2 notes.**
+  - The "+N more" chip sits in the first strip's actions. Expanding shows the rest below it and the chip reads "Hide".
+  - The expanded state is not reset when a strip is dismissed.
+  - Both version strips still share one `updateDismissed` (pre-existing).
+  - Verified live with a seeded summary (restored to `''` after). The fork strip was **not** seen live: the QA account has no forked chat. `notice-stack.test.tsx` covers folding and expanding with generic strips, not the real fork markup.
+- **Zen still renders the stack.** Z3 (dim or hide the banners in zen) is Session 6's call.
 
 ---
 

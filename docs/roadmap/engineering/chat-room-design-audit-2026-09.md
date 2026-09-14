@@ -167,11 +167,11 @@ Each item: the owner's observation, what the code does today, the recommendation
 ## 2. Additional findings
 
 ### Header and banners
-- [ ] **B1** The version banner ("You're on v6 — v7 is available…") sits between
+- [x] **B1** (✅ `2161a1d73` — one-sentence strip, "Use latest"/"Chat with vN →" text button, ✕; one line from sm, two at most on a phone) The version banner ("You're on v6 — v7 is available…") sits between
   header and transcript on every load until dismissed; ~110px tall on mobile.
   Make it a compact one-liner with a single "Use latest" text link, or fold it
   into the history chip as a badge.
-- [ ] **B2** "Story so far (auto-summary)" `<details>`, the fork strip and the
+- [x] **B2** (✅ `2161a1d73` — `NoticeStack`: version > upstream > fork > summary, one visible, the rest behind a "+N more" chip) "Story so far (auto-summary)" `<details>`, the fork strip and the
   version/upstream banners stack, so one chat can carry three strips above the
   first message. Cap at one visible strip; the rest go behind the chat title.
 - [ ] **B3** At 1440 the title chip is far left and the controls far right,
@@ -209,13 +209,13 @@ Each item: the owner's observation, what the code does today, the recommendation
   (greyed) above the bar so users trust it survived.
 
 ### Mobile
-- [ ] **M1** Art header crops with `object-[center_20%]`; on this card that is
+- [x] **M1** (✅ `d869dceb5` `ed92b6862` `b8008c2a3` — nullable `character_lineage.avatar_focal_y`, "Chat crop" slider in the editor, default 0.35) Art header crops with `object-[center_20%]`; on this card that is
   forehead and hair only (`mobile.png`). Use a per-avatar focal point saved in
   the editor, or default to `center 35%`.
-- [ ] **M2** Top scrim row holds five controls on 390px (back, persona, ⓘ,
+- [x] **M2** (✅ already satisfied by Session 1; measured no overflow at 360px) Top scrim row holds five controls on 390px (back, persona, ⓘ,
   gallery, ⋯) and the persona pill dominates. After H3/H4: back · persona
   avatar · memory · zen · ⋯.
-- [ ] **M3** The gallery pill overlaps the name/title line when the title is
+- [x] **M3** (✅ `b8008c2a3` — the pill rides in flow beside the title column, so the reserved space is its own width) The gallery pill overlaps the name/title line when the title is
   long. Give the bottom scrim right padding equal to the pill width.
 - [x] **M4** (✅ `a207da6f1` — "Remember" / "Set scene" row under the memory drawer header) The composer hint is hidden on mobile, so the typed
   `(remember: …)` / `(scene: …)` / `(forget: …)` commands are undiscoverable
@@ -258,11 +258,11 @@ Each item: the owner's observation, what the code does today, the recommendation
 | Z1–Z7 | Zen | Reading surface: measure, type, dimmed chrome, hover strip, cinematic, motion | P8 | ⬜ |
 | N1 | Menu | Grouped + labelled ⋯ menu | P9 | ⬜ |
 | N2 | Menu | Model display name, not id | P9 | ⬜ |
-| B1–B4 | Banners | Compact version banner, one strip max, centred title, richer history rows | — | ⬜ |
+| B1–B4 | Banners | Compact version banner, one strip max, centred title, richer history rows | — | ⬜ (B1 B2 ✅ `2161a1d73`) |
 | C1 | Portrait | Tag chips: link or de-emphasise | — | ⬜ |
 | T1–T5 | Transcript | Action split, swipe pill, avatar repeat, italic dialogue, empty state | — | ⬜ |
 | K1–K3 | Composer | Hint once, label at lg+, draft visible in image mode | — | ⬜ |
-| M1–M4 | Mobile | Focal point, scrim row, pill overlap, memory commands | — | ⬜ (M4 ✅ `a207da6f1`) |
+| M1–M4 | Mobile | Focal point, scrim row, pill overlap, memory commands | — | ✅ M1 `d869dceb5` `ed92b6862` `b8008c2a3` · M2 (Session 1) · M3 `b8008c2a3` · M4 `a207da6f1` |
 | A1–A5 | A11y/primitives | Context failed state, shared popover, ConfirmDialog, zen exit focus, inline error | — | ⬜ |
 
 ---
