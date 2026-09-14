@@ -5,7 +5,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { sceneLine } from "@/lib/memory/remember-fact";
-import { MemoryButton, SceneChip } from "./chat-header";
+import { GalleryFilmstrip, MemoryButton, SceneChip } from "./chat-header";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ back: vi.fn(), push: vi.fn() }) }));
 
@@ -57,5 +57,26 @@ describe("scene chip", () => {
     render(<SceneChip line="Skerry Point lighthouse · night" onClick={onClick} />);
     fireEvent.click(screen.getByRole("button", { name: /Skerry Point lighthouse · night/ }));
     expect(onClick).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("filmstrip ✨ tile (audit I3)", () => {
+  it("is a labelled action that flips the composer bar, not an empty slot", () => {
+    const onGenerate = vi.fn();
+    render(
+      <GalleryFilmstrip
+        images={[]}
+        unseenIds={new Set()}
+        pending={1}
+        onOpenImage={vi.fn()}
+        onOpenAll={vi.fn()}
+        onGenerate={onGenerate}
+      />
+    );
+    const tile = screen.getByRole("button", { name: "Generate an image" });
+    expect(tile).toHaveTextContent("Make image");
+    expect(tile.className).not.toContain("border-dashed");
+    fireEvent.click(tile);
+    expect(onGenerate).toHaveBeenCalledTimes(1);
   });
 });

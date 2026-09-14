@@ -1297,6 +1297,8 @@ export function ChatPanel({
           cardArt={avatarPath}
           currentPortrait={portraitSrc}
           onUsePortrait={(src) => setPortraitOverride(src === avatarPath ? null : src)}
+          onGenerate={image.visualize}
+          onRegenerate={image.regenerate}
           studioHref={studioUrl(characterRef)}
           data={galleryData}
           openImageId={galleryImageId}

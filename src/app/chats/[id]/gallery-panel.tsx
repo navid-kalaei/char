@@ -9,11 +9,15 @@
 // plumbing is net-new and hasn't shipped) — and "Yours" is the viewer's own
 // private generations for this character, read through the SAME
 // `GET /api/images` the studio/library use. ✨ Generate is the first cell of
-// Yours, in the same shape as its results; it deep-links to the studio, which
-// owns generation. "Use as chat portrait" swaps the portrait art for THIS
-// SESSION only (the frame's caption; nothing is persisted). In the lightbox the
-// bottom pill is generation (matching the studio's viewer) and the ⋯ menu holds
-// the per-image actions — portrait swap, download, delete (red only on confirm).
+// Yours, in the same shape as its results. Inside the room generation happens
+// IN PLACE (audit P3): the tile closes the panel and flips the composer bar
+// (`onGenerate` = the chat's `visualize`), and the lightbox pill prefills that
+// bar with the image's prompt (`onRegenerate`). This panel never generates and
+// never navigates to do it — the studio is one explicit "Open in Studio ↗" link
+// away (footer + beside the pill). "Use as chat portrait" swaps the portrait art
+// for THIS SESSION only (the frame's caption; nothing is persisted). The ⋯ menu
+// holds the per-image actions — portrait swap, download, delete (red only on
+// confirm).
 
 import * as React from "react";
 import Link from "next/link";
@@ -80,6 +84,8 @@ export function GalleryPanel({
   cardArt,
   currentPortrait,
   onUsePortrait,
+  onGenerate,
+  onRegenerate,
   studioHref,
   data,
   openImageId = null,
@@ -94,6 +100,11 @@ export function GalleryPanel({
   currentPortrait: string;
   /** Session-only portrait swap (10a caption). */
   onUsePortrait: (src: string) => void;
+  /** Flip the composer bar into image mode from the scene (`visualize`). */
+  onGenerate: () => void;
+  /** Flip the composer bar with this prompt already in the field. */
+  onRegenerate: (prompt: string) => void;
+  /** The explicit "Open in Studio ↗" door — never the in-room generate path. */
   studioHref: string;
   /** The viewer's own generations, fetched once by chat-panel (it also drives
    *  the header door's count). */
@@ -177,6 +188,19 @@ export function GalleryPanel({
     }
   }
 
+  // The panel (and its lightbox) closes first so the flipped bar is visible —
+  // on mobile the panel covers the whole screen.
+  const generateHere = (prompt?: string) => {
+    onClose();
+    if (prompt) onRegenerate(prompt);
+    else onGenerate();
+  };
+  const studioLink = (href: string, className: string) => (
+    <Link href={href} className={className}>
+      {"Open in Studio \u2197"}
+    </Link>
+  );
+
   const segTab = (active: boolean) =>
     cn(
       "flex-1 whitespace-nowrap rounded-7 px-2 py-1.5 text-center text-[11.5px] font-medium transition-colors",
@@ -254,14 +278,16 @@ export function GalleryPanel({
           <div className="grid grid-cols-3 gap-2">
             {segment === "mine" ? (
               // Generate leads the grid — an action in the same shape as its
-              // results (11a). Violet = the AI wand.
-              <Link
-                href={studioHref}
+              // results (11a). Violet = the AI wand. It is a door to the
+              // composer bar, same as the filmstrip ✨ tile (audit I1).
+              <button
+                type="button"
+                onClick={() => generateHere()}
                 className="flex aspect-[3/4] flex-col items-center justify-center gap-1 rounded-11 border border-dashed border-border text-center text-[10px] text-muted-foreground transition-colors hover:border-remix/50 hover:text-foreground"
               >
                 <Wand2 className="h-4 w-4 text-remix" aria-hidden />
                 {"Generate"}
-              </Link>
+              </button>
             ) : null}
             {shown.map((img, i) => {
               const inChat = img.src === currentPortrait;
@@ -317,6 +343,10 @@ export function GalleryPanel({
               {"No delete here — this art belongs to the character card."}
             </p>
           )}
+          {studioLink(
+            studioHref,
+            "mt-2 inline-block font-medium text-foreground/80 underline-offset-2 hover:text-foreground hover:underline",
+          )}
         </div>
       </div>
 
@@ -347,20 +377,26 @@ export function GalleryPanel({
               </span>
             ) : undefined
           }
-          // The bottom pill is the GENERATE action everywhere else images are
-          // viewed (studio canvas/viewer): one violet "more like this" that
-          // deep-links to the studio. Portrait/download/delete live in ⋯.
+          // The bottom pill is the GENERATE action, and in the room that means
+          // the composer bar (audit I2): your image's prompt prefilled, or a
+          // fresh scene-derived one for card art. The studio is the small
+          // secondary link beside it. Portrait/download/delete live in ⋯.
           action={
-            <Link
-              href={
+            <span className="flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => generateHere(viewing.own?.prompt)}
+                className="inline-flex min-h-11 items-center rounded-full border border-remix/50 bg-remix-deep/90 px-4 text-xs font-medium text-white transition-colors hover:bg-remix-deep"
+              >
+                {viewing.own ? "\u2728 Regenerate here" : "\u2728 Make an image"}
+              </button>
+              {studioLink(
                 viewing.own
                   ? `${studioHref}?prompt=${encodeURIComponent(viewing.own.prompt)}`
-                  : studioHref
-              }
-              className="inline-flex min-h-11 items-center rounded-full border border-remix/50 bg-remix-deep/90 px-4 text-xs font-medium text-white transition-colors hover:bg-remix-deep"
-            >
-              {viewing.own ? "\u2728 More like this" : "\u2728 Generate"}
-            </Link>
+                  : studioHref,
+                "text-xs text-white/75 underline-offset-2 hover:text-white hover:underline",
+              )}
+            </span>
           }
           topExtra={
             <LightboxMenu
