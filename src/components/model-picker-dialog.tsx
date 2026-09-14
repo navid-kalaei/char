@@ -58,7 +58,8 @@ export function ModelPickerDialog({
   activeModel: string;
   initialFavorites: ModelRef[];
   initialRecents: ModelRef[];
-  onApplied: (data: AppliedConnection) => void;
+  /** `modelName` is the label this picker showed for the model (catalog name, else id). */
+  onApplied: (data: AppliedConnection, modelName: string) => void;
 }) {
   const mounted = useIsClient();
   const [query, setQuery] = useState("");
@@ -126,7 +127,10 @@ export function ModelPickerDialog({
           payload,
           AppliedConnectionSchema
         );
-        onApplied(data);
+        // The label this picker shows for the model (audit N2) — so the ⋯ hint
+        // never falls back to an internal catalog id like `char-deep-0813`.
+        const name = bySource[data.source]?.models.find((m) => m.id === data.model)?.name;
+        onApplied(data, name || data.model);
         onClose();
       } catch {
         // Leave the prior selection intact; surface nothing — the pill is unchanged.
@@ -134,7 +138,7 @@ export function ModelPickerDialog({
         setBusy(false);
       }
     },
-    [busy, onApplied, onClose]
+    [busy, bySource, onApplied, onClose]
   );
 
   const selectRow = useCallback(

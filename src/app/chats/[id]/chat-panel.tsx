@@ -110,6 +110,9 @@ export interface ConnectionInfo {
   activeSource: string;
   activeSourceLabel: string;
   activeModel: string;
+  /** The model's catalog display name (what the model picker shows), resolved
+   *  on the server — the ⋯ hint must never show an internal id (audit N2). */
+  activeModelName: string;
   favorites: ModelRef[];
   recents: ModelRef[];
 }
@@ -290,9 +293,10 @@ export function ChatPanel({
     profileId: connection.activeProfileId,
     source: connection.activeSource,
     model: connection.activeModel,
+    modelName: connection.activeModelName,
   });
-  function onConnectionApplied(data: AppliedConnection) {
-    setConn({ profileId: data.activeProfileId, source: data.source, model: data.model });
+  function onConnectionApplied(data: AppliedConnection, modelName: string) {
+    setConn({ profileId: data.activeProfileId, source: data.source, model: data.model, modelName });
     // Refresh server components so anything reading the connection (e.g. an
     // error banner's settings hint, the recents list) reconciles with the switch.
     router.refresh();
@@ -727,7 +731,7 @@ export function ChatPanel({
       characterRef={characterRef}
       chatRef={chatRef}
       currentTitle={currentTitle}
-      currentModel={conn.model}
+      currentModelName={conn.modelName}
       replyTokens={replyTokens}
       onOpenConnection={() => setConnOpen(true)}
       onChanged={() => router.refresh()}

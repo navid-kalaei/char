@@ -27,6 +27,7 @@ import {
 } from "@/lib/lorebooks/lorebooks";
 import { readEffectiveSettings } from "@/lib/settings/settings";
 import { getProvider } from "@/lib/connection/providers";
+import { getPublicCatalog } from "@/lib/billing/char-catalog";
 import { resolveChatCreditGate } from "@/lib/billing/chat-billing";
 import { applyTemplating } from "@/lib/prompts/templating";
 import { resolveUserName } from "@/lib/prompts/speaker-names";
@@ -338,6 +339,7 @@ export async function ChatRoom({ lineageId, requestedChatId }: ChatRoomProps) {
           activeSourceLabel:
             getProvider(settings.connection.source)?.label ?? settings.connection.source,
           activeModel: settings.connection.model,
+          activeModelName: await modelDisplayName(settings.connection.source, settings.connection.model),
           favorites: settings.favoriteModels,
           recents: settings.recentModels.map((r) => ({ source: r.source, model: r.model })),
         }}
@@ -351,6 +353,16 @@ export async function ChatRoom({ lineageId, requestedChatId }: ChatRoomProps) {
       />
     </main>
   );
+}
+
+/** The label the model picker shows for the active model (audit N2): the
+ *  managed catalog's display name, else the id. A BYOK id is the provider's own
+ *  public id, so it is already what the picker shows when a list has no name.
+ *  A catalog outage degrades to the id, never a broken room. */
+async function modelDisplayName(source: string, model: string): Promise<string> {
+  if (!getProvider(source)?.managed) return model;
+  const catalog = await getPublicCatalog().catch(() => []);
+  return catalog.find((m) => m.id === model)?.name || model;
 }
 
 /** One line's worth of a message for the publish preview card. */
