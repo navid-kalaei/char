@@ -88,6 +88,31 @@ async function main() {
   check("remove: pointer gone", !(await store.listOwned(USER_A)).some((o) => o.cardId === idOther));
   check("remove: shared record untouched", (await store.getCard(idOther)) !== null);
 
+  // --- avatar focal point (audit M1): owner-scoped, range-checked, no version --
+  {
+    const { id: lin } = await store.createLineage(USER_A, idSera1, "created", 4000);
+    check("focal: unset reads as null", (await store.getLineage(USER_A, lin))?.avatarFocalY === null);
+    check("focal: owner set returns true", await store.setLineageAvatarFocalY(USER_A, lin, 0.6));
+    const after = await store.getLineage(USER_A, lin);
+    check("focal: owner set persists", Math.abs((after?.avatarFocalY ?? -1) - 0.6) < 1e-6);
+    check("focal: no new history row (not a version)", (await store.listLineageHistory(lin)).length === 1);
+    check("focal: B cannot set A's lineage", !(await store.setLineageAvatarFocalY(USER_B, lin, 0.1)));
+    const untouched = await store.getLineage(USER_A, lin);
+    check("focal: A's value survives B's attempt", Math.abs((untouched?.avatarFocalY ?? -1) - 0.6) < 1e-6);
+    let rangeThrew = false;
+    try {
+      await store.setLineageAvatarFocalY(USER_A, lin, 1.5);
+    } catch {
+      rangeThrew = true;
+    }
+    check("focal: out-of-range value rejected", rangeThrew);
+    check("focal: owner clear to null", await store.setLineageAvatarFocalY(USER_A, lin, null));
+    check("focal: cleared reads as null", (await store.getLineage(USER_A, lin))?.avatarFocalY === null);
+    await store.tombstoneLineage(USER_A, lin, 4100);
+    check("focal: a tombstoned lineage is not settable", !(await store.setLineageAvatarFocalY(USER_A, lin, 0.5)));
+    await store.deleteLineage(USER_A, lin);
+  }
+
   // --- deleteLineage cross-user IDOR (fragility audit Tier 0 / item 0) -------
   // A's lineage carries history rows + a label in child tables that have NO
   // userId column and NO FK cascade. A `lineageId`-keyed delete by another user

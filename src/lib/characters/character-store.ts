@@ -28,6 +28,7 @@ import {
   characterCardLabel,
 } from "@/db/index";
 import { parseOrThrow } from "@/lib/validation";
+import { AvatarFocalYSchema } from "@/lib/characters/avatar-focal";
 
 // Card validation backstop. The card is an EXTERNAL V2/V3 interchange document
 // (already metadata-allowlisted at import by card-sanitizer); this only enforces
@@ -255,6 +256,8 @@ export interface Lineage {
    *  the row survives so its kept conversations stay addressable. Never a
    *  character on any surface — see `listLineages` / `resolveLineageRef`. */
   deletedAt: number | null;
+  /** Avatar focal point (0–1 from the top); null = the shared default. */
+  avatarFocalY: number | null;
 }
 
 export interface LineageHistoryEntry {
@@ -272,6 +275,7 @@ const lineageCols = {
   tagsOverride: characterLineage.tagsOverride,
   addedAt: characterLineage.addedAt,
   deletedAt: characterLineage.deletedAt,
+  avatarFocalY: characterLineage.avatarFocalY,
 };
 
 function rowToLineage(r: {
@@ -283,6 +287,7 @@ function rowToLineage(r: {
   tagsOverride: string[] | null;
   addedAt: number;
   deletedAt: number | null;
+  avatarFocalY: number | null;
 }): Lineage {
   return {
     id: r.id,
@@ -292,6 +297,7 @@ function rowToLineage(r: {
     source: r.source as OwnedSource,
     addedAt: r.addedAt,
     deletedAt: r.deletedAt,
+    avatarFocalY: r.avatarFocalY,
     ...(r.tagsOverride ? { tagsOverride: r.tagsOverride } : {}),
   };
 }
@@ -587,6 +593,29 @@ export async function setLineageTags(
     .update(characterLineage)
     .set({ tagsOverride: value })
     .where(and(eq(characterLineage.userId, userId), eq(characterLineage.id, lineageId)));
+}
+
+/** Set (or clear, with null) where the avatar's face sits. Not a snapshot —
+ *  the crop is display, so no version is written. Returns false when the
+ *  caller doesn't own a live lineage (the route's 404). */
+export async function setLineageAvatarFocalY(
+  userId: string,
+  lineageId: string,
+  focalY: number | null
+): Promise<boolean> {
+  const value = focalY === null ? null : parseOrThrow(AvatarFocalYSchema, focalY, "avatar_focal_y");
+  const rows = await db
+    .update(characterLineage)
+    .set({ avatarFocalY: value })
+    .where(
+      and(
+        eq(characterLineage.userId, userId),
+        eq(characterLineage.id, lineageId),
+        isNull(characterLineage.deletedAt),
+      ),
+    )
+    .returning({ id: characterLineage.id });
+  return rows.length > 0;
 }
 
 /** Thrown by `deleteLineage` when the lineage isn't owned by the caller. The

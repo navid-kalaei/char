@@ -103,6 +103,9 @@ export interface Character {
    *  `hash` — the "is this image already the avatar" check. Set on
    *  lineage-backed reads (`recordToCharacter`); absent on ST-entry views. */
   avatarHash?: string | null;
+  /** Where the face sits in the avatar, 0–1 from the top (lineage-backed reads
+   *  only; null/absent = `DEFAULT_AVATAR_FOCAL_Y`). */
+  avatarFocalY?: number | null;
   /** Card tags (admin/creator set, e.g. "Fantasy"), for themed rows. May be empty. */
   tags: string[];
   /** Creator/admin "favorite" flag — surfaces a card as a staff pick. */
@@ -514,6 +517,7 @@ function recordToCharacter(
   // Derived from the row rather than passed in: every caller already hands over
   // the lineage, so a tombstone can never be forgotten at one of them.
   ch.deleted = lineage.deletedAt != null;
+  ch.avatarFocalY = lineage.avatarFocalY;
   if (lineage.tagsOverride) ch.tags = lineage.tagsOverride;
   return ch;
 }
@@ -537,6 +541,8 @@ export function publicCardToCharacter(
       // A catalog entry is never tombstoned through this path — removal goes
       // through the §5 cascade, not a lineage delete.
       deletedAt: null,
+      // A viewer's crop preference lives on THEIR lineage; a catalog view has none.
+      avatarFocalY: null,
       // The catalog publicId already IS a humane short id (§7.1), so the
       // synthetic lineage's alias is itself.
       shortId: entry.publicId,

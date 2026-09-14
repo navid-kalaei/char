@@ -1,4 +1,4 @@
-import { pgTable, index, uniqueIndex, primaryKey, foreignKey, check, text, jsonb, bigint, integer, boolean } from "drizzle-orm/pg-core";
+import { pgTable, index, uniqueIndex, primaryKey, foreignKey, check, text, jsonb, bigint, integer, boolean, real } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { REMOVAL_KIND_LIST, STORED_VERDICT_LIST } from "./check-lists";
 
@@ -93,6 +93,14 @@ export const characterLineage = pgTable(
      * chat pages are the only two that do.
      */
     deletedAt: bigint("deleted_at", { mode: "number" }),
+    /**
+     * Where the face sits in the avatar, as a 0–1 fraction from the top (CSS
+     * `object-position` y). Crops that show a short band of tall card art (the
+     * mobile chat art header) anchor on it. Null = `DEFAULT_AVATAR_FOCAL_Y`.
+     * On the LINEAGE, not the card: moving the crop is not a new version, and
+     * not on `character_avatar`, whose hash-keyed blobs are shared across users.
+     */
+    avatarFocalY: real("avatar_focal_y"),
   },
   (table) => [
     // The lineage's CURRENT snapshot. Same reasoning as the pointer above: a
@@ -115,6 +123,10 @@ export const characterLineage = pgTable(
     // publish path seq-scans every lineage on the platform (EXPLAIN'd at 200k
     // rows: 11.7 ms → 0.03 ms, fragility rule 14).
     index("character_lineage_current_card_idx").on(table.currentCardId),
+    check(
+      "character_lineage_avatar_focal_y_range",
+      sql`(avatar_focal_y IS NULL) OR (avatar_focal_y >= 0 AND avatar_focal_y <= 1)`,
+    ),
     check(
       "character_lineage_tags_arr",
       sql`(tags_override IS NULL) OR (jsonb_typeof(tags_override) = 'array'::text)`,
