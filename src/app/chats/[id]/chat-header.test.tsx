@@ -1,0 +1,61 @@
+// Pins the memory door's rule-13 contract (audit H6/H7): the header count badge is
+// the LIVE entity count, a null count (loading or FAILED fetch) renders no number
+// — never a fake 0 — and the scene line is absent, not empty, with no scene.
+
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { sceneLine } from "@/lib/memory/remember-fact";
+import { MemoryButton, SceneChip } from "./chat-header";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ back: vi.fn(), push: vi.fn() }) }));
+
+function renderButton(props: Partial<React.ComponentProps<typeof MemoryButton>> = {}) {
+  return render(
+    <MemoryButton count={null} loreError={false} loreCount={0} open={false} onClick={vi.fn()} {...props} />
+  );
+}
+
+describe("MemoryButton", () => {
+  it("desktop: labelled, with the live count as its badge", () => {
+    renderButton({ count: 12 });
+    const btn = screen.getByRole("button", { name: "Memory — 12 remembered" });
+    expect(btn).toHaveTextContent("Memory");
+    expect(screen.getByTestId("memory-count")).toHaveTextContent("12");
+  });
+
+  it("a failed/loading fetch (null) shows no number — never 0", () => {
+    renderButton({ count: null });
+    expect(screen.queryByTestId("memory-count")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Memory" })).not.toHaveTextContent("0");
+  });
+
+  it("a loaded empty memory is an honest 0, distinct from a failure", () => {
+    renderButton({ count: 0 });
+    expect(screen.getByTestId("memory-count")).toHaveTextContent("0");
+  });
+
+  it("mobile scrim: icon only, same badge, lore failure still named", () => {
+    renderButton({ count: 3, variant: "scrim", loreError: true });
+    const btn = screen.getByRole("button", { name: "Memory — 3 remembered · couldn’t load lore" });
+    expect(btn).not.toHaveTextContent("Memory");
+    expect(screen.getByTestId("memory-count")).toHaveTextContent("3");
+  });
+});
+
+describe("scene chip", () => {
+  it("sceneLine joins location and time, and is null with nothing to say", () => {
+    expect(sceneLine({ location: "Skerry Point lighthouse", time: "night" })).toBe(
+      "Skerry Point lighthouse · night"
+    );
+    expect(sceneLine({ location: "The docks" })).toBe("The docks");
+    expect(sceneLine({ location: "  ", time: "" })).toBeNull();
+    expect(sceneLine(null)).toBeNull();
+  });
+
+  it("is a button that opens memory", () => {
+    const onClick = vi.fn();
+    render(<SceneChip line="Skerry Point lighthouse · night" onClick={onClick} />);
+    fireEvent.click(screen.getByRole("button", { name: /Skerry Point lighthouse · night/ }));
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+});
