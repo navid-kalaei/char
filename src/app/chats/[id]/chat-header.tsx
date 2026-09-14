@@ -8,13 +8,14 @@ import { FadeInImage } from "@/components/fade-in-image";
 import { IconButton } from "@/components/ui/icon-button";
 import { avatarObjectPosition } from "@/lib/characters/avatar-focal";
 
-/** How many tag chips the portrait/scrim shows — the sheet lists them all. */
+/** How many tags the portrait shows — the sheet lists them all. */
 const PORTRAIT_TAG_LIMIT = 4;
 
 /**
  * Desktop (lg+) portrait panel: the character's card art as a full-height
- * column. The WHOLE panel is one button that opens the character sheet — no
- * other affordance. Art is display-only (changed only in the editor).
+ * column. The WHOLE panel is one button that opens the character sheet; a
+ * hover/focus overlay ("View character") says so (audit S1). Art is display-only
+ * (changed only in the editor).
  */
 export function PortraitPanel({
   name,
@@ -48,7 +49,7 @@ export function PortraitPanel({
         type="button"
         onClick={onOpenSheet}
         aria-label={`${name} — view character sheet`}
-        className="absolute inset-0 h-full w-full text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className="group absolute inset-0 h-full w-full text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <FadeInImage
           src={avatarPath}
@@ -57,6 +58,18 @@ export function PortraitPanel({
           className="absolute inset-0 h-full w-full object-cover"
           style={{ objectPosition: avatarObjectPosition(avatarFocalY) }}
         />
+        {/* S1: the portrait read as a poster, not a button. Hover (or keyboard
+            focus) dims the art and names what the tap does. */}
+        <span
+          aria-hidden
+          data-testid="portrait-overlay"
+          className="absolute inset-0 flex items-center justify-center bg-black/0 opacity-0 transition duration-200 group-hover:bg-black/30 group-hover:opacity-100 group-focus-visible:bg-black/30 group-focus-visible:opacity-100 motion-reduce:transition-none"
+        >
+          <span className="flex items-center gap-1 rounded-full border border-white/20 bg-black/55 px-3.5 py-1.5 text-[13px] font-medium text-white backdrop-blur-sm">
+            {"View character"}
+            <ChevronRight className="h-3.5 w-3.5" />
+          </span>
+        </span>
         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-background via-background/55 to-transparent px-[18px] pb-[18px] pt-[72px]">
           <span className="flex items-center gap-1.5 text-xl font-semibold text-foreground">
             <span className="truncate">{name}</span>
@@ -67,17 +80,13 @@ export function PortraitPanel({
               {summary}
             </p>
           ) : null}
+          {/* C1: plain text, not chips. They sit INSIDE the sheet button, so a
+              chip that looked tappable could never be a link (no <a> in a
+              <button>) — it only competed with the door it lives in. */}
           {tags.length > 0 ? (
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {tags.slice(0, PORTRAIT_TAG_LIMIT).map((t) => (
-                <span
-                  key={t}
-                  className="rounded-full border bg-accent/80 px-2.5 py-0.5 text-[11px] text-foreground/90"
-                >
-                  {t}
-                </span>
-              ))}
-            </div>
+            <p data-testid="portrait-tags" className="mt-1.5 line-clamp-1 text-[11px] text-muted-foreground">
+              {tags.slice(0, PORTRAIT_TAG_LIMIT).join(" · ")}
+            </p>
           ) : null}
         </div>
       </button>
@@ -345,15 +354,31 @@ export function MobileArtHeader({
         inert={collapsed || undefined}
       >
         <div className="min-w-0 flex-1">
-          <button
-            type="button"
-            onClick={onOpenSheet}
-            aria-label={`${name} — view character sheet`}
-            className="flex max-w-full items-center gap-1 text-[17px] font-semibold text-foreground"
-          >
-            <span className="truncate">{name}</span>
-            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-          </button>
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={onOpenSheet}
+              aria-label={`${name} — view character sheet`}
+              className="flex min-w-0 items-center gap-1 text-[17px] font-semibold text-foreground"
+            >
+              <span className="truncate">{name}</span>
+              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            </button>
+            {/* S1: a persistent, labelled door — the chevron alone went unseen.
+                28px glass pill; on touch the hit box grows to 44px (min-h-11)
+                without growing the row (-my-2). */}
+            <button
+              type="button"
+              onClick={onOpenSheet}
+              aria-label={`About ${name}`}
+              data-attr="chat:about-pill"
+              className="flex shrink-0 items-center pointer-coarse:-my-2 pointer-coarse:min-h-11"
+            >
+              <span className="flex h-7 items-center rounded-full border border-white/15 bg-background/60 px-2.5 text-[12px] font-medium text-foreground backdrop-blur-sm">
+                {"About"}
+              </span>
+            </button>
+          </div>
           {titleSlot}
         </div>
         {galleryPill ? <div className="shrink-0">{galleryPill}</div> : null}

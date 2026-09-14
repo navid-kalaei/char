@@ -5,7 +5,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { sceneLine } from "@/lib/memory/remember-fact";
-import { GalleryFilmstrip, MemoryButton, MobileArtHeader, SceneChip } from "./chat-header";
+import { GalleryFilmstrip, MemoryButton, MobileArtHeader, PortraitPanel, SceneChip } from "./chat-header";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ back: vi.fn(), push: vi.fn() }) }));
 
@@ -114,5 +114,52 @@ describe("MobileArtHeader", () => {
     expect(pillSlot).toHaveClass("shrink-0");
     expect(titleCol).toHaveClass("min-w-0", "flex-1");
     expect(pillSlot?.parentElement).not.toHaveClass("pr-24");
+  });
+});
+
+describe("character sheet doors (audit S1/C1)", () => {
+  it("desktop portrait: ONE button carrying a 'View character' overlay; tags are plain text", () => {
+    const onOpenSheet = vi.fn();
+    const { container } = render(
+      <PortraitPanel
+        name="Sander Yeo"
+        avatarPath="/a.png"
+        avatarFocalY={null}
+        summary="Keeps the light"
+        tags={["drift-mail", "quiet-uncanny", "coastal-isolation", "bottle-catalogue", "lighthouse-keeper"]}
+        onOpenSheet={onOpenSheet}
+      />
+    );
+    const buttons = screen.getAllByRole("button");
+    expect(buttons).toHaveLength(1);
+    expect(screen.getByTestId("portrait-overlay")).toHaveTextContent("View character");
+    // C1: no chip pretends to be a link — and a link could not live in the button.
+    expect(container.querySelector("a")).toBeNull();
+    expect(screen.getByTestId("portrait-tags")).toHaveTextContent(
+      "drift-mail · quiet-uncanny · coastal-isolation · bottle-catalogue"
+    );
+    expect(screen.getByTestId("portrait-tags")).not.toHaveTextContent("lighthouse-keeper");
+    fireEvent.click(screen.getByRole("button", { name: "Sander Yeo — view character sheet" }));
+    expect(onOpenSheet).toHaveBeenCalledTimes(1);
+  });
+
+  it("mobile scrim: a persistent About pill beside the name opens the sheet", () => {
+    const onOpenSheet = vi.fn();
+    render(
+      <MobileArtHeader
+        name="Sander Yeo"
+        avatarPath="/a.png"
+        avatarFocalY={null}
+        onOpenSheet={onOpenSheet}
+        controls={null}
+        titleSlot={null}
+      />
+    );
+    const pill = screen.getByRole("button", { name: "About Sander Yeo" });
+    expect(pill).toHaveTextContent("About");
+    // 44px on touch without growing the scrim row.
+    expect(pill).toHaveClass("pointer-coarse:min-h-11", "pointer-coarse:-my-2");
+    fireEvent.click(pill);
+    expect(onOpenSheet).toHaveBeenCalledTimes(1);
   });
 });
