@@ -117,7 +117,7 @@ Each item: the owner's observation, what the code does today, the recommendation
     Gallery stays but neutral.
 
 ### P7 · Memory button is too small  → **H6, H7**
-- [ ] **Status:** open
+- [x] **Status:** resolved 2026-09-14 (Session 2) — labelled "Memory" button with the live entity count, scene chip under the title as the panel door (`e948fbde9`)
 - **Today.** 36px `Brain` icon with a 6px status dot; invisible unless you know
   it exists.
 - **Recommend.**
@@ -217,7 +217,7 @@ Each item: the owner's observation, what the code does today, the recommendation
   avatar · memory · zen · ⋯.
 - [ ] **M3** The gallery pill overlaps the name/title line when the title is
   long. Give the bottom scrim right padding equal to the pill width.
-- [ ] **M4** The composer hint is hidden on mobile, so the typed
+- [x] **M4** (✅ `a207da6f1` — "Remember" / "Set scene" row under the memory drawer header) The composer hint is hidden on mobile, so the typed
   `(remember: …)` / `(scene: …)` / `(forget: …)` commands are undiscoverable
   there. Make them rows (memory drawer or ⋯), not incantations.
 
@@ -247,8 +247,8 @@ Each item: the owner's observation, what the code does today, the recommendation
 | H3 | Header | Context ⓘ out of the header; readout in hint line; row in ⋯ | P5 | ✅ `2293e8278` `fdc2176c4` |
 | H4 | Header | One icon-button style for every header control | P6 | ✅ `20159780f` `fdc2176c4` |
 | H5 | Header | Violet only for ✨ generation surfaces | P6 | ✅ `fdc2176c4` |
-| H6 | Header | Memory as a labelled button with live count | P7 | ⬜ |
-| H7 | Header | Scene chip under the title as the memory door | P7 | ⬜ |
+| H6 | Header | Memory as a labelled button with live count | P7 | ✅ `e948fbde9` |
+| H7 | Header | Scene chip under the title as the memory door | P7 | ✅ `e948fbde9` |
 | I1 | Images | Gallery "Generate" tile → in-place bar | P3 | ⬜ |
 | I2 | Images | Lightbox pill → "Regenerate here" + "Open in Studio" | P3 | ⬜ |
 | I3 | Images | Filmstrip ✨ tile filled + labelled | P3 | ⬜ |
@@ -262,7 +262,7 @@ Each item: the owner's observation, what the code does today, the recommendation
 | C1 | Portrait | Tag chips: link or de-emphasise | — | ⬜ |
 | T1–T5 | Transcript | Action split, swipe pill, avatar repeat, italic dialogue, empty state | — | ⬜ |
 | K1–K3 | Composer | Hint once, label at lg+, draft visible in image mode | — | ⬜ |
-| M1–M4 | Mobile | Focal point, scrim row, pill overlap, memory commands | — | ⬜ |
+| M1–M4 | Mobile | Focal point, scrim row, pill overlap, memory commands | — | ⬜ (M4 ✅ `a207da6f1`) |
 | A1–A5 | A11y/primitives | Context failed state, shared popover, ConfirmDialog, zen exit focus, inline error | — | ⬜ |
 
 ---

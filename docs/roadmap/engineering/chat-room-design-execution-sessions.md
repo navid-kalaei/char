@@ -34,7 +34,7 @@ sessions and records what each one left behind.
 | # | Session | IDs | Model | Effort | Mode | Status |
 |---|---------|-----|-------|--------|------|--------|
 | 1 | Header vocabulary | H1 H2 H3 H4 H5 | Opus 5 | high | plan mode → /feature | ✅ |
-| 2 | Memory prominence + scene chip | H6 H7 M4 | Sonnet 5 | medium | /feature | ⬜ |
+| 2 | Memory prominence + scene chip | H6 H7 M4 | Sonnet 5 | medium | /feature | ✅ |
 | 3 | One image rule | I1 I2 I3 | Sonnet 5 | medium | /feature | ⬜ |
 | 4 | Mobile art crop + banner compaction | M1 M2 M3 B1 B2 | Opus 5 | medium | /feature | ⬜ |
 | 5 | Character sheet door + right-hand slot | S1 S2 S3 C1 | Opus 5 | medium | plan mode → /feature | ⬜ |
@@ -134,7 +134,7 @@ Commit the doc updates too. Report honestly what is tested vs not.
 
 ---
 
-## Session 2 — Memory prominence + scene chip (H6 H7 M4) — ⬜
+## Session 2 — Memory prominence + scene chip (H6 H7 M4) — ✅
 
 **Model:** Sonnet 5 · **Effort:** medium · **Mode:** /feature
 
@@ -181,7 +181,17 @@ leftovers under Session 2 (or "none"), commit the doc updates. Report honestly
 what is tested vs not.
 ```
 
-**Leftovers:** _(agent fills in)_
+**Leftovers:** (shipped 2026-09-14 as `e948fbde9`, `a207da6f1`, merged to `main` in `ec01d98ef`)
+
+- **The count can lag one turn behind extraction.** `chat-panel.tsx` re-reads the memory view when a reply settles (`pending` → false), on an SWR focus revalidate, and after typed-verb captures. Extraction runs off the reply path, so an entity it writes a few seconds later shows on the next turn. Marked `ponytail:` in `src/app/chats/[id]/chat-panel.tsx`. Add a delayed re-read or a poll if the lag is noticed.
+- **Two GETs of the same view when the drawer opens.** The header query (SWR) and the drawer's own `load()` both hit `/api/chats/[ref]/memory`. The drawer hands each loaded view up (`onView`) so the badge follows its edits, but it does not read from the parent's cache. It is a cheap read (four parallel queries), left as is.
+- **Pre-existing: the drawer flashes "No scene tracked yet" + "Loading…" while it opens.** The drawer starts from an `EMPTY` view with `scene: null`, so a real scene reads as absent for the first fetch (`src/components/memory-drawer.tsx`, `SceneCard`). Now that the parent holds the view, seed the drawer from it. Seen in the browse pass at 1440×900.
+- **Mobile scrim title line is cramped at 390px.** With the scene chip on the title line, both the chat title and the chip truncate ("Hello Sander — what… ⌄ + 📍 Skerry Point…"). The chip hides under a 15rem container (`@min-[15rem]`), which a 390px phone clears. Session 4 (M2/M3 scrim work) should decide whether the chip moves to its own line under the title or the threshold goes up.
+- **A failing fetch also hides the chip, and drops a previously good count.** `memory = memoryError ? undefined : memoryData`, so a stale success is not shown while the latest fetch fails (rule 13, stricter than SWR's keep-stale default).
+- **A loaded empty memory shows "0".** It is how "nothing remembered" stays distinct from "couldn't load" (no badge). Pinned in `src/app/chats/[id]/chat-header.test.tsx`.
+- **The Remember/Set scene row shows at every breakpoint**, not only mobile, and is hidden when memory is off in Settings. "Forget" stays per row (hover ⋯ / long-press), not in the row.
+- **44px on touch is not measured in a real touch browser** (same CDP limit as Session 1). The scrim memory button uses `IconButton variant="scrim"` (`pointer-coarse:h-11 w-11`); the row buttons add `pointer-coarse:h-11`.
+- **Error path verified by patching `window.fetch`**, not a real outage: desktop via a focus revalidate, mobile via `window.next.router.push` into the room. Both showed "Memory" with no number and no scene chip.
 
 ---
 
