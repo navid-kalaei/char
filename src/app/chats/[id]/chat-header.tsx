@@ -5,6 +5,7 @@ import type { GeneratedImageView } from "@/lib/validators";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { FadeInImage } from "@/components/fade-in-image";
+import { IconButton } from "@/components/ui/icon-button";
 
 /** How many tag chips the portrait/scrim shows — the sheet lists them all. */
 const PORTRAIT_TAG_LIMIT = 4;
@@ -94,8 +95,10 @@ const STRIP_THUMBS = 2;
  * Any thumb opens the existing gallery panel ON that image; the +N tile IS the
  * view-all, which is why there is no label row above it.
  *
- * A render that finished since the last look leads the strip with a violet ring
- * and a NEW tag — the same unseen clock the header door's dot reads.
+ * A render that finished since the last look leads the strip with an accent ring
+ * and a NEW tag — the same unseen clock the header door's dot reads. Accent, not
+ * violet: violet is reserved for the generate surfaces (audit H5), and "unseen"
+ * is not one.
  */
 export function GalleryFilmstrip({
   images,
@@ -175,7 +178,7 @@ export function GalleryFilmstrip({
                   // mark must not be worn by a state the user never chose —
                   // this one clears itself the moment the gallery is opened.
                   // The NEW tag above the thumb already says unseen.
-                  isNew && "border-2 border-remix",
+                  isNew && "border-2 border-primary",
                 )}
                 style={{ aspectRatio: "3 / 4" }}
               >
@@ -186,7 +189,7 @@ export function GalleryFilmstrip({
               {isNew ? (
                 <span
                   aria-hidden
-                  className="pointer-events-none absolute -top-[7px] left-1/2 -translate-x-1/2 rounded-4 bg-remix px-1.5 font-mono text-[8px] font-bold leading-[14px] text-white"
+                  className="pointer-events-none absolute -top-[7px] left-1/2 -translate-x-1/2 rounded-4 bg-primary px-1.5 font-mono text-[8px] font-bold leading-[14px] text-primary-foreground"
                 >
                   NEW
                 </span>
@@ -321,6 +324,9 @@ export function MobileArtHeader({
       <div
         className={cn(
           "absolute inset-x-0 bottom-0 bg-gradient-to-t from-background via-background/60 to-transparent px-4 pb-2 pt-11 transition-opacity duration-300 motion-reduce:transition-none",
+          // Clear the gallery pill (bottom-right, ~86px with its inset) so the
+          // title line and its `+` new-chat button are never drawn under it.
+          galleryPill ? "pr-24" : null,
           collapsed && "opacity-0",
         )}
         inert={collapsed || undefined}
@@ -361,13 +367,14 @@ export function MemoryButton({
   loreCount,
   open,
   onClick,
-  className,
+  variant = "header",
 }: {
   loreError: boolean;
   loreCount: number;
   open: boolean;
   onClick: () => void;
-  className?: string;
+  /** Desktop header or mobile art-header scrim — same size either way. */
+  variant?: "header" | "scrim";
 }) {
   const label = loreError
     ? "Memory — couldn’t load lore"
@@ -375,16 +382,12 @@ export function MemoryButton({
       ? `Memory — ${loreCount} authored lore entries`
       : "Memory";
   return (
-    <button
-      type="button"
+    <IconButton
+      variant={variant}
       aria-label={label}
       title={label}
       aria-expanded={open}
       onClick={onClick}
-      className={cn(
-        "relative flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground pointer-coarse:h-11 pointer-coarse:w-11",
-        className
-      )}
     >
       <Brain className="h-4 w-4" />
       {loreError ? (
@@ -398,6 +401,6 @@ export function MemoryButton({
           aria-hidden
         />
       ) : null}
-    </button>
+    </IconButton>
   );
 }

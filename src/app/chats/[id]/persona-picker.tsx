@@ -3,9 +3,10 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, ChevronDown } from "lucide-react";
+import { Check } from "lucide-react";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { IconButton } from "@/components/ui/icon-button";
 import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
 import { cn } from "@/lib/utils";
 import { PERSONA_ACTIVE_API } from "@/lib/api-urls";
@@ -20,7 +21,7 @@ export interface PersonaRef {
 }
 
 /**
- * The header persona chip ("as {name}" + avatar) and its popover: personas with
+ * The header persona control (avatar only, name in the tooltip) and its popover: personas with
  * avatars, a check on the active one, and "+ New persona". Switching posts the
  * active persona and refreshes; `onSwitched` lets the transcript insert the
  * "now speaking as …" divider on a mid-chat switch.
@@ -35,7 +36,7 @@ export function PersonaPicker({
   activeId: string | null;
   /** Called with the new speaker name after a successful switch. */
   onSwitched?: (name: string) => void;
-  /** Restyle for the mobile art-header scrim (translucent pill). */
+  /** Restyle for the mobile art-header scrim. */
   scrim?: boolean;
 }) {
   const router = useRouter();
@@ -44,6 +45,7 @@ export function PersonaPicker({
   const [error, setError] = useState<string | null>(null);
   useEscapeToClose(open, () => setOpen(false));
   const active = personas.find((p) => p.id === activeId) ?? null;
+  const label = active ? `Speaking as ${active.name} — switch persona` : "Choose a persona";
 
   async function change(id: string | null) {
     if (pending || id === activeId) {
@@ -81,29 +83,22 @@ export function PersonaPicker({
 
   return (
     <div className="relative">
-      <button
-        type="button"
+      {/* Avatar-only: one icon-button among the header's five (audit H4). The
+          name lives in the label/tooltip and the composer hint line. */}
+      <IconButton
+        variant={scrim ? "scrim" : "header"}
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        aria-label={active ? `Speaking as ${active.name}` : "Choose a persona"}
-        className={cn(
-          "flex items-center gap-1.5 rounded-full border py-0.5 pl-1 pr-2.5 text-xs transition-colors",
-          scrim
-            ? "border-border/80 bg-background/75 text-foreground backdrop-blur-xs"
-            : "bg-card text-foreground hover:bg-accent"
-        )}
+        aria-label={label}
+        title={label}
       >
-        <Avatar className="h-5 w-5">
-          {active?.avatarPath ? (
-            <AvatarImage src={active.avatarPath} alt={active.name} />
-          ) : null}
-          <AvatarFallback className="text-[8px] font-semibold">
+        <Avatar className="h-6 w-6">
+          {active?.avatarPath ? <AvatarImage src={active.avatarPath} alt="" /> : null}
+          <AvatarFallback className="text-[9px] font-semibold">
             {(active?.name ?? "You").slice(0, 2).toUpperCase()}
           </AvatarFallback>
         </Avatar>
-        <span className="max-w-24 truncate">as {active?.name ?? "You"}</span>
-        <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
-      </button>
+      </IconButton>
       {open ? (
         <>
           <div

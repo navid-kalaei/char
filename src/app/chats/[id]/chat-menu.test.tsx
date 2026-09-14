@@ -28,6 +28,7 @@ vi.mock("@/lib/api-client", () => ({
 afterEach(() => vi.clearAllMocks());
 
 const onZen = vi.fn();
+const onOpenContext = vi.fn();
 
 function open(replyTokens: { override: number | null; default: number }) {
   render(
@@ -43,9 +44,10 @@ function open(replyTokens: { override: number | null; default: number }) {
       onOpenPublish={vi.fn()}
       onOpenManage={vi.fn()}
       onZen={onZen}
+      onOpenContext={onOpenContext}
     />
   );
-  fireEvent.click(screen.getByRole("button", { name: /chat menu|more|⋯/i }));
+  fireEvent.click(screen.getByRole("button", { name: "Chat menu" }));
 }
 
 function openLength(replyTokens: { override: number | null; default: number }) {
@@ -59,6 +61,20 @@ describe("the Zen mode item", () => {
     fireEvent.click(screen.getByRole("button", { name: /zen mode/i }));
     expect(onZen).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("button", { name: /zen mode/i })).toBeNull();
+  });
+});
+
+describe("the Context… item", () => {
+  it("closes the menu and asks the room to open the context popover", () => {
+    open({ override: null, default: 0 });
+    fireEvent.click(screen.getByRole("button", { name: "Context…" }));
+    expect(onOpenContext).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Context…" })).toBeNull();
+  });
+
+  it("sits beside Zen mode, which stays as the secondary zen door", () => {
+    open({ override: null, default: 0 });
+    expect(screen.getByRole("button", { name: /zen mode/i }).textContent).toMatch(/Ctrl\/⌘ \./);
   });
 });
 

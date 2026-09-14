@@ -483,29 +483,28 @@ function LightboxMenu({
 }
 
 /**
- * The DESKTOP gallery door (4b) — a labelled violet-outline button beside
- * Memory in the chat header. It replaced the ▤ chip that used to float on the
- * portrait's corner: the portrait band now ends in the filmstrip, and the door
- * belongs with the other header controls where its label can be read.
+ * The DESKTOP gallery door (4b) — one of the header's icon buttons, beside
+ * Memory. It replaced the ▤ chip that used to float on the portrait's corner:
+ * the portrait band now ends in the filmstrip.
  *
- * Violet because it is a generation surface; the 8px corner dot marks finished
- * renders the viewer hasn't looked at yet and clears the moment it opens.
+ * Neutral, not violet (audit H5): opening the gallery generates nothing, and
+ * violet is reserved for the ✨ generate surfaces. The count is a neutral badge;
+ * the accent dot marks finished renders the viewer hasn't looked at yet and
+ * clears the moment it opens.
  */
 export function GalleryDoor({
   count,
   unseen,
   open,
   onClick,
-  className,
 }: {
   /** Total images (character art + yours); null while the list is still loading
-   *  or failed — the door then shows its label alone, never a fake 0. */
+   *  or failed — the door then shows no badge, never a fake 0. */
   count: number | null;
   /** Finished renders since the last open. */
   unseen: number;
   open: boolean;
   onClick: () => void;
-  className?: string;
 }) {
   const label =
     unseen > 0
@@ -514,31 +513,29 @@ export function GalleryDoor({
         ? "Gallery"
         : `Gallery — ${count} images`;
   return (
-    <button
-      type="button"
+    <IconButton
+      variant="header"
       onClick={onClick}
       aria-label={label}
       title={label}
       aria-expanded={open}
-      className={cn(
-        "relative flex items-center gap-1.5 rounded-9 border border-remix/40 bg-remix/10 px-[11px] py-[5px] text-[11px] font-semibold text-remix transition-colors hover:bg-remix/20 pointer-coarse:min-h-11",
-        className
-      )}
     >
-      <span aria-hidden className="text-[10px] leading-none">{"▤"}</span>
-      <span className="leading-none">{"Gallery"}</span>
+      <ImageIcon className="h-4 w-4" aria-hidden />
       {count !== null ? (
-        <span className="rounded-full bg-remix px-1.5 font-mono text-[9px] font-bold leading-[14px] tabular-nums text-white">
+        <span
+          aria-hidden
+          className="absolute -bottom-0.5 -right-0.5 min-w-4 rounded-full border bg-card px-1 font-mono text-[9px] font-semibold leading-[14px] tabular-nums text-muted-foreground"
+        >
           {count}
         </span>
       ) : null}
       {unseen > 0 ? (
         <span
           aria-hidden
-          className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-remix ring-2 ring-background"
+          className="absolute right-1 top-1 h-2 w-2 rounded-full bg-primary ring-2 ring-background"
         />
       ) : null}
-    </button>
+    </IconButton>
   );
 }
 
@@ -546,7 +543,7 @@ export function GalleryDoor({
  * The MOBILE gallery pill (4c) — 44px, glass, bottom-right of the art header
  * against the scrim: the count plus a live 22px thumb of the newest image. The
  * thumb IS the preview, which is why this one carries art and the desktop door
- * carries a label: the phone has no room for both.
+ * carries a label: the phone has no room for both. Neutral like the door (H5).
  */
 export function MobileGalleryPill({
   count,
@@ -567,7 +564,7 @@ export function MobileGalleryPill({
       type="button"
       onClick={onClick}
       aria-label={label}
-      className="absolute bottom-2.5 right-2.5 z-10 flex min-h-11 items-center gap-1.5 rounded-full border border-remix/50 bg-background/85 py-[5px] pl-3 pr-[5px] text-[11px] font-semibold text-remix backdrop-blur-xs transition-colors hover:bg-background"
+      className="absolute bottom-2.5 right-2.5 z-10 flex min-h-11 items-center gap-1.5 rounded-full border border-border/80 bg-background/85 py-[5px] pl-3 pr-[5px] text-[11px] font-semibold text-foreground backdrop-blur-xs transition-colors hover:bg-background"
     >
       <span aria-hidden className="text-[10px] leading-none">{"▤"}</span>
       {count !== null ? <span className="tabular-nums leading-none">{count}</span> : null}
@@ -576,13 +573,13 @@ export function MobileGalleryPill({
         <img
           src={newestUrl}
           alt=""
-          className="size-[22px] rounded-5 border border-remix object-cover"
+          className="size-[22px] rounded-5 border border-border object-cover"
         />
       ) : null}
       {unseen > 0 ? (
         <span
           aria-hidden
-          className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-remix ring-2 ring-background"
+          className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-primary ring-2 ring-background"
         />
       ) : null}
     </button>

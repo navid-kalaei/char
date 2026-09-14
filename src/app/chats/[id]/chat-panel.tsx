@@ -2,14 +2,28 @@
 
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { studioUrl } from "@/lib/app-urls";
-import { ChevronDown, GitBranch, Loader2, Minimize2, SendHorizontal, Sparkles } from "lucide-react";
+import {
+  ChevronDown,
+  GitBranch,
+  Loader2,
+  Maximize2,
+  Minimize2,
+  SendHorizontal,
+  Sparkles,
+} from "lucide-react";
 import Link from "next/link";
 import type { UpstreamCharacterUpdate } from "@/lib/community/published-characters";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { ContextInfoButton } from "@/components/token-count";
+import { IconButton } from "@/components/ui/icon-button";
+import {
+  ContextCondensedNotice,
+  ContextPopover,
+  ContextReadout,
+  useContextTokens,
+} from "@/components/token-count";
 import type {
   AppliedConnection,
   ModelRef,
@@ -36,7 +50,7 @@ import { useInlineEdit } from "@/lib/hooks/use-inline-edit";
 import { useChatScroll } from "@/lib/hooks/use-chat-scroll";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
 import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
-import { useZenMode } from "@/lib/hooks/use-zen-mode";
+import { useZenMode, useZenShortcut, ZEN_SHORTCUT_LABEL } from "@/lib/hooks/use-zen-mode";
 import { ChatMenu, type ReplyTokensInfo } from "./chat-menu";
 import { ChatPublishModals, type ChatPublishInfo } from "./publish-chat";
 import { MessageRow } from "./message-row";
@@ -353,6 +367,43 @@ export function ChatPanel({
     setOpenPanel(null);
     setZen(true);
   };
+  // Cmd/Ctrl+. toggles zen from anywhere in the room (refused under a modal —
+  // see isZenShortcut). The header button and the ⋯ row are the visible doors.
+  useZenShortcut(() => (zen ? setZen(false) : enterZen()));
+  const zenButton = (variant: "header" | "scrim") => (
+    <IconButton
+      variant={variant}
+      onClick={enterZen}
+      aria-label="Zen mode"
+      title={`Zen mode (${ZEN_SHORTCUT_LABEL})`}
+      data-attr="chat:zen-button"
+    >
+      <Maximize2 className="h-4 w-4" aria-hidden />
+    </IconButton>
+  );
+
+  // The context reading (audit H3): a readout in the composer hint line, a
+  // "Context…" row in ⋯, and a one-line notice once older scenes are condensed.
+  // ONE fetch owner; the popover opens upward from the composer.
+  const [contextOpen, setContextOpen] = useState(false);
+  const ctx = useContextTokens({
+    // The token probe takes its refs in the BODY, not a path —
+    // `/api/tokens/context` is a computation the URL scheme leaves alone
+    // (§11 misc), but the ids it carries are humane refs like everywhere else.
+    characterRef,
+    chatRef,
+    draft,
+    messageCount: messages.length,
+    // A deleted character has no next turn to size, and its
+    // `/api/tokens/context` probe would refuse anyway.
+    paused: pending || characterDeleted,
+    open: contextOpen,
+  });
+  const openContext = () => {
+    // Opening the breakdown IS reading the note.
+    if (ctx.condensedUnseen) ctx.acknowledgeCondensed();
+    setContextOpen(true);
+  };
   const [memoryRefresh, setMemoryRefresh] = useState(0);
   const memoryBase = chatMemoryApi(chatRef);
 
@@ -649,6 +700,7 @@ export function ChatPanel({
       onOpenPublish={() => setPublishOpen("publish")}
       onOpenManage={() => setPublishOpen("manage")}
       onZen={enterZen}
+      onOpenContext={openContext}
       scrim={scrim}
     />
   );
@@ -692,34 +744,22 @@ export function ChatPanel({
           collapsed={headerCollapsed}
           onOpenSheet={() => setSheetOpen(true)}
           controls={
-            <div className="flex items-center gap-1.5">
+            // back · persona · memory · zen · ⋯ — one icon-button vocabulary (H4).
+            <div className="flex items-center gap-1">
               <PersonaPicker
                 personas={personas}
                 activeId={activePersonaId}
                 onSwitched={onPersonaSwitched}
                 scrim
               />
-              <ContextInfoButton
-                characterRef={characterRef}
-                // The token probe takes its refs in the BODY, not a path —
-                // `/api/tokens/context` is a computation the URL scheme leaves
-                // alone (§11 misc), but the ids it carries are humane refs like
-                // everywhere else since the F7 collapse.
-                chatRef={chatRef}
-                draft={draft}
-                messageCount={messages.length}
-                // A deleted character has no next turn to size, and its
-                // `/api/tokens/context` probe would refuse anyway.
-                paused={pending || characterDeleted}
-                className="text-foreground hover:bg-background/40 pointer-coarse:h-11 pointer-coarse:w-11"
-              />
               <MemoryButton
                 loreError={loreError}
                 loreCount={loreCount}
                 open={memoryOpen}
                 onClick={() => togglePanel("memory")}
-                className="text-foreground hover:bg-background/40"
+                variant="scrim"
               />
+              {zenButton("scrim")}
               {menu(true)}
             </div>
           }
@@ -754,37 +794,29 @@ export function ChatPanel({
             <header className="flex items-center gap-2.5 border-b border-sidebar-border px-4 py-2.5">
               <HistoryDropdown characterRef={characterRef} chats={siblingChats} variant="chip" />
               <div className="flex-1" />
-              <PersonaPicker
-                personas={personas}
-                activeId={activePersonaId}
-                onSwitched={onPersonaSwitched}
-              />
-              <ContextInfoButton
-                characterRef={characterRef}
-                // The token probe takes its refs in the BODY, not a path —
-                // `/api/tokens/context` is a computation the URL scheme leaves
-                // alone (§11 misc), but the ids it carries are humane refs like
-                // everywhere else since the F7 collapse.
-                chatRef={chatRef}
-                draft={draft}
-                messageCount={messages.length}
-                // A deleted character has no next turn to size, and its
-                // `/api/tokens/context` probe would refuse anyway.
-                paused={pending || characterDeleted}
-              />
-              <GalleryDoor
-                count={galleryCount}
-                unseen={unseenIds.size}
-                open={openPanel === "gallery"}
-                onClick={() => openGallery(null)}
-              />
-              <MemoryButton
-                loreError={loreError}
-                loreCount={loreCount}
-                open={memoryOpen}
-                onClick={() => togglePanel("memory")}
-              />
-              {menu(false)}
+              {/* persona · gallery · memory · zen · ⋯ — the SAME icon button,
+                  same size and hover, neutral badges (audit H4/H5). */}
+              <div className="flex items-center gap-1">
+                <PersonaPicker
+                  personas={personas}
+                  activeId={activePersonaId}
+                  onSwitched={onPersonaSwitched}
+                />
+                <GalleryDoor
+                  count={galleryCount}
+                  unseen={unseenIds.size}
+                  open={openPanel === "gallery"}
+                  onClick={() => openGallery(null)}
+                />
+                <MemoryButton
+                  loreError={loreError}
+                  loreCount={loreCount}
+                  open={memoryOpen}
+                  onClick={() => togglePanel("memory")}
+                />
+                {zenButton("header")}
+                {menu(false)}
+              </div>
             </header>
           </div>
         </div>
@@ -931,7 +963,7 @@ export function ChatPanel({
             type="button"
             onClick={() => setZen(false)}
             aria-label="Exit zen mode"
-            title="Exit zen mode (Esc)"
+            title={`Exit zen mode (Esc or ${ZEN_SHORTCUT_LABEL})`}
             className="absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))] z-10 flex h-9 w-9 items-center justify-center rounded-full border bg-card/80 text-muted-foreground opacity-60 shadow-sm backdrop-blur-sm transition-opacity hover:opacity-100 focus-visible:opacity-100 pointer-coarse:h-11 pointer-coarse:w-11"
           >
             <Minimize2 className="h-4 w-4" />
@@ -1088,6 +1120,11 @@ export function ChatPanel({
               strip above (an error and a trim can co-occur). Hidden once dismissed
               for THIS turn's notice; a new turn's notice is a new object, so it
               re-appears if still oversized and vanishes on a larger-window model. */}
+          {/* The condensed note (H3) — one line, not a dot on a header icon. */}
+          {ctx.condensedUnseen && !zen ? (
+            <ContextCondensedNotice onDetails={openContext} onDismiss={ctx.acknowledgeCondensed} />
+          ) : null}
+
           {notice && notice !== dismissedNotice ? (
             <ChatTruncationNotice
               notice={notice}
@@ -1106,7 +1143,9 @@ export function ChatPanel({
         <div className="p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           {/* The border-t strip spans the column; the input itself stays at a
               comfortable width, aligned with the thread, on big screens. */}
-          <div className="mx-auto w-full lg:max-w-4xl">
+          {/* relative: the context popover opens upward from this box. */}
+          <div className="relative mx-auto w-full lg:max-w-4xl">
+          <ContextPopover ctx={ctx} open={contextOpen} onClose={() => setContextOpen(false)} />
           {image.active ? (
             image.bar
           ) : (
@@ -1160,11 +1199,9 @@ export function ChatPanel({
             </Button>
           </div>
           )}
-          {/* Hint text only. The context ⓘ used to sit here under `ml-auto`, but
-              this row wraps — so once the hint filled it, the icon dropped onto a
-              line of its own under Send. It now lives beside ⋯ in both headers,
-              which is also where its popover can open downward without pushing
-              past the bottom of the viewport. */}
+          {/* Hint text + the context readout (H3). The readout is short text,
+              not an icon, so a wrapping row keeps it legible; its popover opens
+              UPWARD from the composer box above. */}
           <div
             className={cn(
               "mt-2 flex-wrap items-center gap-x-2 text-xs text-muted-foreground",
@@ -1181,6 +1218,14 @@ export function ChatPanel({
                 </>
               ) : null}
             </span>
+            {characterDeleted ? null : (
+              <ContextReadout
+                ctx={ctx}
+                open={contextOpen}
+                onClick={() => (contextOpen ? setContextOpen(false) : openContext())}
+                className="ml-auto"
+              />
+            )}
           </div>
           </div>
         </div>

@@ -5,6 +5,9 @@ import { characterEditorUrl, chatUrl } from "@/lib/app-urls";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { IconButton } from "@/components/ui/icon-button";
+import { MoreHorizontal } from "lucide-react";
+import { ZEN_SHORTCUT_LABEL } from "@/lib/hooks/use-zen-mode";
 import { apiBlob, apiSend, ApiError } from "@/lib/api-client";
 import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
 import { chatExportApi, chatSessionApi } from "@/lib/api-urls";
@@ -45,6 +48,7 @@ export function ChatMenu({
   onOpenPublish,
   onOpenManage,
   onZen,
+  onOpenContext,
   scrim = false,
 }: {
   /** Humane URL ref (short id) — the ONLY id this menu holds; every push and
@@ -68,6 +72,9 @@ export function ChatMenu({
   /** Enters zen mode (transcript + composer only). The way OUT is the floating
    *  exit button in the room — this menu is hidden with the rest of the chrome. */
   onZen: () => void;
+  /** Opens the context breakdown popover (above the composer). The composer
+   *  hint line is the desktop door; this row is the one on every breakpoint. */
+  onOpenContext: () => void;
   /** Restyle the trigger for the mobile art-header scrim. */
   scrim?: boolean;
 }) {
@@ -192,20 +199,16 @@ export function ChatMenu({
 
   return (
     <div className="relative">
-      <button
-        type="button"
+      <IconButton
+        variant={scrim ? "scrim" : "header"}
         onClick={() => (open ? closeMenu() : setOpen(true))}
         disabled={busy}
         aria-label="Chat menu"
+        title="Chat menu"
         aria-expanded={open}
-        className={
-          scrim
-            ? "flex h-9 w-9 items-center justify-center rounded-full text-foreground pointer-coarse:h-11 pointer-coarse:w-11"
-            : "flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground pointer-coarse:h-11 pointer-coarse:w-11"
-        }
       >
-        ⋯
-      </button>
+        <MoreHorizontal className="h-4 w-4" aria-hidden />
+      </IconButton>
       {open ? (
         <>
           <div
@@ -302,6 +305,17 @@ export function ChatMenu({
                 </button>
                 <button
                   className={item}
+                  data-attr="chat:context"
+                  onClick={() => {
+                    setOpen(false);
+                    onOpenContext();
+                  }}
+                  disabled={busy}
+                >
+                  Context…
+                </button>
+                <button
+                  className={item}
                   data-attr="chat:zen"
                   onClick={() => {
                     setOpen(false);
@@ -311,7 +325,7 @@ export function ChatMenu({
                 >
                   Zen mode
                   <span className="block text-xs text-muted-foreground">
-                    Just the conversation — Esc to leave
+                    {`Just the conversation — ${ZEN_SHORTCUT_LABEL} or Esc to leave`}
                   </span>
                 </button>
                 <div className="border-t" />
