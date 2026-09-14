@@ -37,7 +37,7 @@ sessions and records what each one left behind.
 | 2 | Memory prominence + scene chip | H6 H7 M4 | Sonnet 5 | medium | /feature | ✅ |
 | 3 | One image rule | I1 I2 I3 | Sonnet 5 | medium | /feature | ✅ |
 | 4 | Mobile art crop + banner compaction | M1 M2 M3 B1 B2 | Opus 5 | medium | /feature | ✅ |
-| 5 | Character sheet door + right-hand slot | S1 S2 S3 C1 | Opus 5 | medium | plan mode → /feature | ⬜ |
+| 5 | Character sheet door + right-hand slot | S1 S2 S3 C1 | Opus 5 | medium | plan mode → /feature | ✅ |
 | 6 | Zen reading surface | Z1 Z2 Z3 Z4 Z5 Z6 Z7 A4 | Fable 5.1 | high | plan mode → /feature | ⬜ |
 | 7 | ⋯ menu + shared popover primitive | N1 N2 A2 A3 A5 | Opus 5 | medium | /feature | ⬜ |
 | 8 | Transcript density + composer | T1 T2 T3 T4 T5 K1 K2 K3 | Sonnet 5 | medium | /feature | ⬜ |
@@ -347,7 +347,7 @@ what is tested vs not.
 
 ---
 
-## Session 5 — Character sheet door + right-hand slot (S1 S2 S3 C1) — ⬜
+## Session 5 — Character sheet door + right-hand slot (S1 S2 S3 C1) — ✅
 
 **Model:** Opus 5 · **Effort:** medium · **Mode:** plan mode → /feature
 
@@ -401,7 +401,23 @@ leftovers under Session 5 (or "none"), commit the doc updates. Report honestly
 what is tested vs not.
 ```
 
-**Leftovers:** _(agent fills in)_
+**Leftovers:** (shipped `9a5ae5a1a` `c39113cd8`, merged)
+- **Beyond the spec, say so:** the slot wrapper now pads `lg:pr-[340px]` while ANY
+  panel is open, so the transcript and composer reflow beside memory and gallery
+  too, not just the sheet. Without it the sheet (like memory/gallery before) sat
+  over the transcript and cut reply lines off at 1440, so it wasn't "readable beside it".
+- At exactly `lg` (1024px) with a panel open the transcript column is ~320px and
+  the composer placeholder wraps to two lines. Usable, but tight: consider
+  overlaying instead of reflowing below `xl`, or narrowing the panels there.
+- The About pill's 44px touch target is checked via the `pointer-coarse:` rules in
+  the live stylesheet (browse can't emulate a coarse pointer), not a real tap.
+- Sheet tags are still non-link chips. Linking them to `/t/[tag]` via `TagChip` is
+  a one-line swap if wanted (the portrait can't, it's inside a button).
+- Commit `9a5ae5a1a`'s `chat-panel.test.tsx` clicks the About pill that lands in
+  `c39113cd8`, so that one test only passes from the second commit on (bisect note).
+- The sheet has no network error path (a server-rendered whitelist), so the browse
+  pass covered the close paths (Escape, scrim, ✕, panel swap) rather than an error state.
+
 
 ---
 

@@ -53,7 +53,7 @@ Each item: the owner's observation, what the code does today, the recommendation
   the secondary door. Entry/exit become a symmetrical pair.
 
 ### P2 · Character info is not reachable from the chat  → **S1, S2, S3**
-- [ ] **Status:** open
+- [x] **Status:** resolved 2026-09-14 (Session 5) — sheet in the desktop right-hand slot (no scrim, transcript reflows beside it), "View character" portrait overlay, mobile "About" pill, "About {name}" row in ⋯, editor link kept (`9a5ae5a1a`, `c39113cd8`)
 - **Today.** `character-sheet.tsx` exists (tags, description, personality,
   scenario, lorebooks, editor link) but the only doors are the portrait and the
   name, and the only hint is a 14px chevron. In the screenshots the portrait
@@ -180,10 +180,10 @@ Each item: the owner's observation, what the code does today, the recommendation
   preview or message count so same-titled sessions are distinguishable.
 
 ### Portrait column and sheet
-- [ ] **C1** Portrait tag chips look clickable but are not. Either link to
+- [x] **C1** (✅ `c39113cd8` — de-emphasised to one line of plain muted text: the tags sit inside the portrait's sheet button, so they could never be links, and a tag jump would leave the room mid-chat; the sheet still lists every tag) Portrait tag chips look clickable but are not. Either link to
   Discover by tag or reduce their visual weight.
 - [x] **C2** (✅ `6515d8809`, via I3) See I3 (filmstrip ✨ tile reads as a placeholder).
-- [ ] **C3** See S2 (sheet as a right-hand slot panel, not a modal).
+- [x] **C3** (✅ `9a5ae5a1a`, via S2) See S2 (sheet as a right-hand slot panel, not a modal).
 
 ### Transcript
 - [ ] **T1** Hover bar carries six labelled actions plus two icon buttons
@@ -252,14 +252,14 @@ Each item: the owner's observation, what the code does today, the recommendation
 | I1 | Images | Gallery "Generate" tile → in-place bar | P3 | ✅ `e653ed384` |
 | I2 | Images | Lightbox pill → "Regenerate here" + "Open in Studio" | P3 | ✅ `e653ed384` |
 | I3 | Images | Filmstrip ✨ tile filled + labelled | P3 | ✅ `6515d8809` |
-| S1 | Sheet | Visible "About" affordance on portrait/scrim + ⋯ row | P2 | ⬜ |
-| S2 | Sheet | Desktop sheet in the right-hand slot, no scrim | P2 | ⬜ |
-| S3 | Sheet | Keep editor link as the full-page door | P2 | ⬜ |
+| S1 | Sheet | Visible "About" affordance on portrait/scrim + ⋯ row | P2 | ✅ `9a5ae5a1a` `c39113cd8` |
+| S2 | Sheet | Desktop sheet in the right-hand slot, no scrim | P2 | ✅ `9a5ae5a1a` |
+| S3 | Sheet | Keep editor link as the full-page door | P2 | ✅ `9a5ae5a1a` |
 | Z1–Z7 | Zen | Reading surface: measure, type, dimmed chrome, hover strip, cinematic, motion | P8 | ⬜ |
 | N1 | Menu | Grouped + labelled ⋯ menu | P9 | ⬜ |
 | N2 | Menu | Model display name, not id | P9 | ⬜ |
 | B1–B4 | Banners | Compact version banner, one strip max, centred title, richer history rows | — | ⬜ (B1 B2 ✅ `2161a1d73`) |
-| C1 | Portrait | Tag chips: link or de-emphasise | — | ⬜ |
+| C1 | Portrait | Tag chips: link or de-emphasise | — | ✅ `c39113cd8` (de-emphasised) |
 | T1–T5 | Transcript | Action split, swipe pill, avatar repeat, italic dialogue, empty state | — | ⬜ |
 | K1–K3 | Composer | Hint once, label at lg+, draft visible in image mode | — | ⬜ |
 | M1–M4 | Mobile | Focal point, scrim row, pill overlap, memory commands | — | ✅ M1 `d869dceb5` `ed92b6862` `b8008c2a3` · M2 (Session 1) · M3 `b8008c2a3` · M4 `a207da6f1` |
