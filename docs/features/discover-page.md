@@ -89,6 +89,27 @@ Jump back in                          See all →     ← signed-in + has chats 
    NSFW toggle on an adults-only platform was noise (removed 2026-09-12). The
    spotlight badge and the `Saved ✓` marker stay.
 
+13. **A card opens the character SHEET; the sheet's button starts the chat**
+   (2026-09-13). Tapping a card used to go straight to `/start`, which clones
+   the card into the viewer's library, bumps the creator's `chat_started` stat
+   (Trending's lead signal) and lands them in a room whose first reply costs
+   wallet money — a curiosity tap was an irreversible one, and Trending was
+   rewarding the best portrait. Now the whole card is ONE link to `/c/[id]`,
+   rendered as an overlay over the still-mounted grid (Next intercepting route
+   `(public)/@modal/(.)c/[id]/[[...slug]]` → `RouteModal`; full-screen below
+   `sm`, a centered sheet above; Esc / back / backdrop return to the same
+   scroll position; a hard load of the URL is the ordinary page). The card's
+   ONE secondary control is the **Chat / Continue pill** (`/start`, or the
+   viewer's own chat for a `Saved ✓` card) — an explicit intent, so
+   `bumpChatStarted` in `/start` now counts decisions, not taps. Up to three
+   **tag chips** on the card filter the grid in place through the same
+   `DiscoverFilterContext` the toolbar chips use; the dots pill deep-links to
+   the sheet's gallery (`characterGalleryUrl`). Gone on purpose: the split
+   target (name → `/c/`, everything else → chat), the long-press / right-click
+   menu, and the gallery + profile peek overlays — each was a partial copy of
+   the `/c/` page. "Surprise me" still jumps straight into a random chat: it
+   is an explicit action. The `/characters` library's ⓘ peek is untouched.
+
 ## Where the pieces live
 
 | Concern | File |
@@ -102,7 +123,9 @@ Jump back in                          See all →     ← signed-in + has chats 
 | Filter/sort/gate orchestration | `src/components/discover/discover-browser.tsx` |
 | Sticky toolbar + chips | `src/components/discover/discover-toolbar.tsx` |
 | Grid, spotlight span, show-more, zero state | `src/components/discover/discover-feed.tsx` |
-| Poster card (incl. `spotlight` variant) | `src/components/discover/discover-card.tsx` |
+| Browse card (→ sheet; Chat pill; tag chips; incl. `spotlight` variant) | `src/components/discover/discover-card.tsx` |
+| The character sheet's body (ONE component, page + overlay) | `src/app/(public)/c/[id]/[[...slug]]/character-profile.tsx` |
+| The overlay route + its shell | `src/app/(public)/@modal/(.)c/[id]/[[...slug]]/page.tsx`, `src/components/community/route-modal.tsx` |
 | "Jump back in" row | `src/components/discover/discover-resume-row.tsx` |
 
 ## Gotchas
@@ -128,5 +151,7 @@ Jump back in                          See all →     ← signed-in + has chats 
 
 - `npx vitest run src/lib/discover/discover-rank.test.ts` — ranking order,
   snippet truncation/stripping.
+- `npm run test:community-browse` — the `Discover card flow` block: the card
+  links to `/c/`, only the pill links to `/start`, tag chip + gallery deep link.
 - `npm run test:chat-store` — the `Resume info (Discover)` block: resume pick,
   `started`, snippet, max-activity, archive fallout, cross-user isolation.

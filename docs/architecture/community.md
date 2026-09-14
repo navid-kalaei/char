@@ -776,7 +776,7 @@ This asymmetry is intentional; don't "fix" it.
    - **Only `/gallery` launches env-flag-gated**, via `CHAR_GALLERY` (default
      OFF → the page is a plain 404, indistinguishable from a route that does not
      exist). `/t/[tag]` ships LIVE and is deliberately not behind the flag: tag
-     chips link there from Discover, every character page and the peek sheet, and
+     chips link there from Discover cards and every character page, and
      a flag that turned those into dead links would be worse than no flag.
    - **The gallery-sidebar volume threshold is 24 live published images**
      (`GALLERY_NAV_MIN_IMAGES`) — one full desktop masonry screen. It is
