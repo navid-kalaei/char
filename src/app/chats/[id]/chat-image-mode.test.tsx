@@ -152,6 +152,9 @@ function Harness() {
       <button type="button" onClick={image.reset}>
         switch chat
       </button>
+      <button type="button" onClick={() => image.regenerate("a red lantern")}>
+        regenerate from gallery
+      </button>
       <div data-testid="thread">{image.cardsAfter(THREAD.length - 1, true)}</div>
     </div>
   );
@@ -491,5 +494,28 @@ describe("result-card grid columns", () => {
     expect(thread().srcs).toHaveLength(3);
     expect(cardClasses().grid).toContain("sm:grid-cols-3");
     expect(screen.getByRole("alert")).toHaveTextContent(/1 of 4 didn.t arrive/i);
+  });
+});
+
+// ── the gallery's "Regenerate here" door (audit I2) ─────────────────────────
+// The gallery lightbox hands an image's prompt to `regenerate`: the bar opens
+// with THAT prompt as the user's own (no wand tag), and nothing is spent until
+// Generate is pressed.
+
+describe("regenerate(prompt)", () => {
+  beforeEach(() => {
+    apiSend.mockReset();
+    window.localStorage.clear();
+  });
+
+  it("opens the bar prefilled with the prompt and fires nothing", () => {
+    render(<Harness />);
+    expect(screen.queryByLabelText(/image prompt/i)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /regenerate from gallery/i }));
+
+    expect(screen.getByLabelText(/image prompt/i)).toHaveValue("a red lantern");
+    expect(screen.queryByText(/from this scene/i)).toBeNull();
+    expect(apiSend).not.toHaveBeenCalled();
   });
 });

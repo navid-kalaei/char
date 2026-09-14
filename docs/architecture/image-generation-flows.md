@@ -52,11 +52,13 @@ caller ──► generateImage()  src/lib/images/generate.ts
 | 5 | **Creator portrait batch ("↻ 2 more")** | `POST /api/ideas/[ideaRef]/cast/[memberRef]/portrait` → `enqueuePortraitBatch` → `runPortraitBatch` | User taps for more candidates | `PORTRAIT_BATCH_SIZE` candidates rendered in parallel into the member's candidate rail. NEVER auto-applied (avatar only via `POST …/avatar`). Reschedules on `rate_limited`/`busy`. `PATCH …/look` edits the next batch's prompt (409 when a visual identity is pinned) | user, per image |
 | 6 | **Raw collection POST** | `POST /api/images` (modelId + subject ref + prompt + negative + seed) | The bare contract flows 1 and 2 use; also the HTTP test suites | One image. `202 + taskId` on durable pending, polled at `GET /api/images/tasks/[ref]` | user |
 
-**Doors that converge, not separate flows:** the filmstrip ✨ tile and the
-"Visualize this moment" pill → flow 1. The four modal mounts → flow 2.
-"More like this" in the chat gallery, the editor library strip and
-`/images/[ref]` "Open in Studio" deep-link to `/studio?prompt=…` (the prompt of
-an image the user already made); `/start?to=images`, Discover, the sidebar and
+**Doors that converge, not separate flows:** the filmstrip ✨ tile, the
+"Visualize this moment" pill, the chat gallery's Generate tile and its lightbox
+"Regenerate here" / "Make an image" pill → flow 1 (inside the room generation
+happens in place — `visualize` / `regenerate` on `useChatImageMode`). The four
+modal mounts → flow 2. The chat gallery's "Open in Studio ↗" links, the editor
+library strip and `/images/[ref]` "Open in Studio" deep-link to
+`/studio?prompt=…` (the prompt of an image the user already made); `/start?to=images`, Discover, the sidebar and
 the creator's portrait rail + Ready card open the Studio EMPTY — it is a
 conversation, and the look reaches the model server-side on every turn → flow 3.
 

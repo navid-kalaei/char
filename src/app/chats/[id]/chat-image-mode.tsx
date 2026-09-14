@@ -7,10 +7,12 @@
 // the same bar in place (the field refills with a prompt derived from the scene
 // the thread is in, violet border + "✨ From this scene" tag; Send's seat
 // becomes Generate, same size, still the one blue primary). Esc flips it back
-// with the chat draft untouched. NOTHING navigates away — the studio remains the
-// destination for full-canvas work, and the gallery stays read-only. The
-// filmstrip's ✨ tile is a second DOOR to this same bar (it calls `visualize`),
-// never a second generator: prompt, price, model and firing all stay here.
+// with the chat draft untouched. NOTHING navigates away — inside the room,
+// generation happens in place; the studio is reached only through an explicit
+// "Open in Studio ↗" link (audit P3). The filmstrip's ✨ tile, the gallery's
+// Generate tile and its lightbox pill are DOORS to this same bar (`visualize` /
+// `regenerate`), never a second generator: prompt, price, model and firing all
+// stay here.
 //
 // The payoff lands where it was asked for: a centered system card in the thread,
 // anchored after the message the user was reading. Images auto-save to the
@@ -202,6 +204,10 @@ export interface ChatImageMode {
   /** Enter image mode from the thread itself — the last reply's ✨ action. Same
    *  door as the nudge pill, so it also spends this turn's nudge. */
   visualize: () => void;
+  /** Enter image mode with THIS prompt in the field (a result card's Regenerate,
+   *  the gallery lightbox's "Regenerate here"). A non-empty prompt means the
+   *  wand does not auto-derive, so opening the bar this way spends nothing. */
+  regenerate: (prompt: string) => void;
   /** Result cards anchored after this row; `last` also sweeps up any card whose
    *  anchor has since been truncated away by a delete-from-here. */
   cardsAfter: (index: number, last: boolean) => React.ReactNode[];
@@ -370,6 +376,12 @@ export function useChatImageMode({
     setActive(true);
   }, [nudgeIndex, setCoachSeen]);
 
+  const regenerate = useCallback((text: string) => {
+    setPrompt(text);
+    setSuggestion(null); // it's the user's prompt now — blue field, no tag
+    setActive(true);
+  }, []);
+
   const nudge = nudgeVisible ? (
     <div className="flex items-center gap-2">
       <button
@@ -470,11 +482,7 @@ export function useChatImageMode({
         if (fire(b.prompt, b.key, b.failed)) clearFailed(b.key);
       }}
       onDismissFailed={() => clearFailed(b.key)}
-      onRegenerate={() => {
-        setPrompt(b.prompt);
-        setSuggestion(null); // it's the user's prompt now — blue field, no tag
-        setActive(true);
-      }}
+      onRegenerate={() => regenerate(b.prompt)}
     />
   );
 
@@ -489,6 +497,7 @@ export function useChatImageMode({
     active,
     nudge,
     visualize,
+    regenerate,
     pending: pendingTotal,
     button,
     bar: (
