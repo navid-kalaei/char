@@ -39,7 +39,7 @@ sessions and records what each one left behind.
 | 4 | Mobile art crop + banner compaction | M1 M2 M3 B1 B2 | Opus 5 | medium | /feature | ✅ |
 | 5 | Character sheet door + right-hand slot | S1 S2 S3 C1 | Opus 5 | medium | plan mode → /feature | ✅ |
 | 6 | Zen reading surface | Z1 Z2 Z3 Z4 Z5 Z6 Z7 A4 | Fable 5.1 | high | plan mode → /feature | ⬜ |
-| 7 | ⋯ menu + shared popover primitive | N1 N2 A2 A3 A5 | Opus 5 | medium | /feature | ⬜ |
+| 7 | ⋯ menu + shared popover primitive | N1 N2 A2 A3 A5 | Opus 5 | medium | /feature | ✅ |
 | 8 | Transcript density + composer | T1 T2 T3 T4 T5 K1 K2 K3 | Sonnet 5 | medium | /feature | ⬜ |
 | 9 | Sweep | B3 B4 A1 | Sonnet 5 | low | /feature | ⬜ |
 
@@ -485,7 +485,7 @@ what is tested vs not.
 
 ---
 
-## Session 7 — ⋯ menu + shared popover primitive (N1 N2 A2 A3 A5) — ⬜
+## Session 7 — ⋯ menu + shared popover primitive (N1 N2 A2 A3 A5) — ✅
 
 **Model:** Opus 5 · **Effort:** medium · **Mode:** /feature
 
@@ -542,7 +542,18 @@ leftovers under Session 7 (or "none"), commit the doc updates. Report honestly
 what is tested vs not.
 ```
 
-**Leftovers:** _(agent fills in)_
+**Leftovers:**
+
+- **Primitive:** `src/components/ui/dropdown-menu.tsx` (shadcn → `radix-ui`, `components.json` at the root). The CLI imported `cn` from an npm package named `cn` and added it as a dependency. That was fixed to `@/lib/utils` and uninstalled; watch for it on the next `shadcn add`.
+- **Rename and Reply length are small `Modal`s now**, not inline panes. A `role="menu"` may only own menu items, and Radix typeahead swallows keys typed into an input inside one.
+- **Found live, not by tests:** the Radix content portals to `<body>` and escaped the room's `ph-no-capture`. Every menu content and the Rename modal now carry the class. The unit tests don't pin this.
+- **History on mobile is an anchored dropdown now, not the old bottom sheet.** Radix positions its content wrapper, so the sheet shape didn't carry over. Rows keep 44px on coarse pointers (`pointer-coarse:min-h-11` on the item class). Touch sizes are not measured in a real touch browser.
+- **N2 covers the managed catalog only.** A BYOK model shows its provider id, which is what the picker shows too when a listing has no name. OpenRouter's cached catalog does have names, but the server doesn't read it for the hint. After a switch the name comes from the picker's own list.
+- **The model hint truncates at the menu's 18rem width** ("DeepSeek: Dee…"); the full name is in the row's `title` tooltip. Consider shortening the catalog name or widening the menu.
+- **Delete, Rename and Reply length now show an inline error on failure.** Before, Rename and Delete failed silently.
+- **Not verified live:** the published-story delete warning (the QA chat isn't published; unit-tested), the removed-story note (unit-tested), and a real delete.
+- **Commit `c0b2d9feb` doesn't typecheck on its own:** the `chat-panel.test.tsx` fixture for `activeModelName` landed in `dd715b1e6`. The merge is green.
+- **Still hand-rolled:** the Studio popovers (`session-pill`, `studio-settings-pill`, `studio-character-picker`) and the context popover still use `useEscapeToClose`. Session 8 can move them onto the primitive.
 
 ---
 

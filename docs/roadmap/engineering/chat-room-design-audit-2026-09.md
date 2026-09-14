@@ -150,7 +150,7 @@ Each item: the owner's observation, what the code does today, the recommendation
     opacity for keyboard focus (partly done).
 
 ### P9 · The ⋯ menu and the overall page  → **N1, N2**
-- [ ] **Status:** open
+- [x] **Status:** resolved 2026-09-14 (Session 7) — grouped + labelled ⋯ menu (Zen · This chat · Character · Share) on the shared DropdownMenu, catalog display name on the Connection & model hint (`c0b2d9feb`, `dd715b1e6`)
 - **Today.** Ten rows across five concerns, no group labels; "Connection &
   model…" shows the internal id `char-deep-0813`.
 - **Recommend.**
@@ -224,16 +224,16 @@ Each item: the owner's observation, what the code does today, the recommendation
 ### States, accessibility, primitives
 - [ ] **A1** Context popover: verify the `failed` state renders with a retry
   (code has the flag; the live pass only showed "Counting…").
-- [ ] **A2** ⋯ menu, history dropdown and persona picker are hand-rolled with a
+- [x] **A2** (✅ `49e2baaca` `dd715b1e6` — shadcn `ui/dropdown-menu` (Radix) for all three; Rename/Reply length moved to small `Modal`s) ⋯ menu, history dropdown and persona picker are hand-rolled with a
   `fixed inset-0` backdrop, each with slightly different Escape/outside-click
   behaviour and no focus trap. Replace all three with one shadcn
   `DropdownMenu`/`Popover`. Fixes the inconsistency and the keyboard gaps
   together.
-- [ ] **A3** "Delete chat" uses `window.confirm`; `ConfirmDialog` already exists
+- [x] **A3** (✅ `dd715b1e6`) "Delete chat" uses `window.confirm`; `ConfirmDialog` already exists
   (gallery uses it). Use it, and keep the published-story warning text.
 - [ ] **A4** Zen exit button is 60% opacity at rest; full opacity on
   `focus-visible` and under `prefers-reduced-motion`, shortcut in the tooltip.
-- [ ] **A5** History dropdown `newChat` failure is `alert("Failed to start a new
+- [x] **A5** (✅ `dd715b1e6` — a failed `+` opens the dropdown on the error row) History dropdown `newChat` failure is `alert("Failed to start a new
   chat")`. Inline error in the dropdown instead.
 
 ---
@@ -256,14 +256,14 @@ Each item: the owner's observation, what the code does today, the recommendation
 | S2 | Sheet | Desktop sheet in the right-hand slot, no scrim | P2 | ✅ `9a5ae5a1a` |
 | S3 | Sheet | Keep editor link as the full-page door | P2 | ✅ `9a5ae5a1a` |
 | Z1–Z7 | Zen | Reading surface: measure, type, dimmed chrome, hover strip, cinematic, motion | P8 | ⬜ |
-| N1 | Menu | Grouped + labelled ⋯ menu | P9 | ⬜ |
-| N2 | Menu | Model display name, not id | P9 | ⬜ |
+| N1 | Menu | Grouped + labelled ⋯ menu | P9 | ✅ `dd715b1e6` |
+| N2 | Menu | Model display name, not id | P9 | ✅ `c0b2d9feb` |
 | B1–B4 | Banners | Compact version banner, one strip max, centred title, richer history rows | — | ⬜ (B1 B2 ✅ `2161a1d73`) |
 | C1 | Portrait | Tag chips: link or de-emphasise | — | ✅ `c39113cd8` (de-emphasised) |
 | T1–T5 | Transcript | Action split, swipe pill, avatar repeat, italic dialogue, empty state | — | ⬜ |
 | K1–K3 | Composer | Hint once, label at lg+, draft visible in image mode | — | ⬜ |
 | M1–M4 | Mobile | Focal point, scrim row, pill overlap, memory commands | — | ✅ M1 `d869dceb5` `ed92b6862` `b8008c2a3` · M2 (Session 1) · M3 `b8008c2a3` · M4 `a207da6f1` |
-| A1–A5 | A11y/primitives | Context failed state, shared popover, ConfirmDialog, zen exit focus, inline error | — | ⬜ |
+| A1–A5 | A11y/primitives | Context failed state, shared popover, ConfirmDialog, zen exit focus, inline error | — | ⬜ (A2 A3 A5 ✅ `49e2baaca` `dd715b1e6`) |
 
 ---
 
