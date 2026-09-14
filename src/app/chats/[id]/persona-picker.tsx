@@ -7,7 +7,12 @@ import { Check } from "lucide-react";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { IconButton } from "@/components/ui/icon-button";
-import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { PERSONA_ACTIVE_API } from "@/lib/api-urls";
 
@@ -21,7 +26,7 @@ export interface PersonaRef {
 }
 
 /**
- * The header persona control (avatar only, name in the tooltip) and its popover: personas with
+ * The header persona control (avatar only, name in the tooltip) and its menu: personas with
  * avatars, a check on the active one, and "+ New persona". Switching posts the
  * active persona and refreshes; `onSwitched` lets the transcript insert the
  * "now speaking as …" divider on a mid-chat switch.
@@ -43,7 +48,6 @@ export function PersonaPicker({
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useEscapeToClose(open, () => setOpen(false));
   const active = personas.find((p) => p.id === activeId) ?? null;
   const label = active ? `Speaking as ${active.name} — switch persona` : "Choose a persona";
 
@@ -82,87 +86,73 @@ export function PersonaPicker({
   }
 
   return (
-    <div className="relative">
+    <DropdownMenu
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setError(null);
+      }}
+    >
       {/* Avatar-only: one icon-button among the header's five (audit H4). The
           name lives in the label/tooltip and the composer hint line. */}
-      <IconButton
-        variant={scrim ? "scrim" : "header"}
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        aria-label={label}
-        title={label}
-      >
-        <Avatar className="h-6 w-6">
-          {active?.avatarPath ? <AvatarImage src={active.avatarPath} alt="" /> : null}
-          <AvatarFallback className="text-[9px] font-semibold">
-            {(active?.name ?? "You").slice(0, 2).toUpperCase()}
-          </AvatarFallback>
-        </Avatar>
-      </IconButton>
-      {open ? (
-        <>
-          <div
-            className="fixed inset-0 z-40"
-            onClick={() => setOpen(false)}
-            aria-hidden
-          />
-          <div className="absolute right-0 top-full z-50 mt-1 w-56 rounded-xl border bg-card p-1.5 text-sm shadow-lg">
-            {personas.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => change(p.id)}
-                disabled={pending}
-                className={cn(
-                  "flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left lg:min-h-0",
-                  p.id === activeId
-                    ? "bg-accent"
-                    : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
-                  pending && "opacity-60"
-                )}
-              >
-                <Avatar className="h-6 w-6">
-                  {p.avatarPath ? <AvatarImage src={p.avatarPath} alt={p.name} /> : null}
-                  <AvatarFallback className="text-[9px] font-semibold">
-                    {p.name.slice(0, 2).toUpperCase()}
-                  </AvatarFallback>
-                </Avatar>
-                <span className="min-w-0 flex-1 truncate">
-                  {p.name}
-                  {p.title ? (
-                    <span className="text-muted-foreground"> — {p.title}</span>
-                  ) : null}
-                </span>
-                {p.id === activeId ? (
-                  <Check className="h-3.5 w-3.5 shrink-0 text-primary" />
-                ) : null}
-              </button>
-            ))}
-            {activeId ? (
-              <button
-                type="button"
-                onClick={() => change(null)}
-                disabled={pending}
-                className="flex min-h-11 w-full items-center rounded-lg px-2.5 py-1.5 text-left text-muted-foreground hover:bg-accent/50 hover:text-foreground lg:min-h-0"
-              >
-                No persona
-              </button>
-            ) : null}
-            <Link
-              href="/personas/new"
-              onClick={() => setOpen(false)}
-              className="flex min-h-11 items-center rounded-lg px-2.5 py-1.5 text-primary hover:bg-accent/50 lg:min-h-0"
-            >
-              + New persona
-            </Link>
-            {error ? (
-              <p className="px-2.5 pb-1 text-xs text-destructive" role="alert">
-                {error}
-              </p>
-            ) : null}
-          </div>
-        </>
-      ) : null}
-    </div>
+      <DropdownMenuTrigger asChild>
+        <IconButton variant={scrim ? "scrim" : "header"} aria-label={label} title={label}>
+          <Avatar className="h-6 w-6">
+            {active?.avatarPath ? <AvatarImage src={active.avatarPath} alt="" /> : null}
+            <AvatarFallback className="text-[9px] font-semibold">
+              {(active?.name ?? "You").slice(0, 2).toUpperCase()}
+            </AvatarFallback>
+          </Avatar>
+        </IconButton>
+      </DropdownMenuTrigger>
+      {/* ph-no-capture: portaled to <body>, outside the room's block. */}
+      <DropdownMenuContent align="end" className="ph-no-capture w-56">
+        {personas.map((p) => (
+          <DropdownMenuItem
+            key={p.id}
+            disabled={pending}
+            aria-current={p.id === activeId ? "true" : undefined}
+            // Stay open while the switch is in flight, so a failure shows here.
+            onSelect={(e) => {
+              e.preventDefault();
+              void change(p.id);
+            }}
+            className={cn(p.id === activeId ? "bg-accent" : "text-muted-foreground")}
+          >
+            <Avatar className="h-6 w-6">
+              {p.avatarPath ? <AvatarImage src={p.avatarPath} alt={p.name} /> : null}
+              <AvatarFallback className="text-[9px] font-semibold">
+                {p.name.slice(0, 2).toUpperCase()}
+              </AvatarFallback>
+            </Avatar>
+            <span className="min-w-0 flex-1 truncate">
+              {p.name}
+              {p.title ? <span className="text-muted-foreground"> — {p.title}</span> : null}
+            </span>
+            {p.id === activeId ? <Check className="h-3.5 w-3.5 text-primary" /> : null}
+          </DropdownMenuItem>
+        ))}
+        {activeId ? (
+          <DropdownMenuItem
+            disabled={pending}
+            onSelect={(e) => {
+              e.preventDefault();
+              void change(null);
+            }}
+            className="text-muted-foreground"
+          >
+            No persona
+          </DropdownMenuItem>
+        ) : null}
+        <DropdownMenuItem asChild className="text-primary">
+          <Link href="/personas/new">+ New persona</Link>
+        </DropdownMenuItem>
+        {error ? (
+          <p className="px-2.5 pb-1 text-xs text-destructive" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

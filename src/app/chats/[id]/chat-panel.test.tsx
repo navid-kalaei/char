@@ -76,6 +76,7 @@ const props: React.ComponentProps<typeof ChatPanel> = {
     activeSource: "char",
     activeSourceLabel: "Char",
     activeModel: "char-deep",
+    activeModelName: "Char Deep",
     favorites: [],
     recents: [],
   },
@@ -154,11 +155,12 @@ describe("the right-hand slot holds the character sheet (audit S2)", () => {
     fireEvent.click(await waitFor(() => first(`${NAME} — view character sheet`)));
     await waitFor(() => expect(sheet()).toBeInTheDocument());
 
-    fireEvent.click(first("Chat menu"));
+    // Radix opens a menu on pointerdown/keydown, not click.
+    fireEvent.keyDown(first("Chat menu"), { key: "Enter" });
     const row = document.querySelector<HTMLElement>('[data-attr="chat:about"]');
     expect(row).toHaveTextContent(`About ${NAME}`);
     if (row) fireEvent.click(row);
-    expect(document.querySelector('[data-attr="chat:about"]')).toBeNull();
+    await waitFor(() => expect(document.querySelector('[data-attr="chat:about"]')).toBeNull());
     expect(sheet()).toBeInTheDocument();
 
     const s = sheet();

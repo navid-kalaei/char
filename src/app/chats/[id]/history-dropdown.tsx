@@ -6,9 +6,15 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronDown, Plus } from "lucide-react";
 import { IconButton } from "@/components/ui/icon-button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { apiSend } from "@/lib/api-client";
 import { formatRelativeTime } from "@/lib/relative-time";
-import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
 import { cn } from "@/lib/utils";
 import { characterChatsApi } from "@/lib/api-urls";
 import { ChatStartedResponseSchema } from "@/lib/validators";
@@ -28,7 +34,7 @@ export interface SiblingChatRef {
 /**
  * The chat-title chip + its history dropdown: sibling chats for this character,
  * "+ New chat", and "Manage all chats". Replaces the retired history rail.
- * Desktop: an anchored dropdown under the title chip. Mobile: a bottom sheet.
+ * A shared `DropdownMenu` anchored to the title on every breakpoint (audit A2).
  *
  * A split control (audit H2): the title opens history, and a `+` glued to its
  * right starts a new chat through the SAME `newChat` the dropdown row uses —
@@ -49,7 +55,7 @@ export function HistoryDropdown({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  useEscapeToClose(open, () => setOpen(false));
+  const [failed, setFailed] = useState(false);
 
   const active = chats.find((c) => c.isActive);
   // Fallback must read as a TITLE, not an action — "New chat" here made the
@@ -62,6 +68,7 @@ export function HistoryDropdown({
 
   async function newChat() {
     setBusy(true);
+    setFailed(false);
     try {
       // §10 A2: the route projects through `chatToWire`, so `id` IS the ref.
       const data = await apiSend(
@@ -73,112 +80,108 @@ export function HistoryDropdown({
       setOpen(false);
       router.push(chatUrl(characterRef, data.chat.id));
     } catch {
-      alert("Failed to start a new chat");
+      // Audit A5: the failure is a row in the dropdown, never alert(). A failed
+      // `+` (dropdown closed) opens it so the row is seen where the retry lives.
+      setFailed(true);
+      setOpen(true);
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <div className={cn("min-w-0", variant === "chip" && "relative")}>
-      <div className="flex max-w-full min-w-0 items-center">
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
-          aria-expanded={open}
-          aria-label={`Chat history — current: ${title}`}
-          data-testid="history-dropdown-trigger"
-          className={cn(
-            "flex min-w-0 items-center gap-1.5",
-            variant === "chip"
-              ? "h-9 rounded-l-lg border bg-card px-3 pointer-coarse:h-11 text-[13px] font-medium transition-colors hover:bg-accent"
-              : "text-[11.5px] text-muted-foreground"
-          )}
-        >
-          <span className="truncate">{title}</span>
-          <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
-        </button>
-        <IconButton
-          variant={variant === "chip" ? "header" : "scrim"}
-          onClick={newChat}
-          disabled={busy}
-          aria-label="New chat"
-          title="New chat"
-          data-testid="history-new-chat"
-          className={
-            variant === "chip"
-              // Glued: square left edge, shared border, no gap — one control.
-              ? "rounded-l-none rounded-r-lg border border-l-0 bg-card"
-              // Beside the scrim's small title line; the negative margin keeps
-              // the 44px touch target from making the scrim taller.
-              : "-my-3 ml-0.5"
-          }
-        >
-          <Plus className="h-4 w-4" aria-hidden />
-        </IconButton>
-      </div>
-      {open ? (
-        <>
-          <div
-            className="fixed inset-0 z-40 max-lg:bg-black/60"
-            onClick={() => setOpen(false)}
-            aria-hidden
-          />
-          <div
-            className={cn(
-              "z-50 overflow-hidden bg-card p-1.5 text-sm shadow-lg",
-              // Mobile: bottom sheet; desktop: dropdown anchored to the chip.
-              "max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:rounded-t-2xl max-lg:border-t max-lg:pb-[max(0.5rem,env(safe-area-inset-bottom))]",
-              variant === "chip"
-                ? "lg:absolute lg:left-0 lg:top-full lg:mt-1 lg:w-72 lg:rounded-xl lg:border"
-                : "lg:fixed lg:left-4 lg:top-14 lg:w-72 lg:rounded-xl lg:border"
-            )}
-          >
-            <ul className="max-h-[50dvh] overflow-y-auto">
-              {visible.map((c) => (
-                <li key={c.id}>
-                  <Link
-                    href={chatUrl(characterRef, c.shortId)}
-                    onClick={() => setOpen(false)}
-                    className={cn(
-                      "flex min-h-11 items-center gap-3 rounded-lg px-2.5 py-2 lg:min-h-0",
-                      c.isActive
-                        ? "bg-accent font-medium"
-                        : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
-                    )}
-                  >
-                    <span className="min-w-0 flex-1 truncate">
-                      {c.title || (c.isEmpty && !c.isActive ? "Draft" : "Untitled chat")}
-                    </span>
-                    <span
-                      suppressHydrationWarning
-                      className="shrink-0 text-[11px] text-muted-foreground"
-                    >
-                      {formatRelativeTime(c.updatedAt, { suffix: false })}
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
+    <div className="min-w-0">
+      <DropdownMenu
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) setFailed(false);
+        }}
+      >
+        <div className="flex max-w-full min-w-0 items-center">
+          <DropdownMenuTrigger asChild>
             <button
               type="button"
-              onClick={newChat}
-              disabled={busy}
-              className="flex min-h-11 w-full items-center rounded-lg px-2.5 py-2 text-left text-primary hover:bg-accent/50 disabled:opacity-50 lg:min-h-0"
+              aria-label={`Chat history — current: ${title}`}
+              data-testid="history-dropdown-trigger"
+              className={cn(
+                "flex min-w-0 items-center gap-1.5",
+                variant === "chip"
+                  ? "h-9 rounded-l-lg border bg-card px-3 pointer-coarse:h-11 text-[13px] font-medium transition-colors hover:bg-accent"
+                  : "text-[11.5px] text-muted-foreground"
+              )}
             >
-              {busy ? "…" : "+ New chat"}
+              <span className="truncate">{title}</span>
+              <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
             </button>
-            <div className="mx-1 my-1 border-t" />
-            <Link
-              href={CHATS_PATH}
-              onClick={() => setOpen(false)}
-              className="flex min-h-11 items-center rounded-lg px-2.5 py-2 text-xs text-muted-foreground hover:bg-accent/50 hover:text-foreground lg:min-h-0"
-            >
-              Manage all chats →
-            </Link>
+          </DropdownMenuTrigger>
+          <IconButton
+            variant={variant === "chip" ? "header" : "scrim"}
+            onClick={newChat}
+            disabled={busy}
+            aria-label="New chat"
+            title="New chat"
+            data-testid="history-new-chat"
+            className={
+              variant === "chip"
+                // Glued: square left edge, shared border, no gap — one control.
+                ? "rounded-l-none rounded-r-lg border border-l-0 bg-card"
+                // Beside the scrim's small title line; the negative margin keeps
+                // the 44px touch target from making the scrim taller.
+                : "-my-3 ml-0.5"
+            }
+          >
+            <Plus className="h-4 w-4" aria-hidden />
+          </IconButton>
+        </div>
+        {/* ph-no-capture: portaled to <body>, so the room's block doesn't reach
+            the chat titles listed here. */}
+        <DropdownMenuContent align="start" className="ph-no-capture w-72">
+          <div className="max-h-[50dvh] overflow-y-auto">
+            {visible.map((c) => (
+              <DropdownMenuItem
+                key={c.id}
+                asChild
+                className={cn(
+                  c.isActive ? "bg-accent font-medium" : "text-muted-foreground"
+                )}
+              >
+                <Link href={chatUrl(characterRef, c.shortId)}>
+                  <span className="min-w-0 flex-1 truncate">
+                    {c.title || (c.isEmpty && !c.isActive ? "Draft" : "Untitled chat")}
+                  </span>
+                  <span
+                    suppressHydrationWarning
+                    className="shrink-0 text-[11px] text-muted-foreground"
+                  >
+                    {formatRelativeTime(c.updatedAt, { suffix: false })}
+                  </span>
+                </Link>
+              </DropdownMenuItem>
+            ))}
           </div>
-        </>
-      ) : null}
+          <DropdownMenuItem
+            className="text-primary"
+            disabled={busy}
+            onSelect={(e) => {
+              // Stay open while the start is in flight, so a failure lands here.
+              e.preventDefault();
+              void newChat();
+            }}
+          >
+            {busy ? "…" : "+ New chat"}
+          </DropdownMenuItem>
+          {failed ? (
+            <p role="alert" className="px-2.5 py-1.5 text-xs text-destructive">
+              Couldn’t start a new chat. Try again.
+            </p>
+          ) : null}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem asChild className="text-xs text-muted-foreground">
+            <Link href={CHATS_PATH}>Manage all chats →</Link>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   );
 }

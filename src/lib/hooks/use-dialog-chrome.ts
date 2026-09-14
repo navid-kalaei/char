@@ -24,8 +24,9 @@ import * as React from "react";
  * the user); the trap and the scroll lock stay on, because a busy dialog is
  * still the thing that owns the keyboard.
  *
- * For a popover or menu — not modal, no backdrop, Tab should leave — use
- * `useEscapeToClose` instead. Trapping focus in a menu is a bug, not a feature.
+ * For a MENU use `ui/dropdown-menu` (Radix: Escape, outside click, roving
+ * arrow keys and focus containment built in — audit A2). For a non-modal
+ * popover that isn't a menu, `useEscapeToClose` is the lighter option.
  */
 export function useDialogChrome<T extends HTMLElement = HTMLElement>(
   open: boolean,
