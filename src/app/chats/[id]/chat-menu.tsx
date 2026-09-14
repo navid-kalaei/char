@@ -6,10 +6,20 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { IconButton } from "@/components/ui/icon-button";
+import { Modal } from "@/components/ui/modal";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { MoreHorizontal } from "lucide-react";
 import { ZEN_SHORTCUT_LABEL } from "@/lib/hooks/use-zen-mode";
 import { apiBlob, apiSend, ApiError } from "@/lib/api-client";
-import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
 import { chatExportApi, chatSessionApi } from "@/lib/api-urls";
 import { replyLengthLabel } from "@/lib/prompts/composer";
 import { ReplyLengthPicker } from "@/components/reply-length-picker";
@@ -27,8 +37,17 @@ function patchSession(chatRef: string, body: unknown): Promise<unknown> {
   return apiSend("PATCH", chatSessionApi(chatRef), body);
 }
 
-/** The chat ⋯ menu — exactly: Connection & model…, About {name}, Edit character, Rename chat,
- * Download chat (.jsonl), Publish chat…/Manage story…, Delete chat.
+const hint = "block text-xs text-muted-foreground";
+
+/** The chat ⋯ menu (audit N1): Zen mode, then three labelled groups —
+ * This chat (Rename…, Reply length…, Context…, Download, Delete chat…) ·
+ * Character (About {name}, Edit character, Connection & model…) ·
+ * Share (Publish chat… / View public page + Manage story… / the removed note).
+ *
+ * Rename and Reply length open small `Modal`s rather than inline panes inside
+ * the menu: a `role="menu"` may only own menu items, and Radix's typeahead
+ * would swallow keystrokes typed into a text field living in it. Delete goes
+ * through `ConfirmDialog` (audit A3).
  *
  * DESIGN-DEVIATION (Nav Hi-Fi, IMPLEMENTATION SPEC §9): the spec lists five
  * items and no publish entry, because chat publishing (community slice 4a)
@@ -40,7 +59,7 @@ export function ChatMenu({
   characterRef,
   chatRef,
   currentTitle,
-  currentModel,
+  currentModelName,
   replyTokens,
   onOpenConnection,
   onChanged,
@@ -58,9 +77,10 @@ export function ChatMenu({
   characterRef: string;
   chatRef: string;
   currentTitle: string;
-  /** The live model, shown as the right-hint on "Connection & model…". */
-  currentModel: string;
-  /** Reply length (override + default) — the "Reply length…" item and its inline form. */
+  /** The live model's catalog display name — the right-hint on "Connection &
+   *  model…". Resolved by the server / the picker, never re-derived here (N2). */
+  currentModelName: string;
+  /** Reply length (override + default) — the "Reply length…" item and its dialog. */
   replyTokens: ReplyTokensInfo;
   /** Opens the existing connection/model switcher dialog. */
   onOpenConnection: () => void;
@@ -86,25 +106,31 @@ export function ChatMenu({
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [dialog, setDialog] = useState<"rename" | "length" | "delete" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [renaming, setRenaming] = useState(false);
   const [titleDraft, setTitleDraft] = useState(currentTitle);
-  const renameInputRef = useRef<HTMLInputElement | null>(null);
-  // Reply length — same inline-form pattern as Rename. `override` mirrors the
-  // saved value so the right-hint updates the instant a save lands.
-  const [editingLength, setEditingLength] = useState(false);
+  // `override` mirrors the saved value so the right-hint updates the instant a
+  // save lands.
   const [override, setOverride] = useState<number | null>(replyTokens.override);
-  // Only Rename holds a text input now — the reply-length pane is pills, so
-  // Escape there should close the whole menu like any other menu pane.
-  const inlineForm = renaming;
-  // Escape closes the menu — disabled while an inline form is open so Escape
-  // there only exits that form (the input's own handler), not the whole menu.
-  useEscapeToClose(open && !inlineForm, () => setOpen(false));
 
-  function startLength() {
+  // What a row opens runs only once the menu has closed and handed focus back
+  // to the trigger — so the dialog/sheet it opens records the trigger as the
+  // place to restore focus to, instead of a menu item that no longer exists.
+  const afterClose = useRef<(() => void) | null>(null);
+  function queue(fn: () => void) {
+    afterClose.current = fn;
+  }
+
+  function openDialog(which: "rename" | "length" | "delete") {
     setError(null);
-    setEditingLength(true);
+    if (which === "rename") setTitleDraft(currentTitle);
+    setDialog(which);
+  }
+  function closeDialog() {
+    if (busy) return;
+    setDialog(null);
+    setError(null);
   }
 
   /** Save the per-chat override; `null` means "use the default". */
@@ -114,8 +140,7 @@ export function ChatMenu({
     try {
       await patchSession(chatRef, { replyTokens: value });
       setOverride(value);
-      setEditingLength(false);
-      setOpen(false);
+      setDialog(null);
       onChanged();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Couldn’t save the reply length.");
@@ -124,53 +149,37 @@ export function ChatMenu({
     }
   }
 
-  function startRename() {
-    setTitleDraft(currentTitle);
-    setRenaming(true);
-    // Focus + select on the next tick, once the input is mounted, so the
-    // user can immediately overwrite or edit the existing title.
-    requestAnimationFrame(() => renameInputRef.current?.select());
-  }
-
   async function commitRename() {
     const title = titleDraft.trim();
     if (!title || title === currentTitle) {
-      setRenaming(false);
+      setDialog(null);
       return;
     }
     setBusy(true);
+    setError(null);
     try {
       await patchSession(chatRef, { title });
-      setRenaming(false);
-      setOpen(false);
+      setDialog(null);
       onChanged();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Couldn’t rename the chat.");
     } finally {
       setBusy(false);
     }
   }
 
-  function closeMenu() {
-    setOpen(false);
-    setRenaming(false);
-    setEditingLength(false);
-  }
-
   async function deleteCurrent() {
-    // A live publication is tombstoned with the chat (published-chats.ts hook)
-    // — the confirm must say so before the click, not after.
-    const prompt =
-      published && !published.removed
-        ? "Delete this chat entirely? Its published story is removed too — a permanent tombstone stays at the public link."
-        : "Delete this chat entirely?";
-    if (!confirm(prompt)) return;
     setBusy(true);
+    setError(null);
     try {
       await apiSend("DELETE", chatSessionApi(chatRef));
-      setOpen(false);
+      setDialog(null);
       // Route back to character; getOrCreateActiveChat picks the next session
       // or seeds a fresh one with the opener.
       router.push(chatUrl(characterRef));
       router.refresh();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Couldn’t delete the chat.");
     } finally {
       setBusy(false);
     }
@@ -181,9 +190,7 @@ export function ChatMenu({
     setBusy(true);
     setError(null);
     try {
-      const { blob, filename } = await apiBlob(
-        chatExportApi(chatRef)
-      );
+      const { blob, filename } = await apiBlob(chatExportApi(chatRef));
       const href = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = href;
@@ -201,231 +208,219 @@ export function ChatMenu({
     }
   }
 
-  const item = "block w-full px-3 py-2 text-left text-sm hover:bg-accent";
-
   return (
-    <div className="relative">
-      <IconButton
-        variant={scrim ? "scrim" : "header"}
-        onClick={() => (open ? closeMenu() : setOpen(true))}
-        disabled={busy}
-        aria-label="Chat menu"
-        title="Chat menu"
-        aria-expanded={open}
+    <>
+      <DropdownMenu
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (next) setError(null);
+        }}
       >
-        <MoreHorizontal className="h-4 w-4" aria-hidden />
-      </IconButton>
-      {open ? (
-        <>
-          <div
-            className="fixed inset-0 z-40"
-            onClick={closeMenu}
-            aria-hidden
-          />
-          <div className="absolute right-0 z-50 mt-1 w-64 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl border bg-card text-card-foreground shadow-lg">
-            {renaming ? (
-              <form
-                className="flex flex-col gap-2 p-3"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  commitRename();
-                }}
+        <DropdownMenuTrigger asChild>
+          <IconButton
+            variant={scrim ? "scrim" : "header"}
+            disabled={busy}
+            aria-label="Chat menu"
+            title="Chat menu"
+          >
+            <MoreHorizontal className="h-4 w-4" aria-hidden />
+          </IconButton>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="end"
+          // ph-no-capture: the menu portals to <body>, escaping the room's block.
+          className="ph-no-capture w-72"
+          onCloseAutoFocus={() => {
+            const fn = afterClose.current;
+            afterClose.current = null;
+            fn?.();
+          }}
+        >
+          <DropdownMenuItem data-attr="chat:zen" className="block" onSelect={() => queue(onZen)}>
+            Zen mode
+            <span className={hint}>
+              {`Just the conversation — ${ZEN_SHORTCUT_LABEL} or Esc to leave`}
+            </span>
+          </DropdownMenuItem>
+
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>This chat</DropdownMenuLabel>
+            <DropdownMenuItem onSelect={() => queue(() => openDialog("rename"))}>
+              Rename…
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => queue(() => openDialog("length"))}>
+              <span className="min-w-0 flex-1">Reply length…</span>
+              <span className="max-w-[45%] truncate text-xs text-muted-foreground">
+                {override === null
+                  ? `Default · ${replyLengthLabel(replyTokens.default)}`
+                  : `This chat · ${replyLengthLabel(override)}`}
+              </span>
+            </DropdownMenuItem>
+            <DropdownMenuItem data-attr="chat:context" onSelect={() => queue(onOpenContext)}>
+              Context…
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              className="block"
+              disabled={busy}
+              onSelect={(e) => {
+                // Stay open while the export downloads, so a failure shows here.
+                e.preventDefault();
+                void downloadChat();
+              }}
+            >
+              {busy ? "Downloading…" : "Download chat (.jsonl)"}
+              <span className={hint}>SillyTavern-compatible</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem variant="destructive" onSelect={() => queue(() => openDialog("delete"))}>
+              Delete chat…
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>Character</DropdownMenuLabel>
+            <DropdownMenuItem data-attr="chat:about" onSelect={() => queue(onOpenSheet)}>
+              {`About ${characterName}`}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => router.push(characterEditorUrl(characterRef))}>
+              Edit character
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => queue(onOpenConnection)}>
+              <span className="shrink-0 whitespace-nowrap">Connection & model…</span>
+              <span
+                title={currentModelName}
+                className="ml-auto min-w-0 truncate text-xs text-muted-foreground"
               >
-                <label className="text-xs font-medium text-muted-foreground">
-                  Rename chat
-                </label>
-                <Input
-                  ref={renameInputRef}
-                  value={titleDraft}
-                  onChange={(e) => setTitleDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape") {
-                      e.preventDefault();
-                      setRenaming(false);
-                    }
-                  }}
-                  placeholder="Chat title"
-                  className="h-9"
-                  disabled={busy}
-                />
-                <div className="flex justify-end gap-2">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setRenaming(false)}
-                    disabled={busy}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    type="submit"
-                    size="sm"
-                    disabled={busy || !titleDraft.trim()}
-                  >
-                    {busy ? "…" : "Save"}
-                  </Button>
-                </div>
-              </form>
-            ) : editingLength ? (
-              <div className="flex flex-col gap-2 p-3">
-                <span className="text-xs font-medium text-muted-foreground">
-                  Reply length for this chat
-                </span>
-                <ReplyLengthPicker
-                  value={override}
-                  defaultValue={replyTokens.default}
-                  showDefault
-                  busy={busy}
-                  onPick={(v) => void commitLength(v)}
-                  idPrefix="chat-reply-length"
-                />
-                {error ? (
-                  <p className="text-xs text-destructive" role="alert">
-                    {error}
-                  </p>
-                ) : null}
-              </div>
-            ) : (
+                {currentModelName}
+              </span>
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>Share</DropdownMenuLabel>
+            {published === null ? (
+              <DropdownMenuItem className="block" onSelect={() => queue(onOpenPublish)}>
+                ↗ Publish chat…
+                <span className={hint}>Share it as a public, read-only story</span>
+              </DropdownMenuItem>
+            ) : !published.removed ? (
               <>
-                <button
-                  className={`${item} flex items-center gap-3`}
-                  onClick={() => {
-                    setOpen(false);
-                    onOpenConnection();
-                  }}
-                  disabled={busy}
-                >
-                  <span className="min-w-0 flex-1">Connection & model…</span>
-                  <span className="max-w-[45%] truncate text-xs text-muted-foreground">
-                    {currentModel}
-                  </span>
-                </button>
-                <button className={`${item} flex items-center gap-3`} onClick={startLength} disabled={busy}>
-                  <span className="min-w-0 flex-1">Reply length…</span>
-                  <span className="max-w-[45%] truncate text-xs text-muted-foreground">
-                    {override === null
-                      ? `Default · ${replyLengthLabel(replyTokens.default)}`
-                      : `This chat · ${replyLengthLabel(override)}`}
-                  </span>
-                </button>
-                <button
-                  className={item}
-                  data-attr="chat:context"
-                  onClick={() => {
-                    setOpen(false);
-                    onOpenContext();
-                  }}
-                  disabled={busy}
-                >
-                  Context…
-                </button>
-                <button
-                  className={item}
-                  data-attr="chat:zen"
-                  onClick={() => {
-                    setOpen(false);
-                    onZen();
-                  }}
-                  disabled={busy}
-                >
-                  Zen mode
-                  <span className="block text-xs text-muted-foreground">
-                    {`Just the conversation — ${ZEN_SHORTCUT_LABEL} or Esc to leave`}
-                  </span>
-                </button>
-                <div className="border-t" />
-                <button
-                  className={item}
-                  data-attr="chat:about"
-                  onClick={() => {
-                    setOpen(false);
-                    onOpenSheet();
-                  }}
-                  disabled={busy}
-                >
-                  {`About ${characterName}`}
-                </button>
-                <button
-                  className={item}
-                  onClick={() => router.push(characterEditorUrl(characterRef))}
-                  disabled={busy}
-                >
-                  Edit character
-                </button>
-                <button className={item} onClick={startRename} disabled={busy}>
-                  Rename chat
-                </button>
-                <button className={item} onClick={downloadChat} disabled={busy}>
-                  Download chat (.jsonl)
-                  <span className="block text-xs text-muted-foreground">
-                    SillyTavern-compatible
-                  </span>
-                </button>
-                <div className="border-t" />
-                {published === null ? (
-                  <button
-                    className={item}
-                    onClick={() => {
-                      setOpen(false);
-                      onOpenPublish();
-                    }}
-                    disabled={busy}
-                  >
-                    ↗ Publish chat…
-                    <span className="block text-xs text-muted-foreground">
-                      Share it as a public, read-only story
-                    </span>
-                  </button>
-                ) : !published.removed ? (
-                  <>
-                    <button
-                      className={item}
-                      onClick={() => {
-                        setOpen(false);
-                        router.push(published.url);
-                      }}
-                      disabled={busy}
-                    >
-                      View public page ↗
-                    </button>
-                    <button
-                      className={item}
-                      onClick={() => {
-                        setOpen(false);
-                        onOpenManage();
-                      }}
-                      disabled={busy}
-                    >
-                      Manage story…
-                      <span className="block text-xs text-muted-foreground">
-                        Edit title/description · delete
-                      </span>
-                    </button>
-                  </>
-                ) : (
-                  <p className="px-3 py-2 text-xs text-muted-foreground">
-                    This chat’s published story was removed; it can’t be republished.
-                  </p>
-                )}
-                {error ? (
-                  <p className="px-3 pb-2 text-xs text-destructive" role="alert">
-                    {error}
-                  </p>
-                ) : null}
-                <div className="border-t" />
-                <button
-                  className="block w-full px-3 py-2 text-left text-sm text-destructive hover:bg-destructive/10"
-                  onClick={deleteCurrent}
-                  disabled={busy}
-                >
-                  Delete chat
-                </button>
+                <DropdownMenuItem onSelect={() => router.push(published.url)}>
+                  View public page ↗
+                </DropdownMenuItem>
+                <DropdownMenuItem className="block" onSelect={() => queue(onOpenManage)}>
+                  Manage story…
+                  <span className={hint}>Edit title/description · delete</span>
+                </DropdownMenuItem>
               </>
+            ) : (
+              <p className="px-2.5 py-1.5 text-xs text-muted-foreground">
+                This chat’s published story was removed; it can’t be republished.
+              </p>
             )}
-          </div>
-        </>
-      ) : null}
-    </div>
+          </DropdownMenuGroup>
+          {error && dialog === null ? (
+            <p className="px-2.5 py-1.5 text-xs text-destructive" role="alert">
+              {error}
+            </p>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      <Modal
+        open={dialog === "rename"}
+        title="Rename chat"
+        onClose={closeDialog}
+        // Portaled, so it needs its own replay block: the input holds the title.
+        className="ph-no-capture sm:max-w-sm"
+        footer={
+          <>
+            <Button type="button" variant="ghost" size="sm" onClick={closeDialog} disabled={busy}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="chat-rename-form"
+              size="sm"
+              disabled={busy || !titleDraft.trim()}
+            >
+              {busy ? "…" : "Save"}
+            </Button>
+          </>
+        }
+      >
+        <form
+          id="chat-rename-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void commitRename();
+          }}
+        >
+          <Input
+            data-autofocus
+            aria-label="Chat title"
+            value={titleDraft}
+            onChange={(e) => setTitleDraft(e.target.value)}
+            // Select the old title so the user can overwrite or edit it at once.
+            onFocus={(e) => e.currentTarget.select()}
+            placeholder="Chat title"
+            className="h-9"
+            disabled={busy}
+          />
+          {error ? (
+            <p className="mt-2 text-xs text-destructive" role="alert">
+              {error}
+            </p>
+          ) : null}
+        </form>
+      </Modal>
+
+      <Modal
+        open={dialog === "length"}
+        title="Reply length for this chat"
+        onClose={closeDialog}
+        className="sm:max-w-md"
+      >
+        <ReplyLengthPicker
+          value={override}
+          defaultValue={replyTokens.default}
+          showDefault
+          busy={busy}
+          onPick={(v) => void commitLength(v)}
+          idPrefix="chat-reply-length"
+        />
+        {error ? (
+          <p className="mt-2 text-xs text-destructive" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </Modal>
+
+      <ConfirmDialog
+        open={dialog === "delete"}
+        title="Delete this chat entirely?"
+        // A live publication is tombstoned with the chat (published-chats.ts
+        // hook) — the confirm must say so before the click, not after.
+        description={
+          published && !published.removed
+            ? "Its published story is removed too — a permanent tombstone stays at the public link."
+            : undefined
+        }
+        confirmLabel="Delete chat"
+        destructive
+        busy={busy}
+        onConfirm={() => void deleteCurrent()}
+        onCancel={closeDialog}
+      >
+        {error ? (
+          <p className="text-xs text-destructive" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </ConfirmDialog>
+    </>
   );
 }

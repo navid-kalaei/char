@@ -1,7 +1,8 @@
 // The split history chip (audit H2): the title opens history and never creates;
 // the glued `+` starts a new chat through the SAME newChat path the dropdown row
 // uses, can't double-fire while one is in flight, and a failed start stays put
-// rather than navigating somewhere half-made.
+// rather than navigating somewhere half-made — and says so in a row inside the
+// dropdown, never alert() (audit A5).
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -45,7 +46,12 @@ function renderChip(variant: "chip" | "scrim" = "chip") {
   render(<HistoryDropdown characterRef="chr1" chats={chats} variant={variant} />);
 }
 
-const plus = () => screen.getByRole("button", { name: "New chat" });
+// Radix opens a menu on keydown/pointerdown, not click.
+const openHistory = () =>
+  fireEvent.keyDown(screen.getByTestId("history-dropdown-trigger"), { key: "Enter" });
+
+// By test id: an open modal menu aria-hides everything outside it.
+const plus = () => screen.getByTestId("history-new-chat");
 
 describe("the split history chip", () => {
   it.each(["chip", "scrim"] as const)("renders title + a `+` new-chat button (%s)", (variant) => {
@@ -56,10 +62,10 @@ describe("the split history chip", () => {
 
   it("the title opens history and never creates a chat", () => {
     renderChip();
-    fireEvent.click(screen.getByTestId("history-dropdown-trigger"));
+    openHistory();
     expect(screen.getByText("Older one")).toBeTruthy();
     // The dropdown keeps its own "+ New chat" row as the secondary door.
-    expect(screen.getByRole("button", { name: "+ New chat" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "+ New chat" })).toBeTruthy();
     expect(apiSend).not.toHaveBeenCalled();
   });
 
@@ -80,8 +86,8 @@ describe("the split history chip", () => {
   it("the dropdown row and `+` share one path", async () => {
     apiSend.mockResolvedValue({ chat: { id: "rowref" } });
     renderChip();
-    fireEvent.click(screen.getByTestId("history-dropdown-trigger"));
-    fireEvent.click(screen.getByRole("button", { name: "+ New chat" }));
+    openHistory();
+    fireEvent.click(screen.getByRole("menuitem", { name: "+ New chat" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith(chatUrl("chr1", "rowref")));
   });
 
@@ -94,13 +100,27 @@ describe("the split history chip", () => {
     expect(apiSend).toHaveBeenCalledTimes(1);
   });
 
-  it("a failed start does not navigate and re-enables `+`", async () => {
+  it("a failed `+` opens the dropdown on an inline error, no alert, no navigation", async () => {
     const alert = vi.spyOn(window, "alert").mockImplementation(() => {});
     apiSend.mockRejectedValue(new Error("nope"));
     renderChip("scrim");
     fireEvent.click(plus());
-    await waitFor(() => expect(alert).toHaveBeenCalled());
+    const row = await screen.findByRole("alert");
+    expect(row).toHaveTextContent("Couldn’t start a new chat");
+    expect(screen.getByRole("menu")).toContainElement(row);
+    expect(alert).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
     expect((plus() as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("a failed dropdown row keeps the dropdown open on the error; a retry clears it", async () => {
+    apiSend.mockRejectedValueOnce(new Error("nope")).mockResolvedValueOnce({ chat: { id: "r2" } });
+    renderChip();
+    openHistory();
+    fireEvent.click(screen.getByRole("menuitem", { name: "+ New chat" }));
+    await screen.findByRole("alert");
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("menuitem", { name: "+ New chat" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith(chatUrl("chr1", "r2")));
   });
 });

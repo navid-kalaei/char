@@ -1,12 +1,16 @@
-// The reply-length control is a CEILING picker with exactly the steps that
-// exist. Pinned here: the pills come from the one table (never retyped), a saved
-// value shows as the step it actually behaves like (a legacy 300 is NOT
-// "nothing selected"), one tap commits the exact stored value — including the 0
-// = model-max sentinel, which a falsy check would silently drop — and a REJECTED
-// save stays visibly unsaved (fragility rule 13: a failed write must never read
-// as a successful one).
+// The chat ⋯ menu. Pinned here:
+// - N1: Zen first, then three labelled groups with exactly their rows.
+// - N2: the Connection & model hint is the display name it is handed, never an id.
+// - A2: the shared Radix DropdownMenu — keyboard opens it, arrows move, Escape
+//   closes and returns focus to the trigger.
+// - A3: Delete goes through ConfirmDialog (never window.confirm), keeps the
+//   published-story warning, and Cancel deletes nothing.
+// - The reply-length control is a CEILING picker with exactly the steps that
+//   exist: pills from the one table, a saved value shown as the step it behaves
+//   like, one tap commits the exact stored value (incl. the 0 = model-max
+//   sentinel), and a REJECTED save stays visibly unsaved (fragility rule 13).
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatMenu } from "./chat-menu";
 import { REPLY_LENGTH_CHOICES } from "@/lib/prompts/composer";
@@ -25,23 +29,31 @@ vi.mock("@/lib/api-client", () => ({
   },
 }));
 
-afterEach(() => vi.clearAllMocks());
+afterEach(() => {
+  vi.clearAllMocks();
+  vi.restoreAllMocks();
+});
 
 const onZen = vi.fn();
 const onOpenContext = vi.fn();
 const onOpenSheet = vi.fn();
 
-function open(replyTokens: { override: number | null; default: number }) {
+type Published = { url: string; removed: boolean } | null;
+
+function open(
+  replyTokens: { override: number | null; default: number } = { override: null, default: 0 },
+  published: Published = null,
+) {
   render(
     <ChatMenu
       characterRef="chr1"
       chatRef="cht1"
       currentTitle="A chat"
-      currentModel="char-deep"
+      currentModelName="DeepSeek V4 Pro"
       replyTokens={replyTokens}
       onOpenConnection={vi.fn()}
       onChanged={vi.fn()}
-      published={null}
+      published={published}
       onOpenPublish={vi.fn()}
       onOpenManage={vi.fn()}
       onZen={onZen}
@@ -50,43 +62,151 @@ function open(replyTokens: { override: number | null; default: number }) {
       onOpenSheet={onOpenSheet}
     />
   );
-  fireEvent.click(screen.getByRole("button", { name: "Chat menu" }));
+  // Radix opens on keydown/pointerdown — the keyboard path is the one to pin.
+  fireEvent.keyDown(screen.getByRole("button", { name: "Chat menu" }), { key: "Enter" });
 }
 
-function openLength(replyTokens: { override: number | null; default: number }) {
+const item = (name: string | RegExp) => screen.getByRole("menuitem", { name });
+
+async function openLength(replyTokens: { override: number | null; default: number }) {
   open(replyTokens);
-  fireEvent.click(screen.getByRole("button", { name: /reply length/i }));
+  fireEvent.click(item(/reply length/i));
+  await waitFor(() => expect(screen.getAllByRole("radio").length).toBeGreaterThan(0));
 }
 
-describe("the About item (audit S1)", () => {
-  it("is named for the character, closes the menu and opens the sheet", () => {
-    open({ override: null, default: 0 });
-    fireEvent.click(screen.getByRole("button", { name: "About Sander Yeo" }));
-    expect(onOpenSheet).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("button", { name: "About Sander Yeo" })).not.toBeInTheDocument();
+describe("grouping (audit N1)", () => {
+  it("Zen first, then This chat · Character · Share with exactly their rows", () => {
+    open();
+    const menu = screen.getByRole("menu");
+    const items = within(menu).getAllByRole("menuitem");
+    expect(items[0]).toHaveAttribute("data-attr", "chat:zen");
+
+    const groups = within(menu)
+      .getAllByRole("group")
+      .map((g) => ({
+        label: g.firstElementChild?.textContent,
+        rows: within(g)
+          .getAllByRole("menuitem")
+          .map((r) => r.firstChild?.textContent),
+      }));
+    expect(groups).toEqual([
+      {
+        label: "This chat",
+        rows: ["Rename…", "Reply length…", "Context…", "Download chat (.jsonl)", "Delete chat…"],
+      },
+      { label: "Character", rows: ["About Sander Yeo", "Edit character", "Connection & model…"] },
+      { label: "Share", rows: ["↗ Publish chat…"] },
+    ]);
+  });
+
+  it("Share holds View public page + Manage story for a live story", () => {
+    open(undefined, { url: "/s/abc", removed: false });
+    const share = screen.getAllByRole("group")[2];
+    if (!share) throw new Error("no share group");
+    expect(within(share).getAllByRole("menuitem").map((r) => r.firstChild?.textContent)).toEqual([
+      "View public page ↗",
+      "Manage story…",
+    ]);
+  });
+
+  it("Share holds only the note for a removed story", () => {
+    open(undefined, { url: "/s/abc", removed: true });
+    const share = screen.getAllByRole("group")[2];
+    if (!share) throw new Error("no share group");
+    expect(within(share).queryAllByRole("menuitem")).toHaveLength(0);
+    expect(share).toHaveTextContent(/can’t be republished/);
   });
 });
 
-describe("the Zen mode item", () => {
-  it("closes the menu and hands the room the enter signal", () => {
-    open({ override: null, default: 0 });
-    fireEvent.click(screen.getByRole("button", { name: /zen mode/i }));
-    expect(onZen).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("button", { name: /zen mode/i })).toBeNull();
+describe("Connection & model hint (audit N2)", () => {
+  it("shows the display name it is handed", () => {
+    open();
+    expect(item(/connection & model/i)).toHaveTextContent("DeepSeek V4 Pro");
   });
 });
 
-describe("the Context… item", () => {
-  it("closes the menu and asks the room to open the context popover", () => {
-    open({ override: null, default: 0 });
-    fireEvent.click(screen.getByRole("button", { name: "Context…" }));
-    expect(onOpenContext).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("button", { name: "Context…" })).toBeNull();
+describe("keyboard (audit A2)", () => {
+  it("arrows move between rows and Escape closes back to the trigger", async () => {
+    open();
+    const menu = screen.getByRole("menu");
+    const items = within(menu).getAllByRole("menuitem");
+    await waitFor(() => expect(document.activeElement).toBe(items[0]));
+    // Radix roving focus moves on a timer, hence waitFor.
+    fireEvent.keyDown(document.activeElement ?? menu, { key: "ArrowDown" });
+    await waitFor(() => expect(document.activeElement).toBe(items[1]));
+    fireEvent.keyDown(document.activeElement ?? menu, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Chat menu" }))
+    );
+  });
+});
+
+describe("rows that open something", () => {
+  it.each([
+    ["About Sander Yeo", onOpenSheet],
+    [/zen mode/i, onZen],
+    ["Context…", onOpenContext],
+  ] as const)("%s closes the menu, then fires", async (name, spy) => {
+    open();
+    fireEvent.click(item(name));
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 
-  it("sits beside Zen mode, which stays as the secondary zen door", () => {
-    open({ override: null, default: 0 });
-    expect(screen.getByRole("button", { name: /zen mode/i }).textContent).toMatch(/Ctrl\/⌘ \./);
+  it("Zen mode names its shortcut", () => {
+    open();
+    expect(item(/zen mode/i).textContent).toMatch(/Ctrl\/⌘ \./);
+  });
+});
+
+describe("Delete chat (audit A3)", () => {
+  it("asks through ConfirmDialog, never window.confirm, and Cancel deletes nothing", async () => {
+    const confirm = vi.spyOn(window, "confirm");
+    open();
+    fireEvent.click(item("Delete chat…"));
+    const dialog = await screen.findByRole("dialog", { name: "Delete this chat entirely?" });
+    expect(dialog).not.toHaveTextContent(/published story/);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(apiSend).not.toHaveBeenCalled();
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it("keeps the published-story warning for a live story", async () => {
+    open(undefined, { url: "/s/abc", removed: false });
+    fireEvent.click(item("Delete chat…"));
+    const dialog = await screen.findByRole("dialog", { name: "Delete this chat entirely?" });
+    expect(dialog).toHaveTextContent(
+      "Its published story is removed too — a permanent tombstone stays at the public link."
+    );
+  });
+
+  it("Delete sends the DELETE; a failure stays in the dialog", async () => {
+    apiSend.mockRejectedValue(new Error("nope"));
+    open();
+    fireEvent.click(item("Delete chat…"));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete chat" }));
+    await waitFor(() => expect(within(dialog).getByRole("alert")).toBeTruthy());
+    expect(apiSend).toHaveBeenCalledWith("DELETE", expect.stringContaining("cht1"));
+  });
+});
+
+describe("Rename", () => {
+  it("opens a dialog on the current title and PATCHes the new one", async () => {
+    apiSend.mockResolvedValue({});
+    open();
+    fireEvent.click(item("Rename…"));
+    const input = await screen.findByRole("textbox", { name: "Chat title" });
+    expect(input).toHaveValue("A chat");
+    fireEvent.change(input, { target: { value: "The lighthouse" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(apiSend).toHaveBeenCalledWith("PATCH", expect.stringContaining("cht1"), {
+        title: "The lighthouse",
+      })
+    );
   });
 });
 
@@ -97,8 +217,8 @@ const checked = () =>
     .map((el) => el.textContent);
 
 describe("the reply-length pills", () => {
-  it("offers exactly the steps that exist, plus Default", () => {
-    openLength({ override: null, default: 0 });
+  it("offers exactly the steps that exist, plus Default", async () => {
+    await openLength({ override: null, default: 0 });
     const labels = screen.getAllByRole("radio").map((el) => el.textContent);
     expect(labels).toEqual([
       "Default",
@@ -106,27 +226,27 @@ describe("the reply-length pills", () => {
     ]);
   });
 
-  it("checks Default when the chat inherits, and names what it resolves to", () => {
-    openLength({ override: null, default: 512 });
+  it("checks Default when the chat inherits, and names what it resolves to", async () => {
+    await openLength({ override: null, default: 512 });
     expect(checked()).toEqual(["Default"]);
     expect(screen.getByText(/Following your default — at most about 300 words/)).toBeTruthy();
   });
 
-  it("checks the step a saved override resolves into", () => {
-    openLength({ override: 768, default: 0 });
+  it("checks the step a saved override resolves into", async () => {
+    await openLength({ override: 768, default: 0 });
     expect(checked()).toEqual(["450"]);
   });
 
-  it("shows a legacy in-between value as the step it BEHAVES like", () => {
+  it("shows a legacy in-between value as the step it BEHAVES like", async () => {
     // 300 tokens was the shipped default for months and is not a step. It must
     // read as the 200-word step, never as "nothing selected".
-    openLength({ override: 300, default: 0 });
+    await openLength({ override: 300, default: 0 });
     expect(checked()).toEqual(["200"]);
   });
 
   it("commits the exact stored value on one tap", async () => {
     apiSend.mockResolvedValue({});
-    openLength({ override: null, default: 0 });
+    await openLength({ override: null, default: 0 });
     fireEvent.click(screen.getByRole("radio", { name: "450" }));
     await waitFor(() =>
       expect(apiSend).toHaveBeenCalledWith("PATCH", expect.stringContaining("cht1"), {
@@ -137,7 +257,7 @@ describe("the reply-length pills", () => {
 
   it("sends 0 for Max — the sentinel must survive a falsy check", async () => {
     apiSend.mockResolvedValue({});
-    openLength({ override: 512, default: 512 });
+    await openLength({ override: 512, default: 512 });
     fireEvent.click(screen.getByRole("radio", { name: "Max" }));
     await waitFor(() =>
       expect(apiSend).toHaveBeenCalledWith("PATCH", expect.stringContaining("cht1"), {
@@ -148,7 +268,7 @@ describe("the reply-length pills", () => {
 
   it("clears the override with Default", async () => {
     apiSend.mockResolvedValue({});
-    openLength({ override: 512, default: 0 });
+    await openLength({ override: 512, default: 0 });
     fireEvent.click(screen.getByRole("radio", { name: "Default" }));
     await waitFor(() =>
       expect(apiSend).toHaveBeenCalledWith("PATCH", expect.stringContaining("cht1"), {
@@ -159,11 +279,11 @@ describe("the reply-length pills", () => {
 
   it("a rejected save surfaces the error and leaves the old step checked", async () => {
     apiSend.mockRejectedValue(new Error("nope"));
-    openLength({ override: 512, default: 0 });
+    await openLength({ override: 512, default: 0 });
     expect(checked()).toEqual(["300"]);
     fireEvent.click(screen.getByRole("radio", { name: "700" }));
     await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
-    // The pane stays open on failure, still showing what is actually saved.
+    // The dialog stays open on failure, still showing what is actually saved.
     expect(checked()).toEqual(["300"]);
   });
 });
