@@ -7,8 +7,9 @@
 // stays smooth and counts never regress to an older keystroke.
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { Info } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { X } from "lucide-react";
+import { IconButton } from "@/components/ui/icon-button";
+import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
 import { cn } from "@/lib/utils";
 import { useLocalStorage } from "usehooks-ts";
 import { TOKENS_API, TOKENS_CONTEXT_API } from "@/lib/api-urls";
@@ -101,27 +102,34 @@ function condensedSeenKey(chatRef: string) {
   return `char:condensed-seen:${chatRef}`;
 }
 
+/** What the context surfaces read: the last good reading, whether the last
+ *  fetch failed, and the condensed-note acknowledgement. */
+export interface ContextTokensState {
+  data: ContextTokens | null;
+  /** "The last fetch failed" — distinct from "no reading yet" (rule 13). */
+  failed: boolean;
+  /** The chat outgrew the window and the note hasn't been acknowledged. */
+  condensedUnseen: boolean;
+  acknowledgeCondensed: () => void;
+}
+
 /**
- * Quiet replacement for the old always-on token countdown. Renders a small
- * info button (sized to sit beside the chat ⋯ menu); the full breakdown
- * (prompt vs window, reply reserve, tokenizer) lives in a popover for those
- * who want it. The only ambient signal is a one-time notification dot once the
- * chat outgrows the window — the popover explains it as the app working
- * ("older scenes condensed"), not a warning, because the composer already
- * handles overflow (summary + budget trimming) on its own. Opening the popover
- * acknowledges the dot for this chat.
+ * The chat's context reading (prompt vs window) for the composer readout, the
+ * breakdown popover and the condensed notice — ONE fetch owner for all three.
+ * The chat header used to carry this as an ⓘ button; it moved to the composer
+ * (audit H3), because its real job is a rare note, not a header peer.
  *
  * Network: ONE request per landed turn (to learn the condensed state) plus one
  * per popover open (fresh numbers including the unsent draft). Never fetches
  * per keystroke.
  */
-export function ContextInfoButton({
+export function useContextTokens({
   characterRef,
   chatRef,
   draft,
   messageCount,
   paused,
-  className,
+  open,
 }: {
   /** Humane refs (§10 A2) — the only ids `/api/tokens/context` accepts. */
   characterRef: string;
@@ -130,26 +138,30 @@ export function ContextInfoButton({
   /** Bump on new turns so the condensed state refreshes after a reply lands. */
   messageCount: number;
   paused: boolean;
-  /** Trigger styling — the mobile art header passes the scrim treatment its
-   *  sibling controls use. */
-  className?: string;
-}) {
+  /** The breakdown popover is open — refetch with the draft. */
+  open: boolean;
+}): ContextTokensState {
   const [data, setData] = useState<ContextTokens | null>(null);
-  // "The last fetch failed" — distinct from "no reading yet" (rule 13). Without
-  // it a first-load failure leaves `data` null forever and the popover pulses
-  // "Counting…" with nothing ever arriving. Only surfaced when there is no
-  // reading at all; once a count has landed a later hiccup keeps showing it.
+  // Without `failed` a first-load failure leaves `data` null forever and the
+  // readout pulses "Counting…" with nothing ever arriving. Only surfaced when
+  // there is no reading at all; once a count has landed a later hiccup keeps
+  // showing it.
   const [failed, setFailed] = useState(false);
-  const [open, setOpen] = useState(false);
-  // Per-chat "the condensed note was acknowledged" flag, backed by localStorage.
-  // Server + first client render see "1" (dismissed → no dot), then the real
-  // stored value is read after hydration. Re-keys automatically on chat switch.
-  const [condensedSeen, setCondensedSeen] = useLocalStorage(condensedSeenKey(chatRef), "1", {
+  // A chat switch must not keep showing the previous chat's count.
+  const [prevChatRef, setPrevChatRef] = useState(chatRef);
+  if (prevChatRef !== chatRef) {
+    setPrevChatRef(chatRef);
+    setData(null);
+    setFailed(false);
+  }
+  // Per-chat acknowledgement, backed by localStorage. Absent = not yet seen.
+  // (The old default was "1", which made the note unreachable.) No SSR flash:
+  // the note also needs `data`, which only lands after hydration.
+  const [condensedSeen, setCondensedSeen] = useLocalStorage(condensedSeenKey(chatRef), "", {
     serializer: (v) => v,
     deserializer: (v) => v,
     initializeWithValue: false,
   });
-  const pillDismissed = condensedSeen === "1";
   const seq = useRef(0);
   // Read at fetch time, so draft edits never re-trigger the turn effect. Synced
   // in an effect (not during render) so render stays free of ref writes.
@@ -190,7 +202,7 @@ export function ContextInfoButton({
     })();
   });
 
-  // Refresh once per landed turn — the cheap signal that drives the pill.
+  // Refresh once per landed turn — the cheap signal that drives the notice.
   useEffect(() => {
     if (!paused) loadContext(false);
   }, [characterRef, chatRef, messageCount, paused]);
@@ -200,77 +212,154 @@ export function ContextInfoButton({
     if (open) loadContext(true);
   }, [open]);
 
-  function dismissPill() {
-    setCondensedSeen("1");
-  }
+  return {
+    data,
+    failed,
+    condensedUnseen: Boolean(data?.condensed) && condensedSeen !== "1",
+    acknowledgeCondensed: () => setCondensedSeen("1"),
+  };
+}
 
-  const windowTokens = data ? (data.modelContextLimit ?? data.budgetLimit) : 0;
-  const showDot = Boolean(data?.condensed) && !pillDismissed;
+const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 
+/** "≈1.4k / 8k" — prompt vs window ("≈" when the count is heuristic). */
+export function formatContextReadout(data: ContextTokens): string {
+  const windowTokens = data.modelContextLimit ?? data.budgetLimit;
+  const fmt = (n: number) => compact.format(n).toLowerCase();
+  return `${data.exact ? "" : "≈"}${fmt(data.total)} / ${fmt(windowTokens)}`;
+}
+
+/**
+ * The composer hint-line readout: a quiet button that opens the breakdown.
+ * A failed first fetch reads as unavailable — never as a number (rule 13).
+ */
+export function ContextReadout({
+  ctx,
+  open,
+  onClick,
+  className,
+}: {
+  ctx: ContextTokensState;
+  open: boolean;
+  onClick: () => void;
+  className?: string;
+}) {
+  const text = ctx.data
+    ? formatContextReadout(ctx.data)
+    : ctx.failed
+      ? "Context unavailable"
+      : "Counting…";
   return (
-    <div className="relative">
-      <Button
-        variant="ghost"
-        size="sm"
-        data-testid="context-info-button"
-        aria-label="Context details"
-        title="Context details"
-        onClick={() => {
-          if (!open && showDot) dismissPill();
-          setOpen((o) => !o);
-        }}
-        className={cn("relative text-muted-foreground hover:text-foreground", className)}
+    <button
+      type="button"
+      data-testid="context-readout"
+      onClick={onClick}
+      aria-expanded={open}
+      aria-label={`Context details — ${text}`}
+      title="Context details"
+      className={cn(
+        "shrink-0 rounded tabular-nums text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
+        className,
+      )}
+    >
+      {text}
+    </button>
+  );
+}
+
+/**
+ * The context breakdown (prompt vs window, reply reserve, tokenizer). Opens
+ * UPWARD from the composer — its parent must be `relative`.
+ */
+export function ContextPopover({
+  ctx,
+  open,
+  onClose,
+}: {
+  ctx: ContextTokensState;
+  open: boolean;
+  onClose: () => void;
+}) {
+  useEscapeToClose(open, onClose);
+  if (!open) return null;
+  const { data, failed } = ctx;
+  const windowTokens = data ? (data.modelContextLimit ?? data.budgetLimit) : 0;
+  return (
+    <>
+      <div className="fixed inset-0 z-10" onClick={onClose} aria-hidden />
+      <div
+        data-testid="context-token-meter"
+        // role="dialog" (non-modal) so the room's Escape-exits-zen guard lets
+        // this popover take Escape first.
+        role="dialog"
+        aria-label="Context"
+        className="absolute bottom-full right-0 z-20 mb-2 w-60 rounded-md border bg-card p-3 text-left text-xs text-card-foreground shadow-lg"
       >
-        <Info className="size-4" aria-hidden />
-        {showDot ? (
-          <span
-            data-testid="context-condensed-dot"
-            className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-primary"
-            aria-hidden
-          />
+        <p className="mb-2 font-medium">Context</p>
+        {data ? (
+          <dl className="grid grid-cols-[1fr_auto] gap-y-1 tabular-nums text-muted-foreground">
+            <dt>Prompt</dt>
+            <dd className="text-right">
+              {data.exact ? "" : "≈"}
+              {data.total.toLocaleString()} tokens
+            </dd>
+            <dt>Window</dt>
+            <dd className="text-right">{windowTokens.toLocaleString()}</dd>
+            <dt>Reply reserve</dt>
+            <dd className="text-right">{data.reservedReply.toLocaleString()}</dd>
+          </dl>
+        ) : failed ? (
+          <p role="alert" className="text-muted-foreground">
+            Couldn’t load the context breakdown.
+          </p>
+        ) : (
+          <p className="text-muted-foreground">Counting…</p>
+        )}
+        {data && !data.exact ? (
+          <p className="mt-2 text-muted-foreground/70">Counts are approximate for this model.</p>
         ) : null}
-      </Button>
-      {open ? (
-        <>
-          <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} aria-hidden />
-          <div
-            data-testid="context-token-meter"
-            className="absolute right-0 z-20 mt-1 w-60 rounded-md border bg-card p-3 text-left text-xs text-card-foreground shadow-lg"
-          >
-            <p className="mb-2 font-medium">Context</p>
-            {data ? (
-              <dl className="grid grid-cols-[1fr_auto] gap-y-1 tabular-nums text-muted-foreground">
-                <dt>Prompt</dt>
-                <dd className="text-right">
-                  {data.exact ? "" : "≈"}
-                  {data.total.toLocaleString()} tokens
-                </dd>
-                <dt>Window</dt>
-                <dd className="text-right">{windowTokens.toLocaleString()}</dd>
-                <dt>Reply reserve</dt>
-                <dd className="text-right">{data.reservedReply.toLocaleString()}</dd>
-              </dl>
-            ) : failed ? (
-              <p role="alert" className="text-muted-foreground">
-                Couldn’t load the context breakdown.
-              </p>
-            ) : (
-              <p className="text-muted-foreground">Counting…</p>
-            )}
-            {data && !data.exact ? (
-              <p className="mt-2 text-muted-foreground/70">
-                Counts are approximate for this model.
-              </p>
-            ) : null}
-            {data?.condensed ? (
-              <p className="mt-2 border-t pt-2 text-muted-foreground">
-                ✦ Older scenes are condensed into memory automatically, so the
-                story can keep going.
-              </p>
-            ) : null}
-          </div>
-        </>
-      ) : null}
+        {data?.condensed ? (
+          <p className="mt-2 border-t pt-2 text-muted-foreground">
+            ✦ Older scenes are condensed into memory automatically, so the story can keep going.
+          </p>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
+/**
+ * One line above the composer once the chat outgrows the window. Framed as the
+ * app working ("condensed"), not a warning — the composer already handles
+ * overflow (summary + budget trimming) on its own.
+ */
+export function ContextCondensedNotice({
+  onDetails,
+  onDismiss,
+}: {
+  onDetails: () => void;
+  onDismiss: () => void;
+}) {
+  return (
+    <div
+      role="status"
+      data-testid="context-condensed-notice"
+      className="flex items-center gap-2 px-4 py-1.5 text-xs text-muted-foreground"
+    >
+      <span aria-hidden>✦</span>
+      <span className="min-w-0 flex-1 truncate">
+        Older scenes are condensed into memory so the story can keep going.
+      </span>
+      <button
+        type="button"
+        onClick={onDetails}
+        className="shrink-0 font-medium text-foreground underline-offset-2 hover:underline"
+      >
+        Details
+      </button>
+      <IconButton aria-label="Dismiss" title="Dismiss" onClick={onDismiss} className="h-6 w-6">
+        <X className="h-3.5 w-3.5" aria-hidden />
+      </IconButton>
     </div>
   );
 }
