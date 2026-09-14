@@ -6,12 +6,22 @@ import { cn } from "@/lib/utils";
 //
 //   <IconButton variant="muted" aria-label="Edit" onClick={…}><Pencil /></IconButton>
 
-type Variant = "muted" | "glass";
+type Variant = "muted" | "glass" | "header" | "scrim";
 
 const BASE =
   "flex items-center justify-center disabled:pointer-events-none disabled:opacity-40";
 
+// The chat room's header controls (persona, gallery, memory, zen, ⋯, + new
+// chat): ONE size on both surfaces so the row reads as one vocabulary (audit H4).
+// `relative` so a count badge / status dot can anchor to the corner.
+const CHROME =
+  "relative h-9 w-9 shrink-0 pointer-coarse:h-11 pointer-coarse:w-11 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring";
+
 const VARIANT: Record<Variant, string> = {
+  // Desktop chat header: muted until hovered.
+  header: `${CHROME} rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground`,
+  // Mobile art-header scrim: foreground over the art, a translucent hover wash.
+  scrim: `${CHROME} rounded-full text-foreground hover:bg-background/40`,
   // The chat message-row action button (32px, 40px on coarse pointers).
   muted:
     "h-8 w-8 pointer-coarse:h-10 pointer-coarse:w-10 rounded-md transition-colors hover:bg-muted hover:text-foreground",
