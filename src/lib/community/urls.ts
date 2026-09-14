@@ -52,6 +52,16 @@ export function characterUrl(publicId: string, name?: string): string {
   return slug ? `/c/${publicId}/${slug}` : `/c/${publicId}`;
 }
 
+/** The character page's gallery section id — the section and every deep link
+ *  into it (a Discover card's dots pill, the image lightbox's close) spell it
+ *  from here, so the anchor can't drift on one side. */
+export const CHARACTER_GALLERY_ANCHOR = "gallery";
+
+/** The character page, scrolled to its gallery. */
+export function characterGalleryUrl(publicId: string, name?: string): string {
+  return `${characterUrl(publicId, name)}#${CHARACTER_GALLERY_ANCHOR}`;
+}
+
 /**
  * A published image's page — `/i/<id>` (§11.6). It was `?img=` on the character
  * page until the URL redesign: a conditional render with its own canonical, its

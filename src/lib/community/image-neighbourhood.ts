@@ -32,7 +32,7 @@ import { listPublicCharacters } from "@/lib/characters/public-library";
 import { hasTagKey } from "@/lib/community/tags";
 import {
   GALLERY_PATH,
-  characterUrl,
+  characterGalleryUrl,
   profileUrl,
   publishedImageUrl,
   tagUrl,
@@ -104,7 +104,7 @@ export async function resolveNeighbourhood(
     items: gallery.map(toNeighbour),
     // The shelf this image sits in, which is what the reader was looking at —
     // and the anchor puts them back at the grid rather than the page top.
-    closeHref: `${characterUrl(ctx.character.publicId, ctx.character.name)}#gallery`,
+    closeHref: characterGalleryUrl(ctx.character.publicId, ctx.character.name),
   };
 }
 
