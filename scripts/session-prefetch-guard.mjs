@@ -31,7 +31,9 @@ const HELPER = "prefetchSession";
 // The pages the audit measured: each resolves its subject through one or more
 // sequential awaits, with exits in between, before it needs the viewer.
 const PAGES = [
-  "src/app/(public)/c/[id]/[[...slug]]/page.tsx",
+  // The character page's body (and its sequential awaits) live beside a thin
+  // page.tsx so the Discover overlay can render the same component.
+  "src/app/(public)/c/[id]/[[...slug]]/character-profile.tsx",
   "src/app/(public)/p/[id]/[[...slug]]/page.tsx",
   "src/app/(public)/s/[id]/[[...slug]]/page.tsx",
   "src/app/(public)/u/[handle]/page.tsx",

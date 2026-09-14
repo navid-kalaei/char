@@ -706,6 +706,36 @@ async function run(pool) {
     );
   }
 
+  // ── Discover card flow (discover-page.md rule 13) ──────────────────────────
+  // The card is ONE link to the character sheet; the chat door is the pill only.
+  console.log("\n— Discover card flow —");
+  {
+    const body = await html(await anon.fetch("/"));
+    // next/link renders `href` LAST, after the spread props — match in that order.
+    const cardLink = new RegExp(`<a[^>]*data-attr="discover:card"[^>]*href="/c/${charA}[^"#]*"`);
+    check("the card itself links to the character sheet (/c/)", cardLink.test(body), "no discover:card → /c/ link");
+    const chatPill = new RegExp(`<a[^>]*data-attr="discover:card-chat"[^>]*href="/start/${charA}"`);
+    check("…and the Chat pill is the one /start door", chatPill.test(body), "no discover:card-chat → /start link");
+    const startElsewhere = new RegExp(`<a[^>]*data-attr="discover:card"[^>]*href="/start/${charA}"`);
+    check(
+      "🔒 a tap on the card never lands in /start (clone + chat_started bump)",
+      !startElsewhere.test(body),
+      "the card link goes to /start",
+    );
+    check(
+      "a tag chip renders on the card (in-place filter)",
+      new RegExp(`data-attr="discover:card-tag"[^>]*>${TAG_MAIN}<`).test(body),
+      "no tag chip",
+    );
+    check(
+      "the dots pill deep-links to the sheet's gallery",
+      new RegExp(`data-attr="discover:card-gallery"[^>]*href="/c/${charA}[^"]*#gallery"`).test(body),
+      "no gallery deep link",
+    );
+    const missing = await anon.fetch(`/c/nope${RUN}`);
+    check("an unknown character sheet is a real 404", missing.status === 404, `got ${missing.status}`);
+  }
+
   // ── gate matrix (architecture §8) for BOTH pages ────────────────────────────
   console.log("\n— gate matrix —");
   {
@@ -813,8 +843,9 @@ async function run(pool) {
     );
     const loggedOut = await html(await anon.fetch(`/t/${TAG_MAIN_KEY}`));
     check(
-      "a logged-out visitor gets the public header, not the sidebar entry",
-      !/href="\/i"/.test(loggedOut),
+      "…and the logged-out GUEST sidebar offers it too (one shell, both states)",
+      /href="\/i"/.test(loggedOut),
+      "nav entry missing on the guest shell",
     );
   }
 }
