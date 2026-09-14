@@ -11,10 +11,12 @@ import {
   ChevronDown,
   ChevronRight,
   MoreHorizontal,
+  MapPin,
   PauseCircle,
   Pencil,
   Pin,
   PinOff,
+  Plus,
   Search,
   Sparkles,
   Trash2,
@@ -42,6 +44,7 @@ import {
   type AuthoredLoreEntryDTO,
 } from "@/lib/validators";
 import { cn } from "@/lib/utils";
+import { factFromText } from "@/lib/memory/remember-fact";
 import {
   chatMemoryApi,
   chatMemoryEntityApi,
@@ -81,6 +84,9 @@ interface Props {
   loreError: boolean;
   /** Re-runs the parent's lore fetch. Resolves when the retry settles. */
   onRetryLore: () => Promise<unknown>;
+  /** Every view the drawer loads is handed up, so the header's live count and
+   *  scene chip (audit H6/H7) follow edits made in here without a refetch. */
+  onView?: (view: MemoryViewDTO) => void;
 }
 
 const EMPTY: MemoryViewDTO = {
@@ -107,6 +113,7 @@ export function MemoryDrawer({
   lore,
   loreError,
   onRetryLore,
+  onView,
 }: Props) {
   const router = useRouter();
   const coarse = useCoarsePointer();
@@ -125,19 +132,25 @@ export function MemoryDrawer({
   const [editingId, setEditingId] = useState<string | null>(null);
   // Which entity the touch action sheet is open for (coarse pointers only).
   const [sheetFor, setSheetFor] = useState<MemoryEntityDTO | null>(null);
+  // The header row's two forms (audit M4) — the buttons that make the typed
+  // "(remember: …)" / "(scene: …)" verbs discoverable where there is no hint line.
+  const [remembering, setRemembering] = useState(false);
+  const [sceneEditing, setSceneEditing] = useState(false);
   const base = chatMemoryApi(chatRef);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      setView(await apiGet(base, MemoryViewSchema, { cache: "no-store" }));
+      const v = await apiGet(base, MemoryViewSchema, { cache: "no-store" });
+      setView(v);
+      onView?.(v);
     } catch {
       setError("Could not load memory. Try reopening.");
     } finally {
       setLoading(false);
     }
-  }, [base]);
+  }, [base, onView]);
 
   // Fetch when the drawer opens (and whenever an external capture bumps the key).
   // load() flips `loading` synchronously, which is the intended data-fetch sync —
@@ -195,6 +208,20 @@ export function MemoryDrawer({
   }
   // Scene overrides (roadmap P2) — a PATCH appends a user-origin snapshot; the
   // presence gate reads it on the very next turn.
+  // The Remember form: the same POST (and the same name heuristic) as the
+  // selection toolbar and the "(remember: …)" verb. A failure keeps the form
+  // open with the text intact.
+  async function remember(text: string) {
+    const body = factFromText(text);
+    if (!body) return;
+    try {
+      await apiSend("POST", base, body);
+      setRemembering(false);
+      await load();
+    } catch (err) {
+      fail(err, "Couldn’t remember that. Try again.");
+    }
+  }
   async function patchScene(body: Record<string, unknown>) {
     try {
       await apiSend("PATCH", chatMemorySceneApi(chatRef), body);
@@ -224,7 +251,9 @@ export function MemoryDrawer({
     setUpdating(true);
     setUpdateError(null);
     try {
-      setView(await apiSend("POST", chatMemoryExtractApi(chatRef), undefined, MemoryViewSchema));
+      const v = await apiSend("POST", chatMemoryExtractApi(chatRef), undefined, MemoryViewSchema);
+      setView(v);
+      onView?.(v);
     } catch (err) {
       setUpdateError(
         err instanceof ApiError && err.status === 409
@@ -305,7 +334,36 @@ export function MemoryDrawer({
         </span>
       </header>
 
+      {/* Audit M4: the typed memory verbs as buttons. Phones have no composer
+          hint line, so without these "(remember: …)" is an incantation. */}
+      {view.memoryEnabled ? (
+        <div className="flex items-center gap-2 border-b px-3.5 py-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-expanded={remembering}
+            onClick={() => setRemembering((v) => !v)}
+            className="pointer-coarse:h-11"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden /> {"Remember"}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-expanded={sceneEditing}
+            onClick={() => setSceneEditing(true)}
+            className="pointer-coarse:h-11"
+          >
+            <MapPin className="h-3.5 w-3.5" aria-hidden /> {"Set scene"}
+          </Button>
+        </div>
+      ) : null}
+
       <div className="flex flex-1 flex-col px-3.5 py-3.5">
+        {remembering ? <RememberForm onSave={remember} onCancel={() => setRemembering(false)} /> : null}
+
         {searchOpen ? (
           <Input
             value={query}
@@ -327,7 +385,14 @@ export function MemoryDrawer({
           </p>
         ) : null}
 
-        {view.memoryEnabled ? <SceneCard scene={view.scene} onSave={patchScene} /> : null}
+        {view.memoryEnabled ? (
+          <SceneCard
+            scene={view.scene}
+            onSave={patchScene}
+            editing={sceneEditing}
+            onEditingChange={setSceneEditing}
+          />
+        ) : null}
 
         {pinned.length > 0 ? (
           <>
@@ -439,22 +504,34 @@ export function MemoryDrawer({
 // (4e §1) — it answers "where are we", with the present cast as chips inline.
 // Read view + an inline edit form; rendered even when null ("no scene yet")
 // so the feature is discoverable before the extractor first writes one.
+// The editing flag lives in the drawer so the header's "Set scene" row (M4) can
+// open this same form; the fields seed on the closed→editing transition during
+// render (the MemoryItem pattern), whichever door opened it.
 function SceneCard({
   scene,
   onSave,
+  editing,
+  onEditingChange: setEditing,
 }: {
   scene: SceneDTO | null;
   onSave: (body: Record<string, unknown>) => Promise<void>;
+  editing: boolean;
+  onEditingChange: (editing: boolean) => void;
 }) {
-  const [editing, setEditing] = useState(false);
   const [location, setLocation] = useState("");
   const [time, setTime] = useState("");
   const [inProgress, setInProgress] = useState("");
+  const [wasEditing, setWasEditing] = useState(editing);
+  if (editing !== wasEditing) {
+    setWasEditing(editing);
+    if (editing) {
+      setLocation(scene?.location ?? "");
+      setTime(scene?.time ?? "");
+      setInProgress(scene?.inProgress ?? "");
+    }
+  }
 
   function begin() {
-    setLocation(scene?.location ?? "");
-    setTime(scene?.time ?? "");
-    setInProgress(scene?.inProgress ?? "");
     setEditing(true);
   }
   async function save() {
@@ -471,7 +548,9 @@ function SceneCard({
           value={location}
           onChange={(e) => setLocation(e.target.value)}
           placeholder="Location (e.g. the lighthouse, upper gallery)"
+          aria-label="Scene location"
           className="mb-1.5 h-8"
+          autoFocus
         />
         <Input
           value={time}
@@ -552,6 +631,50 @@ function SceneCard({
           ))}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** The drawer's "Remember" form (M4) — the button twin of "(remember: …)". */
+function RememberForm({
+  onSave,
+  onCancel,
+}: {
+  onSave: (text: string) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [text, setText] = useState("");
+  const [saving, setSaving] = useState(false);
+  async function save() {
+    setSaving(true);
+    try {
+      await onSave(text);
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <div className="mb-3 rounded-md border bg-card p-2.5">
+      <Textarea
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder="Something they should remember…"
+        aria-label="What to remember"
+        rows={2}
+        className="mb-1.5 min-h-[44px] text-sm"
+        autoFocus
+      />
+      <p className="mb-2 text-[11px] text-muted-foreground">
+        {"Saved as a fact. You can also type “(remember: …)” in the chat."}
+      </p>
+      <div className="flex justify-end gap-1">
+        <IconButton aria-label="Cancel remember" onClick={onCancel}>
+          <X className="h-4 w-4" />
+        </IconButton>
+        <IconButton aria-label="Save memory" onClick={save} disabled={saving || !text.trim()}>
+          <Check className="h-4 w-4" />
+        </IconButton>
+      </div>
     </div>
   );
 }

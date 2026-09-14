@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Brain, ChevronRight, Sparkles } from "lucide-react";
+import { ArrowLeft, Brain, ChevronRight, MapPin, Sparkles } from "lucide-react";
 import type { GeneratedImageView } from "@/lib/validators";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
@@ -358,29 +358,36 @@ export function MobileArtHeader({
 }
 
 /**
- * The header memory (brain) button with its three-state dot: none = no
- * authored lore, muted = authored lore present, amber = the lore failed to
- * load (open the drawer to retry).
+ * The header memory door (audit H6). Desktop: a labelled "Memory" button whose
+ * badge is the LIVE entity count (cast + places + facts). Mobile scrim: the 44px
+ * icon with the same count as a corner badge. `count` is null while the memory
+ * view is loading or FAILED — no number then, never a fake 0 (rule 13). The
+ * authored-lore dot stays: amber = lore failed to load (open to retry), muted =
+ * lore present but nothing remembered to count yet.
  */
 export function MemoryButton({
+  count,
   loreError,
   loreCount,
   open,
   onClick,
   variant = "header",
 }: {
+  count: number | null;
   loreError: boolean;
   loreCount: number;
   open: boolean;
   onClick: () => void;
-  /** Desktop header or mobile art-header scrim — same size either way. */
+  /** Desktop header (labelled) or mobile art-header scrim (icon + badge). */
   variant?: "header" | "scrim";
 }) {
-  const label = loreError
-    ? "Memory — couldn’t load lore"
-    : loreCount > 0
-      ? `Memory — ${loreCount} authored lore entries`
-      : "Memory";
+  const label = [
+    count === null ? "Memory" : `Memory — ${count} remembered`,
+    loreError ? "couldn’t load lore" : loreCount > 0 ? `${loreCount} authored lore entries` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const labelled = variant === "header";
   return (
     <IconButton
       variant={variant}
@@ -388,19 +395,50 @@ export function MemoryButton({
       title={label}
       aria-expanded={open}
       onClick={onClick}
+      data-attr="chat:memory-button"
+      // Same height, radius and hover as the other header icon buttons (H4) —
+      // only the width grows to carry the label.
+      className={labelled ? "w-auto gap-1.5 px-2.5 text-[13px] font-medium pointer-coarse:w-auto" : undefined}
     >
-      <Brain className="h-4 w-4" />
+      <Brain className="h-4 w-4" aria-hidden />
+      {labelled ? <span aria-hidden>{"Memory"}</span> : null}
+      {count !== null ? (
+        <span
+          aria-hidden
+          data-testid="memory-count"
+          className={cn(
+            "min-w-4 rounded-full border bg-card px-1 font-mono text-[9px] font-semibold leading-[14px] tabular-nums text-muted-foreground",
+            !labelled && "absolute -bottom-0.5 -right-0.5",
+          )}
+        >
+          {count}
+        </span>
+      ) : null}
       {loreError ? (
-        <span
-          className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-warning"
-          aria-hidden
-        />
-      ) : loreCount > 0 ? (
-        <span
-          className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-muted-foreground"
-          aria-hidden
-        />
+        <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-warning" aria-hidden />
+      ) : loreCount > 0 && !count ? (
+        <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-muted-foreground" aria-hidden />
       ) : null}
     </IconButton>
+  );
+}
+
+/**
+ * The scene chip under the chat title (audit H7): "Skerry Point lighthouse ·
+ * night", a quiet door to the memory panel. The caller renders it only when
+ * `sceneLine()` has something to say — absent, never an empty chip.
+ */
+export function SceneChip({ line, onClick }: { line: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={`Scene: ${line} — open memory`}
+      data-attr="chat:scene-chip"
+      className="flex min-w-0 max-w-full items-center gap-1 rounded-full text-[11px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <MapPin className="h-3 w-3 shrink-0" aria-hidden />
+      <span className="truncate">{line}</span>
+    </button>
   );
 }

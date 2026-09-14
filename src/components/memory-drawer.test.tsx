@@ -172,3 +172,78 @@ describe("MemoryDrawer — touch row actions (4f)", () => {
     }
   });
 });
+
+describe("MemoryDrawer — Remember / Set scene row (audit M4)", () => {
+  it("Remember opens the inline form and posts the same fact body as the typed verb", async () => {
+    const { apiSend } = await import("@/lib/api-client");
+    vi.mocked(apiSend).mockResolvedValueOnce({});
+    const onView = vi.fn();
+    renderDrawer({ onView });
+    await waitFor(() => expect(onView).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole("button", { name: "Remember" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "What to remember" }), {
+      target: { value: "  Mira hates the sea  " },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save memory" }));
+
+    await waitFor(() =>
+      expect(apiSend).toHaveBeenCalledWith("POST", "/api/chats/chat-1/memory", {
+        type: "fact",
+        name: "Mira hates the sea",
+        description: "Mira hates the sea",
+      })
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("textbox", { name: "What to remember" })).not.toBeInTheDocument()
+    );
+  });
+
+  it("a failed Remember keeps the form and the text, and says so", async () => {
+    const { apiSend } = await import("@/lib/api-client");
+    vi.mocked(apiSend).mockRejectedValueOnce(new Error("boom"));
+    renderDrawer();
+    fireEvent.click(await screen.findByRole("button", { name: "Remember" }));
+    const box = screen.getByRole("textbox", { name: "What to remember" });
+    fireEvent.change(box, { target: { value: "the key is under the mat" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save memory" }));
+
+    expect(await screen.findByText("Couldn’t remember that. Try again.")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "What to remember" })).toHaveValue("the key is under the mat");
+  });
+
+  it("Set scene opens the scene card's own edit form, seeded from the scene", async () => {
+    const { apiGet } = await import("@/lib/api-client");
+    vi.mocked(apiGet).mockResolvedValueOnce({
+      cast: [],
+      places: [],
+      facts: [],
+      autoExtractionPaused: false,
+      memoryEnabled: true,
+      scene: { location: "Skerry Point lighthouse", time: "night", present: [] },
+    });
+    renderDrawer();
+    expect(await screen.findByText("Skerry Point lighthouse")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Set scene" }));
+    expect(screen.getByRole("textbox", { name: "Scene location" })).toHaveValue("Skerry Point lighthouse");
+    expect(screen.getByRole("button", { name: "Save scene" })).toBeInTheDocument();
+  });
+
+  it("the row is absent when memory is turned off", async () => {
+    const { apiGet } = await import("@/lib/api-client");
+    vi.mocked(apiGet).mockResolvedValueOnce({
+      cast: [],
+      places: [],
+      facts: [],
+      autoExtractionPaused: false,
+      memoryEnabled: false,
+      scene: null,
+    });
+    const onView = vi.fn();
+    renderDrawer({ onView });
+    await waitFor(() => expect(onView).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Remember" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Set scene" })).not.toBeInTheDocument();
+  });
+});

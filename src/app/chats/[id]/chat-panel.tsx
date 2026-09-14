@@ -34,6 +34,7 @@ import {
   MemoryViewSchema,
   AuthoredLoreViewSchema,
   ImageListResponseSchema,
+  type MemoryViewDTO,
 } from "@/lib/validators";
 import { imageListKey } from "@/components/images/image-library";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
@@ -57,7 +58,8 @@ import { MessageRow } from "./message-row";
 import { HistoryDropdown, type SiblingChatRef } from "./history-dropdown";
 import { PersonaPicker, type PersonaRef } from "./persona-picker";
 import { CharacterSheet, type CharacterSheetData } from "./character-sheet";
-import { PortraitPanel, MobileArtHeader, MemoryButton, GalleryFilmstrip } from "./chat-header";
+import { PortraitPanel, MobileArtHeader, MemoryButton, SceneChip, GalleryFilmstrip } from "./chat-header";
+import { factFromText, sceneLine } from "@/lib/memory/remember-fact";
 import { GalleryDoor, MobileGalleryPill, type GalleryData } from "./gallery-panel";
 import { useChatImageMode } from "./chat-image-mode";
 // The Memory panel and the model picker are opened on demand — load them only
@@ -495,23 +497,50 @@ export function ChatPanel({
   );
   const loreError = !!loreErrorObj;
   const loreCount = lore?.entryCount ?? 0;
+  // The live memory view (audit H6/H7) — the SAME GET the drawer makes, fetched
+  // here so the header's count badge and the scene chip show without opening
+  // the panel. A failed load is no number and no chip (rule 13), never 0; stale
+  // data from an earlier success is dropped while the latest fetch is failing.
+  const { data: memoryData, error: memoryError, mutate: mutateMemory } = useApiQuery(
+    memoryBase,
+    MemoryViewSchema
+  );
+  const memory = memoryError ? undefined : memoryData;
+  const memoryCount = memory ? memory.cast.length + memory.places.length + memory.facts.length : null;
+  const scene = memory?.memoryEnabled ? sceneLine(memory.scene) : null;
+  const openMemory = () => setOpenPanel("memory");
+  // The drawer hands up each view it loads, so its edits move the badge too.
+  const onMemoryView = useCallback(
+    (v: MemoryViewDTO) => void mutateMemory(v, { revalidate: false }),
+    [mutateMemory]
+  );
+  // An external capture (verb / selection): re-fetch the open drawer AND the badge.
+  const refreshMemory = useCallback(() => {
+    setMemoryRefresh((n) => n + 1);
+    void mutateMemory();
+  }, [mutateMemory]);
+  // Extraction runs off the reply path, so re-read once each turn settles.
+  // ponytail: one re-read per settled turn; an extraction that lands later shows
+  // on the next turn / focus revalidate. Poll here if that lag is noticed.
+  useEffect(() => {
+    if (!pending) void mutateMemory();
+  }, [pending, mutateMemory]);
   // Capture selected/typed text as a remembered fact, then reveal the panel so
   // the user can refine it. Best-effort — a failure is silent (the panel shows
   // whatever did persist).
   const rememberText = useCallback(
     async (text: string) => {
-      const clean = text.trim();
-      if (!clean) return;
-      const name = clean.split(/\s+/).slice(0, 6).join(" ").slice(0, 60);
+      const body = factFromText(text);
+      if (!body) return;
       try {
-        await apiSend("POST", memoryBase, { type: "fact", name, description: clean });
-        setMemoryRefresh((n) => n + 1);
+        await apiSend("POST", memoryBase, body);
+        refreshMemory();
         setOpenPanel("memory");
       } catch {
         /* best-effort */
       }
     },
-    [memoryBase]
+    [memoryBase, refreshMemory]
   );
   // Conversational "(scene: …)" (roadmap P2) — the freeform text lands in the
   // scene's `note` field as a user-origin snapshot (structured fields preserved);
@@ -523,12 +552,12 @@ export function ChatPanel({
       if (!clean) return;
       try {
         await apiSend("PATCH", chatMemorySceneApi(chatRef), { note: clean });
-        setMemoryRefresh((n) => n + 1);
+        refreshMemory();
       } catch {
         /* best-effort */
       }
     },
-    [chatRef]
+    [chatRef, refreshMemory]
   );
   // Conversational "(forget: …)" — match a remembered entity by name/alias and
   // drop it. Best-effort.
@@ -547,13 +576,13 @@ export function ChatPanel({
           // the entity route resolves short refs only, so the uuid 404'd into
           // this catch and the forget verb silently did nothing.
           await apiSend("DELETE", chatMemoryEntityApi(chatRef, hit.ref));
-          setMemoryRefresh((n) => n + 1);
+          refreshMemory();
         }
       } catch {
         /* best-effort */
       }
     },
-    [memoryBase, chatRef]
+    [memoryBase, chatRef, refreshMemory]
   );
 
   // When the parent re-renders with a different chat session — e.g. after the
@@ -753,6 +782,7 @@ export function ChatPanel({
                 scrim
               />
               <MemoryButton
+                count={memoryCount}
                 loreError={loreError}
                 loreCount={loreCount}
                 open={memoryOpen}
@@ -764,7 +794,16 @@ export function ChatPanel({
             </div>
           }
           titleSlot={
-            <HistoryDropdown characterRef={characterRef} chats={siblingChats} variant="scrim" />
+            // The scene chip rides the title line only when the line has room
+            // for it (container query); otherwise the title keeps the space.
+            <div className="@container flex min-w-0 items-center gap-2">
+              <HistoryDropdown characterRef={characterRef} chats={siblingChats} variant="scrim" />
+              {scene ? (
+                <span className="hidden min-w-0 @min-[15rem]:flex">
+                  <SceneChip line={scene} onClick={openMemory} />
+                </span>
+              ) : null}
+            </div>
           }
           galleryPill={
             <MobileGalleryPill
@@ -792,7 +831,12 @@ export function ChatPanel({
         >
           <div className={cn("min-h-0", (headerCollapsed || headerAnimating) && "overflow-hidden")}>
             <header className="flex items-center gap-2.5 border-b border-sidebar-border px-4 py-2.5">
-              <HistoryDropdown characterRef={characterRef} chats={siblingChats} variant="chip" />
+              {/* Title chip, and under it the scene chip (H7) — present only
+                  once a scene is tracked. */}
+              <div className="flex min-w-0 flex-col items-start gap-0.5">
+                <HistoryDropdown characterRef={characterRef} chats={siblingChats} variant="chip" />
+                {scene ? <SceneChip line={scene} onClick={openMemory} /> : null}
+              </div>
               <div className="flex-1" />
               {/* persona · gallery · memory · zen · ⋯ — the SAME icon button,
                   same size and hover, neutral badges (audit H4/H5). */}
@@ -809,6 +853,7 @@ export function ChatPanel({
                   onClick={() => openGallery(null)}
                 />
                 <MemoryButton
+                  count={memoryCount}
                   loreError={loreError}
                   loreCount={loreCount}
                   open={memoryOpen}
@@ -1242,6 +1287,7 @@ export function ChatPanel({
           lore={lore ?? null}
           loreError={loreError}
           onRetryLore={retryLore}
+          onView={onMemoryView}
         />
         <GalleryPanel
           open={openPanel === "gallery"}
