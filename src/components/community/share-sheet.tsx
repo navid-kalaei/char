@@ -377,7 +377,9 @@ export function ShareSheet({
           open={open}
           title="Share"
           onClose={close}
-          className="sm:max-w-md"
+          // A portal escapes the page's mask; the link slug and the Reddit/X
+          // hrefs carry the shared thing's name.
+          className="ph-no-capture sm:max-w-md"
           // §04's mobile sheet ends in an explicit Cancel — a thumb-reachable
           // dismissal for a sheet whose ✕ sits at the far top corner.
           footer={

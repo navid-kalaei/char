@@ -340,9 +340,11 @@ export async function CharacterProfile({
   return (
     <>
       <TrackEntityView entity={entity} />
+      {/* ph-no-capture: persona/character text (audit F18). Portal dialogs
+          opened from here escape it and carry their own where they show any. */}
       <main
         className={cn(
-          "mx-auto w-full max-w-4xl px-4 pt-4 lg:px-8",
+          "ph-no-capture mx-auto w-full max-w-4xl px-4 pt-4 lg:px-8",
           // Overlay (audit F6/F11): `sm:pt-16` reserves a row for RouteModal's
           // ✕ (top-3, 36px) so it never sits on the guest strip or the ☆ ·
           // Share · ⋯ cluster; and no `pb-28` — the page reserves that for its
@@ -1317,7 +1319,7 @@ async function TombstonedCharacter({
   }
 
   return (
-      <main className="mx-auto w-full max-w-2xl px-4 pb-12 pt-10 lg:px-8">
+      <main className="ph-no-capture mx-auto w-full max-w-2xl px-4 pb-12 pt-10 lg:px-8">
         <Tombstone title={title} detail={detail}>
           {attribution ? (
             <div className="rounded-lg border border-border bg-background px-3.5 py-2">
