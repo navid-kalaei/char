@@ -1,6 +1,8 @@
 import { RouteModal } from "@/components/community/route-modal";
 import {
   CharacterProfile,
+  resolveCard,
+  resolveCharacter,
   type PageProps,
 } from "@/app/(public)/c/[id]/[[...slug]]/character-profile";
 
@@ -19,9 +21,17 @@ import {
 
 export const dynamic = "force-dynamic";
 
-export default function CharacterOverlay(props: PageProps) {
+export default async function CharacterOverlay(props: PageProps) {
+  // The dialog is announced by the character's name (audit F15). Both resolvers
+  // are `cache()`d, so CharacterProfile's own calls reuse these rows — no extra
+  // query. Anything that isn't a live card (archived, tombstoned, missing) keeps
+  // the generic label; CharacterProfile owns the 404 / stub for those.
+  const { id } = await props.params;
+  const row = await resolveCharacter(id);
+  const character =
+    row && !row.archived && row.removedKind === null ? await resolveCard(row) : null;
   return (
-    <RouteModal label="Character">
+    <RouteModal label={character?.name ?? "Character"}>
       <CharacterProfile {...props} presentation="overlay" />
     </RouteModal>
   );

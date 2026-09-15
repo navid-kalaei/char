@@ -113,8 +113,10 @@ export async function Comments({
               // throw the reader back to the top of a long transcript.
               // `withParam` (§8.10's one serializer) handles a `basePath` that
               // already carries a query — this used to be a hand-rolled
-              // "?"-vs-"&" ternary.
+              // "?"-vs-"&" ternary. `replace`: a view state, not a destination —
+              // see SortSwitch (overlay audit F8).
               href={`${withParam(basePath, "comments", s === "top" ? null : s)}#comments`}
+              replace
               scroll={false}
               aria-current={s === sort ? "true" : undefined}
               className={cn(

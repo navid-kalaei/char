@@ -4,7 +4,10 @@ import Link from "next/link";
  * The segmented Top / Most viewed / New control the hi-fi pack draws above every
  * shelf (character page §01, persona page §02, comments §05, profile §03). A
  * server-state control: each option is a plain <Link>, so the sort survives a
- * reload and a shared URL, and nothing hydrates.
+ * reload and a shared URL, and nothing hydrates. The links REPLACE: a sort is a
+ * view state, not a destination — pushing made Back (and the Discover sheet's
+ * Escape, which is `router.back()`) step through every sort first (overlay
+ * audit F8).
  *
  * Lives here rather than beside one page because four surfaces now draw it — the
  * second mount is what turned a local helper into a primitive.
@@ -40,6 +43,7 @@ export function SortSwitch<S extends string>({
         <Link
           key={s}
           href={hrefFor(s)}
+          replace
           scroll={false}
           aria-current={s === current ? "true" : undefined}
           data-attr={`gallery:sort:${s}`}

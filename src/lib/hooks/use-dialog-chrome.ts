@@ -75,8 +75,13 @@ export function useDialogChrome<T extends HTMLElement = HTMLElement>(
     // own landing control (a search box) instead of the first focusable (the
     // header ✕) — a mount-effect rAF in the CONTENT loses this race whenever
     // the portal is `useIsClient`-gated, because the input doesn't exist yet.
+    // The target must be VISIBLE: `focus()` on a display:none control fails
+    // silently, which is how the Discover sheet on phones (desktop ✕ is
+    // `hidden sm:flex`) left focus on <body> (overlay audit F13). A dialog can
+    // mark one control per breakpoint; the first visible one wins.
     const initial =
-      node?.querySelector<HTMLElement>("[data-autofocus]") ?? focusablesIn(node)[0];
+      [...(node?.querySelectorAll<HTMLElement>("[data-autofocus]") ?? [])].find(isVisible) ??
+      focusablesIn(node)[0];
     if (initial) initial.focus();
     else node?.focus();
 
@@ -117,10 +122,13 @@ function focusablesIn(root: HTMLElement | null): HTMLElement[] {
   if (!root) return [];
   const selector =
     'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
-  return [...root.querySelectorAll<HTMLElement>(selector)].filter(
-    // offsetParent is null for display:none subtrees — a hidden control must
-    // not be a tab stop. `position: fixed` elements also report null, hence the
-    // activeElement escape hatch (whatever is focused is by definition visible).
-    (el) => el.offsetParent !== null || el === document.activeElement,
-  );
+  return [...root.querySelectorAll<HTMLElement>(selector)].filter(isVisible);
+}
+
+// offsetParent is null for display:none subtrees — a hidden control must not be
+// a tab stop or a focus target. `position: fixed` elements also report null,
+// hence the activeElement escape hatch (whatever is focused is by definition
+// visible).
+function isVisible(el: HTMLElement): boolean {
+  return el.offsetParent !== null || el === document.activeElement;
 }

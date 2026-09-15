@@ -54,14 +54,14 @@ import { PUBLISHED_CHAT_SORTS, PUBLISHED_CHAT_SORT_LABELS } from "@/lib/communit
 import { parseCommentSort, parsePublishedChatSort } from "@/lib/community/validators";
 import { BranchFromHere } from "@/components/community/fork-chat";
 import { ImageHideToggle } from "@/components/community/image-controls";
-import { assertNever } from "@/lib/utils";
+import { assertNever, cn } from "@/lib/utils";
 import { TrackEntityView } from "@/components/community/track-entity-view";
 import { FavoriteStar } from "@/components/community/favorite-star";
 import { AttributionChip, type Attribution } from "@/components/community/attribution-chip";
 import { Tombstone, tombstoneLabel } from "@/components/community/tombstone";
 import { ReactionBar } from "@/components/community/reaction-bar";
 import { RemixBadge } from "@/components/community/remix-badge";
-import { CharacterHeroCtas } from "@/components/community/character-hero-ctas";
+import { CharacterCtaDock, CharacterHeroCtas } from "@/components/community/character-hero-ctas";
 import { ReportMenu } from "@/components/community/report-modal";
 import { Comments } from "@/components/community/comments";
 import { TagChip } from "@/components/community/tag-chip";
@@ -132,7 +132,7 @@ const DATE_FORMAT_FULL = new Intl.DateTimeFormat("en-US", {
 });
 const NUMBER_FORMAT = new Intl.NumberFormat("en-US", { notation: "compact" });
 /** The mobile art header's "‹" — one look whether it is a link home or a close. */
-const ART_BACK_CLASS =
+export const ART_BACK_CLASS =
   "flex h-9 w-9 items-center justify-center rounded-lg border border-border/70 bg-background/70 text-lg text-foreground backdrop-blur pointer-coarse:h-11 pointer-coarse:w-11";
 
 export async function CharacterProfile({
@@ -309,6 +309,19 @@ export async function CharacterProfile({
 
   // The §9 entity contract, hoisted so TrackEntityView and ShareSheet aggregate
   // on ONE key rather than two hand-built objects (rule 11).
+  // The Start-chat / Remix pair: the hero row, and in the overlay the dock too.
+  const ctas = {
+    startHref: startChatUrl(row.publicId),
+    remix: {
+      publicId: row.publicId,
+      characterName: character.name,
+      currentSeq: row.currentSeq,
+      signedIn: !!viewerId,
+      returnTo: canonicalPath,
+    },
+  };
+  const overlay = presentation === "overlay";
+
   const entity: EntityViewProps = {
     entity_kind: "character",
     entity_id: row.publicId,
@@ -319,7 +332,16 @@ export async function CharacterProfile({
   return (
     <>
       <TrackEntityView entity={entity} />
-      <main className="mx-auto w-full max-w-4xl px-4 pb-28 pt-4 sm:pt-8 lg:px-8">
+      <main
+        className={cn(
+          "mx-auto w-full max-w-4xl px-4 pt-4 lg:px-8",
+          // Overlay (audit F6/F11): `sm:pt-16` reserves a row for RouteModal's
+          // ✕ (top-3, 36px) so it never sits on the guest strip or the ☆ ·
+          // Share · ⋯ cluster; and no `pb-28` — the page reserves that for its
+          // fixed bar, the overlay's dock is in flow.
+          overlay ? "sm:pb-6 sm:pt-16" : "pb-28 sm:pt-8",
+        )}
+      >
         {/* §03: the guest strip — the page is fully readable logged out, and
             the way in never costs the page. */}
         {!viewerId ? (
@@ -357,8 +379,10 @@ export async function CharacterProfile({
               className="absolute inset-0 bg-linear-to-b from-background/55 via-transparent to-background"
             />
             <div className="absolute inset-x-2.5 top-2.5 flex items-start justify-between">
-              {presentation === "overlay" ? (
-                <RouteModalClose aria-label="Back to Discover" className={ART_BACK_CLASS}>
+              {overlay ? (
+                // The sheet's close below `sm` — and its focus landing there,
+                // where the desktop ✕ is display:none (audit F13).
+                <RouteModalClose aria-label="Back to Discover" data-autofocus className={ART_BACK_CLASS}>
                   ‹
                 </RouteModalClose>
               ) : (
@@ -575,17 +599,7 @@ export async function CharacterProfile({
             {/* Start chat (the page's one primary blue) + the violet Remix,
                 re-pinning to the sticky bottom bar on scroll (§01/§02). Any
                 public character is remixable (decision 7 / H1). */}
-            <CharacterHeroCtas
-              overlay={presentation === "overlay"}
-              startHref={startChatUrl(row.publicId)}
-              remix={{
-                publicId: row.publicId,
-                characterName: character.name,
-                currentSeq: row.currentSeq,
-                signedIn: !!viewerId,
-                returnTo: canonicalPath,
-              }}
-            />
+            <CharacterHeroCtas overlay={overlay} {...ctas} />
             {/* DESIGN-DEVIATION: §01's hero draws no reaction pills, but the
                 character reaction bar is a live feature (its ♥ total is the
                 stat above) — removing it would remove the only place to react
@@ -1150,6 +1164,8 @@ export async function CharacterProfile({
           viewerId={viewerId}
           basePath={canonicalPath}
         />
+        {/* Last child of <main>: the dock's sticky range is its parent. */}
+        {overlay ? <CharacterCtaDock {...ctas} /> : null}
       </main>
     </>
   );
