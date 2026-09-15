@@ -1114,17 +1114,22 @@ export function ChatPanel({
           inert={headerCollapsed || undefined}
         >
           <div className={cn("min-h-0", (headerCollapsed || headerAnimating) && "overflow-hidden")}>
-            <header className="flex items-center gap-2.5 border-b border-sidebar-border px-4 py-2.5">
+            {/* B3: three columns, the title block centred between an empty
+                left and the controls — no dead centre. The side tracks are
+                `1fr` (min = content), so when a long title needs the room it
+                slides left of centre and truncates instead of hitting the
+                controls; the split `+` never shrinks. */}
+            <header className="grid grid-cols-[1fr_auto_1fr] items-center gap-2.5 border-b border-sidebar-border px-4 py-2.5">
+              <div aria-hidden />
               {/* Title chip, and under it the scene chip (H7) — present only
                   once a scene is tracked. */}
-              <div className="flex min-w-0 flex-col items-start gap-0.5">
+              <div className="flex min-w-0 max-w-md flex-col items-center gap-0.5">
                 <HistoryDropdown characterRef={characterRef} chats={siblingChats} variant="chip" />
                 {scene ? <SceneChip line={scene} onClick={openMemory} /> : null}
               </div>
-              <div className="flex-1" />
               {/* persona · gallery · memory · zen · ⋯ — the SAME icon button,
                   same size and hover, neutral badges (audit H4/H5). */}
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1 justify-self-end">
                 <PersonaPicker
                   personas={personas}
                   activeId={activePersonaId}
@@ -1175,21 +1180,6 @@ export function ChatPanel({
         <NoticeStack notices={notices} />
 
         <div className="relative flex min-h-0 flex-1 flex-col">
-        {/* Zen's one piece of chrome (Z5): a thin strip over the TRANSCRIPT,
-            below any banner — name · the last reply's swipe pill · cinematic ·
-            exit. Hidden until hovered, focused or scrolled up; always there on
-            touch and under reduced motion (A4), so zen is never a trap. */}
-        {zen ? (
-          <ZenStrip
-            name={characterName}
-            swipe={lastSwipe}
-            disabled={pending}
-            revealed={!atBottom && !headerCollapsed}
-            cinematic={cinematic}
-            onCinematic={() => setCinematic(!cinematic)}
-            onExit={() => setZen(false)}
-          />
-        ) : null}
           <div
             ref={scrollRef}
             onScroll={onScroll}
@@ -1314,6 +1304,24 @@ export function ChatPanel({
             aria-hidden
             className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-linear-to-t from-background to-transparent"
           />
+          {/* Zen's one piece of chrome (Z5): a thin strip over the TRANSCRIPT,
+              below any banner — name · the last reply's swipe pill · cinematic ·
+              exit. Hidden until hovered, focused or scrolled up; always there on
+              touch and under reduced motion (A4), so zen is never a trap.
+              AFTER the transcript in the DOM (it is absolutely placed at the
+              top): tabbing out of it lands on the composer, not on the first
+              hidden hover-bar button at the top of history (Session 6 leftover). */}
+          {zen ? (
+            <ZenStrip
+              name={characterName}
+              swipe={lastSwipe}
+              disabled={pending}
+              revealed={!atBottom && !headerCollapsed}
+              cinematic={cinematic}
+              onCinematic={() => setCinematic(!cinematic)}
+              onExit={() => setZen(false)}
+            />
+          ) : null}
           {/* Jump to latest: appears only when scrolled up, so a streaming reply
               no longer yanks a reader back down. */}
           {!atBottom ? (
@@ -1479,6 +1487,7 @@ export function ChatPanel({
           loreError={loreError}
           onRetryLore={retryLore}
           onView={onMemoryView}
+          initialView={memory}
         />
         <GalleryPanel
           open={openPanel === "gallery"}

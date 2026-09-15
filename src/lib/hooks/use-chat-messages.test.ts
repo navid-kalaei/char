@@ -94,6 +94,19 @@ describe("useChatMessages", () => {
     );
   });
 
+  it("swipeTo puts the old version back and says so when the PATCH fails", async () => {
+    const original = { role: "character" as const, content: "R2", swipes: ["R1", "R2"], swipeId: 1 };
+    const h = setup([{ role: "user", content: "hi" }, original]);
+    apiSendMock.mockRejectedValueOnce(new Error("nope"));
+
+    await act(async () => {
+      await h.result.current.swipeTo(0);
+    });
+
+    expect(h.last()).toEqual(original);
+    expect(h.setError).toHaveBeenLastCalledWith({ message: expect.stringContaining("Couldn’t switch") });
+  });
+
   it("no-ops every op while a reply is pending", async () => {
     const h = setup(
       [

@@ -76,8 +76,11 @@ export function PersonaPicker({
       <Link
         href="/personas/new"
         className={cn(
-          "flex items-center gap-1.5 rounded-full border border-dashed px-2.5 py-1 text-xs text-muted-foreground hover:bg-accent",
-          scrim && "border-border/80 bg-background/75 backdrop-blur-xs"
+          // nowrap: in the centred header grid (B3) the controls column is only
+          // as wide as its content's min, which wrapped "+ persona" to two lines.
+          "flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-dashed px-2.5 py-1 text-xs text-muted-foreground hover:bg-accent",
+          // 44px hit box on touch without growing the scrim row (-my-2.5).
+          scrim && "border-border/80 bg-background/75 backdrop-blur-xs pointer-coarse:-my-2.5 pointer-coarse:min-h-11"
         )}
       >
         + persona

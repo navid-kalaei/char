@@ -13,6 +13,7 @@ import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
 import { cn } from "@/lib/utils";
 import { useLocalStorage } from "usehooks-ts";
 import { TOKENS_API, TOKENS_CONTEXT_API } from "@/lib/api-urls";
+import { z } from "zod";
 
 interface TokenCountsState {
   /** Token counts aligned with the input texts; null until the first response. */
@@ -84,18 +85,20 @@ export function TokenBadge({
   );
 }
 
-interface ContextTokens {
-  total: number;
-  remaining: number;
-  budgetLimit: number;
-  modelContextLimit: number | null;
-  reservedReply: number;
-  exact: boolean;
-  tokenizer: string;
-  model: string;
-  includedHistory: number;
-  condensed: boolean;
-}
+/** `/api/tokens/context`'s reading — parsed at the boundary, never cast (rule 4). */
+const ContextTokensSchema = z.object({
+  total: z.number(),
+  remaining: z.number(),
+  budgetLimit: z.number(),
+  modelContextLimit: z.number().nullable(),
+  reservedReply: z.number(),
+  exact: z.boolean(),
+  tokenizer: z.string(),
+  model: z.string(),
+  includedHistory: z.number(),
+  condensed: z.boolean(),
+});
+type ContextTokens = z.infer<typeof ContextTokensSchema>;
 
 /** Per-chat "the condensed note was acknowledged" flag. */
 function condensedSeenKey(chatRef: string) {
@@ -111,6 +114,8 @@ export interface ContextTokensState {
   /** The chat outgrew the window and the note hasn't been acknowledged. */
   condensedUnseen: boolean;
   acknowledgeCondensed: () => void;
+  /** Fetch again (the popover's failed state, audit A1). */
+  retry: () => void;
 }
 
 /**
@@ -190,9 +195,13 @@ export function useContextTokens({
           if (seq.current === mySeq) setFailed(true);
           return;
         }
-        const d = (await res.json()) as ContextTokens;
+        const parsed = ContextTokensSchema.safeParse(await res.json());
         if (seq.current !== mySeq) return;
-        setData(d);
+        if (!parsed.success) {
+          setFailed(true);
+          return;
+        }
+        setData(parsed.data);
         setFailed(false);
       } catch {
         // Keep the last good reading, but remember the miss so a first-load
@@ -207,16 +216,23 @@ export function useContextTokens({
     if (!paused) loadContext(false);
   }, [characterRef, chatRef, messageCount, paused]);
 
-  // Fresh numbers (including the unsent draft) when the popover opens.
+  // Fresh numbers (including the unsent draft) when the popover opens, and
+  // again on each Retry (`attempt`).
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (open) loadContext(true);
-  }, [open]);
+  }, [open, attempt]);
 
   return {
     data,
     failed,
     condensedUnseen: Boolean(data?.condensed) && condensedSeen !== "1",
     acknowledgeCondensed: () => setCondensedSeen("1"),
+    retry: () => {
+      // Back to "Counting…" while it runs, so the tap visibly did something.
+      setFailed(false);
+      setAttempt((n) => n + 1);
+    },
   };
 }
 
@@ -309,9 +325,17 @@ export function ContextPopover({
             <dd className="text-right">{data.reservedReply.toLocaleString()}</dd>
           </dl>
         ) : failed ? (
-          <p role="alert" className="text-muted-foreground">
-            Couldn’t load the context breakdown.
-          </p>
+          <div role="alert" className="flex items-center gap-2 text-muted-foreground">
+            <span className="min-w-0 flex-1">Couldn’t load the context breakdown.</span>
+            <button
+              type="button"
+              onClick={ctx.retry}
+              data-testid="context-retry"
+              className="shrink-0 font-medium text-primary underline-offset-2 hover:underline"
+            >
+              Retry
+            </button>
+          </div>
         ) : (
           <p className="text-muted-foreground">Counting…</p>
         )}

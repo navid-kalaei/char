@@ -29,6 +29,9 @@ export interface SiblingChatRef {
   isActive: boolean;
   /** No user message yet — hidden from the list unless it's the open chat. */
   isEmpty: boolean;
+  /** The last message, macros applied and clipped on the server (audit B4) —
+   *  what tells same-titled sessions apart. Empty when there is none. */
+  preview: string;
 }
 
 /**
@@ -146,16 +149,29 @@ export function HistoryDropdown({
                   c.isActive ? "bg-accent font-medium" : "text-muted-foreground"
                 )}
               >
-                <Link href={chatUrl(characterRef, c.shortId)}>
-                  <span className="min-w-0 flex-1 truncate">
-                    {c.title || (c.isEmpty && !c.isActive ? "Draft" : "Untitled chat")}
+                <Link
+                  href={chatUrl(characterRef, c.shortId)}
+                  className="flex-col items-stretch gap-0.5"
+                >
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <span className="min-w-0 flex-1 truncate">
+                      {c.title || (c.isEmpty && !c.isActive ? "Draft" : "Untitled chat")}
+                    </span>
+                    <span
+                      suppressHydrationWarning
+                      className="shrink-0 text-[11px] text-muted-foreground"
+                    >
+                      {formatRelativeTime(c.updatedAt, { suffix: false })}
+                    </span>
                   </span>
-                  <span
-                    suppressHydrationWarning
-                    className="shrink-0 text-[11px] text-muted-foreground"
-                  >
-                    {formatRelativeTime(c.updatedAt, { suffix: false })}
-                  </span>
+                  {c.preview ? (
+                    <span
+                      data-testid="history-row-preview"
+                      className="truncate text-[11px] font-normal text-muted-foreground"
+                    >
+                      {c.preview}
+                    </span>
+                  ) : null}
                 </Link>
               </DropdownMenuItem>
             ))}
