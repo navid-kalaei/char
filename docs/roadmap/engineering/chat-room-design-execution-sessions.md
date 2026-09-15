@@ -860,7 +860,7 @@ what is tested vs not.
 - **L1 covers every path that goes through `updateCharacterCard`:** the editor PUT, Studio's §10.3 "Set avatar" (`src/lib/images/library.ts`), and the creator cast-card route.
   - The reset rides the lineage pointer's compare-and-swap UPDATE, scoped by `user_id` (`setLineageCurrent(…, { userId })` in `src/lib/characters/character-store.ts`).
   - Re-uploading identical bytes hashes the same and keeps the crop.
-  - **Not covered: `revertCharacter`.** Reverting to an older version whose image differs keeps the current focal point. It is a wrong crop by the same logic. It is a one-argument change in `moveLineageCurrent`'s revert call, left out because L1 named the replace path only.
+  - ✅ *(follow-up, 2026-09-15)* **`revertCharacter` now resets it too.** Reverting to a version whose image differs nulls the focal point; a version with the same image keeps it. Pinned in `test:character-store` (including another user's revert changing nothing).
 - **L2 measured with memory open (330px panel):**
 
   | Width | Panel | Slot padding | Transcript column | Text column |
