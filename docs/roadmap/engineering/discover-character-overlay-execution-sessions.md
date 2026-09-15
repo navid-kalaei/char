@@ -50,7 +50,7 @@ into sessions and records what each one left behind.
 | 1 | One dialog layer, one Escape owner | RC2 RC3 F1 F2 F12 | Fable 5.1 | high | plan mode → /feature | ✅ |
 | 2 | Close on navigate | RC1 F3 F4 F5 | Opus 5 | high | plan mode → /feature | ✅ |
 | 3 | Overlay chrome | F6 F8 F11 F13 F14 F15 | Opus 5 | medium | /feature | ✅ |
-| 4 | Copy, labels and the empty states | F7 F9 F10 N2 N3 (+ F4 legacy hint) | Sonnet 5 | medium | /feature | ⬜ |
+| 4 | Copy, labels and the empty states | F7 F9 F10 N2 N3 (+ F4 legacy hint) | Sonnet 5 | medium | /feature | ✅ |
 | 5 | Privacy masking + sweep | F18 N1 F16 F17 | Sonnet 5 | low | delegate | ⬜ |
 | 6 | Leftovers, final re-verify, close the audit | L1… | Opus 5 | medium | /feature | ⬜ |
 
@@ -439,7 +439,7 @@ updates. Report honestly what is tested vs not.
 
 ---
 
-## Session 4 — Copy, labels and the empty states (F7 F9 F10 N2 N3 + F4 legacy) — ⬜
+## Session 4 — Copy, labels and the empty states (F7 F9 F10 N2 N3 + F4 legacy) — ✅
 
 **Model:** Sonnet 5 · **Effort:** medium · **Mode:** /feature
 
@@ -513,9 +513,60 @@ write your leftovers under Session 4 (or "none"), commit and push the doc
 updates. Report honestly what is tested vs not.
 ```
 
-**Leftovers:**
+**Leftovers:** (landed on `main` 2026-09-15, merge `2858f8715`)
 
-- _(filled in by the session)_
+- **Shipped shape.** F7: the strip moved to `src/components/community/guest-strip.tsx`
+  (server component; `null` when signed in or `overlay`), copy "Sign in to chat,
+  react and comment." + the same quiet Sign-in link. F9: `emptyHint="React"` on
+  the character `ReactionBar` mount. F10: `RemixCta square` is the 44px icon-only
+  square below `sm` only (`aria-label` + `title` "Remix <name>") and the labelled
+  button from `sm` up — one instance, CSS-responsive, so the bar still owns one
+  Remix modal. F4: `AttributionChip` `legacy` → `title="No public profile yet"`.
+  Tests: `guest-strip.test.tsx` (page copy + href, absent in overlay, absent
+  signed in), `reaction-bar.test.tsx` (hint with no pills, no hint with a pill,
+  guest glyph → "Sign in to react." with the `?next=` link and nothing counted).
+- **N2 — no change: the displayed number never includes this visit.** `row` (with
+  `viewCount`) is read by `resolveCharacter` at the top of the render (and in the
+  intercepting page, `cache()`d) BEFORE `recordView` runs. Proven at runtime: a
+  guest's first load of a 0-view character rendered no views stat, the reload
+  rendered "1 view" (the 24 h dedupe row from the first load). So the audit's
+  "1 VIEW" on a fresh character was an earlier visit. Dev DB counter and dedupe
+  row restored afterwards. Nothing stored changed.
+- **N3 — DEVIATION from the brief's two options.** The "…" is neither stored nor
+  a CSS clamp: it is `clampProse(…, 240)` / `shorten()` in
+  `lib/characters/characters.ts`, applied to the description when the card is
+  READ (`shortDescription` falls back to `summary.blurb`). About renders that same
+  description whole directly below, so a `<details>` expander would show the text
+  twice and "drop the clamp" would put a multi-paragraph description in the hero.
+  Shipped instead: when the tagline ends in "…" and About exists, a `more`
+  `<Link href="#about" replace>` (server-rendered) jumps to About (`id="about"`).
+  Verified in the overlay: `history.length` unchanged, the sheet scrolls About to
+  its top, stays open, and ONE Escape still returns to `/`.
+- **Verified in the browser** (own server :3030, 1280×900 + 375×812, guest AND
+  signed in, on Amara Sterling): overlay guest — no strip, focus on Close / "‹";
+  page guest — new copy at 1280 and 375; signed in — no strip either way; "React"
+  hint beside the "+"; guest "+" → like → "Sign in to react." inline, and
+  `elementFromPoint` on it hits the prompt (on top, sheet still open). Sticky bar
+  pinned: 1280 page pill 448 wide, Start chat 316 × Remix 96 labelled; 1280
+  overlay dock 786–852 inside the panel, same widths; 375 overlay/page (guest and
+  signed in) Start chat 289 × a 44×44 square with `title`. Legacy chip: the
+  creator's handle was set NULL in the dev DB, the chip rendered as a non-link
+  `SPAN` with the title, handle restored afterwards.
+- **Not verified:** the native `title` tooltip actually painting (headless
+  screenshots never show it — the attribute was asserted and hovered); the legacy
+  chip inside the overlay (only the page was loaded while seeded); widths between
+  640 and 1024 px; a real touch pointer (the coarse "+" sheet path is covered by
+  the existing jsdom test only); the owner's view (the QA account owns no
+  published character).
+- **Observed, not changed (→ L# candidates for Session 6):** (1) *code-derived,
+  not seen:* a character with no usable description gets
+  `shortDescription = NO_DESCRIPTION` ("No description provided."), which the hero
+  would render as its tagline — Discover already suppresses it, the profile does
+  not. (2) The sm+ labelled Remix in the bar keeps `aria-label`/`title` "Remix
+  <name>", so hovering it shows a tooltip that repeats the visible word plus the
+  name — harmless, deliberate (one element, no JS). (3) The hint is
+  `text-[10px] text-muted-foreground/60` (the lightbox's styling) — faint at
+  1280; contrast not measured.
 
 ---
 

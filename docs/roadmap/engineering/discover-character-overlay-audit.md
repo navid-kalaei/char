@@ -1,6 +1,6 @@
 # Discover character overlay — audit & fix reference (2026-09-14)
 
-**Status:** open — Session 1 (RC2 RC3 F1 F2 F12), Session 2 (RC1 F3 F4-link F5) and Session 3 (F6 F8 F11 F13 F14 F15) landed on `main` 2026-09-15; the rest is open. Findings verified on `main` at `eed8441a4` against the local dev
+**Status:** open — Session 1 (RC2 RC3 F1 F2 F12), Session 2 (RC1 F3 F4-link F5) and Session 3 (F6 F8 F11 F13 F14 F15) and Session 4 (F7 F9 F10 N2 N3 + the F4 legacy hint) landed on `main` 2026-09-15; the rest is open. Findings verified on `main` at `eed8441a4` against the local dev
 server, as a **logged-out guest**, at 1280×900 and 375×812, plus a simulated
 signed-in header (guest strip hidden via DOM). Nothing here has been fixed yet.
 This file is the source of truth for the fix slice: each finding says exactly
@@ -345,7 +345,7 @@ on the scrollbar, **N2** the lone "1 view" stat, **N3** the truncated tagline.
 | F12 | Two focus traps run at once | 1 | [x] |
 | RC1 | Links to other `(public)` pages navigate behind the sheet | 2 | [x] |
 | F3 | Tag chip navigates behind the sheet | 2 | [x] |
-| F4 | Creator chip "does nothing" (RC1 + the unlinked `legacy` variant) | 2 (link) · 4 (legacy hint) | [x] link · [ ] legacy hint |
+| F4 | Creator chip "does nothing" (RC1 + the unlinked `legacy` variant) | 2 (link) · 4 (legacy hint) | [x] link · [x] legacy hint |
 | F5 | Gallery tiles, story rows, "Read in context" open behind the sheet | 2 | [x] |
 | F6 | ✕ collides with the guest strip / the ⋯ button | 3 | [x] |
 | F8 | Sort switches stack history; closing needs several presses | 3 | [x] |
@@ -353,11 +353,11 @@ on the scrollbar, **N2** the lone "1 view" stat, **N3** the truncated tagline.
 | F13 | Keyboard focus never enters the sheet on phones | 3 | [x] |
 | F14 | No feedback between the tap and the sheet (no `loading.tsx`) | 3 | [x] |
 | F15 | Dialog announced as "Character" | 3 | [x] |
-| F7 | Guest strip: purpose and wording | 4 | [ ] |
-| F9 | Reaction "+" reads as a leftover | 4 | [ ] |
-| F10 | Sticky-bar Remix is an unlabelled icon | 4 | [ ] |
-| N2 | Lone "1 view" stat on a fresh character | 4 | [ ] |
-| N3 | Truncated hero tagline with no expand | 4 | [ ] |
+| F7 | Guest strip: purpose and wording | 4 | [x] |
+| F9 | Reaction "+" reads as a leftover | 4 | [x] |
+| F10 | Sticky-bar Remix is an unlabelled icon | 4 | [x] |
+| N2 | Lone "1 view" stat on a fresh character | 4 | [x] (no change — never self-counted) |
+| N3 | Truncated hero tagline with no expand | 4 | [x] ("more" → About) |
 | F18 | `ph-no-capture` missing on the profile surface | 5 | [ ] |
 | N1 | Backdrop click on the scrollbar can dismiss the sheet (Firefox) | 5 | [ ] |
 | F16 | Guest sign-in lands on the full page, not back on the sheet | 5 (documented, not built) | [ ] |
