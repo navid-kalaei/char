@@ -7,7 +7,7 @@
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { isSceneSetting, sceneFrom, useChatImageMode } from "./chat-image-mode";
+import { ImageModeButton, isSceneSetting, sceneFrom, useChatImageMode } from "./chat-image-mode";
 import type { Message } from "@/lib/chat/chat-message";
 
 const turn = (role: Message["role"], content: string): Message => ({ role, content });
@@ -517,5 +517,19 @@ describe("regenerate(prompt)", () => {
     expect(screen.getByLabelText(/image prompt/i)).toHaveValue("a red lantern");
     expect(screen.queryByText(/from this scene/i)).toBeNull();
     expect(apiSend).not.toHaveBeenCalled();
+  });
+});
+
+// Audit K2: the ✨ label's collapse (typing / third generation) is a space saver
+// for narrow screens only; lg+ keeps "Image". jsdom has no CSS, so the classes
+// are the contract.
+describe("ImageModeButton label (audit K2)", () => {
+  it("collapses below lg only; the in-bar active state is icon-only", () => {
+    const { rerender } = render(<ImageModeButton collapsed={false} active={false} onClick={() => {}} />);
+    expect(screen.getByText("Image")).not.toHaveClass("hidden");
+    rerender(<ImageModeButton collapsed active={false} onClick={() => {}} />);
+    expect(screen.getByText("Image")).toHaveClass("hidden", "lg:inline");
+    rerender(<ImageModeButton collapsed active onClick={() => {}} />);
+    expect(screen.queryByText("Image")).toBeNull();
   });
 });

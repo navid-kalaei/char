@@ -531,8 +531,8 @@ export function useChatImageMode({
 /**
  * The permanent ✨ left of the field. The discoverability ladder, in order:
  * labeled "✨ Image" pill while the field is empty and the user is new →
- * icon-only once typing starts or after the third generation → the tooltip,
- * always. 44px on touch either way.
+ * icon-only once typing starts or after the third generation (below lg only —
+ * audit K2) → the tooltip, always. 44px on touch either way.
  */
 export function ImageModeButton({
   collapsed,
@@ -570,14 +570,15 @@ export function ImageModeButton({
       aria-pressed={active}
       className={cn(
         "flex h-11 flex-none items-center justify-center gap-1.5 rounded-11 text-xs font-semibold transition-colors",
-        collapsed || active ? "w-11 px-0" : "px-3",
+        // K2: the collapse is a phone/tablet space saver; lg+ keeps the label.
+        active ? "w-11 px-0" : collapsed ? "w-11 px-0 lg:w-auto lg:px-3" : "px-3",
         active
           ? "bg-remix text-white shadow-lg shadow-remix/30"
           : "border border-remix/40 bg-remix/10 text-remix hover:bg-remix/20",
       )}
     >
       <Sparkles className="size-4" aria-hidden />
-      {!collapsed && !active ? <span>Image</span> : null}
+      {active ? null : <span className={cn(collapsed && "hidden lg:inline")}>Image</span>}
     </button>
     </span>
   );
