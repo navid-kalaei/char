@@ -40,6 +40,10 @@ export function RouteModal({ label, children }: { label: string; children: React
   const router = useRouter();
   const open = isCharacterPage(usePathname());
   const close = React.useCallback(() => router.back(), [router]);
+  // Backdrop close needs the press to START on the backdrop itself (audit N1):
+  // Firefox dispatches `click` on the scroller for a scrollbar-track press, and a
+  // text selection dragged out of the panel ends in a click on the scroller too.
+  const downOnBackdrop = React.useRef(false);
   // Escape · body scroll lock · focus in/trapped/restored — see use-dialog-chrome.
   const panelRef = useDialogChrome<HTMLDivElement>(open, close);
 
@@ -82,7 +86,16 @@ export function RouteModal({ label, children }: { label: string; children: React
       aria-modal="true"
       aria-label={label}
       data-route-modal
-      onClick={close}
+      onPointerDown={(e) => {
+        const el = e.currentTarget;
+        // clientWidth excludes the scrollbar gutter.
+        downOnBackdrop.current =
+          e.target === el && e.clientX - el.getBoundingClientRect().left < el.clientWidth;
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && downOnBackdrop.current) close();
+        downOnBackdrop.current = false;
+      }}
       onClickCapture={onClickCapture}
       className="fixed inset-0 z-overlay overflow-y-auto bg-black/70 animate-in fade-in duration-150 sm:px-4 sm:py-8"
     >
