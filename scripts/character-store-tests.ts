@@ -116,7 +116,7 @@ async function main() {
 
   // --- avatar replace resets the focal point (audit L1) ----------------------
   {
-    const { createCharacterCard, updateCharacterCard } = await import("../src/lib/characters/characters.ts");
+    const { createCharacterCard, updateCharacterCard, revertCharacter } = await import("../src/lib/characters/characters.ts");
     const png = (s: string) => new File([Buffer.from(s)], "a.png", { type: "image/png" });
     const card = { ...emptyCharacterCard(), name: "Focal" };
     const made = await createCharacterCard(USER_A, card, png("FOCAL-AVATAR-1"));
@@ -144,6 +144,25 @@ async function main() {
     const afterA = await store.getLineage(USER_A, lin);
     check("replace: new avatar moved the snapshot", replaced.changed && afterA?.currentCardId === replaced.cardId);
     check("replace: new avatar resets the focal point to null", afterA?.avatarFocalY === null);
+
+    // Revert follows the same rule: a version with a different image resets the
+    // crop, one with the same image keeps it, and another user's revert is refused.
+    const focal = async () => (await store.getLineage(USER_A, lin))?.avatarFocalY ?? null;
+    const near = (v: number | null, x: number) => v !== null && Math.abs(v - x) < 1e-6;
+    await store.setLineageAvatarFocalY(USER_A, lin, 0.4);
+    let bRevertThrew = false;
+    try {
+      await revertCharacter(USER_B, lin, kept.cardId);
+    } catch {
+      bRevertThrew = true;
+    }
+    check("revert: B's revert of A's lineage is refused", bRevertThrew);
+    check("revert: B's attempt leaves A's focal point", near(await focal(), 0.4));
+    await revertCharacter(USER_A, lin, kept.cardId);
+    check("revert: to a version with a different image resets to null", (await focal()) === null);
+    await store.setLineageAvatarFocalY(USER_A, lin, 0.4);
+    await revertCharacter(USER_A, lin, made.cardId);
+    check("revert: to a version with the same image keeps the focal point", near(await focal(), 0.4));
     await store.deleteLineage(USER_A, lin);
   }
 
