@@ -87,6 +87,9 @@ interface Props {
   /** Every view the drawer loads is handed up, so the header's live count and
    *  scene chip (audit H6/H7) follow edits made in here without a refetch. */
   onView?: (view: MemoryViewDTO) => void;
+  /** The parent's already-loaded view: shown until the drawer's own fetch
+   *  lands, so opening it doesn't flash "No scene tracked yet" + "Loading…". */
+  initialView?: MemoryViewDTO;
 }
 
 const EMPTY: MemoryViewDTO = {
@@ -114,10 +117,12 @@ export function MemoryDrawer({
   loreError,
   onRetryLore,
   onView,
+  initialView,
 }: Props) {
   const router = useRouter();
   const coarse = useCoarsePointer();
-  const [view, setView] = useState<MemoryViewDTO>(EMPTY);
+  const [loadedView, setView] = useState<MemoryViewDTO | null>(null);
+  const view = loadedView ?? initialView ?? EMPTY;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [updating, setUpdating] = useState(false);

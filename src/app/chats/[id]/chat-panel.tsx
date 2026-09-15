@@ -1487,6 +1487,7 @@ export function ChatPanel({
           loreError={loreError}
           onRetryLore={retryLore}
           onView={onMemoryView}
+          initialView={memory}
         />
         <GalleryPanel
           open={openPanel === "gallery"}
