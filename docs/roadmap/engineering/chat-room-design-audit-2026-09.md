@@ -1,9 +1,9 @@
 # Chat room design audit — 2026-09-14
 
-> ⚠ **OPEN.** A design review of the chat room (`/chats/[id]`), not a build
+> ✅ **SHIPPED (2026-09-15).** A design review of the chat room (`/chats/[id]`), not a build
 > plan. Every finding has a stable ID (`H1`, `T3`, …) so fix sessions can
-> reference it; tick the checkbox and note the commit when one ships. Nothing
-> here is built.
+> reference it; tick the checkbox and note the commit when one ships. Every
+> finding shipped across Sessions 1–9 ([execution log](chat-room-design-execution-sessions.md)).
 
 **Method.** Code read of `src/app/chats/[id]/*`, `src/app/chats/chat-room.tsx`,
 `src/components/memory-drawer.tsx`, `src/components/token-count.tsx`, then a
@@ -174,9 +174,9 @@ Each item: the owner's observation, what the code does today, the recommendation
 - [x] **B2** (✅ `2161a1d73` — `NoticeStack`: version > upstream > fork > summary, one visible, the rest behind a "+N more" chip) "Story so far (auto-summary)" `<details>`, the fork strip and the
   version/upstream banners stack, so one chat can carry three strips above the
   first message. Cap at one visible strip; the rest go behind the chat title.
-- [ ] **B3** At 1440 the title chip is far left and the controls far right,
+- [x] **B3** (✅ `03530de2c` — a `1fr auto 1fr` header grid: title + scene chip centred, sliding left only when a long title needs the room; the `+` never shrinks) At 1440 the title chip is far left and the controls far right,
   leaving a dead centre. Centre the title or move the persona chip beside it.
-- [ ] **B4** History dropdown rows show only title + "2d". Add a first-line
+- [x] **B4** (✅ `d76c77203` — a one-line last-message preview under each row's title, macros applied and clipped in `chat-room.tsx`) History dropdown rows show only title + "2d". Add a first-line
   preview or message count so same-titled sessions are distinguishable.
 
 ### Portrait column and sheet
@@ -222,7 +222,7 @@ Each item: the owner's observation, what the code does today, the recommendation
   there. Make them rows (memory drawer or ⋯), not incantations.
 
 ### States, accessibility, primitives
-- [ ] **A1** Context popover: verify the `failed` state renders with a retry
+- [x] **A1** (✅ `06e2a8a1b` — the failed state carries Retry; the reading is zod-parsed, so a malformed one fails too; verified with a 500 at 1440 and 390) Context popover: verify the `failed` state renders with a retry
   (code has the flag; the live pass only showed "Counting…").
 - [x] **A2** (✅ `49e2baaca` `dd715b1e6` — shadcn `ui/dropdown-menu` (Radix) for all three; Rename/Reply length moved to small `Modal`s) ⋯ menu, history dropdown and persona picker are hand-rolled with a
   `fixed inset-0` backdrop, each with slightly different Escape/outside-click
@@ -258,12 +258,12 @@ Each item: the owner's observation, what the code does today, the recommendation
 | Z1–Z7 | Zen | Reading surface: measure, type, dimmed chrome, hover strip, cinematic, motion | P8 | ✅ `a99dbf9a4` `ecc5b9e23` `709f737c0` |
 | N1 | Menu | Grouped + labelled ⋯ menu | P9 | ✅ `dd715b1e6` |
 | N2 | Menu | Model display name, not id | P9 | ✅ `c0b2d9feb` |
-| B1–B4 | Banners | Compact version banner, one strip max, centred title, richer history rows | — | ⬜ (B1 B2 ✅ `2161a1d73`) |
+| B1–B4 | Banners | Compact version banner, one strip max, centred title, richer history rows | — | ✅ B1 B2 `2161a1d73` · B3 `03530de2c` · B4 `d76c77203` |
 | C1 | Portrait | Tag chips: link or de-emphasise | — | ✅ `c39113cd8` (de-emphasised) |
 | T1–T5 | Transcript | Action split, swipe pill, avatar repeat, italic dialogue, empty state | — | ✅ `45a676472` `1dc3dfafb` `0da37b04c` `5f557bdcd` |
 | K1–K3 | Composer | Hint once, label at lg+, draft visible in image mode | — | ✅ `097ae274f` `5f557bdcd` |
 | M1–M4 | Mobile | Focal point, scrim row, pill overlap, memory commands | — | ✅ M1 `d869dceb5` `ed92b6862` `b8008c2a3` · M2 (Session 1) · M3 `b8008c2a3` · M4 `a207da6f1` |
-| A1–A5 | A11y/primitives | Context failed state, shared popover, ConfirmDialog, zen exit focus, inline error | — | ⬜ (A2 A3 A5 ✅ `49e2baaca` `dd715b1e6` · A4 ✅ `ecc5b9e23`) |
+| A1–A5 | A11y/primitives | Context failed state, shared popover, ConfirmDialog, zen exit focus, inline error | — | ✅ A1 `06e2a8a1b` · A2 A3 A5 `49e2baaca` `dd715b1e6` · A4 `ecc5b9e23` |
 
 ---
 

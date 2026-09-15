@@ -41,7 +41,7 @@ sessions and records what each one left behind.
 | 6 | Zen reading surface | Z1 Z2 Z3 Z4 Z5 Z6 Z7 A4 | Fable 5.1 | high | plan mode → /feature | ✅ |
 | 7 | ⋯ menu + shared popover primitive | N1 N2 A2 A3 A5 | Opus 5 | medium | /feature | ✅ |
 | 8 | Transcript density + composer | T1 T2 T3 T4 T5 K1 K2 K3 | Sonnet 5 | medium | /feature | ✅ |
-| 9 | Sweep | B3 B4 A1 | Sonnet 5 | low | /feature | ⬜ |
+| 9 | Sweep | B3 B4 A1 | Sonnet 5 | low | /feature | ✅ |
 
 Legend: ⬜ not started · 🔄 in progress · ✅ DONE.
 
@@ -115,10 +115,10 @@ Commit the doc updates too. Report honestly what is tested vs not.
 
 **Leftovers:** (shipped 2026-09-14 as `20159780f`…`fdc2176c4`, merged to `main`)
 
-- **M3 partly done, needs Session 4's check.** The mobile `+` beside the title sat under the gallery pill, so the bottom scrim now gets a fixed `pr-24` whenever the pill renders (`src/app/chats/[id]/chat-header.tsx`, `MobileArtHeader`). The padding is a constant, not the pill's measured width. Session 4 should check a 3-digit count and a pill with no thumb.
+- ✅ *(Session 4, `b8008c2a3`)* **M3 partly done, needs Session 4's check.** The mobile `+` beside the title sat under the gallery pill, so the bottom scrim now gets a fixed `pr-24` whenever the pill renders (`src/app/chats/[id]/chat-header.tsx`, `MobileArtHeader`). The padding is a constant, not the pill's measured width. Session 4 should check a 3-digit count and a pill with no thumb.
 - **Discovered + fixed: the condensed note could never show.** `ContextInfoButton` defaulted its per-chat `char:condensed-seen:*` flag to `"1"`, so the "older scenes condensed" dot was unreachable. The new hook defaults to unseen, and `src/components/token-count.test.tsx` pins that. There is no SSR flash, because the note also needs the fetched reading.
-- **H5 reached past the header door.** The filmstrip NEW ring and tag and the mobile gallery pill moved from violet to neutral or `primary` (`chat-header.tsx`, `gallery-panel.tsx`). The gallery panel's own "Generate" tile and "✨ More like this" pill stay violet: they generate. Session 3 decides their final shape.
-- **No shadcn Popover/DropdownMenu exists in `src/components/ui`**, so nothing was replaced (that is A2, Session 7).
+- ✅ *(Session 3, `6515d8809`)* **H5 reached past the header door.** The filmstrip NEW ring and tag and the mobile gallery pill moved from violet to neutral or `primary` (`chat-header.tsx`, `gallery-panel.tsx`). The gallery panel's own "Generate" tile and "✨ More like this" pill stay violet: they generate. Session 3 decides their final shape.
+- ✅ *(Session 7, `49e2baaca`)* **No shadcn Popover/DropdownMenu exists in `src/components/ui`**, so nothing was replaced (that is A2, Session 7).
   - The ⋯ menu, history dropdown and persona picker keep their hand-rolled backdrops.
   - The context popover was moved, not rebuilt (`ContextPopover` in `src/components/token-count.tsx`). It is `role="dialog"` (non-modal) so the room's Escape-exits-zen guard yields to it.
 - **Two zen guards, two predicates.** The Cmd/Ctrl+. shortcut refuses under `[aria-modal="true"]` (`isZenShortcut`, `src/lib/hooks/use-zen-mode.ts`). The Esc exit in `src/app/chats/[id]/chat-panel.tsx` refuses under any visible `role="dialog"`. The shortcut deliberately ignores the non-modal memory and gallery panels, because entering zen closes them. Session 6 may unify the two.
@@ -126,11 +126,11 @@ Commit the doc updates too. Report honestly what is tested vs not.
   - the compiled `(pointer: coarse)` rule (`height: calc(var(--spacing) * 11)`);
   - the `pointer-coarse:h-11/w-11` classes on all five scrim controls.
   Worth a real-phone look.
-- **The no-persona "+ persona" dashed link is kept, as the spec says.** It is 26px tall, not 44px, on the mobile scrim (`src/app/chats/[id]/persona-picker.tsx`).
+- ✅ *(Session 9, `03530de2c` — `pointer-coarse:` 44px hit box, not measured on a phone)* **The no-persona "+ persona" dashed link is kept, as the spec says.** It is 26px tall, not 44px, on the mobile scrim (`src/app/chats/[id]/persona-picker.tsx`).
 - **The context readout is desktop-only** (the composer hint line is `hidden sm:flex`). On phones the popover is reachable only via ⋯ → Context… The K1 hint-line rework (Session 8) should keep the readout.
 - **Pre-existing, untouched:**
-  - `newChat` failure is still `alert()` (A5, Session 7). Verified live that it alerts and does not navigate.
-  - The context fetch still uses `as ContextTokens` with no zod `safeParse` (fragility rule 4) in `src/components/token-count.tsx`.
+  - ✅ *(Session 7, `dd715b1e6`)* `newChat` failure is still `alert()` (A5, Session 7). Verified live that it alerts and does not navigate.
+  - ✅ *(Session 9, `06e2a8a1b`)* The context fetch still uses `as ContextTokens` with no zod `safeParse` (fragility rule 4) in `src/components/token-count.tsx`.
 
 ---
 
@@ -185,8 +185,8 @@ what is tested vs not.
 
 - **The count can lag one turn behind extraction.** `chat-panel.tsx` re-reads the memory view when a reply settles (`pending` → false), on an SWR focus revalidate, and after typed-verb captures. Extraction runs off the reply path, so an entity it writes a few seconds later shows on the next turn. Marked `ponytail:` in `src/app/chats/[id]/chat-panel.tsx`. Add a delayed re-read or a poll if the lag is noticed.
 - **Two GETs of the same view when the drawer opens.** The header query (SWR) and the drawer's own `load()` both hit `/api/chats/[ref]/memory`. The drawer hands each loaded view up (`onView`) so the badge follows its edits, but it does not read from the parent's cache. It is a cheap read (four parallel queries), left as is.
-- **Pre-existing: the drawer flashes "No scene tracked yet" + "Loading…" while it opens.** The drawer starts from an `EMPTY` view with `scene: null`, so a real scene reads as absent for the first fetch (`src/components/memory-drawer.tsx`, `SceneCard`). Now that the parent holds the view, seed the drawer from it. Seen in the browse pass at 1440×900.
-- **Mobile scrim title line is cramped at 390px.** With the scene chip on the title line, both the chat title and the chip truncate ("Hello Sander — what… ⌄ + 📍 Skerry Point…"). The chip hides under a 15rem container (`@min-[15rem]`), which a 390px phone clears. Session 4 (M2/M3 scrim work) should decide whether the chip moves to its own line under the title or the threshold goes up.
+- ✅ *(Session 9, `db131b1a9`)* **Pre-existing: the drawer flashes "No scene tracked yet" + "Loading…" while it opens.** The drawer starts from an `EMPTY` view with `scene: null`, so a real scene reads as absent for the first fetch (`src/components/memory-drawer.tsx`, `SceneCard`). Now that the parent holds the view, seed the drawer from it. Seen in the browse pass at 1440×900.
+- ✅ *(Session 4, `b8008c2a3`)* **Mobile scrim title line is cramped at 390px.** With the scene chip on the title line, both the chat title and the chip truncate ("Hello Sander — what… ⌄ + 📍 Skerry Point…"). The chip hides under a 15rem container (`@min-[15rem]`), which a 390px phone clears. Session 4 (M2/M3 scrim work) should decide whether the chip moves to its own line under the title or the threshold goes up.
 - **A failing fetch also hides the chip, and drops a previously good count.** `memory = memoryError ? undefined : memoryData`, so a stale success is not shown while the latest fetch fails (rule 13, stricter than SWR's keep-stale default).
 - **A loaded empty memory shows "0".** It is how "nothing remembered" stays distinct from "couldn't load" (no badge). Pinned in `src/app/chats/[id]/chat-header.test.tsx`.
 - **The Remember/Set scene row shows at every breakpoint**, not only mobile, and is hidden when memory is off in Settings. "Forget" stays per row (hover ⋯ / long-press), not in the row.
@@ -250,7 +250,7 @@ what is tested vs not.
 ```
 
 **Leftovers:** (shipped 2026-09-14 as `e653ed384`, `6515d8809`, merged to `main` in `1aa942aab`)
-- **Two generate-tile looks now.** The gallery grid's Generate tile keeps its dashed neutral box with a violet wand (the spec only changed its behaviour). The filmstrip tile is filled violet with a label. One shared tile style would be a small follow-up.
+- ✅ *(Session 9, `190d5ce99`)* **Two generate-tile looks now.** The gallery grid's Generate tile keeps its dashed neutral box with a violet wand (the spec only changed its behaviour). The filmstrip tile is filled violet with a label. One shared tile style would be a small follow-up.
 - **Spend per door, as designed.** The gallery Generate tile and the card-art "Make an image" pill enter the bar with an empty field, so the wand auto-derive runs. That is `image_prompt_from_scene`, metered, the same as the composer ✨ and the filmstrip tile. "Regenerate here" prefills the prompt, so the wand does not auto-start. Verified in the DB: the whole browse pass recorded exactly one task run (573 µUSD), from the single desktop Generate-tile entry.
 - **Not verified live:** the studio `?prompt=` deep link behind "Open in Studio ↗" (the href is asserted in tests and read in the DOM, but it was never clicked); real touch (390×844 was viewport emulation only); that the wand's derived text lands in the field (the screenshot caught the bar before the derive returned); pressing Generate (by rule).
 - **Unchanged, worth knowing:** the filmstrip is desktop-only and absent when the character has no images. On a phone, the in-room doors are the composer ✨, the "Visualize this moment" pill, and the gallery pill → Generate. Generating closes the gallery panel, and the user reopens it from the door to see the result.
@@ -340,10 +340,10 @@ what is tested vs not.
   - The text buttons are 28px (36px on coarse pointers), not 44.
 - **B2 notes.**
   - The "+N more" chip sits in the first strip's actions. Expanding shows the rest below it and the chip reads "Hide".
-  - The expanded state is not reset when a strip is dismissed.
+  - ✅ *(Session 9, `e94cad929`)* The expanded state is not reset when a strip is dismissed.
   - Both version strips still share one `updateDismissed` (pre-existing).
   - Verified live with a seeded summary (restored to `''` after). The fork strip was **not** seen live: the QA account has no forked chat. `notice-stack.test.tsx` covers folding and expanding with generic strips, not the real fork markup.
-- **Zen still renders the stack.** Z3 (dim or hide the banners in zen) is Session 6's call.
+- ✅ *(Session 6, `ecc5b9e23`)* **Zen still renders the stack.** Z3 (dim or hide the banners in zen) is Session 6's call.
 
 ---
 
@@ -491,9 +491,9 @@ what is tested vs not.
 - **Error and credit notices are NOT dimmed in zen** (`ChatErrorBanner`, `ChatCreditNotice`): a failed turn or an empty wallet must surface (fragility rule 7). Dimmed: `NoticeStrip` (version/upstream/fork), the "Story so far" details and the truncation notice, via `ZEN_DIM_NOTICE` in `src/app/chats/[id]/notice-stack.tsx` (50%, full on hover/focus, never hidden, so touch still reads it).
 - **The two zen guards are still two predicates** (Session 1 leftover): the chord refuses under `[aria-modal="true"]`, the Esc exit under any visible `role="dialog"`. Verified live that Esc under an open dialog and under ✨ image mode does not exit zen, and the next Esc does. Not unified: they guard different things (the sheet and side panels are non-modal dialogs that the chord may close through).
 - **Touch not measured in a real touch browser** (same as Session 1): the `(pointer: coarse)` and `(prefers-reduced-motion: reduce)` `opacity: 1` rules for the strip were verified by walking `document.styleSheets`; the always-visible compact strip on a phone is CSS-proven, not seen. The 390 screenshots show the strip hovered.
-- **The strip's swipe pill still says "1 / 1"** with one alternative (T2, Session 8) — it is the shared `SwipePill`, so T2 fixes both copies at once.
+- ✅ *(Session 8, `45a676472`)* **The strip's swipe pill still says "1 / 1"** with one alternative (T2, Session 8) — it is the shared `SwipePill`, so T2 fixes both copies at once.
 - **A 300ms fade also plays on every room mount** (the "leave" keyframe is the base state, so a hard load or chat switch fades in once). Deliberate: one `<section>` animation instead of mount/unmount choreography; `motion-reduce:animate-none` skips it.
-- **Pre-existing, untouched:** tabbing out of the strip lands on the first (opacity-0) hover-bar button at the top of history and scrolls there; `useChatScroll`'s focus order is Session 8/9 territory.
+- ✅ *(Session 9, `04e019fdd`)* **Pre-existing, untouched:** tabbing out of the strip lands on the first (opacity-0) hover-bar button at the top of history and scrolls there; `useChatScroll`'s focus order is Session 8/9 territory.
 
 ---
 
@@ -558,10 +558,10 @@ what is tested vs not.
 
 - **Primitive:** `src/components/ui/dropdown-menu.tsx` (shadcn → `radix-ui`, `components.json` at the root). The CLI imported `cn` from an npm package named `cn` and added it as a dependency. That was fixed to `@/lib/utils` and uninstalled; watch for it on the next `shadcn add`.
 - **Rename and Reply length are small `Modal`s now**, not inline panes. A `role="menu"` may only own menu items, and Radix typeahead swallows keys typed into an input inside one.
-- **Found live, not by tests:** the Radix content portals to `<body>` and escaped the room's `ph-no-capture`. Every menu content and the Rename modal now carry the class. The unit tests don't pin this.
+- ✅ *(Session 9, `44c78e2b6` `d76c77203` — ⋯ and history menus now assert it)* **Found live, not by tests:** the Radix content portals to `<body>` and escaped the room's `ph-no-capture`. Every menu content and the Rename modal now carry the class. The unit tests don't pin this.
 - **History on mobile is an anchored dropdown now, not the old bottom sheet.** Radix positions its content wrapper, so the sheet shape didn't carry over. Rows keep 44px on coarse pointers (`pointer-coarse:min-h-11` on the item class). Touch sizes are not measured in a real touch browser.
 - **N2 covers the managed catalog only.** A BYOK model shows its provider id, which is what the picker shows too when a listing has no name. OpenRouter's cached catalog does have names, but the server doesn't read it for the hint. After a switch the name comes from the picker's own list.
-- **The model hint truncates at the menu's 18rem width** ("DeepSeek: Dee…"); the full name is in the row's `title` tooltip. Consider shortening the catalog name or widening the menu.
+- ✅ *(Session 9, `44c78e2b6` — the name has its own hint line)* **The model hint truncates at the menu's 18rem width** ("DeepSeek: Dee…"); the full name is in the row's `title` tooltip. Consider shortening the catalog name or widening the menu.
 - **Delete, Rename and Reply length now show an inline error on failure.** Before, Rename and Delete failed silently.
 - **Not verified live:** the published-story delete warning (the QA chat isn't published; unit-tested), the removed-story note (unit-tested), and a real delete.
 - **Commit `c0b2d9feb` doesn't typecheck on its own:** the `chat-panel.test.tsx` fixture for `activeModelName` landed in `dd715b1e6`. The merge is green.
@@ -630,7 +630,7 @@ what is tested vs not.
 
 - **T5 "empty" means "no user turn yet", not zero messages.** A new chat always seeds the greeting, so `messages.length === 0` would never show the starters. `EmptyChatStarters` (`src/app/chats/[id]/empty-chat-starters.tsx`) renders while the chat is at most the greeting and hides while a reply is pending or the character is deleted. The starters are three fixed strings (`STARTER_PROMPTS`), not per-character.
 - **On a new chat the greeting's own pill ("1 / 3") and the Opening picker page the same set.** Deliberate for now: the picker is the empty-state door, the pill is the swipe control that stays after the first turn. Drop one if it reads as noise.
-- **A failed greeting-picker save diverges silently.** Verified live with a rejected PATCH: the optimistic swap stays, no banner, the server keeps the old greeting. That is `swipeTo`'s existing best-effort contract (`src/lib/hooks/use-chat-messages.ts`), unchanged here.
+- ✅ *(Session 9, `5157a1064` — reverts and shows an error)* **A failed greeting-picker save diverges silently.** Verified live with a rejected PATCH: the optimistic swap stays, no banner, the server keeps the old greeting. That is `swipeTo`'s existing best-effort contract (`src/lib/hooks/use-chat-messages.ts`), unchanged here.
 - **K1 is marked by a composer send only** (`sendFromComposer` wraps `send()`, which is untouched). Retry/regenerate never set it. The hint renders on the first frame and hides once the stored flag lands (`initializeWithValue: false`); no layout shift, because the readout keeps the line.
 - **T1 covers reply rows only.** User rows still show three 24px hover icons (edit · hide · delete); a ⋯ there too would make the two row types match.
 - **The ⋯ menu keeps the bar visible via `has-[[data-state=open]]:opacity-100`**, because the Radix content portals out of the row and hover/focus-within both leave it. The content carries `ph-no-capture` (Session 7's portal rule).
@@ -640,7 +640,7 @@ what is tested vs not.
 
 ---
 
-## Session 9 — Sweep (B3 B4 A1 + all leftovers) — ⬜
+## Session 9 — Sweep (B3 B4 A1 + all leftovers) — ✅
 
 **Model:** Sonnet 5 · **Effort:** low · **Mode:** /feature
 
@@ -683,4 +683,25 @@ line to docs/README.md saying so. Commit the doc updates. Report honestly what
 is tested vs not.
 ```
 
-**Leftovers:** _(agent fills in)_
+**Leftovers:** (shipped 2026-09-15 as `03530de2c` `d76c77203` `06e2a8a1b` `04e019fdd` `db131b1a9` `e94cad929` `190d5ce99` `44c78e2b6` `5157a1064`, merged to `main` as `76e636ec4`)
+
+Fixed here, ticked in place above: context reading zod-parsed (S1), "+ persona" coarse hit box (S1), memory drawer flash (S2), one generate-tile look (S3), NoticeStack re-folds after a dismiss (S4), Tab out of the zen strip (S6), ⋯ model hint truncation + portal `ph-no-capture` pinned in tests (S7), failed greeting/swipe pick reverts with an error (S8). Bullets that only record what a session shipped, or that a later session already resolved (marked), need no action.
+
+- **B3 is centred by construction, off-centre by design when the title is long.** Header = `grid-cols-[1fr_auto_1fr]`, title block `max-w-md`. At 1440 this chat's 404px title sits 32px left of centre, because the controls column needs more than half the leftover. A short title was not measured. The "+ persona" link needed `whitespace-nowrap`: the grid's controls column wrapped it to two lines (caught in the browse pass).
+- **B4 preview = `previewFor` (the `/chats` list helper):** last user or character message, "You: " prefix, macros applied, clipped to 90 chars on the server. It includes hidden-from-prompt messages, same as `/chats`. Only one row was seen live (the QA account has one non-empty Sander chat); the same-titled pair is unit-tested, not seen.
+- **A1 was verified with a patched `fetch` that returns a real `500` Response** for `/api/tokens/context`, at 1440 (readout → popover) and 390 (⋯ → Context…), after a `/chats` round trip so the room remounts with no reading. It was not a server-side 500. With a reading already landed, a later failure still keeps the last good numbers (unchanged, by design).
+- **Swipe/greeting revert is unit-tested only** (`use-chat-messages.test.ts`), not seen live.
+- **Re-listed, not fixed:**
+  - 44px touch targets (S1, S2, S4, S5, S6, S8, and this session's "+ persona" class): the browse CDP allowlist has no touch emulation. Needs a real phone.
+  - Two zen guards (S1/S6): kept deliberately; they guard different dialogs.
+  - Memory count lags one turn (S2): no report of the lag; the `ponytail:` note stands.
+  - Two GETs when the drawer opens (S2): the drawer now paints the parent's view first. Dropping its own fetch means moving its load/edit flow onto the parent's SWR cache (over an hour).
+  - Studio `?prompt=` deep link never clicked (S3), editor crop slider at phone width (S4), fork strip live (S4), published-story delete warning live (S7): still unverified live; the QA data doesn't have them.
+  - B1 strip buttons 28/36px, not 44 (S4): a 44px button doubles the one-line strip B1 exists to keep compact. The 24px WCAG 2.5.8 minimum is met.
+  - Both version strips share `updateDismissed` (S4): no change needed, since only one of the two can render (upstream is asked only when the local banner is down).
+  - Transcript ~320px at exactly `lg` with a panel open (S5): overlay-below-xl vs reflow is an owner call, not a defect.
+  - Sheet tags not links (S5): kept, for C1's reason (a tag jump leaves the room mid-chat).
+  - BYOK model hint shows the provider id (S7): needs the server to read OpenRouter's cached catalog, which is connection code with its own tests (over an hour).
+  - Studio popovers + the context popover still hand-rolled (S7): `ui/` has no Popover primitive, only DropdownMenu. Adding one and moving four surfaces is over an hour, and the Studio three are outside the room.
+  - Greeting pill and Opening picker page the same set (S8), user rows keep three hover icons (S8): owner calls. T1 targeted the seven-action reply bar, and a ⋯ over three actions adds a click.
+- **Browse pass cost:** no metered runs (image mode never entered, nothing generated).
