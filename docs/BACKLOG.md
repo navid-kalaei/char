@@ -50,6 +50,7 @@ Detail for every row is in the sections below (same order).
 | 24 | Small-wins menu (blurbs, reaper, prompt caching, directory, blog, …) | P3 | S–M each | Product |
 | 25 | Operator habits + legal (refund rule, self-crawl, DMCA agent, ToS) | ongoing | — | Ops |
 | 26 | Discover character overlay: dialogs hidden under it, Escape/links leak, ✕ collision (2026-09-14 audit) | P2 | S–M | Engineering |
+| 27 | ~~Public pages open at the previous page's scroll position after a soft navigation~~ — done 2026-09-15 | P2 | S | Engineering |
 
 ---
 
@@ -121,6 +122,18 @@ Detail for every row is in the sections below (same order).
       unlabelled "+" and Remix icon, fixed bar overhangs the panel, mobile
       autofocus, no `loading.tsx`, missing `ph-no-capture`).
       [`roadmap/engineering/discover-character-overlay-audit.md`](roadmap/engineering/discover-character-overlay-audit.md)
+- [x] **Public pages keep the previous page's scroll after a soft navigation** — ✅ fixed 2026-09-15
+      (`AppThemeShell` renders a zero-height `[data-scroll-anchor]` box before its
+      `display: contents` wrapper; guard `src/components/app-theme-shell.test.tsx`) —
+      found in overlay Session 2 (2026-09-15): `/c/…` scrolled to 300 → tag chip →
+      `/t/…` opened at 284 (the old `scrollY`, clamped); same from the Discover
+      sheet. Next's scroll-to-top (`InnerScrollAndFocusHandlerOld`,
+      `next/dist/client/components/layout-router.js`) starts from the new page
+      segment's first DOM node and skips zero-rect nodes; on every `PublicShell`
+      page that node is `AppThemeShell`'s `display: contents` wrapper with no
+      sibling after it, so no segment scrolls. (app) pages mount the shell in a
+      layout and are unaffected.
+      [`roadmap/engineering/discover-character-overlay-execution-sessions.md`](roadmap/engineering/discover-character-overlay-execution-sessions.md) (Session 2 leftovers)
 
 ## 3. Billing / margin follow-ups
 

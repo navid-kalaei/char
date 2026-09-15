@@ -104,12 +104,22 @@ export function AppThemeShell({
   }
 
   return (
-    <div className={themeClass} style={{ display: "contents" }}>
-      {children}
-      {GENDER_THEMING_ENABLED && isAdmin && (
-        <AdminThemeSwitcher activeKey={overrideKey} onChoose={choose} onReset={reset} />
-      )}
-    </div>
+    <>
+      {/* The FIRST box of every page that mounts the shell in its page segment
+          (all of (public), via PublicShell). Next's scroll-to-top on a soft
+          navigation starts from the new segment's first DOM node and skips any
+          node whose rect is all zeros — which the display:contents wrapper
+          below always is — then gives up when no sibling follows, so a public
+          page opened at the previous page's scrollY. A zero-height full-width
+          block is a real rect that lays out as nothing in the flex column. */}
+      <div aria-hidden data-scroll-anchor />
+      <div className={themeClass} style={{ display: "contents" }}>
+        {children}
+        {GENDER_THEMING_ENABLED && isAdmin && (
+          <AdminThemeSwitcher activeKey={overrideKey} onChoose={choose} onReset={reset} />
+        )}
+      </div>
+    </>
   );
 }
 

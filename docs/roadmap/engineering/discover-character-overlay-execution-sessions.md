@@ -296,8 +296,10 @@ updates. Report honestly what is tested vs not.
   `/c/…` links are covered by the unit test); at 375×812 the card and chip taps
   were dispatched with `element.click()`, not a pointer (the card's centre is
   covered by its own gallery-dots pill, so Playwright's pointer click timed out).
-- **Discovered, not caused here — the new page keeps the old scroll (→ L#
-  candidate).** After a soft navigation from a scrolled page the target does not
+- ✅ **Fixed 2026-09-15 outside the sessions (BACKLOG row 27):** `AppThemeShell` now
+  renders a zero-height `[data-scroll-anchor]` box before its `display: contents`
+  wrapper, so Next's handler has a real first node and scrolls the new page to
+  the top. Was: **Discovered, not caused here — the new page keeps the old scroll.** After a soft navigation from a scrolled page the target does not
   start at the top: overlay → `/t/…` kept `scrollY` 401, and the plain page
   presentation (`/c/…` scrolled to 300 → tag chip push) kept 284. Next's
   `ScrollAndFocusHandler` (`next/dist/client/components/layout-router.js`) bails
