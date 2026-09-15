@@ -1,6 +1,6 @@
 # Discover character overlay — audit & fix reference (2026-09-14)
 
-**Status:** open. Findings verified on `main` at `eed8441a4` against the local dev
+**Status:** open — Session 1 (RC2 RC3 F1 F2 F12) landed on `main` 2026-09-15; the rest is open. Findings verified on `main` at `eed8441a4` against the local dev
 server, as a **logged-out guest**, at 1280×900 and 375×812, plus a simulated
 signed-in header (guest strip hidden via DOM). Nothing here has been fixed yet.
 This file is the source of truth for the fix slice: each finding says exactly
@@ -338,11 +338,11 @@ on the scrollbar, **N2** the lone "1 view" stat, **N3** the truncated tagline.
 
 | ID | Finding | Session | Done |
 |---|---|---|---|
-| RC2 | Portal dialogs stack under the `z-60` overlay | 1 | [ ] |
-| RC3 | Stacked Escape listeners close everything at once | 1 | [ ] |
-| F1 | Remix / Report / Share / Branch dialogs unreachable in the overlay | 1 | [ ] |
-| F2 | Escape from a nested dialog or popover dismisses the sheet | 1 | [ ] |
-| F12 | Two focus traps run at once | 1 | [ ] |
+| RC2 | Portal dialogs stack under the `z-60` overlay | 1 | [x] |
+| RC3 | Stacked Escape listeners close everything at once | 1 | [x] |
+| F1 | Remix / Report / Share / Branch dialogs unreachable in the overlay | 1 | [x] |
+| F2 | Escape from a nested dialog or popover dismisses the sheet | 1 | [x] |
+| F12 | Two focus traps run at once | 1 | [x] |
 | RC1 | Links to other `(public)` pages navigate behind the sheet | 2 | [ ] |
 | F3 | Tag chip navigates behind the sheet | 2 | [ ] |
 | F4 | Creator chip "does nothing" (RC1 + the unlinked `legacy` variant) | 2 (link) · 4 (legacy hint) | [ ] |

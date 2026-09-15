@@ -47,7 +47,7 @@ into sessions and records what each one left behind.
 
 | # | Session | IDs | Model | Effort | Mode | Status |
 |---|---------|-----|-------|--------|------|--------|
-| 1 | One dialog layer, one Escape owner | RC2 RC3 F1 F2 F12 | Fable 5.1 | high | plan mode → /feature | ⬜ |
+| 1 | One dialog layer, one Escape owner | RC2 RC3 F1 F2 F12 | Fable 5.1 | high | plan mode → /feature | ✅ |
 | 2 | Close on navigate | RC1 F3 F4 F5 | Opus 5 | high | plan mode → /feature | ⬜ |
 | 3 | Overlay chrome | F6 F8 F11 F13 F14 F15 | Opus 5 | medium | /feature | ⬜ |
 | 4 | Copy, labels and the empty states | F7 F9 F10 N2 N3 (+ F4 legacy hint) | Sonnet 5 | medium | /feature | ⬜ |
@@ -62,7 +62,7 @@ listed under Session 6's "Leftover triage" as left out, with the reason.
 
 ---
 
-## Session 1 — One dialog layer, one Escape owner (RC2 RC3 F1 F2 F12) — ⬜
+## Session 1 — One dialog layer, one Escape owner (RC2 RC3 F1 F2 F12) — ✅
 
 **Model:** Fable 5.1 · **Effort:** high · **Mode:** plan mode → /feature
 
@@ -140,9 +140,51 @@ deferred, or discovered (one bullet each, with file paths), or "none". Commit
 and push the doc updates too. Report honestly what is tested vs not.
 ```
 
-**Leftovers:**
+**Leftovers:** (landed on `main` 2026-09-15, merge `28e15ae02`)
 
-- _(filled in by the session)_
+- **Shipped shape.** ONE stacking ladder as static `@utility` tokens in
+  `src/app/globals.css` (`z-shell` 50 < `z-overlay` 60 < `z-dialog` 70 <
+  `z-consent` 100; Tailwind v4 has no z-index theme namespace) — every
+  `createPortal`/Radix-portal surface is `z-dialog`, the rail overlay + "More"
+  sheet are `z-shell`. Escape/Tab/scroll lock moved into
+  `src/lib/hooks/dialog-stack.ts`; `use-dialog-chrome.ts`,
+  `use-popover-dismiss.ts`, `use-escape-to-close.ts` register with it (one
+  document listener, topmost layer acts, `defaultPrevented` = Radix owned it).
+  Guard: `scripts/z-layer-guard.mjs` (`test:z-layers`, in `test:guards`).
+  Tests: `src/lib/hooks/dialog-stack.test.tsx` (12), two picker-over-overlay
+  cases in `src/components/community/reaction-bar.test.tsx`.
+- **Verified in the browser** (own server :3030, guest + signed in, 1280×900 +
+  375×812): Remix/Report/Share dialogs at z 70 over the z 60 sheet with a passing
+  `elementFromPoint` hit-test; Escape closes only the top dialog/popover and
+  returns focus to its trigger; real Tab presses cycle Close → Cancel → Remix &
+  edit inside the Remix dialog; forced 500 on the remix POST shows the inline
+  error inside the dialog, still on top (also over the Discord nudge); body
+  `overflow` stays `hidden` across a nested open/close and restores to `""`
+  when the sheet closes; the page presentation of `/c/[id]` opens/closes Remix,
+  Report, Share popover and the reaction picker as before.
+- **Not verified in the browser:** the Branch-from-here dialog (the test
+  character has no public-chat highlight for the QA account — `fork-chat.tsx`
+  uses the same `ui/modal` + `useDialogChrome` path the jsdom suite covers);
+  the touch `PickerSheet` (headless Chromium can't emulate `pointer: coarse` —
+  covered by the jsdom coarse-pointer case asserting `z-dialog` + Escape scope).
+- **Discovered, left for Session 3 (F13):** on 375×812 the Remix button found
+  by aria-label is the `hidden sm:flex` desktop twin, and closing a nested
+  dialog restores focus to it, which lands on `<body>` — same root as F13
+  (`route-modal.tsx` ✕ is `hidden sm:flex`; `use-dialog-chrome.ts` autofocus).
+- **Redundant now, deliberately untouched:** the hand-rolled "is something on
+  top" guards — `src/app/chats/[id]/chat-panel.tsx` zen's `[role=dialog]`
+  query, `src/app/chats/[id]/character-sheet.tsx` `!lightbox`,
+  `src/components/studio/session-pill.tsx` `editingId === null`. The stack makes
+  them no-ops; a later sweep can delete them (**→ L#** candidate for Session 6).
+- **Known ceiling** (`ponytail:` note in `dialog-stack.ts`): two layers whose
+  `open` flips true in the SAME React commit register child-first, so a modal
+  that MOUNTS already open inside another already-open modal would sit under
+  it. No call site does that; nested dialogs open from a click after mount.
+- **Out of scope, still bare literals:** the chat-room's non-portaled
+  `max-lg:z-50` drawers (`src/app/chats/[id]/character-sheet.tsx`,
+  `gallery-panel.tsx`) and `app-nav.tsx`'s mobile tab bar `z-40` / profile menu
+  `absolute z-50` — all inside the shell's own stacking context, never meet the
+  overlay; the guard exempts non-`fixed` app-nav lines and non-portal files.
 
 ---
 
