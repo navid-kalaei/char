@@ -29,12 +29,12 @@ import { cn } from "@/lib/utils";
  *    covered while the same components stay plain links on the page. `/c/…`
  *    (sheet-to-sheet) and links that leave the group are left alone.
  *
- * The BACKDROP is the scroll container, and the panel carries no transform /
- * filter — the profile's sticky Start-chat bar is `position: fixed` and either
- * would silently re-root it inside the panel.
+ * The BACKDROP is the scroll container; the profile's Start-chat dock is
+ * `position: sticky` inside the panel against it (audit F11). The ✕ gets its
+ * own row from the profile's overlay padding (F6); below `sm` it is hidden and
+ * the profile's "‹" is both the close and the focus landing (F13).
  *
- * `data-route-modal` is the hook the profile's CTA bar reads to dock to the
- * true bottom (the mobile tab bar behind the overlay no longer matters).
+ * `data-route-modal` scopes the hash scroll below (and the browse checks).
  */
 export function RouteModal({ label, children }: { label: string; children: React.ReactNode }) {
   const router = useRouter();
@@ -46,7 +46,7 @@ export function RouteModal({ label, children }: { label: string; children: React
   // The overlay is its OWN scroll container, so the browser's hash jump (which
   // scrolls the window) never reaches a `#gallery` deep link — do it by hand,
   // scoped to the overlay so a same-id element on the page behind can't win.
-  // Deferred a frame: useDialogChrome focuses the ✕ (top of the panel) in a
+  // Deferred a frame: useDialogChrome focuses the ✕ / "‹" (top of the panel) in a
   // follow-up render, and that focus scrolls — a same-tick scroll here loses.
   React.useEffect(() => {
     const id = window.location.hash.slice(1);
