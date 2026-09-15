@@ -42,7 +42,7 @@ sessions and records what each one left behind.
 | 7 | ⋯ menu + shared popover primitive | N1 N2 A2 A3 A5 | Opus 5 | medium | /feature | ✅ |
 | 8 | Transcript density + composer | T1 T2 T3 T4 T5 K1 K2 K3 | Sonnet 5 | medium | /feature | ✅ |
 | 9 | Sweep | B3 B4 A1 | Sonnet 5 | low | /feature | ✅ |
-| 10 | Leftover follow-ups | L1 L2 L3 L4 L5 L6 | Opus 5 | medium | /feature | ⬜ |
+| 10 | Leftover follow-ups | L1 L2 L3 L4 L5 L6 | Opus 5 | medium | /feature | ✅ |
 
 Legend: ⬜ not started · 🔄 in progress · ✅ DONE.
 
@@ -188,7 +188,7 @@ what is tested vs not.
 
 **Leftovers:** (shipped 2026-09-14 as `e948fbde9`, `a207da6f1`, merged to `main` in `ec01d98ef`)
 
-- **→ L4** **The count can lag one turn behind extraction.** `chat-panel.tsx` re-reads the memory view when a reply settles (`pending` → false), on an SWR focus revalidate, and after typed-verb captures. Extraction runs off the reply path, so an entity it writes a few seconds later shows on the next turn. Marked `ponytail:` in `src/app/chats/[id]/chat-panel.tsx`. Add a delayed re-read or a poll if the lag is noticed.
+- ✅ *(Session 10, `109c0ec32` `964a00c75` — one delayed re-read, see Session 10)* **The count can lag one turn behind extraction.** `chat-panel.tsx` re-reads the memory view when a reply settles (`pending` → false), on an SWR focus revalidate, and after typed-verb captures. Extraction runs off the reply path, so an entity it writes a few seconds later shows on the next turn. Marked `ponytail:` in `src/app/chats/[id]/chat-panel.tsx`. Add a delayed re-read or a poll if the lag is noticed.
 - **Two GETs of the same view when the drawer opens.** The header query (SWR) and the drawer's own `load()` both hit `/api/chats/[ref]/memory`. The drawer hands each loaded view up (`onView`) so the badge follows its edits, but it does not read from the parent's cache. It is a cheap read (four parallel queries), left as is.
 - ✅ *(Session 9, `db131b1a9`)* **Pre-existing: the drawer flashes "No scene tracked yet" + "Loading…" while it opens.** The drawer starts from an `EMPTY` view with `scene: null`, so a real scene reads as absent for the first fetch (`src/components/memory-drawer.tsx`, `SceneCard`). Now that the parent holds the view, seed the drawer from it. Seen in the browse pass at 1440×900.
 - ✅ *(Session 4, `b8008c2a3`)* **Mobile scrim title line is cramped at 390px.** With the scene chip on the title line, both the chat title and the chip truncate ("Hello Sander — what… ⌄ + 📍 Skerry Point…"). The chip hides under a 15rem container (`@min-[15rem]`), which a 390px phone clears. Session 4 (M2/M3 scrim work) should decide whether the chip moves to its own line under the title or the threshold goes up.
@@ -330,7 +330,7 @@ what is tested vs not.
   - The editor's "Chat crop" slider saves with the form's Save button. When only the crop changed, the PUT reports `changed: false` and the form says "Saved the chat crop."
 - **Where the focal point does not follow.**
   - A clone or a public catalog view (`publicCardToCharacter`) starts at null. The crop is the viewer's own lineage preference.
-  - **→ L1** Replacing the avatar keeps the old value.
+  - ✅ *(Session 10, `4e87070df` — a new image resets it to null)* Replacing the avatar keeps the old value.
   - A gallery image picked as the portrait (`portraitOverride`) uses the default crop.
   - The desktop portrait column also reads it, but that column mostly crops horizontally, so the y value rarely shows.
 - **Migration gotcha.** drizzle-kit also emitted a drop/re-add of `image_render_task_origin`. 0086/0087 were hand-written with no snapshot, so it diffed against 0085. The DDL was removed from 0088 (it is already live); the 0088 snapshot is now current, so the next generate starts clean.
@@ -411,7 +411,7 @@ what is tested vs not.
   panel is open, so the transcript and composer reflow beside memory and gallery
   too, not just the sheet. Without it the sheet (like memory/gallery before) sat
   over the transcript and cut reply lines off at 1440, so it wasn't "readable beside it".
-- **→ L2** At exactly `lg` (1024px) with a panel open the transcript column is ~320px and
+- ✅ *(Session 10, `964a00c75` — overlay below `xl`)* At exactly `lg` (1024px) with a panel open the transcript column is ~320px and
   the composer placeholder wraps to two lines. Usable, but tight: consider
   overlaying instead of reflowing below `xl`, or narrowing the panels there.
 - The About pill's 44px touch target is checked via the `pointer-coarse:` rules in
@@ -570,7 +570,7 @@ what is tested vs not.
 - **Delete, Rename and Reply length now show an inline error on failure.** Before, Rename and Delete failed silently.
 - **Not verified live:** the published-story delete warning (the QA chat isn't published; unit-tested), the removed-story note (unit-tested), and a real delete.
 - **Commit `c0b2d9feb` doesn't typecheck on its own:** the `chat-panel.test.tsx` fixture for `activeModelName` landed in `dd715b1e6`. The merge is green.
-- **→ L5 (context popover only)** **Still hand-rolled:** the Studio popovers (`session-pill`, `studio-settings-pill`, `studio-character-picker`) and the context popover still use `useEscapeToClose`. Session 8 can move them onto the primitive.
+- ✅ *(Session 10, `d42c7a8d1` — context popover only; Studio's three stay)* **Still hand-rolled:** the Studio popovers (`session-pill`, `studio-settings-pill`, `studio-character-picker`) and the context popover still use `useEscapeToClose`. Session 8 can move them onto the primitive.
 
 ---
 
@@ -634,7 +634,7 @@ what is tested vs not.
 **Leftovers:** (shipped 2026-09-15 as `45a676472` `1dc3dfafb` `0da37b04c` `097ae274f` `5f557bdcd`, merged to `main` as `3a67e1d12`)
 
 - **T5 "empty" means "no user turn yet", not zero messages.** A new chat always seeds the greeting, so `messages.length === 0` would never show the starters. `EmptyChatStarters` (`src/app/chats/[id]/empty-chat-starters.tsx`) renders while the chat is at most the greeting and hides while a reply is pending or the character is deleted. The starters are three fixed strings (`STARTER_PROMPTS`), not per-character.
-- **→ L3** **On a new chat the greeting's own pill ("1 / 3") and the Opening picker page the same set.** Deliberate for now: the picker is the empty-state door, the pill is the swipe control that stays after the first turn. Drop one if it reads as noise.
+- ✅ *(Session 10, `964a00c75` — the pill hides while the picker shows)* **On a new chat the greeting's own pill ("1 / 3") and the Opening picker page the same set.** Deliberate for now: the picker is the empty-state door, the pill is the swipe control that stays after the first turn. Drop one if it reads as noise.
 - ✅ *(Session 9, `5157a1064` — reverts and shows an error)* **A failed greeting-picker save diverges silently.** Verified live with a rejected PATCH: the optimistic swap stays, no banner, the server keeps the old greeting. That is `swipeTo`'s existing best-effort contract (`src/lib/hooks/use-chat-messages.ts`), unchanged here.
 - **K1 is marked by a composer send only** (`sendFromComposer` wraps `send()`, which is untouched). Retry/regenerate never set it. The hint renders on the first frame and hides once the stored flag lands (`initializeWithValue: false`); no layout shift, because the readout keeps the line.
 - **T1 covers reply rows only.** User rows still show three 24px hover icons (edit · hide · delete); a ⋯ there too would make the two row types match.
@@ -727,12 +727,12 @@ missing and is now added: Session 8 kept the context readout (S1).
 
 | ID | From | What | Why it is worth doing |
 |----|------|------|-----------------------|
-| L1 | S4 | Replacing the avatar keeps the old `avatar_focal_y` | A new image with the previous image's crop is a wrong crop by construction; reset to null (= default) on replace. Small, and the only correctness bug left. |
-| L2 | S5 | Transcript ~320px at exactly `lg` with a side panel open | iPad landscape and small laptops are `lg`. Overlay the panel below `xl`, reflow at `xl+` (`chat-panel.tsx`, the `lg:pr-[340px]` wrapper). |
-| L3 | S8 | Greeting swipe pill and the Opening picker page the same set on a new chat | Two controls for one choice on the first screen a new user sees. Hide the greeting row's pill while `EmptyChatStarters` renders. One condition. |
-| L4 | S2 | Memory badge lags one turn behind extraction | H6 promised a LIVE count. One extra revalidate after the reply settles (or on the extraction job's completion, if there is a signal) closes it. |
-| L5 | S7 | The context popover is the last hand-rolled popover inside the room | A2's goal was identical Escape/outside-click/focus behaviour for every in-room popover. `radix-ui` is already installed, so `shadcn add popover` adds no dependency. Low priority; Studio's three stay out (below). |
-| L6 | S3 S4 S7 S9 | Paths never seen live because the QA account lacks the data | Unit-tested only: studio `?prompt=` deep link, the fork strip, published-story delete warning and removed-story note, B4 same-titled rows, B3 with a short title, the swipe/greeting revert, the editor crop slider at phone width. Seed the data on the dev DB and look once. |
+| ✅ L1 (`4e87070df`) | S4 | Replacing the avatar keeps the old `avatar_focal_y` | A new image with the previous image's crop is a wrong crop by construction; reset to null (= default) on replace. Small, and the only correctness bug left. |
+| ✅ L2 (`964a00c75`) | S5 | Transcript ~320px at exactly `lg` with a side panel open | iPad landscape and small laptops are `lg`. Overlay the panel below `xl`, reflow at `xl+` (`chat-panel.tsx`, the `lg:pr-[340px]` wrapper). |
+| ✅ L3 (`964a00c75`) | S8 | Greeting swipe pill and the Opening picker page the same set on a new chat | Two controls for one choice on the first screen a new user sees. Hide the greeting row's pill while `EmptyChatStarters` renders. One condition. |
+| ✅ L4 (`109c0ec32` `964a00c75`) | S2 | Memory badge lags one turn behind extraction | H6 promised a LIVE count. One extra revalidate after the reply settles (or on the extraction job's completion, if there is a signal) closes it. |
+| ✅ L5 (`d42c7a8d1`) | S7 | The context popover is the last hand-rolled popover inside the room | A2's goal was identical Escape/outside-click/focus behaviour for every in-room popover. `radix-ui` is already installed, so `shadcn add popover` adds no dependency. Low priority; Studio's three stay out (below). |
+| ✅ L6 (verified live 2026-09-15, no code change) | S3 S4 S7 S9 | Paths never seen live because the QA account lacks the data | Unit-tested only: studio `?prompt=` deep link, the fork strip, published-story delete warning and removed-story note, B4 same-titled rows, B3 with a short title, the swipe/greeting revert, the editor crop slider at phone width. Seed the data on the dev DB and look once. |
 
 ### Left out, with the reason
 
@@ -786,7 +786,7 @@ missing and is now added: Session 8 kept the context readout (S1).
 
 ---
 
-## Session 10 — Leftover follow-ups (L1 L2 L3 L4 L5 L6) — ⬜
+## Session 10 — Leftover follow-ups (L1 L2 L3 L4 L5 L6) — ✅
 
 **Model:** Opus 5 · **Effort:** medium · **Mode:** /feature
 
@@ -855,4 +855,42 @@ leftovers under Session 10 (or "none"), commit the doc updates. Report honestly
 what is tested vs not.
 ```
 
-**Leftovers:** (not started)
+**Leftovers:** (shipped 2026-09-15 as `4e87070df` `d42c7a8d1` `109c0ec32` `964a00c75`, merged to `main` as `5d4807ed1`)
+
+- **L1 covers every path that goes through `updateCharacterCard`:** the editor PUT, Studio's §10.3 "Set avatar" (`src/lib/images/library.ts`), and the creator cast-card route.
+  - The reset rides the lineage pointer's compare-and-swap UPDATE, scoped by `user_id` (`setLineageCurrent(…, { userId })` in `src/lib/characters/character-store.ts`).
+  - Re-uploading identical bytes hashes the same and keeps the crop.
+  - **Not covered: `revertCharacter`.** Reverting to an older version whose image differs keeps the current focal point. It is a wrong crop by the same logic. It is a one-argument change in `moveLineageCurrent`'s revert call, left out because L1 named the replace path only.
+- **L2 measured with memory open (330px panel):**
+
+  | Width | Panel | Slot padding | Transcript column | Text column |
+  |-------|-------|--------------|-------------------|-------------|
+  | 1024 | overlays (x=694) | 0 | 660px | 612px |
+  | 1280 | reflows beside | 340px | 536px | 488px |
+  | 1440 | reflows beside | 340px | 696px | 648px |
+
+  Between `lg` and `xl` the panel covers the right third of the reply lines, with no scrim, by design. Escape closed it live at 1024. Below `lg` nothing changed (full-screen sheets).
+- **L4 is a timer, not a signal.** Per-turn extraction is fire-and-forget after the stream closes (`scheduleMemoryMaintenance` in `src/app/api/chats/[id]/messages/route.ts`); nothing reaches the client when it finishes.
+  - `useRereadOnSettle` (`src/lib/hooks/use-reread-on-settle.ts`) re-reads once when the turn settles and once more after `MEMORY_REREAD_AFTER_REPLY_MS` = 15s.
+  - The 15s comes from dev `usage_event` extraction timings (n=78: p50 4.4s, p90 22.5s, max 114s). A slower extraction still shows on the next turn.
+  - Unit-tested with fake timers only. **Not seen live:** that needs a sent message, which is a metered turn.
+- **L5 behaviour changes with the primitive.** Radix moves focus into the popover on open (the hand-rolled one did not), and it portals to `<body>` (`ph-no-capture` is on the content, verified live).
+  - Verified live at 1440: readout toggle, Escape, the ⋯ "Context…" row, the 500 failed state, and Retry.
+  - **Not exercised live:** "the zen Escape guard yields to it". In zen neither the readout nor ⋯ renders, so the popover cannot be opened there.
+  - The shadcn CLI added the `cn` npm package again; it was uninstalled and the import fixed (Session 7's gotcha, still live).
+- **L6 seeding had to leave the QA account for three items.** The QA account is `emailVerified=false`, so publish and fork are refused (`emailVerifiedGate`), and verification mail goes through real Resend.
+  - The fork strip, the published-story delete warning and the removed-story note were seen as `visual-rich@local.dev` (the `seed:visual` fixture). Seeds went through the app: publish character → new chat → publish story → self-fork → delete story.
+  - The own server ran with the `CHAR_FAKE_INFERENCE` seam, so the publish screen made no model call.
+  - The other items (persona, same-titled chat, B3, greeting revert, studio link, crop) used the QA account.
+  - Everything seeded was removed afterwards in one SQL transaction (the app only tombstones), and both accounts' active-chat pointers were restored.
+- **L6 results, all seen live with screenshots:**
+  - **Fork strip:** "Forked from S10 QA throwaway · @visualrich" at 1440 and 390, no horizontal overflow; after the story was deleted it reads "· removed".
+  - **Delete warning:** "Its published story is removed too — a permanent tombstone stays at the public link." Cancel left the chat and story untouched (DB-checked).
+  - **Removed-story note:** in ⋯ Share, "This chat’s published story was removed; it can’t be republished."
+  - **B4:** the two same-titled rows are told apart by the time and a preview line.
+  - **B3:** a short title ("Fog") sits 18px left of the header centre at 1440.
+  - **Rejected greeting pick:** reverts to Opening 1 with "Couldn’t switch to that version — try again."; the PATCH never left the browser.
+  - **Studio link:** "Open in Studio ↗" lands on `/studio/k8u8tjrpe38j/<session>` with the prompt in the composer; Generate was not pressed. **Clicking it creates a `studio_session` row.**
+  - **Chat crop at 390:** the slider is 263px wide and the preview 261×140 (full width, not the ~96px Session 4 feared). It moved the preview to `50% 80%`; not saved.
+- **44px on touch is still only the `pointer-coarse:` classes.** No touch emulation is available; nothing new was measured.
+- **L3 in zen:** the zen strip still carries the last reply's swipe pill while the opening picker shows. L3 named the greeting row only.
