@@ -8,6 +8,7 @@
 //   npm run test:character-store
 
 import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
+import { emptyCharacterCard } from "../src/lib/characters/character-card.ts";
 ensureDatabaseUrl();
 
 let pass = 0;
@@ -110,6 +111,39 @@ async function main() {
     check("focal: cleared reads as null", (await store.getLineage(USER_A, lin))?.avatarFocalY === null);
     await store.tombstoneLineage(USER_A, lin, 4100);
     check("focal: a tombstoned lineage is not settable", !(await store.setLineageAvatarFocalY(USER_A, lin, 0.5)));
+    await store.deleteLineage(USER_A, lin);
+  }
+
+  // --- avatar replace resets the focal point (audit L1) ----------------------
+  {
+    const { createCharacterCard, updateCharacterCard } = await import("../src/lib/characters/characters.ts");
+    const png = (s: string) => new File([Buffer.from(s)], "a.png", { type: "image/png" });
+    const card = { ...emptyCharacterCard(), name: "Focal" };
+    const made = await createCharacterCard(USER_A, card, png("FOCAL-AVATAR-1"));
+    const lin = made.lineageId;
+    await store.setLineageAvatarFocalY(USER_A, lin, 0.7);
+
+    // Same bytes re-uploaded with a text edit: same image, crop kept.
+    const kept = await updateCharacterCard(USER_A, lin, { ...card, description: "edited" }, png("FOCAL-AVATAR-1"), made.cardId);
+    check("replace: same avatar bytes keep the focal point", Math.abs(((await store.getLineage(USER_A, lin))?.avatarFocalY ?? -1) - 0.7) < 1e-6);
+
+    // Another user's replace attempt: refused, nothing moves.
+    let bThrew = false;
+    try {
+      await updateCharacterCard(USER_B, lin, card, png("FOCAL-AVATAR-B"), kept.cardId);
+    } catch {
+      bThrew = true;
+    }
+    const afterB = await store.getLineage(USER_A, lin);
+    check("replace: B's attempt on A's lineage is refused", bThrew);
+    check("replace: B's attempt leaves A's focal point", Math.abs((afterB?.avatarFocalY ?? -1) - 0.7) < 1e-6);
+    check("replace: B's attempt leaves A's current card", afterB?.currentCardId === kept.cardId);
+
+    // A new image: the old crop is wrong by construction → null (default).
+    const replaced = await updateCharacterCard(USER_A, lin, card, png("FOCAL-AVATAR-2"), kept.cardId);
+    const afterA = await store.getLineage(USER_A, lin);
+    check("replace: new avatar moved the snapshot", replaced.changed && afterA?.currentCardId === replaced.cardId);
+    check("replace: new avatar resets the focal point to null", afterA?.avatarFocalY === null);
     await store.deleteLineage(USER_A, lin);
   }
 

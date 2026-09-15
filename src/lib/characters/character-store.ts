@@ -494,7 +494,11 @@ export async function setLineageCurrent(
   lineageId: string,
   cardId: string,
   at: number,
-  expectedCardId?: string
+  expectedCardId?: string,
+  /** The new snapshot carries a DIFFERENT avatar: the old image's focal point is
+   *  a wrong crop by construction, so it resets to null (the default) in the
+   *  same UPDATE — scoped to this owner, like `setLineageAvatarFocalY`. */
+  resetAvatarFocalFor?: { userId: string }
 ): Promise<boolean> {
   return await db.transaction(async (tx) => {
     // Compare-and-swap when the caller states the snapshot it based its edit on:
@@ -508,11 +512,13 @@ export async function setLineageCurrent(
     // would land and silently clobber the winner (lost update).
     const moved = await tx
       .update(characterLineage)
-      .set({ currentCardId: cardId })
+      .set(resetAvatarFocalFor ? { currentCardId: cardId, avatarFocalY: null } : { currentCardId: cardId })
       .where(
-        expectedCardId === undefined
-          ? eq(characterLineage.id, lineageId)
-          : and(eq(characterLineage.id, lineageId), eq(characterLineage.currentCardId, expectedCardId))
+        and(
+          eq(characterLineage.id, lineageId),
+          expectedCardId === undefined ? undefined : eq(characterLineage.currentCardId, expectedCardId),
+          resetAvatarFocalFor ? eq(characterLineage.userId, resetAvatarFocalFor.userId) : undefined,
+        )
       )
       .returning({ id: characterLineage.id });
     if (!moved.length) return false;
