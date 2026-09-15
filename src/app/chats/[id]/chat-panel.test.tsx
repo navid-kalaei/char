@@ -4,9 +4,10 @@
 // gallery panel, and memory/gallery replace the sheet in turn.
 
 import * as React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatPanel } from "./chat-panel";
+import { STARTER_PROMPTS } from "./empty-chat-starters";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn(), back: vi.fn(), prefetch: vi.fn() }),
@@ -115,10 +116,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderRoom() {
+function renderRoom(over: Partial<typeof props> = {}) {
   render(
     <React.Suspense fallback={null}>
-      <ChatPanel {...props} />
+      <ChatPanel {...props} {...over} />
     </React.Suspense>
   );
 }
@@ -218,5 +219,73 @@ describe("zen reading surface (audit Z5/Z6/A4)", () => {
     fireEvent.click(screen.getByTestId("zen-exit"));
     await waitFor(() => expect(screen.queryByTestId("zen-cinematic-backdrop")).toBeNull());
     expect(window.localStorage.getItem("char.chat.zen.cinematic")).toBe("true");
+  });
+});
+
+// Audit T5/K1/K3: the first turn and the composer. Starters and the opening
+// picker only exist before the user's first turn and never send; the keyboard
+// hint retires after one send in this browser; a draft survives image mode.
+describe("first turn and composer (audit T5/K1/K3)", () => {
+  afterEach(() => {
+    window.localStorage.clear();
+  });
+  const composer = () => screen.getByPlaceholderText(`Message ${NAME}…`);
+
+  it("before the first turn: the opening picker swaps the greeting, a starter fills the composer without sending", async () => {
+    renderRoom({ alternateGreetings: ["The fog rolls in."] });
+    const starters = await waitFor(() => screen.getByTestId("empty-chat-starters"));
+    const second = within(starters).getByRole("button", { name: "Opening 2 of 2" });
+    expect(within(starters).getByRole("button", { name: "Opening 1 of 2" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(second);
+    await waitFor(() => expect(second).toHaveAttribute("aria-pressed", "true"));
+    expect(screen.getAllByText("The fog rolls in.").length).toBeGreaterThan(0);
+
+    fireEvent.click(within(starters).getByRole("button", { name: STARTER_PROMPTS[1] }));
+    expect(composer()).toHaveValue(STARTER_PROMPTS[1]);
+    // Filled, not sent: still no user turn, so the starters are still offered.
+    expect(screen.getByTestId("empty-chat-starters")).toBeInTheDocument();
+  });
+
+  it("no opening picker without alternate greetings", async () => {
+    renderRoom();
+    const starters = await waitFor(() => screen.getByTestId("empty-chat-starters"));
+    expect(within(starters).queryByRole("group", { name: "Choose an opening" })).toBeNull();
+  });
+
+  it("is absent when the chat already has a user turn", async () => {
+    renderRoom({
+      initialMessages: [
+        { role: "character", content: "The lamp turns." },
+        { role: "user", content: "Hello." },
+        { role: "character", content: "Evening." },
+      ],
+    });
+    await waitFor(() => first(/^Memory/));
+    expect(screen.queryByTestId("empty-chat-starters")).toBeNull();
+  });
+
+  it("the keyboard hint shows until the first send, then stays gone for this browser", async () => {
+    renderRoom();
+    await waitFor(() => expect(screen.getByText(/to send/)).toBeInTheDocument());
+    fireEvent.change(composer(), { target: { value: "Hello." } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(screen.queryByText(/to send/)).toBeNull());
+    expect(window.localStorage.getItem("char.chat.sentOnce")).toBe("true");
+  });
+
+  it("image mode shows the chat draft greyed above the bar, and Esc restores it exactly", async () => {
+    renderRoom();
+    const draft = "  I lean on the rail.\nAnd wait.  ";
+    fireEvent.change(await waitFor(() => composer()), { target: { value: draft } });
+    const [imageButton] = screen.getAllByRole("button", { name: "Generate an image" });
+    if (!imageButton) throw new Error("no image button");
+    fireEvent.click(imageButton);
+    const shown = await waitFor(() => screen.getByTestId("image-mode-draft"));
+    expect(shown).toHaveTextContent("I lean on the rail.");
+    expect(screen.queryByPlaceholderText(`Message ${NAME}…`)).toBeNull();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(composer()).toHaveValue(draft));
+    expect(screen.queryByTestId("image-mode-draft")).toBeNull();
   });
 });

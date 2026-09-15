@@ -15,6 +15,7 @@ import {
 import Link from "next/link";
 import type { UpstreamCharacterUpdate } from "@/lib/community/published-characters";
 import { useRouter } from "next/navigation";
+import { useLocalStorage } from "usehooks-ts";
 import dynamic from "next/dynamic";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -77,6 +78,7 @@ import {
 import { factFromText, sceneLine } from "@/lib/memory/remember-fact";
 import { GalleryDoor, MobileGalleryPill, type GalleryData } from "./gallery-panel";
 import { useChatImageMode } from "./chat-image-mode";
+import { EmptyChatStarters } from "./empty-chat-starters";
 // The Memory panel and the model picker are opened on demand — load them only
 // when first needed.
 const MemoryDrawer = dynamic(() => import("@/components/memory-drawer").then((m) => m.MemoryDrawer));
@@ -109,6 +111,9 @@ import {
  *  "0" (the system font's is ~10px), and the text is 15px inside a row that
  *  also carries the avatar and gutter — measured at 1440, 36rem is ~70
  *  characters of body text per line. */
+/** K1: set by the first composer send; retires the keyboard hint in this browser. */
+const SENT_ONCE_KEY = "char.chat.sentOnce";
+
 const ZEN_MEASURE = "zen:max-w-[36rem]";
 
 /**
@@ -333,6 +338,12 @@ export function ChatPanel({
         : []
   );
   const [draft, setDraft] = useState("");
+  // K1: the Enter/Shift+Enter sentence teaches once per browser. Stored value
+  // lands after hydration (initializeWithValue:false), so SSR matches.
+  const [sentOnce, setSentOnce] = useLocalStorage<boolean>(SENT_ONCE_KEY, false, {
+    initializeWithValue: false,
+    deserializer: (v) => v === "true",
+  });
   // Passive "use latest" banner — dismissable; re-pins the chat to the current
   // snapshot. After success router.refresh() clears newerSnapshotAvailable.
   const [updateDismissed, setUpdateDismissed] = useState(false);
@@ -806,11 +817,18 @@ export function ChatPanel({
     if (!delivered) setDraft(text);
   }
 
+  // K1: a composer send retires the keyboard hint. A wrapper, so send() itself
+  // is untouched.
+  function sendFromComposer() {
+    if (draft.trim()) setSentOnce(true);
+    void send();
+  }
+
   function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
     if (coarse) return; // touch: Enter = newline, send via the button
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      send();
+      sendFromComposer();
     }
   }
 
@@ -1257,6 +1275,20 @@ export function ChatPanel({
             {/* The moment nudge (2b) — in the thread's flow, above the
                 composer, never a toast. It sits after the last turn because
                 that IS the moment it is offering to visualise. */}
+            {/* T5: until the user's first turn, the opening picker and starters
+                that fill the composer (never send). */}
+            {!characterDeleted && !pending && messages.length <= 1 && messages.every((m) => m.role === "character") ? (
+              <EmptyChatStarters
+                greetingCount={messages.length === 1 ? allGreetings.length : 0}
+                greetingIdx={lastSwipe?.idx ?? 0}
+                onPickGreeting={(i) => void swipeTo(i)}
+                onStarter={(text) => {
+                  setDraft(text);
+                  inputRef.current?.focus();
+                }}
+                disabled={pending}
+              />
+            ) : null}
             {image.nudge}
             {/* Recovery path: the thread ends on a user turn (last generation
                 failed), so no character reply carries the regenerate/swipe
@@ -1335,7 +1367,19 @@ export function ChatPanel({
           <div className={cn("relative mx-auto w-full lg:max-w-4xl", ZEN_MEASURE)}>
           <ContextPopover ctx={ctx} open={contextOpen} onClose={() => setContextOpen(false)} />
           {image.active ? (
-            image.bar
+            <>
+              {/* K3: the chat draft survives image mode (Esc brings it back
+                  untouched); show it greyed so the user can trust that. */}
+              {draft.trim() ? (
+                <p
+                  data-testid="image-mode-draft"
+                  className="mb-2 line-clamp-2 whitespace-pre-wrap text-xs text-muted-foreground/60"
+                >
+                  <span className="font-medium">Your message draft:</span> {draft}
+                </p>
+              ) : null}
+              {image.bar}
+            </>
           ) : (
           <div className="flex items-end gap-2">
             {/* The permanent ✨, left of the field — labeled while the field is
@@ -1369,7 +1413,7 @@ export function ChatPanel({
                 touch, so this is the primary send action and shouldn't eat
                 width). Desktop (sm+): the original "Send" text pill. */}
             <Button
-              onClick={send}
+              onClick={sendFromComposer}
               disabled={characterDeleted || !draft.trim() || pending}
               aria-label="Send message"
               title="Send"
@@ -1402,10 +1446,10 @@ export function ChatPanel({
             )}
           >
             <span>
-              {coarse ? "Tap Send to send." : "Enter to send, Shift+Enter for newline."}
+              {sentOnce ? null : coarse ? "Tap Send to send." : "Enter to send, Shift+Enter for newline."}
               {personaName ? (
                 <>
-                  {" · "}Speaking as <span className="font-medium">{personaName}</span>
+                  {sentOnce ? null : " · "}Speaking as <span className="font-medium">{personaName}</span>
                 </>
               ) : null}
             </span>

@@ -84,5 +84,13 @@ describe("MessageContent — hostile imported content renders inert", () => {
     const quote = screen.getByText('"Hello there."');
     expect(quote.className).toContain("text-chat-quote");
   });
+
+  // Chat audit T4: models wrap dialogue in *…*; it stays amber but upright,
+  // while a real action beat keeps its italic.
+  it("keeps quoted dialogue upright even inside *asterisks*", () => {
+    const c = renderText('*"It held,"* he says. *He turns away.*');
+    expect(screen.getByText('"It held,"')).toHaveClass("not-italic", "text-chat-quote");
+    expect(c.querySelectorAll("em")[1]).toHaveClass("italic");
+  });
 });
 
