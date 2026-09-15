@@ -52,6 +52,15 @@ export function NoticeStack({ notices }: { notices: Notice[] }) {
  * (the sentence truncates, its full text in `title`), at most two lines on a
  * phone.
  */
+/**
+ * Zen (audit Z3): a strip stays a one-liner but recedes — half opacity, no
+ * tint, no border — and returns on hover / focus. Dimmed, never hidden, so a
+ * touch screen still reads it. NOT for the error and credit notices: a failed
+ * turn or an empty wallet must surface (fragility rule 7).
+ */
+export const ZEN_DIM_NOTICE =
+  "zen:border-transparent zen:bg-transparent zen:opacity-50 zen:transition-opacity zen:hover:opacity-100 zen:focus-within:opacity-100 motion-reduce:transition-none";
+
 export function NoticeStrip({
   icon,
   children,
@@ -67,7 +76,7 @@ export function NoticeStrip({
   className?: string;
 }) {
   return (
-    <div className={cn("flex items-center gap-2 border-b px-4 py-1.5 text-xs", className)}>
+    <div className={cn("flex items-center gap-2 border-b px-4 py-1.5 text-xs", className, ZEN_DIM_NOTICE)}>
       <span className="shrink-0" aria-hidden>
         {icon}
       </span>

@@ -12,6 +12,11 @@
 @import 'tw-animate-css';
 
 @custom-variant dark (&:is(.dark *));
+/* Chat zen mode (audit Z1–Z7): the room mirrors its flag onto <html data-zen>
+   (lib/hooks/use-zen-mode.ts) — the same attribute the nav rail reads — so the
+   reading surface is `zen:` classes on the existing elements, not a second
+   component tree. */
+@custom-variant zen (&:is([data-zen] *));
 
 @utility container {
   /* Centered, capped at 1400px. Phones get 1rem gutters (2rem ate 64px of a
@@ -468,5 +473,15 @@
   @keyframes aura-pulse {
     0%, 100% { opacity: 0.5; transform: scale(1); }
     50% { opacity: 0.85; transform: scale(1.05); }
+  }
+  /* Zen enter/leave (Z7): the SAME fade under two names, because a CSS
+     animation only restarts when its name changes — `zen:animate-[zen-in…]`
+     plays on the way in, the base `animate-[zen-out…]` on the way out.
+     Opacity only; motion-reduce:animate-none skips both. */
+  @keyframes zen-in {
+    from { opacity: 0; }
+  }
+  @keyframes zen-out {
+    from { opacity: 0; }
   }
 }
