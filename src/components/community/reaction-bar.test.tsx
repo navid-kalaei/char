@@ -1,7 +1,9 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ReactionBar, type ReactionBarProps } from "@/components/community/reaction-bar";
 import { REACTION_EMOJI } from "@/lib/community/types";
+import { useDialogChrome } from "@/lib/hooks/use-dialog-chrome";
 
 // ── Coarse-pointer picker (closes step 1's "unverifiable headlessly" item) ───
 //
@@ -75,5 +77,62 @@ describe("ReactionBar picker by pointer type", () => {
     const glyphs = within(menu).getAllByRole("menuitem");
     expect(glyphs).toHaveLength(REACTION_EMOJI.length);
     for (const g of glyphs) expect(g.className).toContain("h-8 w-8");
+  });
+});
+
+// ── Picker inside the Discover character overlay (audit RC2 / RC3) ──────────
+//
+// The overlay is a `useDialogChrome` modal; the picker opens INSIDE it. Escape
+// used to reach both listeners and close the sheet with the picker; the touch
+// sheet rendered under the overlay because both were bare z literals. The
+// harness stands in for RouteModal (which needs a Next router) with the same
+// hook, so this is the real nesting.
+
+function Overlay({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
+  const ref = useDialogChrome<HTMLDivElement>(true, onClose);
+  return (
+    <div role="dialog" aria-label="Character" ref={ref} tabIndex={-1}>
+      {children}
+    </div>
+  );
+}
+
+describe("ReactionBar picker inside a modal overlay", () => {
+  it("fine pointer: Escape closes the popover only, the overlay stays", () => {
+    stubPointer(false);
+    const closeOverlay = vi.fn();
+    render(
+      <Overlay onClose={closeOverlay}>
+        <ReactionBar {...props} />
+      </Overlay>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Add a reaction" }));
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(closeOverlay).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(closeOverlay).toHaveBeenCalledTimes(1);
+  });
+
+  it("coarse pointer: the sheet is on the dialog layer and Escape closes it alone", () => {
+    stubPointer(true);
+    const closeOverlay = vi.fn();
+    render(
+      <Overlay onClose={closeOverlay}>
+        <ReactionBar {...props} />
+      </Overlay>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Add a reaction" }));
+    const sheet = screen.getByRole("dialog", { name: "React" });
+    // The ladder token, never a bare z literal — above the z-overlay route sheet.
+    expect(sheet.className).toContain("z-dialog");
+    expect(sheet.className).not.toMatch(/\bz-\d/);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "React" })).toBeNull();
+    expect(closeOverlay).not.toHaveBeenCalled();
   });
 });

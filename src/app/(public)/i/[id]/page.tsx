@@ -305,7 +305,7 @@ export default async function PublishedImagePage(props: PageProps) {
           RailShell instead (lg:static, h-full of the rail's h-dvh row), so the
           platform's icon rail stays beside the viewer exactly as in a chat
           room; AppFooter skips image pages for that case. z-40 sits under every
-          modal (Modal z-50, consent z-100).
+          modal (dialogs z-dialog, consent z-consent — the ladder in globals.css).
           Stage sits on the darkest plane; the mock's 4% has no token and
           --sidebar's 6% reads the same. */}
       <main

@@ -64,7 +64,7 @@ export function Modal({
         e.stopPropagation();
         onClose();
       }}
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-xs animate-in fade-in duration-150 sm:items-start sm:p-4 sm:pt-[8vh]"
+      className="fixed inset-0 z-dialog flex items-end justify-center bg-black/70 backdrop-blur-xs animate-in fade-in duration-150 sm:items-start sm:p-4 sm:pt-[8vh]"
     >
       <div
         ref={cardRef}

@@ -68,7 +68,7 @@ export function ConsentGate({ open, helplineText, helplineUrl, safeExitUrl }: Co
       role="dialog"
       aria-modal="true"
       aria-labelledby="consent-gate-title"
-      className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-background/95 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-consent flex items-center justify-center overflow-y-auto bg-background/95 p-4 backdrop-blur-sm"
     >
       <div className="my-auto w-full max-w-lg rounded-xl border bg-card p-6 shadow-2xl">
         <h2 id="consent-gate-title" className="text-xl font-semibold">

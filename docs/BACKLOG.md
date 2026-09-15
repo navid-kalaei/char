@@ -49,6 +49,7 @@ Detail for every row is in the sections below (same order).
 | 23 | SillyTavern parity tail (impersonate, WI recursion, macros, …) | P3 | XL | Product |
 | 24 | Small-wins menu (blurbs, reaper, prompt caching, directory, blog, …) | P3 | S–M each | Product |
 | 25 | Operator habits + legal (refund rule, self-crawl, DMCA agent, ToS) | ongoing | — | Ops |
+| 26 | Discover character overlay: dialogs hidden under it, Escape/links leak, ✕ collision (2026-09-14 audit) | P2 | S–M | Engineering |
 
 ---
 
@@ -112,6 +113,14 @@ Detail for every row is in the sections below (same order).
       ([`roadmap/community/slice-3a-followups.md`](roadmap/community/slice-3a-followups.md) §5,
       [`roadmap/community/plan.md`](./archive/community/plan.md) §6a);
       one client `.json() as` cast left (`src/components/memory-backfill-panel.tsx`).
+- [ ] **Discover character overlay (2026-09-14 audit)** — three root causes
+      (nested `Modal`s portal to `body` at `z-50` under the `z-60` route overlay;
+      every Escape listener fires so one Escape closes the sheet AND the dialog;
+      tag/creator/gallery/story links soft-navigate BEHIND the still-mounted
+      `@modal` slot) plus F6–F18 (✕ overlaps the header, sort links stack history,
+      unlabelled "+" and Remix icon, fixed bar overhangs the panel, mobile
+      autofocus, no `loading.tsx`, missing `ph-no-capture`).
+      [`roadmap/engineering/discover-character-overlay-audit.md`](roadmap/engineering/discover-character-overlay-audit.md)
 
 ## 3. Billing / margin follow-ups
 

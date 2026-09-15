@@ -307,7 +307,7 @@ export function MemoryDrawer({
         "flex flex-col overflow-y-auto bg-background duration-200 animate-in fade-in",
         // 4f: mobile takes the whole screen — the chat header is gone, not
         // covered, so there is nothing behind to scrim.
-        "max-lg:fixed max-lg:inset-0 max-lg:z-50 max-lg:slide-in-from-bottom-4",
+        "max-lg:fixed max-lg:inset-0 max-lg:z-shell max-lg:slide-in-from-bottom-4",
         // 4e: desktop panel in the chat column, below the header (the parent
         // wrapper provides the positioning context), no scrim.
         "lg:absolute lg:inset-y-0 lg:right-0 lg:z-30 lg:w-[330px] lg:border-l lg:shadow-2xl lg:slide-in-from-right-8"
@@ -922,6 +922,7 @@ function MemoryItem({
                       onClick={() => setMenuOpen(false)}
                       aria-hidden
                     />
+                    {/* z-layer-ok: relative to the drawer's own stacking context, only above its z-40 click-catcher */}
                     <span className="absolute right-0 top-full z-50 mt-1 flex w-44 flex-col rounded-md border bg-card p-1 text-[12.5px] shadow-lg">
                       {canPromote && !entity.promotedTo && onPromote ? (
                         <button
@@ -994,7 +995,7 @@ function RowActionSheet({
     fn(entity);
   };
   return createPortal(
-    <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true" aria-label={`${entity.name} — actions`}>
+    <div className="fixed inset-0 z-dialog" role="dialog" aria-modal="true" aria-label={`${entity.name} — actions`}>
       <div className="absolute inset-0 bg-black/60" onClick={onClose} aria-hidden />
       <div className="absolute inset-x-0 bottom-0 rounded-t-20 border-t bg-card p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-xl">
         <div className="mx-auto mb-1 mt-1 h-1 w-9 rounded-full bg-muted" aria-hidden />

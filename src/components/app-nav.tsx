@@ -932,7 +932,7 @@ export function AppNav({
       {isRail && overlayOpen ? (
         <aside
           data-nav-overlay
-          className="fixed inset-y-0 left-0 z-50 hidden w-56 flex-col border-r border-sidebar-border bg-sidebar px-2.5 pb-3 pt-3.5 shadow-2xl shadow-black/40 lg:flex"
+          className="fixed inset-y-0 left-0 z-shell hidden w-56 flex-col border-r border-sidebar-border bg-sidebar px-2.5 pb-3 pt-3.5 shadow-2xl shadow-black/40 lg:flex"
         >
           {sidebarColumn({
             collapsed: false,
@@ -1089,7 +1089,7 @@ export function AppNav({
 
       {/* ── "More" bottom sheet ─────────────────────────────────────────── */}
       {variant === "full" && moreOpen ? (
-        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="More">
+        <div className="fixed inset-0 z-shell lg:hidden" role="dialog" aria-modal="true" aria-label="More">
           <button
             type="button"
             aria-label="Close menu"

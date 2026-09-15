@@ -202,6 +202,30 @@
   }
 }
 
+/* Stacking ladder — the ONLY place a viewport-level z-index is declared:
+     shell < overlay < dialog < consent. A new portal dialog uses `z-dialog`;
+     `scripts/z-layer-guard.mjs` (test:z-layers) fails on a bare `z-50+` /
+     `z-[…]` in any portal file, the route overlay, the consent gate or app-nav.
+     Tailwind v4 has no z-index theme namespace, hence static utilities. */
+@utility z-shell {
+  /* App chrome: the desktop rail overlay and the mobile "More" sheet. */
+  z-index: 50;
+}
+@utility z-overlay {
+  /* A ROUTE rendered as a sheet over the page it came from (RouteModal). */
+  z-index: 60;
+}
+@utility z-dialog {
+  /* Anything portaled to <body> over the page: modals, confirms, menus,
+     popovers, lightboxes. Above the overlay so a dialog opened INSIDE it is
+     reachable (discover-character-overlay-audit RC2). */
+  z-index: 70;
+}
+@utility z-consent {
+  /* The 18+ gate — above everything, and not part of the dialog stack. */
+  z-index: 100;
+}
+
 @utility grid-cols-cards {
   /* Browse poster grids (Discover feed): near-constant ~190-240px cards with
      the column count derived from available width, so laptops and ultrawides

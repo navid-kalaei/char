@@ -1,0 +1,504 @@
+# Discover character overlay — execution sessions
+
+Source spec: [`discover-character-overlay-audit.md`](discover-character-overlay-audit.md)
+(the audit). Each session below is a **self-contained prompt** to paste into a
+clean Claude Code session. The audit's IDs (RC1–RC3, F1–F18, N1–N3) are the
+stable anchors: the audit's text is the spec, this document only packages it
+into sessions and records what each one left behind.
+
+**Rules for every session** (baked into each prompt; listed here for the human):
+
+- **Run the sessions in order, one at a time, on `main`.** Sessions 1, 2 and 3
+  all edit `src/components/community/route-modal.tsx`; 3 and 4 both edit
+  `character-profile.tsx`. Parallel worktrees will conflict.
+- **How to start a session.** Open a fresh Claude Code session in the repo,
+  select the model and effort from the status board (`/model`), and paste the
+  prompt. The **Mode** column says how the prompt is driven:
+  - `plan mode → /feature` — the prompt starts with `/feature` and tells the agent
+    to enter plan mode first and wait for your approval before writing code. Use
+    it where the audit leaves a design choice open.
+  - `/feature` — the prompt starts with `/feature` (the project's definition-of-
+    done skill); the agent may proceed without a plan gate.
+  - `delegate` — a plain prompt, no skill. Reserved for the small mechanical
+    session; the verification bar is spelled out inside the prompt instead.
+- The agent verifies with `npm run typecheck && npm run lint && npm run test:guards`,
+  the suites named in its prompt, and a real `/browse` pass at **1280×900 and
+  375×812**, as a **guest** and **signed in** (memory `dev-browser-pass-account`
+  has the QA login and the cookie trick). Every browse pass includes the audit's
+  §4 checks for the IDs the session owns and at least one error path.
+- The agent boots its own dev server: port **3030+**, `NEXT_DIST_DIR=.next-s<N>`,
+  deleted afterwards. It must **never** touch a running `next dev` (memory
+  `dont-kill-dev-server`). Consent gate: set cookie `char_consent=1`, or click
+  "I'm 18+ — Enter" once. Wait for hydration (network idle) before clicking a
+  card, or the click is a hard navigation and you get the page, not the sheet.
+- When everything passes the agent: creates a branch, commits through the
+  **`git-committer`** agent (small Conventional Commits), merges the branch into
+  `main`, **pushes `main` to `origin`** (`gh` account `navid-kalaei`, memory
+  `gh-cli-account`), ticks its IDs in the audit's §5 table, flips its row in the
+  status board below AND its section heading to ✅, and writes its leftovers
+  under its prompt (one bullet each, with file paths, or "none"). The doc
+  updates are committed and pushed too.
+- No session changes billing, prompts, `withUser`/`withAdmin` gating, data
+  isolation, or the ONE-body rule (page and overlay render the same
+  `CharacterProfile`; never a second "peek" payload). No new dependencies: the
+  repo already has Radix (`ui/dropdown-menu`) and the shared dialog hooks.
+
+## Status board
+
+| # | Session | IDs | Model | Effort | Mode | Status |
+|---|---------|-----|-------|--------|------|--------|
+| 1 | One dialog layer, one Escape owner | RC2 RC3 F1 F2 F12 | Fable 5.1 | high | plan mode → /feature | ⬜ |
+| 2 | Close on navigate | RC1 F3 F4 F5 | Opus 5 | high | plan mode → /feature | ⬜ |
+| 3 | Overlay chrome | F6 F8 F11 F13 F14 F15 | Opus 5 | medium | /feature | ⬜ |
+| 4 | Copy, labels and the empty states | F7 F9 F10 N2 N3 (+ F4 legacy hint) | Sonnet 5 | medium | /feature | ⬜ |
+| 5 | Privacy masking + sweep | F18 N1 F16 F17 | Sonnet 5 | low | delegate | ⬜ |
+| 6 | Leftovers, final re-verify, close the audit | L1… | Opus 5 | medium | /feature | ⬜ |
+
+Legend: ⬜ not started · 🔄 in progress · ✅ DONE.
+
+Leftover markers used below: ✅ fixed (with the session and commit) · **→ L#**
+picked up by Session 6 · everything else is a record of what shipped, or is
+listed under Session 6's "Leftover triage" as left out, with the reason.
+
+---
+
+## Session 1 — One dialog layer, one Escape owner (RC2 RC3 F1 F2 F12) — ⬜
+
+**Model:** Fable 5.1 · **Effort:** high · **Mode:** plan mode → /feature
+
+```text
+/feature Fix dialog stacking and Escape ownership inside the Discover character
+overlay — root causes RC2 and RC3, findings F1, F2, F12 of
+docs/roadmap/engineering/discover-character-overlay-audit.md. Read that doc's
+§0, §1 (RC2, RC3) and §2 (F1, F2, F12) first; it is the spec. Then read, in
+full: src/components/community/route-modal.tsx, src/lib/hooks/use-dialog-chrome.ts,
+src/lib/hooks/use-popover-dismiss.ts, src/lib/hooks/use-escape-to-close.ts,
+src/components/ui/modal.tsx, src/components/ui/confirm-dialog.tsx,
+src/components/ui/dropdown-menu.tsx, the PickerSheet in
+src/components/community/reaction-bar.tsx, and src/components/consent-gate.tsx.
+Grep for every other `createPortal` and every `z-50`/`z-60`/`z-[` in src/ so
+nothing is missed.
+
+Enter plan mode before writing any code. Present the plan (the layering rule,
+where the single z token lives, the Escape/focus ownership mechanism, every
+file it touches, and the tests) and wait for my approval.
+
+What must be true when you are done:
+- RC2 / F1: every portal dialog (ui/modal, ui/confirm-dialog, the touch
+  reaction PickerSheet, Radix DropdownMenuContent, and anything else the grep
+  finds) renders ABOVE the route overlay. The route overlay stays above the app
+  shell (desktop sidebar overlay rail, mobile tab bar, the "More" sheet in
+  app-nav.tsx). The consent gate stays above everything. The z values come from
+  ONE source (a token set in globals.css or one TS constant module), never a
+  bare `z-50` re-typed per dialog — rule 3 of CLAUDE.md. Add a drift-guard test
+  that fails if any of those files reintroduces a bare z-index literal.
+- RC3 / F2: Escape is handled by the TOPMOST open dialog or popover only. Build
+  a small dialog stack (one module under src/lib/hooks/) that useDialogChrome,
+  usePopoverDismiss and useEscapeToClose all register with; only the top entry
+  acts on Escape. Do NOT rely on listener registration order or on
+  stopImmediatePropagation alone.
+- F12: only the topmost MODAL dialog traps Tab. With the Remix dialog open over
+  the overlay, Tab cycles inside the Remix dialog; closing it returns focus to
+  the Remix button in the sheet, and the overlay's trap resumes.
+- Body scroll lock survives nesting: opening and closing a nested dialog leaves
+  the overlay's `overflow: hidden` in place; closing the overlay restores the
+  original value.
+- Nothing about the page (non-overlay) presentation of /c/[id] regresses:
+  Remix, Report, Share, Branch-from-here and the reaction picker still open and
+  close there exactly as before.
+
+Constraints: no new dependencies; keep useDialogChrome's callback-ref design
+(its file comment explains why); the consent gate is not part of the stack;
+a genuine exception needs a scoped eslint-disable with a one-line reason.
+
+Tests: a jsdom vitest file for the stack (two nested useDialogChrome dialogs:
+Escape closes only the inner, a second Escape closes the outer; a popover over a
+modal: Escape closes only the popover; Tab in the nested case stays inside the
+inner dialog). Extend src/components/community/reaction-bar.test.tsx for the
+picker-over-overlay case if it can be expressed there. The z drift guard goes
+where the other static guards live and is wired into `npm run test:guards`.
+
+Verify: npm run typecheck && npm run lint && npm run test:guards, the new tests,
+`npx vitest run src/components/community src/lib/hooks`, then a /browse pass at
+1280x900 and 375x812, as a guest AND signed in (memory dev-browser-pass-account).
+Boot your own server on port 3030+ with NEXT_DIST_DIR=.next-s1 and delete that
+dir after; never touch a running next dev; accept the consent gate; wait for
+network idle before clicking a card. Run the audit's §4 checks for RC2 and RC3
+and screenshot: the Remix dialog visibly on top of the sheet, the Report
+dialog, the desktop reaction picker with the sheet still open after Escape, and
+(signed in) the Branch-from-here dialog if a highlight exists. Include one error
+path (a failed Remix POST shows its inline error inside the dialog, and the
+dialog stays on top).
+
+When everything passes: create a branch, commit with the git-committer agent
+(small Conventional Commits), merge the branch into main, push main to origin,
+then 1) tick RC2, RC3, F1, F2, F12 in §5 of the audit doc, 2) flip Session 1 to
+✅ in the status board AND its heading in
+docs/roadmap/engineering/discover-character-overlay-execution-sessions.md,
+3) under "Leftovers" for Session 1 in that file write anything you skipped,
+deferred, or discovered (one bullet each, with file paths), or "none". Commit
+and push the doc updates too. Report honestly what is tested vs not.
+```
+
+**Leftovers:**
+
+- _(filled in by the session)_
+
+---
+
+## Session 2 — Close on navigate (RC1 F3 F4 F5) — ⬜
+
+**Model:** Opus 5 · **Effort:** high · **Mode:** plan mode → /feature
+
+```text
+/feature Make every link inside the Discover character overlay behave like a
+link — root cause RC1, findings F3, F4, F5 of
+docs/roadmap/engineering/discover-character-overlay-audit.md. Read that doc's
+§0, §1 RC1 (including its table of links and the two fix options) and §2 F3–F5
+first; it is the spec. Session 1 has already landed (one dialog layer, one
+Escape owner); build on it, do not re-plumb it. Read, in full:
+src/components/community/route-modal.tsx,
+src/app/(public)/@modal/(.)c/[id]/[[...slug]]/page.tsx,
+src/app/(public)/@modal/default.tsx, src/app/(public)/layout.tsx,
+src/app/(public)/c/[id]/[[...slug]]/character-profile.tsx,
+src/components/community/tag-chip.tsx, attribution-chip.tsx, story-rows.tsx,
+and Next's parallel-routes docs on "active state and navigation" (an unmatched
+slot keeps its previous content on a SOFT navigation; default.tsx only applies
+on a HARD load — this is the whole bug).
+
+Enter plan mode before writing any code. Present the plan — which of the audit's
+two options (close-first navigation vs. a render-side pathname guard, or both),
+how Back behaves after landing on the target page, every link site it covers,
+and the tests — and wait for my approval.
+
+What must be true when you are done:
+- Clicking a tag chip, the creator chip, a gallery tile, a story row, "Read in
+  context ›", or any other link from the sheet to a (public) page that is not
+  /c/… lands the user ON that page with no sheet over it, body scroll unlocked,
+  focus not stranded.
+- Browser Back from that page returns to the Discover grid (or whichever
+  browse page opened the sheet), not to a sheet re-opened over the wrong page.
+- Links from the sheet to ANOTHER character (/c/other — remix shelf, lineage
+  chain) keep working as a sheet-to-sheet swap.
+- Links that leave the (public) group (/start, /login, /studio, the editor)
+  are unchanged.
+- The page presentation of /c/[id] is unchanged: its tag/creator/gallery links
+  are ordinary links.
+- src/app/(public)/@modal/default.tsx stays (removing it 404s the tree).
+- The overlay's Escape / ✕ / backdrop still close with router.back() and
+  restore the grid's scroll position.
+
+Constraints: TagChip and AttributionChip are server-safe components mounted on
+several surfaces — do not turn them into client components wholesale; pass a
+prop (or wrap at the overlay mount) so only the overlay presentation changes.
+No hand-built URLs (memory url-refactor-drift-sweep; `npm run test:community-urls`
+is the guard). Keep the one-body rule.
+
+Tests: a jsdom vitest file for RouteModal's navigation guard (pathname leaves
+/c/ → sheet unmounts and body overflow is restored); a unit test for whichever
+link wrapper you add (overlay presentation → the close-first / replace
+behaviour, page presentation → a plain href). `npm run test:community-urls`
+must stay green.
+
+Verify: npm run typecheck && npm run lint && npm run test:guards, the new tests,
+then a /browse pass at 1280x900 and 375x812 as a guest AND signed in (memory
+dev-browser-pass-account). Own server on port 3030+ with
+NEXT_DIST_DIR=.next-s2, deleted after; never touch a running next dev; accept
+the consent gate; wait for network idle before clicking a card. Run the audit's
+§4 check for RC1 (tag chip → pathname is /t/… AND no [data-route-modal]), the
+same for the creator chip → /u/…, then press Back and assert you are on / with
+the grid scroll restored. Use a character with a gallery image and a published
+story if one exists in the dev DB (seed and delete rows if not) to cover F5.
+Screenshot: the tag page after the click (no sheet), the profile page after the
+creator click (no sheet), and the grid after Back. Include one error path: a
+link target that 404s still closes the sheet and shows the 404 page.
+
+When everything passes: create a branch, commit with the git-committer agent,
+merge into main, push main to origin, tick RC1, F3, F4 (the RC1 half — the
+legacy-variant hint is Session 4's) and F5 in §5 of the audit doc, flip
+Session 2 to ✅ in the board and its heading in
+docs/roadmap/engineering/discover-character-overlay-execution-sessions.md,
+write your leftovers under Session 2 (or "none"), commit and push the doc
+updates. Report honestly what is tested vs not.
+```
+
+**Leftovers:**
+
+- _(filled in by the session)_
+
+---
+
+## Session 3 — Overlay chrome (F6 F8 F11 F13 F14 F15) — ⬜
+
+**Model:** Opus 5 · **Effort:** medium · **Mode:** /feature
+
+```text
+/feature Overlay chrome fixes for the Discover character sheet — findings F6,
+F8, F11, F13, F14, F15 of
+docs/roadmap/engineering/discover-character-overlay-audit.md. Read that doc's
+§0 and those six findings first (each has measurements and a fix direction);
+it is the spec. Sessions 1 and 2 have landed (dialog layering / Escape
+ownership, close-on-navigate) — build on them. Read, in full:
+src/components/community/route-modal.tsx,
+src/app/(public)/@modal/(.)c/[id]/[[...slug]]/page.tsx,
+src/app/(public)/c/[id]/[[...slug]]/character-profile.tsx (the <main> and the
+hero), src/components/community/character-hero-ctas.tsx,
+src/components/community/sort-switch.tsx, the sort links in
+src/components/community/comments.tsx, and src/lib/hooks/use-dialog-chrome.ts
+(the autofocus branch).
+
+What must be true when you are done:
+- F6: in overlay presentation the ✕ never overlaps anything. Reserve a row for
+  it (padding on the panel or on <main> when presentation === "overlay"), or
+  move it into the hero's action row. Verify both the guest layout (strip
+  present) and the signed-in layout (strip absent): the ✕ rect intersects
+  neither the strip's Sign-in link nor the ☆ / Share / ⋯ cluster.
+- F8: the Public chats, Message highlights and Comments sort switches do not
+  add history entries (`replace` on those <Link>s, keep `scroll={false}` and
+  the #anchor). After sorting, ONE Escape closes the sheet. The sorted state
+  still survives a reload of the page URL.
+- F11: in overlay presentation the Start-chat / Remix bar stays INSIDE the
+  panel (position: sticky at the panel's bottom, or equivalent) instead of
+  `fixed`; it may never hang over the panel's rounded edge or the backdrop. The
+  page presentation keeps today's fixed bar and its footer-unpin logic. The
+  bar still appears only once the in-flow CTA row scrolls out of view (desktop)
+  and always on mobile.
+- F13: on phones, focus enters the sheet on open. Fix useDialogChrome so the
+  autofocus target must be VISIBLE (reuse the offsetParent filter that
+  focusablesIn already applies), falling back to the first visible focusable,
+  then to the panel itself. Give the mobile "‹" control the same
+  data-autofocus role as the desktop ✕ if that is the cleanest way.
+- F14: add src/app/(public)/@modal/(.)c/[id]/[[...slug]]/loading.tsx that
+  renders the RouteModal frame with a skeleton hero (portrait block, name and
+  tagline bars, a disabled Start-chat bar), so the backdrop and panel appear
+  the instant a card is tapped. It must use the same RouteModal so Escape
+  works during loading.
+- F15: the dialog is labelled with the character's name (the intercepting
+  page can await the cached resolveCharacter/resolveCard at no extra query
+  cost, or the panel uses aria-labelledby on the sheet's <h1>). The loading
+  frame is labelled "Loading character".
+
+Constraints: the overlay/page split stays a single `presentation` prop on the
+ONE component; no new hand-rolled popovers or portals; the bar keeps its
+existing rule-12 cleanup (observers disconnected on unmount).
+
+Tests: extend the Session-1 hook test with the visible-autofocus case (a
+display:none data-autofocus element is skipped); a unit test that the three
+sort switches render `replace` links; a component test that the loading file
+renders a RouteModal with the loading label. `npm run test:client-cleanup`
+must stay green after the bar change.
+
+Verify: npm run typecheck && npm run lint && npm run test:guards, the new
+tests, then a /browse pass at 1280x900 and 375x812 as a guest AND signed in
+(memory dev-browser-pass-account). Own server on port 3030+ with
+NEXT_DIST_DIR=.next-s3, deleted after; never touch a running next dev. Run the
+audit's §4 checks for F6, F8, F11 and F13 and screenshot: the ✕ against the
+guest strip and against the signed-in action cluster, the sheet scrolled to
+the end at 1280x900 with the bar fully inside the panel, the skeleton frame
+(throttle the network or add an artificial delay locally to capture it), and
+the mobile top of the sheet. Include one error path: the overlay route
+throwing (a bad id) renders the not-found path, not a stuck skeleton.
+
+When everything passes: create a branch, commit with the git-committer agent,
+merge into main, push main to origin, tick F6, F8, F11, F13, F14, F15 in §5 of
+the audit doc, flip Session 3 to ✅ in the board and its heading in
+docs/roadmap/engineering/discover-character-overlay-execution-sessions.md,
+write your leftovers under Session 3 (or "none"), commit and push the doc
+updates. Report honestly what is tested vs not.
+```
+
+**Leftovers:**
+
+- _(filled in by the session)_
+
+---
+
+## Session 4 — Copy, labels and the empty states (F7 F9 F10 N2 N3 + F4 legacy) — ⬜
+
+**Model:** Sonnet 5 · **Effort:** medium · **Mode:** /feature
+
+```text
+/feature Copy and label fixes on the Discover character sheet — findings F7,
+F9, F10, N2, N3 and the `legacy` half of F4 in
+docs/roadmap/engineering/discover-character-overlay-audit.md. Read that doc's
+§0 and those findings first; it is the spec. Sessions 1–3 have landed. Read,
+in full: src/app/(public)/c/[id]/[[...slug]]/character-profile.tsx (the guest
+strip, the stats row, the tagline, the ReactionBar mount, the CharacterHeroCtas
+mount), src/components/community/reaction-bar.tsx (emptyHint),
+src/components/community/remix-character.tsx (RemixCta, `square`),
+src/components/community/character-hero-ctas.tsx,
+src/components/community/attribution-chip.tsx (the `legacy` variant), and
+src/lib/community/views.ts (how a view is recorded during render).
+
+Decisions are made; implement these defaults (say so in your report if you
+deviate and why):
+- F7: the guest strip is NOT rendered in overlay presentation. In page
+  presentation keep it but reword to a reason, not a status: "Sign in to chat,
+  react and comment." with the existing quiet Sign-in link. No third primary
+  button.
+- F9: pass emptyHint="React" to the character ReactionBar so a fresh character
+  never shows a bare dashed "+". Keep the hint disappearing once any pill
+  exists (the component already does this).
+- F10: the sticky bar renders the LABELLED Remix button ("Remix" + icon) from
+  sm up; the 44px square icon-only form is allowed only below sm, and there it
+  gets a `title` as well as its aria-label. Start chat must remain the visually
+  dominant control.
+- F4 (legacy): the unlinked `legacy` attribution variant gets a `title` /
+  tooltip "No public profile yet" so a click on it is understood as nothing to
+  open. Do not fabricate a link.
+- N2: determine whether the displayed "views" number includes the current
+  render's own recorded view (read views.ts and the order of reads in
+  character-profile.tsx). If it does, display the count excluding this visit;
+  if it does not (the "1" was a prior visit), leave the number and write that
+  down in your leftovers. Either way, do not change what is STORED.
+- N3: find where the hero tagline's trailing "…" comes from (stored
+  shortDescription vs. a CSS clamp). If it is a clamp, make the tagline
+  expandable (native <details>/<summary> or a "more" toggle that keeps the
+  page server-rendered) or drop the clamp when the About section repeats the
+  text. If it is stored text, leave it and note it.
+
+Constraints: no new client components where a server component does the job
+(the strip and stats are server-rendered; keep them so); named HTML entities
+are banned in JSX text (use the real character — memory jsx-entities-swc);
+strings the model is told are not involved here, but keep any user-facing
+copy in one place per surface.
+
+Tests: extend src/components/community/reaction-bar.test.tsx for the
+emptyHint mount; a small test for the strip (absent in overlay, present with
+the new copy on page — a render of the relevant fragment, not the whole
+async page); `npm run test:jsx-entities` green.
+
+Verify: npm run typecheck && npm run lint && npm run test:guards, the tests
+above, then a /browse pass at 1280x900 and 375x812 as a guest AND signed in
+(memory dev-browser-pass-account). Own server on port 3030+ with
+NEXT_DIST_DIR=.next-s4, deleted after; never touch a running next dev.
+Screenshot: the overlay hero as a guest (no strip), the page hero as a guest
+(new strip copy), the reaction row with the "React" hint, the sticky bar with
+the labelled Remix at 1280 and the square at 375, and the legacy creator
+tooltip if a handle-less creator exists (seed one in the dev DB and delete it
+after if needed). Include one error path: a guest tapping the "+" gets the
+inline "Sign in to react" prompt, still on top of the sheet.
+
+When everything passes: create a branch, commit with the git-committer agent,
+merge into main, push main to origin, tick F7, F9, F10, N2, N3 and the F4 row
+in §5 of the audit doc, flip Session 4 to ✅ in the board and its heading in
+docs/roadmap/engineering/discover-character-overlay-execution-sessions.md,
+write your leftovers under Session 4 (or "none"), commit and push the doc
+updates. Report honestly what is tested vs not.
+```
+
+**Leftovers:**
+
+- _(filled in by the session)_
+
+---
+
+## Session 5 — Privacy masking + sweep (F18 N1 F16 F17) — ⬜
+
+**Model:** Sonnet 5 · **Effort:** low · **Mode:** delegate
+
+```text
+Small sweep on the Discover character sheet — findings F18, N1, F16, F17 of
+docs/roadmap/engineering/discover-character-overlay-audit.md. Read that doc's
+§0 and those four findings first; it is the spec. Sessions 1–4 have landed.
+Also read the analytics/replay paragraph in CLAUDE.md ("Analytics/replay (18+
+masking invariant)") and docs/features/behavior-tracking.md.
+
+Do exactly this:
+- F18: add `ph-no-capture` to the profile's <main> in
+  src/app/(public)/c/[id]/[[...slug]]/character-profile.tsx (both
+  presentations render it) and to the tombstone <main>. Then check every
+  portal dialog the sheet can open (Remix, Report, Share, Branch-from-here,
+  the reaction PickerSheet): a portal ESCAPES the parent's block, so any of
+  them that renders character or chat text needs the class on its own root.
+  Add it where needed; leave alone any that render only the character's name.
+  Never put user content in aria-label/alt/title on unblocked elements.
+- N1: in src/components/community/route-modal.tsx make the backdrop close
+  only on a genuine backdrop click: ignore a click whose pointer went down on
+  the scroller's scrollbar gutter (e.g. record pointerdown and require
+  offsetX < currentTarget.clientWidth, or require pointerdown and click on the
+  same target). Firefox dispatches click on scrollbar-track clicks; Chromium
+  does not, so this cannot be reproduced in the headless pass — say so.
+- F16 and F17: no code. Add a short "Known behaviour" note to
+  docs/features/discover-page.md item 13 (the card → sheet flow): a reload,
+  a pasted link, a new tab or a pre-hydration click gives the full page, not
+  the sheet; and after a guest signs in from the sheet they land on the page.
+  Also add the two invariants Sessions 1–2 introduced (one dialog layer with
+  the route overlay below dialogs; links to other public pages close the
+  sheet) to that item, one sentence each, so the feature doc stays current
+  truth.
+
+Verify: npm run typecheck && npm run lint && npm run test:guards, then a
+/browse pass at 1280x900 as a guest: open a sheet and assert
+`document.querySelector('[data-route-modal] main').classList.contains('ph-no-capture')`;
+open the Remix dialog and check its root's classes match what you decided;
+click the backdrop away from the scrollbar and confirm the sheet closes;
+click inside the panel and confirm it stays. Own server on port 3030+ with
+NEXT_DIST_DIR=.next-s5, deleted after; never touch a running next dev.
+
+When everything passes: create a branch, commit with the git-committer agent
+(Conventional Commits), merge into main, push main to origin, tick F18, N1,
+F16 and F17 in §5 of the audit doc, flip Session 5 to ✅ in the board and its
+heading in
+docs/roadmap/engineering/discover-character-overlay-execution-sessions.md,
+write your leftovers under Session 5 (or "none"), commit and push the doc
+updates. Report honestly what is tested vs not, including that N1 is not
+reproducible headless.
+```
+
+**Leftovers:**
+
+- _(filled in by the session)_
+
+---
+
+## Session 6 — Leftovers, final re-verify, close the audit (L1…) — ⬜
+
+**Model:** Opus 5 · **Effort:** medium · **Mode:** /feature
+
+```text
+/feature Close out the Discover character overlay audit. Read
+docs/roadmap/engineering/discover-character-overlay-execution-sessions.md in
+full — every "Leftovers" block under Sessions 1–5 — and
+docs/roadmap/engineering/discover-character-overlay-audit.md (§1–§5).
+Sessions 1–5 have landed on main.
+
+Step 1 — triage. Number every leftover bullet L1, L2, … in this file (edit the
+bullets in place, prefixing the ID). Sort each into: (a) fix now — small,
+inside this feature's scope, no owner decision needed; (b) leave — record why
+under a "Leftover triage" list at the end of Session 6 (out of scope, needs an
+owner decision, or already covered). Show me the split before you code.
+
+Step 2 — fix every (a) item. Same bar as the other sessions: tests for what
+you change, npm run typecheck && npm run lint && npm run test:guards, the
+suites the earlier sessions added.
+
+Step 3 — final re-verify of the WHOLE audit in one /browse pass at 1280x900
+and 375x812, guest AND signed in (memory dev-browser-pass-account), on your own
+server (port 3030+, NEXT_DIST_DIR=.next-s6, deleted after; never touch a
+running next dev). Run every check in the audit's §4 exactly as written and
+record the result of each next to it in a "Re-verified <date>" line under §4.
+Any check that still fails is either fixed here (if small) or becomes a
+leftover with a reason — never silently dropped.
+
+Step 4 — close the docs. In the audit doc: flip the Status line at the top to
+"✅ SHIPPED (<date>) — see the execution sessions"; make sure every §5 row is
+ticked or has a pointer to the triage entry that explains why not. In
+docs/BACKLOG.md: tick matrix row 26 and the "Discover character overlay"
+bullet in §2. In docs/README.md: update the audit's line (roadmap/engineering
+section) to say it shipped and add a one-line entry for the execution-sessions
+file beside it. Confirm docs/features/discover-page.md item 13 carries the new
+invariants (Session 5 added them; extend if Sessions 1–4 changed anything
+else the feature doc should state).
+
+When everything passes: create a branch, commit with the git-committer agent,
+merge into main, push main to origin, flip Session 6 to ✅ in the board and its
+heading, write the "Leftover triage" list (with reasons) and any new leftovers
+under Session 6, commit and push. Report honestly what is tested vs not.
+```
+
+**Leftovers:**
+
+- _(filled in by the session)_
+
+**Leftover triage:** _(filled in by Session 6)_

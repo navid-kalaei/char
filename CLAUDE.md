@@ -148,6 +148,16 @@ noise; fix the code, don't disable the rule (a genuine exception uses a scoped
     the real build shows it. Use the real character (`’ “ ” … —`), `{">"}` or a
     bare `&`. *(guard: `npm run test:jsx-entities`, in `test:guards`.)*
 
+17. **Viewport z-index and Escape have ONE owner each.** A portal dialog's
+    z-index is a token from the stacking ladder in `globals.css` (`z-shell` <
+    `z-overlay` < `z-dialog` < `z-consent`), never a bare `z-50`: every portal
+    dialog was `z-50` under a `z-60` route overlay, so Remix/Report opened
+    UNDER the sheet. Escape/Tab/scroll-lock go through `lib/hooks/dialog-stack`
+    (the three dialog hooks register; the topmost layer acts) — never a new
+    `document` keydown listener, which is how one Escape used to close a nested
+    dialog AND the overlay. *(guard: `npm run test:z-layers`, in `test:guards`;
+    `dialog-stack.test.tsx`.)*
+
 Full rationale + the enforcement/prevention analysis:
 `docs/archive/code-quality/code-fragility-audit.md`.
 
