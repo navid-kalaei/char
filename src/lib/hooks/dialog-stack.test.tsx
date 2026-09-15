@@ -97,9 +97,12 @@ function EscapeOnly({ onClose }: { onClose: () => void }) {
 }
 
 // jsdom has no layout, so `offsetParent` is always null and the trap's visible
-// filter would see zero focusables. Pretend everything is laid out.
+// filter would see zero focusables. Pretend everything is laid out — except an
+// inline `display: none` subtree, the stand-in for a `hidden sm:flex` control.
 const offsetParent = vi.spyOn(HTMLElement.prototype, "offsetParent", "get");
-offsetParent.mockImplementation(() => document.body);
+offsetParent.mockImplementation(function (this: HTMLElement) {
+  return this.closest('[style*="display: none"]') ? null : document.body;
+});
 
 const esc = () => fireEvent.keyDown(document, { key: "Escape" });
 const tab = (shift = false) => fireEvent.keyDown(document, { key: "Tab", shiftKey: shift });
@@ -292,5 +295,51 @@ describe("dialog stack — body scroll lock survives nesting", () => {
     const view = render(<Popover onClose={() => {}} />);
     expect(document.body.style.overflow).toBe("auto");
     view.unmount();
+  });
+});
+
+describe("focus lands on a VISIBLE control on open (overlay audit F13)", () => {
+  it("skips a display:none [data-autofocus] for the next visible one", () => {
+    // RouteModal's shape: the desktop ✕ (hidden on phones) comes first in the
+    // DOM, the profile's mobile "‹" carries the same role further down.
+    function Sheet() {
+      const ref = useDialogChrome<HTMLDivElement>(true, () => {});
+      return (
+        <div role="dialog" ref={ref} tabIndex={-1}>
+          <button type="button" data-autofocus style={{ display: "none" }}>
+            desktop close
+          </button>
+          <a href="/login">Sign in</a>
+          <button type="button" data-autofocus>
+            mobile back
+          </button>
+        </div>
+      );
+    }
+    render(<Sheet />);
+    expect(document.activeElement).toBe(screen.getByText("mobile back"));
+  });
+
+  it("falls back to the first visible focusable, then to the panel", () => {
+    function Sheet({ controls }: { controls: boolean }) {
+      const ref = useDialogChrome<HTMLDivElement>(true, () => {});
+      return (
+        <div role="dialog" aria-label="sheet" ref={ref} tabIndex={-1}>
+          <span style={{ display: "none" }}>
+            <button type="button" data-autofocus>
+              desktop close
+            </button>
+            <button type="button">hidden twin</button>
+          </span>
+          {controls ? <a href="/login">Sign in</a> : null}
+        </div>
+      );
+    }
+    const view = render(<Sheet controls />);
+    expect(document.activeElement).toBe(screen.getByText("Sign in"));
+    view.unmount();
+
+    render(<Sheet controls={false} />);
+    expect(document.activeElement).toBe(screen.getByRole("dialog", { name: "sheet" }));
   });
 });
