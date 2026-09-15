@@ -21,9 +21,12 @@ export interface Notice {
 }
 
 export function NoticeStack({ notices }: { notices: Notice[] }) {
-  const [expanded, setExpanded] = useState(false);
+  // Expanded FOR a lead strip: dismissing it (a new lead) folds the rest again.
+  const [expandedFor, setExpandedFor] = useState<string | null>(null);
   const [first, ...rest] = notices;
   if (!first) return null;
+  const expanded = expandedFor === first.key;
+  const setExpanded = (fn: (v: boolean) => boolean) => setExpandedFor(fn(expanded) ? first.key : null);
   const label = `${rest.length} more ${rest.length === 1 ? "notice" : "notices"}`;
   const more =
     rest.length > 0 ? (

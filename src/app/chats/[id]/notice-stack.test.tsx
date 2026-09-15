@@ -47,6 +47,18 @@ describe("NoticeStack", () => {
     expect(screen.getAllByRole("button")).toHaveLength(1);
   });
 
+  it("dismissing the lead strip folds the rest again", () => {
+    const { rerender } = render(
+      <NoticeStack notices={[strip("version", "Version"), strip("fork", "Fork"), strip("summary", "Summary")]} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "2 more notices" }));
+    expect(screen.getByText("Summary")).toBeInTheDocument();
+
+    rerender(<NoticeStack notices={[strip("fork", "Fork"), strip("summary", "Summary")]} />);
+    expect(screen.queryByText("Summary")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "1 more notice" })).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("singular label for one folded strip", () => {
     render(<NoticeStack notices={[strip("version", "Version"), strip("fork", "Fork")]} />);
     expect(screen.getByRole("button", { name: "1 more notice" })).toBeInTheDocument();
