@@ -49,6 +49,7 @@ export function Modal({
   const mounted = useIsClient();
   // Escape · scroll lock · focus in/trapped/restored — see use-dialog-chrome.
   const cardRef = useDialogChrome<HTMLDivElement>(open, onClose);
+  const titleId = React.useId();
 
   if (!mounted || !open) return null;
 
@@ -56,7 +57,9 @@ export function Modal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={typeof title === "string" ? title : undefined}
+      // Labelled BY the <h2>, never a copy of it: a title can carry user content
+      // ("Remix <name>"), and replay masks text but not attributes.
+      aria-labelledby={titleId}
       // stopPropagation: a portal escapes the DOM tree but not the React tree, so
       // a backdrop click still bubbles to the component that rendered this. Any
       // mount inside a <Link> or clickable card would navigate on dismiss.
@@ -92,7 +95,7 @@ export function Modal({
             control that does nothing. */}
         <div aria-hidden className="mx-auto mt-2.5 h-1 w-9 shrink-0 rounded-full bg-accent sm:hidden" />
         <div className="flex items-center gap-3 border-b px-5 py-4">
-          <h2 className="min-w-0 flex-1 text-base font-semibold">{title}</h2>
+          <h2 id={titleId} className="min-w-0 flex-1 text-base font-semibold">{title}</h2>
           {headerExtra}
           <IconButton variant="muted" aria-label="Close" onClick={onClose}>
             <X className="h-4 w-4" />

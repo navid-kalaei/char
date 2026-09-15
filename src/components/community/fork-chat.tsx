@@ -200,7 +200,8 @@ function ForkModal({
       open
       title={title}
       onClose={onClose}
-      className="sm:max-w-md"
+      // A portal escapes the profile's mask; this shows the branch message text.
+      className="ph-no-capture sm:max-w-md"
       footer={
         // Mobile stacks with the CTA thumb-side, as everywhere else in the pack.
         <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">

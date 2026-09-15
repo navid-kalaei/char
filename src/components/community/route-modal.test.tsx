@@ -153,3 +153,39 @@ describe("RouteModal — links to other (public) pages replace the sheet's entry
     expect(nav.replace).not.toHaveBeenCalled();
   });
 });
+
+describe("RouteModal — backdrop close (audit N1)", () => {
+  function backdrop() {
+    const el = document.querySelector<HTMLElement>("[data-route-modal]");
+    if (!el) throw new Error("no sheet");
+    // jsdom lays nothing out: a 1000px-wide scroller whose gutter starts there.
+    Object.defineProperty(el, "clientWidth", { configurable: true, value: 1000 });
+    return el;
+  }
+
+  it("closes on a press and click that both land on the backdrop", () => {
+    render(<Sheet hrefs={[]} />);
+    const el = backdrop();
+    fireEvent.pointerDown(el, { clientX: 10 });
+    fireEvent.click(el, { clientX: 10 });
+    expect(nav.back).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a press in the scrollbar gutter (Firefox clicks the scroller)", () => {
+    render(<Sheet hrefs={[]} />);
+    const el = backdrop();
+    fireEvent.pointerDown(el, { clientX: 1005 });
+    fireEvent.click(el, { clientX: 1005 });
+    expect(nav.back).not.toHaveBeenCalled();
+  });
+
+  it("ignores a press that started in the panel, and a click without a press", () => {
+    render(<Sheet hrefs={[{ href: "#x" }]} />);
+    const el = backdrop();
+    fireEvent.pointerDown(screen.getByText("#x"), { clientX: 10 });
+    fireEvent.click(el, { clientX: 10 });
+    fireEvent.click(el, { clientX: 10 });
+    fireEvent.click(screen.getByText("#x"));
+    expect(nav.back).not.toHaveBeenCalled();
+  });
+});

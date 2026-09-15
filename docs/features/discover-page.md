@@ -140,6 +140,22 @@ Jump back in                          See all →     ← signed-in + has chats 
    "Loading character") so the backdrop and a skeleton appear on the tap, and
    the dialog is labelled with the character's name.
 
+   **Invariants.** There is ONE dialog layer: the route overlay sits below every
+   portal dialog (`z-overlay` < `z-dialog`), and the topmost layer alone owns
+   Escape, Tab and the scroll lock (`lib/hooks/dialog-stack`). A link from the
+   sheet to another `(public)` page closes the sheet (see above). The sheet's
+   `<main>` and the tombstone are `ph-no-capture`; the portal dialogs that show
+   character or chat text (Branch-from-here, the narrow Share sheet) carry their
+   own, and `Modal` is labelled by its `<h2>`, never an `aria-label` copy. The
+   backdrop closes only when the press starts on it, not in its scrollbar
+   gutter (Firefox clicks the scroller there).
+
+   **Known behaviour** (overlay audit F16, F17). The sheet exists only on a soft
+   navigation from a hydrated `(public)` page: a reload, a pasted link, a new
+   tab or a click before hydration renders the full `/c/…` page. A guest who
+   signs in from the sheet (`/login?next=/c/…`) lands on that full page, not
+   back on the grid with the sheet open. Both are by design.
+
 ## Where the pieces live
 
 | Concern | File |
