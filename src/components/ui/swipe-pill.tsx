@@ -29,11 +29,16 @@ export function SwipePill({
   prevTitle?: string;
   nextTitle?: string;
 }) {
+  // Audit T2: with one version there is nothing to page — "1 / 1" and a dead ‹
+  // are noise. Only › stays, because chat's › past the newest generates.
+  const single = count <= 1;
   return (
     <div
       className="flex items-center rounded-full border text-muted-foreground"
       data-testid="swipe-controls"
     >
+      {single ? null : (
+        <>
       <IconButton
         aria-label={prevTitle}
         title={prevTitle}
@@ -49,6 +54,8 @@ export function SwipePill({
       >
         {idx + 1} / {count}
       </span>
+        </>
+      )}
       <IconButton
         aria-label={nextTitle}
         title={nextTitle}
