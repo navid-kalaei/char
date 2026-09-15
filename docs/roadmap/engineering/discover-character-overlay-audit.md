@@ -1,6 +1,6 @@
 # Discover character overlay — audit & fix reference (2026-09-14)
 
-**Status:** open — Session 1 (RC2 RC3 F1 F2 F12) landed on `main` 2026-09-15; the rest is open. Findings verified on `main` at `eed8441a4` against the local dev
+**Status:** open — Session 1 (RC2 RC3 F1 F2 F12) and Session 2 (RC1 F3 F4-link F5) landed on `main` 2026-09-15; the rest is open. Findings verified on `main` at `eed8441a4` against the local dev
 server, as a **logged-out guest**, at 1280×900 and 375×812, plus a simulated
 signed-in header (guest strip hidden via DOM). Nothing here has been fixed yet.
 This file is the source of truth for the fix slice: each finding says exactly
@@ -343,10 +343,10 @@ on the scrollbar, **N2** the lone "1 view" stat, **N3** the truncated tagline.
 | F1 | Remix / Report / Share / Branch dialogs unreachable in the overlay | 1 | [x] |
 | F2 | Escape from a nested dialog or popover dismisses the sheet | 1 | [x] |
 | F12 | Two focus traps run at once | 1 | [x] |
-| RC1 | Links to other `(public)` pages navigate behind the sheet | 2 | [ ] |
-| F3 | Tag chip navigates behind the sheet | 2 | [ ] |
-| F4 | Creator chip "does nothing" (RC1 + the unlinked `legacy` variant) | 2 (link) · 4 (legacy hint) | [ ] |
-| F5 | Gallery tiles, story rows, "Read in context" open behind the sheet | 2 | [ ] |
+| RC1 | Links to other `(public)` pages navigate behind the sheet | 2 | [x] |
+| F3 | Tag chip navigates behind the sheet | 2 | [x] |
+| F4 | Creator chip "does nothing" (RC1 + the unlinked `legacy` variant) | 2 (link) · 4 (legacy hint) | [x] link · [ ] legacy hint |
+| F5 | Gallery tiles, story rows, "Read in context" open behind the sheet | 2 | [x] |
 | F6 | ✕ collides with the guest strip / the ⋯ button | 3 | [ ] |
 | F8 | Sort switches stack history; closing needs several presses | 3 | [ ] |
 | F11 | Fixed CTA bar overhangs the panel's bottom edge | 3 | [ ] |

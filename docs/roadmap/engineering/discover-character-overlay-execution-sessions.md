@@ -48,7 +48,7 @@ into sessions and records what each one left behind.
 | # | Session | IDs | Model | Effort | Mode | Status |
 |---|---------|-----|-------|--------|------|--------|
 | 1 | One dialog layer, one Escape owner | RC2 RC3 F1 F2 F12 | Fable 5.1 | high | plan mode → /feature | ✅ |
-| 2 | Close on navigate | RC1 F3 F4 F5 | Opus 5 | high | plan mode → /feature | ⬜ |
+| 2 | Close on navigate | RC1 F3 F4 F5 | Opus 5 | high | plan mode → /feature | ✅ |
 | 3 | Overlay chrome | F6 F8 F11 F13 F14 F15 | Opus 5 | medium | /feature | ⬜ |
 | 4 | Copy, labels and the empty states | F7 F9 F10 N2 N3 (+ F4 legacy hint) | Sonnet 5 | medium | /feature | ⬜ |
 | 5 | Privacy masking + sweep | F18 N1 F16 F17 | Sonnet 5 | low | delegate | ⬜ |
@@ -188,7 +188,7 @@ and push the doc updates too. Report honestly what is tested vs not.
 
 ---
 
-## Session 2 — Close on navigate (RC1 F3 F4 F5) — ⬜
+## Session 2 — Close on navigate (RC1 F3 F4 F5) — ✅
 
 **Model:** Opus 5 · **Effort:** high · **Mode:** plan mode → /feature
 
@@ -264,9 +264,51 @@ write your leftovers under Session 2 (or "none"), commit and push the doc
 updates. Report honestly what is tested vs not.
 ```
 
-**Leftovers:**
+**Leftovers:** (landed on `main` 2026-09-15, merge `a5bd17e15`)
 
-- _(filled in by the session)_
+- **Shipped shape — both audit options, one job each.** `src/components/community/route-modal.tsx`:
+  (1) render guard — `open = isCharacterPage(usePathname())` feeds
+  `useDialogChrome(open, …)` and the shell returns `null` when false, so a stale
+  `@modal` slot (after a link, or Forward into that entry) releases its
+  dialog-stack layer (scroll lock, Escape, Tab); (2) history — ONE
+  `onClickCapture` on the overlay root turns a plain left-click on a same-origin
+  link to another `(public)` page into `router.replace` (next/link bails on
+  `defaultPrevented`). Delegated at the one overlay mount instead of a prop on
+  TagChip/AttributionChip/StoryRows, so comment @handles, the remix badge's
+  creator link and any future link are covered and the chips stay server
+  components. Predicates `isCharacterPage` / `isPublicGroupPage` live in
+  `src/lib/community/urls.ts`; `urls.test.ts` pins the prefix list against
+  `src/app/(public)/` (a new top-level public route fails it). Tests:
+  `route-modal.test.tsx` (guard + link cases), `urls.test.ts`.
+- **Verified in the browser** (own server :3030, guest + signed in, 1280×900 +
+  375×812): tag chip → `/t/…` and creator chip → `/u/…` with no
+  `[data-route-modal]`, body overflow `""`, focus on `<body>`, logged as
+  `replaceState`; Back → `/` at the grid's pre-open `scrollY` in all four
+  combinations. Guest 1280: gallery tile → `/i/…`, story row → `/s/…`,
+  "Read in context" → `/s/…#msg-2` (hash scroll lands), a chip rewritten to
+  `/u/no-such-handle-zz` closes the sheet and shows the 404; Start chat is still
+  a push that leaves the group; a sort link and a soft push to another `/c/…`
+  keep the sheet (swap); Escape and ✕ return to `/` at the same scroll; the page
+  presentation's tag chip is an ordinary push. Story + highlight rows were seeded
+  (the dev DB had none) and deleted afterwards.
+- **Not verified in the browser:** a real remix-shelf / lineage `<Link>` (no
+  remix rows in the dev DB — the swap was driven with `next.router.push`, and
+  `/c/…` links are covered by the unit test); at 375×812 the card and chip taps
+  were dispatched with `element.click()`, not a pointer (the card's centre is
+  covered by its own gallery-dots pill, so Playwright's pointer click timed out).
+- **Discovered, not caused here — the new page keeps the old scroll (→ L#
+  candidate).** After a soft navigation from a scrolled page the target does not
+  start at the top: overlay → `/t/…` kept `scrollY` 401, and the plain page
+  presentation (`/c/…` scrolled to 300 → tag chip push) kept 284. Next's
+  `ScrollAndFocusHandler` (`next/dist/client/components/layout-router.js`) bails
+  on the shell's first node; the body scroll lock was ruled out (`scrollTop = 0`
+  and `scrollIntoView` both work under `overflow: hidden`). App-wide, outside
+  this session.
+- **Focus lands on `<body>`** of the new page when a link closes the sheet (the
+  element `useDialogChrome` would restore — the grid card — is unmounted). Not
+  stranded inside a dead dialog; no extra code.
+- **F8 interaction, unchanged:** sheet-to-sheet and sort links still push, so
+  after a swap Back/Escape step through each sheet (Session 3 owns F8).
 
 ---
 
