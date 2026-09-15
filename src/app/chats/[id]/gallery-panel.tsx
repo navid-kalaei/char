@@ -283,9 +283,11 @@ export function GalleryPanel({
               <button
                 type="button"
                 onClick={() => generateHere()}
-                className="flex aspect-[3/4] flex-col items-center justify-center gap-1 rounded-11 border border-dashed border-border text-center text-[10px] text-muted-foreground transition-colors hover:border-remix/50 hover:text-foreground"
+                // Same filled violet tile as the filmstrip's "Make image" (I3):
+                // one generate-tile look in the room, not a dashed placeholder.
+                className="flex aspect-[3/4] flex-col items-center justify-center gap-1 rounded-11 border border-remix/50 bg-remix-deep/90 text-center text-[10px] font-semibold text-white transition-colors hover:bg-remix-deep"
               >
-                <Wand2 className="h-4 w-4 text-remix" aria-hidden />
+                <Wand2 className="h-4 w-4" aria-hidden />
                 {"Generate"}
               </button>
             ) : null}
