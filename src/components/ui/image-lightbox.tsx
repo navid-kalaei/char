@@ -206,7 +206,7 @@ export function ImageLightbox({
         e.stopPropagation();
         onClose();
       }}
-      className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/80 p-4 backdrop-blur-xs animate-in fade-in duration-150 sm:p-8"
+      className="fixed inset-0 z-dialog flex flex-col items-center justify-center bg-black/80 p-4 backdrop-blur-xs animate-in fade-in duration-150 sm:p-8"
     >
       {nav ? (
         <span className="absolute left-4 top-[18px] z-10 text-[11.5px] tabular-nums text-white/70">

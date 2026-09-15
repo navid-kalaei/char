@@ -364,7 +364,7 @@ function PickerSheet({
       aria-modal="true"
       aria-label="React"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-xs animate-in fade-in duration-150"
+      className="fixed inset-0 z-dialog flex items-end justify-center bg-black/70 backdrop-blur-xs animate-in fade-in duration-150"
     >
       <div
         ref={sheetRef}

@@ -143,7 +143,7 @@ export function CharacterPeekButton({ peek, label, className }: Props) {
                 e.stopPropagation();
                 setOpen(false);
               }}
-              className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs animate-in fade-in duration-150"
+              className="fixed inset-0 z-dialog flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs animate-in fade-in duration-150"
             >
               <div
                 ref={cardRef}

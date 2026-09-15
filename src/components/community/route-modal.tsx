@@ -50,7 +50,7 @@ export function RouteModal({ label, children }: { label: string; children: React
       aria-label={label}
       data-route-modal
       onClick={close}
-      className="fixed inset-0 z-60 overflow-y-auto bg-black/70 animate-in fade-in duration-150 sm:px-4 sm:py-8"
+      className="fixed inset-0 z-overlay overflow-y-auto bg-black/70 animate-in fade-in duration-150 sm:px-4 sm:py-8"
     >
       <div
         ref={panelRef}

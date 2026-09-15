@@ -191,7 +191,7 @@ export function ModelPickerDialog({
       aria-modal="true"
       aria-label="Switch model"
       onClick={() => !busy && onClose()}
-      className="fixed inset-0 z-50 flex items-stretch justify-center bg-black/70 backdrop-blur-xs animate-in fade-in duration-150 sm:items-start sm:p-4 sm:pt-[10vh]"
+      className="fixed inset-0 z-dialog flex items-stretch justify-center bg-black/70 backdrop-blur-xs animate-in fade-in duration-150 sm:items-start sm:p-4 sm:pt-[10vh]"
     >
       <div
         ref={cardRef}
