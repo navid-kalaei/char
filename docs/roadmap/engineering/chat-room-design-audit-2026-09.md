@@ -186,26 +186,26 @@ Each item: the owner's observation, what the code does today, the recommendation
 - [x] **C3** (✅ `9a5ae5a1a`, via S2) See S2 (sheet as a right-hand slot panel, not a modal).
 
 ### Transcript
-- [ ] **T1** Hover bar carries six labelled actions plus two icon buttons
+- [x] **T1** (✅ `0da37b04c` — regenerate · continue · image labelled, then a per-message ⋯ on the shared `DropdownMenu` with Edit · Remember · Hide/Show · Delete from here; the long-press sheet uses the same primary-then-overflow order) Hover bar carries six labelled actions plus two icon buttons
   (regenerate · edit · continue · image · remember · hide · delete). Split into
   primary (regenerate, continue, image) and a per-message ⋯ for the rest; keep
   the same order in the mobile long-press sheet.
-- [ ] **T2** The swipe pill shows "1 / 1" with one alternative. Hide the counter
+- [x] **T2** (✅ `45a676472` — the shared `SwipePill` drops the counter and ‹ while `count ≤ 1`, so the transcript and zen-strip copies both show only ›) The swipe pill shows "1 / 1" with one alternative. Hide the counter
   until `count > 1`; show the "generate another" arrow alone.
-- [ ] **T3** The 32px avatar repeats on every reply beside a 300px portrait of
+- [x] **T3** (✅ `0da37b04c` — the row avatar is `lg:hidden`; name row kept on every reply; phones keep the 24px avatar) The 32px avatar repeats on every reply beside a 300px portrait of
   the same face. On desktop drop it (name only) or show it only when consecutive
   speakers differ.
-- [ ] **T4** Whole paragraphs of dialogue are amber *italic*. Keep the colour,
+- [x] **T4** (✅ `1dc3dfafb` — models wrap dialogue in `*…*`, so the italic came from the surrounding `<em>`; the `<q>` span is now `not-italic`, once, in `MessageContent`) Whole paragraphs of dialogue are amber *italic*. Keep the colour,
   drop the italic (reserve italic for action beats).
-- [ ] **T5** Empty state is one grey line ("Say hi to {name}…"). Offer the
+- [x] **T5** (✅ `5f557bdcd` — until the user's first turn: an "Opening 1…N" picker when the card has alternate greetings, and three starters that fill and focus the composer, never send) Empty state is one grey line ("Say hi to {name}…"). Offer the
   greeting picker and two or three starter prompts.
 
 ### Composer
-- [ ] **K1** "Enter to send, Shift+Enter for newline" is permanent. Show once
+- [x] **K1** (✅ `5f557bdcd` — the sentence hides after the first composer send in this browser, `localStorage` `char.chat.sentOnce`; the context readout stays) "Enter to send, Shift+Enter for newline" is permanent. Show once
   per browser or on focus only; use the line for the H3 context readout.
-- [ ] **K2** The ✨ Image label collapses after three generations even at `lg+`,
+- [x] **K2** (✅ `097ae274f` — the typing/third-generation collapse is below `lg` only) The ✨ Image label collapses after three generations even at `lg+`,
   where space is not scarce. Keep the label at `lg+` always.
-- [ ] **K3** In image mode the chat draft disappears from view. Keep it visible
+- [x] **K3** (✅ `5f557bdcd` — a non-empty draft is shown greyed above the image bar; Esc returns to the untouched draft) In image mode the chat draft disappears from view. Keep it visible
   (greyed) above the bar so users trust it survived.
 
 ### Mobile
@@ -260,8 +260,8 @@ Each item: the owner's observation, what the code does today, the recommendation
 | N2 | Menu | Model display name, not id | P9 | ✅ `c0b2d9feb` |
 | B1–B4 | Banners | Compact version banner, one strip max, centred title, richer history rows | — | ⬜ (B1 B2 ✅ `2161a1d73`) |
 | C1 | Portrait | Tag chips: link or de-emphasise | — | ✅ `c39113cd8` (de-emphasised) |
-| T1–T5 | Transcript | Action split, swipe pill, avatar repeat, italic dialogue, empty state | — | ⬜ |
-| K1–K3 | Composer | Hint once, label at lg+, draft visible in image mode | — | ⬜ |
+| T1–T5 | Transcript | Action split, swipe pill, avatar repeat, italic dialogue, empty state | — | ✅ `45a676472` `1dc3dfafb` `0da37b04c` `5f557bdcd` |
+| K1–K3 | Composer | Hint once, label at lg+, draft visible in image mode | — | ✅ `097ae274f` `5f557bdcd` |
 | M1–M4 | Mobile | Focal point, scrim row, pill overlap, memory commands | — | ✅ M1 `d869dceb5` `ed92b6862` `b8008c2a3` · M2 (Session 1) · M3 `b8008c2a3` · M4 `a207da6f1` |
 | A1–A5 | A11y/primitives | Context failed state, shared popover, ConfirmDialog, zen exit focus, inline error | — | ⬜ (A2 A3 A5 ✅ `49e2baaca` `dd715b1e6` · A4 ✅ `ecc5b9e23`) |
 

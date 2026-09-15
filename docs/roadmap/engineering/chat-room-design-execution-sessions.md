@@ -40,7 +40,7 @@ sessions and records what each one left behind.
 | 5 | Character sheet door + right-hand slot | S1 S2 S3 C1 | Opus 5 | medium | plan mode → /feature | ✅ |
 | 6 | Zen reading surface | Z1 Z2 Z3 Z4 Z5 Z6 Z7 A4 | Fable 5.1 | high | plan mode → /feature | ✅ |
 | 7 | ⋯ menu + shared popover primitive | N1 N2 A2 A3 A5 | Opus 5 | medium | /feature | ✅ |
-| 8 | Transcript density + composer | T1 T2 T3 T4 T5 K1 K2 K3 | Sonnet 5 | medium | /feature | ⬜ |
+| 8 | Transcript density + composer | T1 T2 T3 T4 T5 K1 K2 K3 | Sonnet 5 | medium | /feature | ✅ |
 | 9 | Sweep | B3 B4 A1 | Sonnet 5 | low | /feature | ⬜ |
 
 Legend: ⬜ not started · 🔄 in progress · ✅ DONE.
@@ -569,7 +569,7 @@ what is tested vs not.
 
 ---
 
-## Session 8 — Transcript density + composer (T1–T5, K1–K3) — ⬜
+## Session 8 — Transcript density + composer (T1–T5, K1–K3) — ✅
 
 **Model:** Sonnet 5 · **Effort:** medium · **Mode:** /feature
 
@@ -626,7 +626,17 @@ leftovers under Session 8 (or "none"), commit the doc updates. Report honestly
 what is tested vs not.
 ```
 
-**Leftovers:** _(agent fills in)_
+**Leftovers:** (shipped 2026-09-15 as `45a676472` `1dc3dfafb` `0da37b04c` `097ae274f` `5f557bdcd`, merged to `main` as `3a67e1d12`)
+
+- **T5 "empty" means "no user turn yet", not zero messages.** A new chat always seeds the greeting, so `messages.length === 0` would never show the starters. `EmptyChatStarters` (`src/app/chats/[id]/empty-chat-starters.tsx`) renders while the chat is at most the greeting and hides while a reply is pending or the character is deleted. The starters are three fixed strings (`STARTER_PROMPTS`), not per-character.
+- **On a new chat the greeting's own pill ("1 / 3") and the Opening picker page the same set.** Deliberate for now: the picker is the empty-state door, the pill is the swipe control that stays after the first turn. Drop one if it reads as noise.
+- **A failed greeting-picker save diverges silently.** Verified live with a rejected PATCH: the optimistic swap stays, no banner, the server keeps the old greeting. That is `swipeTo`'s existing best-effort contract (`src/lib/hooks/use-chat-messages.ts`), unchanged here.
+- **K1 is marked by a composer send only** (`sendFromComposer` wraps `send()`, which is untouched). Retry/regenerate never set it. The hint renders on the first frame and hides once the stored flag lands (`initializeWithValue: false`); no layout shift, because the readout keeps the line.
+- **T1 covers reply rows only.** User rows still show three 24px hover icons (edit · hide · delete); a ⋯ there too would make the two row types match.
+- **The ⋯ menu keeps the bar visible via `has-[[data-state=open]]:opacity-100`**, because the Radix content portals out of the row and hover/focus-within both leave it. The content carries `ph-no-capture` (Session 7's portal rule).
+- **Not measured in a real touch browser** (same CDP limit as Sessions 1 and 6): the long-press sheet order is unit-tested (`message-row.test.tsx`), not seen; the opening chips and starters use `pointer-coarse:` 44px classes that were not measured.
+- **Entering image mode in the browse pass auto-derives a prompt** (a metered `image_prompt_from_scene` run) — twice on the QA account. Generate was never pressed.
+- **Dev-only:** at 390px the Next dev-tools badge sits on the composer ✨, so a Playwright click times out (noted in memory `dev-browser-pass-account`). Not an app bug.
 
 ---
 
