@@ -49,7 +49,7 @@ into sessions and records what each one left behind.
 |---|---------|-----|-------|--------|------|--------|
 | 1 | One dialog layer, one Escape owner | RC2 RC3 F1 F2 F12 | Fable 5.1 | high | plan mode → /feature | ✅ |
 | 2 | Close on navigate | RC1 F3 F4 F5 | Opus 5 | high | plan mode → /feature | ✅ |
-| 3 | Overlay chrome | F6 F8 F11 F13 F14 F15 | Opus 5 | medium | /feature | ⬜ |
+| 3 | Overlay chrome | F6 F8 F11 F13 F14 F15 | Opus 5 | medium | /feature | ✅ |
 | 4 | Copy, labels and the empty states | F7 F9 F10 N2 N3 (+ F4 legacy hint) | Sonnet 5 | medium | /feature | ⬜ |
 | 5 | Privacy masking + sweep | F18 N1 F16 F17 | Sonnet 5 | low | delegate | ⬜ |
 | 6 | Leftovers, final re-verify, close the audit | L1… | Opus 5 | medium | /feature | ⬜ |
@@ -314,7 +314,7 @@ updates. Report honestly what is tested vs not.
 
 ---
 
-## Session 3 — Overlay chrome (F6 F8 F11 F13 F14 F15) — ⬜
+## Session 3 — Overlay chrome (F6 F8 F11 F13 F14 F15) — ✅
 
 **Model:** Opus 5 · **Effort:** medium · **Mode:** /feature
 
@@ -393,9 +393,49 @@ write your leftovers under Session 3 (or "none"), commit and push the doc
 updates. Report honestly what is tested vs not.
 ```
 
-**Leftovers:**
+**Leftovers:** (landed on `main` 2026-09-15, merge `d92857c26`)
 
-- _(filled in by the session)_
+- **Shipped shape.** F6: `character-profile.tsx` `<main>` gets `sm:pt-16` (and no
+  `pb-28`) in overlay presentation — the ✕ keeps its `absolute top-3` spot on the
+  panel. F11: `CharacterCtaDock` (`character-hero-ctas.tsx`) is `position: sticky`
+  as the LAST child of `<main>` (sticky can't leave its parent, and the hero
+  column is too short), finding the in-flow row via `[data-hero-cta-row]`; in
+  overlay `CharacterHeroCtas` renders only the row, the page keeps the fixed bar +
+  footer unpin + `--cta-center`. F8: `replace` lives in `SortSwitch` itself and
+  the Comments sort, so it also applies to `/p/[id]` and `/u/[handle]` sorts
+  (Back skips sorts everywhere — a sort is a view state). F13: `useDialogChrome`
+  picks the first VISIBLE `[data-autofocus]` (shared `isVisible` with the Tab
+  trap), then the first visible focusable, then the panel; the overlay's mobile
+  "‹" carries `data-autofocus`. F14: `@modal/(.)c/[id]/[[...slug]]/loading.tsx`
+  (same `RouteModal`, skeleton hero, mobile "‹", disabled Start chat). F15: the
+  intercepting page awaits the `cache()`d `resolveCharacter`/`resolveCard` and
+  passes the name (tombstoned/archived keep "Character"). Tests:
+  `dialog-stack.test.tsx` (visible autofocus + fallbacks), `sort-switch.test.tsx`,
+  `loading.test.tsx`.
+- **Verified in the browser** (own server :3030, 1280×900 + 375×812, guest AND
+  signed in): ✕ rect (y 45–81) intersects nothing — guest strip Sign in starts
+  y 108, signed-in ☆/Share/⋯ cluster y 97–134; dialog label "Gianna Moretti";
+  after the Public chats sort (and the Comments sort) `history.length` unchanged
+  and ONE Escape → `/`; the sorted URL hard-loads with "New" current; overlay
+  dock sticky, hidden at the hero, pinned mid-scroll, and at the end 777–843
+  inside the panel (bottom 868) at 1280, 747–812 full-width at 375 with comments
+  ending at 723; focus on "Back to Discover" at 375 (guest with the strip first
+  in the DOM too) and on Close at 1280. Skeleton captured with a TEMPORARY 4 s
+  delay in the intercepting page (reverted before commit): label "Loading
+  character", `aria-busy`, focus on "‹"/✕, Escape during loading → `/` with the
+  scroll lock released and nothing re-opening. Error path: soft push to
+  `/c/zzzzzzzzzzzz/nope` shows the skeleton, then the 404 — no stuck skeleton.
+- **Not verified:** a real throttled network (the delay stood in for it);
+  tablet widths between 640 and 1024 px; the owner's Edit slot and a remix badge
+  in the ✕ row (the QA account owns no published character with a badge); a
+  tombstoned character in the overlay (its own `<main pt-10>` got no overlay
+  padding — the ✕ against its stub was not measured).
+- **Observed, not changed (→ L# candidates for Session 6):** the bad-id 404
+  from the overlay is Next's bare default page (no `src/app/not-found.tsx`, no
+  shell) — not compared against before this session. Session 1's leftover still
+  stands: at 375×812 closing a nested dialog restores focus to the hidden
+  desktop Remix twin → `<body>`; F13 fixed autofocus on open, not restore on
+  close (`use-dialog-chrome.ts` `restoreRef`).
 
 ---
 
