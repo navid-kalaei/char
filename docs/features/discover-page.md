@@ -126,6 +126,20 @@ Jump back in                          See all →     ← signed-in + has chats 
    `urls.test.ts` — a new top-level public route that is missing from it fails
    that test.
 
+   **Sheet chrome** (2026-09-15, overlay audit F6 F8 F11 F13 F14 F15). The
+   profile's `<main>` reserves a top row (`sm:pt-16`) for the ✕ in overlay
+   presentation, so it never sits on the guest strip or the ☆ · Share · ⋯
+   cluster. The Start-chat / Remix bar in the overlay is `CharacterCtaDock`
+   (`character-hero-ctas.tsx`), `position: sticky` as the last child of
+   `<main>`, so it stays inside the panel; the page keeps its `fixed` bar and
+   footer unpin. Every sort switch (`SortSwitch`, the Comments sort) links with
+   `replace` — a sort is a view state, so one Escape still closes the sheet and
+   Back on any page skips sorts. `useDialogChrome` focuses the first VISIBLE
+   `[data-autofocus]` (the ✕ on desktop, the mobile "‹" below `sm`). The
+   intercepting route has a `loading.tsx` (the same `RouteModal`, labelled
+   "Loading character") so the backdrop and a skeleton appear on the tap, and
+   the dialog is labelled with the character's name.
+
 ## Where the pieces live
 
 | Concern | File |
