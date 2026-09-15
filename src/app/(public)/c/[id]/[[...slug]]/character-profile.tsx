@@ -60,6 +60,7 @@ import { FavoriteStar } from "@/components/community/favorite-star";
 import { AttributionChip, type Attribution } from "@/components/community/attribution-chip";
 import { Tombstone, tombstoneLabel } from "@/components/community/tombstone";
 import { ReactionBar } from "@/components/community/reaction-bar";
+import { GuestStrip } from "@/components/community/guest-strip";
 import { RemixBadge } from "@/components/community/remix-badge";
 import { CharacterCtaDock, CharacterHeroCtas } from "@/components/community/character-hero-ctas";
 import { ReportMenu } from "@/components/community/report-modal";
@@ -342,24 +343,8 @@ export async function CharacterProfile({
           overlay ? "sm:pb-6 sm:pt-16" : "pb-28 sm:pt-8",
         )}
       >
-        {/* §03: the guest strip — the page is fully readable logged out, and
-            the way in never costs the page. */}
-        {!viewerId ? (
-          <div className="-mx-4 -mt-4 mb-4 flex items-center gap-3 border-b border-primary/25 bg-primary/10 px-4 py-2.5 sm:mx-0 sm:mt-0 sm:mb-6 sm:rounded-xl sm:border lg:mx-0">
-            <p className="flex-1 text-xs text-foreground/85">
-              You’re browsing as a guest — the page is fully readable.
-            </p>
-            {/* A quiet LINK, not a filled button — owner ruling on open
-                question 16: with the guest sidebar's Sign in and the blue Start
-                chat on the same screen, this strip must not be a third primary. */}
-            <Link
-              href={`/login?next=${encodeURIComponent(canonicalPath)}`}
-              className="text-xs font-semibold text-primary underline underline-offset-2 transition-colors hover:text-primary/80"
-            >
-              Sign in
-            </Link>
-          </div>
-        ) : null}
+        {/* §03: the guest strip — page presentation only (audit F7). */}
+        <GuestStrip signedIn={!!viewerId} overlay={overlay} returnTo={canonicalPath} />
 
         {/* ── Hero (hi-fi §01/§02): portrait · name · tagline · attribution ·
             tags · stats · Start chat. Everything above the fold. ── */}
