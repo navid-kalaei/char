@@ -1,9 +1,10 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { X } from "lucide-react";
 import { useDialogChrome } from "@/lib/hooks/use-dialog-chrome";
+import { isCharacterPage, isPublicGroupPage } from "@/lib/community/urls";
 import { cn } from "@/lib/utils";
 
 /**
@@ -14,6 +15,20 @@ import { cn } from "@/lib/utils";
  * the same way. Below `sm` it is the full viewport (a detail page, the native
  * mobile shape); from `sm` up a centered sheet over a dimmed backdrop.
  *
+ * LEAVING through a link (discover-character-overlay-audit RC1). On a SOFT
+ * navigation Next keeps an unmatched parallel slot's previous content
+ * (`@modal/default.tsx` only applies on a hard load), so a tag chip used to
+ * swap the page underneath and leave the sheet up. Two halves, one per job:
+ *  - render: the sheet is shown only while the URL is a character page, so a
+ *    stale slot (after a link, or Forward into that entry) renders nothing and
+ *    its dialog layer — scroll lock, Escape, Tab — is released;
+ *  - history: a plain click on a link to another (public) page REPLACES the
+ *    sheet's entry, so Back from the tag page returns to the grid, not to a
+ *    sheet. Delegated here, at the one overlay mount, so every link in the body
+ *    (chips, tiles, story rows, comment handles, anything added later) is
+ *    covered while the same components stay plain links on the page. `/c/…`
+ *    (sheet-to-sheet) and links that leave the group are left alone.
+ *
  * The BACKDROP is the scroll container, and the panel carries no transform /
  * filter — the profile's sticky Start-chat bar is `position: fixed` and either
  * would silently re-root it inside the panel.
@@ -23,9 +38,10 @@ import { cn } from "@/lib/utils";
  */
 export function RouteModal({ label, children }: { label: string; children: React.ReactNode }) {
   const router = useRouter();
+  const open = isCharacterPage(usePathname());
   const close = React.useCallback(() => router.back(), [router]);
   // Escape · body scroll lock · focus in/trapped/restored — see use-dialog-chrome.
-  const panelRef = useDialogChrome<HTMLDivElement>(true, close);
+  const panelRef = useDialogChrome<HTMLDivElement>(open, close);
 
   // The overlay is its OWN scroll container, so the browser's hash jump (which
   // scrolls the window) never reaches a `#gallery` deep link — do it by hand,
@@ -43,6 +59,23 @@ export function RouteModal({ label, children }: { label: string; children: React
     return () => cancelAnimationFrame(raf);
   }, []);
 
+  // Capture phase: runs before next/link's own onClick, which bails on
+  // `defaultPrevented`. React events bubble through portals, so links in a
+  // dialog opened from the sheet are judged the same way.
+  const onClickCapture = (e: React.MouseEvent) => {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const a = (e.target as Element).closest?.("a[href]");
+    if (!(a instanceof HTMLAnchorElement) || a.hasAttribute("download")) return;
+    if (a.target && a.target !== "_self") return;
+    const url = new URL(a.href, window.location.href);
+    if (url.origin !== window.location.origin) return;
+    if (isCharacterPage(url.pathname) || !isPublicGroupPage(url.pathname)) return;
+    e.preventDefault();
+    router.replace(`${url.pathname}${url.search}${url.hash}`);
+  };
+
+  if (!open) return null;
+
   return (
     <div
       role="dialog"
@@ -50,6 +83,7 @@ export function RouteModal({ label, children }: { label: string; children: React
       aria-label={label}
       data-route-modal
       onClick={close}
+      onClickCapture={onClickCapture}
       className="fixed inset-0 z-overlay overflow-y-auto bg-black/70 animate-in fade-in duration-150 sm:px-4 sm:py-8"
     >
       <div
