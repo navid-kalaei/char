@@ -140,13 +140,24 @@ Jump back in                          See all →     ← signed-in + has chats 
    "Loading character") so the backdrop and a skeleton appear on the tap, and
    the dialog is labelled with the character's name.
 
+   **Copy and labels** (2026-09-15, overlay audit F4 F7 F9 F10 N3). The guest
+   strip ("Sign in to chat, react and comment.") renders on the page only;
+   every gated action in the sheet has its own sign-in prompt. The character
+   reaction bar shows a "React" hint beside the "+" until any pill exists. The
+   bar's Remix is labelled from `sm` up and a 44px square with a `title` below.
+   A creator with no handle gets a non-link chip titled "No public profile yet".
+   A tagline cut by the read-time clamp ("…") gets a `more` link (`replace`) to
+   About, and the "No description provided." placeholder is never shown as a
+   tagline or meta description (`publicTagline` in `lib/characters/characters.ts`).
+
    **Invariants.** There is ONE dialog layer: the route overlay sits below every
    portal dialog (`z-overlay` < `z-dialog`), and the topmost layer alone owns
    Escape, Tab and the scroll lock (`lib/hooks/dialog-stack`). A link from the
    sheet to another `(public)` page closes the sheet (see above). The sheet's
    `<main>` and the tombstone are `ph-no-capture`; the portal dialogs that show
    character or chat text (Branch-from-here, the narrow Share sheet) carry their
-   own, and `Modal` is labelled by its `<h2>`, never an `aria-label` copy. The
+   own, and `Modal` and `ConfirmDialog` are labelled by their `<h2>`, never an `aria-label`
+   copy. The
    backdrop closes only when the press starts on it, not in its scrollbar
    gutter (Firefox clicks the scroller there).
 

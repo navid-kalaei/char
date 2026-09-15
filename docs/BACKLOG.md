@@ -49,7 +49,7 @@ Detail for every row is in the sections below (same order).
 | 23 | SillyTavern parity tail (impersonate, WI recursion, macros, …) | P3 | XL | Product |
 | 24 | Small-wins menu (blurbs, reaper, prompt caching, directory, blog, …) | P3 | S–M each | Product |
 | 25 | Operator habits + legal (refund rule, self-crawl, DMCA agent, ToS) | ongoing | — | Ops |
-| 26 | Discover character overlay: dialogs hidden under it, Escape/links leak, ✕ collision (2026-09-14 audit) | P2 | S–M | Engineering |
+| 26 | ~~Discover character overlay: dialogs hidden under it, Escape/links leak, ✕ collision (2026-09-14 audit)~~ — done 2026-09-15 | P2 | S–M | Engineering |
 | 27 | ~~Public pages open at the previous page's scroll position after a soft navigation~~ — done 2026-09-15 | P2 | S | Engineering |
 
 ---
@@ -114,7 +114,9 @@ Detail for every row is in the sections below (same order).
       ([`roadmap/community/slice-3a-followups.md`](roadmap/community/slice-3a-followups.md) §5,
       [`roadmap/community/plan.md`](./archive/community/plan.md) §6a);
       one client `.json() as` cast left (`src/components/memory-backfill-panel.tsx`).
-- [ ] **Discover character overlay (2026-09-14 audit)** — three root causes
+- [x] **Discover character overlay (2026-09-14 audit)** — ✅ shipped 2026-09-15 in six
+      sessions ([execution log](roadmap/engineering/discover-character-overlay-execution-sessions.md);
+      Session 6 triaged the leftovers and re-verified §4). Was: three root causes
       (nested `Modal`s portal to `body` at `z-50` under the `z-60` route overlay;
       every Escape listener fires so one Escape closes the sheet AND the dialog;
       tag/creator/gallery/story links soft-navigate BEHIND the still-mounted
