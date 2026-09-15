@@ -890,7 +890,13 @@ export async function revertCharacter(
     throw new Error("Snapshot is not part of this character's history");
   }
   if (targetCardId !== lineage.currentCardId) {
-    await moveLineageCurrent(userId, lineage, targetCardId, Date.now());
+    // A version with a different image resets the chat crop, like a replace (L1).
+    const [currentRec, targetRec] = await Promise.all([
+      cstore.getCard(lineage.currentCardId),
+      cstore.getCard(targetCardId),
+    ]);
+    const avatarChanged = (currentRec?.avatarHash ?? null) !== (targetRec?.avatarHash ?? null);
+    await moveLineageCurrent(userId, lineage, targetCardId, Date.now(), avatarChanged);
   }
   return {
     ref: lineage.shortId,
