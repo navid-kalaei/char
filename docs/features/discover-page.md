@@ -110,6 +110,22 @@ Jump back in                          See all →     ← signed-in + has chats 
    the `/c/` page. "Surprise me" still jumps straight into a random chat: it
    is an explicit action. The `/characters` library's ⓘ peek is untouched.
 
+   **Links inside the sheet leave it** (2026-09-15, overlay audit RC1). Next
+   keeps a parallel slot's stale content on a SOFT navigation
+   (`@modal/default.tsx` only applies on a hard load), so a tag chip used to
+   swap the page underneath and leave the sheet up. `RouteModal` now renders
+   nothing once the pathname stops being `/c/…` (releasing the scroll lock and
+   Escape), and its capture-phase click handler turns a plain click on a link to
+   another `(public)` page — tag chip, creator chip, gallery tile, story row,
+   "Read in context", a comment's @handle — into `router.replace`, so Back from
+   that page returns to the grid, not to the sheet. `/c/<other>` links (remix
+   shelf, lineage chain) still push and swap sheets; links that leave the group
+   (`/start`, `/login`, `/studio`, the editor) are untouched; modified clicks
+   open a new tab as usual. The group's prefixes live in `isPublicGroupPage`
+   (`lib/community/urls.ts`), pinned against `src/app/(public)/` by
+   `urls.test.ts` — a new top-level public route that is missing from it fails
+   that test.
+
 ## Where the pieces live
 
 | Concern | File |
