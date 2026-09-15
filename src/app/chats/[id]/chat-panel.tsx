@@ -1114,17 +1114,22 @@ export function ChatPanel({
           inert={headerCollapsed || undefined}
         >
           <div className={cn("min-h-0", (headerCollapsed || headerAnimating) && "overflow-hidden")}>
-            <header className="flex items-center gap-2.5 border-b border-sidebar-border px-4 py-2.5">
+            {/* B3: three columns, the title block centred between an empty
+                left and the controls — no dead centre. The side tracks are
+                `1fr` (min = content), so when a long title needs the room it
+                slides left of centre and truncates instead of hitting the
+                controls; the split `+` never shrinks. */}
+            <header className="grid grid-cols-[1fr_auto_1fr] items-center gap-2.5 border-b border-sidebar-border px-4 py-2.5">
+              <div aria-hidden />
               {/* Title chip, and under it the scene chip (H7) — present only
                   once a scene is tracked. */}
-              <div className="flex min-w-0 flex-col items-start gap-0.5">
+              <div className="flex min-w-0 max-w-md flex-col items-center gap-0.5">
                 <HistoryDropdown characterRef={characterRef} chats={siblingChats} variant="chip" />
                 {scene ? <SceneChip line={scene} onClick={openMemory} /> : null}
               </div>
-              <div className="flex-1" />
               {/* persona · gallery · memory · zen · ⋯ — the SAME icon button,
                   same size and hover, neutral badges (audit H4/H5). */}
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1 justify-self-end">
                 <PersonaPicker
                   personas={personas}
                   activeId={activePersonaId}
