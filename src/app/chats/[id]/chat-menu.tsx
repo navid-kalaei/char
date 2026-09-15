@@ -287,12 +287,11 @@ export function ChatMenu({
             <DropdownMenuItem onSelect={() => router.push(characterEditorUrl(characterRef))}>
               Edit character
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => queue(onOpenConnection)}>
-              <span className="shrink-0 whitespace-nowrap">Connection & model…</span>
-              <span
-                title={currentModelName}
-                className="ml-auto min-w-0 truncate text-xs text-muted-foreground"
-              >
+            {/* The model name on its own hint line, like the other two-line
+                rows: beside the label it truncated at 18rem ("DeepSeek: Dee…"). */}
+            <DropdownMenuItem className="block" onSelect={() => queue(onOpenConnection)}>
+              Connection & model…
+              <span title={currentModelName} className={`${hint} truncate`}>
                 {currentModelName}
               </span>
             </DropdownMenuItem>

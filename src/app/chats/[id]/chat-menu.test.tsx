@@ -78,6 +78,8 @@ describe("grouping (audit N1)", () => {
   it("Zen first, then This chat · Character · Share with exactly their rows", () => {
     open();
     const menu = screen.getByRole("menu");
+    // Radix portals the content to <body>, out of the room's replay block.
+    expect(menu).toHaveClass("ph-no-capture");
     const items = within(menu).getAllByRole("menuitem");
     expect(items[0]).toHaveAttribute("data-attr", "chat:zen");
 
