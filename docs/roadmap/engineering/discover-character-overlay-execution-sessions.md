@@ -52,7 +52,7 @@ into sessions and records what each one left behind.
 | 3 | Overlay chrome | F6 F8 F11 F13 F14 F15 | Opus 5 | medium | /feature | ✅ |
 | 4 | Copy, labels and the empty states | F7 F9 F10 N2 N3 (+ F4 legacy hint) | Sonnet 5 | medium | /feature | ✅ |
 | 5 | Privacy masking + sweep | F18 N1 F16 F17 | Sonnet 5 | low | delegate | ✅ |
-| 6 | Leftovers, final re-verify, close the audit | L1… | Opus 5 | medium | /feature | ⬜ |
+| 6 | Leftovers, final re-verify, close the audit | L1… | Opus 5 | medium | /feature | ✅ |
 
 Legend: ⬜ not started · 🔄 in progress · ✅ DONE.
 
@@ -645,7 +645,7 @@ reproducible headless.
 
 ---
 
-## Session 6 — Leftovers, final re-verify, close the audit (L1…) — ⬜
+## Session 6 — Leftovers, final re-verify, close the audit (L1…) — ✅
 
 **Model:** Opus 5 · **Effort:** medium · **Mode:** /feature
 
@@ -690,8 +690,54 @@ heading, write the "Leftover triage" list (with reasons) and any new leftovers
 under Session 6, commit and push. Report honestly what is tested vs not.
 ```
 
-**Leftovers:**
+**Leftovers:** (landed on `main` 2026-09-15, merge `2f8f1a65b`)
 
-- _(filled in by the session)_
+- **Shipped (the "fix now" items).** L26: `ui/confirm-dialog.tsx` is labelled by its
+  `<h2>` (`aria-labelledby`, `useId`), no `aria-label` copy; test
+  `src/components/ui/confirm-dialog.test.tsx`. L23 (1): `publicTagline` in
+  `src/lib/characters/characters.ts` hides the "No description provided."
+  placeholder in the `/c/` hero (`character-profile.tsx`) and its meta description
+  (`page.tsx`); test `src/lib/characters/public-tagline.test.ts`. L23 (3): the
+  reaction bar's empty hint is `text-muted-foreground` (was `/60`), shared with the
+  lightbox; measured 7.25:1 in dark mode.
+- **Verified in the browser:** the whole §4 list, recorded under the audit's
+  "Re-verified 2026-09-15" (own server :3030, 1280×900 + 375×812, guest AND signed
+  in). It also covers L3's Branch half, L4, L16's tombstone half, L25 and L27.
+  Seeded one published story + one highlight reaction on Amara Sterling for Branch
+  from here; deleted afterwards and view counts restored (no new `entity_view` rows).
+- **Not verified:** the no-description tagline in the browser (no published
+  character without a description in the dev DB; unit test only); light-theme hint
+  contrast (computed from the tokens as about 4.5:1, not measured); tablet widths;
+  a real touch pointer; Firefox (L24).
+- **L28** · **Discord nudge vs. the dialog stack (observed, not reproducible with a
+  pointer).** In the first signed-in 1280 run the "Join the Char Discord" nudge
+  (`src/components/discord-invite-modal.tsx`) was already open when the check
+  script `.click()`ed the grid card THROUGH its backdrop. The sheet then registered
+  above the nudge in `lib/hooks/dialog-stack.ts` while painting below it (z 60 < 70),
+  so Escape closed the sheet and left the nudge up. A pointer cannot click through
+  the backdrop, and a nudge that opens after the sheet (its pathname re-ask)
+  registers on top, so no real flow reaches this. If one ever does, see the
+  `ponytail:` note in `dialog-stack.ts`.
 
-**Leftover triage:** _(filled in by Session 6)_
+**Leftover triage:**
+
+- **L1, L2, L8, L9, L14, L15, L18, L21** — records of what shipped and what was verified; nothing to do.
+- **L3** — Branch half covered by the Session 6 re-verify (on top and masked, signed in, 1280 + 375). Touch `PickerSheet` half left: headless Chromium cannot emulate `pointer: coarse`; the jsdom coarse-pointer test covers it.
+- **L4** — no change, test artifact: the script clicked the hidden `hidden sm:flex` desktop twin. Re-verified: a real click on the visible square, then Escape, restores focus to it.
+- **L5** — left. The `session-pill.tsx` guard is not redundant (the rename input's Escape handler doesn't `preventDefault`, so removing the guard closes the menu while cancelling a rename). The zen and `character-sheet.tsx` guards are chat-room surfaces outside this feature; deleting them gains nothing a user can see.
+- **L6** — left: documented ceiling, no call site reaches it.
+- **L7** — left: out of scope; those literals live inside the shell's own stacking context.
+- **L10** — left: needs a seeded remix chain; `/c/` links are covered by the `route-modal.test.tsx` unit test.
+- **L11** — already fixed (BACKLOG row 27).
+- **L12** — left: acceptable; the element focus would return to (the grid card) is unmounted.
+- **L13** — left by design: a Back step per character is what the audit calls "arguably correct" (F8).
+- **L16** — tombstone half verified: the ✕ intersects nothing over `8mdsvmjdgxqy` in the overlay, so no padding change. Rest left: throttled network, 640–1024 px, and the owner's Edit slot / remix badge need an owner account with a remix or real devices.
+- **L17** — 404 half left: an app-wide `src/app/not-found.tsx` (with the shell) is a design decision outside this feature. Focus half is L4.
+- **L19, L20** — decisions already recorded (N2 no change, N3 "more" → About).
+- **L22** — left: native tooltip painting and a real touch pointer can't be observed headless; the legacy chip in the overlay is the same server component the page verified.
+- **L23** — (1) fixed, (3) fixed; (2) left: deliberate (one element, no JS).
+- **L24** — left: needs a manual Firefox check with classic scrollbars (macOS "Show scroll bars: Always"): press the sheet's scrollbar track and confirm it stays open.
+- **L25** — covered by the re-verify: narrow Share and Branch dialogs carry `ph-no-capture`, the tombstone `<main>` too.
+- **L26** — fixed.
+- **L27** — covered by the re-verify (signed in and 375×812).
+- **L28** — left, see above.
