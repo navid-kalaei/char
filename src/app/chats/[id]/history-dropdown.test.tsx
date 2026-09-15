@@ -38,8 +38,8 @@ afterEach(() => {
 });
 
 const chats: SiblingChatRef[] = [
-  { id: "u1", shortId: "cht1", title: "The lighthouse", updatedAt: 2, isActive: true, isEmpty: false },
-  { id: "u2", shortId: "cht2", title: "Older one", updatedAt: 1, isActive: false, isEmpty: false },
+  { id: "u1", shortId: "cht1", title: "The lighthouse", updatedAt: 2, isActive: true, isEmpty: false, preview: "You: see you at dusk" },
+  { id: "u2", shortId: "cht2", title: "Older one", updatedAt: 1, isActive: false, isEmpty: false, preview: "" },
 ];
 
 function renderChip(variant: "chip" | "scrim" = "chip") {
@@ -67,6 +67,15 @@ describe("the split history chip", () => {
     // The dropdown keeps its own "+ New chat" row as the secondary door.
     expect(screen.getByRole("menuitem", { name: "+ New chat" })).toBeTruthy();
     expect(apiSend).not.toHaveBeenCalled();
+  });
+
+  it("rows carry the server's one-line preview (B4), and none when it is empty", () => {
+    renderChip();
+    openHistory();
+    const previews = screen.getAllByTestId("history-row-preview");
+    expect(previews.map((p) => p.textContent)).toEqual(["You: see you at dusk"]);
+    // ph-no-capture: the content portals to <body>, out of the room's block.
+    expect(screen.getByRole("menu")).toHaveClass("ph-no-capture");
   });
 
   it("`+` starts a new chat via the new-chat API and navigates to it", async () => {

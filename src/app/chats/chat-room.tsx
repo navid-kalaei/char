@@ -20,6 +20,7 @@ import {
   type ChatSession,
 } from "@/lib/chat/chats";
 import { isChatDeleted } from "@/lib/chat/chat-trash";
+import { previewFor } from "@/lib/chat/chat-preview";
 import {
   lorebookByRef,
   lorebooksForCharacter,
@@ -323,6 +324,9 @@ export async function ChatRoom({ lineageId, requestedChatId }: ChatRoomProps) {
           updatedAt: lastActivityAt(c),
           isActive: c.id === chat.id,
           isEmpty: !c.messages.some((m) => m.role === "user"),
+          // B4: one line of the last message, so same-titled sessions differ.
+          // Clipped here, not by the client — the list carries every sibling.
+          preview: clipPreview(previewFor(c, character.name, userName).preview, HISTORY_PREVIEW_CHARS),
         }))}
         // Everything the switcher dialog needs, as one plain object. No secrets
         // cross to the client — saved connections are a slim view
@@ -365,8 +369,12 @@ async function modelDisplayName(source: string, model: string): Promise<string> 
   return catalog.find((m) => m.id === model)?.name || model;
 }
 
-/** One line's worth of a message for the publish preview card. */
-function clipPreview(text: string): string {
+/** A history-dropdown row's preview: one line in a 18rem menu, CSS truncates
+ *  the rest — this only bounds the payload. */
+const HISTORY_PREVIEW_CHARS = 90;
+
+/** One line's worth of a message for the publish preview card / history rows. */
+function clipPreview(text: string, max = 160): string {
   const flat = text.replace(/\s+/g, " ").trim();
-  return flat.length > 160 ? `${flat.slice(0, 159)}…` : flat;
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
