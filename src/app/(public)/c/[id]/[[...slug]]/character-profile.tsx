@@ -60,6 +60,7 @@ import { FavoriteStar } from "@/components/community/favorite-star";
 import { AttributionChip, type Attribution } from "@/components/community/attribution-chip";
 import { Tombstone, tombstoneLabel } from "@/components/community/tombstone";
 import { ReactionBar } from "@/components/community/reaction-bar";
+import { GuestStrip } from "@/components/community/guest-strip";
 import { RemixBadge } from "@/components/community/remix-badge";
 import { CharacterCtaDock, CharacterHeroCtas } from "@/components/community/character-hero-ctas";
 import { ReportMenu } from "@/components/community/report-modal";
@@ -131,6 +132,8 @@ const DATE_FORMAT_FULL = new Intl.DateTimeFormat("en-US", {
   year: "numeric",
 });
 const NUMBER_FORMAT = new Intl.NumberFormat("en-US", { notation: "compact" });
+/** The About section's id — the clamped tagline's "more" jumps here (audit N3). */
+const ABOUT_ANCHOR = "about";
 /** The mobile art header's "‹" — one look whether it is a link home or a close. */
 export const ART_BACK_CLASS =
   "flex h-9 w-9 items-center justify-center rounded-lg border border-border/70 bg-background/70 text-lg text-foreground backdrop-blur pointer-coarse:h-11 pointer-coarse:w-11";
@@ -303,6 +306,11 @@ export async function CharacterProfile({
     ] as Array<[string, string | undefined]>
   ).filter((s): s is [string, string] => Boolean(s[1]?.trim()));
   const [firstAbout, ...restAbout] = aboutSections;
+  // Audit N3: a tagline ending in "…" is the description's READ-TIME clamp
+  // (`clampProse`/`shorten` in lib/characters/characters.ts — never stored).
+  // About renders that description whole right below, so the hero points there
+  // instead of repeating the full text in place.
+  const taglineClamped = tagline.endsWith("…") && firstAbout !== undefined;
   // §01's "Opening line · preview": the greeting in chat typography. Macros
   // resolved the same way the chat does ({{user}} reads as "you" to a visitor).
   const openingLine = applyTemplating(character.firstMessage, character.name, "you").trim();
@@ -342,24 +350,8 @@ export async function CharacterProfile({
           overlay ? "sm:pb-6 sm:pt-16" : "pb-28 sm:pt-8",
         )}
       >
-        {/* §03: the guest strip — the page is fully readable logged out, and
-            the way in never costs the page. */}
-        {!viewerId ? (
-          <div className="-mx-4 -mt-4 mb-4 flex items-center gap-3 border-b border-primary/25 bg-primary/10 px-4 py-2.5 sm:mx-0 sm:mt-0 sm:mb-6 sm:rounded-xl sm:border lg:mx-0">
-            <p className="flex-1 text-xs text-foreground/85">
-              You’re browsing as a guest — the page is fully readable.
-            </p>
-            {/* A quiet LINK, not a filled button — owner ruling on open
-                question 16: with the guest sidebar's Sign in and the blue Start
-                chat on the same screen, this strip must not be a third primary. */}
-            <Link
-              href={`/login?next=${encodeURIComponent(canonicalPath)}`}
-              className="text-xs font-semibold text-primary underline underline-offset-2 transition-colors hover:text-primary/80"
-            >
-              Sign in
-            </Link>
-          </div>
-        ) : null}
+        {/* §03: the guest strip — page presentation only (audit F7). */}
+        <GuestStrip signedIn={!!viewerId} overlay={overlay} returnTo={canonicalPath} />
 
         {/* ── Hero (hi-fi §01/§02): portrait · name · tagline · attribution ·
             tags · stats · Start chat. Everything above the fold. ── */}
@@ -526,6 +518,20 @@ export async function CharacterProfile({
               {tagline ? (
                 <p className="max-w-xl text-[15px] leading-relaxed text-muted-foreground">
                   {tagline}
+                  {taglineClamped ? (
+                    <>
+                      {" "}
+                      {/* `replace`: jumping within the sheet is not a history
+                          step (the F8 rule — one Escape still closes it). */}
+                      <Link
+                        href={`#${ABOUT_ANCHOR}`}
+                        replace
+                        className="whitespace-nowrap text-[13px] font-medium text-primary hover:underline"
+                      >
+                        more
+                      </Link>
+                    </>
+                  ) : null}
                 </p>
               ) : null}
             </div>
@@ -612,6 +618,8 @@ export async function CharacterProfile({
               mine={reactions.mine}
               signedIn={!!viewerId}
               returnTo={canonicalPath}
+              // Audit F9: a fresh character's bare dashed "+" read as a leftover.
+              emptyHint="React"
             />
           </div>
         </section>
@@ -620,7 +628,7 @@ export async function CharacterProfile({
             two columns, the opening line previews in chat typography, and
             everything prompt-shaped stays behind the expander) ── */}
         {firstAbout || openingLine ? (
-          <section className="mt-10 border-t pt-6">
+          <section id={ABOUT_ANCHOR} className="mt-10 border-t pt-6">
             <div className="mb-3 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
               <h2 className="text-sm font-semibold">About</h2>
             </div>

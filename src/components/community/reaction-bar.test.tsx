@@ -80,6 +80,42 @@ describe("ReactionBar picker by pointer type", () => {
   });
 });
 
+// ── The character mount's empty hint (overlay audit F9) ─────────────────────
+//
+// A fresh character used to show only a dashed "+" that read as a leftover.
+// The profile passes emptyHint="React"; it must go the moment any pill exists.
+
+describe("ReactionBar emptyHint (character mount)", () => {
+  it("no reactions: the hint sits beside the +", () => {
+    stubPointer(false);
+    render(<ReactionBar {...props} emptyHint="React" />);
+    expect(screen.getByRole("button", { name: "Add a reaction" })).toBeInTheDocument();
+    expect(screen.getByText("React")).toBeInTheDocument();
+  });
+
+  it("any counted reaction: no hint", () => {
+    stubPointer(false);
+    render(<ReactionBar {...props} counts={{ "♥": 1 }} emptyHint="React" />);
+    expect(screen.getByRole("button", { name: /^like — 1 reactions/ })).toBeInTheDocument();
+    expect(screen.queryByText("React")).toBeNull();
+  });
+
+  it("guest picks a glyph: inline sign-in prompt, count unchanged", () => {
+    stubPointer(false);
+    render(<ReactionBar {...props} signedIn={false} returnTo="/c/abc/name" emptyHint="React" />);
+    fireEvent.click(screen.getByRole("button", { name: "Add a reaction" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "React with like" }));
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("Sign in to react.");
+    expect(within(status).getByRole("link", { name: "Sign in" })).toHaveAttribute(
+      "href",
+      "/login?next=%2Fc%2Fabc%2Fname",
+    );
+    // Nothing was optimistically counted for a guest.
+    expect(screen.queryByRole("button", { name: /^like — / })).toBeNull();
+  });
+});
+
 // ── Picker inside the Discover character overlay (audit RC2 / RC3) ──────────
 //
 // The overlay is a `useDialogChrome` modal; the picker opens INSIDE it. Escape
