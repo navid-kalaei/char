@@ -7,6 +7,7 @@ import {
   CircleDot,
   CircleDashed,
   Eye,
+  MoreHorizontal,
   Pencil,
   RefreshCw,
   Sparkles,
@@ -16,6 +17,13 @@ import {
 import { SwipePill } from "@/components/ui/swipe-pill";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
 import { MessageContent } from "@/components/message-content";
 import { IconButton } from "@/components/ui/icon-button";
@@ -97,7 +105,8 @@ interface RowActions {
   onRemember?: () => void;
 }
 
-/** Desktop hover bar: labeled primary actions + icon-only hide/delete. */
+/** Desktop hover bar (audit T1): the primary actions that apply, labelled, then
+ *  a per-message ⋯ for the rest — the same order as the long-press sheet. */
 function HoverActionBar({
   message,
   actions,
@@ -112,15 +121,17 @@ function HoverActionBar({
     // delay-300 / group-hover:delay-0: appears instantly, lingers on exit — the
     // bar sits flush with the row's bottom edge, so an instant fade made it
     // vanish the moment the pointer overshot into the gap between messages.
-    <div className="flex items-center gap-0.5 rounded-9 border bg-card p-0.5 text-muted-foreground opacity-0 transition-opacity delay-300 focus-within:opacity-100 focus-within:delay-0 group-hover:opacity-100 group-hover:delay-0 pointer-coarse:hidden">
+    // has-[[data-state=open]]: the ⋯ menu portals out of the row, so hover and
+    // focus-within both leave it; the open trigger keeps the bar up.
+    <div
+      data-testid="hover-action-bar"
+      className="flex items-center gap-0.5 rounded-9 border bg-card p-0.5 text-muted-foreground opacity-0 transition-opacity delay-300 focus-within:opacity-100 focus-within:delay-0 group-hover:opacity-100 group-hover:delay-0 has-[[data-state=open]]:opacity-100 has-[[data-state=open]]:delay-0 pointer-coarse:hidden"
+    >
       {actions.onRegenerate ? (
         <button type="button" className={label} onClick={actions.onRegenerate} disabled={disabled}>
           <RefreshCw className="h-3 w-3" /> regenerate
         </button>
       ) : null}
-      <button type="button" className={label} onClick={actions.onBeginEdit} disabled={disabled}>
-        <Pencil className="h-3 w-3" /> edit
-      </button>
       {actions.onContinue ? (
         <button
           type="button"
@@ -143,30 +154,42 @@ function HoverActionBar({
           <Sparkles className="h-3 w-3 text-remix" /> image
         </button>
       ) : null}
-      {actions.onRemember ? (
-        <button type="button" className={label} onClick={actions.onRemember} disabled={disabled}>
-          <CircleDot className="h-3 w-3" /> remember
-        </button>
-      ) : null}
-      <IconButton
-        aria-label={message.hidden ? "Show in story" : "Hide from story"}
-        title={message.hidden ? "Show in story" : "Hide from story (the model won't see this message)"}
-        onClick={actions.onToggleHidden}
-        disabled={disabled}
-        className="h-6 w-6"
-        data-testid="toggle-hidden"
-      >
-        {message.hidden ? <Eye className="h-3 w-3" /> : <CircleDashed className="h-3 w-3" />}
-      </IconButton>
-      <IconButton
-        aria-label="Delete from here"
-        title="Delete from here"
-        className="h-6 w-6 hover:bg-destructive/10 hover:text-destructive"
-        onClick={actions.onDeleteFrom}
-        disabled={disabled}
-      >
-        <Trash2 className="h-3 w-3" />
-      </IconButton>
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <IconButton
+            aria-label="More actions"
+            title="More actions"
+            disabled={disabled}
+            className="h-6 w-6"
+            data-testid="message-overflow"
+          >
+            <MoreHorizontal className="h-3.5 w-3.5" />
+          </IconButton>
+        </DropdownMenuTrigger>
+        {/* ph-no-capture: the content portals past the room's replay block. */}
+        <DropdownMenuContent align="start" className="ph-no-capture min-w-44">
+          <DropdownMenuItem onSelect={actions.onBeginEdit}>
+            <Pencil className="h-3.5 w-3.5" /> Edit
+          </DropdownMenuItem>
+          {actions.onRemember ? (
+            <DropdownMenuItem onSelect={actions.onRemember}>
+              <CircleDot className="h-3.5 w-3.5" /> Remember
+            </DropdownMenuItem>
+          ) : null}
+          <DropdownMenuItem
+            onSelect={actions.onToggleHidden}
+            title={message.hidden ? undefined : "The model won't see this message"}
+            data-testid="toggle-hidden"
+          >
+            {message.hidden ? <Eye className="h-3.5 w-3.5" /> : <CircleDashed className="h-3.5 w-3.5" />}
+            {message.hidden ? "Show in story" : "Hide from story"}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem variant="destructive" onSelect={actions.onDeleteFrom}>
+            <Trash2 className="h-3.5 w-3.5" /> Delete from here
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   );
 }
@@ -211,9 +234,6 @@ function ActionSheet({
             <RefreshCw className="h-4 w-4" /> Regenerate reply
           </button>
         ) : null}
-        <button type="button" className={row} onClick={run(actions.onBeginEdit)}>
-          <Pencil className="h-4 w-4" /> Edit message
-        </button>
         {actions.onContinue ? (
           <button type="button" className={row} onClick={run(actions.onContinue)}>
             <StepForward className="h-4 w-4" /> Continue reply
@@ -224,6 +244,10 @@ function ActionSheet({
             <Sparkles className="h-4 w-4 text-remix" /> Make an image of this scene
           </button>
         ) : null}
+        {/* Primary first, then the desktop ⋯ overflow's rows, in its order (T1). */}
+        <button type="button" className={row} onClick={run(actions.onBeginEdit)}>
+          <Pencil className="h-4 w-4" /> Edit message
+        </button>
         {actions.onRemember ? (
           <button type="button" className={row} onClick={run(actions.onRemember)}>
             <CircleDot className="h-4 w-4" /> Remember this
@@ -401,7 +425,8 @@ export function MessageRow({
       className="group flex max-w-[92%] items-start gap-2.5 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none] lg:max-w-[88%] lg:gap-3 zen:max-w-full"
       {...longPress}
     >
-      <Avatar className={cn("mt-0.5 h-6 w-6 lg:h-[30px] lg:w-[30px]", ZEN_FADE_LABEL)}>
+      {/* T3: at lg+ the portrait column already shows this face; name only. */}
+      <Avatar className={cn("mt-0.5 h-6 w-6 lg:hidden", ZEN_FADE_LABEL)}>
         <AvatarImage src={avatarPath} alt={characterName} />
         <AvatarFallback>{characterName.slice(0, 2).toUpperCase()}</AvatarFallback>
       </Avatar>
