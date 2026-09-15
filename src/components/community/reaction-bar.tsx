@@ -268,7 +268,7 @@ export function ReactionBar({
         ) : null}
 
         {emptyHint && shown.length === 0 ? (
-          <span className="min-w-0 truncate text-[10px] text-muted-foreground/60">
+          <span className="min-w-0 truncate text-[10px] text-muted-foreground">
             {emptyHint}
           </span>
         ) : null}
