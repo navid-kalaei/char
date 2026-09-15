@@ -597,6 +597,8 @@ export async function CharacterProfile({
               mine={reactions.mine}
               signedIn={!!viewerId}
               returnTo={canonicalPath}
+              // Audit F9: a fresh character's bare dashed "+" read as a leftover.
+              emptyHint="React"
             />
           </div>
         </section>
