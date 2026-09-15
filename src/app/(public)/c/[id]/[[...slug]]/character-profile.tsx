@@ -132,6 +132,8 @@ const DATE_FORMAT_FULL = new Intl.DateTimeFormat("en-US", {
   year: "numeric",
 });
 const NUMBER_FORMAT = new Intl.NumberFormat("en-US", { notation: "compact" });
+/** The About section's id — the clamped tagline's "more" jumps here (audit N3). */
+const ABOUT_ANCHOR = "about";
 /** The mobile art header's "‹" — one look whether it is a link home or a close. */
 export const ART_BACK_CLASS =
   "flex h-9 w-9 items-center justify-center rounded-lg border border-border/70 bg-background/70 text-lg text-foreground backdrop-blur pointer-coarse:h-11 pointer-coarse:w-11";
@@ -304,6 +306,11 @@ export async function CharacterProfile({
     ] as Array<[string, string | undefined]>
   ).filter((s): s is [string, string] => Boolean(s[1]?.trim()));
   const [firstAbout, ...restAbout] = aboutSections;
+  // Audit N3: a tagline ending in "…" is the description's READ-TIME clamp
+  // (`clampProse`/`shorten` in lib/characters/characters.ts — never stored).
+  // About renders that description whole right below, so the hero points there
+  // instead of repeating the full text in place.
+  const taglineClamped = tagline.endsWith("…") && firstAbout !== undefined;
   // §01's "Opening line · preview": the greeting in chat typography. Macros
   // resolved the same way the chat does ({{user}} reads as "you" to a visitor).
   const openingLine = applyTemplating(character.firstMessage, character.name, "you").trim();
@@ -511,6 +518,20 @@ export async function CharacterProfile({
               {tagline ? (
                 <p className="max-w-xl text-[15px] leading-relaxed text-muted-foreground">
                   {tagline}
+                  {taglineClamped ? (
+                    <>
+                      {" "}
+                      {/* `replace`: jumping within the sheet is not a history
+                          step (the F8 rule — one Escape still closes it). */}
+                      <Link
+                        href={`#${ABOUT_ANCHOR}`}
+                        replace
+                        className="whitespace-nowrap text-[13px] font-medium text-primary hover:underline"
+                      >
+                        more
+                      </Link>
+                    </>
+                  ) : null}
                 </p>
               ) : null}
             </div>
@@ -607,7 +628,7 @@ export async function CharacterProfile({
             two columns, the opening line previews in chat typography, and
             everything prompt-shaped stays behind the expander) ── */}
         {firstAbout || openingLine ? (
-          <section className="mt-10 border-t pt-6">
+          <section id={ABOUT_ANCHOR} className="mt-10 border-t pt-6">
             <div className="mb-3 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
               <h2 className="text-sm font-semibold">About</h2>
             </div>
