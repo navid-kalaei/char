@@ -266,7 +266,8 @@ ignores these rules opens a hole**. Full detail + rationale:
 >   since 2026-08-26 it just mounts `AppShell`, which renders the full sidebar
 >   signed-in or the GUEST sidebar logged-out (public destinations + teasers +
 >   auth CTAs, per-user chrome and authed hooks off — `guest` prop on `AppNav`);
->   Discover (`/`), `/u/[handle]`, `/c`, `/s`, `/p`, `/i`, `/t` all mount it), `chats/(index)/layout.tsx`
+>   Discover (`/`), `/u/[handle]`, `/c`, `/s`, `/p`, `/i`, `/t` and the app-wide
+>   404 `src/app/not-found.tsx` all mount it), `chats/(index)/layout.tsx`
 >   (the full shell for `/chats` + `/chats/import`) and `images/(index)/layout.tsx`
 >   (My images) — both via `AppShell` — then the rail mounts: `chats/[id]/layout.tsx`
 >   (forced `variant="rail"`: 64px icon rail, no mobile chrome — chat's art

@@ -46,7 +46,7 @@ studio's rail copy, `PublicShell`'s signed-in copy). The mounts:
 | File | Covers | Variant |
 | --- | --- | --- |
 | `src/app/(app)/layout.tsx` (via `AppShell`) | every authenticated page except `/`, `/u/*`, `/chats/*`, `/images/*` and `/studio/*` | `full` |
-| `src/components/public-shell.tsx` (`PublicShell`) | every public page, BOTH states — `/` (Discover), `/u/[handle]`, `/c`, `/s`, `/p`, `/i`, `/t`. Logged out this is the GUEST shell (see below) | `full` |
+| `src/components/public-shell.tsx` (`PublicShell`) | every public page, BOTH states — `/` (Discover), `/u/[handle]`, `/c`, `/s`, `/p`, `/i`, `/t`, and the app-wide 404 (`src/app/not-found.tsx` — every `notFound()` and unmatched route). Logged out this is the GUEST shell (see below) | `full` |
 | `src/app/chats/(index)/layout.tsx` (via `AppShell`) | `/chats`, `/chats/import` | `full` |
 | `src/app/images/(index)/layout.tsx` (via `AppShell`) | `/images` (My images) | `full` |
 | `src/app/images/[ref]/layout.tsx` (via `RailShell`) | `/images/[ref]` — the private image viewer; same posture as the signed-in `/i/[id]` (in flow beside the rail on desktop, full-bleed on phones, `AppFooter` skips it via `isMyImagePage`) | `rail` (forced) |
