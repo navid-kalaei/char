@@ -1,8 +1,12 @@
 # Discover character overlay — audit & fix reference (2026-09-14)
 
-**Status:** open — Session 1 (RC2 RC3 F1 F2 F12), Session 2 (RC1 F3 F4-link F5) and Session 3 (F6 F8 F11 F13 F14 F15) Session 4 (F7 F9 F10 N2 N3 + the F4 legacy hint) and Session 5 (F18 N1 F16 F17) landed on `main` 2026-09-15; Session 6 (leftovers, final re-verify) is open. Findings verified on `main` at `eed8441a4` against the local dev
+**Status:** ✅ SHIPPED (2026-09-15) — see the execution sessions
+([`discover-character-overlay-execution-sessions.md`](discover-character-overlay-execution-sessions.md)):
+Sessions 1–5 fixed every ID below, Session 6 triaged their leftovers (L1–L28) and
+re-verified §4 in the browser. Findings verified on `main` at `eed8441a4` against the local dev
 server, as a **logged-out guest**, at 1280×900 and 375×812, plus a simulated
-signed-in header (guest strip hidden via DOM). Nothing here has been fixed yet.
+signed-in header (guest strip hidden via DOM). The findings below describe `main`
+as it was at audit time, before any fix.
 This file is the source of truth for the fix slice: each finding says exactly
 what was observed, why it happens (with file references), and the recommended
 fix. Where a finding was NOT measured and is derived from reading code alone, it
@@ -325,6 +329,33 @@ F11    : scroll [data-route-modal] to bottom → the fixed bar's bottom (884) is
 F13    : at 375×812 after open, document.activeElement === document.body  ⇒ bug
 ```
 
+**Re-verified 2026-09-15 (Session 6)** — own server :3030, Amara Sterling (one
+published story + one highlight reaction seeded for the pass and deleted after),
+1280×900 and 375×812, guest AND signed in. No check reproduced its bug:
+
+- `open` — pass in all four runs: a script click on the hydrated grid's card →
+  `[data-route-modal]`, dialog label "Amara Sterling".
+- `RC1` — pass ×4: tag chip → `/t/dollification`, no `[data-route-modal]`, body
+  `overflow` `""`; Back → `/` at the grid's pre-open `scrollY` (400).
+- `RC2` — pass ×4: the Remix dialog is `z-index` 70 over the sheet's 60 and
+  `elementFromPoint` on its `<h2>` lands inside it. Same for Share at 375 (masked)
+  and Branch from here, signed in at 1280 and 375 (masked).
+- `RC3` — pass: Escape with Remix open closes only Remix (×4, pathname stays
+  `/c/…`); with the "+" picker open (7 menuitems) closes only the picker (×3).
+- `F6` — pass: ✕ at x 1039–1075, y 45–81; signed in, "More options for this
+  character" at x 1029–1061, y 99–131, no intersection. No guest strip in the
+  overlay (F7), and the ✕ intersects no link, button or heading in `<main>`, also
+  over a deleted character's stub (`8mdsvmjdgxqy`) in the overlay.
+- `F8` — pass ×4: `gallery:sort:new` leaves `history.length` unchanged; ONE Escape → `/`.
+- `F11` — pass: at 1280 the sticky dock is 777–843, inside the panel's bottom (868);
+  at 375 it is 747–812 and the comments end at 723.
+- `F13` — pass: at 375 focus is on "Back to Discover", guest and signed in
+  (Close at 1280).
+- Also checked: at 375 a real click on the visible Remix square, then Escape,
+  puts focus back on that square (L4). The "React" hint measures 7.25:1 in dark
+  mode (L23). A soft push to a bad id shows the 404, not a stuck skeleton. One
+  observation became leftover L28 (the Discord nudge ordering).
+
 Add these as assertions to the fix slice's `test:*` suite (a jsdom test can cover
 RC3 and F13 with the hooks; RC1/RC2 need the `/browse` pass or Playwright).
 
@@ -359,6 +390,6 @@ on the scrollbar, **N2** the lone "1 view" stat, **N3** the truncated tagline.
 | N2 | Lone "1 view" stat on a fresh character | 4 | [x] (no change — never self-counted) |
 | N3 | Truncated hero tagline with no expand | 4 | [x] ("more" → About) |
 | F18 | `ph-no-capture` missing on the profile surface | 5 | [x] |
-| N1 | Backdrop click on the scrollbar can dismiss the sheet (Firefox) | 5 | [x] |
+| N1 | Backdrop click on the scrollbar can dismiss the sheet (Firefox) | 5 | [x] (manual Firefox check still open — triage L24) |
 | F16 | Guest sign-in lands on the full page, not back on the sheet | 5 (documented, not built) | [x] (documented) |
 | F17 | Reload turns the sheet into a page (by design; document it) | 5 | [x] |

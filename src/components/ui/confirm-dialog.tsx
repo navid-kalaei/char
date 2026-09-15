@@ -46,6 +46,7 @@ export function ConfirmDialog({
 
   // `locked: busy` — a dialog mid-action must not vanish under Escape.
   const cardRef = useDialogChrome<HTMLDivElement>(open, onCancel, { locked: busy });
+  const titleId = React.useId();
 
   if (!mounted || !open) return null;
 
@@ -53,7 +54,9 @@ export function ConfirmDialog({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={title}
+      // Labelled BY the <h2>, never a copy of it (same rule as ui/modal): a
+      // title can carry user content, and replay masks text but not attributes.
+      aria-labelledby={titleId}
       // stopPropagation: a portal leaves the DOM tree but NOT the React tree, so
       // a backdrop click still bubbles to whatever rendered this. ChatActions
       // mounts it inside a row that is wrapped in a <Link>, where dismissing the
@@ -73,7 +76,9 @@ export function ConfirmDialog({
           size === "lg" ? "max-w-lg" : "max-w-md"
         )}
       >
-        <h2 className="text-lg font-semibold">{title}</h2>
+        <h2 id={titleId} className="text-lg font-semibold">
+          {title}
+        </h2>
         {description ? (
           <div className="mt-2 text-sm text-muted-foreground">{description}</div>
         ) : null}

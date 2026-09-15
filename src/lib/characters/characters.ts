@@ -340,6 +340,13 @@ function idFromAvatar(avatar: string): string {
  * hero) can detect and suppress it. */
 export const NO_DESCRIPTION = "No description provided.";
 
+/** The tagline a PUBLIC surface shows (the `/c/` hero, its meta description).
+ * The placeholder is our words, not the creator's, so it reads as "" there —
+ * the private chat rail keeps it (overlay audit L23). */
+export function publicTagline(c: { shortDescription: string; summary: { blurb: string } }): string {
+  return c.shortDescription === NO_DESCRIPTION ? "" : c.shortDescription || c.summary.blurb;
+}
+
 function toCharacter(entry: StCharacterEntry, archived = false): Character {
   const d = entry.data ?? {};
   const description = d.description ?? entry.description ?? "";

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { PublicShell } from "@/components/public-shell";
 import { characterUrl } from "@/lib/community/urls";
 import { ogMetadata } from "@/lib/community/og";
+import { publicTagline } from "@/lib/characters/characters";
 import {
   CharacterProfile,
   resolveCard,
@@ -35,11 +36,11 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
   }
   const character = await resolveCard(row);
   if (!character) notFound();
-  const blurb = character.shortDescription || character.summary.blurb || character.description;
+  const blurb = publicTagline(character) || character.description;
 
   return {
     title: `${character.name} — Character · Char`,
-    description: blurb.length > 160 ? `${blurb.slice(0, 157)}…` : blurb,
+    description: blurb.length > 160 ? `${blurb.slice(0, 157)}…` : blurb || undefined,
     alternates: { canonical: characterUrl(row.publicId, character.name) },
     ...ogMetadata("c", row.publicId),
   };

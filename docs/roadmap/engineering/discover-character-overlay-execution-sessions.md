@@ -142,7 +142,7 @@ and push the doc updates too. Report honestly what is tested vs not.
 
 **Leftovers:** (landed on `main` 2026-09-15, merge `28e15ae02`)
 
-- **Shipped shape.** ONE stacking ladder as static `@utility` tokens in
+- **L1** · **Shipped shape.** ONE stacking ladder as static `@utility` tokens in
   `src/app/globals.css` (`z-shell` 50 < `z-overlay` 60 < `z-dialog` 70 <
   `z-consent` 100; Tailwind v4 has no z-index theme namespace) — every
   `createPortal`/Radix-portal surface is `z-dialog`, the rail overlay + "More"
@@ -153,7 +153,7 @@ and push the doc updates too. Report honestly what is tested vs not.
   Guard: `scripts/z-layer-guard.mjs` (`test:z-layers`, in `test:guards`).
   Tests: `src/lib/hooks/dialog-stack.test.tsx` (12), two picker-over-overlay
   cases in `src/components/community/reaction-bar.test.tsx`.
-- **Verified in the browser** (own server :3030, guest + signed in, 1280×900 +
+- **L2** · **Verified in the browser** (own server :3030, guest + signed in, 1280×900 +
   375×812): Remix/Report/Share dialogs at z 70 over the z 60 sheet with a passing
   `elementFromPoint` hit-test; Escape closes only the top dialog/popover and
   returns focus to its trigger; real Tab presses cycle Close → Cancel → Remix &
@@ -162,25 +162,25 @@ and push the doc updates too. Report honestly what is tested vs not.
   `overflow` stays `hidden` across a nested open/close and restores to `""`
   when the sheet closes; the page presentation of `/c/[id]` opens/closes Remix,
   Report, Share popover and the reaction picker as before.
-- **Not verified in the browser:** the Branch-from-here dialog (the test
+- **L3** · **Not verified in the browser:** the Branch-from-here dialog (the test
   character has no public-chat highlight for the QA account — `fork-chat.tsx`
   uses the same `ui/modal` + `useDialogChrome` path the jsdom suite covers);
   the touch `PickerSheet` (headless Chromium can't emulate `pointer: coarse` —
   covered by the jsdom coarse-pointer case asserting `z-dialog` + Escape scope).
-- **Discovered, left for Session 3 (F13):** on 375×812 the Remix button found
+- **L4** · **Discovered, left for Session 3 (F13):** on 375×812 the Remix button found
   by aria-label is the `hidden sm:flex` desktop twin, and closing a nested
   dialog restores focus to it, which lands on `<body>` — same root as F13
   (`route-modal.tsx` ✕ is `hidden sm:flex`; `use-dialog-chrome.ts` autofocus).
-- **Redundant now, deliberately untouched:** the hand-rolled "is something on
+- **L5** · **Redundant now, deliberately untouched:** the hand-rolled "is something on
   top" guards — `src/app/chats/[id]/chat-panel.tsx` zen's `[role=dialog]`
   query, `src/app/chats/[id]/character-sheet.tsx` `!lightbox`,
   `src/components/studio/session-pill.tsx` `editingId === null`. The stack makes
-  them no-ops; a later sweep can delete them (**→ L#** candidate for Session 6).
-- **Known ceiling** (`ponytail:` note in `dialog-stack.ts`): two layers whose
+  them no-ops; a later sweep can delete them (**→ L5**, triaged in Session 6).
+- **L6** · **Known ceiling** (`ponytail:` note in `dialog-stack.ts`): two layers whose
   `open` flips true in the SAME React commit register child-first, so a modal
   that MOUNTS already open inside another already-open modal would sit under
   it. No call site does that; nested dialogs open from a click after mount.
-- **Out of scope, still bare literals:** the chat-room's non-portaled
+- **L7** · **Out of scope, still bare literals:** the chat-room's non-portaled
   `max-lg:z-50` drawers (`src/app/chats/[id]/character-sheet.tsx`,
   `gallery-panel.tsx`) and `app-nav.tsx`'s mobile tab bar `z-40` / profile menu
   `absolute z-50` — all inside the shell's own stacking context, never meet the
@@ -266,7 +266,7 @@ updates. Report honestly what is tested vs not.
 
 **Leftovers:** (landed on `main` 2026-09-15, merge `a5bd17e15`)
 
-- **Shipped shape — both audit options, one job each.** `src/components/community/route-modal.tsx`:
+- **L8** · **Shipped shape — both audit options, one job each.** `src/components/community/route-modal.tsx`:
   (1) render guard — `open = isCharacterPage(usePathname())` feeds
   `useDialogChrome(open, …)` and the shell returns `null` when false, so a stale
   `@modal` slot (after a link, or Forward into that entry) releases its
@@ -280,7 +280,7 @@ updates. Report honestly what is tested vs not.
   `src/lib/community/urls.ts`; `urls.test.ts` pins the prefix list against
   `src/app/(public)/` (a new top-level public route fails it). Tests:
   `route-modal.test.tsx` (guard + link cases), `urls.test.ts`.
-- **Verified in the browser** (own server :3030, guest + signed in, 1280×900 +
+- **L9** · **Verified in the browser** (own server :3030, guest + signed in, 1280×900 +
   375×812): tag chip → `/t/…` and creator chip → `/u/…` with no
   `[data-route-modal]`, body overflow `""`, focus on `<body>`, logged as
   `replaceState`; Back → `/` at the grid's pre-open `scrollY` in all four
@@ -291,12 +291,12 @@ updates. Report honestly what is tested vs not.
   keep the sheet (swap); Escape and ✕ return to `/` at the same scroll; the page
   presentation's tag chip is an ordinary push. Story + highlight rows were seeded
   (the dev DB had none) and deleted afterwards.
-- **Not verified in the browser:** a real remix-shelf / lineage `<Link>` (no
+- **L10** · **Not verified in the browser:** a real remix-shelf / lineage `<Link>` (no
   remix rows in the dev DB — the swap was driven with `next.router.push`, and
   `/c/…` links are covered by the unit test); at 375×812 the card and chip taps
   were dispatched with `element.click()`, not a pointer (the card's centre is
   covered by its own gallery-dots pill, so Playwright's pointer click timed out).
-- ✅ **Fixed 2026-09-15 outside the sessions (BACKLOG row 27):** `AppThemeShell` now
+- **L11** · ✅ **Fixed 2026-09-15 outside the sessions (BACKLOG row 27):** `AppThemeShell` now
   renders a zero-height `[data-scroll-anchor]` box before its `display: contents`
   wrapper, so Next's handler has a real first node and scrolls the new page to
   the top. Was: **Discovered, not caused here — the new page keeps the old scroll.** After a soft navigation from a scrolled page the target does not
@@ -306,10 +306,10 @@ updates. Report honestly what is tested vs not.
   on the shell's first node; the body scroll lock was ruled out (`scrollTop = 0`
   and `scrollIntoView` both work under `overflow: hidden`). App-wide, outside
   this session.
-- **Focus lands on `<body>`** of the new page when a link closes the sheet (the
+- **L12** · **Focus lands on `<body>`** of the new page when a link closes the sheet (the
   element `useDialogChrome` would restore — the grid card — is unmounted). Not
   stranded inside a dead dialog; no extra code.
-- **F8 interaction, unchanged:** sheet-to-sheet and sort links still push, so
+- **L13** · **F8 interaction, unchanged:** sheet-to-sheet and sort links still push, so
   after a swap Back/Escape step through each sheet (Session 3 owns F8).
 
 ---
@@ -395,7 +395,7 @@ updates. Report honestly what is tested vs not.
 
 **Leftovers:** (landed on `main` 2026-09-15, merge `d92857c26`)
 
-- **Shipped shape.** F6: `character-profile.tsx` `<main>` gets `sm:pt-16` (and no
+- **L14** · **Shipped shape.** F6: `character-profile.tsx` `<main>` gets `sm:pt-16` (and no
   `pb-28`) in overlay presentation — the ✕ keeps its `absolute top-3` spot on the
   panel. F11: `CharacterCtaDock` (`character-hero-ctas.tsx`) is `position: sticky`
   as the LAST child of `<main>` (sticky can't leave its parent, and the hero
@@ -412,7 +412,7 @@ updates. Report honestly what is tested vs not.
   passes the name (tombstoned/archived keep "Character"). Tests:
   `dialog-stack.test.tsx` (visible autofocus + fallbacks), `sort-switch.test.tsx`,
   `loading.test.tsx`.
-- **Verified in the browser** (own server :3030, 1280×900 + 375×812, guest AND
+- **L15** · **Verified in the browser** (own server :3030, 1280×900 + 375×812, guest AND
   signed in): ✕ rect (y 45–81) intersects nothing — guest strip Sign in starts
   y 108, signed-in ☆/Share/⋯ cluster y 97–134; dialog label "Gianna Moretti";
   after the Public chats sort (and the Comments sort) `history.length` unchanged
@@ -425,12 +425,12 @@ updates. Report honestly what is tested vs not.
   character", `aria-busy`, focus on "‹"/✕, Escape during loading → `/` with the
   scroll lock released and nothing re-opening. Error path: soft push to
   `/c/zzzzzzzzzzzz/nope` shows the skeleton, then the 404 — no stuck skeleton.
-- **Not verified:** a real throttled network (the delay stood in for it);
+- **L16** · **Not verified:** a real throttled network (the delay stood in for it);
   tablet widths between 640 and 1024 px; the owner's Edit slot and a remix badge
   in the ✕ row (the QA account owns no published character with a badge); a
   tombstoned character in the overlay (its own `<main pt-10>` got no overlay
   padding — the ✕ against its stub was not measured).
-- **Observed, not changed (→ L# candidates for Session 6):** the bad-id 404
+- **L17** · **Observed, not changed (triaged in Session 6):** the bad-id 404
   from the overlay is Next's bare default page (no `src/app/not-found.tsx`, no
   shell) — not compared against before this session. Session 1's leftover still
   stands: at 375×812 closing a nested dialog restores focus to the hidden
@@ -515,7 +515,7 @@ updates. Report honestly what is tested vs not.
 
 **Leftovers:** (landed on `main` 2026-09-15, merge `2858f8715`)
 
-- **Shipped shape.** F7: the strip moved to `src/components/community/guest-strip.tsx`
+- **L18** · **Shipped shape.** F7: the strip moved to `src/components/community/guest-strip.tsx`
   (server component; `null` when signed in or `overlay`), copy "Sign in to chat,
   react and comment." + the same quiet Sign-in link. F9: `emptyHint="React"` on
   the character `ReactionBar` mount. F10: `RemixCta square` is the 44px icon-only
@@ -525,14 +525,14 @@ updates. Report honestly what is tested vs not.
   Tests: `guest-strip.test.tsx` (page copy + href, absent in overlay, absent
   signed in), `reaction-bar.test.tsx` (hint with no pills, no hint with a pill,
   guest glyph → "Sign in to react." with the `?next=` link and nothing counted).
-- **N2 — no change: the displayed number never includes this visit.** `row` (with
+- **L19** · **N2 — no change: the displayed number never includes this visit.** `row` (with
   `viewCount`) is read by `resolveCharacter` at the top of the render (and in the
   intercepting page, `cache()`d) BEFORE `recordView` runs. Proven at runtime: a
   guest's first load of a 0-view character rendered no views stat, the reload
   rendered "1 view" (the 24 h dedupe row from the first load). So the audit's
   "1 VIEW" on a fresh character was an earlier visit. Dev DB counter and dedupe
   row restored afterwards. Nothing stored changed.
-- **N3 — DEVIATION from the brief's two options.** The "…" is neither stored nor
+- **L20** · **N3 — DEVIATION from the brief's two options.** The "…" is neither stored nor
   a CSS clamp: it is `clampProse(…, 240)` / `shorten()` in
   `lib/characters/characters.ts`, applied to the description when the card is
   READ (`shortDescription` falls back to `summary.blurb`). About renders that same
@@ -542,7 +542,7 @@ updates. Report honestly what is tested vs not.
   `<Link href="#about" replace>` (server-rendered) jumps to About (`id="about"`).
   Verified in the overlay: `history.length` unchanged, the sheet scrolls About to
   its top, stays open, and ONE Escape still returns to `/`.
-- **Verified in the browser** (own server :3030, 1280×900 + 375×812, guest AND
+- **L21** · **Verified in the browser** (own server :3030, 1280×900 + 375×812, guest AND
   signed in, on Amara Sterling): overlay guest — no strip, focus on Close / "‹";
   page guest — new copy at 1280 and 375; signed in — no strip either way; "React"
   hint beside the "+"; guest "+" → like → "Sign in to react." inline, and
@@ -552,13 +552,13 @@ updates. Report honestly what is tested vs not.
   signed in) Start chat 289 × a 44×44 square with `title`. Legacy chip: the
   creator's handle was set NULL in the dev DB, the chip rendered as a non-link
   `SPAN` with the title, handle restored afterwards.
-- **Not verified:** the native `title` tooltip actually painting (headless
+- **L22** · **Not verified:** the native `title` tooltip actually painting (headless
   screenshots never show it — the attribute was asserted and hovered); the legacy
   chip inside the overlay (only the page was loaded while seeded); widths between
   640 and 1024 px; a real touch pointer (the coarse "+" sheet path is covered by
   the existing jsdom test only); the owner's view (the QA account owns no
   published character).
-- **Observed, not changed (→ L# candidates for Session 6):** (1) *code-derived,
+- **L23** · **Observed, not changed (triaged in Session 6):** (1) *code-derived,
   not seen:* a character with no usable description gets
   `shortDescription = NO_DESCRIPTION` ("No description provided."), which the hero
   would render as its tagline — Discover already suppresses it, the profile does
@@ -625,22 +625,22 @@ reproducible headless.
 
 **Leftovers:**
 
-- **N1 is not verified in a real browser.** Covered by jsdom tests
+- **L24** · **N1 is not verified in a real browser.** Covered by jsdom tests
   (`route-modal.test.tsx`: gutter press, press that started in the panel, a click
   with no press) and by synthetic `pointerdown`/`click` events in the headless
   Chromium pass. Headless Chromium uses overlay scrollbars (`clientWidth` equals
   `innerWidth`), so there is no gutter to press. Needs a manual Firefox check
   with classic scrollbars (macOS: Show scroll bars → Always): press the sheet's
   scrollbar track and confirm it stays open.
-- **The Branch-from-here and narrow Share masks weren't exercised in `/browse`.**
+- **L25** · **The Branch-from-here and narrow Share masks weren't exercised in `/browse`.**
   The pass was a 1280×900 guest pass. Branch needs a published story with
   highlights, and the Share `Modal` only mounts below 640px. Both are a static
   `className` on `Modal`, and the tombstone `<main>` mask wasn't browsed either.
-- **`ui/confirm-dialog.tsx` still copies its `title` into `aria-label`** on the
+- **L26** · **`ui/confirm-dialog.tsx` still copies its `title` into `aria-label`** on the
   portal root, the same attribute leak `Modal` just lost (it now uses
   `aria-labelledby` → `<h2>`). The sheet doesn't open it, but any caller that
   passes user content in `title` exposes it to replay. One-line fix, same pattern.
-- **Not run:** a signed-in pass and the 375×812 pass. This session's prompt
+- **L27** · **Not run:** a signed-in pass and the 375×812 pass. This session's prompt
   scoped the browse pass to a guest at 1280×900.
 
 ---
