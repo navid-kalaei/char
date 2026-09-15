@@ -114,7 +114,15 @@ export function useChatMessages({
     try {
       await patchSession(chatRef, body);
     } catch {
-      /* best-effort; optimistic swap already updated the view */
+      // The server kept the old version: put it back and say so, rather than
+      // show a pick that a reload silently undoes (rule 13).
+      setMessages((prev) => {
+        if (prev.length !== messages.length) return prev; // the thread moved on
+        const copy = [...prev];
+        copy[lastIdx] = current;
+        return copy;
+      });
+      setError({ message: "Couldn’t switch to that version — try again." });
     }
   }
 
