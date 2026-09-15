@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useDialogLayer } from "@/lib/hooks/dialog-stack";
 
 /**
  * The behaviour every modal dialog in this app needs, in ONE place.
@@ -16,6 +17,12 @@ import * as React from "react";
  * adopted it, because the copies differ in MARKUP (a lightbox is not a confirm
  * box is not a side drawer) — but they don't differ in behaviour. So the
  * behaviour is what gets shared; each component keeps its own shape.
+ *
+ * Escape, Tab and the scroll lock are OWNED by `dialog-stack` (one keydown
+ * listener, topmost layer wins), so a dialog nested inside another — the Remix
+ * confirm inside the Discover character overlay — closes alone on Escape and
+ * is the only trap running. This hook contributes the trap body and the
+ * focus in / focus restore, which need the element.
  *
  * Returns a ref callback to put on the dialog's own element (the card/panel,
  * NOT the backdrop) — that element defines what "inside" means for the trap.
@@ -44,17 +51,20 @@ export function useDialogChrome<T extends HTMLElement = HTMLElement>(
   const restoreRef = React.useRef<HTMLElement | null>(null);
   const { locked = false } = opts;
 
-  // `onClose` is almost always an inline arrow at the call site, so its identity
-  // changes every render. Depending on it directly makes this effect tear down
-  // and re-run constantly — and since teardown RESTORES focus and setup RE-READS
-  // `document.activeElement`, the dialog ends up handing focus back to <body>
-  // and never getting it again. Latest-value-in-a-ref keeps the deps honest:
-  // this effect must run exactly once per open/close.
-  const onCloseRef = React.useRef(onClose);
-  React.useEffect(() => {
-    onCloseRef.current = onClose;
+  // The stack reads these through a latest-value ref, so `onClose` being an
+  // inline arrow, `locked` toggling mid-save, or `node` attaching a render
+  // late never re-registers the layer (which would hoist it to the top).
+  useDialogLayer(open, {
+    onEscape: () => {
+      if (!locked) onClose();
+    },
+    onTab: (e) => trapTab(node, e),
   });
 
+  // Focus in on open, back to the trigger on close. Depends on `node` (not on
+  // `onClose`): this must run exactly once per open/close plus once when the
+  // element attaches — re-running it restores focus to <body> and re-reads
+  // `document.activeElement`, and the dialog never gets focus again.
   React.useEffect(() => {
     if (!open) return;
     restoreRef.current = document.activeElement as HTMLElement | null;
@@ -70,40 +80,31 @@ export function useDialogChrome<T extends HTMLElement = HTMLElement>(
     if (initial) initial.focus();
     else node?.focus();
 
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        if (!locked) onCloseRef.current();
-        return;
-      }
-      if (e.key !== "Tab") return;
-      const items = focusablesIn(node);
-      const first = items[0];
-      const last = items.at(-1);
-      if (!first || !last) return;
-      const active = document.activeElement;
-      const outside = !node?.contains(active);
-      if (e.shiftKey && (active === first || outside)) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && (active === last || outside)) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-
-    document.addEventListener("keydown", onKey);
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
     return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prevOverflow;
       // Back to whatever opened the dialog — otherwise closing drops focus to
       // <body> and a keyboard user restarts from the top of the page.
       restoreRef.current?.focus?.();
     };
-  }, [open, locked, node]);
+  }, [open, node]);
 
   return ref;
+}
+
+/** The focus trap: Tab past the last control wraps to the first and back. */
+function trapTab(node: HTMLElement | null, e: KeyboardEvent) {
+  const items = focusablesIn(node);
+  const first = items[0];
+  const last = items.at(-1);
+  if (!first || !last) return;
+  const active = document.activeElement;
+  const outside = !node?.contains(active);
+  if (e.shiftKey && (active === first || outside)) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && (active === last || outside)) {
+    e.preventDefault();
+    first.focus();
+  }
 }
 
 /**
