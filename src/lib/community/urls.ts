@@ -170,6 +170,28 @@ export function isPublishedImagePage(
   return !!pathname && pathname.startsWith(`${GALLERY_PATH}/`);
 }
 
+/** `/c/<id>…` — a character page, i.e. what the Discover overlay intercepts
+ *  (`@modal/(.)c/[id]`). The bare `/c` index is not one. */
+export function isCharacterPage(pathname: string | null | undefined): boolean {
+  return !!pathname && pathname.startsWith("/c/");
+}
+
+/** The top-level segments of the `(public)` route group (Discover `/` aside).
+ *  Pinned against `src/app/(public)/` by urls.test.ts. */
+const PUBLIC_GROUP_PREFIXES = ["c", "i", "p", "s", "t", "u"] as const;
+
+/**
+ * A page rendered inside the `(public)` layout — the pages a soft navigation
+ * from the character overlay lands on WITHOUT unmounting the overlay's slot
+ * (RC1). Paths that leave the group (`/start`, `/login`, `/studio`) unmount it.
+ */
+export function isPublicGroupPage(pathname: string): boolean {
+  return (
+    pathname === "/" ||
+    PUBLIC_GROUP_PREFIXES.some((p) => pathname === `/${p}` || pathname.startsWith(`/${p}/`))
+  );
+}
+
 /** The private saved-content page (§7, slice 6a; nav entry slice 8). */
 export const FAVORITES_PATH = "/favorites";
 
