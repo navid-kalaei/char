@@ -57,6 +57,19 @@ export function useZenShortcut(onToggle: () => void) {
   }, []);
 }
 
+/** Zen's "cinematic" variant (audit Z6): the portrait as a blurred, low-opacity
+ *  full-bleed background. Persisted beside the zen flag; off by default; only
+ *  toggled from the strip inside zen, and independent of the zen flag itself
+ *  (leaving zen keeps the choice for next time). */
+const CINEMATIC_STORAGE_KEY = "char.chat.zen.cinematic";
+
+export function useZenCinematic(): [boolean, (on: boolean) => void] {
+  const [cinematic, setCinematic] = useLocalStorage<boolean>(CINEMATIC_STORAGE_KEY, false, {
+    initializeWithValue: false,
+  });
+  return [cinematic, setCinematic];
+}
+
 export function useZenMode(): [boolean, (on: boolean) => void] {
   const [zen, setZen] = useLocalStorage<boolean>(STORAGE_KEY, false, {
     initializeWithValue: false,

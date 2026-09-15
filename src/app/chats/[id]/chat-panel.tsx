@@ -4,6 +4,7 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } fro
 import { studioUrl } from "@/lib/app-urls";
 import {
   ChevronDown,
+  Clapperboard,
   GitBranch,
   Loader2,
   Maximize2,
@@ -51,15 +52,28 @@ import { useInlineEdit } from "@/lib/hooks/use-inline-edit";
 import { useChatScroll } from "@/lib/hooks/use-chat-scroll";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
 import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
-import { useZenMode, useZenShortcut, ZEN_SHORTCUT_LABEL } from "@/lib/hooks/use-zen-mode";
+import {
+  useZenCinematic,
+  useZenMode,
+  useZenShortcut,
+  ZEN_SHORTCUT_LABEL,
+} from "@/lib/hooks/use-zen-mode";
+import { SwipePill } from "@/components/ui/swipe-pill";
 import { ChatMenu, type ReplyTokensInfo } from "./chat-menu";
 import { ChatPublishModals, type ChatPublishInfo } from "./publish-chat";
-import { MessageRow } from "./message-row";
+import { MessageRow, type SwipeControl } from "./message-row";
 import { HistoryDropdown, type SiblingChatRef } from "./history-dropdown";
 import { PersonaPicker, type PersonaRef } from "./persona-picker";
 import { CharacterSheet, type CharacterSheetData } from "./character-sheet";
 import { PortraitPanel, MobileArtHeader, MemoryButton, SceneChip, GalleryFilmstrip } from "./chat-header";
-import { NoticeDismiss, NoticeStack, NoticeStrip, NOTICE_ACTION, type Notice } from "./notice-stack";
+import {
+  NoticeDismiss,
+  NoticeStack,
+  NoticeStrip,
+  NOTICE_ACTION,
+  ZEN_DIM_NOTICE,
+  type Notice,
+} from "./notice-stack";
 import { factFromText, sceneLine } from "@/lib/memory/remember-fact";
 import { GalleryDoor, MobileGalleryPill, type GalleryData } from "./gallery-panel";
 import { useChatImageMode } from "./chat-image-mode";
@@ -89,6 +103,77 @@ import {
 } from "@/lib/api-urls";
 
 /** "v3" or "v3 · Spicier rewrite" for the update banner. */
+/** Zen's reading measure (audit Z1): ~65–72 characters at the zen type size,
+ *  centred. Shared by the transcript, its notices and the composer so the
+ *  three stay one column. In rem, not ch: `ch` is the column's OWN font's
+ *  "0" (the system font's is ~10px), and the text is 15px inside a row that
+ *  also carries the avatar and gutter — measured at 1440, 36rem is ~70
+ *  characters of body text per line. */
+const ZEN_MEASURE = "zen:max-w-[36rem]";
+
+/**
+ * Zen's one strip of chrome (Z5, A4): name · the last reply's swipe pill ·
+ * cinematic toggle · exit. On a pointer it is invisible until the top edge
+ * is hovered, a control in it holds focus, or the reader has scrolled UP
+ * into history (`revealed`, from the same signal that re-shows the header);
+ * on touch it is always there, compact; under reduced motion, always there
+ * (a fade-in on hover is motion, and the way out must never be a guess).
+ */
+function ZenStrip({
+  name,
+  swipe,
+  disabled,
+  revealed,
+  cinematic,
+  onCinematic,
+  onExit,
+}: {
+  name: string;
+  swipe: SwipeControl | undefined;
+  disabled: boolean;
+  revealed: boolean;
+  cinematic: boolean;
+  onCinematic: () => void;
+  onExit: () => void;
+}) {
+  return (
+    <div
+      data-testid="zen-strip"
+      className={cn(
+        "absolute inset-x-0 top-0 z-10 flex justify-center bg-background/85 px-3 pt-[env(safe-area-inset-top)] backdrop-blur-sm transition-opacity motion-reduce:transition-none",
+        "opacity-0 hover:opacity-100 focus-within:opacity-100 motion-reduce:opacity-100 pointer-coarse:opacity-100",
+        revealed && "opacity-100",
+      )}
+    >
+      <div className={cn("flex h-10 w-full items-center gap-2", ZEN_MEASURE)}>
+        <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground/80">{name}</span>
+        {swipe ? <SwipePill {...swipe} disabled={disabled} nextTitle="Next version (past the newest generates a new reply)" /> : null}
+        <IconButton
+          variant="header"
+          onClick={onCinematic}
+          aria-pressed={cinematic}
+          aria-label="Cinematic background"
+          title="Cinematic background — the portrait behind the text"
+          data-testid="zen-cinematic"
+          className="h-8 w-8 aria-pressed:bg-accent aria-pressed:text-foreground"
+        >
+          <Clapperboard className="h-4 w-4" aria-hidden />
+        </IconButton>
+        <IconButton
+          variant="header"
+          onClick={onExit}
+          aria-label="Exit zen mode"
+          title={`Exit zen mode (Esc or ${ZEN_SHORTCUT_LABEL})`}
+          data-testid="zen-exit"
+          className="h-8 w-8"
+        >
+          <Minimize2 className="h-4 w-4" aria-hidden />
+        </IconButton>
+      </div>
+    </div>
+  );
+}
+
 function versionText(version: number, label: string | null): string {
   return label ? `v${version} · ${label}` : `v${version}`;
 }
@@ -374,6 +459,8 @@ export function ChatPanel({
   // header zen hides, so an open one is closed on the way in rather than
   // stranded without its toggle.
   const [zen, setZen] = useZenMode();
+  // Zen's cinematic variant (Z6) — its only door is the strip inside zen.
+  const [cinematic, setCinematic] = useZenCinematic();
   const enterZen = () => {
     setOpenPanel(null);
     setZen(true);
@@ -381,6 +468,15 @@ export function ChatPanel({
   // Cmd/Ctrl+. toggles zen from anywhere in the room (refused under a modal —
   // see isZenShortcut). The header button and the ⋯ row are the visible doors.
   useZenShortcut(() => (zen ? setZen(false) : enterZen()));
+  // Zen reflows the whole column (book measure, larger type, chrome gone), so
+  // the old scrollTop lands mid-history. A reader who was at the latest
+  // message stays there across the switch, either way.
+  const onZenChange = useEffectEvent(() => {
+    if (atBottom) jumpToLatest();
+  });
+  useEffect(() => {
+    onZenChange();
+  }, [zen]);
   const zenButton = (variant: "header" | "scrim") => (
     <IconButton
       variant={variant}
@@ -841,13 +937,41 @@ export function ChatPanel({
     notices.push({
       key: "summary",
       render: () => (
-        <details className="ph-no-capture border-b bg-muted/40 px-4 py-1.5 text-xs text-muted-foreground">
+        <details
+          className={cn(
+            "ph-no-capture border-b bg-muted/40 px-4 py-1.5 text-xs text-muted-foreground",
+            ZEN_DIM_NOTICE,
+          )}
+        >
           <summary className="cursor-pointer font-medium">Story so far (auto-summary)</summary>
           <p className="mt-2 whitespace-pre-wrap leading-relaxed">{summary}</p>
         </details>
       ),
     });
   }
+
+  // Swipe controls live on the last character reply: arrows cycle alternatives
+  // (greeting set included via the fallback), and swiping right past the newest
+  // one generates a fresh reply. Computed once, because the zen strip (Z5)
+  // carries the SAME pill as the last row — the reader regenerates without
+  // leaving zen or scrolling down.
+  const lastSwipe: SwipeControl | undefined = (() => {
+    const i = messages.length - 1;
+    const m = messages[i];
+    if (!m || m.role !== "character" || characterDeleted) return undefined;
+    const mm = greetingFallback(m, i, messages.length, allGreetings);
+    const swipes = mm.swipes ?? [mm.content];
+    const rawId = mm.swipeId ?? 0;
+    const generating = rawId >= swipes.length;
+    const count = generating ? swipes.length + 1 : swipes.length;
+    const idx = generating ? count - 1 : rawId;
+    return {
+      idx,
+      count,
+      onPrev: () => swipeTo(idx - 1),
+      onNext: () => swipeTo(idx + 1),
+    };
+  })();
 
   return (
     // ph-no-capture on the WHOLE room: rrweb masks text but NOT attributes, and
@@ -879,7 +1003,28 @@ export function ChatPanel({
       />
       )}
 
-      <section className="flex h-full min-w-0 flex-1 flex-col bg-background">
+      <section
+        className={cn(
+          "flex h-full min-w-0 flex-1 flex-col bg-background",
+          // Enter/leave fade (Z7): two names for one fade, so the switch
+          // restarts it either way (globals.css). Off under reduced motion.
+          "animate-[zen-out_300ms_ease-out] motion-reduce:animate-none zen:animate-[zen-in_300ms_ease-out]",
+          // Cinematic (Z6): `isolate` gives the -z-10 backdrop a stacking
+          // context of its own, so it paints above the section's background
+          // and below every in-flow child.
+          zen && cinematic && "relative isolate overflow-hidden",
+        )}
+      >
+        {zen && cinematic ? (
+          // eslint-disable-next-line @next/next/no-img-element -- authorizing route
+          <img
+            src={portraitSrc}
+            alt=""
+            aria-hidden
+            data-testid="zen-cinematic-backdrop"
+            className="pointer-events-none absolute inset-0 -z-10 h-full w-full scale-110 object-cover opacity-20 blur-2xl"
+          />
+        ) : null}
         {/* Mobile art header: back + persona/memory/menu on the top scrim; the
             name (→ sheet) and chat title (→ history) on the bottom scrim. */}
         {zen ? null : (
@@ -1012,32 +1157,34 @@ export function ChatPanel({
         <NoticeStack notices={notices} />
 
         <div className="relative flex min-h-0 flex-1 flex-col">
-        {/* Zen's one piece of chrome: the way out. Over the TRANSCRIPT, below any
-            banner (a version banner's Dismiss sits in that top-right too), muted
-            until hovered, clear of the notch on phones, always present so zen
-            is never a trap. */}
+        {/* Zen's one piece of chrome (Z5): a thin strip over the TRANSCRIPT,
+            below any banner — name · the last reply's swipe pill · cinematic ·
+            exit. Hidden until hovered, focused or scrolled up; always there on
+            touch and under reduced motion (A4), so zen is never a trap. */}
         {zen ? (
-          <button
-            type="button"
-            onClick={() => setZen(false)}
-            aria-label="Exit zen mode"
-            title={`Exit zen mode (Esc or ${ZEN_SHORTCUT_LABEL})`}
-            className="absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))] z-10 flex h-9 w-9 items-center justify-center rounded-full border bg-card/80 text-muted-foreground opacity-60 shadow-sm backdrop-blur-sm transition-opacity hover:opacity-100 focus-visible:opacity-100 pointer-coarse:h-11 pointer-coarse:w-11"
-          >
-            <Minimize2 className="h-4 w-4" />
-          </button>
+          <ZenStrip
+            name={characterName}
+            swipe={lastSwipe}
+            disabled={pending}
+            revealed={!atBottom && !headerCollapsed}
+            cinematic={cinematic}
+            onCinematic={() => setCinematic(!cinematic)}
+            onExit={() => setZen(false)}
+          />
         ) : null}
           <div
             ref={scrollRef}
             onScroll={onScroll}
             // 18+ content guard: chat text must never ride an autocaptured
             // $el_text or render in a session replay (the class does both).
-            className="ph-no-capture flex-1 overflow-y-auto px-4 py-5 lg:px-6"
+            // zen:pt clears the strip at scroll 0 (plus the notch on phones).
+            className="ph-no-capture flex-1 overflow-y-auto px-4 py-5 lg:px-6 zen:pt-[calc(3rem+env(safe-area-inset-top))]"
           >
             {/* Line-length cap: full-width text on a wide monitor is unreadable.
                 Invisible at the mock's width (the column is narrower than the
-                cap there); centers the thread on big screens. */}
-            <div className="mx-auto w-full max-w-3xl space-y-4 lg:max-w-4xl">
+                cap there); centers the thread on big screens. Zen narrows it to
+                a book measure (Z1) and opens the row spacing (Z2). */}
+            <div className={cn("mx-auto w-full max-w-3xl space-y-4 lg:max-w-4xl", ZEN_MEASURE, "zen:space-y-6")}>
             {messages.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 Say hi to {characterName} to start the conversation.
@@ -1047,24 +1194,7 @@ export function ChatPanel({
                 const isStreamingPlaceholder =
                   pending && i === messages.length - 1 && m.role === "character" && m.content === "";
                 const isLast = i === messages.length - 1;
-                // Swipe controls live on the last character reply: arrows cycle
-                // alternatives (greeting set included via the fallback), and
-                // swiping right past the newest one generates a fresh reply.
-                const swipeCtl = (() => {
-                  if (!isLast || m.role !== "character" || characterDeleted) return undefined;
-                  const mm = greetingFallback(m, i, messages.length, allGreetings);
-                  const swipes = mm.swipes ?? [mm.content];
-                  const rawId = mm.swipeId ?? 0;
-                  const generating = rawId >= swipes.length;
-                  const count = generating ? swipes.length + 1 : swipes.length;
-                  const idx = generating ? count - 1 : rawId;
-                  return {
-                    idx,
-                    count,
-                    onPrev: () => swipeTo(idx - 1),
-                    onNext: () => swipeTo(idx + 1),
-                  };
-                })();
+                const swipeCtl = isLast ? lastSwipe : undefined;
                 const row = isStreamingPlaceholder ? (
                   <TypingIndicator key={i} name={characterName} />
                 ) : (
@@ -1167,7 +1297,7 @@ export function ChatPanel({
         </div>
 
         {/* Same width cap as the thread so the notices align with it. */}
-        <div className="mx-auto w-full lg:max-w-4xl">
+        <div className={cn("mx-auto w-full lg:max-w-4xl", ZEN_MEASURE)}>
           {error ? (
             <ChatErrorBanner error={error} onRetry={canRetry ? retryReply : undefined} />
           ) : showCreditNotice ? (
@@ -1202,7 +1332,7 @@ export function ChatPanel({
           {/* The border-t strip spans the column; the input itself stays at a
               comfortable width, aligned with the thread, on big screens. */}
           {/* relative: the context popover opens upward from this box. */}
-          <div className="relative mx-auto w-full lg:max-w-4xl">
+          <div className={cn("relative mx-auto w-full lg:max-w-4xl", ZEN_MEASURE)}>
           <ContextPopover ctx={ctx} open={contextOpen} onClose={() => setContextOpen(false)} />
           {image.active ? (
             image.bar
@@ -1230,7 +1360,9 @@ export function ChatPanel({
               // Auto-grow handles height (see effect above); start at one row,
               // cap at ~6 then scroll. min-h matches the send button height.
               // Mobile: pill-shaped per the art-led layout.
-              className="max-h-[160px] min-h-[44px] resize-none overflow-y-auto max-lg:rounded-22 max-lg:px-4"
+              // Zen (Z4): borderless, blends into the page; the border (and a
+              // flush 1px ring — focus stays visible) returns on focus.
+              className="max-h-[160px] min-h-[44px] resize-none overflow-y-auto max-lg:rounded-22 max-lg:px-4 zen:border-transparent zen:bg-transparent zen:shadow-none zen:focus-visible:border-input zen:focus-visible:ring-1 zen:focus-visible:ring-offset-0"
               autoFocus={!coarse && !characterDeleted}
             />
             {/* Mobile: 44px circular primary send (Enter inserts a newline on
@@ -1265,7 +1397,8 @@ export function ChatPanel({
               "mt-2 flex-wrap items-center gap-x-2 text-xs text-muted-foreground",
               // Image mode carries its own hint ("esc returns to chat"), so this
               // one steps aside rather than stacking a second sentence under it.
-              image.active ? "hidden" : "hidden sm:flex",
+              // Zen (Z4) drops it too — the readout waits in ⋯ → Context….
+              image.active ? "hidden" : "hidden sm:flex zen:hidden",
             )}
           >
             <span>

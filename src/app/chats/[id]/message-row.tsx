@@ -34,6 +34,15 @@ export interface SwipeControl {
   onNext: () => void;
 }
 
+/** The message body's type (audit Z2): one step larger and looser in zen. */
+const BODY_TEXT =
+  "text-[12.5px] leading-[1.6] lg:text-[13.5px] lg:leading-[1.7] zen:text-[14px] zen:leading-[1.7] zen:lg:text-[15px]";
+
+/** Zen fades the speaker label, timestamp and avatar (Z2) until the row is
+ *  hovered or holds focus — the text is the surface, the attribution is not. */
+const ZEN_FADE_LABEL =
+  "zen:opacity-45 zen:transition-opacity zen:group-hover:opacity-100 zen:group-focus-within:opacity-100 motion-reduce:transition-none";
+
 /** Finger travel (px) that commits a horizontal swipe. */
 const SWIPE_COMMIT_PX = 48;
 
@@ -347,10 +356,7 @@ export function MessageRow({
               message.hidden && "opacity-50"
             )}
           >
-            <MessageContent
-              text={message.content}
-              className="text-[12.5px] leading-[1.6] lg:text-[13.5px] lg:leading-[1.7]"
-            />
+            <MessageContent text={message.content} className={BODY_TEXT} />
           </div>
         )}
         {!editing ? (
@@ -391,10 +397,11 @@ export function MessageRow({
 
   return (
     <div
-      className="group flex max-w-[92%] items-start gap-2.5 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none] lg:max-w-[88%] lg:gap-3"
+      // zen:max-w-full: the 70ch column IS the measure there (Z1).
+      className="group flex max-w-[92%] items-start gap-2.5 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none] lg:max-w-[88%] lg:gap-3 zen:max-w-full"
       {...longPress}
     >
-      <Avatar className="mt-0.5 h-6 w-6 lg:h-[30px] lg:w-[30px]">
+      <Avatar className={cn("mt-0.5 h-6 w-6 lg:h-[30px] lg:w-[30px]", ZEN_FADE_LABEL)}>
         <AvatarImage src={avatarPath} alt={characterName} />
         <AvatarFallback>{characterName.slice(0, 2).toUpperCase()}</AvatarFallback>
       </Avatar>
@@ -405,7 +412,7 @@ export function MessageRow({
         )}
         {...swipeGesture}
       >
-        <div className="flex items-baseline gap-2">
+        <div className={cn("flex items-baseline gap-2", ZEN_FADE_LABEL)}>
           <span className="text-[11.5px] font-semibold text-foreground lg:text-[13px]">
             {characterName}
           </span>
@@ -419,10 +426,7 @@ export function MessageRow({
         {editing ? (
           <div className="mt-1">{editBlock}</div>
         ) : (
-          <MessageContent
-            text={message.content}
-            className="text-[12.5px] leading-[1.6] lg:text-[13.5px] lg:leading-[1.7]"
-          />
+          <MessageContent text={message.content} className={BODY_TEXT} />
         )}
         {!editing ? (
           <div className="mt-1.5 flex min-h-7 flex-wrap items-center gap-2">

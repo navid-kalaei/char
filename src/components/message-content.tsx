@@ -83,7 +83,9 @@ function buildComponents(): Components {
       void node;
       return (
         <p
-          className={cn("my-2 first:mt-0 last:mb-0 leading-relaxed", className)}
+          // The paragraph sets its own leading, so a caller's line-height never
+          // reaches it; zen's reading leading (chat audit Z2) is set HERE.
+          className={cn("my-2 first:mt-0 last:mb-0 leading-relaxed zen:leading-[1.7]", className)}
           {...rest}
         >
           {children}

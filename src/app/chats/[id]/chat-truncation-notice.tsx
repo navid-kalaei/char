@@ -1,5 +1,7 @@
 import { X } from "lucide-react";
 import type { TrimSource, TruncationNotice } from "@/lib/inference/protocol";
+import { cn } from "@/lib/utils";
+import { ZEN_DIM_NOTICE } from "./notice-stack";
 
 // What each shortened source is called in the copy. A Record over the closed
 // TrimSource union (fragility rule 5) — a new source is a compile error here,
@@ -64,7 +66,10 @@ export function ChatTruncationNotice({
   return (
     <div
       role="status"
-      className="mx-4 mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-dashed border-warning/30 bg-warning/5 px-3.5 py-2.5 text-xs text-warning"
+      className={cn(
+        "mx-4 mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-dashed border-warning/30 bg-warning/5 px-3.5 py-2.5 text-xs text-warning",
+        ZEN_DIM_NOTICE,
+      )}
     >
       <span>
         {trimmedAnything ? (
