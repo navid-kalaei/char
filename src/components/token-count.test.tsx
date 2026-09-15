@@ -7,6 +7,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ContextCondensedNotice,
+  ContextPopover,
   ContextReadout,
   formatContextReadout,
   useContextTokens,
@@ -85,6 +86,42 @@ describe("ContextReadout", () => {
       expect(screen.getByTestId("context-readout").textContent).toBe("Context unavailable"),
     );
     expect(screen.getByTestId("context-readout").textContent).not.toMatch(/\d/);
+  });
+});
+
+describe("ContextPopover failed state (audit A1)", () => {
+  function PopoverHarness() {
+    const ctx = useContextTokens({
+      characterRef: "chr1",
+      chatRef: "cht1",
+      draft: "",
+      messageCount: 4,
+      paused: true,
+      open: true,
+    });
+    return <ContextPopover ctx={ctx} open onClose={() => {}} />;
+  }
+
+  it("renders a failure with Retry, and Retry fetches again and shows the reading", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, json: async () => ({}) })
+      .mockResolvedValueOnce({ ok: true, json: async () => reading });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<PopoverHarness />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Couldn’t load the context breakdown.");
+
+    fireEvent.click(screen.getByTestId("context-retry"));
+    await waitFor(() => expect(screen.getByText("Reply reserve")).toBeInTheDocument());
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a malformed reading is a failure, never a half-rendered count", async () => {
+    mockFetch(async () => ({ ok: true, json: async () => ({ total: "lots" }) }));
+    render(<PopoverHarness />);
+    expect(await screen.findByTestId("context-retry")).toBeInTheDocument();
   });
 });
 
