@@ -149,9 +149,11 @@ export function AttributionChip({
       );
     }
     case "legacy":
-      // No handle yet → no profile to link, no @-row to show (§3.1).
+      // No handle yet → no profile to link, no @-row to show (§3.1). The
+      // tooltip says so, so a click that opens nothing reads as intended
+      // (overlay audit F4) — never a fabricated link.
       return (
-        <span className={base}>
+        <span className={base} title="No public profile yet">
           <Avatar className={cn("shrink-0 border border-border", AVATAR_SIZE[size])}>
             <AvatarFallback className="bg-muted font-semibold text-muted-foreground">
               {initialsFrom(attribution.name)}
