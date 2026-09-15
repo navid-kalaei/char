@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { FadeInImage } from "@/components/fade-in-image";
 import {
   ReactionBar,
   type ReactionBarProps,
@@ -65,13 +66,17 @@ export function ImageTile({
       data-attr="gallery:image-tile"
       className="group relative block overflow-hidden rounded-lg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
     >
-      {/* Content-addressed bytes — immutable, so no cache-buster. */}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
+      {/* Content-addressed bytes — immutable, so no cache-buster. The real
+          pixel dims give the <img> its intrinsic aspect ratio, so the box is
+          reserved (and the skeleton pulses in it) BEFORE the bytes land —
+          otherwise every arriving image reflows the whole column. */}
+      <FadeInImage
         src={tile.tileUrl}
         alt={name ? `Published image of ${name}` : "Published image"}
         loading="lazy"
-        className="w-full transition-transform group-hover:scale-[1.02]"
+        width={tile.width ?? undefined}
+        height={tile.height ?? undefined}
+        className="h-auto w-full transition-transform group-hover:scale-[1.02]"
       />
       {/* Attribution: the character's name, revealed on hover AND keyboard focus
           (touch has neither — the image page names the character there). Right-
