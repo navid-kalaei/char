@@ -11,7 +11,7 @@
 
 import { act, fireEvent, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isZenShortcut, useZenMode, useZenShortcut } from "@/lib/hooks/use-zen-mode";
+import { isZenShortcut, useZenCinematic, useZenMode, useZenShortcut } from "@/lib/hooks/use-zen-mode";
 
 const hasAttr = () => document.documentElement.hasAttribute("data-zen");
 
@@ -137,5 +137,21 @@ describe("useZenShortcut", () => {
     const plain = new KeyboardEvent("keydown", { key: ".", bubbles: true, cancelable: true });
     document.body.dispatchEvent(plain);
     expect(plain.defaultPrevented).toBe(false);
+  });
+});
+
+describe("useZenCinematic", () => {
+  it("is off by default, persists across a remount, and is independent of the zen flag", () => {
+    const first = renderHook(() => ({ zen: useZenMode(), cinematic: useZenCinematic() }));
+    expect(first.result.current.cinematic[0]).toBe(false);
+    act(() => first.result.current.cinematic[1](true));
+    expect(first.result.current.cinematic[0]).toBe(true);
+    // Its own key, beside the zen flag — never folded into it.
+    expect(window.localStorage.getItem("char.chat.zen.cinematic")).toBe("true");
+    expect(first.result.current.zen[0]).toBe(false);
+    first.unmount();
+
+    const second = renderHook(() => useZenCinematic());
+    expect(second.result.current[0]).toBe(true);
   });
 });

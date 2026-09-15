@@ -174,3 +174,49 @@ describe("the right-hand slot holds the character sheet (audit S2)", () => {
     expect(gallery()).not.toBeInTheDocument();
   });
 });
+
+// Audit Z5/Z6/A4: zen's one strip of chrome and the cinematic backdrop. The
+// strip carries the way out and the last reply's swipe pill, so a reader never
+// leaves zen to regenerate; the cinematic flag is persisted beside the zen flag
+// and its backdrop mounts only while BOTH are on.
+describe("zen reading surface (audit Z5/Z6/A4)", () => {
+  afterEach(() => {
+    window.localStorage.clear();
+    document.documentElement.removeAttribute("data-zen");
+  });
+
+  it("entering zen shows the strip with the name, the swipe pill and a labelled exit that names the shortcut", async () => {
+    renderRoom();
+    expect(screen.queryByTestId("zen-strip")).toBeNull();
+    fireEvent.click(await waitFor(() => first("Zen mode")));
+    const strip = await waitFor(() => screen.getByTestId("zen-strip"));
+    expect(strip).toHaveTextContent(NAME);
+    // The last message is a character reply, so the pill rides the strip too
+    // (the transcript's own copy makes two).
+    expect(screen.getAllByTestId("swipe-controls")).toHaveLength(2);
+    const exit = screen.getByTestId("zen-exit");
+    expect(exit).toHaveAccessibleName("Exit zen mode");
+    expect(exit).toHaveAttribute("title", expect.stringMatching(/Esc or Ctrl\/⌘ \./));
+    fireEvent.click(exit);
+    await waitFor(() => expect(screen.queryByTestId("zen-strip")).toBeNull());
+    expect(document.documentElement.hasAttribute("data-zen")).toBe(false);
+  });
+
+  it("the cinematic toggle is off by default, persists, and mounts the backdrop only inside zen", async () => {
+    renderRoom();
+    fireEvent.click(await waitFor(() => first("Zen mode")));
+    const toggle = await waitFor(() => screen.getByTestId("zen-cinematic"));
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByTestId("zen-cinematic-backdrop")).toBeNull();
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-pressed", "true"));
+    expect(screen.getByTestId("zen-cinematic-backdrop")).toHaveAttribute("src", props.avatarPath);
+    expect(window.localStorage.getItem("char.chat.zen.cinematic")).toBe("true");
+
+    // Leaving zen drops the backdrop but keeps the choice for next time.
+    fireEvent.click(screen.getByTestId("zen-exit"));
+    await waitFor(() => expect(screen.queryByTestId("zen-cinematic-backdrop")).toBeNull());
+    expect(window.localStorage.getItem("char.chat.zen.cinematic")).toBe("true");
+  });
+});
