@@ -128,7 +128,7 @@ Each item: the owner's observation, what the code does today, the recommendation
     title, itself the door to the panel.
 
 ### P8 · Zen mode could be much better  → **Z1–Z7**
-- [ ] **Status:** open
+- [x] **Status:** resolved 2026-09-14 (Session 6) — `zen:` Tailwind variant on the existing `<html data-zen>`: 36rem centred measure (~72 chars), 15px/1.7 body, faded labels/avatars, dimmed one-line notices, borderless composer + hidden hint line, hover/scroll-up/focus top strip (name · swipe pill · cinematic · exit; always on touch and under reduced motion), persisted cinematic backdrop, 300ms enter/leave fade (`a99dbf9a4`, `ecc5b9e23`, `709f737c0`)
 - **Today.** Zen only removes chrome (`zen ? null : …` in `chat-panel.tsx`);
   the transcript, banners and composer are unchanged. The version banner is the
   loudest element on the zen screen (`desktop-zen.png`).
@@ -231,7 +231,7 @@ Each item: the owner's observation, what the code does today, the recommendation
   together.
 - [x] **A3** (✅ `dd715b1e6`) "Delete chat" uses `window.confirm`; `ConfirmDialog` already exists
   (gallery uses it). Use it, and keep the published-story warning text.
-- [ ] **A4** Zen exit button is 60% opacity at rest; full opacity on
+- [x] **A4** (✅ `ecc5b9e23` — the exit lives in the zen strip, which is fully opaque on `focus-within`, under `prefers-reduced-motion` and on coarse pointers; tooltip names Esc + Ctrl/⌘ .) Zen exit button is 60% opacity at rest; full opacity on
   `focus-visible` and under `prefers-reduced-motion`, shortcut in the tooltip.
 - [x] **A5** (✅ `dd715b1e6` — a failed `+` opens the dropdown on the error row) History dropdown `newChat` failure is `alert("Failed to start a new
   chat")`. Inline error in the dropdown instead.
@@ -255,7 +255,7 @@ Each item: the owner's observation, what the code does today, the recommendation
 | S1 | Sheet | Visible "About" affordance on portrait/scrim + ⋯ row | P2 | ✅ `9a5ae5a1a` `c39113cd8` |
 | S2 | Sheet | Desktop sheet in the right-hand slot, no scrim | P2 | ✅ `9a5ae5a1a` |
 | S3 | Sheet | Keep editor link as the full-page door | P2 | ✅ `9a5ae5a1a` |
-| Z1–Z7 | Zen | Reading surface: measure, type, dimmed chrome, hover strip, cinematic, motion | P8 | ⬜ |
+| Z1–Z7 | Zen | Reading surface: measure, type, dimmed chrome, hover strip, cinematic, motion | P8 | ✅ `a99dbf9a4` `ecc5b9e23` `709f737c0` |
 | N1 | Menu | Grouped + labelled ⋯ menu | P9 | ✅ `dd715b1e6` |
 | N2 | Menu | Model display name, not id | P9 | ✅ `c0b2d9feb` |
 | B1–B4 | Banners | Compact version banner, one strip max, centred title, richer history rows | — | ⬜ (B1 B2 ✅ `2161a1d73`) |
@@ -263,7 +263,7 @@ Each item: the owner's observation, what the code does today, the recommendation
 | T1–T5 | Transcript | Action split, swipe pill, avatar repeat, italic dialogue, empty state | — | ⬜ |
 | K1–K3 | Composer | Hint once, label at lg+, draft visible in image mode | — | ⬜ |
 | M1–M4 | Mobile | Focal point, scrim row, pill overlap, memory commands | — | ✅ M1 `d869dceb5` `ed92b6862` `b8008c2a3` · M2 (Session 1) · M3 `b8008c2a3` · M4 `a207da6f1` |
-| A1–A5 | A11y/primitives | Context failed state, shared popover, ConfirmDialog, zen exit focus, inline error | — | ⬜ (A2 A3 A5 ✅ `49e2baaca` `dd715b1e6`) |
+| A1–A5 | A11y/primitives | Context failed state, shared popover, ConfirmDialog, zen exit focus, inline error | — | ⬜ (A2 A3 A5 ✅ `49e2baaca` `dd715b1e6` · A4 ✅ `ecc5b9e23`) |
 
 ---
 

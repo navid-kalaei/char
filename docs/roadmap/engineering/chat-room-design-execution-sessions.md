@@ -38,7 +38,7 @@ sessions and records what each one left behind.
 | 3 | One image rule | I1 I2 I3 | Sonnet 5 | medium | /feature | ✅ |
 | 4 | Mobile art crop + banner compaction | M1 M2 M3 B1 B2 | Opus 5 | medium | /feature | ✅ |
 | 5 | Character sheet door + right-hand slot | S1 S2 S3 C1 | Opus 5 | medium | plan mode → /feature | ✅ |
-| 6 | Zen reading surface | Z1 Z2 Z3 Z4 Z5 Z6 Z7 A4 | Fable 5.1 | high | plan mode → /feature | ⬜ |
+| 6 | Zen reading surface | Z1 Z2 Z3 Z4 Z5 Z6 Z7 A4 | Fable 5.1 | high | plan mode → /feature | ✅ |
 | 7 | ⋯ menu + shared popover primitive | N1 N2 A2 A3 A5 | Opus 5 | medium | /feature | ✅ |
 | 8 | Transcript density + composer | T1 T2 T3 T4 T5 K1 K2 K3 | Sonnet 5 | medium | /feature | ⬜ |
 | 9 | Sweep | B3 B4 A1 | Sonnet 5 | low | /feature | ⬜ |
@@ -421,7 +421,7 @@ what is tested vs not.
 
 ---
 
-## Session 6 — Zen reading surface (Z1–Z7, A4) — ⬜
+## Session 6 — Zen reading surface (Z1–Z7, A4) — ✅
 
 **Model:** Fable 5.1 · **Effort:** high · **Mode:** plan mode → /feature
 
@@ -481,7 +481,19 @@ leftovers under Session 6 (or "none"), commit the doc updates. Report honestly
 what is tested vs not.
 ```
 
-**Leftovers:** _(agent fills in)_
+**Leftovers:** (shipped 2026-09-14 as `a99dbf9a4` `ecc5b9e23` `709f737c0`, merged to `main` as `79b32474c`)
+
+- **Zen is one Tailwind variant, not a component tree.** `@custom-variant zen (&:is([data-zen] *))` in `src/app/globals.css` keys on the `<html data-zen>` attribute the rail already reads (`src/lib/hooks/use-zen-mode.ts`). `:is`, not `:where`, so a `zen:` class outranks `lg:`/base utilities whatever the emission order. New zen styling is a `zen:` class on the existing element.
+- **The measure is `36rem`, not `70ch`.** `ch` is the COLUMN's own font's "0" (the system font's ≈10px), not the 15px body text, so `max-w-[70ch]` measured 705px / ~95 characters. `ZEN_MEASURE` in `src/app/chats/[id]/chat-panel.tsx` is 36rem, measured at 72 characters per line at 1440 and 1920 (46 at 390).
+- **Discovered + fixed: the transcript's `lg:leading-[1.7]` never applied.** `MessageContent`'s `<p>` sets its own `leading-relaxed` (1.625), so the caller's line-height never reached paragraphs, in or out of zen. Zen's leading now lives on the `p` (`src/components/message-content.tsx`); the non-zen 1.625 is left as it was (Session 8's density pass can decide).
+- **Entering/leaving zen re-pins to the latest message** (`onZenChange` in `chat-panel.tsx`): the reflow to a narrower, taller column left `scrollTop` mid-history on the first pass.
+- **The strip's reveal band covers the top 40px of the transcript** (`ZenStrip`, `absolute inset-x-0 top-0`): hovering the top edge is what reveals it, so a click in that band while it is hidden lands on the strip, not on a message. The transcript gets `zen:pt-[calc(3rem+env(safe-area-inset-top))]` so nothing sits under it at scroll 0. On scroll the "revealed" signal is `!atBottom && !headerCollapsed` from `useChatScroll` (the same one that re-shows the header); at the bottom the last reply's own pill does the job.
+- **Error and credit notices are NOT dimmed in zen** (`ChatErrorBanner`, `ChatCreditNotice`): a failed turn or an empty wallet must surface (fragility rule 7). Dimmed: `NoticeStrip` (version/upstream/fork), the "Story so far" details and the truncation notice, via `ZEN_DIM_NOTICE` in `src/app/chats/[id]/notice-stack.tsx` (50%, full on hover/focus, never hidden, so touch still reads it).
+- **The two zen guards are still two predicates** (Session 1 leftover): the chord refuses under `[aria-modal="true"]`, the Esc exit under any visible `role="dialog"`. Verified live that Esc under an open dialog and under ✨ image mode does not exit zen, and the next Esc does. Not unified: they guard different things (the sheet and side panels are non-modal dialogs that the chord may close through).
+- **Touch not measured in a real touch browser** (same as Session 1): the `(pointer: coarse)` and `(prefers-reduced-motion: reduce)` `opacity: 1` rules for the strip were verified by walking `document.styleSheets`; the always-visible compact strip on a phone is CSS-proven, not seen. The 390 screenshots show the strip hovered.
+- **The strip's swipe pill still says "1 / 1"** with one alternative (T2, Session 8) — it is the shared `SwipePill`, so T2 fixes both copies at once.
+- **A 300ms fade also plays on every room mount** (the "leave" keyframe is the base state, so a hard load or chat switch fades in once). Deliberate: one `<section>` animation instead of mount/unmount choreography; `motion-reduce:animate-none` skips it.
+- **Pre-existing, untouched:** tabbing out of the strip lands on the first (opacity-0) hover-bar button at the top of history and scrolls there; `useChatScroll`'s focus order is Session 8/9 territory.
 
 ---
 
