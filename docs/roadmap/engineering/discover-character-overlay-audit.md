@@ -1,6 +1,6 @@
 # Discover character overlay — audit & fix reference (2026-09-14)
 
-**Status:** open — Session 1 (RC2 RC3 F1 F2 F12), Session 2 (RC1 F3 F4-link F5) and Session 3 (F6 F8 F11 F13 F14 F15) and Session 4 (F7 F9 F10 N2 N3 + the F4 legacy hint) landed on `main` 2026-09-15; the rest is open. Findings verified on `main` at `eed8441a4` against the local dev
+**Status:** open — Session 1 (RC2 RC3 F1 F2 F12), Session 2 (RC1 F3 F4-link F5) and Session 3 (F6 F8 F11 F13 F14 F15) Session 4 (F7 F9 F10 N2 N3 + the F4 legacy hint) and Session 5 (F18 N1 F16 F17) landed on `main` 2026-09-15; Session 6 (leftovers, final re-verify) is open. Findings verified on `main` at `eed8441a4` against the local dev
 server, as a **logged-out guest**, at 1280×900 and 375×812, plus a simulated
 signed-in header (guest strip hidden via DOM). Nothing here has been fixed yet.
 This file is the source of truth for the fix slice: each finding says exactly
@@ -358,7 +358,7 @@ on the scrollbar, **N2** the lone "1 view" stat, **N3** the truncated tagline.
 | F10 | Sticky-bar Remix is an unlabelled icon | 4 | [x] |
 | N2 | Lone "1 view" stat on a fresh character | 4 | [x] (no change — never self-counted) |
 | N3 | Truncated hero tagline with no expand | 4 | [x] ("more" → About) |
-| F18 | `ph-no-capture` missing on the profile surface | 5 | [ ] |
-| N1 | Backdrop click on the scrollbar can dismiss the sheet (Firefox) | 5 | [ ] |
-| F16 | Guest sign-in lands on the full page, not back on the sheet | 5 (documented, not built) | [ ] |
-| F17 | Reload turns the sheet into a page (by design; document it) | 5 | [ ] |
+| F18 | `ph-no-capture` missing on the profile surface | 5 | [x] |
+| N1 | Backdrop click on the scrollbar can dismiss the sheet (Firefox) | 5 | [x] |
+| F16 | Guest sign-in lands on the full page, not back on the sheet | 5 (documented, not built) | [x] (documented) |
+| F17 | Reload turns the sheet into a page (by design; document it) | 5 | [x] |

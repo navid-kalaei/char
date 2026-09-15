@@ -51,7 +51,7 @@ into sessions and records what each one left behind.
 | 2 | Close on navigate | RC1 F3 F4 F5 | Opus 5 | high | plan mode → /feature | ✅ |
 | 3 | Overlay chrome | F6 F8 F11 F13 F14 F15 | Opus 5 | medium | /feature | ✅ |
 | 4 | Copy, labels and the empty states | F7 F9 F10 N2 N3 (+ F4 legacy hint) | Sonnet 5 | medium | /feature | ✅ |
-| 5 | Privacy masking + sweep | F18 N1 F16 F17 | Sonnet 5 | low | delegate | ⬜ |
+| 5 | Privacy masking + sweep | F18 N1 F16 F17 | Sonnet 5 | low | delegate | ✅ |
 | 6 | Leftovers, final re-verify, close the audit | L1… | Opus 5 | medium | /feature | ⬜ |
 
 Legend: ⬜ not started · 🔄 in progress · ✅ DONE.
@@ -570,7 +570,7 @@ updates. Report honestly what is tested vs not.
 
 ---
 
-## Session 5 — Privacy masking + sweep (F18 N1 F16 F17) — ⬜
+## Session 5 — Privacy masking + sweep (F18 N1 F16 F17) — ✅
 
 **Model:** Sonnet 5 · **Effort:** low · **Mode:** delegate
 
@@ -625,7 +625,23 @@ reproducible headless.
 
 **Leftovers:**
 
-- _(filled in by the session)_
+- **N1 is not verified in a real browser.** Covered by jsdom tests
+  (`route-modal.test.tsx`: gutter press, press that started in the panel, a click
+  with no press) and by synthetic `pointerdown`/`click` events in the headless
+  Chromium pass. Headless Chromium uses overlay scrollbars (`clientWidth` equals
+  `innerWidth`), so there is no gutter to press. Needs a manual Firefox check
+  with classic scrollbars (macOS: Show scroll bars → Always): press the sheet's
+  scrollbar track and confirm it stays open.
+- **The Branch-from-here and narrow Share masks weren't exercised in `/browse`.**
+  The pass was a 1280×900 guest pass. Branch needs a published story with
+  highlights, and the Share `Modal` only mounts below 640px. Both are a static
+  `className` on `Modal`, and the tombstone `<main>` mask wasn't browsed either.
+- **`ui/confirm-dialog.tsx` still copies its `title` into `aria-label`** on the
+  portal root, the same attribute leak `Modal` just lost (it now uses
+  `aria-labelledby` → `<h2>`). The sheet doesn't open it, but any caller that
+  passes user content in `title` exposes it to replay. One-line fix, same pattern.
+- **Not run:** a signed-in pass and the 375×812 pass. This session's prompt
+  scoped the browse pass to a guest at 1280×900.
 
 ---
 
