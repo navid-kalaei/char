@@ -1000,6 +1000,9 @@ export function ChatPanel({
       onNext: () => swipeTo(idx + 1),
     };
   })();
+  // L3: while the opening picker pages the greetings, neither the greeting row
+  // nor the zen strip carries the pill — one control per choice.
+  const swipePill = showStarters ? undefined : lastSwipe;
 
   return (
     // ph-no-capture on the WHOLE room: rrweb masks text but NOT attributes, and
@@ -1215,7 +1218,7 @@ export function ChatPanel({
                 const isLast = i === messages.length - 1;
                 // L3: the opening picker pages the greetings until the first user
                 // turn, so the greeting row doesn't also carry a pill for them.
-                const swipeCtl = isLast && !showStarters ? lastSwipe : undefined;
+                const swipeCtl = isLast ? swipePill : undefined;
                 const row = isStreamingPlaceholder ? (
                   <TypingIndicator key={i} name={characterName} />
                 ) : (
@@ -1327,7 +1330,7 @@ export function ChatPanel({
           {zen ? (
             <ZenStrip
               name={characterName}
-              swipe={lastSwipe}
+              swipe={swipePill}
               disabled={pending}
               revealed={!atBottom && !headerCollapsed}
               cinematic={cinematic}

@@ -251,6 +251,12 @@ describe("first turn and composer (audit T5/K1/K3)", () => {
     renderRoom({ alternateGreetings: ["The fog rolls in."] });
     await waitFor(() => screen.getByTestId("empty-chat-starters"));
     expect(screen.queryByTestId("swipe-controls")).toBeNull();
+    // The zen strip carries the same pill as the last row, so it yields too (S10 leftover).
+    fireEvent.click(await waitFor(() => first("Zen mode")));
+    await waitFor(() => screen.getByTestId("zen-strip"));
+    expect(screen.queryByTestId("swipe-controls")).toBeNull();
+    fireEvent.click(screen.getByTestId("zen-exit"));
+    await waitFor(() => expect(screen.queryByTestId("zen-strip")).toBeNull());
     cleanup();
 
     renderRoom({

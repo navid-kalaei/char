@@ -893,4 +893,4 @@ what is tested vs not.
   - **Studio link:** "Open in Studio ↗" lands on `/studio/k8u8tjrpe38j/<session>` with the prompt in the composer; Generate was not pressed. **Clicking it creates a `studio_session` row.**
   - **Chat crop at 390:** the slider is 263px wide and the preview 261×140 (full width, not the ~96px Session 4 feared). It moved the preview to `50% 80%`; not saved.
 - **44px on touch is still only the `pointer-coarse:` classes.** No touch emulation is available; nothing new was measured.
-- **L3 in zen:** the zen strip still carries the last reply's swipe pill while the opening picker shows. L3 named the greeting row only.
+- ✅ *(follow-up, 2026-09-14)* **L3 in zen:** the zen strip carried the last reply's swipe pill while the opening picker showed, because L3 gated the greeting row only. Both sites now read one `swipePill` in `chat-panel.tsx`; the L3 test enters zen while the picker shows and asserts no pill.
