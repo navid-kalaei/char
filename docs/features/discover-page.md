@@ -165,7 +165,10 @@ Jump back in                          See all →     ← signed-in + has chats 
    navigation from a hydrated `(public)` page: a reload, a pasted link, a new
    tab or a click before hydration renders the full `/c/…` page. A guest who
    signs in from the sheet (`/login?next=/c/…`) lands on that full page, not
-   back on the grid with the sheet open. Both are by design.
+   back on the grid with the sheet open. Both are by design. A dead `/c/…` id
+   (soft or hard) lands on the app-wide 404 (`src/app/not-found.tsx`, shelled,
+   "Browse characters →") with no sheet and the scroll lock released; Back
+   returns to the grid at its previous scroll.
 
 ## Where the pieces live
 

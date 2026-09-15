@@ -731,8 +731,8 @@ under Session 6, commit and push. Report honestly what is tested vs not.
 - **L11** — already fixed (BACKLOG row 27).
 - **L12** — left: acceptable; the element focus would return to (the grid card) is unmounted.
 - **L13** — left by design: a Back step per character is what the audit calls "arguably correct" (F8).
-- **L16** — tombstone half verified: the ✕ intersects nothing over `8mdsvmjdgxqy` in the overlay, so no padding change. Rest left: throttled network, 640–1024 px, and the owner's Edit slot / remix badge need an owner account with a remix or real devices.
-- **L17** — 404 half left: an app-wide `src/app/not-found.tsx` (with the shell) is a design decision outside this feature. Focus half is L4.
+- **L16** — tombstone half verified: the ✕ intersects nothing over `8mdsvmjdgxqy` in the overlay, so no padding change. **Post-close 2026-09-15:** 768×1024 and the owner's view verified too (see below). Left: throttled network and real devices.
+- **L17** — ✅ **404 half fixed post-close 2026-09-15:** `src/app/not-found.tsx` (app-wide, mounts `PublicShell`, "Page not found" + "Browse characters →"). Focus half is L4.
 - **L19, L20** — decisions already recorded (N2 no change, N3 "more" → About).
 - **L22** — left: native tooltip painting and a real touch pointer can't be observed headless; the legacy chip in the overlay is the same server component the page verified.
 - **L23** — (1) fixed, (3) fixed; (2) left: deliberate (one element, no JS).
@@ -741,3 +741,31 @@ under Session 6, commit and push. Report honestly what is tested vs not.
 - **L26** — fixed.
 - **L27** — covered by the re-verify (signed in and 375×812).
 - **L28** — left, see above.
+
+**Post-close fixes and re-verify (2026-09-15, after Session 6):**
+
+- **L17 fixed.** `src/app/not-found.tsx` — the ONE 404 for every `notFound()` and
+  unmatched route, mounting `PublicShell` (guest sidebar logged out, full sidebar
+  signed in), no gate. Verified on an own server (:3031, `.next-nf`, deleted):
+  hard loads of `/c/<bad>/nope`, `/u/no-such-handle-zz`, `/s/<bad>` return HTTP
+  404 with the shelled page (guest at 1280 and signed in at 1280 + 375);
+  `/no/such/page` signed in too — as a GUEST that path is a 307 to `/login`
+  because `src/proxy.ts` bounces every non-public path (unchanged, deliberate).
+  Soft push from a scrolled Discover to `/c/<bad>/nope` (guest and signed in):
+  URL changes, "Page not found" renders, no `[data-route-modal]`, body overflow
+  `""`, Back → `/` at the same `scrollY`; "Browse characters →" → `/`. No unit
+  test: static markup inside async `PublicShell`; the browse pass is the check.
+- **Tablet 768×1024 verified** (guest AND signed in, Gianna Moretti): ✕ at
+  y 45–81 vs the ☆/Share/⋯ cluster at y 97–134, no strip in the overlay; dock
+  hidden at the hero, at the end 901–967 inside the panel (bottom 992), Remix
+  labelled (96 px); focus on Close; ONE Escape → `/`.
+- **Owner's view verified** (Gianna temporarily reassigned to the QA account in
+  the dev DB + one `character_remix` row from Roxana Farahani; all three rows
+  restored): 1280 and 768 render the "remix of … by @handle" badge above the
+  name (y 98–121, below the ✕ row) and the labelled Edit in the cluster; 375
+  renders the pencil in the art-header icon cluster and the short badge on the
+  art. The ✕/"‹" intersects none of them.
+- **Light-theme hint contrast is moot:** `src/app/layout.tsx` hard-codes
+  `<html className="dark">` and nothing removes it, so the light tokens never
+  paint. The dark measurement (7.25:1) is the one that counts.
+- **Still manual:** L24 (Firefox classic scrollbars) and a real touch pointer.
