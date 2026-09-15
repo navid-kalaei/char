@@ -829,7 +829,10 @@ export async function updateCharacterCard(
   // Identical content+avatar → same cardId (dedup): nothing changed, no new save.
   const changed = newCardId !== lineage.currentCardId;
   if (changed) {
-    await moveLineageCurrent(userId, lineage, newCardId, now);
+    // A new image resets the chat crop (audit L1); a re-upload of the same bytes
+    // hashes the same and keeps it.
+    const avatarReplaced = avatarHash !== (currentRec?.avatarHash ?? null);
+    await moveLineageCurrent(userId, lineage, newCardId, now, avatarReplaced);
   }
   // Report the now-current version's number so the client can confirm the save
   // in place ("version N is now current") without a second round-trip.
@@ -845,13 +848,20 @@ async function moveLineageCurrent(
   userId: string,
   lineage: cstore.Lineage,
   cardId: string,
-  now: number
+  now: number,
+  resetAvatarFocal = false
 ): Promise<void> {
   let moved: boolean;
   try {
     // CAS on the snapshot this edit was based on: the loser of a race sees the
     // pointer already moved and gets `false` back.
-    moved = await cstore.setLineageCurrent(lineage.id, cardId, now, lineage.currentCardId);
+    moved = await cstore.setLineageCurrent(
+      lineage.id,
+      cardId,
+      now,
+      lineage.currentCardId,
+      resetAvatarFocal ? { userId } : undefined,
+    );
   } catch (err) {
     // Backstop: two writers that overlapped on the same MAX(seq).
     if (isUniqueViolation(err)) throw new CharacterEditConflict();

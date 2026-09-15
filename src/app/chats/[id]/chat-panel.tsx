@@ -79,6 +79,11 @@ import { factFromText, sceneLine } from "@/lib/memory/remember-fact";
 import { GalleryDoor, MobileGalleryPill, type GalleryData } from "./gallery-panel";
 import { useChatImageMode } from "./chat-image-mode";
 import { EmptyChatStarters } from "./empty-chat-starters";
+import { useRereadOnSettle } from "@/lib/hooks/use-reread-on-settle";
+
+/** How long after a reply settles the memory badge re-reads once more. Sized on
+ *  dev `usage_event` extraction timings (n=78, 2026-09-14): p50 4.4s, p90 22.5s. */
+const MEMORY_REREAD_AFTER_REPLY_MS = 15_000;
 // The Memory panel and the model picker are opened on demand — load them only
 // when first needed.
 const MemoryDrawer = dynamic(() => import("@/components/memory-drawer").then((m) => m.MemoryDrawer));
@@ -638,12 +643,14 @@ export function ChatPanel({
     setMemoryRefresh((n) => n + 1);
     void mutateMemory();
   }, [mutateMemory]);
-  // Extraction runs off the reply path, so re-read once each turn settles.
-  // ponytail: one re-read per settled turn; an extraction that lands later shows
-  // on the next turn / focus revalidate. Poll here if that lag is noticed.
-  useEffect(() => {
-    if (!pending) void mutateMemory();
-  }, [pending, mutateMemory]);
+  // Extraction runs off the reply path (fire-and-forget after the stream closes;
+  // no completion signal reaches the client), so re-read when a turn settles and
+  // once more MEMORY_REREAD_AFTER_REPLY_MS later (audit L4). A failed re-read is
+  // still no number (the `memoryError` guard above).
+  // ponytail: ONE delayed re-read, not a poll. It catches a typical extraction on
+  // the same turn; a slow one (dev p90 22s, max 114s) still shows on the next
+  // turn / focus revalidate. Upgrade: a per-turn extraction-done signal.
+  useRereadOnSettle(pending, () => void mutateMemory(), MEMORY_REREAD_AFTER_REPLY_MS);
   // Capture selected/typed text as a remembered fact, then reveal the panel so
   // the user can refine it. Best-effort — a failure is silent (the panel shows
   // whatever did persist).
@@ -973,6 +980,9 @@ export function ChatPanel({
   // one generates a fresh reply. Computed once, because the zen strip (Z5)
   // carries the SAME pill as the last row — the reader regenerates without
   // leaving zen or scrolling down.
+  // T5: before the user's first turn — the opening picker and starters show.
+  const showStarters =
+    !characterDeleted && !pending && messages.length <= 1 && messages.every((m) => m.role === "character");
   const lastSwipe: SwipeControl | undefined = (() => {
     const i = messages.length - 1;
     const m = messages[i];
@@ -1161,15 +1171,16 @@ export function ChatPanel({
             on desktop they start BELOW the header (Nav Hi-Fi 4e/10a — the
             header's memory button and title stay visible and tappable), so
             everything under the header lives in this relative wrapper. While a
-            panel is open the wrapper's flow content reflows LEFT of it (the
-            panels are absolute, so they stay at the edge): the transcript is
-            read beside the panel, not clipped under it (audit S2). 340px = the
-            widest panel (the sheet). */}
+            panel is open at xl+ the wrapper's flow content reflows LEFT of it
+            (the panels are absolute, so they stay at the edge): the transcript
+            is read beside the panel, not clipped under it (audit S2). 340px = the
+            widest panel (the sheet). Between lg and xl the panel overlays the
+            transcript instead (audit L2): reflowing there left a ~320px column. */}
         <div
           data-testid="slot-wrapper"
           className={cn(
             "relative flex min-h-0 flex-1 flex-col overflow-hidden",
-            openPanel !== null && "lg:pr-[340px]",
+            openPanel !== null && "xl:pr-[340px]",
           )}
         >
 
@@ -1202,7 +1213,9 @@ export function ChatPanel({
                 const isStreamingPlaceholder =
                   pending && i === messages.length - 1 && m.role === "character" && m.content === "";
                 const isLast = i === messages.length - 1;
-                const swipeCtl = isLast ? lastSwipe : undefined;
+                // L3: the opening picker pages the greetings until the first user
+                // turn, so the greeting row doesn't also carry a pill for them.
+                const swipeCtl = isLast && !showStarters ? lastSwipe : undefined;
                 const row = isStreamingPlaceholder ? (
                   <TypingIndicator key={i} name={characterName} />
                 ) : (
@@ -1267,7 +1280,7 @@ export function ChatPanel({
                 that IS the moment it is offering to visualise. */}
             {/* T5: until the user's first turn, the opening picker and starters
                 that fill the composer (never send). */}
-            {!characterDeleted && !pending && messages.length <= 1 && messages.every((m) => m.role === "character") ? (
+            {showStarters ? (
               <EmptyChatStarters
                 greetingCount={messages.length === 1 ? allGreetings.length : 0}
                 greetingIdx={lastSwipe?.idx ?? 0}

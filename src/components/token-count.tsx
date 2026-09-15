@@ -9,7 +9,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { IconButton } from "@/components/ui/icon-button";
-import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
+import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { useLocalStorage } from "usehooks-ts";
 import { TOKENS_API, TOKENS_CONTEXT_API } from "@/lib/api-urls";
@@ -285,7 +285,10 @@ export function ContextReadout({
 
 /**
  * The context breakdown (prompt vs window, reply reserve, tokenizer). Opens
- * UPWARD from the composer — its parent must be `relative`.
+ * UPWARD from the composer — its parent must be `relative` (the anchor fills it).
+ * On the shared Radix popover (audit A2/L5): Escape, outside click and focus
+ * behave like every other in-room popover. Radix gives the content
+ * role="dialog", which the room's Escape-exits-zen guard yields to.
  */
 export function ContextPopover({
   ctx,
@@ -296,20 +299,26 @@ export function ContextPopover({
   open: boolean;
   onClose: () => void;
 }) {
-  useEscapeToClose(open, onClose);
-  if (!open) return null;
   const { data, failed } = ctx;
   const windowTokens = data ? (data.modelContextLimit ?? data.budgetLimit) : 0;
   return (
-    <>
-      <div className="fixed inset-0 z-10" onClick={onClose} aria-hidden />
-      <div
+    <Popover open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
+      {/* Two doors open it (the hint-line readout, the ⋯ row), so neither is
+          the Trigger: it anchors to the composer box instead. */}
+      <PopoverAnchor aria-hidden className="pointer-events-none absolute inset-0" />
+      <PopoverContent
         data-testid="context-token-meter"
-        // role="dialog" (non-modal) so the room's Escape-exits-zen guard lets
-        // this popover take Escape first.
-        role="dialog"
         aria-label="Context"
-        className="absolute bottom-full right-0 z-20 mb-2 w-60 rounded-md border bg-card p-3 text-left text-xs text-card-foreground shadow-lg"
+        side="top"
+        align="end"
+        sideOffset={8}
+        // The readout toggles itself; without this its pointerdown would close
+        // the popover and its click reopen it.
+        onInteractOutside={(e) => {
+          if (e.target instanceof Element && e.target.closest('[data-testid="context-readout"]')) e.preventDefault();
+        }}
+        // ph-no-capture: the content portals to <body>, out of the room's block.
+        className="ph-no-capture w-60 bg-card p-3 text-left text-xs text-card-foreground shadow-lg"
       >
         <p className="mb-2 font-medium">Context</p>
         {data ? (
@@ -347,8 +356,8 @@ export function ContextPopover({
             ✦ Older scenes are condensed into memory automatically, so the story can keep going.
           </p>
         ) : null}
-      </div>
-    </>
+      </PopoverContent>
+    </Popover>
   );
 }
 

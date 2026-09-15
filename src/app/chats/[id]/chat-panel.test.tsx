@@ -4,7 +4,7 @@
 // gallery panel, and memory/gallery replace the sheet in turn.
 
 import * as React from "react";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatPanel } from "./chat-panel";
 import { STARTER_PROMPTS } from "./empty-chat-starters";
@@ -134,7 +134,7 @@ describe("the right-hand slot holds the character sheet (audit S2)", () => {
     await waitFor(() => expect(sheet()).toBeInTheDocument());
     expect(memory()).not.toBeInTheDocument();
     // The conversation reflows beside the slot on desktop instead of under it.
-    expect(screen.getByTestId("slot-wrapper")).toHaveClass("lg:pr-[340px]");
+    expect(screen.getByTestId("slot-wrapper")).toHaveClass("xl:pr-[340px]");
 
     fireEvent.click(first(/^Memory/));
     await waitFor(() => expect(memory()).toBeInTheDocument());
@@ -170,7 +170,7 @@ describe("the right-hand slot holds the character sheet (audit S2)", () => {
     if (!close) throw new Error("no close");
     fireEvent.click(close);
     expect(sheet()).not.toBeInTheDocument();
-    expect(screen.getByTestId("slot-wrapper")).not.toHaveClass("lg:pr-[340px]");
+    expect(screen.getByTestId("slot-wrapper")).not.toHaveClass("xl:pr-[340px]");
     expect(memory()).not.toBeInTheDocument();
     expect(gallery()).not.toBeInTheDocument();
   });
@@ -187,7 +187,8 @@ describe("zen reading surface (audit Z5/Z6/A4)", () => {
   });
 
   it("entering zen shows the strip with the name, the swipe pill and a labelled exit that names the shortcut", async () => {
-    renderRoom();
+    // A user turn: before it the greeting row hands its pill to the opening picker (L3).
+    renderRoom({ initialMessages: [...(props.initialMessages ?? []), { role: "user", content: "Hi." }, { role: "character", content: "Evening." }] });
     expect(screen.queryByTestId("zen-strip")).toBeNull();
     fireEvent.click(await waitFor(() => first("Zen mode")));
     const strip = await waitFor(() => screen.getByTestId("zen-strip"));
@@ -244,6 +245,25 @@ describe("first turn and composer (audit T5/K1/K3)", () => {
     expect(composer()).toHaveValue(STARTER_PROMPTS[1]);
     // Filled, not sent: still no user turn, so the starters are still offered.
     expect(screen.getByTestId("empty-chat-starters")).toBeInTheDocument();
+  });
+
+  it("the greeting row drops its swipe pill while the opening picker shows, and gets it back after a user turn (L3)", async () => {
+    renderRoom({ alternateGreetings: ["The fog rolls in."] });
+    await waitFor(() => screen.getByTestId("empty-chat-starters"));
+    expect(screen.queryByTestId("swipe-controls")).toBeNull();
+    cleanup();
+
+    renderRoom({
+      alternateGreetings: ["The fog rolls in."],
+      initialMessages: [
+        { role: "character", content: "The lamp turns." },
+        { role: "user", content: "Hello." },
+        { role: "character", content: "Evening." },
+      ],
+    });
+    await waitFor(() => first(/^Memory/));
+    expect(screen.queryByTestId("empty-chat-starters")).toBeNull();
+    expect(screen.getAllByTestId("swipe-controls")).toHaveLength(1);
   });
 
   it("no opening picker without alternate greetings", async () => {
