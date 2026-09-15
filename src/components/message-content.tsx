@@ -139,12 +139,14 @@ function buildComponents(): Components {
     },
     // Quoted speech (<q>) — warm amber, like ST's --SmartThemeQuoteColor.
     // Suppress the browser's automatic curly quotes so the originals survive.
+    // not-italic (chat audit T4): models often wrap dialogue in *…*, which put
+    // whole paragraphs of speech in italic. Italic marks action beats only.
     q({ node, className, children, ...rest }) {
       void node;
       return (
         <span
           className={cn(
-            "font-medium text-chat-quote [quotes:none] before:content-none after:content-none",
+            "font-medium not-italic text-chat-quote [quotes:none] before:content-none after:content-none",
             className
           )}
           {...rest}
