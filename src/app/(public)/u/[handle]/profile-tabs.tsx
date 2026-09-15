@@ -243,6 +243,11 @@ export function ProfileTabs({
                     explicit: img.explicit,
                     publishedAt: img.publishedAt,
                     reactionCount: imageReactions[img.publicId] ?? 0,
+                    // ponytail: GalleryImage carries no dims, so this shelf
+                    // still lays out on arrival; join generated_image.params in
+                    // published-images.ts if the profile masonry jump matters.
+                    width: null,
+                    height: null,
                   }}
                 />
               ))}

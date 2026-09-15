@@ -86,6 +86,14 @@ export interface GalleryTile {
    * through the quick-react bar instead.
    */
   reactionCount: number;
+  /**
+   * The REAL decoded pixel dims (`generated_image.params`, written by
+   * `withDecodedDims`) — so a tile reserves its box before the bytes arrive
+   * instead of the masonry reflowing as each image lands. `null` only if the
+   * provenance row is gone (the image then renders unreserved, as before).
+   */
+  width: number | null;
+  height: number | null;
 }
 
 // The count arrives from Postgres as a bigint, which node-postgres hands back as
@@ -98,6 +106,8 @@ type FeedRow = {
   explicit: boolean;
   published_at: string | number;
   reactions: string | number;
+  width: string | number | null;
+  height: string | number | null;
 };
 
 /**
@@ -159,6 +169,12 @@ export function listGalleryForCharacters(
 ): Promise<GalleryTile[]> {
   if (characterPublicIds.length === 0) return Promise.resolve([]);
   return queryGallery(sort, limit, characterPublicIds);
+}
+
+/** A pixel dimension from jsonb text — positive int or null (rule 4 at the boundary). */
+function dim(v: string | number | null): number | null {
+  const n = Number(v);
+  return Number.isInteger(n) && n > 0 ? n : null;
 }
 
 async function queryGallery(
@@ -223,8 +239,13 @@ async function queryGallery(
            pi.hash,
            pi.explicit,
            pi.published_at,
-           ${needsReactions ? sql`COALESCE(r.n, 0)` : sql`0`} AS reactions
+           ${needsReactions ? sql`COALESCE(r.n, 0)` : sql`0`} AS reactions,
+           (gi.params->>'width')::int  AS width,
+           (gi.params->>'height')::int AS height
       FROM published_image pi
+      -- Tile dims for layout reservation — a PK lookup per tile, LEFT so a
+      -- missing provenance row degrades to an unreserved tile, not a lost image.
+      LEFT JOIN generated_image gi ON gi.id = pi.source_image_id
       -- The tile's only destination is its character page (the lightbox IS that
       -- page, §3.3), so an image whose character has left the live catalog is a
       -- tile that leads to a 404. Removal already cascades to images (§5), but an
@@ -249,6 +270,8 @@ async function queryGallery(
     explicit: Boolean(r.explicit),
     publishedAt: Number(r.published_at),
     reactionCount: Number(r.reactions),
+    width: dim(r.width),
+    height: dim(r.height),
   }));
 }
 
