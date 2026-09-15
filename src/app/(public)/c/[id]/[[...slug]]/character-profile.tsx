@@ -12,7 +12,7 @@ import {
   type PublishedCharacterRow,
 } from "@/lib/characters/published-catalog";
 import { getCard } from "@/lib/characters/character-store";
-import { publicCardToCharacter, type Character } from "@/lib/characters/characters";
+import { publicCardToCharacter, publicTagline, type Character } from "@/lib/characters/characters";
 import { attributionUsers } from "@/lib/community/profiles";
 import { readReactions } from "@/lib/community/reactions";
 import { isFavorited } from "@/lib/community/favorites";
@@ -291,7 +291,7 @@ export async function CharacterProfile({
       [chatTotal, chatTotal === 1 ? "published story" : "published stories"],
     ] as Array<[number, string]>
   ).filter(([n]) => n > 0);
-  const tagline = character.shortDescription || character.summary.blurb;
+  const tagline = publicTagline(character);
   // The wireframe's "About" is a CURATED view, not the raw prompt card: the
   // headline fields render open, and everything prompt-shaped hides behind the
   // native <details> expander (zero JS, and its content is still in the HTML a
