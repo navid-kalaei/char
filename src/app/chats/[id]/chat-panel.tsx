@@ -1180,21 +1180,6 @@ export function ChatPanel({
         <NoticeStack notices={notices} />
 
         <div className="relative flex min-h-0 flex-1 flex-col">
-        {/* Zen's one piece of chrome (Z5): a thin strip over the TRANSCRIPT,
-            below any banner — name · the last reply's swipe pill · cinematic ·
-            exit. Hidden until hovered, focused or scrolled up; always there on
-            touch and under reduced motion (A4), so zen is never a trap. */}
-        {zen ? (
-          <ZenStrip
-            name={characterName}
-            swipe={lastSwipe}
-            disabled={pending}
-            revealed={!atBottom && !headerCollapsed}
-            cinematic={cinematic}
-            onCinematic={() => setCinematic(!cinematic)}
-            onExit={() => setZen(false)}
-          />
-        ) : null}
           <div
             ref={scrollRef}
             onScroll={onScroll}
@@ -1319,6 +1304,24 @@ export function ChatPanel({
             aria-hidden
             className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-linear-to-t from-background to-transparent"
           />
+          {/* Zen's one piece of chrome (Z5): a thin strip over the TRANSCRIPT,
+              below any banner — name · the last reply's swipe pill · cinematic ·
+              exit. Hidden until hovered, focused or scrolled up; always there on
+              touch and under reduced motion (A4), so zen is never a trap.
+              AFTER the transcript in the DOM (it is absolutely placed at the
+              top): tabbing out of it lands on the composer, not on the first
+              hidden hover-bar button at the top of history (Session 6 leftover). */}
+          {zen ? (
+            <ZenStrip
+              name={characterName}
+              swipe={lastSwipe}
+              disabled={pending}
+              revealed={!atBottom && !headerCollapsed}
+              cinematic={cinematic}
+              onCinematic={() => setCinematic(!cinematic)}
+              onExit={() => setZen(false)}
+            />
+          ) : null}
           {/* Jump to latest: appears only when scrolled up, so a streaming reply
               no longer yanks a reader back down. */}
           {!atBottom ? (
