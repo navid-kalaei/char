@@ -58,3 +58,35 @@ describe("the cap pills never guess the setting", () => {
     expect(screen.getByRole("radio", { name: "6" })).toHaveAttribute("aria-checked", "false");
   });
 });
+
+// 2026-09-16: the manual path is a PEER of the AI one, and the money rule is
+// said once. A regression back to the footnote link (or a second disclaimer)
+// is what made the blank form unfindable.
+describe("the two doors and the one money line", () => {
+  it("offers the blank editor as a full-width peer link, not a footnote", () => {
+    shelfLoaded(4);
+    render(<CreatorSpark editRef={null} />);
+    const door = screen.getByRole("link", { name: /write it yourself/i });
+    expect(door).toHaveAttribute("href", "/characters/new");
+    expect(door.className).toContain("w-full");
+    expect(screen.queryByText(/skip AI/i)).toBeNull();
+  });
+
+  it("prices the primary button and explains the charge exactly once", () => {
+    shelfLoaded(4);
+    render(<CreatorSpark editRef={null} />);
+    expect(screen.getByRole("button", { name: /suggest characters/i })).toHaveTextContent(
+      /\$0\.0084/,
+    );
+    expect(screen.getAllByText(/charged per suggestion/i)).toHaveLength(1);
+    expect(screen.queryByText(/not a quote|first portrait|empty box/i)).toBeNull();
+  });
+
+  it("keeps the manual door open when the shelf read fails (rule 13)", () => {
+    responses[IDEAS_API] = { error: new Error("boom") };
+    render(<CreatorSpark editRef={null} />);
+    expect(screen.getByRole("status")).toHaveTextContent(/couldn.t load your creator settings/i);
+    expect(screen.getByRole("button", { name: /suggest characters/i })).toBeDisabled();
+    expect(screen.getByRole("link", { name: /write it yourself/i })).toBeVisible();
+  });
+});
