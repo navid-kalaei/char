@@ -19,12 +19,15 @@ import { CharacterCloneResponseSchema } from "@/lib/validators";
 import { studioUrl } from "@/lib/app-urls";
 import { hasTagKey, popularTags } from "@/lib/community/tags";
 import { tagKey } from "@/lib/community/types";
-import { Modal } from "@/components/ui/modal";
+import { Modal, MODAL_SEARCH } from "@/components/ui/modal";
+import { StudioTile } from "@/components/studio/studio-tile";
 import { cn } from "@/lib/utils";
 import type { StudioCommunityCharacter } from "@/lib/studio/studio-schema";
 import { characterCloneApi } from "@/lib/api-urls";
 
 const TAG_CHIP_LIMIT = 6;
+/** "12k" — the compact likes count on a tile's meta line (shelf + modal). */
+export const compactCount = new Intl.NumberFormat("en", { notation: "compact" });
 
 /**
  * Pick → clone → land, shared by the picker's community rows, the home shelf,
@@ -77,45 +80,6 @@ export function useCloneAndGo() {
 
 /** One avatar card. A `button` (the pick clones, it doesn't navigate a href);
  *  siblings go inert while any clone is in flight. */
-function CommunityCard({
-  character,
-  busy,
-  inert,
-  onPick,
-}: {
-  character: StudioCommunityCharacter;
-  busy: boolean;
-  inert: boolean;
-  onPick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onPick}
-      disabled={inert}
-      aria-busy={busy}
-      className={cn(
-        "flex min-h-11 flex-col gap-2 rounded-xl border bg-card p-2.5 text-left transition-colors",
-        "hover:bg-accent/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
-        inert && !busy && "opacity-50",
-      )}
-    >
-      {/* eslint-disable-next-line @next/next/no-img-element -- public-avatar route */}
-      <img
-        src={character.avatarPath}
-        alt=""
-        className="aspect-[3/4] w-full rounded-lg border object-cover"
-      />
-      <span className="flex w-full min-w-0 items-center gap-1.5 text-sm font-semibold">
-        <span className="min-w-0 truncate">{character.name}</span>
-        {busy ? (
-          <span className="shrink-0 text-xs font-normal text-muted-foreground">Opening…</span>
-        ) : null}
-      </span>
-    </button>
-  );
-}
-
 function Chip({
   label,
   active,
@@ -208,7 +172,7 @@ function BrowseBody({
             spellCheck={false}
             // The dialog chrome lands initial focus here (auto-focused search).
             data-autofocus
-            className="min-h-10 w-full rounded-md border bg-background px-3 text-[13px]"
+            className={MODAL_SEARCH}
           />
           <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5">
             <Chip label="All" active={chip === "all"} onClick={() => setChip("all")} />
@@ -236,12 +200,20 @@ function BrowseBody({
           ) : (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
               {filtered.map((c) => (
-                <CommunityCard
+                <StudioTile
                   key={c.publicId}
-                  character={c}
+                  onClick={() => void pick(c.publicId)}
+                  disabled={busyId !== null}
                   busy={busyId === c.publicId}
-                  inert={busyId !== null}
-                  onPick={() => void pick(c.publicId)}
+                  avatarPath={c.avatarPath}
+                  name={c.name}
+                  meta={
+                    busyId === c.publicId
+                      ? "Opening…"
+                      : `${c.creatorHandle ? `@${c.creatorHandle} · ` : ""}${compactCount
+                          .format(c.popularity)
+                          .toLowerCase()}`
+                  }
                 />
               ))}
             </div>

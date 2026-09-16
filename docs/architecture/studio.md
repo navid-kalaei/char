@@ -206,9 +206,13 @@ fresh session): [`feature-prompts.md`](../archive/studio/feature-prompts.md).
      so its first card IS the resume door and reads `Continue · <when>`.
      `getLastStudioPointer` went with the banner. "View all" no longer expands
      the row in place (39 characters = ten rows of cards): it opens a
-     searchable, scrolling roster modal of compact rows (`MyCharactersModal`,
-     same `Modal` primitive as "Browse all"); inline search shows at most two
-     rows and a "N more" door into the same modal.
+     searchable, scrolling roster modal (`MyCharactersModal`, same `Modal`,
+     width and search style as "Browse all"); inline search shows at most two
+     rows and a "N more" door into the same modal. Both modals, the cast row
+     and the community shelf render the ONE `StudioTile` (`studio-tile.tsx`:
+     circle avatar · name · meta) — a "view all" is the row it expands,
+     continued, never a second shape (the community modal used to switch to
+     portrait cards).
    - Room chrome matches the v3 anatomy: ← back + identity + "· Image studio"
      in the top header; the ≡ session + ⚙ pills moved into the RAIL's own
      header row. First run: canvas = ghosted dashed avatar + "Nothing here

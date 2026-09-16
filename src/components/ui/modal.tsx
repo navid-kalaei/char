@@ -27,6 +27,10 @@ import { IconButton } from "@/components/ui/icon-button";
 import { useDialogChrome } from "@/lib/hooks/use-dialog-chrome";
 import { cn } from "@/lib/utils";
 
+/** The one style for a search box that leads a Modal body (auto-focused). */
+export const MODAL_SEARCH =
+  "min-h-10 w-full rounded-md border bg-background px-3 text-sm placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring";
+
 export function Modal({
   open,
   title,

@@ -9,16 +9,18 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowRight, ChevronRight, Plus, Search } from "lucide-react";
+import { ArrowRight, Plus, Search } from "lucide-react";
 import { IDEA_NEW_PATH, studioUrl } from "@/lib/app-urls";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { hasTagKey } from "@/lib/community/tags";
 import { tagKey } from "@/lib/community/types";
 import {
+  compactCount,
   StudioCommunityBrowseModal,
   useCloneAndGo,
 } from "@/components/studio/studio-community-browse";
-import { Modal } from "@/components/ui/modal";
+import { Modal, MODAL_SEARCH } from "@/components/ui/modal";
+import { StudioTile } from "@/components/studio/studio-tile";
 import { cn } from "@/lib/utils";
 import type {
   StudioCommunityCharacter,
@@ -37,8 +39,13 @@ const GRID_CAP = 11;
 // 10px mono microtype read as "off" next to every other surface.
 const SECTION_LABEL = "text-xs font-semibold uppercase tracking-wide text-muted-foreground";
 
-/** "12k" — the design's compact likes count. */
-const compactCount = new Intl.NumberFormat("en", { notation: "compact" });
+/** The cast tile's meta line: "3 images · Aug 27" / "no images yet". */
+function mineMeta(c: StudioPickerCharacter): string {
+  const when = c.lastUsedAt > 0 ? ` · ${formatRelativeTime(c.lastUsedAt)}` : "";
+  return c.imageCount > 0
+    ? `${c.imageCount} ${c.imageCount === 1 ? "image" : "images"}${when}`
+    : `no images yet${when}`;
+}
 
 /** The community filter chips, exactly as designed. Popular keeps the server
  *  rank; Trending re-sorts by the chats signal (an explicit user-chosen sort,
@@ -145,39 +152,20 @@ export function StudioHome({
         </div>
         <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
           {shownMine.map((c, i) => (
-            <Link
+            <StudioTile
               key={c.ref}
               href={studioUrl(c.ref)}
-              // No eager prefetch: this is a first-time visitor's FIRST-EVER
-              // click into studio — a prefetched RSC payload can race the
-              // server-side free-grant claim / opener generation that
-              // `loadStudioRoom` triggers, briefly showing stale copy even
-              // though the underlying data is already correct. Fetching at
-              // click time removes the race for exactly the visit that
-              // matters most for this feature.
-              prefetch={false}
-              className="flex flex-col items-center gap-1.5 rounded-xl border bg-card px-2 pb-3 pt-4 transition-colors hover:bg-accent/50"
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element -- authorizing route */}
-              <img
-                src={c.avatarPath}
-                alt=""
-                className="h-13 w-13 flex-none rounded-full border object-cover"
-              />
-              <span className="max-w-full truncate text-sm font-semibold">{c.name}</span>
-              <span className="max-w-full truncate text-xs text-muted-foreground">
-                {/* The most recently used character leads the row and its door
-                    resumes the active session — so the first card IS "jump back
-                    in" (a separate banner used to repeat it on its own row). */}
-                {i === 0 && !needle && c.studioUsedAt > 0
+              avatarPath={c.avatarPath}
+              name={c.name}
+              // The most recently used character leads the row and its door
+              // resumes the active session — so the first card IS "jump back
+              // in" (a separate banner used to repeat it on its own row).
+              meta={
+                i === 0 && !needle && c.studioUsedAt > 0
                   ? `Continue · ${formatRelativeTime(c.studioUsedAt)}`
-                  : c.imageCount > 0
-                  ? `${c.imageCount} ${c.imageCount === 1 ? "image" : "images"}${
-                      c.lastUsedAt > 0 ? ` · ${formatRelativeTime(c.lastUsedAt)}` : ""
-                    }`
-                  : "no images yet"}
-              </span>
-            </Link>
+                  : mineMeta(c)
+              }
+            />
           ))}
           <Link
             href={IDEA_NEW_PATH}
@@ -228,33 +216,21 @@ export function StudioHome({
           ) : (
             <div className="mt-3 grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
               {shownCommunity.slice(0, GRID_CAP).map((c) => (
-                <button
+                <StudioTile
                   key={c.publicId}
-                  type="button"
                   onClick={() => void pick(c.publicId)}
                   disabled={busyId !== null}
-                  aria-busy={busyId === c.publicId}
-                  className={cn(
-                    "flex flex-col items-center gap-1 rounded-xl border bg-card px-1.5 pb-2.5 pt-3 transition-colors",
-                    "hover:bg-accent/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
-                    busyId !== null && busyId !== c.publicId && "opacity-50",
-                  )}
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element -- public-avatar route */}
-                  <img
-                    src={c.avatarPath}
-                    alt=""
-                    className="h-[42px] w-[42px] flex-none rounded-full border object-cover"
-                  />
-                  <span className="max-w-full truncate text-xs font-semibold">{c.name}</span>
-                  <span className="max-w-full truncate text-xs text-muted-foreground">
-                    {busyId === c.publicId
+                  busy={busyId === c.publicId}
+                  avatarPath={c.avatarPath}
+                  name={c.name}
+                  meta={
+                    busyId === c.publicId
                       ? "Opening…"
                       : `${c.creatorHandle ? `@${c.creatorHandle} · ` : ""}${compactCount
                           .format(c.popularity)
-                          .toLowerCase()}`}
-                  </span>
-                </button>
+                          .toLowerCase()}`
+                  }
+                />
               ))}
               <button
                 type="button"
@@ -285,9 +261,9 @@ export function StudioHome({
   );
 }
 
-/** The whole roster as a searchable, scrolling list — compact rows, not cards,
- *  because at 39+ characters the job is "find one", not "admire them". Same
- *  Modal primitive as "Browse all", so the two doors behave alike. */
+/** The whole roster as a searchable, scrolling grid of the SAME tile as the
+ *  cast row — "view all" is the row continued. Same Modal, width and search as
+ *  "Browse all", so the two doors look and behave alike. */
 function MyCharactersModal({
   characters,
   initialQuery,
@@ -304,7 +280,12 @@ function MyCharactersModal({
     : characters;
 
   return (
-    <Modal open onClose={onClose} title={`My characters · ${characters.length}`}>
+    <Modal
+      open
+      onClose={onClose}
+      title={`My characters · ${characters.length}`}
+      className="sm:max-w-2xl"
+    >
       <div className="space-y-3">
         <input
           type="search"
@@ -316,40 +297,22 @@ function MyCharactersModal({
           aria-label="Search my characters"
           spellCheck={false}
           data-autofocus
-          className="min-h-10 w-full rounded-md border bg-background px-3 text-sm placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+          className={MODAL_SEARCH}
         />
         {shown.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted-foreground">No matches.</p>
         ) : (
-          <ul className="-mx-2">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
             {shown.map((c) => (
-              <li key={c.ref}>
-                <Link
-                  href={studioUrl(c.ref)}
-                  prefetch={false}
-                  className="flex min-h-12 items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-accent/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element -- authorizing route */}
-                  <img
-                    src={c.avatarPath}
-                    alt=""
-                    loading="lazy"
-                    className="h-9 w-9 flex-none rounded-full border object-cover"
-                  />
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="truncate text-sm font-medium">{c.name}</span>
-                    <span className="truncate text-xs text-muted-foreground">
-                      {c.imageCount > 0
-                        ? `${c.imageCount} ${c.imageCount === 1 ? "image" : "images"}`
-                        : "No images yet"}
-                      {c.lastUsedAt > 0 ? ` · ${formatRelativeTime(c.lastUsedAt)}` : ""}
-                    </span>
-                  </span>
-                  <ChevronRight className="h-4 w-4 flex-none text-muted-foreground" aria-hidden />
-                </Link>
-              </li>
+              <StudioTile
+                key={c.ref}
+                href={studioUrl(c.ref)}
+                avatarPath={c.avatarPath}
+                name={c.name}
+                meta={mineMeta(c)}
+              />
             ))}
-          </ul>
+          </div>
         )}
       </div>
     </Modal>
