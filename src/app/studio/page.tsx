@@ -1,6 +1,9 @@
 // /studio — the entry point, and it ALWAYS renders (hi-fi v3 §04): "Who are we
 // creating today?" + search + the 3-recents cast row + the generable community
-// grid.
+// grid — plus, since 2026-09-15, "Try with <name>" prompt starters under the
+// search (openers that seed the top character's composer via `?prompt=`) and a
+// "Recent work" row of the viewer's newest images: the studio's output used to
+// be invisible on its own home, which read as a tool picker, not a workspace.
 //
 // It used to redirect a returning user straight into their last session, which
 // made the only browse surface in the studio unreachable for exactly the people
@@ -13,7 +16,9 @@ import { requireUserId } from "@/lib/auth/current-user";
 import {
   loadCommunityCharacters,
   loadPickerCharacters,
+  loadRecentImages,
 } from "@/app/studio/[characterRef]/load-studio";
+import { sampleStarterPrompts } from "@/lib/studio/suggestion-chips";
 import { StudioHome } from "@/components/studio/studio-home";
 
 export const runtime = "nodejs";
@@ -21,10 +26,20 @@ export const dynamic = "force-dynamic";
 
 export default async function StudioHomePage() {
   const userId = await requireUserId();
-  const [characters, community] = await Promise.all([
+  const [characters, community, recent] = await Promise.all([
     loadPickerCharacters(userId),
     loadCommunityCharacters(userId),
+    loadRecentImages(userId),
   ]);
 
-  return <StudioHome characters={characters} community={community} />;
+  return (
+    <StudioHome
+      characters={characters}
+      community={community}
+      recent={recent}
+      // Sampled on the server so SSR and hydration agree (same rule as the
+      // room's composer chips).
+      starters={sampleStarterPrompts()}
+    />
+  );
 }

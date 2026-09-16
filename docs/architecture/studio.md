@@ -208,7 +208,27 @@ fresh session): [`feature-prompts.md`](../archive/studio/feature-prompts.md).
      the row in place (39 characters = ten rows of cards): it opens a
      searchable, scrolling roster modal (`MyCharactersModal`, same `Modal`,
      width and search style as "Browse all"); inline search shows at most two
-     rows and a "N more" door into the same modal. Both modals, the cast row
+     rows and a "N more" door into the same modal.
+     **2026-09-16 (the home was 40% blank on a desktop):** three additions,
+     no new routes or tables. (a) **"Try with <name>" prompt starters** under
+     the search — `sampleStarterPrompts()` (suggestion-chips.ts, the `opener`
+     subset of the composer's chip pool, sampled server-side) rendered as links
+     to `studioUrl(top.ref)` + `?prompt=`; the room's existing deep link SEEDS
+     the composer, it never sends, so a tap can't fire a paid generation. The
+     row names the cast row's first (resume) character and hides while
+     searching or with no character. (b) **"Recent work"** — the viewer's
+     `RECENT_WORK_COUNT` (6) newest images across every subject via
+     `loadRecentImages` (`listUserImages(userId, {kind:"all"}, limit)` — the
+     lister grew a bounded `limit`), one six-wide row of `tileUrl` thumbs each
+     linking to the private viewer (`myImageUrl`), "View all" → My images. Rule
+     13: `null` (read failed) renders the section with an inline error + link,
+     `[]` hides it; `ph-no-capture` on the section. (c) The community section's
+     filter chips render only from `COMMUNITY_CHIPS_MIN` (6, one full row)
+     characters, and the dashed "Browse all" cell only when more than
+     `GRID_CAP` exist — one card + four chips + a door to the same card read as
+     broken. Suites: `studio-home.test.tsx` (states), `suggestion-chips.test.ts`,
+     and `test:studio` (owner's tiles on `/studio`, foreign user sees none,
+     starter link shape). Both modals, the cast row
      and the community shelf render the ONE `StudioTile` (`studio-tile.tsx`:
      circle avatar · name · meta) — a "view all" is the row it expands,
      continued, never a second shape (the community modal used to switch to
