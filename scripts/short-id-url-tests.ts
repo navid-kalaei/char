@@ -51,6 +51,7 @@ async function main() {
     { name: "Ref Test", description: "d", first_mes: "hi" },
     avatarHash,
     1000,
+    null,
   );
   // createLineage hands back BOTH ids, so nothing re-reads the row to find the ref.
   const { id: lineageId, shortId: lineageRef } = await store.createLineage(USER_A, cardId, "created", 1000);

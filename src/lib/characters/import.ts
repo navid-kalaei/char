@@ -8,6 +8,7 @@ import {
 } from "@/lib/characters/card-sanitizer";
 import { moderateCardText } from "@/lib/characters/card-moderation";
 import { markImported } from "@/lib/characters/character-trust";
+import { cardBodyHash } from "@/lib/characters/characters";
 import { importCharacterBook } from "@/lib/lorebooks/lorebooks";
 import {
   putAvatar,
@@ -193,7 +194,12 @@ export async function importCardFile(
   }
   const avatarHash = inferred === "png" ? await putAvatar(Buffer.from(sanitized.bytes)) : null;
   const now = Date.now();
-  const cardId = await putCard(sanitized.card, avatarHash, now);
+  const cardId = await putCard(
+    sanitized.card,
+    avatarHash,
+    now,
+    cardBodyHash(sanitized.card, avatarHash),
+  );
   const { id: lineageId, shortId: lineageRef } = await createLineage(userId, cardId, "imported", now);
   await addPointer(userId, cardId, "imported", now);
   // Imported cards are untrusted for prompt overrides — record so the composer

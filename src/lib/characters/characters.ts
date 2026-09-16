@@ -1,3 +1,4 @@
+import { createHash } from "crypto";
 import { z } from "zod";
 import type {
   CharacterCardInput,
@@ -451,6 +452,33 @@ function buildCardJson(input: CharacterCardInput): cstore.CardRecord["card"] {
   };
 }
 
+/**
+ * `character_card.body_hash`: what the card IS once its label is stripped —
+ * sha256 of the card in its CANONICAL shape with `name` blanked, plus the avatar
+ * hash. Canonical means parse → Character → CharacterCardInput → buildCardJson,
+ * the same trip every edit takes, so an IMPORTED card (stored as its original
+ * V2/V3 object) and the re-emitted card its first rename produces hash the same:
+ * a rename is a label change, never a new character. NULL when the card can't
+ * be parsed (such a card can't be published either).
+ *
+ * The publish duplicate gate (`cardPublishedElsewhere`) compares nothing else.
+ * Computed here, in TS, at every card write (`putCard` demands it) and by the
+ * boot backfill for older rows — never in SQL, which can't see the canonical
+ * shape.
+ */
+export function cardBodyHash(card: unknown, avatarHash: string | null): string | null {
+  const parsed = parseStoredCard(card);
+  if (!parsed) return null;
+  // `avatar` only feeds the derived id, which the body never includes; the
+  // portrait enters the hash as `avatarHash` below.
+  const entry: StCharacterEntry = { ...parsed, avatar: "body.png" };
+  const canonical = buildCardJson({ ...characterToCardInput(toCharacter(entry)), name: "" });
+  return createHash("sha256")
+    .update(`${JSON.stringify(canonical)}|${avatarHash ?? ""}`)
+    .digest("hex")
+    .slice(0, 32);
+}
+
 /** Map a resolved Character back into the form's CharacterCardInput shape, for
  *  pre-populating the edit form. Inverse of buildCardJson (lossy only on
  *  fields the form doesn't expose). */
@@ -772,7 +800,8 @@ export async function createCharacterCard(
     avatarHash = await cstore.putAvatar(Buffer.from(await avatar.arrayBuffer()));
   }
   const now = Date.now();
-  const cardId = await cstore.putCard(buildCardJson(input), avatarHash, now);
+  const card = buildCardJson(input);
+  const cardId = await cstore.putCard(card, avatarHash, now, cardBodyHash(card, avatarHash));
   const made = await cstore.createLineage(userId, cardId, "created", now);
   await cstore.addPointer(userId, cardId, "created", now);
   return { ref: made.shortId, lineageId: made.id, cardId, avatarFile: `${cardId}.png` };
@@ -832,7 +861,8 @@ export async function updateCharacterCard(
     avatarHash = await cstore.putAvatar(Buffer.from(await avatar.arrayBuffer()));
   }
   const now = Date.now();
-  const newCardId = await cstore.putCard(buildCardJson(input), avatarHash, now);
+  const card = buildCardJson(input);
+  const newCardId = await cstore.putCard(card, avatarHash, now, cardBodyHash(card, avatarHash));
   // Identical content+avatar → same cardId (dedup): nothing changed, no new save.
   const changed = newCardId !== lineage.currentCardId;
   if (changed) {

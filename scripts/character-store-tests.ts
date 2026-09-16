@@ -50,11 +50,11 @@ async function main() {
 
   // --- card records (content-addressed, immutable) --------------------------
   const cardSera = { name: "Seraphina", description: "A forest guardian.", first_mes: "Hello." };
-  const idSera1 = await store.putCard(cardSera, hX1, 1000);
-  const idSera2 = await store.putCard({ ...cardSera }, hX1, 9999); // identical content
+  const idSera1 = await store.putCard(cardSera, hX1, 1000, null);
+  const idSera2 = await store.putCard({ ...cardSera }, hX1, 9999, null); // identical content
   check("card: identical card+avatar → same id (dedup)", idSera1 === idSera2);
   const cardOther = { ...cardSera, description: "A different guardian." };
-  const idOther = await store.putCard(cardOther, hX1, 1000);
+  const idOther = await store.putCard(cardOther, hX1, 1000, null);
   check("card: different content → different id", idSera1 !== idOther);
   const rec = await store.getCard(idSera1);
   check("card: record round-trips", rec?.card.name === "Seraphina" && rec?.avatarHash === hX1);

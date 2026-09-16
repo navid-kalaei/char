@@ -183,7 +183,7 @@ async function main() {
   // --- cast members: the cast is a group-by ----------------------------------
   const avatar = await cstore.putAvatar(Buffer.from("PNG-creator-test-avatar"));
   const mkCharacter = async (name: string, withAvatar: boolean) => {
-    const cardId = await cstore.putCard({ name }, withAvatar ? avatar : null, Date.now());
+    const cardId = await cstore.putCard({ name }, withAvatar ? avatar : null, Date.now(), null);
     return (await cstore.createLineage(USER_A, cardId, "created", Date.now())).id;
   };
 

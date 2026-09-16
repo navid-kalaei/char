@@ -370,11 +370,11 @@ async function main() {
   await wipeUsers(pgPool, [USER_A, USER_B]);
 
   // Give each user a character to import into.
-  const cardA = await cstore.putCard({ name: "Akiko", description: "d" }, null, Date.now());
+  const cardA = await cstore.putCard({ name: "Akiko", description: "d" }, null, Date.now(), null);
   // Two id spaces (§10 A2): `commitFiles` speaks REFS on its wire — that is the
   // ownership gate — while readChatById and the job queue stay on uuids.
   const { id: lineageA, shortId: refA } = await cstore.createLineage(USER_A, cardA, "imported", Date.now());
-  const cardB = await cstore.putCard({ name: "Bee", description: "d" }, null, Date.now());
+  const cardB = await cstore.putCard({ name: "Bee", description: "d" }, null, Date.now(), null);
   const { id: lineageB, shortId: refB } = await cstore.createLineage(USER_B, cardB, "imported", Date.now());
 
   section("Storage — the contract");

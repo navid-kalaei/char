@@ -92,7 +92,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
       case "screen_refused":
         return NextResponse.json({ error: result.message, code: result.code }, { status: 422 });
       // H2 (slice 5b): a refusal the modal RESOLVES in place, so it carries
-      // the original to compare against and the one-tap rename to offer.
+      // the original to compare against (edit it, or give it a new portrait).
       case "remix_not_distinct":
         return NextResponse.json(
           { error: result.message, code: result.code, distinctness: result.distinctness },

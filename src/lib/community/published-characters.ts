@@ -15,19 +15,21 @@
 //   1. ownership       — lineage scoped by userId (foreign/absent = same miss)
 //   2. republish state — a tombstoned publication 409s forever; identical bytes
 //                        are a no-op, not a phantom new version
-//   3. already public  — this exact card is live under someone else's
-//                        publication → remix it (5b), don't clone-publish it.
-//                        SKIPPED when it is this remix's own source: the H2 gate
-//                        below is that state's refusal, and it can be resolved
+//   3. already public  — this CHARACTER (content + portrait, name stripped —
+//                        `character_card.body_hash`) is live under someone
+//                        else's publication → remix it (5b) AND change it,
+//                        don't clone-publish it. When the hit is this remix's
+//                        own source it is the H2 refusal (`remix_not_distinct`):
+//                        same 422, but it ships what the modal needs to resolve
+//                        it in place. The name is NOT a distinctness axis — a
+//                        rename-only remix chain was how the catalog filled
+//                        with byte-identical copies (2026-09-15)
 //   4. §10.2 avatar    — the provenance gate: the card's avatar must hash-match
 //                        an owned, non-refused generated image — OR be the one
 //                        this remix inherited from its pinned source version
-//   5. H2 distinctness — a REMIX may not publish with the original's name AND
-//                        avatar (slice 5b). Beside the avatar gate, so both
-//                        doors inherit it and both refusals cost no LLM call
-//   6. §10.1 screen    — MULTIMODAL: the card text AND the avatar bytes in one
+//   5. §10.1 screen    — MULTIMODAL: the card text AND the avatar bytes in one
 //                        call, fail-closed
-//   7. versioned upsert
+//   6. versioned upsert
 
 import { revalidateTag } from "next/cache";
 import { sql } from "drizzle-orm";
@@ -51,14 +53,11 @@ import { PUBLIC_LIBRARY_TAG } from "@/lib/characters/public-library-tag";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { ownsGeneratedHash } from "@/lib/images/provenance";
 import { screenPublishText } from "@/lib/community/publish-screen";
-import {
-  remixDistinctness,
-  remixSourceForLineage,
-  type DistinctnessHit,
-} from "@/lib/community/remix";
+import { remixSourceForLineage } from "@/lib/community/remix";
+import type { DistinctnessHit } from "@/lib/community/validators";
 import { notify, notifyMany } from "@/lib/community/notifications";
 import { tombstoneImagesForCharacter } from "@/lib/community/published-images";
-import { attributionUsers } from "@/lib/community/profiles";
+import { publicAvatarApi } from "@/lib/api-urls";
 import { targetOwner } from "@/lib/community/targets";
 import { newPublicId } from "@/lib/short-id";
 import { characterUrl, startChatUrl } from "@/lib/community/urls";
@@ -100,8 +99,8 @@ export type PublishCharacterResult =
       code: PublishCharacterCode;
       message: string;
       /** Present ONLY on `remix_not_distinct` (H2): what the remix has to be told
-       *  apart from, and the one-tap rename to offer. A refusal the UI can
-       *  RESOLVE, so it ships the material to resolve it with. */
+       *  apart from. A refusal the UI can RESOLVE (edit it, or a new portrait),
+       *  so it ships the material to resolve it with. */
       distinctness?: DistinctnessHit;
     };
 
@@ -209,24 +208,35 @@ export async function publishCharacter(
     };
   }
 
-  // Remix provenance, resolved ONCE: the next three gates all need it (the
-  // already-public refusal, §10.2 avatar inheritance, and the H2 comparison).
+  // Remix provenance, resolved ONCE: the next two gates both need it (the
+  // already-public refusal's remix flavour, and §10.2 avatar inheritance).
   // Null for a character that isn't a remix.
   const remixSource = await remixSourceForLineage(userId, lineageId);
 
-  // 3. An unmodified copy of someone else's public character (owner call
-  // 2026-07-27). Content-addressing makes this exact: identical bytes ⇒
-  // identical card_id. The product answer is a remix (slice 5b), which keeps the
-  // provenance chain and has to pass the H2 distinctness gate.
+  // 3. The same character — content + portrait, whatever it is named — is
+  // already public under someone else's publication (owner call 2026-07-27,
+  // body-hash form 2026-09-15). The product answer is a remix (slice 5b) that
+  // has actually diverged; a rename is not divergence.
   const elsewhere = await cardPublishedElsewhere(cardId, userId, lineageId);
-  // …and a user who already TOOK that path skips this refusal, because they are
-  // standing in it: an unedited remix has its source's exact bytes, so this
-  // fires first and tells them to "edit it and remix" — which is what they did.
-  // The H2 gate below is the honest refusal for that state, and it can be
-  // resolved inline. Scoped to their OWN source, so an identical copy of some
-  // THIRD character is still refused here.
-  const isOwnSource = remixSource !== null && elsewhere?.publicId === remixSource.sourcePublicId;
-  if (elsewhere && !isOwnSource) {
+  if (elsewhere) {
+    // A remix that still matches its OWN source is the H2 state (slice 5b): the
+    // same refusal, but resolvable in place — the modal shows the original side
+    // by side and hands off to the editor / the avatar picker. Ships the
+    // material for that (rule 4 on the other end: the client safeParses it).
+    if (remixSource !== null && elsewhere.publicId === remixSource.sourcePublicId) {
+      return {
+        ok: false,
+        code: "remix_not_distinct",
+        message: `Your remix is still the same as ${remixSource.name} — make it your own before publishing: change the character, or give it a new portrait.`,
+        distinctness: {
+          original: {
+            name: remixSource.name,
+            url: remixSource.url,
+            avatarPath: publicAvatarApi(remixSource.cardId),
+          },
+        },
+      };
+    }
     return {
       ok: false,
       code: "already_public",
@@ -270,27 +280,7 @@ export async function publishCharacter(
     }
   }
 
-  // 5. H2 distinctness (slice 5b). Only a REMIX can trip this — it is driven by
-  // the `character_remix` stamp, never by two unrelated characters that happen
-  // to share a name. Before the screen for the avatar gate's reason (a refusal
-  // must cost no vision call), and the refusal carries what the modal needs to
-  // resolve it in place rather than dead-ending the user.
-  const publisher = (await attributionUsers([userId])).get(userId)?.name ?? "";
-  const notDistinct = remixDistinctness(
-    remixSource,
-    { name: character.name, avatarHash },
-    publisher,
-  );
-  if (notDistinct) {
-    return {
-      ok: false,
-      code: "remix_not_distinct",
-      message: `A remix has to be tellable apart from ${notDistinct.original.name} — change its name or its avatar.`,
-      distinctness: notDistinct,
-    };
-  }
-
-  // 6. §10.1 screen. MULTIMODAL for characters: the card text and the avatar that
+  // 5. §10.1 screen. MULTIMODAL for characters: the card text and the avatar that
   // goes public with it are one publication, so they are judged in one call —
   // text that is fine beside one image is not automatically fine beside another.
   // Fail-closed: an unavailable screen blocks the publish.

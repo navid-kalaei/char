@@ -85,6 +85,7 @@
     "prompts:sync": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/prompts-sync.ts",
     "prompts:export": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/prompts-export.ts",
     "image-catalog:seed": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/image-catalog-seed.ts",
+    "cards:backfill-body-hash": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/cards-body-hash-backfill.ts",
     "avatars:backfill": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/avatars-backfill.ts",
     "deploy": "bash scripts/deploy.sh",
     "langfuse:up": "docker compose -p char-langfuse --env-file .env.langfuse.local -f docker-compose.langfuse.yml up -d",

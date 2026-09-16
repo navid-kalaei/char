@@ -207,6 +207,7 @@ async function main() {
       { name: "Maren Voss", description: "Keeper of a decommissioned light." },
       null,
       Date.now(),
+      null,
     );
     await cstore.createLineage(USER_A, cardId, "created", Date.now());
     const libIdea = (await store.createOrReopenIdea(USER_A, "a keeper, again")).idea;

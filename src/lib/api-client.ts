@@ -41,7 +41,7 @@ export class ApiError extends Error {
   /**
    * The raw parsed error body. A few refusals are RESOLVABLE and ship the
    * material to resolve them with (the H2 distinctness gate sends the original
-   * to compare against + a one-tap rename), which `{ error, code }` alone can't
+   * to compare against), which `{ error, code }` alone can't
    * carry. `unknown` on purpose: the caller safeParses the shape it expects
    * (rule 4) — this is a wire boundary, not a typed payload.
    */

@@ -84,7 +84,7 @@ async function main() {
     extensions: { vendor: { x: 1 } }, // unknown to the schema — must survive
     weird_custom_field: "keep me",
   };
-  const cardId = await cstore.putCard(card, null, 1);
+  const cardId = await cstore.putCard(card, null, 1, null);
   const got = await cstore.getCard(cardId);
   check("card known field kept", got?.card.name === "ValTest");
   check(
@@ -94,7 +94,7 @@ async function main() {
   );
   let cardThrew = false;
   try {
-    await cstore.putCard("not-an-object" as unknown as Record<string, unknown>, null, 1);
+    await cstore.putCard("not-an-object" as unknown as Record<string, unknown>, null, 1, null);
   } catch {
     cardThrew = true;
   }
