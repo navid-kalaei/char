@@ -149,6 +149,9 @@ export interface StudioPickerCharacter {
   favorite: boolean;
   /** ms — max of last studio activity and last chat activity; 0 = never. */
   lastUsedAt: number;
+  /** ms — last studio session activity only; 0 = never opened in the studio.
+   *  The home row leads with this (the "Continue" card), chat recency breaks ties. */
+  studioUsedAt: number;
   /** Viewer-owned generated images of this character (home meta line). */
   imageCount: number;
 }

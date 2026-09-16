@@ -129,6 +129,7 @@ export async function loadPickerCharacters(userId: string): Promise<StudioPicker
       avatarPath: c.avatarPath,
       favorite: c.favorite,
       lastUsedAt: Math.max(studioAt.get(c.id) ?? 0, resume.get(c.id)?.at ?? 0),
+      studioUsedAt: studioAt.get(c.id) ?? 0,
       imageCount: counts.get(c.id) ?? 0,
     }));
 }

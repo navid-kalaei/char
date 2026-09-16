@@ -198,6 +198,13 @@ fresh session): [`feature-prompts.md`](../archive/studio/feature-prompts.md).
      existing browse modal). `creatorHandle` is resolved in
      `listGenerableCharacters` (one batched `user.handle` read);
      `StudioCommunityShelf` was deleted.
+     **2026-09-15:** the row's meta line and section labels moved from the
+     mockup's 10px mono onto the app sans scale (`text-xs`), and the separate
+     "Jump back in" banner (one row spent on the newest studio session) was
+     removed: the cast row now sorts by **studio** recency first
+     (`studioUsedAt` on `StudioPickerCharacter`, chat recency as tiebreak),
+     so its first card IS the resume door and reads `Continue · <when>`.
+     `getLastStudioPointer` went with the banner.
    - Room chrome matches the v3 anatomy: ← back + identity + "· Image studio"
      in the top header; the ≡ session + ⚙ pills moved into the RAIL's own
      header row. First run: canvas = ghosted dashed avatar + "Nothing here

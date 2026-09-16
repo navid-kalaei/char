@@ -348,26 +348,6 @@ export async function getActiveStudioSession(
   return row ? toSessionRow(row) : null;
 }
 
-/** "Land on the last thing you worked on": the user's newest session anywhere,
- *  as URL refs. Null = never used the studio (show the studio home). */
-export async function getLastStudioPointer(
-  userId: string,
-): Promise<{ characterShortId: string; sessionShortId: string } | null> {
-  const rows = await db
-    .select({
-      characterShortId: characterLineage.shortId,
-      sessionShortId: studioSession.shortId,
-    })
-    .from(studioSession)
-    .innerJoin(characterLineage, eq(characterLineage.id, studioSession.characterLineageId))
-    .where(eq(studioSession.userId, userId))
-    .orderBy(desc(studioSession.updatedAt))
-    .limit(1);
-  const row = rows[0];
-  if (!row?.characterShortId) return null;
-  return { characterShortId: row.characterShortId, sessionShortId: row.sessionShortId };
-}
-
 /** Session list for the pill dropdown: newest first, with turn counts and a
  *  best-image thumb (the latest delivered image still in the library). */
 export async function listStudioSessions(

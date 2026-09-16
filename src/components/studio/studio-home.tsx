@@ -3,13 +3,13 @@
 // The studio home (/studio, hi-fi v3 §04 "Standalone home") — a CAST PICKER,
 // not a second Discover: centered hero + search, ONE row of the 3 most
 // recently used characters + a dashed "+ New character" card, and the
-// generable community grid with filter chips. Only a user with no studio
-// session ever sees this (the page redirects everyone else); picking any
-// character goes straight into its studio session.
+// generable community grid with filter chips. Everyone sees it (the page never
+// redirects); picking any character goes straight into its studio session, and
+// the first card of the row is the resume door.
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowRight, ChevronRight, Plus, Search } from "lucide-react";
+import { ArrowRight, Plus, Search } from "lucide-react";
 import { IDEA_NEW_PATH, studioUrl } from "@/lib/app-urls";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { hasTagKey } from "@/lib/community/tags";
@@ -50,20 +50,9 @@ type CommunityChip = (typeof COMMUNITY_CHIPS)[number]["key"];
 export function StudioHome({
   characters,
   community,
-  resume,
 }: {
   characters: StudioPickerCharacter[];
   community: StudioCommunityCharacter[] | null;
-  /** The last session, as a CARD. `/studio` used to redirect a returning user
-   *  into it, which hid this whole browse surface from exactly the people with
-   *  the most characters (§15.9). Null = first visit, or the pointer's
-   *  character is no longer in the roster. */
-  resume: {
-    characterRef: string;
-    sessionRef: string;
-    name: string;
-    avatarPath: string;
-  } | null;
 }) {
   const [query, setQuery] = React.useState("");
   const [chip, setChip] = React.useState<CommunityChip>("popular");
@@ -73,8 +62,13 @@ export function StudioHome({
 
   const needle = query.trim().toLowerCase();
 
+  // Studio recency leads (the first card is the resume door), chat recency
+  // breaks ties so a character you only ever chatted with still surfaces.
   const ordered = [...characters].sort(
-    (a, b) => b.lastUsedAt - a.lastUsedAt || a.name.localeCompare(b.name),
+    (a, b) =>
+      b.studioUsedAt - a.studioUsedAt ||
+      b.lastUsedAt - a.lastUsedAt ||
+      a.name.localeCompare(b.name),
   );
   const mineMatches = needle
     ? ordered.filter((c) => c.name.toLowerCase().includes(needle))
@@ -128,35 +122,6 @@ export function StudioHome({
         </div>
       </div>
 
-      {/* Jump back in — the resume affordance that replaced the auto-redirect.
-          Above "My characters" because for a returning user it is the one thing
-          they came for; a first-time visitor never sees it and lands on the
-          heading + search exactly as before. */}
-      {resume ? (
-        <section className="mt-8">
-          <h2 className={SECTION_LABEL}>Jump back in</h2>
-          <Link
-            href={studioUrl(resume.characterRef, resume.sessionRef)}
-            // Same reasoning as the cast row below: no eager prefetch, because
-            // the room's server-side work can race a prefetched RSC payload.
-            prefetch={false}
-            className="mt-3 flex items-center gap-3.5 rounded-xl border bg-card px-3.5 py-3 transition-colors hover:bg-accent/50"
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element -- authorizing route */}
-            <img
-              src={resume.avatarPath}
-              alt=""
-              className="h-11 w-11 flex-none rounded-full border object-cover"
-            />
-            <span className="flex min-w-0 flex-col">
-              <span className="truncate text-sm font-semibold">{resume.name}</span>
-              <span className="text-xs text-muted-foreground">Continue your last session</span>
-            </span>
-            <ChevronRight className="ml-auto h-4 w-4 flex-none text-muted-foreground" aria-hidden />
-          </Link>
-        </section>
-      ) : null}
-
       {/* My characters — one row: 3 most recently used + New character. */}
       <section className="mt-9">
         <div className="flex items-baseline">
@@ -172,7 +137,7 @@ export function StudioHome({
           ) : null}
         </div>
         <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {shownMine.map((c) => (
+          {shownMine.map((c, i) => (
             <Link
               key={c.ref}
               href={studioUrl(c.ref)}
@@ -194,7 +159,12 @@ export function StudioHome({
               />
               <span className="max-w-full truncate text-sm font-semibold">{c.name}</span>
               <span className="max-w-full truncate text-xs text-muted-foreground">
-                {c.imageCount > 0
+                {/* The most recently used character leads the row and its door
+                    resumes the active session — so the first card IS "jump back
+                    in" (a separate banner used to repeat it on its own row). */}
+                {i === 0 && !needle && c.studioUsedAt > 0
+                  ? `Continue · ${formatRelativeTime(c.studioUsedAt)}`
+                  : c.imageCount > 0
                   ? `${c.imageCount} ${c.imageCount === 1 ? "image" : "images"}${
                       c.lastUsedAt > 0 ? ` · ${formatRelativeTime(c.lastUsedAt)}` : ""
                     }`

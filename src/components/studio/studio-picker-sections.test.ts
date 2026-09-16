@@ -20,6 +20,7 @@ function char(name: string, over: Partial<StudioPickerCharacter> = {}): StudioPi
     avatarPath: "/a",
     favorite: false,
     lastUsedAt: 0,
+    studioUsedAt: 0,
     imageCount: 0,
     ...over,
   };
