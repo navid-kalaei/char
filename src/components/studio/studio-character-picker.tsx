@@ -108,7 +108,7 @@ export function StudioCharacterPicker({
             <div className="min-h-0 overflow-y-auto">
               {sections.map((section) => (
                 <div key={section.key} className="py-1">
-                  <div className="px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                  <div className="px-2.5 py-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     {section.label}
                   </div>
                   {section.rows.length === 0 ? (
@@ -145,7 +145,7 @@ export function StudioCharacterPicker({
               ))}
               {communitySection ? (
                 <div className="py-1">
-                  <div className="px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                  <div className="px-2.5 py-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     {communitySection.label}
                   </div>
                   {error ? (

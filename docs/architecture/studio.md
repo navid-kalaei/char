@@ -198,6 +198,21 @@ fresh session): [`feature-prompts.md`](../archive/studio/feature-prompts.md).
      existing browse modal). `creatorHandle` is resolved in
      `listGenerableCharacters` (one batched `user.handle` read);
      `StudioCommunityShelf` was deleted.
+     **2026-09-15:** the row's meta line and section labels moved from the
+     mockup's 10px mono onto the app sans scale (`text-xs`), and the separate
+     "Jump back in" banner (one row spent on the newest studio session) was
+     removed: the cast row now sorts by **studio** recency first
+     (`studioUsedAt` on `StudioPickerCharacter`, chat recency as tiebreak),
+     so its first card IS the resume door and reads `Continue · <when>`.
+     `getLastStudioPointer` went with the banner. "View all" no longer expands
+     the row in place (39 characters = ten rows of cards): it opens a
+     searchable, scrolling roster modal (`MyCharactersModal`, same `Modal`,
+     width and search style as "Browse all"); inline search shows at most two
+     rows and a "N more" door into the same modal. Both modals, the cast row
+     and the community shelf render the ONE `StudioTile` (`studio-tile.tsx`:
+     circle avatar · name · meta) — a "view all" is the row it expands,
+     continued, never a second shape (the community modal used to switch to
+     portrait cards).
    - Room chrome matches the v3 anatomy: ← back + identity + "· Image studio"
      in the top header; the ≡ session + ⚙ pills moved into the RAIL's own
      header row. First run: canvas = ghosted dashed avatar + "Nothing here

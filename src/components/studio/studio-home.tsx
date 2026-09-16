@@ -3,20 +3,24 @@
 // The studio home (/studio, hi-fi v3 §04 "Standalone home") — a CAST PICKER,
 // not a second Discover: centered hero + search, ONE row of the 3 most
 // recently used characters + a dashed "+ New character" card, and the
-// generable community grid with filter chips. Only a user with no studio
-// session ever sees this (the page redirects everyone else); picking any
-// character goes straight into its studio session.
+// generable community grid with filter chips. Everyone sees it (the page never
+// redirects); picking any character goes straight into its studio session, and
+// the first card of the row is the resume door.
 
 import * as React from "react";
 import Link from "next/link";
+import { ArrowRight, Plus, Search } from "lucide-react";
 import { IDEA_NEW_PATH, studioUrl } from "@/lib/app-urls";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { hasTagKey } from "@/lib/community/tags";
 import { tagKey } from "@/lib/community/types";
 import {
+  compactCount,
   StudioCommunityBrowseModal,
   useCloneAndGo,
 } from "@/components/studio/studio-community-browse";
+import { Modal, MODAL_SEARCH } from "@/components/ui/modal";
+import { StudioTile } from "@/components/studio/studio-tile";
 import { cn } from "@/lib/utils";
 import type {
   StudioCommunityCharacter,
@@ -25,14 +29,23 @@ import type {
 
 /** The design's one-row cast strip: 3 recents + the "+ New character" card. */
 const RECENT_ROW = 3;
+/** Inline search shows at most two rows of matches (the 8th cell is "+ New");
+ *  more than that spills into the same modal "View all" opens. */
+const INLINE_MATCH_CAP = 7;
 /** Community grid cap: 2 six-wide rows, the last cell being "browse all →". */
 const GRID_CAP = 11;
 
-const SECTION_LABEL =
-  "font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground";
+// The app-wide section-label convention (sans, xs, tracked caps) — the mockup's
+// 10px mono microtype read as "off" next to every other surface.
+const SECTION_LABEL = "text-xs font-semibold uppercase tracking-wide text-muted-foreground";
 
-/** "12k" — the design's compact likes count. */
-const compactCount = new Intl.NumberFormat("en", { notation: "compact" });
+/** The cast tile's meta line: "3 images · Aug 27" / "no images yet". */
+function mineMeta(c: StudioPickerCharacter): string {
+  const when = c.lastUsedAt > 0 ? ` · ${formatRelativeTime(c.lastUsedAt)}` : "";
+  return c.imageCount > 0
+    ? `${c.imageCount} ${c.imageCount === 1 ? "image" : "images"}${when}`
+    : `no images yet${when}`;
+}
 
 /** The community filter chips, exactly as designed. Popular keeps the server
  *  rank; Trending re-sorts by the chats signal (an explicit user-chosen sort,
@@ -48,36 +61,33 @@ type CommunityChip = (typeof COMMUNITY_CHIPS)[number]["key"];
 export function StudioHome({
   characters,
   community,
-  resume,
 }: {
   characters: StudioPickerCharacter[];
   community: StudioCommunityCharacter[] | null;
-  /** The last session, as a CARD. `/studio` used to redirect a returning user
-   *  into it, which hid this whole browse surface from exactly the people with
-   *  the most characters (§15.9). Null = first visit, or the pointer's
-   *  character is no longer in the roster. */
-  resume: {
-    characterRef: string;
-    sessionRef: string;
-    name: string;
-    avatarPath: string;
-  } | null;
 }) {
   const [query, setQuery] = React.useState("");
   const [chip, setChip] = React.useState<CommunityChip>("popular");
-  const [showAll, setShowAll] = React.useState(false);
+  const [allOpen, setAllOpen] = React.useState(false);
   const [browse, setBrowse] = React.useState(false);
   const { pick, busyId, error } = useCloneAndGo();
 
   const needle = query.trim().toLowerCase();
 
+  // Studio recency leads (the first card is the resume door), chat recency
+  // breaks ties so a character you only ever chatted with still surfaces.
   const ordered = [...characters].sort(
-    (a, b) => b.lastUsedAt - a.lastUsedAt || a.name.localeCompare(b.name),
+    (a, b) =>
+      b.studioUsedAt - a.studioUsedAt ||
+      b.lastUsedAt - a.lastUsedAt ||
+      a.name.localeCompare(b.name),
   );
   const mineMatches = needle
     ? ordered.filter((c) => c.name.toLowerCase().includes(needle))
     : ordered;
-  const shownMine = needle || showAll ? mineMatches : mineMatches.slice(0, RECENT_ROW);
+  // "View all" used to expand the row in place — 39 characters became ten rows
+  // of cards on the page. The full roster now lives in a scrolling modal.
+  const shownMine = mineMatches.slice(0, needle ? INLINE_MATCH_CAP : RECENT_ROW);
+  const hiddenMine = mineMatches.length - shownMine.length;
 
   const communityItems = community ?? [];
   let shownCommunity =
@@ -104,103 +114,65 @@ export function StudioHome({
     <main className="mx-auto w-full max-w-4xl px-6 pb-16 pt-12">
       {/* Hero: heading + one search input, centered. */}
       <div className="flex flex-col items-center gap-4 text-center">
-        <h1 className="text-[27px] font-bold leading-tight">Who are we creating today?</h1>
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="⌕ Search characters…"
-          aria-label="Search characters"
-          spellCheck={false}
-          className="min-h-11 w-full max-w-[460px] rounded-xl border bg-card px-4 text-[13px] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-        />
+        <h1 className="text-balance text-2xl font-bold tracking-tight sm:text-3xl">
+          Who are we creating today?
+        </h1>
+        <div className="relative w-full max-w-[460px]">
+          <Search
+            className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+            aria-hidden
+          />
+          <input
+            type="search"
+            name="q"
+            autoComplete="off"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search characters…"
+            aria-label="Search characters"
+            spellCheck={false}
+            className="min-h-11 w-full rounded-xl border bg-card pl-10 pr-4 text-sm placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </div>
       </div>
-
-      {/* Jump back in — the resume affordance that replaced the auto-redirect.
-          Above "My characters" because for a returning user it is the one thing
-          they came for; a first-time visitor never sees it and lands on the
-          heading + search exactly as before. */}
-      {resume ? (
-        <section className="mt-8">
-          <h2 className={SECTION_LABEL}>Jump back in</h2>
-          <Link
-            href={studioUrl(resume.characterRef, resume.sessionRef)}
-            // Same reasoning as the cast row below: no eager prefetch, because
-            // the room's server-side work can race a prefetched RSC payload.
-            prefetch={false}
-            className="mt-3 flex items-center gap-3.5 rounded-xl border bg-card px-3.5 py-3 transition-colors hover:bg-accent/50"
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element -- authorizing route */}
-            <img
-              src={resume.avatarPath}
-              alt=""
-              className="h-11 w-11 flex-none rounded-full border object-cover"
-            />
-            <span className="flex min-w-0 flex-col">
-              <span className="truncate text-sm font-bold">{resume.name}</span>
-              <span className="font-mono text-[10px] text-muted-foreground">
-                continue your last session
-              </span>
-            </span>
-            <span aria-hidden className="ml-auto text-muted-foreground">
-              ›
-            </span>
-          </Link>
-        </section>
-      ) : null}
 
       {/* My characters — one row: 3 most recently used + New character. */}
       <section className="mt-9">
         <div className="flex items-baseline">
           <h2 className={SECTION_LABEL}>My characters · {characters.length}</h2>
-          {!needle && !showAll && mineMatches.length > RECENT_ROW ? (
+          {hiddenMine > 0 ? (
             <button
               type="button"
-              onClick={() => setShowAll(true)}
-              className="ml-auto font-mono text-[10px] font-semibold text-primary hover:underline"
+              onClick={() => setAllOpen(true)}
+              className="ml-auto text-xs font-medium text-primary hover:underline"
             >
-              view all
+              {needle ? `${hiddenMine} more` : "View all"}
             </button>
           ) : null}
         </div>
         <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {shownMine.map((c) => (
-            <Link
+          {shownMine.map((c, i) => (
+            <StudioTile
               key={c.ref}
               href={studioUrl(c.ref)}
-              // No eager prefetch: this is a first-time visitor's FIRST-EVER
-              // click into studio — a prefetched RSC payload can race the
-              // server-side free-grant claim / opener generation that
-              // `loadStudioRoom` triggers, briefly showing stale copy even
-              // though the underlying data is already correct. Fetching at
-              // click time removes the race for exactly the visit that
-              // matters most for this feature.
-              prefetch={false}
-              className="flex flex-col items-center gap-1.5 rounded-xl border bg-card px-2 pb-3 pt-4 transition-colors hover:bg-accent/50"
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element -- authorizing route */}
-              <img
-                src={c.avatarPath}
-                alt=""
-                className="h-13 w-13 flex-none rounded-full border object-cover"
-              />
-              <span className="max-w-full truncate text-xs font-bold">{c.name}</span>
-              <span className="max-w-full truncate font-mono text-[10px] text-muted-foreground">
-                {c.imageCount > 0
-                  ? `${c.imageCount} ${c.imageCount === 1 ? "image" : "images"}${
-                      c.lastUsedAt > 0 ? ` · ${formatRelativeTime(c.lastUsedAt)}` : ""
-                    }`
-                  : "no images yet"}
-              </span>
-            </Link>
+              avatarPath={c.avatarPath}
+              name={c.name}
+              // The most recently used character leads the row and its door
+              // resumes the active session — so the first card IS "jump back
+              // in" (a separate banner used to repeat it on its own row).
+              meta={
+                i === 0 && !needle && c.studioUsedAt > 0
+                  ? `Continue · ${formatRelativeTime(c.studioUsedAt)}`
+                  : mineMeta(c)
+              }
+            />
           ))}
           <Link
             href={IDEA_NEW_PATH}
             className="flex min-h-[104px] flex-col items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-dashed px-2 text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
           >
-            <span className="text-lg leading-none" aria-hidden>
-              +
-            </span>
-            <span className="font-mono text-[10px] font-semibold">New character</span>
+            <Plus className="h-5 w-5" aria-hidden />
+            <span className="text-xs font-medium">New character</span>
           </Link>
         </div>
         {needle && mineMatches.length === 0 ? (
@@ -215,7 +187,7 @@ export function StudioHome({
         <section className="mt-10">
           <div className="flex flex-wrap items-center gap-1.5">
             <h2 className={cn(SECTION_LABEL, "mr-2 flex-none")}>From the community</h2>
-            <div className="ml-auto flex gap-1.5">
+            <div className="flex flex-wrap gap-1.5 sm:ml-auto">
               {COMMUNITY_CHIPS.map((c) => (
                 <button
                   key={c.key}
@@ -223,7 +195,7 @@ export function StudioHome({
                   onClick={() => setChip(c.key)}
                   aria-pressed={chip === c.key}
                   className={cn(
-                    "shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-semibold transition-colors",
+                    "min-h-8 shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors pointer-coarse:min-h-11",
                     chip === c.key
                       ? "border-primary bg-primary text-primary-foreground"
                       : "border-border text-muted-foreground hover:bg-accent/50 hover:text-foreground",
@@ -244,40 +216,29 @@ export function StudioHome({
           ) : (
             <div className="mt-3 grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
               {shownCommunity.slice(0, GRID_CAP).map((c) => (
-                <button
+                <StudioTile
                   key={c.publicId}
-                  type="button"
                   onClick={() => void pick(c.publicId)}
                   disabled={busyId !== null}
-                  aria-busy={busyId === c.publicId}
-                  className={cn(
-                    "flex flex-col items-center gap-1 rounded-xl border bg-card px-1.5 pb-2.5 pt-3 transition-colors",
-                    "hover:bg-accent/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
-                    busyId !== null && busyId !== c.publicId && "opacity-50",
-                  )}
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element -- public-avatar route */}
-                  <img
-                    src={c.avatarPath}
-                    alt=""
-                    className="h-[42px] w-[42px] flex-none rounded-full border object-cover"
-                  />
-                  <span className="max-w-full truncate text-[11px] font-bold">{c.name}</span>
-                  <span className="max-w-full truncate font-mono text-[10px] text-muted-foreground">
-                    {busyId === c.publicId
+                  busy={busyId === c.publicId}
+                  avatarPath={c.avatarPath}
+                  name={c.name}
+                  meta={
+                    busyId === c.publicId
                       ? "Opening…"
                       : `${c.creatorHandle ? `@${c.creatorHandle} · ` : ""}${compactCount
                           .format(c.popularity)
-                          .toLowerCase()}`}
-                  </span>
-                </button>
+                          .toLowerCase()}`
+                  }
+                />
               ))}
               <button
                 type="button"
                 onClick={() => setBrowse(true)}
-                className="flex min-h-[88px] items-center justify-center rounded-xl border-[1.5px] border-dashed px-2 font-mono text-[10px] font-semibold text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
+                className="flex min-h-[88px] items-center justify-center gap-1 rounded-xl border-[1.5px] border-dashed px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
               >
-                browse all →
+                Browse all
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden />
               </button>
             </div>
           )}
@@ -289,6 +250,71 @@ export function StudioHome({
         onClose={() => setBrowse(false)}
         community={community}
       />
+      {allOpen ? (
+        <MyCharactersModal
+          characters={ordered}
+          initialQuery={query}
+          onClose={() => setAllOpen(false)}
+        />
+      ) : null}
     </main>
+  );
+}
+
+/** The whole roster as a searchable, scrolling grid of the SAME tile as the
+ *  cast row — "view all" is the row continued. Same Modal, width and search as
+ *  "Browse all", so the two doors look and behave alike. */
+function MyCharactersModal({
+  characters,
+  initialQuery,
+  onClose,
+}: {
+  characters: StudioPickerCharacter[];
+  initialQuery: string;
+  onClose: () => void;
+}) {
+  const [query, setQuery] = React.useState(initialQuery);
+  const needle = query.trim().toLowerCase();
+  const shown = needle
+    ? characters.filter((c) => c.name.toLowerCase().includes(needle))
+    : characters;
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`My characters · ${characters.length}`}
+      className="sm:max-w-2xl"
+    >
+      <div className="space-y-3">
+        <input
+          type="search"
+          name="q"
+          autoComplete="off"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search characters…"
+          aria-label="Search my characters"
+          spellCheck={false}
+          data-autofocus
+          className={MODAL_SEARCH}
+        />
+        {shown.length === 0 ? (
+          <p className="py-6 text-center text-sm text-muted-foreground">No matches.</p>
+        ) : (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+            {shown.map((c) => (
+              <StudioTile
+                key={c.ref}
+                href={studioUrl(c.ref)}
+                avatarPath={c.avatarPath}
+                name={c.name}
+                meta={mineMeta(c)}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    </Modal>
   );
 }

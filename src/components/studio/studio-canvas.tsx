@@ -290,8 +290,8 @@ export function StudioCanvas({
           ) : (
             <>
               <p className="text-sm font-semibold text-white/60">Nothing here yet</p>
-              <p className="max-w-[250px] font-mono text-[10px] leading-relaxed text-white/45">
-                describe your first image in the chat — it will appear here, full size
+              <p className="max-w-[260px] text-xs leading-relaxed text-white/50">
+                Describe your first image in the chat — it will appear here, full size.
               </p>
             </>
           )}
