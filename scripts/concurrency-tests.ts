@@ -132,7 +132,7 @@ async function main() {
     // The card too, since 0066 FK'd `current_card_id`. `putCard` is
     // content-addressed, so it returns the id it derived rather than the one
     // we'd have guessed.
-    const cardId = await cstore.putCard({ name: `conc-${tag}` }, null, 1000);
+    const cardId = await cstore.putCard({ name: `conc-${tag}` }, null, 1000, null);
     const { id } = await cstore.createLineage(userId, cardId, "created", 1000);
     lineages.set(tag, id);
     cards.set(tag, cardId);

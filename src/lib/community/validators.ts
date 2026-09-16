@@ -379,8 +379,15 @@ export const RemixedSchema = z.object({
   editUrl: z.string().min(1),
   /** The source version this copy pins, forever. */
   sourceSeq: z.number().int().min(1),
+  /** TRUE when the caller already held an UNTOUCHED copy of this source and
+   *  got that one back instead of a second identical lineage. */
+  reused: z.boolean().optional(),
 });
 export type Remixed = z.infer<typeof RemixedSchema>;
+
+/** The `own_character` 409 body (remixing your own publication): the private
+ *  copy to edit instead, when it still exists. */
+export const OwnCharacterRefusalSchema = z.object({ editUrl: z.string().min(1).nullable() });
 
 /**
  * The H2 distinctness refusal's payload — the ONE declaration of the shape,
@@ -396,8 +403,9 @@ export const DistinctnessHitSchema = z.object({
     /** Public-avatar path for the pinned source version's portrait. */
     avatarPath: z.string(),
   }),
-  /** One-tap rename suggestion ("Astrid — Mika's remix"). */
-  suggestion: z.string(),
+  // No rename suggestion any more (2026-09-15): the name is not a distinctness
+  // axis — the gate is the card's content + portrait, so the resolutions are
+  // "edit it" and "new portrait", never a label.
 });
 export type DistinctnessHit = z.infer<typeof DistinctnessHitSchema>;
 

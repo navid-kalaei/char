@@ -29,7 +29,10 @@ const START_CHAT_CLASS =
 /** Marks the in-flow row, which the overlay dock observes. */
 const ROW_ATTR = "data-hero-cta-row";
 
-type CtaProps = { startHref: string; remix: RemixButtonProps };
+/** `remix` is null for the OWNER: every edit they publish is a new version,
+ *  so a remix of their own character would only be a duplicate (the API
+ *  refuses it too — `own_character`). */
+type CtaProps = { startHref: string; remix: RemixButtonProps | null };
 
 /** True once the in-flow row has scrolled out of view (or is display:none). */
 function usePinned(row: HTMLElement | null): boolean {
@@ -106,7 +109,7 @@ export function CharacterHeroCtas({
       <Link href={startHref} className={cn(START_CHAT_CLASS, "max-w-xs")}>
         Start chat →
       </Link>
-      <RemixCta {...remix} />
+      {remix ? <RemixCta {...remix} /> : null}
     </div>
   );
   if (overlay) return inFlow;
@@ -115,7 +118,8 @@ export function CharacterHeroCtas({
   // Start-chat bar docks ABOVE it, and the tab bar already owns the safe-area
   // inset there. Logged out it docks to the true bottom and owns the inset
   // itself (inline style, not an arbitrary class — the Turbopack env() trap).
-  const docked = remix.signedIn;
+  // No remix props = the owner, who is signed in by definition.
+  const docked = remix?.signedIn ?? true;
 
   return (
     <>
@@ -172,7 +176,7 @@ function BarActions({ startHref, remix }: CtaProps) {
       <Link href={startHref} className={START_CHAT_CLASS}>
         Start chat →
       </Link>
-      <RemixCta {...remix} square />
+      {remix ? <RemixCta {...remix} square /> : null}
     </div>
   );
 }

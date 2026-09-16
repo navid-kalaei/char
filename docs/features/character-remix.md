@@ -52,11 +52,17 @@ Three things make a remix correct rather than "a copy with a label":
    name/avatar always resolve — `getVersionCardId(..., { includeRemoved: true })`
    is the one read allowed past the liveness filter, and it is a READ of a frozen
    name, never a path back into chatting a dead character.
-3. **Multiple remixes of one character are legitimate and never deduped** (H1 —
-   the opposite of the persona copy, whose whole point is one copy per source).
-   Remixing always mints a NEW lineage, even when the user already owns a clone
-   of the same card: reusing one would retro-stamp a copy they made for some
-   other reason.
+3. **An UNTOUCHED remix is reused, never minted twice** (2026-09-15; H1 used to
+   say "never deduped", and ten taps were ten identical library entries).
+   `existingUntouchedRemix` hands back the caller's remix of that source whose
+   current card is still the pinned one (`reused: true` on the wire, no
+   notification, no funnel event). Once the copy has been edited, remixing again
+   mints a fresh copy. A plain CLONE of the same card is still never reused:
+   identity is what the remix stamps, and reusing a clone would retro-stamp a
+   copy they made for some other reason. **Remixing your own publication is
+   refused** (`own_character`, 409, with the private copy's editor URL): every
+   edit the creator publishes is a new version, so the page hides the button for
+   the owner and the API is the backstop.
 
 The new lineage's `source` is `"public"` rather than a new `OwnedSource` value —
 a fourth source would ripple through trust, filters and labels to say something
@@ -78,14 +84,26 @@ because "the original's name" is what a reader recognises, not a byte string —
 "Astrid, the Oracle" beside "astrid the oracle" is not two characters told apart.
 Avatars compare by content hash, which is exact by construction.
 
+**The name is NOT a distinctness axis (2026-09-15).** The gate above was
+"same name AND avatar", and its one-tap rename chip was the loophole: remix →
+tap the suggestion → publish → remix THAT → tap → publish, a chain of
+byte-identical public copies. The gate is now the card's `body_hash`
+(`character_card`, computed in TS by `cardBodyHash` at every card write and
+backfilled at boot: sha256 of the card in its CANONICAL shape with the name
+blanked, plus the avatar hash — canonical because an import keeps its original
+object and a rename re-emits the canonical one) matched against EVERY live
+version in the catalog — `cardPublishedElsewhere` in `published-catalog.ts`. A hit on the
+remix's own source is `remix_not_distinct`; on anything else, `already_public`.
+So a rename-only remix is refused at any chain depth, and so is a remix whose
+content is reverted to a grandparent's.
+
 **The refusal is meant to be RESOLVED, so it ships the material to resolve it
 with**: the 422 body carries `distinctness` = the original's name, canonical URL
-and public-avatar path, plus a one-tap rename suggestion. `ApiError` now keeps
-the raw body for exactly this; the modal `safeParse`s it (rule 4). The resolution
-screen offers the rename (a real save — a new card snapshot, so the side-by-side
-shows what will actually publish) and the same 2c avatar picker the §10.2 gate
-already mounts. **Publish is never disabled on a client guess**: the server
-re-runs the whole gate, and a second hit says so.
+and public-avatar path. `ApiError` keeps the raw body for exactly this; the
+modal `safeParse`s it (rule 4). The resolution screen ("Make it your own") hands
+off to the editor for a real change and mounts the same 2c avatar picker the
+§10.2 gate already uses. **Publish is never disabled on a client guess**: the
+server re-runs the whole gate, and a second hit says so.
 
 ### Two gate-order deltas 5b had to make (both recorded in architecture §3.1)
 
@@ -184,8 +202,7 @@ isolation (foreign rename, foreign publish, no stray lineage).
 `stackFamilies` is unit-tested in `src/lib/discover/discover-rank.test.ts` (7
 cases) — a booted server structurally can't exercise a client-side grouping.
 
-`/browse` pass: remix → editor → publish → the duplication hit → one-tap rename →
-published, then the badge + chain on the remix's page, the shelf + "remixed 1×"
+`/browse` pass: remix → editor → publish → the duplication hit → edit → published, then the badge + chain on the remix's page, the shelf + "remixed 1×"
 on the original's, the profile aggregate, and the Discover stack expanded.
 
 Both new indexed reads EXPLAIN'd at 200k rows (index scans; the catalog join by
@@ -204,11 +221,11 @@ the catalog).
   18).
 - **The shelf caps at 6** direct remixes, disclosed inline ("Showing the 6
   most-chatted of N") rather than silently truncated.
-- **No dedup or idempotency on the action** (H1 says multiple remixes are
-  legitimate), so a double-tap creates two lineages. The button's busy state and
-  the immediate navigation are the only guard, exactly as with fork.
-- **The `already_public` skip is scoped to the remix's own source**, so an
-  identical copy of a third character still can't be published — but two
-  byte-identical characters CAN both be public if they came from different
-  remixes. Content-addressing makes that vanishingly unlikely (a name is part of
-  the card) and the H2 gate covers the case that matters.
+- **Dedup is "untouched copy" only** (2026-09-15): a double-tap, or a second
+  remix before any edit, returns the same lineage; a remix after editing is a
+  fresh copy by design.
+- **No two live public characters can share a `body_hash`** other than a
+  creator's own versions: the `already_public` / `remix_not_distinct` gate runs
+  over the whole live catalog, name excluded. A same-content copy with a
+  different portrait CAN be public (the portrait is part of the hash) — that is
+  the "same character, different face" case the owner chose to allow.

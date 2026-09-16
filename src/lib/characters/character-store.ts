@@ -114,11 +114,15 @@ function computeCardId(card: Record<string, unknown>, avatarHash: string | null)
   return sha256(`${JSON.stringify(card)}|${avatarHash ?? ""}`).slice(0, 32);
 }
 
-/** Store a card record once (keyed by content). Returns the cardId. Idempotent. */
+/** Store a card record once (keyed by content). Returns the cardId. Idempotent.
+ *  `bodyHash` is `cardBodyHash(card, avatarHash)` (characters.ts) — REQUIRED so
+ *  no writer can leave the publish duplicate gate blind to its card; this module
+ *  can't compute it itself (characters.ts imports this one). */
 export async function putCard(
   card: Record<string, unknown>,
   avatarHash: string | null,
-  createdAt: number
+  createdAt: number,
+  bodyHash: string | null,
 ): Promise<string> {
   // Backstop: card must be a well-formed object (throws if not). We store the
   // ORIGINAL object — content-addressing hashes it, so validation must not
@@ -127,7 +131,7 @@ export async function putCard(
   const cardId = computeCardId(card, avatarHash);
   await db
     .insert(characterCard)
-    .values({ cardId, card, avatarHash, createdAt })
+    .values({ cardId, card, avatarHash, createdAt, bodyHash })
     .onConflictDoNothing({ target: characterCard.cardId });
   return cardId;
 }

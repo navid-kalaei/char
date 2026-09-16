@@ -161,6 +161,20 @@ export async function register() {
       })
       .catch((err) => console.warn("[instrumentation] avatar backfill skipped:", err));
 
+    // 0089 — `character_card.body_hash` for rows written before the column
+    // existed. Same posture as the avatar backfill: best-effort, idempotent
+    // (only NULL rows), never delays readiness. Until it lands, the publish
+    // duplicate gate still refuses an exact-card clone (its card_id floor).
+    // The controlled path is `npm run cards:backfill-body-hash`.
+    void import("./lib/characters/body-hash-backfill")
+      .then(({ backfillBodyHashes }) => backfillBodyHashes())
+      .then((r) => {
+        if (r.updated > 0) {
+          console.log(`[instrumentation] body-hash backfill — ${r.updated} card(s) hashed.`);
+        }
+      })
+      .catch((err) => console.warn("[instrumentation] body-hash backfill skipped:", err));
+
     // In-process wallet-settle reconciliation — the backstop for leaked reserves
     // and lost fire-and-forget settles. ON by default (CHAR_RECONCILE_INTERVAL_MS=0
     // opts out; prod can run `npm run billing:reconcile` from external cron instead).

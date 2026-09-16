@@ -65,15 +65,24 @@ export const POST = withUser(
     switch (result.code) {
       case "not_found":
         return NextResponse.json({ error: result.message, code: result.code }, { status: 404 });
+      case "own_character":
+        // 409: the request conflicts with what the caller already is — the
+        // publisher. The body carries the private copy to edit instead.
+        return NextResponse.json(
+          { error: result.message, code: result.code, editUrl: result.editUrl },
+          { status: 409 },
+        );
       default:
-        return assertNever(result.code);
+        return assertNever(result);
     }
   }
 
   // §9 funnel event (server-side sink), on the same entity property contract as
   // entity_viewed — the entity is the ORIGINAL, since "how often does this get
   // remixed" is the question the loop is measured by. The remix's own publish
-  // fires its own `published` event later.
+  // fires its own `published` event later. A REUSED untouched copy is not a
+  // new remix, so it is not counted as one.
+  if (result.reused) return NextResponse.json(result);
   const session = await getSession();
   void recordEvent({
     userId,

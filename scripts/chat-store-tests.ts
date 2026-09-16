@@ -41,7 +41,7 @@ async function main() {
   // producers translate lineage uuid → humane ref with a join, so a chat
   // pointing at a lineage that doesn't exist is invisible to them — which is
   // the behaviour those maps must have, and which a fake id would hide.
-  const cardId = await cstore.putCard({ name: "Chat store fixture" }, null, 1000);
+  const cardId = await cstore.putCard({ name: "Chat store fixture" }, null, 1000, null);
   const { id: lineageId, shortId: lineageRef } = await cstore.createLineage(userA, cardId, "created", 1000);
 
   console.log("\nChat store — messages as rows");

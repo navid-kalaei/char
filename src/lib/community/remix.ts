@@ -15,13 +15,18 @@
  *  2. **The row outlives everything around it.** No FKs: the source publication
  *     can be tombstoned and the remixer can delete their own character — the
  *     chain keeps its trail either way (§1.3).
- *  3. **A remix must be tellable apart before it can be published** (H2). The
- *     distinctness gate is a publish-time server check (`remixDistinctness`),
+ *  3. **A remix must have DIVERGED before it can be published** (H2). The
+ *     gate is the publish-time `cardPublishedElsewhere` check on the card's
+ *     `body_hash` (content + portrait, name stripped — published-catalog.ts),
  *     deliberately not a constraint: sameness is legal to *have*, only illegal
- *     to publish, and it is resolved inline rather than by a refusal.
+ *     to publish, and it is resolved inline rather than by a refusal. The name
+ *     is NOT an axis: a rename-only remix chain filled the catalog with
+ *     byte-identical copies (2026-09-15).
  *
- * Multiple remixes of one character are legitimate and NOT deduped (H1 —
- * unlike the persona copy, whose whole point is one copy per source).
+ * Multiple remixes of one character are legitimate, but an UNTOUCHED copy is
+ * reused rather than minted again (`existingUntouchedRemix`): ten taps used to
+ * be ten identical library entries. Once the copy has been edited, remixing
+ * again is a fresh copy — that is the persona-copy rule relaxed, not adopted.
  */
 
 import { and, eq, isNull, sql } from "drizzle-orm";
@@ -53,14 +58,8 @@ import {
   type PublishedCharacterCard,
 } from "@/lib/characters/published-cards";
 import { notifyTargetOwner } from "@/lib/community/notifications";
-import { characterUrl, slugify } from "@/lib/community/urls";
-// The refusal payload's shape is declared ONCE, in the client-safe validators
-// module the publish modal imports (rule 11) — never re-typed here.
-import type { DistinctnessHit } from "@/lib/community/validators";
+import { characterUrl } from "@/lib/community/urls";
 import { nowMs } from "@/lib/now";
-import { publicAvatarApi } from "@/lib/api-urls";
-
-export type { DistinctnessHit };
 
 /** How far a lineage/family walk follows the chain. The graph is acyclic by
  *  construction (a remix's source is published BEFORE the remix exists, and the
@@ -75,8 +74,54 @@ export const LINEAGE_VISIBLE = 2;
 // ── The remix action (H1) ────────────────────────────────────────────────────
 
 export type RemixResult =
-  | { ok: true; lineageId: string; lineageRef: string; name: string; editUrl: string; sourceSeq: number }
-  | { ok: false; code: "not_found"; message: string };
+  | {
+      ok: true;
+      lineageId: string;
+      lineageRef: string;
+      name: string;
+      editUrl: string;
+      sourceSeq: number;
+      /** The caller already held an UNTOUCHED copy of this source: that one is
+       *  handed back, nothing was minted, nobody was notified. */
+      reused: boolean;
+    }
+  | { ok: false; code: "not_found"; message: string }
+  /** The caller's own publication. `editUrl` is their private copy to edit
+   *  instead — null when they deleted it (the publication outlives it). */
+  | { ok: false; code: "own_character"; message: string; editUrl: string | null };
+
+/** Every edit publishes as a new version, so the owner never needs a remix of
+ *  their own character. Said once, here, and shown by both the API refusal and
+ *  the character page (which hides the button for the owner). */
+export const OWN_CHARACTER_MESSAGE =
+  "This is your own character, so there's nothing to remix. Open it in your library and edit it — every edit you publish becomes a new version of the same character, and nothing gets duplicated.";
+
+/**
+ * The caller's existing remix of `publicId` that is STILL the untouched copy
+ * (current card = the source's pinned card). One join: the lineage (owner-scoped)
+ * × its remix stamp. An edited copy no longer matches `current_card_id`, so it
+ * never comes back here — remixing again after editing is a fresh copy.
+ */
+async function existingUntouchedRemix(
+  userId: string,
+  publicId: string,
+  cardId: string,
+): Promise<{ id: string; shortId: string } | null> {
+  const rows = await db
+    .select({ id: characterLineage.id, shortId: characterLineage.shortId })
+    .from(characterLineage)
+    .innerJoin(characterRemix, eq(characterRemix.lineageId, characterLineage.id))
+    .where(
+      and(
+        eq(characterLineage.userId, userId),
+        eq(characterLineage.currentCardId, cardId),
+        eq(characterRemix.sourcePublicId, publicId),
+      ),
+    )
+    .orderBy(sql`${characterRemix.at} DESC`)
+    .limit(1);
+  return rows[0] ?? null;
+}
 
 /**
  * Remix a live published character into `userId`'s own library.
@@ -87,9 +132,10 @@ export type RemixResult =
  * (decision 18), and a remix of a superseded version is a product question
  * nobody has asked.
  *
- * Always mints a NEW lineage, even when the user already owns a clone of the
- * same card: identity is what the remix stamps, and reusing a lineage would
- * retro-stamp a copy they made for some other reason.
+ * Mints a NEW lineage unless the user already holds an UNTOUCHED remix of this
+ * source (`existingUntouchedRemix`) — then that one comes back. A plain clone
+ * of the same card is still never reused: identity is what the remix stamps,
+ * and reusing a clone would retro-stamp a copy they made for some other reason.
  * <!-- ponytail: the new lineage's `source` is "public" (the bytes did come from
  *      the catalog) rather than a new "remix" OwnedSource — a fourth source value
  *      would ripple through trust, filters and labels to say something the
@@ -108,11 +154,38 @@ export async function remixCharacter(userId: string, publicId: string): Promise<
   const row = await getPublishedCharacterRow(publicId);
   if (!row || row.archived || row.removedKind !== null) return gone;
 
+  // Your own publication: the lineage behind it is already yours, and every
+  // edit you publish is a new version of it — a remix would only be a duplicate
+  // with a credit back to yourself. The page hides the button for the owner;
+  // this is the backstop for a direct call. (Same branch clone has.)
+  if (row.sourceUserId === userId) {
+    const own = await getLineage(userId, row.sourceLineageId);
+    return {
+      ok: false,
+      code: "own_character",
+      message: OWN_CHARACTER_MESSAGE,
+      editUrl: own ? characterEditorUrl(own.shortId) : null,
+    };
+  }
+
   const seq = row.currentSeq;
   const cardId = (await getVersionCardId(publicId, seq)) ?? row.cardId;
   const record = await getCard(cardId);
   const name = record ? (parseStoredCard(record.card)?.name ?? null) : null;
   if (!name) return gone; // a card we can't resolve is not a character we can copy
+
+  const untouched = await existingUntouchedRemix(userId, publicId, cardId);
+  if (untouched) {
+    return {
+      ok: true,
+      lineageId: untouched.id,
+      lineageRef: untouched.shortId,
+      name,
+      sourceSeq: seq,
+      editUrl: characterEditorUrl(untouched.shortId),
+      reused: true,
+    };
+  }
 
   const now = nowMs();
   await addPointer(userId, cardId, "public", now);
@@ -149,6 +222,7 @@ export async function remixCharacter(userId: string, publicId: string): Promise<
     // anything once it diverges, and the H2 gate will insist on it anyway.
     // Canonical humane ref (§7.1), so the hop never bounces through the 308.
     editUrl: characterEditorUrl(lineageRef),
+    reused: false,
   };
 }
 
@@ -399,64 +473,4 @@ export async function familyStats(publicIds: string[]): Promise<FamilyStats> {
     remixes: Number(row?.remixes ?? 0),
     chats: Number(row?.chats ?? 0),
   };
-}
-
-// ── The H2 distinctness gate ─────────────────────────────────────────────────
-
-/**
- * Names compare NORMALIZED (case, punctuation and spacing folded), because "the
- * original's name" is a thing a reader recognises, not a byte string: "Astrid,
- * the Oracle" beside "astrid the oracle" is not two characters told apart.
- * Falls back to a plain fold when slugify yields nothing (a fully non-Latin
- * name), which would otherwise make every such pair "the same name".
- */
-function sameName(a: string, b: string): boolean {
-  const norm = (s: string) => slugify(s) || s.trim().toLowerCase().replace(/\s+/g, " ");
-  return norm(a) === norm(b);
-}
-
-/**
- * H2: a remix may not be published with the original's name AND avatar.
- *
- * Returns the hit (what to show, what to suggest) or null when the publish may
- * proceed. AND, not OR, on purpose: one changed axis is enough to tell two cards
- * apart in a grid, and demanding both would block the legitimate "same portrait,
- * different character" and "renamed, art unchanged" cases.
- *
- * Non-remixes never reach the comparison (`source` is null for them) — this is
- * provenance-driven, so it can never fire on two unrelated characters that
- * happen to share a name.
- *
- * Pure: the caller resolves the source once and uses it for BOTH this and the
- * §10.2 avatar-inheritance check, rather than querying the same row twice.
- */
-export function remixDistinctness(
-  source: RemixSource | null,
-  candidate: { name: string; avatarHash: string | null },
-  publisherName: string,
-): DistinctnessHit | null {
-  if (!source) return null;
-  if (!sameName(source.name, candidate.name)) return null;
-  // Avatar sameness is byte identity — the store is content-addressed, so a
-  // regenerated or re-picked avatar is a different hash by construction. Two
-  // NULLs count as the same (both render the same empty portrait), though the
-  // §10.2 gate refuses an avatar-less character before this point anyway.
-  if (source.avatarHash !== candidate.avatarHash) return null;
-  return {
-    original: {
-      name: source.name,
-      url: source.url,
-      avatarPath: publicAvatarApi(source.cardId),
-    },
-    suggestion: remixNameSuggestion(candidate.name, publisherName),
-  };
-}
-
-/** "Astrid, the oracle" + "Mika" → "Astrid, the oracle — Mika's remix" (the
- *  wireframe's one-tap suggestion). Pure, so the client can render it before the
- *  user commits and the server can offer the identical string. */
-export function remixNameSuggestion(name: string, publisher: string): string {
-  const who = publisher.trim() || "my";
-  const possessive = who.endsWith("s") ? `${who}’` : `${who}’s`;
-  return `${name.trim()} — ${possessive} remix`;
 }

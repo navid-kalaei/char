@@ -130,7 +130,7 @@ async function main() {
   // assert recordToCharacter fails CLEANLY: filtered from the list, null from get
   // — never a nameless Character. (A real chat pinned to it 404s instead of
   // resolving garbage.)
-  const badCardId = await cstore.putCard({ description: "no name here" }, null, 1000);
+  const badCardId = await cstore.putCard({ description: "no name here" }, null, 1000, null);
   const { id: badLineageId, shortId: badRef } = await cstore.createLineage(USER, badCardId, "created", 1000);
   await cstore.addPointer(USER, badCardId, "created", 1000);
   check("malformed card: omitted from listCharacters (not thrown)", !(await listCharacters(USER)).some((c) => c.id === badRef));

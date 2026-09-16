@@ -2,7 +2,13 @@ import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 // Relative-safe alias: this module is also loaded by the strip-only script loader
 // (scripts/ts-register.mjs), which honours the "@/" alias but not a bare dir import.
-import { characterLineage, db, publishedCharacter, publishedCharacterVersion } from "@/db/index";
+import {
+  characterCard,
+  characterLineage,
+  db,
+  publishedCharacter,
+  publishedCharacterVersion,
+} from "@/db/index";
 import type { ImageScreenVerdict, RemovalKind } from "@/lib/community/types";
 import { characterUrl } from "@/lib/community/urls";
 import { nowMs } from "@/lib/now";
@@ -572,10 +578,14 @@ export async function livePublishedByLineage(
   );
 }
 
-/** Is this exact card already live under a DIFFERENT publication? The "you saved
- *  this from Discover and never changed it" refusal (owner call 2026-07-27): the
- *  path for that is a remix (slice 5b + its H2 distinctness gate), not a
- *  byte-identical second catalog entry. */
+/** Is this CHARACTER — its content + portrait, whatever it is named — already
+ *  live under a DIFFERENT publication? The "you saved this from Discover and
+ *  never changed it" refusal (owner call 2026-07-27), widened 2026-09-15 to the
+ *  card's `body_hash` (name stripped): matching the exact card_id let a remix go
+ *  public as a byte-identical copy under a new name, since a rename mints a new
+ *  card_id. Any version row counts, so a chain that reverts to a grandparent's
+ *  content is caught too. The path to a second public copy is a remix that has
+ *  actually diverged (slice 5b), never a same-content second catalog entry. */
 export async function cardPublishedElsewhere(
   cardId: string,
   sourceUserId: string,
@@ -589,9 +599,13 @@ export async function cardPublishedElsewhere(
       publishedCharacter,
       eq(publishedCharacter.publicId, publishedCharacterVersion.publicId),
     )
+    .innerJoin(characterCard, eq(characterCard.cardId, publishedCharacterVersion.cardId))
     .where(
       and(
-        eq(publishedCharacterVersion.cardId, cardId),
+        // The candidate's own body, resolved in the same statement (PK lookup).
+        // The exact card stays a floor: it is the same character by definition,
+        // and a pre-backfill row (body_hash NULL) must still refuse a clone.
+        sql`(${characterCard.cardId} = ${cardId} OR ${characterCard.bodyHash} = (SELECT body_hash FROM character_card WHERE card_id = ${cardId}))`,
         liveOnly(),
         // "Elsewhere" = not this user's own publication of this lineage, which is
         // the ordinary republish path and must never trip this.

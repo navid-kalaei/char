@@ -624,6 +624,13 @@
       "when": 1789421996327,
       "tag": "0088_lineage_avatar_focal_y",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1789528845302,
+      "tag": "0089_character_card_body_hash",
+      "breakpoints": true
     }
   ]
 }

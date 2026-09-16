@@ -208,6 +208,7 @@ async function userId(pool, email) {
 async function seedCharacter(pool, uid, { tag, name, card = {}, avatar = null }) {
   const cardId = `charmix${RUN}${tag}`;
   const now = Date.now();
+  const cardJson = { name, spec: "chara_card_v3", ...card };
   if (avatar) {
     await pool.query(
       `INSERT INTO character_avatar (hash, bytes, created_at) VALUES ($1, $2, $3)
@@ -216,9 +217,9 @@ async function seedCharacter(pool, uid, { tag, name, card = {}, avatar = null })
     );
   }
   await pool.query(
-    `INSERT INTO character_card (card_id, card, avatar_hash, created_at) VALUES ($1, $2, $3, $4)
+    `INSERT INTO character_card (card_id, card, avatar_hash, created_at, body_hash) VALUES ($1, $2, $3, $4, $5)
        ON CONFLICT (card_id) DO NOTHING`,
-    [cardId, JSON.stringify({ name, spec: "chara_card_v3", ...card }), avatar, now],
+    [cardId, JSON.stringify(cardJson), avatar, now, cardBodyHash(cardJson, avatar)],
   );
   const lineageId = `charmix-${RUN}-lin-${tag}`;
   await pool.query(
@@ -242,6 +243,7 @@ async function seedCharacter(pool, uid, { tag, name, card = {}, avatar = null })
 async function editCharacter(pool, lineageId, { tag, name, card = {}, avatar = null }) {
   const cardId = `charmix${RUN}${tag}`;
   const now = Date.now();
+  const cardJson = { name, spec: "chara_card_v3", ...card };
   if (avatar) {
     await pool.query(
       `INSERT INTO character_avatar (hash, bytes, created_at) VALUES ($1, $2, $3)
@@ -250,9 +252,9 @@ async function editCharacter(pool, lineageId, { tag, name, card = {}, avatar = n
     );
   }
   await pool.query(
-    `INSERT INTO character_card (card_id, card, avatar_hash, created_at) VALUES ($1, $2, $3, $4)
+    `INSERT INTO character_card (card_id, card, avatar_hash, created_at, body_hash) VALUES ($1, $2, $3, $4, $5)
        ON CONFLICT (card_id) DO NOTHING`,
-    [cardId, JSON.stringify({ name, spec: "chara_card_v3", ...card }), avatar, now],
+    [cardId, JSON.stringify(cardJson), avatar, now, cardBodyHash(cardJson, avatar)],
   );
   const uid = (await pool.query(`SELECT user_id FROM character_lineage WHERE id = $1`, [lineageId]))
     .rows[0].user_id;
@@ -407,15 +409,36 @@ async function run(pool, remix_) {
       (await currentCard(pool, remixLineage)) === `charmix${RUN}astrid`,
     );
 
-    // H1: multiple remixes of one character are legitimate — never deduped.
+    // An UNTOUCHED copy is reused, never minted twice (2026-09-15: ten taps
+    // used to be ten identical library entries).
     const twice = await remix(remixer, ORIGINAL_ID);
-    check("a second remix is a SECOND lineage (H1 — no dedup)", twice.status === 200);
-    check("…with its own provenance row", twice.body.lineageId !== remixLineage);
-    await pool.query(`DELETE FROM character_remix WHERE lineage_id = $1`, [twice.body.lineageId]);
-    await pool.query(`DELETE FROM character_lineage WHERE id = $1`, [twice.body.lineageId]);
-    await pool.query(`DELETE FROM character_lineage_history WHERE lineage_id = $1`, [
-      twice.body.lineageId,
-    ]);
+    check(
+      "a second remix of an untouched copy returns the SAME lineage, flagged reused",
+      twice.status === 200 && twice.body.lineageId === remixLineage && twice.body.reused === true,
+      JSON.stringify(twice.body),
+    );
+    const stamps = (
+      await pool.query(
+        `SELECT count(*)::int AS n FROM character_remix cr JOIN character_lineage l ON l.id = cr.lineage_id
+          WHERE l.user_id = $1 AND cr.source_public_id = $2`,
+        [remixerId, ORIGINAL_ID],
+      )
+    ).rows[0].n;
+    check("…and no second provenance row exists", stamps === 1, `n ${stamps}`);
+
+    // The creator's own character: nothing to remix — every edit they publish
+    // is a new version. 409 with the private copy to edit instead.
+    const self = await remix(origin, ORIGINAL_ID);
+    check(
+      "🔒 409 own_character — a creator can't remix their own publication",
+      self.status === 409 && self.body.code === "own_character",
+      `got ${self.status} ${self.body.code ?? ""}`,
+    );
+    check(
+      "…pointing at their own private copy's editor",
+      typeof self.body.editUrl === "string" && self.body.editUrl.includes("/characters/"),
+      self.body.editUrl,
+    );
   }
 
   // ── 2. Provenance permanence (H1) ─────────────────────────────────────────
@@ -454,10 +477,10 @@ async function run(pool, remix_) {
   // ── 3. The H2 distinctness gate ───────────────────────────────────────────
   console.log("\n3. H2 distinctness gate");
   {
-    // Publishing the remix UNCHANGED: same name and same (inherited) avatar.
+    // Publishing the remix UNCHANGED: same content and same (inherited) avatar.
     const hit = await publish(remixer, remixLineage);
     check(
-      "422 remix_not_distinct — same name AND avatar as the original",
+      "422 remix_not_distinct — same content AND avatar as the original",
       hit.status === 422 && hit.body.code === "remix_not_distinct",
       `got ${hit.status} ${hit.body.code} ${hit.body.error ?? ""}`,
     );
@@ -472,11 +495,7 @@ async function run(pool, remix_) {
       d?.original?.name === ORIGINAL_NAME && typeof d?.original?.avatarPath === "string",
       JSON.stringify(d),
     );
-    check(
-      "…and a one-tap rename suggestion naming the publisher",
-      typeof d?.suggestion === "string" && d.suggestion.includes("Mika"),
-      d?.suggestion,
-    );
+    check("…and NO rename suggestion — the name is not a distinctness axis", d?.suggestion === undefined);
     check(
       "…the original's link is its canonical /c/ path",
       typeof d?.original?.url === "string" && d.original.url.startsWith(`/c/${ORIGINAL_ID}`),
@@ -500,16 +519,61 @@ async function run(pool, remix_) {
       `got ${still.status} ${still.body.code}`,
     );
 
-    // The CLEAN path: a real rename publishes.
+    // A REAL rename is still not divergence (2026-09-15): the loophole was
+    // rename → publish → remix → rename → publish, a chain of identical copies.
     const named = await rename(remixer, remixRef, `Seraphine ${RUN}`);
-    check("the one-tap rename saves a new snapshot", named.status === 200, `got ${named.status}`);
+    check("a rename saves a new snapshot", named.status === 200, `got ${named.status}`);
+    const renamedOnly = await publish(remixer, remixLineage);
+    check(
+      "🔒 422 still — a rename-only remix is the same character under a new label",
+      renamedOnly.status === 422 && renamedOnly.body.code === "remix_not_distinct",
+      `got ${renamedOnly.status} ${renamedOnly.body.code}`,
+    );
+
+    // The CLEAN path: the CONTENT changes (same name, same inherited avatar).
+    await editCharacter(pool, remixLineage, {
+      tag: "seraphine",
+      name: `Seraphine ${RUN}`,
+      card: { description: "An oracle of Vael, seen from the other side.", personality: "wry" },
+      avatar: originAvatar,
+    });
     const ok = await publish(remixer, remixLineage);
     check(
-      "200 — a renamed remix publishes (one axis is enough)",
+      "200 — an EDITED remix publishes (content is the axis; the portrait may stay)",
       ok.status === 200,
-      `got ${ok.status} ${ok.body.error ?? ""}`,
+      `got ${ok.status} ${ok.body.code ?? ""} ${ok.body.error ?? ""}`,
     );
     globalThis.__remixPublicId = ok.body.publicId;
+
+    // The chain: remix the published remix, rename only, publish → refused at
+    // depth 2 as well (the gate is the catalog, not the parent).
+    const chain = await remix(third, ok.body.publicId);
+    check("a remix of the remix is minted", chain.status === 200, `got ${chain.status}`);
+    const chainRename = await rename(third, chain.body.lineageRef, `Seraphine ${RUN} — Lio’s remix`);
+    check("…renamed", chainRename.status === 200, `got ${chainRename.status}`);
+    const chainPub = await publish(third, chain.body.lineageId);
+    check(
+      "🔒 422 — a rename-only remix of a remix is refused at depth 2",
+      chainPub.status === 422 && chainPub.body.code === "remix_not_distinct",
+      `got ${chainPub.status} ${chainPub.body.code}`,
+    );
+    // …and reverting a remix's content to a GRANDPARENT's is caught too: the
+    // body match runs over every live version in the catalog, not the parent.
+    await editCharacter(pool, chain.body.lineageId, {
+      tag: "revert",
+      name: `Someone Else ${RUN}`,
+      card: { description: "An oracle of Vael.", personality: "grave", tags: ["fantasy"] },
+      avatar: originAvatar,
+    });
+    const revert = await publish(third, chain.body.lineageId);
+    check(
+      "🔒 422 already_public — a remix reverted to the ORIGINAL's content is a copy of it",
+      revert.status === 422 && revert.body.code === "already_public",
+      `got ${revert.status} ${revert.body.code}`,
+    );
+    await pool.query(`DELETE FROM character_remix WHERE lineage_id = $1`, [chain.body.lineageId]);
+    await pool.query(`DELETE FROM character_lineage_history WHERE lineage_id = $1`, [chain.body.lineageId]);
+    await pool.query(`DELETE FROM character_lineage WHERE id = $1`, [chain.body.lineageId]);
   }
 
   // ── 4. The other half of "name AND avatar" ────────────────────────────────
@@ -852,6 +916,8 @@ if (!EXTERNAL) {
 // stacking hides a second remix badge from the HTML. ts-register resolves the
 // `@/` alias + .ts.
 const remix_ = await import("@/lib/community/remix");
+// The ONE body-hash function, so fixtures carry exactly what putCard writes.
+const { cardBodyHash } = await import("@/lib/characters/characters");
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 4 });
 let code = 0;

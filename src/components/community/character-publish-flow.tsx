@@ -23,24 +23,24 @@
 // and neither ever leaves the flow.
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ApiError, apiSend } from "@/lib/api-client";
 import {
   CharacterPublishedSchema,
-  CharacterRenamedSchema,
   DistinctnessRefusalSchema,
   ImagePublishedSchema,
   type CharacterPublished,
   type DistinctnessHit,
 } from "@/lib/community/validators";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
+import { characterEditorUrl } from "@/lib/app-urls";
 import { IrreversibilityModal } from "@/components/community/irreversibility-modal";
 import { AvatarGenerationModal } from "@/components/images/avatar-generation-modal";
 import {
   ADMIN_COMMUNITY_CHARACTERS_API,
   COMMUNITY_IMAGES_API,
-  characterApi,
   communityCharacterPublishApi,
   imageAvatarApi,
 } from "@/lib/api-urls";
@@ -133,13 +133,10 @@ function Flow({
   const [allowGen, setAllowGen] = React.useState(nextSeq > 1 ? allowImageGeneration : true);
   const [bypassing, setBypassing] = React.useState(false);
   const [bypassError, setBypassError] = React.useState<string | null>(null);
-  // What the H2 refusal sent along: the original to compare against + the
-  // one-tap rename. Held so the resolution screen can render without a
-  // second round-trip.
+  // What the H2 refusal sent along: the original to compare against. Held so
+  // the resolution screen can render without a second round-trip.
   const [hit, setHit] = React.useState<DistinctnessHit | null>(null);
-  // The rename applied in-modal, so the side-by-side shows what will publish
-  // (the server is still the authority — Publish re-runs the whole gate).
-  const [name, setName] = React.useState(character.name);
+  const name = character.name;
   // The avatar as the flow currently knows it — replaced in place when the
   // picker applies a new one, so both gates' previews show what will publish
   // instead of the snapshot this component was mounted with.
@@ -182,7 +179,7 @@ function Flow({
                 ? err.message
                 : "couldn't publish the image.";
           throw new Error(
-            `${name} is published. The image didn't go through — ${base} Try again to publish just the image.`,
+            `${character.name} is published. The image didn't go through — ${base} Try again to publish just the image.`,
           );
         }
       }
@@ -203,7 +200,7 @@ function Flow({
       }
       throw err;
     }
-  }, [character.ref, allowGen, router, onPublished, alsoPublishImage, name]);
+  }, [character.ref, character.name, allowGen, router, onPublished, alsoPublishImage]);
 
   /**
    * The admin curation waiver: publish through the admin door, which runs the
@@ -442,17 +439,16 @@ function Flow({
       </Modal>
 
       {/* H2 duplication hit — resolved INLINE (wireframe §06): the side-by-side,
-          a one-tap rename, and the same picker as above. Publish stays available
-          throughout; the server re-runs the gate, so the only thing that can
-          "enable" it is a change that really happened. */}
+          a hand-off to the editor, and the same picker as above. Publish stays
+          available throughout; the server re-runs the gate, so the only thing
+          that can "enable" it is a change that really happened. */}
       {hit ? (
         <DistinctnessStep
           open={step === "distinctness"}
           onClose={onClose}
           hit={hit}
-          name={name}
+          name={character.name}
           avatarPath={avatarPath}
-          onRenamed={(next) => setName(next)}
           onPickAvatar={() => {
             setAvatarFrom("distinctness");
             setStep("generate");
@@ -500,14 +496,16 @@ function Flow({
 }
 
 /**
- * The H2 duplication hit, resolved in place (wireframe §06).
+ * The H2 resolution step (wireframe §06), for a remix that is still the same
+ * CHARACTER as its original — same content and portrait, whatever it is named.
  *
- * Two fixes, either of which is enough — the gate is name AND avatar, so
- * changing one is the whole job. The rename is one tap on the suggestion (it
- * saves immediately, so the side-by-side updates to what will actually publish);
- * the avatar hands off to the picker that is already mounted for the §10.2 gate.
- * Publish is never disabled on a client guess: the server re-runs the gate, and
- * a second hit says so instead of pretending nothing happened.
+ * Two fixes, either of which is enough: edit the character (a hand-off to the
+ * editor — the change has to be real, so it is not made here), or give it a new
+ * portrait through the picker that is already mounted for the §10.2 gate. There
+ * is deliberately NO rename here: the name is not what tells two characters
+ * apart, and a one-tap rename used to be exactly how identical copies went
+ * public. Publish is never disabled on a client guess: the server re-runs the
+ * gate, and a second hit says so instead of pretending nothing happened.
  */
 function DistinctnessStep({
   open,
@@ -516,7 +514,6 @@ function DistinctnessStep({
   name,
   avatarPath,
   characterRef,
-  onRenamed,
   onPickAvatar,
   onPublish,
   confirmLabel,
@@ -527,54 +524,18 @@ function DistinctnessStep({
   name: string;
   avatarPath: string;
   characterRef: string;
-  onRenamed: (name: string) => void;
   onPickAvatar: () => void;
   onPublish: () => Promise<boolean>;
   confirmLabel: string;
 }) {
-  const [draft, setDraft] = React.useState(name);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  // The name the SERVER has. Renaming is a real save (a new card snapshot), so
-  // the row can say "saved" honestly instead of implying an unsaved edit.
-  const [savedName, setSavedName] = React.useState(name);
   // What the gate refused — the avatar at mount matched the original, so any
-  // later value means the picker applied a new one. Drives the §06 muted-CTA /
-  // per-fix ✓ states only; the server re-runs the real gate on Publish.
-  // State-captured (not a ref): it is read during render.
+  // later value means the picker applied a new one. Drives the §06 ✓ state
+  // only; the server re-runs the real gate on Publish. State-captured (not a
+  // ref): it is read during render.
   const [initialAvatar] = React.useState(avatarPath);
-  const nameDiffers = savedName !== hit.original.name;
   const avatarDiffers = avatarPath !== initialAvatar;
-  const resolved = nameDiffers || avatarDiffers;
-
-  const ctrlRef = React.useRef<AbortController | null>(null);
-  React.useEffect(() => () => ctrlRef.current?.abort(), []);
-
-  async function rename(next: string) {
-    const trimmed = next.trim();
-    if (!trimmed || trimmed === savedName) return;
-    setBusy(true);
-    setError(null);
-    const ctrl = new AbortController();
-    ctrlRef.current = ctrl;
-    try {
-      const res = await apiSend(
-        "PATCH",
-        characterApi(characterRef),
-        { name: trimmed },
-        CharacterRenamedSchema,
-        { signal: ctrl.signal },
-      );
-      setSavedName(res.name);
-      setDraft(res.name);
-      onRenamed(res.name);
-    } catch (err) {
-      if (ctrl.signal.aborted) return;
-      setError(err instanceof Error ? err.message : "Couldn't save the name. Try again.");
-    } finally {
-      if (!ctrl.signal.aborted) setBusy(false);
-    }
-  }
 
   async function publish() {
     setBusy(true);
@@ -583,7 +544,7 @@ function DistinctnessStep({
       const ok = await onPublish();
       if (!ok) {
         setError(
-          "Still the same name and portrait as the original — change one of them to publish.",
+          "Still the same character as the original — change something about it, or its portrait, then publish.",
         );
       }
     } catch (err) {
@@ -606,7 +567,7 @@ function DistinctnessStep({
           >
             !
           </span>
-          Make it tellable apart
+          Make it your own
         </span>
       }
       className="sm:max-w-lg"
@@ -615,17 +576,17 @@ function DistinctnessStep({
           <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          {/* §06: "Publish stays disabled until name OR avatar differs" — the
-              muted CTA is the visual gate; the server still re-runs the real
-              one, so an enabled Publish can still come back refused. */}
-          <Button type="button" onClick={() => void publish()} disabled={busy || !resolved}>
+          {/* Publish stays live: an edit made in the editor is invisible to this
+              modal, so a disabled button would lock out the honest path. The
+              server re-runs the real gate either way. */}
+          <Button type="button" onClick={() => void publish()} disabled={busy}>
             {busy ? "Working…" : confirmLabel}
           </Button>
         </>
       }
     >
       <div className="space-y-4">
-        {resolved ? (
+        {avatarDiffers ? (
           <p className="flex items-center gap-2.5 rounded-lg border border-success/40 bg-success/8 px-3 py-2 text-sm">
             <span
               aria-hidden
@@ -633,17 +594,7 @@ function DistinctnessStep({
             >
               ✓
             </span>
-            <span>
-              {nameDiffers && avatarDiffers ? (
-                <>
-                  Name <strong>and</strong> avatar both differ — good to go.
-                </>
-              ) : nameDiffers ? (
-                <>The name differs now — good to go.</>
-              ) : (
-                <>The avatar differs now — good to go.</>
-              )}
-            </span>
+            <span>The portrait is new — good to go.</span>
           </p>
         ) : (
           // Amber, not red: unresolved is a pending state, and red is reserved
@@ -659,8 +610,9 @@ function DistinctnessStep({
               !
             </span>
             <span>
-              Same <strong>name</strong> and <strong>avatar</strong> as the original. Change at
-              least one — every published remix has to be recognisably its own.
+              Still the same as <strong>{hit.original.name}</strong>. A remix needs to be your
+              own before it goes public — change the character, or give it a new portrait. A
+              new name alone isn’t enough.
             </span>
           </p>
         )}
@@ -668,8 +620,8 @@ function DistinctnessStep({
         {/* Side by side: yours vs the original (wireframe §06) — yours carries
             the amber tint until it differs. */}
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
-          <Side label="yours" name={savedName} avatarPath={avatarPath} pending={!resolved} />
-          <span aria-hidden className={resolved ? "text-lg text-muted-foreground" : "text-lg text-warning"}>
+          <Side label="yours" name={name} avatarPath={avatarPath} pending={!avatarDiffers} />
+          <span aria-hidden className={avatarDiffers ? "text-lg text-muted-foreground" : "text-lg text-warning"}>
             ≈
           </span>
           <Side
@@ -680,50 +632,28 @@ function DistinctnessStep({
           />
         </div>
 
-        {/* Fix 1 — the name, with the one-tap suggestion. */}
+        {/* Fix 1 — the character itself, in the editor. */}
         <div className="space-y-1.5">
-          <label
-            htmlFor="remix-name"
-            className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+          <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Character
+          </span>
+          <p className="text-sm text-muted-foreground">
+            Change the description, personality, greeting — anything that makes it yours — then
+            come back and publish.
+          </p>
+          <Link
+            href={characterEditorUrl(characterRef)}
+            className={buttonVariants({ variant: "outline", size: "sm" })}
           >
-            Name
-            <FixMark done={nameDiffers} />
-          </label>
-          <div className="flex flex-wrap gap-2">
-            <input
-              id="remix-name"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              disabled={busy}
-              className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-background px-3 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-            />
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={busy || draft.trim() === savedName}
-              onClick={() => void rename(draft)}
-            >
-              Save name
-            </Button>
-          </div>
-          {/* The one-tap rename (§06): a blue suggestion chip, applied as a
-              real save the moment it is tapped. */}
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void rename(hit.suggestion)}
-            className="rounded-full border border-primary/35 bg-primary/8 px-2.5 py-1 text-left font-mono text-[11px] text-primary transition-colors hover:bg-primary/15 disabled:opacity-60"
-          >
-            ＋ {hit.suggestion}
-          </button>
+            Edit character →
+          </Link>
         </div>
 
         {/* Fix 2 — the portrait, through the same picker the §10.2 gate uses.
             Violet: the ✦ wand is the remix family's hue. */}
         <div className="space-y-1.5">
           <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Avatar
+            Portrait
             <FixMark done={avatarDiffers} />
           </span>
           <div className="flex flex-wrap gap-2">
@@ -735,7 +665,7 @@ function DistinctnessStep({
               onClick={onPickAvatar}
               className="border-remix/45 bg-remix/10 text-remix hover:bg-remix/15 hover:text-remix"
             >
-              ✦ Generate or pick a new avatar
+              ✦ Generate or pick a new portrait
             </Button>
           </div>
         </div>
