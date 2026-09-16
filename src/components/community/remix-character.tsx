@@ -12,10 +12,10 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CornerUpRight } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { ApiError, apiSend } from "@/lib/api-client";
-import { RemixedSchema } from "@/lib/community/validators";
+import { OwnCharacterRefusalSchema, RemixedSchema } from "@/lib/community/validators";
 import { communityCharacterRemixApi } from "@/lib/api-urls";
 
 export interface RemixButtonProps {
@@ -73,6 +73,15 @@ function RemixModal({
   const router = useRouter();
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  // A calm hand-off instead of a copy: "you already have one" (the untouched
+  // copy is reused, never minted twice) or "this one is yours" (own_character).
+  // Either way the modal says so and offers the one door forward — nothing is
+  // auto-navigated out from under the user.
+  const [handoff, setHandoff] = React.useState<{
+    message: string;
+    href: string | null;
+    label: string;
+  } | null>(null);
 
   const ctrlRef = React.useRef<AbortController | null>(null);
   React.useEffect(() => () => ctrlRef.current?.abort(), []);
@@ -105,6 +114,15 @@ function RemixModal({
       const res = await apiSend("POST", communityCharacterRemixApi(publicId), undefined, RemixedSchema, {
         signal: ctrl.signal,
       });
+      if (res.reused) {
+        setBusy(false);
+        setHandoff({
+          message: `You already have a copy of ${characterName} that you haven’t changed yet — here it is. Make it your own, then publish it whenever you like.`,
+          href: res.editUrl,
+          label: "Open my copy →",
+        });
+        return;
+      }
       // Straight into the editor — a remix is only worth anything once it
       // diverges. No setBusy(false) on success: the navigation unmounts this,
       // and re-enabling the button first would invite a double remix.
@@ -112,7 +130,14 @@ function RemixModal({
     } catch (err) {
       if (ctrl.signal.aborted) return;
       setBusy(false);
-      if (err instanceof ApiError && err.status === 401) {
+      if (err instanceof ApiError && err.code === "own_character") {
+        const body = OwnCharacterRefusalSchema.safeParse(err.body);
+        setHandoff({
+          message: err.message,
+          href: body.success ? body.data.editUrl : null,
+          label: "Edit character →",
+        });
+      } else if (err instanceof ApiError && err.status === 401) {
         setError("Your session expired — sign in again to remix this character.");
       } else if (err instanceof ApiError && err.code === "email_unverified") {
         setError("Verify your email address to remix a character.");
@@ -133,12 +158,23 @@ function RemixModal({
           <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button type="button" onClick={() => void start()} disabled={busy}>
-            {busy ? "Copying…" : "Remix & edit →"}
-          </Button>
+          {handoff?.href ? (
+            <Link href={handoff.href} className={buttonVariants()}>
+              {handoff.label}
+            </Link>
+          ) : handoff ? null : (
+            <Button type="button" onClick={() => void start()} disabled={busy}>
+              {busy ? "Copying…" : "Remix & edit →"}
+            </Button>
+          )}
         </>
       }
     >
+      {handoff ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          {handoff.message}
+        </p>
+      ) : (
       <div className="space-y-3.5">
         <p className="text-sm text-muted-foreground">
           You get your own <span className="font-medium text-foreground">private, editable copy</span>{" "}
@@ -161,7 +197,8 @@ function RemixModal({
             <span className="font-medium text-foreground">
               “remix of {characterName}”
             </span>{" "}
-            credit — and has to be tellable apart by name or portrait.
+            credit — and has to be your own version by then: something about the
+            character or its portrait changed, not just the name.
           </li>
         </ul>
         {error ? (
@@ -170,6 +207,7 @@ function RemixModal({
           </p>
         ) : null}
       </div>
+      )}
     </Modal>
   );
 }

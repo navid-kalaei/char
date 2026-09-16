@@ -318,15 +318,19 @@ export async function CharacterProfile({
   // The §9 entity contract, hoisted so TrackEntityView and ShareSheet aggregate
   // on ONE key rather than two hand-built objects (rule 11).
   // The Start-chat / Remix pair: the hero row, and in the overlay the dock too.
+  // The owner gets Edit (in the action cluster) and no Remix: their edits
+  // publish as new versions, and the API refuses a self-remix anyway.
   const ctas = {
     startHref: startChatUrl(row.publicId),
-    remix: {
-      publicId: row.publicId,
-      characterName: character.name,
-      currentSeq: row.currentSeq,
-      signedIn: !!viewerId,
-      returnTo: canonicalPath,
-    },
+    remix: isOwn
+      ? null
+      : {
+          publicId: row.publicId,
+          characterName: character.name,
+          currentSeq: row.currentSeq,
+          signedIn: !!viewerId,
+          returnTo: canonicalPath,
+        },
   };
   const overlay = presentation === "overlay";
 
