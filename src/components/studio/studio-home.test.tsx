@@ -125,9 +125,18 @@ describe("recent work", () => {
 });
 
 describe("community section gating", () => {
-  it("one card: no filter chips and no Browse all door", () => {
+  it("below the minimum the section hides, but the finder still reaches them", () => {
     render(
-      <StudioHome characters={[char("Hester")]} community={community(1)} recent={[]} starters={[]} />,
+      <StudioHome characters={[char("Hester")]} community={community(3)} recent={[]} starters={[]} />,
+    );
+    expect(screen.queryByText("From the community")).toBeNull();
+    fireEvent.focus(screen.getByRole("combobox"));
+    expect(within(screen.getByRole("listbox")).getByText("From the community · 3")).toBeTruthy();
+  });
+
+  it("at the minimum: the section renders, but no filter chips and no Browse all door", () => {
+    render(
+      <StudioHome characters={[char("Hester")]} community={community(4)} recent={[]} starters={[]} />,
     );
     expect(screen.getByText("From the community")).toBeTruthy();
     expect(screen.getByText("Comm 0")).toBeTruthy();
@@ -161,7 +170,7 @@ describe("the finder replaces the page's inline filtering", () => {
     render(
       <StudioHome
         characters={[char("Hester"), char("Astrid")]}
-        community={community(1)}
+        community={community(4)}
         recent={[]}
         starters={STARTERS}
       />,

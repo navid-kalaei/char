@@ -224,9 +224,10 @@ fresh session): [`feature-prompts.md`](../archive/studio/feature-prompts.md).
      lister grew a bounded `limit`), one six-wide row of `tileUrl` thumbs each
      linking to the private viewer (`myImageUrl`), "View all" → My images. Rule
      13: `null` (read failed) renders the section with an inline error + link,
-     `[]` hides it; `ph-no-capture` on the section. (c) The community section's
-     filter chips render only from `COMMUNITY_CHIPS_MIN` (6, one full row)
-     characters, and the dashed "Browse all" cell only when more than
+     `[]` hides it; `ph-no-capture` on the section. (c) The community section
+     renders only from `COMMUNITY_SECTION_MIN` (4, ~a phone row) generable
+     characters — below that the finder's Community scope is the door — its
+     filter chips only from `COMMUNITY_CHIPS_MIN` (6, one full row), and the dashed "Browse all" cell only when more than
      `GRID_CAP` exist — one card + four chips + a door to the same card read as
      broken. Suites: `studio-home.test.tsx` (states), `suggestion-chips.test.ts`,
      and `test:studio` (owner's tiles on `/studio`, foreign user sees none,
