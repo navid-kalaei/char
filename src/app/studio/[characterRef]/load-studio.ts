@@ -11,6 +11,7 @@ import { reportError } from "@/lib/report-error";
 import { publicCharacterForLineage } from "@/lib/community/published-images";
 import { characterUrl } from "@/lib/community/urls";
 import { getPublicImageCatalog } from "@/lib/images/image-catalog";
+import { listUserImages } from "@/lib/images/library";
 import { readSettings } from "@/lib/settings/settings";
 import { sampleSuggestionChips } from "@/lib/studio/suggestion-chips";
 import {
@@ -27,7 +28,7 @@ import { characterLineage, db } from "@/db/index";
 import { studioSession } from "@/db/schema/studio";
 import { generatedImage } from "@/db/schema/images";
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
-import type { PublicImageModel } from "@/lib/validators";
+import type { GeneratedImageView, PublicImageModel } from "@/lib/validators";
 import type {
   StudioCharacterSummary,
   StudioCommunityCharacter,
@@ -110,6 +111,22 @@ export async function loadCommunityCharacters(
     return await listGenerableCharacters(userId);
   } catch (err) {
     reportError("studio.community.list", err, { userId });
+    return null;
+  }
+}
+
+/** The home's "Recent work" strip: this many of the viewer's newest images,
+ *  across every subject — one six-wide row on desktop. */
+export const RECENT_WORK_COUNT = 6;
+
+/** The viewer's newest images for the studio home, failure-isolated like the
+ *  community read (rule 13): `null` = the read FAILED (the section says so and
+ *  points at My images), `[]` = nothing generated yet (the section hides). */
+export async function loadRecentImages(userId: string): Promise<GeneratedImageView[] | null> {
+  try {
+    return await listUserImages(userId, { kind: "all" }, RECENT_WORK_COUNT);
+  } catch (err) {
+    reportError("studio.recent.list", err, { userId });
     return null;
   }
 }

@@ -53,6 +53,9 @@ export type ImageScope =
 export async function listUserImages(
   userId: string,
   scope: ImageScope,
+  /** Newest-first cap. The studio home's "Recent work" strip asks for a
+   *  handful; every library view keeps the default. */
+  limit: number = IMAGE_LIST_LIMIT,
 ): Promise<GeneratedImageView[]> {
   const subjectFilter =
     scope.kind === "character"
@@ -72,7 +75,7 @@ export async function listUserImages(
       ),
     )
     .orderBy(desc(generatedImage.createdAt))
-    .limit(IMAGE_LIST_LIMIT);
+    .limit(limit);
 
   // Resolve display names + prices ONCE against the live roster. A model that has
   // since been disabled or removed yields nulls — the image still lists, just

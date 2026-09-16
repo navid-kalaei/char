@@ -1,8 +1,9 @@
 "use client";
 
 // The studio home (/studio, hi-fi v3 §04 "Standalone home") — a CAST PICKER,
-// not a second Discover: centered hero + search, ONE row of the 3 most
-// recently used characters + a dashed "+ New character" card, and the
+// not a second Discover: centered hero + search, "Try with <name>" prompt
+// starters, ONE row of the 3 most recently used characters + a dashed "+ New
+// character" card, a "Recent work" row of the viewer's newest images, and the
 // generable community grid with filter chips. Everyone sees it (the page never
 // redirects); picking any character goes straight into its studio session, and
 // the first card of the row is the resume door.
@@ -10,7 +11,13 @@
 import * as React from "react";
 import Link from "next/link";
 import { ArrowRight, Plus, Search } from "lucide-react";
-import { IDEA_NEW_PATH, studioUrl } from "@/lib/app-urls";
+import {
+  IDEA_NEW_PATH,
+  MY_IMAGES_PATH,
+  myImageUrl,
+  studioUrl,
+} from "@/lib/app-urls";
+import { withParam } from "@/lib/url-params";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { hasTagKey } from "@/lib/community/tags";
 import { tagKey } from "@/lib/community/types";
@@ -26,6 +33,7 @@ import type {
   StudioCommunityCharacter,
   StudioPickerCharacter,
 } from "@/lib/studio/studio-schema";
+import type { GeneratedImageView } from "@/lib/validators";
 
 /** The design's one-row cast strip: 3 recents + the "+ New character" card. */
 const RECENT_ROW = 3;
@@ -34,10 +42,18 @@ const RECENT_ROW = 3;
 const INLINE_MATCH_CAP = 7;
 /** Community grid cap: 2 six-wide rows, the last cell being "browse all →". */
 const GRID_CAP = 11;
+/** Below one full six-wide row the filter chips have nothing to filter: four
+ *  chips over one or two cards read as a broken page, not a browse surface. */
+const COMMUNITY_CHIPS_MIN = 6;
+/** The composer's chip look (studio-composer.tsx), so a starter on the home
+ *  reads as the same thing it becomes in the room. */
+const CHIP =
+  "min-h-8 rounded-full border px-3 py-1.5 text-left text-xs leading-snug text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11";
 
 // The app-wide section-label convention (sans, xs, tracked caps) — the mockup's
 // 10px mono microtype read as "off" next to every other surface.
-const SECTION_LABEL = "text-xs font-semibold uppercase tracking-wide text-muted-foreground";
+const SECTION_LABEL =
+  "text-xs font-semibold uppercase tracking-wide text-muted-foreground";
 
 /** The cast tile's meta line: "3 images · Aug 27" / "no images yet". */
 function mineMeta(c: StudioPickerCharacter): string {
@@ -61,9 +77,18 @@ type CommunityChip = (typeof COMMUNITY_CHIPS)[number]["key"];
 export function StudioHome({
   characters,
   community,
+  recent,
+  starters,
 }: {
   characters: StudioPickerCharacter[];
   community: StudioCommunityCharacter[] | null;
+  /** The viewer's newest images (rule 13 discriminant): `null` = the read
+   *  failed and the section says so; `[]` = nothing yet and it hides. */
+  recent: GeneratedImageView[] | null;
+  /** Server-sampled opener prompts (suggestion-chips.ts). A tap opens the top
+   *  character's studio with the prompt SEEDED in the composer — never sent:
+   *  a paid generation must not fire off a link click. */
+  starters: string[];
 }) {
   const [query, setQuery] = React.useState("");
   const [chip, setChip] = React.useState<CommunityChip>("popular");
@@ -86,8 +111,14 @@ export function StudioHome({
     : ordered;
   // "View all" used to expand the row in place — 39 characters became ten rows
   // of cards on the page. The full roster now lives in a scrolling modal.
-  const shownMine = mineMatches.slice(0, needle ? INLINE_MATCH_CAP : RECENT_ROW);
+  const shownMine = mineMatches.slice(
+    0,
+    needle ? INLINE_MATCH_CAP : RECENT_ROW,
+  );
   const hiddenMine = mineMatches.length - shownMine.length;
+  // The starters open the SAME character the row leads with — the resume door —
+  // so the label names it and a tap lands where "Continue" would.
+  const top = needle ? undefined : ordered[0];
 
   const communityItems = community ?? [];
   let shownCommunity =
@@ -134,6 +165,26 @@ export function StudioHome({
             className="min-h-11 w-full rounded-xl border bg-card pl-10 pr-4 text-sm placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </div>
+        {/* Prompt starters — hidden while searching (the results own the page)
+            and for a user with no character yet (nothing to open). */}
+        {top && starters.length > 0 ? (
+          <div className="flex flex-wrap items-center justify-center gap-1.5">
+            <span className="mr-1 text-xs text-muted-foreground">
+              Try with {top.name}:
+            </span>
+            {starters.map((text) => (
+              <Link
+                key={text}
+                href={withParam(studioUrl(top.ref), "prompt", text)}
+                // Same no-prefetch rule as the cast tiles (StudioTile).
+                prefetch={false}
+                className={CHIP}
+              >
+                {text}
+              </Link>
+            ))}
+          </div>
+        ) : null}
       </div>
 
       {/* My characters — one row: 3 most recently used + New character. */}
@@ -180,31 +231,91 @@ export function StudioHome({
         ) : null}
       </section>
 
+      {/* Recent work — the studio's OUTPUT, on its own home. One row of the
+          newest images across every subject; each tile opens the image's
+          private page, "View all" is My images. Hides only when there is
+          genuinely nothing yet; a failed read says so (never "no images").
+          ph-no-capture: generated art (behavior-tracking.md masking rule). */}
+      {recent === null || recent.length > 0 ? (
+        <section className="ph-no-capture mt-10">
+          <div className="flex items-baseline">
+            <h2 className={SECTION_LABEL}>Recent work</h2>
+            <Link
+              href={MY_IMAGES_PATH}
+              className="ml-auto text-xs font-medium text-primary hover:underline"
+            >
+              View all
+            </Link>
+          </div>
+          {recent === null ? (
+            <p role="alert" className="mt-3 text-sm text-destructive">
+              Couldn’t load your recent images.{" "}
+              <Link
+                href={MY_IMAGES_PATH}
+                className="underline underline-offset-2"
+              >
+                Open My images
+              </Link>
+            </p>
+          ) : (
+            <div className="mt-3 grid grid-cols-3 gap-3 sm:grid-cols-6">
+              {recent.map((img) => (
+                <Link
+                  key={img.id}
+                  href={myImageUrl(img.id)}
+                  // The viewer page has no loading boundary — prefetch buys
+                  // nothing (same call as the library thumb).
+                  prefetch={false}
+                  aria-label={
+                    img.subjectName
+                      ? `Open image of ${img.subjectName}`
+                      : "Open image"
+                  }
+                  className="block aspect-[3/4] overflow-hidden rounded-9 border bg-muted/30 opacity-90 transition-opacity hover:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is an authorizing route */}
+                  <img
+                    src={img.tileUrl}
+                    alt=""
+                    loading="lazy"
+                    className="h-full w-full object-cover"
+                  />
+                </Link>
+              ))}
+            </div>
+          )}
+        </section>
+      ) : null}
+
       {/* From the community — generable characters only; hides when empty
           (launch-empty reality; a failed read hides too — the browse modal is
           where failure explains itself). */}
       {communityItems.length > 0 ? (
         <section className="mt-10">
           <div className="flex flex-wrap items-center gap-1.5">
-            <h2 className={cn(SECTION_LABEL, "mr-2 flex-none")}>From the community</h2>
-            <div className="flex flex-wrap gap-1.5 sm:ml-auto">
-              {COMMUNITY_CHIPS.map((c) => (
-                <button
-                  key={c.key}
-                  type="button"
-                  onClick={() => setChip(c.key)}
-                  aria-pressed={chip === c.key}
-                  className={cn(
-                    "min-h-8 shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors pointer-coarse:min-h-11",
-                    chip === c.key
-                      ? "border-primary bg-primary text-primary-foreground"
-                      : "border-border text-muted-foreground hover:bg-accent/50 hover:text-foreground",
-                  )}
-                >
-                  {c.label}
-                </button>
-              ))}
-            </div>
+            <h2 className={cn(SECTION_LABEL, "mr-2 flex-none")}>
+              From the community
+            </h2>
+            {communityItems.length >= COMMUNITY_CHIPS_MIN ? (
+              <div className="flex flex-wrap gap-1.5 sm:ml-auto">
+                {COMMUNITY_CHIPS.map((c) => (
+                  <button
+                    key={c.key}
+                    type="button"
+                    onClick={() => setChip(c.key)}
+                    aria-pressed={chip === c.key}
+                    className={cn(
+                      "min-h-8 shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors pointer-coarse:min-h-11",
+                      chip === c.key
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+                    )}
+                  >
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
           </div>
           {error ? (
             <p role="alert" className="mt-2 text-sm text-destructive">
@@ -232,14 +343,19 @@ export function StudioHome({
                   }
                 />
               ))}
-              <button
-                type="button"
-                onClick={() => setBrowse(true)}
-                className="flex min-h-[88px] items-center justify-center gap-1 rounded-xl border-[1.5px] border-dashed px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
-              >
-                Browse all
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden />
-              </button>
+              {/* A door only when there is more behind it: with every card
+                  already on the page, "Browse all" opened a modal of the same
+                  cards. */}
+              {communityItems.length > GRID_CAP ? (
+                <button
+                  type="button"
+                  onClick={() => setBrowse(true)}
+                  className="flex min-h-[88px] items-center justify-center gap-1 rounded-xl border-[1.5px] border-dashed px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
+                >
+                  Browse all
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+                </button>
+              ) : null}
             </div>
           )}
         </section>
@@ -300,7 +416,9 @@ function MyCharactersModal({
           className={MODAL_SEARCH}
         />
         {shown.length === 0 ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">No matches.</p>
+          <p className="py-6 text-center text-sm text-muted-foreground">
+            No matches.
+          </p>
         ) : (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
             {shown.map((c) => (
