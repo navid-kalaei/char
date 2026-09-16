@@ -11,9 +11,20 @@ export const characterCard = pgTable(
     card: jsonb().notNull(),
     avatarHash: text("avatar_hash"),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    // What the card IS once its label is stripped: sha256 of the card in its
+    // CANONICAL shape (parse → Character → buildCardJson, with `name` blanked)
+    // plus the avatar hash — computed in TS by `cardBodyHash` (characters.ts),
+    // never in SQL, because stored cards come in two shapes (an import keeps its
+    // original V2/V3 object; every edit re-emits the canonical one) and a
+    // rename of an imported card would otherwise change the "body". This is the
+    // ONE "same character, any name" predicate the publish duplicate gate uses
+    // (published-catalog.ts cardPublishedElsewhere). NULL only on rows written
+    // before 0089 until the boot backfill (body-hash-backfill.ts) fills them.
+    bodyHash: text("body_hash"),
   },
   (table) => [
     check("character_card_card_obj", sql`jsonb_typeof(card) = 'object'::text`),
+    index("character_card_body_hash_idx").on(table.bodyHash),
   ],
 );
 
