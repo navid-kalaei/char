@@ -747,10 +747,10 @@ names the ORIGINAL's public id and everything else — which version is pinned,
 whose library the copy lands in — is derived from the session and the live
 catalog, so a tombstoned or archived source is the same 404 as an unknown one.
 Its 401 is the same load-bearing UX as the fork's (the page's in-place sign-in
-prompt). The one-tap rename beside it is `POST /api/characters/[id]/rename`
-(`withUser` + zod, `[id]` = lineage id, foreign/unknown = the same 404) — an
-ordinary edit narrowed to one field, so the publish modal never has to
-reconstruct a card it did not load. **The H2 distinctness gate lives in the
+prompt). The rename that used to sit beside it (`PATCH /api/characters/[id]`
+`{ name }`, `withUser` + zod, foreign/unknown = the same 404) is no longer a
+publish resolution: since 2026-09-15 the name is not a distinctness axis, and the
+modal hands off to the editor instead. **The H2 distinctness gate lives in the
 publish core**, so both publish doors run it; its 422 carries the original and a
 rename suggestion because that refusal is meant to be resolved in place.
 

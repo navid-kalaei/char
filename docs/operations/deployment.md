@@ -234,6 +234,21 @@ postgres-healthy → migrate-succeeded → app-start.
   (they're untouched); the new table/column simply go unused. `migrations/down/0014_*.sql`
   drops them if you fully revert the schema.
 
+- **Card body hashes (migration `0089`, 2026-09-15):** `character_card.body_hash`
+  is the publish duplicate gate's "same character, any name" predicate, computed
+  in TS (`cardBodyHash`) at every card write. `0089` is **additive** (nullable
+  column + index) and the new app **auto-backfills** older rows at boot
+  (`body-hash-backfill.ts`, idempotent, NULL rows only). Until it lands the gate
+  still refuses an exact-card clone (its `card_id` floor), so there is no unsafe
+  window — but for a verifiable deploy run it once explicitly and confirm a second
+  run hashes `0`:
+
+  ```bash
+  # same docker run … wrapper as the avatar backfill above, then:
+  npm run cards:backfill-body-hash
+  # → "N hashed, M unparseable (left NULL)"; second run → "0 hashed"
+  ```
+
 **Before step 2, diff for new env vars** — `git pull` can bring in vars added to
 `.env.production.example` since your `.env.production` was last filled in. These
 often ship with a working `${VAR:-default}` fallback in the compose file, so

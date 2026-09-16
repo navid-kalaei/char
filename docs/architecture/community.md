@@ -171,8 +171,11 @@ becomes the user-facing publish target too:
   version. When the remix is published, the published row exposes provenance by
   joining through this table (no copy). Lineage display (H4) and family stats
   (H5) are recursive reads over `character_remix` × `published_character`.
-  Distinctness gate (H2: not same name AND avatar as the original) is a
-  publish-time server check, not a constraint.
+  Distinctness gate (H2, revised 2026-09-15: the card's `body_hash` — content +
+  portrait, name stripped — must not match ANY live published version; a hit on
+  the remix's own source is `remix_not_distinct`, otherwise `already_public`) is
+  a publish-time server check, not a constraint. The name is not an axis. An
+  untouched remix is reused rather than minted twice; a self-remix is refused.
   *Built 5b — three deltas the implementation forced, recorded here because they
   are contract:* (a) the join `published_character.source_lineage_id =
   character_remix.lineage_id` needs its own index — the catalog's unique index
