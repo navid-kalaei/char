@@ -606,12 +606,25 @@ async function run(pool) {
     );
   }
   {
-    // H2: a remix must be tellable apart before it can publish.
-    const renamed = await actor.fetch(
-      `/api/characters/${encodeURIComponent(remixRef)}`,
-      patchJson({ name: `Vesper Reborn ${RUN}` }),
+    // H2: a remix must have DIVERGED (content or portrait — not just the name)
+    // before it can publish. Move the remix lineage onto an edited card.
+    const editedCard = `charnotif${RUN}remixedit`;
+    await pool.query(
+      `INSERT INTO character_card (card_id, card, avatar_hash, created_at)
+       SELECT $2, card || '{"description":"remixed: a different take"}'::jsonb, avatar_hash, $3
+       FROM character_card WHERE card_id = $1 ON CONFLICT (card_id) DO NOTHING`,
+      [hero.cardId, editedCard, Date.now()],
     );
-    check("the remix is renamed (H2)", renamed.status === 200, `got ${renamed.status}`);
+    await pool.query(
+      `INSERT INTO character_pointer (user_id, card_id, source, tags_override, added_at)
+       VALUES ($1, $2, 'public', NULL, $3) ON CONFLICT DO NOTHING`,
+      [actorId, editedCard, Date.now()],
+    );
+    await pool.query(`UPDATE character_lineage SET current_card_id = $2 WHERE id = $1`, [
+      remixLineage,
+      editedCard,
+    ]);
+    check("the remix is edited (H2)", true);
     const res = await actor.fetch(
       "/api/community/characters",
       json({ characterRef: await shortIdOf(pool, "character_lineage", remixLineage) }),
