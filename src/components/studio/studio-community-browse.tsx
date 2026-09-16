@@ -22,12 +22,11 @@ import { tagKey } from "@/lib/community/types";
 import { Modal, MODAL_SEARCH } from "@/components/ui/modal";
 import { StudioTile } from "@/components/studio/studio-tile";
 import { cn } from "@/lib/utils";
+import { communityMeta } from "@/components/studio/studio-finder-rows";
 import type { StudioCommunityCharacter } from "@/lib/studio/studio-schema";
 import { characterCloneApi } from "@/lib/api-urls";
 
 const TAG_CHIP_LIMIT = 6;
-/** "12k" — the compact likes count on a tile's meta line (shelf + modal). */
-export const compactCount = new Intl.NumberFormat("en", { notation: "compact" });
 
 /**
  * Pick → clone → land, shared by the picker's community rows, the home shelf,
@@ -207,13 +206,7 @@ function BrowseBody({
                   busy={busyId === c.publicId}
                   avatarPath={c.avatarPath}
                   name={c.name}
-                  meta={
-                    busyId === c.publicId
-                      ? "Opening…"
-                      : `${c.creatorHandle ? `@${c.creatorHandle} · ` : ""}${compactCount
-                          .format(c.popularity)
-                          .toLowerCase()}`
-                  }
+                  meta={busyId === c.publicId ? "Opening…" : communityMeta(c)}
                 />
               ))}
             </div>
