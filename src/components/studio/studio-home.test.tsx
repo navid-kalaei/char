@@ -3,7 +3,7 @@
 // distinguishes failed / empty / present, and the community chips + "Browse
 // all" door only render when there is enough behind them.
 
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { StudioHome } from "./studio-home";
 import type {
@@ -81,17 +81,8 @@ describe("prompt starters", () => {
     );
   });
 
-  it("hide with no character to open, and while searching", () => {
-    const { rerender } = render(
-      <StudioHome characters={[]} community={[]} recent={[]} starters={STARTERS} />,
-    );
-    expect(screen.queryByText(/^Try with/)).toBeNull();
-
-    rerender(
-      <StudioHome characters={[char("Hester")]} community={[]} recent={[]} starters={STARTERS} />,
-    );
-    expect(screen.getByText("Try with Hester:")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Search characters"), { target: { value: "he" } });
+  it("hide with no character to open", () => {
+    render(<StudioHome characters={[]} community={[]} recent={[]} starters={STARTERS} />);
     expect(screen.queryByText(/^Try with/)).toBeNull();
   });
 });
@@ -154,8 +145,50 @@ describe("community section gating", () => {
     rerender(
       <StudioHome characters={[char("Hester")]} community={community(12)} recent={[]} starters={[]} />,
     );
-    expect(screen.getByRole("button", { name: /Browse all/ })).toBeTruthy();
     // The grid still caps at 11 cards + the door.
     expect(screen.queryByText("Comm 11")).toBeNull();
+    // The door opens the finder scoped to the community — the 12th is in the list.
+    fireEvent.click(screen.getByRole("button", { name: /Browse all/ }));
+    const list = within(screen.getByRole("listbox"));
+    expect(list.getByText("From the community · 12")).toBeTruthy();
+    expect(list.queryByText(/^My characters ·/)).toBeNull();
+    expect(list.getByRole("option", { name: /Comm 11/ })).toBeTruthy();
+  });
+});
+
+describe("the finder replaces the page's inline filtering", () => {
+  it("typing in the search never reshapes the sections beneath it", () => {
+    render(
+      <StudioHome
+        characters={[char("Hester"), char("Astrid")]}
+        community={community(1)}
+        recent={[]}
+        starters={STARTERS}
+      />,
+    );
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "zzz" } });
+    // Cast row, starters and community grid all still stand.
+    expect(screen.getByRole("link", { name: /Hester/ })).toBeTruthy();
+    expect(screen.getByText("Try with Astrid:")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Comm 0/ })).toBeTruthy();
+    // The list is where the miss is reported.
+    expect(screen.getByText("No character named “zzz” yet.")).toBeTruthy();
+  });
+
+  it("View all opens the finder scoped to my characters, whole roster listed", () => {
+    render(
+      <StudioHome
+        characters={[char("A"), char("B"), char("C"), char("D"), char("E")]}
+        community={[]}
+        recent={[]}
+        starters={[]}
+      />,
+    );
+    // Only 3 cast tiles on the page.
+    expect(screen.queryByRole("link", { name: /^E/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "View all" }));
+    const list = within(screen.getByRole("listbox"));
+    expect(list.getByText("My characters · 5")).toBeTruthy();
+    expect(list.getByRole("option", { name: /^E/ })).toBeTruthy();
   });
 });
