@@ -1,7 +1,9 @@
 "use client";
 
 // SPARK (design §01) — "the only mandatory input". One box, one blue primary,
-// and the idea shelf underneath. Everything else on this screen is a side door.
+// one outline peer ("Write it yourself" → the blank editor), the money rule said
+// ONCE under the primary, and the idea shelf linked beside the title.
+// Everything else on this screen is a nudge, never a step.
 //
 // The three contracts the annotations make load-bearing here:
 //   • the idea is stored VERBATIM and an exact re-type REOPENS it (the server's
@@ -16,7 +18,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { RotateCw } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { apiSend } from "@/lib/api-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
@@ -39,7 +41,7 @@ import {
 } from "./creator-states";
 import { SETTINGS_API } from "@/lib/api-urls";
 
-/** "stuck? try" — a STATIC curated pool. Deliberately not generated: this is a
+/** "Try:" — a STATIC curated pool. Deliberately not generated: this is a
  *  nudge, and no tap on this screen may cost money before the priced one. */
 const EXAMPLES = [
   "rival ace pilot who hates losing to you",
@@ -172,13 +174,26 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-col gap-1.5">
-        <h1 className="text-[26px] font-bold leading-tight tracking-tight">
-          Who do you want to meet?
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          One rough sentence is enough — we’ll write the rest, and you can change anything.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col gap-1.5">
+          <h1 className="text-[26px] font-bold leading-tight tracking-tight">
+            Who do you want to meet?
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            One rough sentence is enough. We write the rest, and you can change anything.
+          </p>
+        </div>
+        {/* The shelf lives on its own page (/ideas) — the URL tree's index. A
+            return path belongs beside the title, not under the disclaimer.
+            Shown only once the shelf read says there IS one. */}
+        {(data?.ideas.length ?? 0) > 0 ? (
+          <Link
+            href={creatorIdeasUrl()}
+            className="shrink-0 text-xs text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground pointer-coarse:min-h-11"
+          >
+            Your ideas ({data?.ideas.length}) →
+          </Link>
+        ) : null}
       </div>
 
       <Textarea
@@ -187,14 +202,12 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
         maxLength={MAX_IDEA_CHARS}
         rows={3}
         aria-label="Your idea"
-        placeholder="a melancholy lighthouse keeper who talks to storms"
+        placeholder="a melancholy lighthouse keeper who talks to storms — or leave it blank and we'll surprise you"
         className="min-h-24 rounded-[13px] border-[1.5px] bg-background p-[18px] text-[15.5px] shadow-[inset_0_2px_8px_rgba(0,0,0,0.3)]"
       />
 
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-muted-foreground">
-          stuck? try
-        </span>
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <span>Try:</span>
         {examples.map((example) => (
           <button
             key={example}
@@ -207,6 +220,7 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
         ))}
         <button
           type="button"
+          aria-label="Shuffle examples"
           onClick={() => setExampleOffset((o) => o + EXAMPLES_SHOWN)}
           className="inline-flex items-center gap-1.5 rounded-full border bg-card px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground pointer-coarse:min-h-11"
         >
@@ -214,54 +228,54 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
         </button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-muted-foreground">
-          max suggestions
-        </span>
-        <span
-          role="radiogroup"
-          aria-label="Maximum suggestions per hand"
-          className="inline-flex overflow-hidden rounded-[9px] border"
+      <div className="flex flex-col gap-2">
+        <Button
+          type="button"
+          onClick={() => void submit()}
+          disabled={busy || !estimate}
+          className="h-auto w-full rounded-xl py-[15px] text-[15.5px] font-semibold shadow-[0_10px_30px_hsl(var(--primary)/0.3)]"
         >
-          {CREATOR_SUGGESTION_CAPS.map((n) => (
-            <button
-              key={n}
-              type="button"
-              role="radio"
-              aria-checked={cap === n}
-              onClick={() => setCap(n)}
-              className={cn(
-                "px-4 py-1.5 text-xs transition-colors pointer-coarse:min-h-11",
-                cap === n
-                  ? "bg-primary/[0.18] font-semibold text-foreground shadow-[inset_0_0_0_1.5px_hsl(var(--primary))]"
-                  : "bg-card text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {n}
-            </button>
-          ))}
-        </span>
-        <span className="font-mono text-[10px] text-muted-foreground">
-          your ceiling — we may deal fewer, you only pay for what lands
-        </span>
-      </div>
-
-      <Button
-        type="button"
-        onClick={() => void submit()}
-        disabled={busy || !estimate}
-        className="h-auto w-full rounded-xl py-[15px] text-[15.5px] font-semibold shadow-[0_10px_30px_hsl(var(--primary)/0.3)]"
-      >
-        {busyRef === "" ? (
-          "Dealing…"
-        ) : dealMicro == null ? (
-          "Suggest characters →"
-        ) : (
-          <span>
-            Suggest up to {cap} · est. <Price micro={dealMicro} /> →
+          {busyRef === "" ? (
+            "Dealing…"
+          ) : dealMicro == null ? (
+            "Suggest characters →"
+          ) : (
+            <span>
+              Suggest characters · <Price micro={dealMicro} /> →
+            </span>
+          )}
+        </Button>
+        {/* The ONE line about money: the cap (sticky per account, the server
+            re-reads it on every deal) and the estimate rule. The pick price
+            belongs on the idea page, where picks are built — not here. */}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-muted-foreground">
+          <span>Up to</span>
+          <span
+            role="radiogroup"
+            aria-label="Maximum suggestions per hand"
+            className="inline-flex overflow-hidden rounded-md border"
+          >
+            {CREATOR_SUGGESTION_CAPS.map((n) => (
+              <button
+                key={n}
+                type="button"
+                role="radio"
+                aria-checked={cap === n}
+                onClick={() => setCap(n)}
+                className={cn(
+                  "px-2.5 py-1 text-xs transition-colors pointer-coarse:min-h-11",
+                  cap === n
+                    ? "bg-primary/[0.18] font-semibold text-foreground shadow-[inset_0_0_0_1.5px_hsl(var(--primary))]"
+                    : "bg-card text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {n}
+              </button>
+            ))}
           </span>
-        )}
-      </Button>
+          <span>suggestions · estimate, charged per suggestion dealt</span>
+        </div>
+      </div>
 
       {notice ? (
         <CreatorNoticeView
@@ -271,41 +285,26 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
         />
       ) : null}
 
-      <div className="flex flex-wrap items-center justify-between gap-3.5">
-        <span className="font-mono text-[10.5px] leading-relaxed text-muted-foreground">
-          est. = estimate, not a quote — charged per suggestion dealt, never above the cap
-          {estimate ? (
-            <>
-              {" "}
-              · building a pick is <Price micro={estimate.buildPriceMicro} />, first portrait
-              included
-            </>
-          ) : null}{" "}
-          · an empty box works too
-        </span>
-        <span className="flex shrink-0 items-center gap-3">
-          {/* The shelf lives on its own page now (/ideas) — the URL
-              tree's index. Shown only once the shelf read says there IS one. */}
-          {(data?.ideas.length ?? 0) > 0 ? (
-            <Link
-              href={creatorIdeasUrl()}
-              className="text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
-            >
-              your ideas ({data?.ideas.length}) →
-            </Link>
-          ) : null}
-          <Link
-            href={CHARACTER_NEW_PATH}
-            className="text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
-          >
-            skip AI — start from a blank form →
-          </Link>
-        </span>
+      {/* The manual path is a PEER of the AI one, not a footnote: the blank
+          editor, every field by hand, nothing metered. (The v2 handoff drew it
+          as a quiet side link; it was invisible there — promoted 2026-09-16.) */}
+      <div className="flex flex-col gap-2">
+        <Link
+          href={CHARACTER_NEW_PATH}
+          className={cn(
+            buttonVariants({ variant: "outline" }),
+            "h-auto w-full rounded-xl py-[13px] text-[15px] font-semibold",
+          )}
+        >
+          Write it yourself →
+        </Link>
+        <p className="text-xs text-muted-foreground">Every field by hand. Nothing charged.</p>
       </div>
+
       {!data && error ? (
         // "Couldn't load" is its own state (rule 13): the priced button stays
         // disabled without the estimate, so say why rather than sitting dumb.
-        <p role="status" className="font-mono text-[10px] text-muted-foreground">
+        <p role="status" className="text-xs text-muted-foreground">
           Couldn’t load your creator settings — reload to try again.
         </p>
       ) : null}
