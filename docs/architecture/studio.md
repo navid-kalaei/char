@@ -212,8 +212,10 @@ fresh session): [`feature-prompts.md`](../archive/studio/feature-prompts.md).
      **2026-09-16 (the home was 40% blank on a desktop):** three additions,
      no new routes or tables. (a) **"Try with <name>" prompt starters** under
      the search — `sampleStarterPrompts()` (suggestion-chips.ts, the `opener`
-     subset of the composer's chip pool, sampled server-side) rendered as links
-     to `studioUrl(top.ref)` + `?prompt=`; the room's existing deep link SEEDS
+     subset of the composer's chip pool, sampled server-side; two of them) as ONE
+     line of plain dotted-underline text links (pill chips wrapped to three
+     rows and outweighed the search; on a phone it wraps to short lines) to
+     `studioUrl(top.ref)` + `?prompt=`; the room's existing deep link SEEDS
      the composer, it never sends, so a tap can't fire a paid generation. The
      row names the cast row's first (resume) character and hides while
      searching or with no character. (b) **"Recent work"** — the viewer's
