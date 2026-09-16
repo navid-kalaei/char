@@ -74,7 +74,7 @@ export function StudioSettingsPill({
             )}
           >
             <fieldset>
-              <legend className="mb-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+              <legend className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 Quality
               </legend>
               <div className="flex flex-col gap-1">
@@ -99,7 +99,7 @@ export function StudioSettingsPill({
               </div>
             </fieldset>
             <fieldset className="mt-3">
-              <legend className="mb-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+              <legend className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 Images per turn
               </legend>
               <div className="flex gap-1.5" role="radiogroup" aria-label="Images per turn">

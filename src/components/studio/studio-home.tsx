@@ -9,6 +9,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { ArrowRight, ChevronRight, Plus, Search } from "lucide-react";
 import { IDEA_NEW_PATH, studioUrl } from "@/lib/app-urls";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { hasTagKey } from "@/lib/community/tags";
@@ -28,8 +29,9 @@ const RECENT_ROW = 3;
 /** Community grid cap: 2 six-wide rows, the last cell being "browse all →". */
 const GRID_CAP = 11;
 
-const SECTION_LABEL =
-  "font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground";
+// The app-wide section-label convention (sans, xs, tracked caps) — the mockup's
+// 10px mono microtype read as "off" next to every other surface.
+const SECTION_LABEL = "text-xs font-semibold uppercase tracking-wide text-muted-foreground";
 
 /** "12k" — the design's compact likes count. */
 const compactCount = new Intl.NumberFormat("en", { notation: "compact" });
@@ -104,15 +106,26 @@ export function StudioHome({
     <main className="mx-auto w-full max-w-4xl px-6 pb-16 pt-12">
       {/* Hero: heading + one search input, centered. */}
       <div className="flex flex-col items-center gap-4 text-center">
-        <h1 className="text-[27px] font-bold leading-tight">Who are we creating today?</h1>
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="⌕ Search characters…"
-          aria-label="Search characters"
-          spellCheck={false}
-          className="min-h-11 w-full max-w-[460px] rounded-xl border bg-card px-4 text-[13px] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-        />
+        <h1 className="text-balance text-2xl font-bold tracking-tight sm:text-3xl">
+          Who are we creating today?
+        </h1>
+        <div className="relative w-full max-w-[460px]">
+          <Search
+            className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+            aria-hidden
+          />
+          <input
+            type="search"
+            name="q"
+            autoComplete="off"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search characters…"
+            aria-label="Search characters"
+            spellCheck={false}
+            className="min-h-11 w-full rounded-xl border bg-card pl-10 pr-4 text-sm placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </div>
       </div>
 
       {/* Jump back in — the resume affordance that replaced the auto-redirect.
@@ -136,14 +149,10 @@ export function StudioHome({
               className="h-11 w-11 flex-none rounded-full border object-cover"
             />
             <span className="flex min-w-0 flex-col">
-              <span className="truncate text-sm font-bold">{resume.name}</span>
-              <span className="font-mono text-[10px] text-muted-foreground">
-                continue your last session
-              </span>
+              <span className="truncate text-sm font-semibold">{resume.name}</span>
+              <span className="text-xs text-muted-foreground">Continue your last session</span>
             </span>
-            <span aria-hidden className="ml-auto text-muted-foreground">
-              ›
-            </span>
+            <ChevronRight className="ml-auto h-4 w-4 flex-none text-muted-foreground" aria-hidden />
           </Link>
         </section>
       ) : null}
@@ -156,9 +165,9 @@ export function StudioHome({
             <button
               type="button"
               onClick={() => setShowAll(true)}
-              className="ml-auto font-mono text-[10px] font-semibold text-primary hover:underline"
+              className="ml-auto text-xs font-medium text-primary hover:underline"
             >
-              view all
+              View all
             </button>
           ) : null}
         </div>
@@ -183,8 +192,8 @@ export function StudioHome({
                 alt=""
                 className="h-13 w-13 flex-none rounded-full border object-cover"
               />
-              <span className="max-w-full truncate text-xs font-bold">{c.name}</span>
-              <span className="max-w-full truncate font-mono text-[10px] text-muted-foreground">
+              <span className="max-w-full truncate text-sm font-semibold">{c.name}</span>
+              <span className="max-w-full truncate text-xs text-muted-foreground">
                 {c.imageCount > 0
                   ? `${c.imageCount} ${c.imageCount === 1 ? "image" : "images"}${
                       c.lastUsedAt > 0 ? ` · ${formatRelativeTime(c.lastUsedAt)}` : ""
@@ -197,10 +206,8 @@ export function StudioHome({
             href={IDEA_NEW_PATH}
             className="flex min-h-[104px] flex-col items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-dashed px-2 text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
           >
-            <span className="text-lg leading-none" aria-hidden>
-              +
-            </span>
-            <span className="font-mono text-[10px] font-semibold">New character</span>
+            <Plus className="h-5 w-5" aria-hidden />
+            <span className="text-xs font-medium">New character</span>
           </Link>
         </div>
         {needle && mineMatches.length === 0 ? (
@@ -215,7 +222,7 @@ export function StudioHome({
         <section className="mt-10">
           <div className="flex flex-wrap items-center gap-1.5">
             <h2 className={cn(SECTION_LABEL, "mr-2 flex-none")}>From the community</h2>
-            <div className="ml-auto flex gap-1.5">
+            <div className="flex flex-wrap gap-1.5 sm:ml-auto">
               {COMMUNITY_CHIPS.map((c) => (
                 <button
                   key={c.key}
@@ -223,7 +230,7 @@ export function StudioHome({
                   onClick={() => setChip(c.key)}
                   aria-pressed={chip === c.key}
                   className={cn(
-                    "shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-semibold transition-colors",
+                    "min-h-8 shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors pointer-coarse:min-h-11",
                     chip === c.key
                       ? "border-primary bg-primary text-primary-foreground"
                       : "border-border text-muted-foreground hover:bg-accent/50 hover:text-foreground",
@@ -262,8 +269,8 @@ export function StudioHome({
                     alt=""
                     className="h-[42px] w-[42px] flex-none rounded-full border object-cover"
                   />
-                  <span className="max-w-full truncate text-[11px] font-bold">{c.name}</span>
-                  <span className="max-w-full truncate font-mono text-[10px] text-muted-foreground">
+                  <span className="max-w-full truncate text-xs font-semibold">{c.name}</span>
+                  <span className="max-w-full truncate text-xs text-muted-foreground">
                     {busyId === c.publicId
                       ? "Opening…"
                       : `${c.creatorHandle ? `@${c.creatorHandle} · ` : ""}${compactCount
@@ -275,9 +282,10 @@ export function StudioHome({
               <button
                 type="button"
                 onClick={() => setBrowse(true)}
-                className="flex min-h-[88px] items-center justify-center rounded-xl border-[1.5px] border-dashed px-2 font-mono text-[10px] font-semibold text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
+                className="flex min-h-[88px] items-center justify-center gap-1 rounded-xl border-[1.5px] border-dashed px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
               >
-                browse all →
+                Browse all
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden />
               </button>
             </div>
           )}

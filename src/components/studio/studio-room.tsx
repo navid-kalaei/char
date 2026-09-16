@@ -12,7 +12,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, MessagesSquare } from "lucide-react";
+import { ArrowLeft, ArrowRight, MessagesSquare } from "lucide-react";
 import { apiSend } from "@/lib/api-client";
 import { chatUrl } from "@/lib/app-urls";
 import { StudioCanvas } from "@/components/studio/studio-canvas";
@@ -230,10 +230,11 @@ export function StudioRoom(props: StudioRoomData) {
             character's active chat, the /chat door. */}
         <Link
           href={chatUrl(character.ref)}
-          className="flex min-h-9 items-center justify-center gap-1.5 rounded-lg border bg-card text-[13px] font-semibold transition-colors hover:bg-accent pointer-coarse:min-h-11"
+          className="flex min-h-9 items-center justify-center gap-1.5 rounded-lg border bg-card text-sm font-medium transition-colors hover:bg-accent pointer-coarse:min-h-11"
         >
-          <MessagesSquare className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
-          Continue chat →
+          <MessagesSquare className="h-4 w-4 text-muted-foreground" aria-hidden />
+          Continue chat
+          <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
         </Link>
       </div>
       {/* Mobile: pinned recents strip above the thread. */}

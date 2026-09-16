@@ -105,7 +105,7 @@ export function ImageLibraryEmpty({
         ✦
       </span>
       <p className="text-[14.5px] font-bold">No images of {subjectName} yet</p>
-      <p className="max-w-[280px] font-mono text-[11px] leading-relaxed text-muted-foreground">
+      <p className="max-w-[280px] text-xs leading-relaxed text-muted-foreground">
         Generate portraits in their style
         {priceFloorMicro != null ? (
           <>
@@ -170,7 +170,7 @@ export function CharacterImageLibrary({
     <section className="overflow-hidden rounded-xl border bg-card/40">
       <div className="flex flex-wrap items-center gap-2.5 border-b px-5 py-3.5">
         <h2 className="text-sm font-bold">Images</h2>
-        <span className="font-mono text-[10.5px] text-muted-foreground">private · only you</span>
+        <span className="text-xs text-muted-foreground">Private · only you</span>
         <Link href={studioHref} className="ml-auto">
           <Button type="button" variant="outline" size="sm" className="min-h-9 pointer-coarse:min-h-11">
             Open studio
@@ -660,7 +660,7 @@ export function ImageFilmstrip({
   if (images.length === 0 && pending === 0) {
     return (
       <div className="flex flex-none items-center gap-2 border-t px-4 py-3">
-        <span className="mr-1 flex-none font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground opacity-50">
+        <span className="mr-1 flex-none text-xs font-semibold uppercase tracking-wide text-muted-foreground opacity-50">
           Library · 0
         </span>
         {Array.from({ length: 3 }, (_, i) => (
@@ -708,7 +708,7 @@ export function ImageFilmstrip({
             type="button"
             onClick={onOpenGrid}
             aria-label={`Show all ${images.length} images`}
-            className="flex aspect-[3/4] min-w-12 max-w-16 flex-1 items-center justify-center rounded-9 border border-dashed bg-card font-mono text-xs font-bold text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+            className="flex aspect-[3/4] min-w-12 max-w-16 flex-1 items-center justify-center rounded-9 border border-dashed bg-card text-xs font-semibold tabular-nums text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
           >
             +{overflow}
           </button>
@@ -782,10 +782,10 @@ export function ImageGridView({
               ← Viewer
             </Button>
           ) : null}
-          <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+          <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Library · {images.length}
           </span>
-          <span className="ml-auto font-mono text-xs text-muted-foreground">newest first</span>
+          <span className="ml-auto text-xs text-muted-foreground">Newest first</span>
         </div>
       ) : null}
       <div
