@@ -9,7 +9,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowRight, Plus, Search } from "lucide-react";
+import { ArrowRight, ChevronRight, Plus, Search } from "lucide-react";
 import { IDEA_NEW_PATH, studioUrl } from "@/lib/app-urls";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { hasTagKey } from "@/lib/community/tags";
@@ -18,6 +18,7 @@ import {
   StudioCommunityBrowseModal,
   useCloneAndGo,
 } from "@/components/studio/studio-community-browse";
+import { Modal } from "@/components/ui/modal";
 import { cn } from "@/lib/utils";
 import type {
   StudioCommunityCharacter,
@@ -26,6 +27,9 @@ import type {
 
 /** The design's one-row cast strip: 3 recents + the "+ New character" card. */
 const RECENT_ROW = 3;
+/** Inline search shows at most two rows of matches (the 8th cell is "+ New");
+ *  more than that spills into the same modal "View all" opens. */
+const INLINE_MATCH_CAP = 7;
 /** Community grid cap: 2 six-wide rows, the last cell being "browse all →". */
 const GRID_CAP = 11;
 
@@ -56,7 +60,7 @@ export function StudioHome({
 }) {
   const [query, setQuery] = React.useState("");
   const [chip, setChip] = React.useState<CommunityChip>("popular");
-  const [showAll, setShowAll] = React.useState(false);
+  const [allOpen, setAllOpen] = React.useState(false);
   const [browse, setBrowse] = React.useState(false);
   const { pick, busyId, error } = useCloneAndGo();
 
@@ -73,7 +77,10 @@ export function StudioHome({
   const mineMatches = needle
     ? ordered.filter((c) => c.name.toLowerCase().includes(needle))
     : ordered;
-  const shownMine = needle || showAll ? mineMatches : mineMatches.slice(0, RECENT_ROW);
+  // "View all" used to expand the row in place — 39 characters became ten rows
+  // of cards on the page. The full roster now lives in a scrolling modal.
+  const shownMine = mineMatches.slice(0, needle ? INLINE_MATCH_CAP : RECENT_ROW);
+  const hiddenMine = mineMatches.length - shownMine.length;
 
   const communityItems = community ?? [];
   let shownCommunity =
@@ -126,13 +133,13 @@ export function StudioHome({
       <section className="mt-9">
         <div className="flex items-baseline">
           <h2 className={SECTION_LABEL}>My characters · {characters.length}</h2>
-          {!needle && !showAll && mineMatches.length > RECENT_ROW ? (
+          {hiddenMine > 0 ? (
             <button
               type="button"
-              onClick={() => setShowAll(true)}
+              onClick={() => setAllOpen(true)}
               className="ml-auto text-xs font-medium text-primary hover:underline"
             >
-              View all
+              {needle ? `${hiddenMine} more` : "View all"}
             </button>
           ) : null}
         </div>
@@ -267,6 +274,84 @@ export function StudioHome({
         onClose={() => setBrowse(false)}
         community={community}
       />
+      {allOpen ? (
+        <MyCharactersModal
+          characters={ordered}
+          initialQuery={query}
+          onClose={() => setAllOpen(false)}
+        />
+      ) : null}
     </main>
+  );
+}
+
+/** The whole roster as a searchable, scrolling list — compact rows, not cards,
+ *  because at 39+ characters the job is "find one", not "admire them". Same
+ *  Modal primitive as "Browse all", so the two doors behave alike. */
+function MyCharactersModal({
+  characters,
+  initialQuery,
+  onClose,
+}: {
+  characters: StudioPickerCharacter[];
+  initialQuery: string;
+  onClose: () => void;
+}) {
+  const [query, setQuery] = React.useState(initialQuery);
+  const needle = query.trim().toLowerCase();
+  const shown = needle
+    ? characters.filter((c) => c.name.toLowerCase().includes(needle))
+    : characters;
+
+  return (
+    <Modal open onClose={onClose} title={`My characters · ${characters.length}`}>
+      <div className="space-y-3">
+        <input
+          type="search"
+          name="q"
+          autoComplete="off"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search characters…"
+          aria-label="Search my characters"
+          spellCheck={false}
+          data-autofocus
+          className="min-h-10 w-full rounded-md border bg-background px-3 text-sm placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+        />
+        {shown.length === 0 ? (
+          <p className="py-6 text-center text-sm text-muted-foreground">No matches.</p>
+        ) : (
+          <ul className="-mx-2">
+            {shown.map((c) => (
+              <li key={c.ref}>
+                <Link
+                  href={studioUrl(c.ref)}
+                  prefetch={false}
+                  className="flex min-h-12 items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-accent/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element -- authorizing route */}
+                  <img
+                    src={c.avatarPath}
+                    alt=""
+                    loading="lazy"
+                    className="h-9 w-9 flex-none rounded-full border object-cover"
+                  />
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate text-sm font-medium">{c.name}</span>
+                    <span className="truncate text-xs text-muted-foreground">
+                      {c.imageCount > 0
+                        ? `${c.imageCount} ${c.imageCount === 1 ? "image" : "images"}`
+                        : "No images yet"}
+                      {c.lastUsedAt > 0 ? ` · ${formatRelativeTime(c.lastUsedAt)}` : ""}
+                    </span>
+                  </span>
+                  <ChevronRight className="h-4 w-4 flex-none text-muted-foreground" aria-hidden />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Modal>
   );
 }
