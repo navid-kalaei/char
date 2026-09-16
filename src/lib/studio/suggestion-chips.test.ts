@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { sampleSuggestionChips } from "./suggestion-chips";
+import {
+  sampleStarterPrompts,
+  sampleSuggestionChips,
+  STARTER_PROMPT_COUNT,
+} from "./suggestion-chips";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -21,5 +25,21 @@ describe("sampleSuggestionChips", () => {
   it("r→1 never overflows the pool (float-edge fallback)", () => {
     vi.spyOn(Math, "random").mockReturnValue(0.999999999);
     expect(sampleSuggestionChips()).toHaveLength(2);
+  });
+});
+
+describe("sampleStarterPrompts", () => {
+  it("returns distinct OPENERS only — never a 'same look but…' follow-up", () => {
+    for (let i = 0; i < 50; i++) {
+      const starters = sampleStarterPrompts();
+      expect(starters).toHaveLength(STARTER_PROMPT_COUNT);
+      expect(new Set(starters).size).toBe(starters.length);
+      for (const s of starters) expect(s).not.toMatch(/^same |^put them somewhere|^make it/);
+    }
+  });
+
+  it("r=0 lands on the heaviest opener, not the heaviest chip overall", () => {
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    expect(sampleStarterPrompts()[0]).toMatch(/close-up portrait/i);
   });
 });

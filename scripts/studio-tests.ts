@@ -593,6 +593,33 @@ async function run(): Promise<void> {
     Array.isArray(lib.images) && (lib.images as unknown[]).length === 2,
   );
 
+  // ── Studio home: "Recent work" + prompt starters (2026-09-15) ──────────
+  // The home shows the viewer's newest images as tiles (each a link to the
+  // private viewer), and ONLY the viewer's: `other` has generated nothing and
+  // must never see the owner's tiles — the isolation assertion for the new
+  // read on this page (rule 6).
+  {
+    const imgIds = [img1.image, img2.image].map((i) => String((i as { id: string }).id));
+    const ownerHome = await (await owner.fetch("/studio")).text();
+    check(
+      "/studio shows the owner's newest images as Recent work tiles",
+      ownerHome.includes("Recent work") && imgIds.every((id) => ownerHome.includes(`/images/${id}`)),
+    );
+    check(
+      "…the tiles link to the private viewer, never the raw hash page alone",
+      imgIds.every((id) => ownerHome.includes(`href="/images/${id}"`)),
+    );
+    check(
+      "…and the prompt starters open the top character with ?prompt= seeded",
+      new RegExp(`href="/studio/${charRef}\\?prompt=[^"]+"`).test(ownerHome),
+    );
+    const otherHome = await (await other.fetch("/studio")).text();
+    check(
+      "🔒 another user's /studio shows NONE of the owner's images (and no Recent work row)",
+      !otherHome.includes("Recent work") && imgIds.every((id) => !otherHome.includes(id)),
+    );
+  }
+
   // ── Best-image session thumb (slice 5) ─────────────────────────────────
   console.log("\nBest-image session thumb\n");
   const img1Obj = img1.image as { id: string; url: string };
@@ -1492,7 +1519,9 @@ async function run(): Promise<void> {
     check("/studio renders for a RETURNING user (no auto-redirect)", returning.status === 200,
       `status ${returning.status} loc ${returning.headers.get("location") ?? "-"}`);
     const html = await returning.text();
-    check("…offering the last session as a “Jump back in” card", html.includes("Jump back in"));
+    // The banner became the cast row's first card (fold, 2026-09-15): its
+    // meta line reads "Continue · <when>" for the most recent studio session.
+    check("…offering the last session as the row's “Continue” card", html.includes("Continue · "));
     check("…still showing the browse surface underneath",
       html.includes("Who are we creating today?"));
   }
