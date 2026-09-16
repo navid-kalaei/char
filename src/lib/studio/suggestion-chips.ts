@@ -21,8 +21,9 @@ const WEIGHTED_CHIPS: ReadonlyArray<{ text: string; weight: number; opener?: tru
 ];
 
 export const SUGGESTION_CHIP_COUNT = 2;
-/** The home's "Try with <name>" row: three starters under the search box. */
-export const STARTER_PROMPT_COUNT = 3;
+/** The home's "Try with <name>" line: two starters under the search box (three
+ *  pill chips wrapped to three rows and outweighed the search itself). */
+export const STARTER_PROMPT_COUNT = 2;
 
 /** Weighted sample WITHOUT replacement — never two copies of one chip. */
 export function sampleSuggestionChips(count = SUGGESTION_CHIP_COUNT): string[] {

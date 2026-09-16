@@ -45,10 +45,6 @@ const GRID_CAP = 11;
 /** Below one full six-wide row the filter chips have nothing to filter: four
  *  chips over one or two cards read as a broken page, not a browse surface. */
 const COMMUNITY_CHIPS_MIN = 6;
-/** The composer's chip look (studio-composer.tsx), so a starter on the home
- *  reads as the same thing it becomes in the room. */
-const CHIP =
-  "min-h-8 rounded-full border px-3 py-1.5 text-left text-xs leading-snug text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11";
 
 // The app-wide section-label convention (sans, xs, tracked caps) — the mockup's
 // 10px mono microtype read as "off" next to every other surface.
@@ -165,25 +161,26 @@ export function StudioHome({
             className="min-h-11 w-full rounded-xl border bg-card pl-10 pr-4 text-sm placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           />
         </div>
-        {/* Prompt starters — hidden while searching (the results own the page)
-            and for a user with no character yet (nothing to open). */}
+        {/* Prompt starters — ONE quiet line (pill chips wrapped to three rows
+            and outweighed the search box). Hidden while searching (the results
+            own the page) and for a user with no character yet (nothing to
+            open). Plain small text wraps on a phone — a couple of short lines,
+            not a cut-off scroller. */}
         {top && starters.length > 0 ? (
-          <div className="flex flex-wrap items-center justify-center gap-1.5">
-            <span className="mr-1 text-xs text-muted-foreground">
-              Try with {top.name}:
-            </span>
+          <p className="flex w-full flex-wrap items-baseline justify-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            <span className="flex-none">Try with {top.name}:</span>
             {starters.map((text) => (
               <Link
                 key={text}
                 href={withParam(studioUrl(top.ref), "prompt", text)}
                 // Same no-prefetch rule as the cast tiles (StudioTile).
                 prefetch={false}
-                className={CHIP}
+                className="flex-none rounded-sm underline decoration-dotted underline-offset-4 transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:py-2"
               >
                 {text}
               </Link>
             ))}
-          </div>
+          </p>
         ) : null}
       </div>
 
