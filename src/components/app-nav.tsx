@@ -961,20 +961,14 @@ export function AppNav({
             <span className="text-[15px] font-semibold tracking-tight">Char</span>
           </Link>
           {guest ? (
-            // Guest: the auth pair is the mobile header's whole right side —
+            // Guest: ONE door on the narrow header — Sign in (the login page
+            // links onward to signup); the sheet carries the full pair.
             // h-11 keeps the 44px touch target, as the old PublicHeader did.
-            <div className="flex items-center gap-1.5">
-              <Link href={authHref("/login")} data-attr="nav:sign-in">
-                <Button variant="ghost" size="sm" className="h-11">
-                  Sign in
-                </Button>
-              </Link>
-              <Link href={authHref("/signup")} data-attr="nav:create-account">
-                <Button size="sm" className="h-11">
-                  Create account
-                </Button>
-              </Link>
-            </div>
+            <Link href={authHref("/login")} data-attr="nav:sign-in">
+              <Button size="sm" className="h-11">
+                Sign in
+              </Button>
+            </Link>
           ) : (
           <div className="flex items-center gap-1.5">
           {/* Wireframe §3a: the bell sits top-right of the mobile header, since
