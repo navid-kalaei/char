@@ -230,7 +230,28 @@ fresh session): [`feature-prompts.md`](../archive/studio/feature-prompts.md).
      `GRID_CAP` exist — one card + four chips + a door to the same card read as
      broken. Suites: `studio-home.test.tsx` (states), `suggestion-chips.test.ts`,
      and `test:studio` (owner's tiles on `/studio`, foreign user sees none,
-     starter link shape). Both modals, the cast row
+     starter link shape).
+     **2026-09-16 — the FINDER (`studio-finder.tsx` + pure `studio-finder-rows.ts`).**
+     The hero search used to silently filter the sections beneath it, and the
+     page had three searches (that filter, the "View all" roster modal, the
+     "Browse all" community modal), each scoped differently — nothing said what
+     the box searched. It is now ONE ARIA combobox: focus/type opens a listbox
+     under the input with grouped, counted results — "My characters · N" (prefix
+     hits first, the resume door leading an unqueried list), "From the
+     community · M" (name/handle/tag), and a "Create a new character" row that
+     is always last so a miss hands over the next step. ↑/↓ + Enter, Tab
+     leaves, Escape/outside click close through `usePopoverDismiss` (dialog-
+     stack owns Escape); the listbox swallows mousedown so a row click can't
+     blur-close the list first; `aria-activedescendant` + a polite live region
+     announce the active row and the counts. The finder's state lives in the
+     page via `useStudioFinder()` so "View all" / "Browse all" open it
+     pre-scoped (`openWith("mine" | "community")`; scope chips inside the list
+     widen it again; closing resets to `all`). Rule 13: `community === null`
+     renders an alert row inside the list. The page NEVER reshapes under a
+     query any more; `MyCharactersModal` is gone and the home no longer mounts
+     `StudioCommunityBrowseModal` (the in-room picker still does). Suites:
+     `studio-finder.test.tsx`, `studio-finder-rows.test.ts`, `studio-home.test.tsx`.
+     Both modals, the cast row
      and the community shelf render the ONE `StudioTile` (`studio-tile.tsx`:
      circle avatar · name · meta) — a "view all" is the row it expands,
      continued, never a second shape (the community modal used to switch to
