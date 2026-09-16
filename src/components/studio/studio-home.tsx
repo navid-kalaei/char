@@ -38,6 +38,11 @@ import type { GeneratedImageView } from "@/lib/validators";
 const RECENT_ROW = 3;
 /** Community grid cap: 2 six-wide rows, the last cell being "browse all →". */
 const GRID_CAP = 11;
+/** The community section renders only from this many generable characters —
+ *  roughly one phone row. Below it a heading over one card reads as nothing,
+ *  and nothing is lost: the finder's Community scope reaches them regardless.
+ *  Launch-empty reality, self-healing as creators opt in. */
+const COMMUNITY_SECTION_MIN = 4;
 /** Below one full six-wide row the filter chips have nothing to filter: four
  *  chips over one or two cards read as a broken page, not a browse surface. */
 const COMMUNITY_CHIPS_MIN = 6;
@@ -214,10 +219,10 @@ export function StudioHome({
         </section>
       ) : null}
 
-      {/* From the community — generable characters only; hides when empty
-          (launch-empty reality; a failed read hides too — the finder's list is
-          where failure explains itself). */}
-      {communityItems.length > 0 ? (
+      {/* From the community — generable characters only; hides below the
+          minimum (launch-empty reality; a failed read hides too — the finder's
+          list is where failure explains itself). */}
+      {communityItems.length >= COMMUNITY_SECTION_MIN ? (
         <section className="mt-10">
           <div className="flex flex-wrap items-center gap-1.5">
             <h2 className={cn(SECTION_LABEL, "mr-2 flex-none")}>From the community</h2>
