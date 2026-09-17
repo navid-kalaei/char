@@ -358,6 +358,52 @@ async function main() {
     `balance ${thinAfter.balanceMicro}`,
   );
   check("balance: no stranded hold", thinAfter.heldMicro === 0);
+  // The short hand says WHY: the idea page reads this to say "add credit"
+  // instead of blaming the cards (the old copy always said "near-twins").
+  const thinDetail = await store.getIdeaDetail(USER_B, thinIdea.id);
+  check(
+    "balance: the short hand's reason rides the idea wire",
+    thinDetail?.lastDealFailure === "insufficient_balance",
+    String(thinDetail?.lastDealFailure),
+  );
+  check(
+    "balance: …and only the owner's deals feed it (isolation)",
+    (await store.getIdeaDetail(USER_A, thinIdea.id)) === null,
+  );
+
+  // --- 9b. a provider that reports NO usage never deals a free card ----------
+  // Cost-plus over 0/0 tokens is a $0 charge (the flat price this replaced
+  // charged regardless) — the dealer falls back to its own token estimate.
+  {
+    const envBefore = process.env.CHAR_FAKE_INFERENCE;
+    process.env.CHAR_FAKE_INFERENCE = `${envBefore};nousage=1`;
+    try {
+      await fund(USER_B, 1_000_000);
+      await settings.writeSettings(USER_B, { creatorMaxSuggestions: 4 });
+      const nuIdea = (await store.createOrReopenIdea(USER_B, "a courier nobody can track")).idea;
+      const nuBefore = (await wallet.getBalance(USER_B)).balanceMicro;
+      await dealer.enqueueDeal(USER_B, nuIdea.id);
+      await drain();
+      const moved = nuBefore - (await wallet.getBalance(USER_B)).balanceMicro;
+      const nuDealt = await dealt(USER_B, nuIdea.id);
+      check("no-usage: the hand was dealt", nuDealt === 4, String(nuDealt));
+      check(
+        "no-usage: …and every card CHARGED on the token estimate, never free",
+        moved >= nuDealt * 1_000,
+        `moved ${moved} for ${nuDealt} cards`,
+      );
+      check("no-usage: no stranded hold", (await wallet.getBalance(USER_B)).heldMicro === 0);
+      // A missing provider cost MUST page (it is the estimate-priced path) —
+      // and those expected alerts are taken out of §18's "none fired" ledger.
+      const expected = anomalies.filter((a) => a === "cost-plus-margin-no-provider-cost").length;
+      check("no-usage: each estimate-priced card raised the no-provider-cost alert", expected === nuDealt, String(expected));
+      for (let i = anomalies.length - 1; i >= 0; i--) {
+        if (anomalies[i] === "cost-plus-margin-no-provider-cost") anomalies.splice(i, 1);
+      }
+    } finally {
+      process.env.CHAR_FAKE_INFERENCE = envBefore;
+    }
+  }
 
   // --- 10. isolation ---------------------------------------------------------
   const foreign = await dealer.enqueueDeal(USER_B, ideaA.id);

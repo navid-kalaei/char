@@ -93,7 +93,8 @@ export type CreatorDealStatus = (typeof CREATOR_DEAL_STATUSES)[number];
 export const SUGGESTION_MODEL_IDS: readonly string[] = ["char-concept"];
 
 /** What the Spark / "＋ more" button needs to render "Suggest up to N · est. ✦ X".
- *  `maxMicro` is a CEILING, not a quote — fewer dealt means less charged.
+ *  `maxMicro` is the full hand's ESTIMATE (est. × cap), not a ceiling: fewer
+ *  dealt means less charged, and a cost-plus card can land above its est.
  *  `priceMicro` is the per-card ESTIMATE (`dealCardQuote`) — cards are charged
  *  cost-plus, so the rendered figure is an estimate, never a price. */
 export function creatorDealEstimate(
@@ -509,6 +510,12 @@ export const creatorIdeaDetailWireSchema = z.object({
   suggestions: z.array(creatorSuggestionWireSchema),
   cast: z.array(creatorCastMemberWireSchema),
   estimate: creatorDealEstimateWireSchema,
+  /** Why this idea's LATEST deal came up short or empty — a classified code
+   *  (`insufficient_balance`, `unavailable`, `generation_failed`, …), null for a
+   *  full hand. The idea page's shortfall sentence branches on it: a hand the
+   *  wallet couldn't hold must say "add credit", not blame the cards.
+   *  Optional-with-default so a cached pre-field payload still parses. */
+  lastDealFailure: z.string().nullable().default(null),
 });
 export type CreatorIdeaDetailWire = z.infer<typeof creatorIdeaDetailWireSchema>;
 

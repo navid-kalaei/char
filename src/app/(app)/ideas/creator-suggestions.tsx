@@ -61,6 +61,20 @@ export function buildBarLead(names: string[]): string {
   return names.length === 1 && first ? `Build ${first}` : `Build ${names.length} characters`;
 }
 
+/** Why seats stayed empty, from the deal's OWN classified reason — the old
+ *  sentence always blamed "near-twins" (a drop that is switched off), even
+ *  when the real cause was a balance that couldn't hold the hand. */
+function shortfallSentence(s: { missing: number; of: number }, failure: string | null): string {
+  const lead = s.missing === s.of ? "None of that hand landed" : `${s.missing} of that hand didn’t land`;
+  if (failure === "insufficient_balance") {
+    return `${lead} — your balance couldn’t hold ${s.missing === s.of ? "a card" : "the rest"} (each card is held at its ceiling while it is written, then charged less). Add credit to deal a full hand. Nothing was charged for the missing cards.`;
+  }
+  if (failure === "unavailable") {
+    return `${lead} — the suggestion model is unavailable right now. Nothing was charged; try again shortly.`;
+  }
+  return `${lead} — a card that fails mid-write is dropped and never charged. ＋ more deals again.`;
+}
+
 export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
   const router = useRouter();
   // Selection is stored INVERTED: every dealt card is picked by default (cards
@@ -355,15 +369,13 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
 
       {shortfall && !dealing ? (
         <p role="status" className="font-mono text-[10.5px] leading-relaxed text-warning">
-          {shortfall.missing === shortfall.of
-            ? "None of that hand landed — every concept came out a near-twin of cards you already have (or failed mid-write). Nothing was charged. A different angle on the idea deals fresher cards."
-            : `${shortfall.missing} of that hand didn't land — near-twins of cards you already have (or a failed write) are dropped and never charged.`}
+          {shortfallSentence(shortfall, data.lastDealFailure)}
         </p>
       ) : null}
 
       <span className="font-mono text-[10px] leading-relaxed text-muted-foreground">
-        the hand is written in parallel and cards fill in as they land; near-twins are dropped
-        silently and never charged; ＋ more keeps dealing
+        the hand is written in parallel and cards fill in as they land; a card that fails is
+        never charged; ＋ more keeps dealing
       </span>
 
       {/* §07: on a phone the Build bar STICKS to the bottom and the card scrolls

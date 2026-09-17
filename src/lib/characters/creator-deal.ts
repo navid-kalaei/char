@@ -63,6 +63,7 @@ import {
 } from "@/lib/characters/creator-schema";
 import { dealCardQuote, type DealCardQuote } from "@/lib/characters/creator-deal-price";
 import { managedChargeMicro } from "@/lib/billing/cost-plus";
+import { estimateTokens } from "@/lib/prompts/tokens";
 import { CHARGE_BASIS_KEY } from "@/lib/billing/margin-sql";
 import { resolveTaskExecution } from "@/lib/prompts/task-binding";
 import { rejectsReasoningKnob } from "@/lib/prompts/task-call";
@@ -282,6 +283,26 @@ interface GeneratedCard {
  * One concept from the task's active prompt, on the card's priced `quote`
  * (dealCardQuote — the same render the hold was sized from). Never throws.
  */
+/**
+ * The tokens a card is CHARGED on. A provider that reports no usage leaves
+ * 0/0, and cost-plus over 0/0 is a free card (the flat price this replaced
+ * charged regardless — B13 regression). Same fallback `runTask` has: our own
+ * tokenizer estimate — the quote's prompt count and the text that came back.
+ */
+function billableTokens(
+  quote: DealCardQuote,
+  usage: { promptTokens: number; completionTokens: number; hasProviderUsage: boolean },
+  text: string,
+): { promptTokens: number; completionTokens: number } {
+  if (usage.hasProviderUsage) return usage;
+  const tokModel = quote.model.backends[0]?.model ?? quote.model.id;
+  return {
+    promptTokens: quote.promptTokens,
+    // The tokenizer was preloaded by `dealCardQuote`; never below one token.
+    completionTokens: Math.max(1, estimateTokens(text, tokModel, quote.model.tokenizer ?? null)),
+  };
+}
+
 async function generateConcept(
   userId: string,
   quote: DealCardQuote,
@@ -302,8 +323,11 @@ async function generateConcept(
       const concept = fakeConcept(index, idea);
       if (!concept) return null;
       const usage = {
-        promptTokens: cfg.noUsage ? 0 : cfg.promptTokens,
-        completionTokens: cfg.noUsage ? 0 : cfg.completionTokens,
+        ...billableTokens(
+          quote,
+          { promptTokens: cfg.promptTokens, completionTokens: cfg.completionTokens, hasProviderUsage: !cfg.noUsage },
+          JSON.stringify(concept),
+        ),
         costUsd: cfg.noUsage ? null : cfg.costUsd,
       };
       recordInternalTaskUsage({
@@ -401,8 +425,9 @@ async function generateConcept(
       if (!rejectsReasoningKnob(err)) throw err;
       result = await attempt(false);
     }
+    const billed = billableTokens(quote, result, result.text);
     // Platform-paid: this usage never touches the user's wallet. Their charge is
-    // the flat per-card price, settled by the caller only if the card survives.
+    // cost-plus over the same tokens, settled by the caller only if the card survives.
     recordInternalTaskUsage({
       kind: "task",
       userId,
@@ -411,8 +436,7 @@ async function generateConcept(
       task: "creator_suggestion",
       credential: primary.credential,
       backendCost: primary.cost ?? null,
-      promptTokens: result.promptTokens,
-      completionTokens: result.completionTokens,
+      ...billed,
       hasProviderUsage: result.hasProviderUsage,
       costUsd: result.costUsd,
       durationMs: result.durationMs,
@@ -458,14 +482,12 @@ async function generateConcept(
       providerCostUsd: result.costUsd,
       backendCost: primary.cost ?? null,
       realModel: primary.model,
-      promptTokens: result.promptTokens,
-      completionTokens: result.completionTokens,
+      ...billed,
     });
     return {
       concept: result.object,
       model,
-      promptTokens: result.promptTokens,
-      completionTokens: result.completionTokens,
+      ...billed,
       costUsd: result.costUsd,
       baseCostMicro: base.costMicro,
       baseCostKnown: base.priceKnown,
@@ -707,6 +729,24 @@ async function runCard(
   args: { idea: string; index: number; taken: TakenSet },
 ): Promise<CardOutcome> {
   const { reserveId } = hold;
+  try {
+    return await runCardUnguarded(deal, hold, args);
+  } catch (err) {
+    // "Never throws" has to be true: a throw here (a suggestion write, the
+    // settle) would reject the hand's Promise.all and strand every sibling's
+    // hold. Releasing a reserve that already settled is a no-op.
+    reportError("creator.deal/card", err, { userId: deal.userId });
+    await releaseReserve(deal.userId, reserveId).catch(() => {});
+    return "failed";
+  }
+}
+
+async function runCardUnguarded(
+  deal: DealRow,
+  hold: { reserveId: string; quote: DealCardQuote },
+  args: { idea: string; index: number; taken: TakenSet },
+): Promise<CardOutcome> {
+  const { reserveId } = hold;
   const card = await generateConcept(
     deal.userId,
     hold.quote,
@@ -793,6 +833,10 @@ async function runCard(
  */
 export async function runDeal(deal: DealRow): Promise<void> {
   let dealtNow = 0;
+  // Holds taken but not yet handed to a card: if the hold loop throws midway
+  // (a quote render, a wallet blip) these are released here — at the cost-plus
+  // ceiling a stranded hold is ~$0.05 of the user's balance until the TTL sweep.
+  let unstarted: string[] = [];
   // The cap belongs to the ROW, not to this pass: a re-leased deal finishes the
   // hand it started instead of dealing a second one.
   const remaining = deal.cap - deal.dealt;
@@ -826,21 +870,34 @@ export async function runDeal(deal: DealRow): Promise<void> {
     // Each hold is sized from that card's own rendered prompt (dealCardQuote),
     // the same render generation then sends.
     const holds: { reserveId: string; quote: DealCardQuote }[] = [];
+    // WHY the loop stopped short decides what the user is told: an unpriceable
+    // model is OUR outage, never "add credit".
+    let unpriceable = false;
+    // The wallet stopped the hand short: recorded on the row even when cards
+    // DID land, so the idea page can say "add credit" for the missing seats.
+    let thin = false;
     for (let i = 0; i < remaining; i++) {
       // Angles continue where the last pass stopped, so a resumed hand offers
       // fresh lenses rather than re-running the ones that already landed.
       const index = deal.dealt + i;
       const angle = ANGLES[index % ANGLES.length] ?? ANGLES[0] ?? "a fresh reading of the idea";
       const quote = await dealCardQuote(deal.modelId, { idea: idea.text, angle, avoid });
-      if (!quote) break;
+      if (!quote) {
+        unpriceable = true;
+        break;
+      }
       const reservation = await reserveForTurn({
         userId: deal.userId,
         maxCostMicro: quote.holdMicro,
         priceKnown: true,
         model: CREATOR_RESERVE_MODEL,
       });
-      if (!reservation.ok) break;
+      if (!reservation.ok) {
+        thin = true;
+        break;
+      }
       holds.push({ reserveId: reservation.reserveId, quote });
+      unstarted.push(reservation.reserveId);
     }
     if (holds.length === 0) {
       // A resumed hand whose wallet has since emptied is DONE, not failed —
@@ -849,10 +906,13 @@ export async function runDeal(deal: DealRow): Promise<void> {
         deal,
         deal.dealt > 0
           ? { status: "done", dealt: deal.dealt }
-          : { status: "failed", dealt: 0, failure: "insufficient_balance" },
+          : { status: "failed", dealt: 0, failure: unpriceable ? "unavailable" : "insufficient_balance" },
       );
       return;
     }
+
+    // From here every hold belongs to a card, and `runCard` gives it back itself.
+    unstarted = [];
 
     // Cards run in PARALLEL, each with its own angle; they land in the
     // suggestions table one at a time, as each returns.
@@ -867,10 +927,11 @@ export async function runDeal(deal: DealRow): Promise<void> {
     await finishDeal(deal, {
       status: gotSomething ? "done" : "failed",
       dealt: total,
-      failure: gotSomething ? null : "generation_failed",
+      failure: gotSomething ? (thin ? "insufficient_balance" : null) : "generation_failed",
     });
   } catch (err) {
     reportError("creator.deal/run", err, { userId: deal.userId });
+    for (const id of unstarted) await releaseReserve(deal.userId, id).catch(() => {});
     await finishDeal(deal, {
       status: "failed",
       dealt: deal.dealt + dealtNow,
