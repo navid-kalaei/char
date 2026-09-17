@@ -31,6 +31,7 @@ import {
 import {
   CREATOR_IDEAS_KEY,
   CreatorNoticeView,
+  DealMoreLabel,
   Price,
   creatorIdeaKey,
   creatorNotice,
@@ -271,6 +272,18 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
             >
               edit idea
             </Link>
+            {/* The way back to what this idea already built (audit §3.6). */}
+            {idea && idea.castCount > 0 ? (
+              <>
+                {" · "}
+                <Link
+                  href={creatorIdeaCastUrl(ideaRef)}
+                  className="underline decoration-border underline-offset-[3px] hover:text-foreground"
+                >
+                  Cast · {idea.castCount} →
+                </Link>
+              </>
+            ) : null}
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -306,8 +319,9 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
             onClick={() => void dealMore()}
             className="whitespace-nowrap rounded-[9px] border bg-card px-3.5 py-1.5 text-[11.5px] transition-colors hover:bg-accent disabled:opacity-50 pointer-coarse:min-h-11"
           >
-            ＋ more · est.{" "}
-            <Price micro={(estimate?.priceMicro ?? 0) * (count ?? estimate?.cap ?? 0)} />
+            <DealMoreLabel
+              micro={estimate ? estimate.priceMicro * (count ?? estimate.cap) : null}
+            />
           </button>
         </div>
       </div>

@@ -60,7 +60,7 @@ function card(id: string, name: string) {
 
 function wire(
   suggestions: ReturnType<typeof card>[],
-  opts: { dealing?: boolean } = {},
+  opts: { dealing?: boolean; lastDealFailure?: string | null; castCount?: number } = {},
 ) {
   responses[KEY] = {
     data: {
@@ -73,13 +73,14 @@ function wire(
         readyCount: 0,
         buildingCount: 0,
         stalledCount: 0,
-        castCount: 0,
+        castCount: opts.castCount ?? 0,
         castAvatars: [],
         dealing: opts.dealing ?? false,
       },
       suggestions,
       cast: [],
       estimate: { cap: 6, priceMicro: PRICE, maxMicro: PRICE * 6, buildPriceMicro: BUILD_PRICE },
+      lastDealFailure: opts.lastDealFailure ?? null,
     },
   };
   responses[BILLING_BALANCE_API] = { data: { availableMicro: 5_000_000, availableUsd: 5 } };
@@ -204,8 +205,31 @@ describe("cards stream in", () => {
     rerender(<CreatorSuggestions ideaRef={IDEA_REF} />);
 
     const note = await screen.findByRole("status");
-    expect(note).toHaveTextContent(/3 of that hand didn't land/);
+    expect(note).toHaveTextContent(/3 of that hand didn’t land/);
     expect(note).toHaveTextContent(/never charged/);
+    // Near-twin dropping is switched off — the sentence must not blame it.
+    expect(note).not.toHaveTextContent(/near-twin/i);
+  });
+
+  it("says ADD CREDIT when the wallet — not the cards — cut the hand short", async () => {
+    wire([card("s1", "Maren")]);
+    apiSend.mockResolvedValue({ deal: { id: "d4b", cap: 4 }, estimate: {} });
+    const { rerender } = render(<CreatorSuggestions ideaRef={IDEA_REF} />);
+    fireEvent.click(screen.getByRole("button", { name: /more/ }));
+    await waitFor(() => expect(screen.getAllByLabelText(/suggestion writing/i)).toHaveLength(4));
+    wire([card("s1", "Maren"), card("s2", "Ilya")], { dealing: true });
+    rerender(<CreatorSuggestions ideaRef={IDEA_REF} />);
+    wire([card("s1", "Maren"), card("s2", "Ilya")], { dealing: false, lastDealFailure: "insufficient_balance" });
+    rerender(<CreatorSuggestions ideaRef={IDEA_REF} />);
+    const note = await screen.findByRole("status");
+    expect(note).toHaveTextContent(/3 of that hand didn’t land/);
+    expect(note).toHaveTextContent(/add credit/i);
+  });
+
+  it("links to the idea's cast once it has one (audit §3.6)", () => {
+    wire([card("s1", "Maren")], { castCount: 2 });
+    render(<CreatorSuggestions ideaRef={IDEA_REF} />);
+    expect(screen.getByRole("link", { name: /Cast · 2/ })).toHaveAttribute("href", `/ideas/${IDEA_REF}/cast`);
   });
 
   it("says so plainly when NONE of the hand landed", async () => {
