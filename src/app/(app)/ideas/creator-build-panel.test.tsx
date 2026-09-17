@@ -425,6 +425,13 @@ describe("the portrait rail", () => {
     expect(screen.getByText("Painting the portrait…")).toBeInTheDocument();
   });
 
+  it("a born character repainting its portrait reads as painting, not ✓ written", () => {
+    wire(detailWire({ sections: { ...allDone(), portrait: sec("running") } }));
+    renderSheet();
+    expect(screen.getByText("written · painting the portrait")).toBeInTheDocument();
+    expect(screen.queryByText("✓ written")).not.toBeInTheDocument();
+  });
+
   it("marks the chosen candidate and posts the avatar switch on tap", async () => {
     wire(detailWire());
     responses[IMAGES_KEY] = { data: { images: [image("img-1", "hash-1"), image("img-2", "hash-2")] } };

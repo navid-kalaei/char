@@ -358,9 +358,12 @@ export function CreatorBuildPanel({
  *  promise (audit §3.4) and never "writing" for a corrupt map (audit B7). */
 function progressLabel(ready: boolean, sections: CreatorBuildSections, charge: CreatorChargeState | null): string {
   if (sections.unreadable) return "couldn’t read this build — reload";
-  if (ready) return "✓ written";
   if (buildIsWriting(sections, charge)) return "writing";
-  if (CREATOR_BUILD_SECTIONS.some((k) => sections[k]?.state === "failed")) return "stopped";
+  const failed = CREATOR_BUILD_SECTIONS.filter((k) => sections[k]?.state === "failed");
+  if (failed.some((k) => k !== "portrait")) return "stopped";
+  // Before `ready`: a born character whose portrait retry is running is
+  // still painting, not "✓ written".
   if (buildHasWorkPending(sections, charge)) return "written · painting the portrait";
-  return "draft";
+  if (ready) return "✓ written";
+  return failed.length > 0 ? "stopped" : "draft";
 }
