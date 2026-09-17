@@ -60,7 +60,7 @@ into sessions and records what each one left behind.
 | 6 | Sheet rail cap + popover primitive | B9 §4 (build-section-card, build-portrait-rail) | Sonnet 5 | medium | /feature | ✅ |
 | 7 | Data sweeps + ops runbook | B5 B1-population B12-population | Sonnet 5 | medium | delegate | ✅ |
 | 8 | End-to-end verification + audit close-out | all | Opus 5 | medium | delegate | ✅ |
-| 9 | Suggestion deal margin (aside) | B13 | Opus 5 | medium | /feature | ⬜ |
+| 9 | Suggestion deal margin (aside) | B13 | Opus 5 | medium | /feature | ✅ |
 
 Legend: ⬜ not started · 🔄 in progress · ✅ DONE.
 
@@ -545,7 +545,31 @@ honestly what is tested vs not.
 
 **Leftovers:**
 
-- _(not started)_
+- ✅ B13 fixed (`5351d07a3`, merged `4764e62c4`): cards are cost-plus via
+  `managedChargeMicro`; `dealCardQuote` is the one source of the hold and the
+  "est."; flat `SUGGESTION_PRICE_MICRO(S)` deleted and drift-guarded.
+  Before: 2,100 µ charged against 2,650 µ cost (0.79×). After (live): 6,423 µ
+  against 2,141 µ (3.00×). The per-card est. is now ≈ 5,048 µ, up from 2,100.
+- The per-card **hold** is ~10× the charge (reasoning-stretched 500-token cap
+  × price × 1.3 × 1.5, ≈ $0.05), the same rule `runTask` uses. A thin wallet
+  now deals fewer cards than it could pay for. Lever if that matters:
+  `outputTokenCap` (needs `prompt:ab`), not narrowing the reserve.
+- The enqueue gate and the "est." render with an empty idea/avoid list; the
+  run-time hold uses the real prompt. The avoid list is capped at 40 lines, so
+  the est. understates a big library by at most a few hundred tokens.
+- `CREATOR_BUILD_PRICE_MICRO` is still a flat literal with the same exposure
+  (prompt growth or host spread goes unseen until realized margin catches it).
+  Not in B13's scope.
+- The `creator-suggest` "binding freeze" section was deleted: it had always
+  skipped (char-prime left the eligible list 2026-09-04), and per-model flat
+  prices no longer exist.
+- Pre-existing, not from this session: `test:billing` fails one check on
+  clean `main` too (`billing-spend-tests.ts` "image settle meta carries
+  sessionId + characterId", a stale source regex on `images/generate.ts`).
+  `billing-tests.mjs` also flaked on Stripe 502s in one run.
+- Not run: `prompt:ab` (not required: no repin, cap or prompt change), and a
+  browse pass on the new est. figure (the wire shape is unchanged, and the
+  UI change is only the 402 notice quoting the server's `requiredMicro`).
 
 ---
 
@@ -775,7 +799,7 @@ Shipped 2026-09-17 on `fix/cast-audit-s8`, merged `190dea7ca`: `a34969993` (cast
 
 ---
 
-## Session 9 — Suggestion deal margin (B13, aside) — ⬜
+## Session 9 — Suggestion deal margin (B13, aside) — ✅
 
 **Model:** Opus 5 · **Effort:** medium · **Mode:** /feature ·
 **Skills:** `feature`, `investigate`

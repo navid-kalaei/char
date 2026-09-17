@@ -12,8 +12,7 @@ parallel review passes plus fixes: the sheet half of §3.4/B7, a late-start slow
 timer, a dead portraits chip, a real-link workbench door, the 409 "still
 working" notice, `ph-no-capture` on the cast card and lightbox, and a sweep
 that never re-reserves a user's wallet; merge `190dea7ca`).
-Still open: Session 5 (navigation + one poller), Session 9 (B13, billing
-aside), the staging/prod sweep run (S7), everything listed in §7, and the
+Still open: Session 5 (navigation + one poller), the staging/prod sweep run (S7), everything listed in §7, and the
 execution doc's Leftover triage table. Original status line: *OPEN — no code
 is fixed yet; the owner's three stuck rows were repaired by hand during the
 audit (§8).* This is the working reference for the cast-page
@@ -392,7 +391,7 @@ already exists for `screen_refused`; reuse it. Do the same in
 
 - [x] Seed clamp/re-mint on retry; test: frozen seed `2**31-2` + venice model → renders. — ✅ Session 1 (`a1fbdba1c`, `8689edf38`)
 
-### B13. Aside — the suggestion deal runs at a negative margin *(billing, out of scope)*
+### B13. Aside — the suggestion deal runs at a negative margin *(billing, out of scope)* — ✅ RESOLVED 2026-09-17 (Session 9)
 
 The deal during this audit raised GlitchTip issue 173
 `payment-anomaly:negative-margin`: `chargedMicro 2100`, `baseCostMicro 2650`
@@ -401,7 +400,19 @@ card loses $0.00055 at the current `priceMicro`. Not a cast-page issue; recorded
 because the anomaly fired on the audit's own deal and the price is quoted on this
 page ("Free to meet…" / "+ more · est.").
 
-**Open — owned by Session 9** (not part of this audit's close-out).
+**Resolved — Session 9, 2026-09-17** (`5351d07a3`, merged `4764e62c4`). Cause:
+the flat `SUGGESTION_PRICE_MICRO = 2100` was calibrated on 2026-08-12 on a
+546-token prompt (688 µ/card). The prompt has since grown to ~2,375 tokens
+(4.35×), and unpinned host routing spreads the per-card cost 4.8× (this deal:
+Alibaba 2,650/2,347 µ, both under the 2,100 charge; the 4-card deal on Baidu
+cost 537–593 µ). Output (113–155 tokens, `stop`) and the model (glm-5.2) were
+unchanged, so neither the output cap nor a repin was the cause. Fix: every
+dealt card is now charged through `managedChargeMicro` (provider cost × 3). Each
+hold and the buttons' "est." come from one `dealCardQuote`
+(`src/lib/characters/creator-deal-price.ts`). The flat constants are deleted
+and `creator-deal-price.test.ts` guards against their return. Live check: one
+card at 2,330+153 tokens on CoreWeave cost 2,141 µ and was charged 6,423 µ
+(3.00×), with no new payment-anomaly in local GlitchTip.
 
 ---
 
