@@ -102,7 +102,11 @@ export function BuildReady({
         >
           {/* On a phone the bar is sticky, so at a card boundary two of them
               can be on screen at once — the name says whose chat this starts. */}
-          Start chat<span className="sm:hidden">{" "}with {c.name.split(" ")[0]}</span>{" "}→
+          {/* ONE span: the button is inline-flex, and bare text nodes beside a
+              span become separate flex items whose spaces collapse. */}
+          <span>
+            Start chat<span className="sm:hidden"> with {c.name.split(" ")[0]}</span> →
+          </span>
         </Link>
       </div>
 
