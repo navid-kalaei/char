@@ -187,7 +187,8 @@ describe("the sheet is ALWAYS the workbench — page = f(URL), never f(status)",
   it("enables Start chat on ready, with the cast link as the way out and the editor door open", () => {
     wire(detailWire());
     renderSheet();
-    expect(screen.getByRole("button", { name: /start chat/i })).toBeEnabled();
+    // A link wearing the button — no Link>Button nesting (audit §4).
+    expect(screen.queryByRole("button", { name: /start chat/i })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /start chat/i })).toHaveAttribute(
       "href",
       `/chats/${CHAR_REF}`,
@@ -218,7 +219,7 @@ describe("the sheet is ALWAYS the workbench — page = f(URL), never f(status)",
     // detail with a late-running portrait section still enables the button.
     wire(detailWire({ sections: { ...allDone(), portrait: sec("running") } }));
     renderSheet();
-    expect(screen.getByRole("button", { name: /start chat/i })).toBeEnabled();
+    expect(screen.getByRole("link", { name: /start chat/i })).toHaveAttribute("href");
   });
 });
 
@@ -403,7 +404,7 @@ describe("the portrait rail", () => {
     responses[IMAGES_KEY] = { error: new Error("500") };
     renderSheet();
     expect(screen.getByRole("alert")).toHaveTextContent(/couldn’t load the portraits/);
-    expect(screen.queryByText(/rendering — included/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("Painting the portrait…")).not.toBeInTheDocument();
   });
 
   it("reads as state, not a dead control, while a batch renders", () => {
@@ -421,7 +422,7 @@ describe("the portrait rail", () => {
     renderSheet();
     expect(screen.queryByRole("button", { name: /2 more/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /tweak the look →/i })).not.toBeInTheDocument();
-    expect(screen.getByText(/rendering — included/i)).toBeInTheDocument();
+    expect(screen.getByText("Painting the portrait…")).toBeInTheDocument();
   });
 
   it("marks the chosen candidate and posts the avatar switch on tap", async () => {
@@ -595,6 +596,9 @@ describe("a refused tap always says something", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reroll Personality" }));
     // Swallowing this 409 is what made the button look dead in the browser.
     expect(await screen.findByText(/still writing/i)).toBeInTheDocument();
+    // A wait, not a failure: no "generation failed" title, no second retry.
+    expect(screen.queryByText(/generation failed/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /try again/i })).not.toBeInTheDocument();
   });
 });
 

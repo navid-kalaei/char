@@ -209,6 +209,7 @@ export function BuildIdentityBlock({
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <h1 className="text-[26px] font-bold leading-tight tracking-tight">
             {name}
+            {age || pronouns ? " " : null}
             {age || pronouns ? (
               <span className="ml-2 align-middle text-sm font-normal text-muted-foreground">
                 {[age, pronouns].filter(Boolean).join(" · ")}

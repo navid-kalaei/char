@@ -51,8 +51,8 @@ export function phaseOf(state: string | undefined): SectionPhase {
 export function ShimmerLines() {
   return (
     <div aria-hidden className="flex flex-col gap-2 pt-1">
-      <span className="h-2.5 w-[88%] animate-pulse rounded bg-muted-foreground/20" />
-      <span className="h-2.5 w-2/5 animate-pulse rounded bg-muted-foreground/20 [animation-delay:150ms]" />
+      <span className="h-2.5 w-[88%] animate-pulse rounded motion-reduce:animate-none bg-muted-foreground/20" />
+      <span className="h-2.5 w-2/5 animate-pulse rounded motion-reduce:animate-none bg-muted-foreground/20 [animation-delay:150ms]" />
     </div>
   );
 }
@@ -260,8 +260,13 @@ export function BuildSectionCard({
       return;
     }
     committing.current = true;
-    const out = await onCommit(draft);
-    committing.current = false;
+    let out: Awaited<ReturnType<typeof onCommit>>;
+    try {
+      out = await onCommit(draft);
+    } finally {
+      // A throwing save must not lock every later commit out.
+      committing.current = false;
+    }
     if (out.ok) {
       setDraft(null);
       setIssue(null);

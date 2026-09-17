@@ -185,7 +185,8 @@ export function BuildVoiceCard({
                 sample dialogue
               </span>
               <p className="line-clamp-4 whitespace-pre-wrap font-mono text-[11.5px] leading-relaxed text-foreground/75">
-                {applyTemplating(messageExample, template.char, template.user)}
+                {/* <START> is SillyTavern's example separator — markup, not dialogue. */}
+                {applyTemplating(messageExample.replace(/^<START>[ \t]*$\n?/gim, "").trim(), template.char, template.user)}
               </p>
             </div>
           ) : null}
