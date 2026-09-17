@@ -521,9 +521,11 @@ makes any change a visible diff):
   (a `{source, model}` ref, same shape as chat's connection; written ONLY by
   `PUT /api/tasks/[task]/binding`, which validates task name + eligibility). Eligibility
   is DERIVED, never a parallel list: per-token tasks offer the public chat menu
-  (enabled + showToUsers); `creator_suggestion` offers the keys of
-  `SUGGESTION_PRICES_MICRO` (each entry a measured ×3 flat price — the map IS
-  the offer, frozen with the model id on the `creator_deal` row at enqueue).
+  (enabled + showToUsers); `creator_suggestion` offers `SUGGESTION_MODEL_IDS`
+  (the bound model id is frozen on the `creator_deal` row at enqueue). A dealt
+  card is charged cost-plus (`managedChargeMicro`) since 2026-09-17 (cast-page
+  audit B13); its hold and "est." come from `dealCardQuote`
+  (`characters/creator-deal-price.ts`).
 - **`byok`** — the binding may point at the user's OWN provider key: `runTask`
   then skips entitlement/reserve/settle entirely (zero wallet rows by
   construction) while the render, output cap, output contract, claim idempotency

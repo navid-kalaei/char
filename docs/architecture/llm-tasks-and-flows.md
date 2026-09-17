@@ -80,7 +80,7 @@ Verified against `TASK_DEFS` and the committed pin snapshot `task-model-pins.tes
 | 25 | `studio_opener` | char-prime | 150 | platform | internal | silent | direct, structured (`studio/opener.ts`) | flat, session `studio:<id>` |
 | 26 | `creator_suggestion` | char-concept | 500 | ledger | internal, **userSelectable** (managed only, no BYOK — but one eligible model, so no picker) | silent | direct, structured (`creator-deal.ts`) | `creator_deal` |
 
-Oddities worth knowing: `studio_turn` is the only `internal` task with `cogsClass: "user"` (it runs through `runTask` and bills the session owner; it's internal only so the public route can't let a client forge `strikes`/`history`). `creator_suggestion` is still the only `internal` task with a user binding (the flat-price map `SUGGESTION_PRICES_MICRO` IS the eligibility list), but since 2026-09-04 that map holds ONE model (char-concept), so the Spark's "written by" picker is gone and every deal runs on the pin. Tasks 12–17 (the chained six) are **never used by a build** any more — only by section rerolls (§4.7).
+Oddities worth knowing: `studio_turn` is the only `internal` task with `cogsClass: "user"` (it runs through `runTask` and bills the session owner; it's internal only so the public route can't let a client forge `strikes`/`history`). `creator_suggestion` is still the only `internal` task with a user binding (`SUGGESTION_MODEL_IDS` IS the eligibility list), but since 2026-09-04 that list holds ONE model (char-concept), so the Spark's "written by" picker is gone and every deal runs on the pin. Tasks 12–17 (the chained six) are **never used by a build** any more — only by section rerolls (§4.7).
 
 ### 1.2 Const prompts and non-task AI calls
 
@@ -380,7 +380,7 @@ JSON parse.
 
 ### 4.1 Wand generation (flat)
 
-`useGenerateWand` → `POST /api/tasks/generations {task, variables, groupId (uuid), attempt}` (`withUser`; `internal` tasks → 400) → `runTask` → `{runRef, groupId, attempt, model, output}` → field → `PATCH` outcome. Status map: `feature_disabled` 403, `invalid_variables` 400, `tier_restricted` 403, `insufficient_balance` 402, `rate_limited` 429, `duplicate` 409, `prompt_unavailable` 503, `generation_failed` 502, `generation_timeout` 504. `GET /api/tasks/entitlement` → `{managed}` (balance deliberately not read). Bindings: `GET|PUT /api/tasks/[task]/binding` (only `userSelectable` tasks; managed choices = enabled + `showToUsers`, or `SUGGESTION_PRICES_MICRO` keys for `creator_suggestion`; BYOK only if `def.byok` and a stored key exists).
+`useGenerateWand` → `POST /api/tasks/generations {task, variables, groupId (uuid), attempt}` (`withUser`; `internal` tasks → 400) → `runTask` → `{runRef, groupId, attempt, model, output}` → field → `PATCH` outcome. Status map: `feature_disabled` 403, `invalid_variables` 400, `tier_restricted` 403, `insufficient_balance` 402, `rate_limited` 429, `duplicate` 409, `prompt_unavailable` 503, `generation_failed` 502, `generation_timeout` 504. `GET /api/tasks/entitlement` → `{managed}` (balance deliberately not read). Bindings: `GET|PUT /api/tasks/[task]/binding` (only `userSelectable` tasks; managed choices = enabled + `showToUsers`, or `SUGGESTION_MODEL_IDS` for `creator_suggestion`; BYOK only if `def.byok` and a stored key exists).
 
 ### 4.2 Image generation (`generateImage`, `src/lib/images/generate.ts:167`)
 
@@ -412,7 +412,7 @@ Zero-balance queue (`studio/queue.ts`): the turn row IS the queue. Runner every 
 
 ### 4.4 Creator deal (`creator_deal` flow)
 
-`POST /api/ideas/[ideaRef]/deal {count? 1..8}` → `enqueueDeal`: ownership → rate `creator_deal` 6/min 150/day → `cap = min(count, settings.creatorMaxSuggestions ∈ 4|6|8, default 6)` → freeze model (`resolveTaskExecution` binding) + price (`SUGGESTION_PRICES_MICRO[model] ?? SUGGESTION_PRICE_MICRO 2 100`) → balance ≥ ONE card (402) → insert `creator_deal` (`queued`; partial unique = one live deal per idea → 409). Worker (`startCreatorDealLoop` 5 s, route kick) leases (`FOR UPDATE SKIP LOCKED`, lease 5 min) → `runDeal`: reserves taken sequentially (thin wallet ⇒ fewer seats), cards generated in parallel (`creator_suggestion` × remaining), each dealt card settles the flat price with COGS meta `{kind:"creator_suggestion"}` and bumps `dealt`; failed/dropped cards release their hold (never charged, no refund path needed). Terminal `done` if anything dealt, else `failed: generation_failed`; `stale` after 30 min. Polling: `GET /api/ideas/[ideaRef]` (`idea.dealing`), SWR 1.5 s. Skip: `POST …/suggestions/[id]/skip`. Pick happens inside the build claim.
+`POST /api/ideas/[ideaRef]/deal {count? 1..8}` → `enqueueDeal`: ownership → rate `creator_deal` 6/min 150/day → `cap = min(count, settings.creatorMaxSuggestions ∈ 4|6|8, default 6)` → freeze model (`resolveTaskExecution` binding) + record the per-card est. (`dealCardQuote`) → balance ≥ ONE card's hold (402, `unavailable` 503 when no model prices) → insert `creator_deal` (`queued`; partial unique = one live deal per idea → 409). Worker (`startCreatorDealLoop` 5 s, route kick) leases (`FOR UPDATE SKIP LOCKED`, lease 5 min) → `runDeal`: reserves taken sequentially (thin wallet ⇒ fewer seats), cards generated in parallel (`creator_suggestion` × remaining), each hold is `dealCardQuote(...).holdMicro` over that card's rendered prompt; each dealt card settles cost-plus (`managedChargeMicro`, B13) with COGS meta `{kind:"creator_suggestion", model, chargeBasis}` and bumps `dealt`; failed/dropped cards release their hold (never charged, no refund path needed). Terminal `done` if anything dealt, else `failed: generation_failed`; `stale` after 30 min. Polling: `GET /api/ideas/[ideaRef]` (`idea.dealing`), SWR 1.5 s. Skip: `POST …/suggestions/[id]/skip`. Pick happens inside the build claim.
 
 ### 4.5 Creator build (`creator_build` flow)
 
@@ -572,7 +572,7 @@ Hard invariants the map encodes:
 | Studio | `HISTORY_TURNS`, `QUEUE_FIRST_WAKE_MS`, `LOW_BALANCE_IMAGES_LEFT`, `MAX_FAILURES`, `TITLE_MAX` | 12, 60 000, 2, 10, 60 | turns.ts |
 | | queue `LEASE_MS`, `RECHECK_MS`, `MAX_ATTEMPTS`, `STALE_MS`, `IMAGE_RETRIES`, `CHAR_STUDIO_QUEUE_INTERVAL_MS` | 15 min, 2 min, 3, 24 h, 2, 5000 | queue.ts |
 | | `FREE_GRANT_TASK_HEADROOM_MICRO` | 5 000 | studio-free-grant.ts |
-| Creator | `SUGGESTION_PRICE_MICRO` / cost, `SUGGESTION_PRICES_MICRO` | 2 100 / 688; char-prime 6 900 / 2 295 | creator-schema.ts:104-142 |
+| Creator | suggestion card: cost-plus (`dealCardQuote` est. + `managedChargeMicro`) | provider cost × 3 | creator-deal-price.ts |
 | | `CREATOR_BUILD_PRICE_MICRO` / cost, `PORTRAIT_BATCH_SIZE` | 49 500 / 16 500, 2 | creator-schema.ts:205-214 |
 | | `CREATOR_SUGGESTION_CAPS` (default), `MAX_IDEA_CHARS`, `CREATOR_LIST_LIMIT` | [4,6,8] (6), 500, 60 | creator-schema.ts |
 | | deal: `GENERATE_TIMEOUT_MS`, `AVOID_PROMPT_LIMIT`, `NEAR_TWIN_DROP_ENABLED`, lease/stale | 45 000, 40, false, 5 min / 30 min | creator-deal.ts |
