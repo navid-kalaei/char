@@ -54,7 +54,7 @@ into sessions and records what each one left behind.
 |---|---------|-----|-------|--------|------|--------|
 | 1 | Make retry work | B1 B2 B3 B12 | Opus 5 | high | plan mode → /feature | ✅ |
 | 2 | One failure block, one slot | B4 B6 B7 §3.8 | Sonnet 5 | medium | /feature | ✅ |
-| 3 | Ready card as a character card | §3.1 §3.2 §3.3 §3.9 §3.10 B8 §4 (build-ready) | Fable 5.1 | high | plan mode → /feature | ⬜ |
+| 3 | Ready card as a character card | §3.1 §3.2 §3.3 §3.9 §3.10 B8 §4 (build-ready) | Fable 5.1 | high | plan mode → /feature | ✅ |
 | 4 | Honest waiting | §3.4 §3.5 §4 (creator-cast:122,314) | Sonnet 5 | medium | /feature | ⬜ |
 | 5 | Navigation + one poller | §3.6 §3.7 §3.11 B10 B11 | Opus 5 | medium | /feature | ⬜ |
 | 6 | Sheet rail cap + popover primitive | B9 §4 (build-section-card, build-portrait-rail) | Sonnet 5 | medium | /feature | ⬜ |
@@ -271,7 +271,7 @@ Shipped on 2026-09-17: `ff4369c7b` (B7 per-section readback + `unreadable` marke
 
 ---
 
-## Session 3 — Ready card as a character card (§3.1 §3.2 §3.3 §3.9 §3.10 B8 §4) — ⬜
+## Session 3 — Ready card as a character card (§3.1 §3.2 §3.3 §3.9 §3.10 B8 §4) — ✅
 
 **Model:** Fable 5.1 · **Effort:** high · **Mode:** plan mode → /feature ·
 **Skills:** `feature`, `web-design-guidelines`, `vercel-react-best-practices`,
@@ -372,7 +372,12 @@ honestly what is tested vs not.
 
 **Leftovers:**
 
-- _(not started)_
+- Shipped in `75bbeb534`, `576f141bc`, `2c1ff740b` (+ the CTA-label follow-up). No wire change: every field the card reads was already on the detail schema, so no route/isolation test was needed and `test:creator-build` was not run.
+- The sheet's bottom bar in `creator-build-panel.tsx` still wraps a `<Button>` in a `<Link>` (§4 note) — out of this session's file scope. **→ S6** (or whichever session next touches the sheet).
+- The sheet rail's in-flight placeholder still says "~15s" (`PortraitCandidateGrid`) and the rail's full-width "↻ 2 more" keeps its own unpriced copy. **→ S4** (waiting copy) / **→ S6** (rail).
+- The clamp expanders show on a LENGTH threshold (280 / 420 chars), not measured overflow (`ponytail:` comment in `build-ready-body.tsx`) — upgrade to a ResizeObserver only if a short-but-tall opening ever clips without a button.
+- Not verified on a real touch device: `pointer-coarse:` sizes (browse cannot emulate touch) and iOS safe-area under the sticky CTA. Desktop evidence screenshots were left out of the repo because the QA cast's artwork is explicit; phone + picker shots are in the evidence folder.
+- Found in the live pass and fixed here: the voice card printed raw `{{user}}` too; an `inline-flex` button collapses `{" "}` between text and a span ("Start chatwith Sander→") — the label is now one span.
 
 ---
 
