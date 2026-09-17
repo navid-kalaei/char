@@ -3,7 +3,7 @@
 //
 //   npm run ops:cast-sweep                          # read-only report
 //   npm run ops:cast-sweep -- --apply               # repair (one platform-paid render per failed portrait)
-//   npm run ops:cast-sweep -- --user <email|userId> --wait <seconds>
+//   npm run ops:cast-sweep -- --user <email|userId> --wait <seconds> --all
 //
 // Logic lives in src/lib/characters/creator-cast-sweep.ts. Exit code 1 when an
 // --apply run leaves any row unrepaired (a read-only run always exits 0).
@@ -59,8 +59,9 @@ function printTable(rows: SweepRow[]): void {
 
 async function main() {
   if (!process.env.DATABASE_URL) {
-    console.log("\x1b[33m⊘ SKIP\x1b[0m ops:cast-sweep — DATABASE_URL not set / .env not found");
-    return;
+    // A repair tool that did nothing must not exit green (a test suite may
+    // skip without a DB; this may not).
+    throw new Error("DATABASE_URL not set / .env not found — nothing was swept");
   }
   const apply = process.argv.includes("--apply");
   const userRef = flag("--user");
@@ -76,8 +77,14 @@ async function main() {
     userId,
     waitMs: Number.isFinite(waitSec) && waitSec >= 0 ? waitSec * 1000 : undefined,
   });
-  console.log(`ops:cast-sweep — ${apply ? "APPLY" : "read-only"}${userId ? `, user ${userRef}` : ""}: ${rows.length} row(s)`);
-  if (rows.length) printTable(rows);
+  // Rows with nothing to do are the long tail (every finished member still
+  // frozen to a retired model) — counted, listed only with --all.
+  const shown = process.argv.includes("--all") ? rows : rows.filter((r) => r.outcome !== "no_action");
+  console.log(
+    `ops:cast-sweep — ${apply ? "APPLY" : "read-only"}${userId ? `, user ${userRef}` : ""}: ` +
+      `${rows.length} row(s) in the population, ${rows.length - shown.length} need no action${shown.length < rows.length ? " (--all lists them)" : ""}`,
+  );
+  if (shown.length) printTable(shown);
   const unrepaired = rows.filter((r) => r.outcome === "unrepaired").length;
   if (apply && unrepaired > 0) {
     console.error(`\x1b[31m✗\x1b[0m ${unrepaired} row(s) unrepaired`);

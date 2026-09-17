@@ -2118,26 +2118,16 @@ async function main() {
     );
     const dryB5 = outcome(dry, b5.id);
     check(
-      "sweep(dry): B5 draft row is flagged ready_gate, outcome would_retry|would_flip",
-      dryB5?.reasons.includes("ready_gate") === true && (dryB5.outcome === "would_retry" || dryB5.outcome === "would_flip"),
+      "sweep(dry): B5 draft row (paid, portrait failed) is flagged ready_gate → would_retry",
+      dryB5?.reasons.includes("ready_gate") === true && dryB5.outcome === "would_retry",
       JSON.stringify(dryB5),
     );
 
-    // (2) apply. A pump drives the worker alongside, so the test does not depend
-    // on whether the sweep ticks the queue itself (leases make both safe).
-    let sweeping = true;
-    const pump = (async () => {
-      while (sweeping) {
-        await drain();
-        await new Promise((r) => setTimeout(r, 25));
-      }
-    })();
-    const applied = await sweep
-      .runCastSweep({ apply: true, userId: USER_F, pollMs: 50, waitMs: 20_000 })
-      .finally(() => {
-        sweeping = false;
-      });
-    await pump;
+    // (2) apply — with NO worker beside it: on a host the sweep runs in a
+    // one-off container, so it must drive the build queue and the render-task
+    // sweeper ITSELF. (A pump used to run alongside here, which kept this green
+    // even with the sweep's own drive deleted.)
+    const applied = await sweep.runCastSweep({ apply: true, userId: USER_F, pollMs: 50, waitMs: 20_000 });
 
     check("sweep(apply): only the scoped user's rows", applied.every((r) => r.userId === USER_F), JSON.stringify(applied));
     check("sweep(apply): user B's row is not reported", !applied.some((r) => r.memberId === other.id));
@@ -2198,9 +2188,32 @@ async function main() {
     const unpaidDry = await sweep.runCastSweep({ apply: false, userId: USER_F });
     check("sweep(dry): unpaid build is not a would_retry", outcome(unpaidDry, unit.id)?.outcome === "no_action", JSON.stringify(outcome(unpaidDry, unit.id)));
     const unpaid = await sweep.runCastSweep({ apply: true, userId: USER_F, pollMs: 50, waitMs: 2_000 });
-    check("sweep(apply): unpaid build refused as user_paid_build", outcome(unpaid, unit.id)?.detail.includes("user_paid_build") === true, JSON.stringify(outcome(unpaid, unit.id)));
+    // Same verdict as the dry run — "unrepaired" here made every --apply exit 1
+    // forever on a row the sweep is forbidden to touch.
+    check(
+      "sweep(apply): unpaid build is no_action, left for the user's retry",
+      outcome(unpaid, unit.id)?.outcome === "no_action" && outcome(unpaid, unit.id)?.detail.includes("user's retry") === true,
+      JSON.stringify(outcome(unpaid, unit.id)),
+    );
+    check("sweep(apply): …so the run has nothing unrepaired", !unpaid.some((r) => r.outcome === "unrepaired"), JSON.stringify(unpaid));
     const u = await rowOf(unit.id);
     check("sweep(apply): unpaid build's portrait left failed (no retry fired)", u?.portrait === "failed", JSON.stringify(u));
+
+    // (5) the sweep's OWN flip: a written draft whose portrait is DONE has no
+    // retry to ride on — only step 3 (`flipReadyIfSettled`) can birth it.
+    await pgPool.query(
+      `UPDATE creator_cast_member SET status = 'draft', ready_at = NULL, charge = 'settled',
+              sections = jsonb_set(sections, '{portrait}', $2::jsonb) WHERE id = $1`,
+      [unit.id, JSON.stringify({ state: "done", at: Date.now() })],
+    );
+    const flipDry = outcome(await sweep.runCastSweep({ apply: false, userId: USER_F }), unit.id);
+    check("sweep(dry): a written draft with a done portrait → would_flip", flipDry?.outcome === "would_flip", JSON.stringify(flipDry));
+    const flipped = outcome(await sweep.runCastSweep({ apply: true, userId: USER_F, pollMs: 50, waitMs: 2_000 }), unit.id);
+    check(
+      "sweep(apply): …is flipped ready BY THE SWEEP and reported repaired",
+      flipped?.outcome === "repaired" && flipped.detail.includes("flipped ready") && (await rowOf(unit.id))?.status === "ready",
+      JSON.stringify(flipped),
+    );
   }
 
   // --- cleanup -----------------------------------------------------------------

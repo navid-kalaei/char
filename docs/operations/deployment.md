@@ -263,14 +263,16 @@ postgres-healthy → migrate-succeeded → app-start.
   # same docker run … wrapper as the avatar backfill above, then:
   npm run ops:cast-sweep                 # report only
   npm run ops:cast-sweep -- --apply      # repair
-  # flags: --user <email|id>  --wait <seconds>
+  # flags: --user <email|id>  --wait <seconds>  --all (also list rows needing no action)
   ```
 
   `--apply` re-fires each failed portrait through the retry path — **one
   platform-paid render per failed row** — waits for verdicts, then flips any
   draft that still satisfies the ready gate to `ready` with the portrait left
-  failed. A **non-zero exit** means at least one row could not be repaired; read
-  its line in the output and fix by hand
+  failed. Rows it must not touch (an unpaid build — a retry would re-reserve the
+  user's wallet) are `no_action`, never a failure. A **non-zero exit** means a row
+  it TRIED to repair is still broken, or the run could not start (no
+  `DATABASE_URL`); read its line in the output and fix by hand
   ([manual SQL: cast audit §6](../roadmap/engineering/cast-page-ux-audit-2026-09-16.md#6-re-runnable-evidence-queries)).
 
 **Before step 2, diff for new env vars** — `git pull` can bring in vars added to
