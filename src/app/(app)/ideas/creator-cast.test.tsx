@@ -613,3 +613,148 @@ describe("the stage list", () => {
     expect(buildStageWord(allDone())).toBeNull();
   });
 });
+
+// Audit §3.1/3.2/3.3/3.9/3.10 + B8 — the Ready card is a CHARACTER card.
+describe("the Ready card — a character card, not a chat teaser", () => {
+  const LONG_OPENING = `*The lamp turns.* "You came back, {{user}}." ${"The sea keeps its own counsel tonight. ".repeat(12)}`;
+  const withCharacter = (over: Record<string, unknown>) => ({
+    character: { ...detail("mbr-maren").character, ...over },
+  });
+  const wirePortraits = (n: number) => {
+    responses[`${IDEA_KEY}/cast/mbr-maren/portraits`] = {
+      data: {
+        images: Array.from({ length: n }, (_, i) => ({
+          id: `img-${i + 1}`,
+          hash: `hash-${i + 1}`,
+          url: `/img/hash-${i + 1}`,
+        })),
+      },
+    };
+  };
+
+  it("says who this is: age · pronouns, tags, and ONE templated description paragraph (B8)", () => {
+    wireReadyMaren(
+      withCharacter({
+        description: "Keeper of the light. She warms slowly toward {{user}}.\n\nSecond paragraph stays in the editor.",
+      }),
+    );
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.getByText("34 · she/her")).toBeInTheDocument();
+    expect(screen.getByText("melancholy")).toBeInTheDocument();
+    expect(screen.getByText(/She warms slowly toward Nav\./)).toBeInTheDocument();
+    expect(screen.queryByText(/Second paragraph/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\{\{user\}\}/)).not.toBeInTheDocument();
+    // The resolved name, never the literal default (hygiene rule 3).
+    expect(screen.queryByText(/toward User/)).not.toBeInTheDocument();
+  });
+
+  it("drops the facts line and the tag list when the card has neither", () => {
+    wireReadyMaren(withCharacter({ age: "", pronouns: " ", tags: [] }));
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.queryByText(/she\/her/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Tags" })).not.toBeInTheDocument();
+  });
+
+  it("clamps a long opening line behind a disclosure — never a navigation", () => {
+    wireReadyMaren(withCharacter({ firstMessage: LONG_OPENING }));
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    const toggle = screen.getByRole("button", { name: "read the opening" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    const region = document.getElementById(toggle.getAttribute("aria-controls") ?? "");
+    expect(region?.className).toContain("overflow-hidden");
+    // Masked from replay: the opening line's container.
+    expect(region?.closest(".ph-no-capture")).not.toBeNull();
+    fireEvent.click(toggle);
+    expect(screen.getByRole("button", { name: "collapse" })).toHaveAttribute("aria-expanded", "true");
+    expect(region?.className).not.toContain("overflow-hidden");
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("shows a short opening line whole, with no expander", () => {
+    wireReadyMaren();
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.getByText("The radio crackles.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "read the opening" })).not.toBeInTheDocument();
+  });
+
+  it("has ONE primary action — a link, not a button inside a link", () => {
+    wireReadyMaren();
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    const starts = screen.getAllByRole("link", { name: /start chat/i });
+    expect(starts).toHaveLength(1);
+    expect(starts[0]?.querySelector("button")).toBeNull();
+  });
+
+  it("has ONE edit door; lore is a badge on it only when there is lore", () => {
+    wireReadyMaren();
+    const { unmount } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    const edit = screen.getByRole("link", { name: "Edit" });
+    expect(edit).toHaveAttribute("href", expect.stringContaining("chr-maren"));
+    expect(screen.queryByText(/lore/i)).not.toBeInTheDocument();
+    unmount();
+
+    const entry = (id: string) => ({ id, title: id, keys: [], content: "…" });
+    wireReadyMaren({ lore: { bookRef: "bk-1", entries: [entry("a"), entry("b"), entry("c")] } });
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.getByRole("link", { name: "Edit — 3 lore entries" })).toHaveTextContent("3 lore");
+    // No separate Lore door — lore lives inside the editor.
+    expect(screen.queryByRole("link", { name: /^lore/i })).not.toBeInTheDocument();
+  });
+
+  it("keeps the Studio off the card — it lives on the portrait's lightbox only", () => {
+    wireReadyMaren();
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.queryByRole("link", { name: /studio/i })).not.toBeInTheDocument();
+  });
+
+  it("labels Publish with visible text at every width", () => {
+    wireReadyMaren();
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    const publish = screen.getByRole("button", { name: "Publish…" });
+    expect(publish).toHaveTextContent("Publish…");
+    expect(publish.querySelector(".hidden")).toBeNull();
+    expect(publish).not.toHaveAttribute("aria-label");
+  });
+
+  it("opens the picker from an always-visible portraits chip, and picks from it", async () => {
+    wireReadyMaren();
+    wirePortraits(3);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    fireEvent.click(screen.getByRole("button", { name: /3 portraits/ }));
+    // Opens on the CURRENT avatar — nothing to pick yet; Studio is here.
+    expect(await screen.findByRole("button", { name: "✓ Current portrait" })).toBeDisabled();
+    expect(screen.getByRole("link", { name: /generate more in the studio/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /next/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Use this portrait" }));
+    await waitFor(() =>
+      expect(apiSend).toHaveBeenCalledWith(
+        "POST",
+        `${IDEA_KEY}/cast/mbr-maren/avatar`,
+        { imageId: "img-2" },
+        undefined,
+        expect.anything(),
+      ),
+    );
+  });
+
+  it("shows no chip for a single portrait", () => {
+    wireReadyMaren();
+    wirePortraits(1);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.queryByRole("button", { name: /\d portraits/ })).not.toBeInTheDocument();
+  });
+
+  it("prices the +2 tile or omits it — never “n/a”, never a promised duration", () => {
+    wireReadyMaren();
+    const { unmount } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.getByRole("button", { name: "Render 2 more portraits" })).toHaveTextContent(
+      usdFromMicro(20_000),
+    );
+    unmount();
+    wireReadyMaren({ estimate: { portraitBatchMicro: null } });
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.queryByRole("button", { name: "Render 2 more portraits" })).not.toBeInTheDocument();
+    expect(screen.queryByText("n/a")).not.toBeInTheDocument();
+    expect(screen.queryByText(/~15s/)).not.toBeInTheDocument();
+  });
+});

@@ -8,6 +8,7 @@
 import { useRef, useState } from "react";
 import { SwipePill } from "@/components/ui/swipe-pill";
 import { Textarea } from "@/components/ui/textarea";
+import { applyTemplating } from "@/lib/prompts/templating";
 import type { CharacterCardInputRaw } from "@/lib/characters/character-card";
 import {
   phaseOf,
@@ -24,6 +25,7 @@ export function BuildVoiceCard({
   firstMessage,
   alternateGreetings,
   messageExample,
+  template,
   canEdit,
   charge,
   busy,
@@ -39,6 +41,9 @@ export function BuildVoiceCard({
   firstMessage: string;
   alternateGreetings: string[];
   messageExample: string;
+  /** Display-only {{char}}/{{user}} substitution (audit B8) — ✎ edits the
+   *  stored text. Same contract as `BuildSectionCard.template`. */
+  template: { char: string; user: string };
   canEdit: boolean;
   /** Decides the retry's cost sentence (free vs re-reserves). */
   charge: CreatorChargeState | null;
@@ -154,7 +159,9 @@ export function BuildVoiceCard({
         </div>
       ) : (
         <>
-          <p className="whitespace-pre-wrap text-[12.5px] leading-[1.65] text-foreground/85">{shown}</p>
+          <p className="whitespace-pre-wrap text-[12.5px] leading-[1.65] text-foreground/85">
+            {applyTemplating(shown, template.char, template.user)}
+          </p>
           {phase === "writing" || busy ? <ShimmerLines /> : null}
           {count > 1 ? (
             <div className="flex items-center gap-2">
@@ -178,7 +185,7 @@ export function BuildVoiceCard({
                 sample dialogue
               </span>
               <p className="line-clamp-4 whitespace-pre-wrap font-mono text-[11.5px] leading-relaxed text-foreground/75">
-                {messageExample}
+                {applyTemplating(messageExample, template.char, template.user)}
               </p>
             </div>
           ) : null}

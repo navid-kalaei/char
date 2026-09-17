@@ -1,5 +1,7 @@
 import { notFound } from "next/navigation";
-import { requireUserId } from "@/lib/auth/current-user";
+import { accountDisplayName, requireUserId } from "@/lib/auth/current-user";
+import { listPersonas } from "@/lib/personas/personas";
+import { resolveUserName } from "@/lib/prompts/speaker-names";
 import { resolveCastMember } from "@/lib/characters/creator-store";
 import { CreatorBuildPanel } from "../../../creator-build-panel";
 import { CreatorChrome } from "@/app/(app)/characters/creator-chrome";
@@ -24,6 +26,16 @@ export default async function CastMemberPage(props: {
     decodeURIComponent(memberRef),
   );
   if (!member) notFound();
+  // {{user}} for the sheet's prose (audit B8) — resolved HERE, the same way the
+  // cast page and the chat room do it, never defaulted on the client.
+  const [personas, accountName] = await Promise.all([
+    listPersonas(userId),
+    accountDisplayName(userId),
+  ]);
+  const userName = resolveUserName(
+    personas.personas.find((p) => p.id === personas.activeId)?.name,
+    accountName,
+  );
   return (
     <CreatorChrome wide>
       {/* `key` pins the remount guarantee: use-build-sheet's stashes and abort
@@ -33,6 +45,7 @@ export default async function CastMemberPage(props: {
         key={member.shortId}
         ideaRef={decodeURIComponent(ideaRef)}
         memberRef={member.shortId}
+        userName={userName}
       />
     </CreatorChrome>
   );

@@ -131,11 +131,11 @@ function draftWire(overrides: Record<string, unknown> = {}) {
 }
 
 function renderSheet() {
-  const out = render(<CreatorBuildPanel ideaRef={IDEA} memberRef={MEMBER} />);
+  const out = render(<CreatorBuildPanel ideaRef={IDEA} memberRef={MEMBER} userName="Nav" />);
   return {
     ...out,
     rerenderSheet: () => {
-      out.rerender(<CreatorBuildPanel ideaRef={IDEA} memberRef={MEMBER} />);
+      out.rerender(<CreatorBuildPanel ideaRef={IDEA} memberRef={MEMBER} userName="Nav" />);
     },
   };
 }
@@ -243,6 +243,22 @@ describe("✎ edit in place", () => {
       "Quiet in the way of someone who has run out of people to talk to.",
     );
     expect(payload.creatorNotes).toContain("Built from the idea");
+  });
+
+  it("DISPLAYS prose templated, but edits the stored text — {{user}} is never rewritten (audit B8)", () => {
+    const base = detailWire();
+    wire(
+      detailWire({
+        character: { ...base.character, personality: "He warms slowly toward {{user}}." },
+      }),
+    );
+    renderSheet();
+    expect(screen.getByText("He warms slowly toward Nav.")).toBeInTheDocument();
+    expect(screen.queryByText(/\{\{user\}\}/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Personality" }));
+    expect(screen.getByRole("textbox", { name: "Edit Personality" })).toHaveValue(
+      "He warms slowly toward {{user}}.",
+    );
   });
 
   it("an unchanged draft commits nothing", async () => {

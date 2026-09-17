@@ -23,8 +23,14 @@ interface CharacterPortraitProps {
    * keys, and touch swipes, starting at `index` (where `src` sits in `urls`).
    */
   gallery?: { urls: string[]; index: number };
-  /** Pill centered under the expanded image — replaces the name caption. */
-  lightboxAction?: React.ReactNode;
+  /** Pill centered under the expanded image — replaces the name caption. A
+   *  function receives the gallery index on screen, so the action can be about
+   *  THAT image ("Use this portrait"). */
+  lightboxAction?: React.ReactNode | ((index: number) => React.ReactNode);
+  /** Controlled lightbox — lets a control OUTSIDE the artwork (the Ready card's
+   *  "N portraits" chip) open the same viewer. Uncontrolled when omitted. */
+  lightboxOpen?: boolean;
+  onLightboxOpenChange?: (open: boolean) => void;
 }
 
 /**
@@ -40,11 +46,26 @@ export function CharacterPortrait({
   reserveActionSlot = false,
   gallery,
   lightboxAction,
+  lightboxOpen,
+  onLightboxOpenChange,
 }: CharacterPortraitProps) {
-  const [open, setOpen] = React.useState(false);
+  const [ownOpen, setOwnOpen] = React.useState(false);
+  const open = lightboxOpen ?? ownOpen;
   const [errored, setErrored] = React.useState(false);
-  const [galleryIdx, setGalleryIdx] = React.useState(0);
+  // null = "not paged yet": the viewer sits on the CURRENT artwork, which also
+  // makes an outside (controlled) open start there with no effect to sync it.
+  const [paged, setPaged] = React.useState<number | null>(null);
   const count = gallery?.urls.length ?? 0;
+  const galleryIdx = paged ?? gallery?.index ?? 0;
+  const setOpen = (next: boolean) => {
+    // Every open starts at the CURRENT artwork, wherever the last viewing
+    // session left off.
+    if (!next) setPaged(null);
+    setOwnOpen(next);
+    onLightboxOpenChange?.(next);
+  };
+  const action =
+    typeof lightboxAction === "function" ? lightboxAction(galleryIdx) : lightboxAction;
 
   return (
     <div className={cn("group/portrait relative overflow-hidden bg-muted", className)}>
@@ -58,6 +79,10 @@ export function CharacterPortrait({
           <img
             src={src}
             alt={name}
+            // Intrinsic 3:4 hint (the portrait aspect) — CSS sizes the box; this
+            // only reserves the ratio before the bytes land (no CLS).
+            width={768}
+            height={1024}
             loading="lazy"
             onError={() => setErrored(true)}
             className="h-full w-full object-cover object-top transition-transform duration-300 group-hover/portrait:scale-[1.03]"
@@ -65,12 +90,7 @@ export function CharacterPortrait({
           {/* Subtle bottom scrim so overlaid text/controls stay legible. */}
           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/3 bg-linear-to-t from-black/35 to-transparent opacity-0 transition-opacity group-hover/portrait:opacity-100" />
           <ZoomButton
-            onClick={() => {
-              // Every open starts at the CURRENT artwork, wherever the last
-              // viewing session left off.
-              setGalleryIdx(gallery?.index ?? 0);
-              setOpen(true);
-            }}
+            onClick={() => setOpen(true)}
             className={cn(
               // Touch screens can't hover-reveal — keep the control visible.
               "absolute top-2 h-8 w-8 opacity-0 transition-opacity group-hover/portrait:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100",
@@ -85,15 +105,15 @@ export function CharacterPortrait({
       <ImageLightbox
         src={gallery?.urls[galleryIdx] ?? src}
         alt={name}
-        caption={lightboxAction ? undefined : name}
-        action={lightboxAction}
+        caption={action ? undefined : name}
+        action={action}
         nav={
           count > 1
             ? {
                 index: galleryIdx,
                 count,
-                onPrev: () => setGalleryIdx((i) => (i + count - 1) % count),
-                onNext: () => setGalleryIdx((i) => (i + 1) % count),
+                onPrev: () => setPaged((galleryIdx + count - 1) % count),
+                onNext: () => setPaged((galleryIdx + 1) % count),
               }
             : undefined
         }

@@ -308,6 +308,8 @@ llm-prompt audit), and the sheet doesn't substitute. Any redesign that surfaces
 description/personality on the cast card (§3.1) must template them the way the
 first message is.
 
+**Resolved — Session 3 (`75bbeb534`, `576f141bc`, `2c1ff740b`):** `BuildSectionCard` and `BuildVoiceCard` take a REQUIRED `template {char,user}` and DISPLAY `applyTemplating(text, …)`; ✎ still edits the stored text. The sheet page resolves the name with `resolveUserName` (persona → account name). The voice card had the same raw `{{user}}` (greetings + sample dialogue) — found in the live pass on `5gn9kuw2naat`, fixed in the same commit. The Ready card's description/opening go through the same call.
+
 ### B9. The sheet's portrait rail has no cap — the retry sits under every render ever made
 
 `PortraitCandidateGrid` (build-portrait-rail.tsx L183–283) renders every image in
@@ -383,6 +385,8 @@ Ready card on purpose (build-ready.tsx header comment: "The workbench has NO doo
 here") — so from the cast page there is no path to the description except
 "Edit character" (an editor, not a reader) or Start chat.
 
+**Resolved — Session 3 (`75bbeb534`, `576f141bc`, `2c1ff740b`):** the card shows name · age/pronouns · tags · the description's first paragraph (templated; clamped to 5 lines with "read more" because the builder writes ONE long paragraph) · the opening line. No wire change — every field was already on `creatorBuildDetailWireSchema.character`.
+
 ### 3.2 The first message owns the card (owner-reported, confirmed)
 
 Desktop: the message box is the largest element in the card (≈ 610×165 px vs a
@@ -392,6 +396,8 @@ artifact") is sound, but as the ONLY content it makes the card a wall of prose
 with a name on top. Options that keep the intent: clamp to ~5 lines with "read
 the opening", show one description paragraph above it, or a two-tab reader
 (About / Opening line) inside the same box.
+
+**Resolved — Session 3 (`75bbeb534`, `576f141bc`, `2c1ff740b`):** the bordered box is gone; the opening is a left-rule quote through `MessageContent`, clamped (~5 lines, max-height + fade) behind a "read the opening" disclosure (`aria-expanded`, no navigation), inside a `ph-no-capture` container.
 
 ### 3.3 Three equal-weight doors under the primary action (owner-reported, confirmed)
 
@@ -407,6 +413,8 @@ Studio · Edit character · Lore are equal-width tiles under Start chat
 Recommendation: one secondary "Edit" door (lore inside it, with the count as a
 badge if > 0) and Studio only where images live (the portrait), so the row under
 the CTA disappears and the CTA is alone.
+
+**Resolved — Session 3 (`75bbeb534`, `576f141bc`, `2c1ff740b`):** ONE primary Start chat (a link styled as a button — no Link>Button nesting), then one quiet row: "Edit" with an "N lore" badge only when > 0, and a labelled "Publish…". The Lore and Studio tiles are deleted; Studio lives only in the portrait lightbox.
 
 ### 3.4 Portrait pending/draft placeholder is amber mono text in a dashed box (owner-reported, confirmed)
 
@@ -500,6 +508,8 @@ the artwork. "Change portrait" is a navigation to the sheet
 (`onChangePortrait`). Either put a visible "N portraits ▸" chip under the
 artwork or move the picker into the lightbox that already pages through them.
 
+**Resolved — Session 3 (`75bbeb534`, `576f141bc`, `2c1ff740b`):** an always-visible "N portraits ›" chip under the artwork opens the lightbox, which is now the picker ("Use this portrait" / "✓ Current portrait" beside the Studio pill). The hover scrim + compact strip are deleted. The "+2" tile is ABSENT when the batch price is null (never "n/a") and no longer promises "~15s". Evidence: `cast-page-ux-audit-2026-09-16/session3-desktop-picker.png`.
+
 ### 3.10 Phone layout (`mobile-failed-both-layouts.png`, 390×844)
 
 - Cast page: Start chat is a full screen below the fold on a phone (the message
@@ -511,6 +521,8 @@ artwork or move the picker into the lightbox that already pages through them.
   `SectionFailed`).
 - The portrait column is 1/3 width so a 3:4 image is ~110 px tall — smaller
   than the name block beside it.
+
+**Resolved — Session 3 (`75bbeb534`, `576f141bc`, `2c1ff740b`) for the Ready card:** Start chat is a sticky bar above the tab bar (the sheet's idiom), named per card on a phone ("Start chat with Sander →") because two bars can be on screen at a card boundary; Publish has a visible label; the portrait is half the header row (136×182 px at 390) and the prose runs full width under it. The retry-sentence wrap was closed in Session 2. Evidence: `session3-phone-card-sticky-cta.png`, `session3-phone-card-boundary.png`, error path `session3-phone-detail-500.png`.
 
 ### 3.11 Cast page polling cost *(code-derived)*
 
@@ -533,11 +545,11 @@ creator-cast.tsx:372 - destructive palette on a non-destructive navigation ("ope
 creator-cast.tsx:133 - back link leaves the idea (IDEA_NEW_PATH), no breadcrumb to /ideas/<ref>
 
 ## src/app/(app)/ideas/build-ready.tsx
-build-ready.tsx:144,153 - candidate strip hover-only on fine pointers (no visible affordance)
-build-ready.tsx:203 - loading copy promises a duration ("~15s")
+build-ready.tsx:144,153 - candidate strip hover-only on fine pointers (no visible affordance)  ✅ S3
+build-ready.tsx:203 - loading copy promises a duration ("~15s")  ✅ S3
 build-ready.tsx:214 - button labelled "try … again" performs navigation (B3)
-build-ready.tsx:244 - Publish icon-only on phone: aria-label present ✓, no visible label/tooltip
-build-ready.tsx:307 - three equal secondary doors under the primary CTA (hierarchy)
+build-ready.tsx:244 - Publish icon-only on phone: aria-label present ✓, no visible label/tooltip  ✅ S3
+build-ready.tsx:307 - three equal secondary doors under the primary CTA (hierarchy)  ✅ S3
 
 ## src/app/(app)/ideas/build-section-card.tsx
 build-section-card.tsx:99-114 - hand-rolled popover for "restore previous": no Escape, no outside-click close, not the repo's Radix ui/dropdown-menu (memory: "the ONE menu")
@@ -553,6 +565,7 @@ build-portrait-rail.tsx:183 - unbounded grid (40 thumbs observed); actions below
 Not failing but worth knowing: the Start chat `<Link>` wraps a `<Button>`
 (nested interactive: link > button) in both build-ready.tsx L288 and
 creator-build-panel.tsx — works, but assistive tech announces two controls.
+**Resolved for build-ready.tsx — Session 3 (`2c1ff740b`):** Start chat is a `<Link>` wearing `buttonVariants`. The sheet's bottom bar (creator-build-panel.tsx) still nests — left for the sheet's session.
 
 ---
 
