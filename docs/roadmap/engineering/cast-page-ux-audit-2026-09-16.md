@@ -230,7 +230,7 @@ regardless of `status`, naming the section that failed ("The portrait didn't
 render"), carrying the one retry, and stating the cost honestly (free vs
 re-reserves — see B7).
 
-- [ ] One `SectionFailed`-style block, one slot, both member states.
+- [x] One `SectionFailed`-style block, one slot, both member states. — ✅ Session 2 (`ff4369c7b`, `46bfac152`)
 
 ### B5. A real `draft` row with every text section done is stuck unborn (data + gate bug)
 
@@ -281,7 +281,7 @@ with the portrait left failed (the gate already allows it).
   is `null`/`refunded`. On a `settled` build (every case in this audit) it is free.
   Also flow4 L4.
 
-- [ ] Copy names the failed section; no reference to controls that aren't on the page; cost sentence derived from `charge`.
+- [x] Copy names the failed section; no reference to controls that aren't on the page; cost sentence derived from `charge`. — ✅ Session 2 (`ff4369c7b`, `46bfac152`)
 
 ### B7. A single malformed section object wipes the whole card into a fake "Draft" *(code-derived, triggered by the seed)*
 
@@ -296,7 +296,7 @@ state"): a corrupt row reads as an abandoned draft with an invitation to go fini
 it. Low likelihood in the product (only the runner writes sections), but the
 failure mode is silent and the copy is wrong.
 
-- [ ] Per-section `.catch` (drop one bad section, keep the rest) or surface a "couldn't read this build" state; never the draft costume.
+- [x] Per-section `.catch` (drop one bad section, keep the rest) or surface a "couldn't read this build" state; never the draft costume. — ✅ Session 2 (`ff4369c7b`, `46bfac152`)
 
 ### B8. Raw `{{user}}` in prose sections on the sheet
 
@@ -484,6 +484,11 @@ destructive palette) when a section failed, and the retry is a 12.5 px sentence
 beside it. Red should mark the failure text, the way forward should be the
 primary/violet affordance (colour law in the design README: red only at
 destructive moments).
+
+**Resolved — Session 2 (`46bfac152`):** the failure block's headline is the only
+red; Retry is violet, the draft card's "open the sheet →" and the Ready card's
+workbench door use the primary palette. Evidence:
+`cast-page-ux-audit-2026-09-16/session2-desktop-one-slot.png`.
 
 ### 3.9 Portrait controls are hover-only on desktop
 

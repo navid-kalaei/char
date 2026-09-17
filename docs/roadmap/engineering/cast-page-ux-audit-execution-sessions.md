@@ -53,7 +53,7 @@ into sessions and records what each one left behind.
 | # | Session | IDs | Model | Effort | Mode | Status |
 |---|---------|-----|-------|--------|------|--------|
 | 1 | Make retry work | B1 B2 B3 B12 | Opus 5 | high | plan mode → /feature | ✅ |
-| 2 | One failure block, one slot | B4 B6 B7 §3.8 | Sonnet 5 | medium | /feature | ⬜ |
+| 2 | One failure block, one slot | B4 B6 B7 §3.8 | Sonnet 5 | medium | /feature | ✅ |
 | 3 | Ready card as a character card | §3.1 §3.2 §3.3 §3.9 §3.10 B8 §4 (build-ready) | Fable 5.1 | high | plan mode → /feature | ⬜ |
 | 4 | Honest waiting | §3.4 §3.5 §4 (creator-cast:122,314) | Sonnet 5 | medium | /feature | ⬜ |
 | 5 | Navigation + one poller | §3.6 §3.7 §3.11 B10 B11 | Opus 5 | medium | /feature | ⬜ |
@@ -178,7 +178,7 @@ Shipped on 2026-09-17: `5717ffc81` (reportError `level`), `a1fbdba1c` (retired-m
 
 ---
 
-## Session 2 — One failure block, one slot (B4 B6 B7 §3.8) — ⬜
+## Session 2 — One failure block, one slot (B4 B6 B7 §3.8) — ✅
 
 **Model:** Sonnet 5 · **Effort:** medium · **Mode:** /feature ·
 **Skills:** `feature`, `web-design-guidelines`, `vercel-react-best-practices`, `browse`
@@ -257,7 +257,17 @@ honestly what is tested vs not.
 
 **Leftovers:**
 
-- _(not started)_
+Shipped on 2026-09-17: `ff4369c7b` (B7 per-section readback + `unreadable` marker), `46bfac152` (one failure slot, derived cost sentence, §3.8 palette). Merged as `f7368b58a`. Evidence PNGs: `cast-page-ux-audit-2026-09-16/session2-*.png`.
+
+- Both S1 leftovers routed here are closed. "tweak the look below" is gone. A refused retry now renders INSIDE the failure slot at full width (`CardFailure` `notice`), not under the portrait. It had wrapped one word per line in the 1/3 portrait column at 390 px, which was found in the live pass.
+- **→ S3** `CreatorNoticeView` still titles a 409 `build_busy` refusal "GENERATION FAILED" and offers a blue "Try again" under the violet Retry. Two retry-looking buttons, and the label is wrong for "still working" (`creator-states.tsx`).
+- **→ S4** The unreadable state wins the slot. When a map is unreadable AND a section failed, the failure block (and its retry) stays hidden until the row reads cleanly. Deliberate: there is no trustworthy section to retry.
+- The `unreadable` marker is a key on the parsed `CreatorBuildSections` map (`creator-schema.ts`), so it survives server → wire → client. It never reaches the DB because every write is a jsonb `||` patch (checked: no whole-map writer). A future whole-map writer would persist it. `buildHasWorkPending` polls an unreadable map for as long as the page is open (`ponytail:` note in place).
+- `SectionFailed` now requires `section` + `charge`, so the SHEET's failure blocks name their section and say the derived cost too. Before this, they said "free" even on a refunded build.
+- Live retry was exercised as a REFUSAL only (the row was seeded with `next_attempt_at` in the far future → one POST, 409, no render, no spend). The accepted-retry path is covered by the unit test (`creator-cast.test.tsx`) and by Session 1's live pass.
+- `creator-cast.test.tsx`'s `useApiQuery` mock bypasses zod, so test (d) feeds sections through `buildSectionsSchema.parse` explicitly. The wire re-parse is covered in `creator-schema.test.ts`.
+- DB: `5gn9kuw2naat` / `n73vncrutcjr` were seeded and restored byte-identical from a `sections::text` backup (diffed). No spend.
+
 
 ---
 
