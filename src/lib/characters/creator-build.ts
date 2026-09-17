@@ -2447,9 +2447,12 @@ export async function retryBuildSection(
   // is FREE by design, so an endlessly-retried failing stage is pure platform
   // spend. Checked after the cheap state guards (a retry we would refuse as
   // `invalid_section` never started work, so it must not consume budget).
+  const rate = await buildTapAllowed(userId);
+  if (rate) return rate;
   // A portrait retry with no model to render on would be accepted and fail
-  // again in the pass — say so now, before the brake or the wallet (B1). The
-  // re-freeze onto a fallback model stays in the pass (one write site).
+  // again in the pass — say so now, before the wallet (B1). After the brake,
+  // so a user hammering Retry during a catalog outage can't flood the
+  // reports. The re-freeze onto a fallback model stays in the pass.
   if (section === "portrait" && !(await resolvePortraitModel(userId, build))) {
     reportError("creator.build/portrait-model", new Error("model_unavailable"), {
       userId,
@@ -2462,8 +2465,6 @@ export async function retryBuildSection(
       message: "No portrait model is available right now.",
     };
   }
-  const rate = await buildTapAllowed(userId);
-  if (rate) return rate;
   if (build.charge === null || build.charge === "refunded") {
     const { availableMicro } = await getBalance(userId);
     if (availableMicro < CREATOR_BUILD_PRICE_MICRO) {

@@ -2125,6 +2125,21 @@ async function main() {
     );
     check("flipReadyIfSettled: a draft with a text section not done → false", (await builder.flipReadyIfSettled(USER_F, unit.id)) === false);
     check("flipReadyIfSettled: …and it stays draft", (await rowOf(unit.id))?.status === "draft");
+
+    // (4) an UNPAID build (charge refunded): a retry would re-reserve the build
+    // price from the user's wallet, so the sweep never fires it — dry or apply.
+    await pgPool.query(
+      `UPDATE creator_cast_member SET status = 'ready', charge = 'refunded',
+              sections = jsonb_set(sections, '{voice}', $2::jsonb) WHERE id = $1`,
+      [unit.id, JSON.stringify({ state: "done", at: Date.now() })],
+    );
+    await seedRow(unit.id, { model: "buildtest-retired", seed: 7, error: "model_unavailable" });
+    const unpaidDry = await sweep.runCastSweep({ apply: false, userId: USER_F });
+    check("sweep(dry): unpaid build is not a would_retry", outcome(unpaidDry, unit.id)?.outcome === "no_action", JSON.stringify(outcome(unpaidDry, unit.id)));
+    const unpaid = await sweep.runCastSweep({ apply: true, userId: USER_F, pollMs: 50, waitMs: 2_000 });
+    check("sweep(apply): unpaid build refused as user_paid_build", outcome(unpaid, unit.id)?.detail.includes("user_paid_build") === true, JSON.stringify(outcome(unpaid, unit.id)));
+    const u = await rowOf(unit.id);
+    check("sweep(apply): unpaid build's portrait left failed (no retry fired)", u?.portrait === "failed", JSON.stringify(u));
   }
 
   // --- cleanup -----------------------------------------------------------------

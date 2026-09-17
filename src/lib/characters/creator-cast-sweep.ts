@@ -18,6 +18,7 @@ import {
   CREATOR_BUILD_SECTIONS,
   type CreatorBuildSections,
   type CreatorBuildStatus,
+  type CreatorChargeState,
 } from "@/lib/characters/creator-schema";
 import { loadImageCatalog } from "@/lib/images/image-catalog";
 import { SEED_MAX } from "@/lib/images/render";
@@ -52,6 +53,7 @@ type Member = {
   sections: CreatorBuildSections;
   portraitModelId: string | null;
   portraitSeed: number | null;
+  charge: CreatorChargeState | null;
 };
 
 async function readMember(userId: string, memberId: string): Promise<Member | null> {
@@ -63,6 +65,7 @@ async function readMember(userId: string, memberId: string): Promise<Member | nu
       sections: creatorCastMember.sections,
       portraitModelId: creatorCastMember.portraitModelId,
       portraitSeed: creatorCastMember.portraitSeed,
+      charge: creatorCastMember.charge,
     })
     .from(creatorCastMember)
     .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.id, memberId)))
@@ -70,6 +73,13 @@ async function readMember(userId: string, memberId: string): Promise<Member | nu
   const r = rows[0];
   return r ? { ...r, sections: buildSectionsSchema.parse(r.sections) } : null;
 }
+
+/** A null/refunded charge makes a retry RE-RESERVE the build price from the
+ *  user's wallet — never an ops decision. The user's own retry stays open. */
+function userPaid(m: Member): boolean {
+  return m.charge === null || m.charge === "refunded";
+}
+const USER_PAID_DETAIL = "portrait failed on an unpaid build — left for the user's retry";
 
 function portraitState(m: Member | null): string {
   return m?.sections.portrait?.state ?? "none";
@@ -92,7 +102,9 @@ export async function runCastSweep(opts: {
   pollMs?: number;
 }): Promise<SweepRow[]> {
   const cfg = await loadImageCatalog();
-  const enabled = (cfg?.catalog ?? []).filter((m) => m.enabled).map((m) => m.id);
+  // An unreadable catalog would classify EVERY frozen model as retired (rule 7).
+  if (!cfg) throw new Error("image catalog unreadable — refusing to sweep");
+  const enabled = cfg.catalog.filter((m) => m.enabled).map((m) => m.id);
 
   // Candidates in SQL (the three §6 predicates, the ready gate's text half
   // re-checked in TS on the parsed sections). A full scan of the table is fine
@@ -158,7 +170,10 @@ export async function runCastSweep(opts: {
     for (const w of work) {
       const p = portraitState(w.member);
       const gate = w.row.reasons.includes("ready_gate");
-      if (p === "failed") {
+      if (p === "failed" && userPaid(w.member)) {
+        w.row.outcome = gate ? "would_flip" : "no_action";
+        w.row.detail = USER_PAID_DETAIL + (gate ? "; would flip ready" : "");
+      } else if (p === "failed") {
         w.row.outcome = "would_retry";
         w.row.detail = gate ? "would retry portrait, then flip ready" : "would retry portrait";
       } else if (gate) {
@@ -176,6 +191,10 @@ export async function runCastSweep(opts: {
   //    no model) are recorded, never bypassed.
   for (const w of work) {
     if (portraitState(w.member) !== "failed") continue;
+    if (userPaid(w.member)) {
+      w.refused = "user_paid_build";
+      continue;
+    }
     const r = await retryBuildSection(w.row.userId, w.row.memberId, "portrait");
     if (r.ok) w.retried = true;
     else w.refused = r.code;
