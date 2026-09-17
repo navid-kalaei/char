@@ -172,9 +172,9 @@ A catalog edit that disables a model should also be the moment to sweep
 `creator_cast_member` rows still frozen to it (ops runbook item).
 
 **Definition of done.**
-- [ ] `runFirstPortrait` re-picks + re-freezes when the frozen model is disabled/missing.
-- [ ] `scripts/creator-build-tests.ts`: freeze a member to a model id, disable it in the fake catalog, retry → portrait lands `done` on the fallback model; `portrait_model_id` updated.
-- [ ] Any remaining row frozen to a disabled model (§6 query 3) retries successfully after deploy. The owner's three dev rows were already repaired by hand (§8).
+- [x] `runFirstPortrait` re-picks + re-freezes when the frozen model is disabled/missing. — ✅ Session 1 (`a1fbdba1c`, `8689edf38`)
+- [x] `scripts/creator-build-tests.ts`: freeze a member to a model id, disable it in the fake catalog, retry → portrait lands `done` on the fallback model; `portrait_model_id` updated. — ✅ Session 1 (`a1fbdba1c`, `8689edf38`)
+- [ ] Any remaining row frozen to a disabled model (§6 query 3) retries successfully after deploy. **→ S7** (post-deploy; the code path is fixed and tested in Session 1). The owner's three dev rows were already repaired by hand (§8).
 
 ### B2. `model_unavailable` on the first portrait is never reported (no GlitchTip event)
 
@@ -196,7 +196,7 @@ at both sites (with the fallback from B1 this becomes a warning, not a failure).
 The same gap exists for the batch path at L2728 / L2847 — `model_unavailable` there
 is also silent.
 
-- [ ] Every `model_unavailable` write in creator-build.ts reports, with the frozen model id in the extras.
+- [x] Every `model_unavailable` write in creator-build.ts reports, with the frozen model id in the extras. — ✅ Session 1 (`a1fbdba1c`, `8689edf38`)
 
 ### B3. The Ready card's "↻ try the portrait again" navigates instead of retrying (still open)
 
@@ -209,8 +209,8 @@ creator-cast.tsx L250 passes `onChangePortrait={() => router.push(sheetHref)}`.
 `sheet.retrySection` is already available in `CastMemberCard`. Already documented
 in `creator-flow-flaws-2026-09.md` §3 and flow4 audit M2; nothing shipped.
 
-- [ ] `BuildReady` gets `onRetryPortrait` wired to `sheet.retrySection("portrait")`; `onChangePortrait` stays a separate, honestly-labelled door.
-- [ ] `creator-cast.test.tsx`: failed portrait + tap → one POST to the portrait retry URL, `router.push` not called.
+- [x] `BuildReady` gets `onRetryPortrait` wired to `sheet.retrySection("portrait")`; `onChangePortrait` stays a separate, honestly-labelled door. — ✅ Session 1 (`a1fbdba1c`, `8689edf38`)
+- [x] `creator-cast.test.tsx`: failed portrait + tap → one POST to the portrait retry URL, `router.push` not called. — ✅ Session 1 (`a1fbdba1c`, `8689edf38`)
 
 ### B4. The retry control moves between two card layouts (the "jumping button")
 
@@ -357,7 +357,7 @@ generally): if `portraitSeed > SEED_MAX`, re-mint. `remintPortraitSeed` (L2277)
 already exists for `screen_refused`; reuse it. Do the same in
 `enqueuePortraitBatch`'s per-candidate seeds if any path copies the frozen seed.
 
-- [ ] Seed clamp/re-mint on retry; test: frozen seed `2**31-2` + venice model → renders.
+- [x] Seed clamp/re-mint on retry; test: frozen seed `2**31-2` + venice model → renders. — ✅ Session 1 (`a1fbdba1c`, `8689edf38`)
 
 ### B13. Aside — the suggestion deal runs at a negative margin *(billing, out of scope)*
 
