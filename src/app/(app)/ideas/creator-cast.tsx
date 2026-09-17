@@ -10,18 +10,20 @@
 //   • Page = f(URL), never f(status). A cast of 1 and a cast of 8 are the same
 //     page; nothing here navigates on a poll — cards change, the page never
 //     does.
-//   • Every member polls its OWN detail (use-build-sheet) — on this page every
-//     member is visibly being watched, so every poll stamping `watched_at`
-//     (suppressing the build_ready notification) is exactly right. The N hooks
-//     share one SWR key for the idea read, so that stays one request.
+//   • ONE poller (audit §3.11): this page's idea read (`ideaWatchApi`). It
+//     carries every member's sections/charge, it is the watch heartbeat for
+//     every draft under the idea (the server stamps `watched_at`, suppressing
+//     build_ready — the card flipping IS the notification), and it keeps a slow
+//     tick + focus revalidation when idle so a member built elsewhere appears
+//     (B11). A draft card renders from that read alone; a ready card reads its
+//     own detail ONCE and again only when the idea read says it moved.
 //
-// The dashed cell at the end deals more suggestions through `dealIdea`, the
-// same money path Spark's shelf row uses — one implementation, one balance
-// gate.
+// "＋ more" deals through `dealIdea`, the same money path the index row and
+// the idea page use — one implementation, one balance gate, one label.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Loader2, Sparkles } from "lucide-react";
+import { Loader2, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import {
@@ -29,7 +31,9 @@ import {
   buildRunningPhrase,
   buildStageWord,
 } from "@/components/creator/build-stage-strip";
-import { IDEA_NEW_PATH, castMemberUrl, creatorIdeaUrl } from "@/lib/app-urls";
+import { castMemberUrl, creatorIdeaUrl, creatorIdeasUrl } from "@/lib/app-urls";
+import { ideaWatchApi } from "@/lib/api-urls";
+import { setActivity } from "@/lib/analytics/analytics-client";
 import { cn } from "@/lib/utils";
 import {
   CREATOR_BUILD_SECTIONS,
@@ -43,14 +47,15 @@ import {
   type CreatorDealEstimateWire,
 } from "@/lib/characters/creator-schema";
 import {
+  CreatorCrumbs,
   CreatorNoticeView,
-  creatorIdeaKey,
+  DealMoreLabel,
+  Price,
   creatorNotice,
   dealIdea,
   type CreatorNotice,
   requiredMicroOf,
 } from "./creator-states";
-import { usdFromMicro } from "@/components/images/price";
 import { SectionFailed } from "./build-section-card";
 import { BuildReady } from "./build-ready";
 import { useBuildSheet } from "./use-build-sheet";
@@ -64,7 +69,13 @@ import {
   useElapsedPast,
 } from "./portrait-painting";
 
+/** While something under this idea is being written — also the watch
+ *  heartbeat, so it must stay well under the server's 20 s watch window. */
 const POLL_MS = 3_000;
+/** Idle: slow enough to be free, fast enough that a member built in another
+ *  tab shows up without a reload (B11). SWR pauses it while the tab is hidden
+ *  (`refreshWhenHidden` is off) and tears it down on unmount. */
+export const IDLE_POLL_MS = 15_000;
 
 export function CreatorCast({
   ideaRef,
@@ -87,8 +98,9 @@ export function CreatorCast({
     return () => set.forEach((c) => c.abort());
   }, []);
 
-  const { data, error } = useApiQuery(creatorIdeaKey(ideaRef), creatorIdeaDetailWireSchema, {
-    revalidateOnFocus: false,
+  const ideaKey = ideaWatchApi(ideaRef);
+  const { data, error } = useApiQuery(ideaKey, creatorIdeaDetailWireSchema, {
+    revalidateOnFocus: true,
     // Something is still being written into this cast — follow it. `status`
     // alone is NOT that question: a build flips `ready` when Voice lands and
     // its portrait renders after, so polling on `draft` stopped one render
@@ -97,8 +109,17 @@ export function CreatorCast({
       latest?.idea.dealing ||
       latest?.cast.some((m) => buildHasWorkPending(m.sections, m.charge))
         ? POLL_MS
-        : 0,
+        : IDLE_POLL_MS,
   });
+
+  // Layer-4 exit state (was per-card, where N cards stomped each other): while
+  // anything under this idea is building, $pageleave carries "building".
+  const buildingRef = data?.cast.find((m) => buildHasWorkPending(m.sections, m.charge))?.memberRef;
+  useEffect(() => {
+    if (!buildingRef) return;
+    setActivity({ name: "creator_build", status: "building", job_id: buildingRef });
+    return () => setActivity(null);
+  }, [buildingRef]);
 
   const dealMore = useCallback(async () => {
     if (busy) return;
@@ -110,6 +131,7 @@ export function CreatorCast({
       await dealIdea(ideaRef, controller.signal);
       // The new cards land on the idea page — that is where picking (and the
       // priced Build bar) lives; this page only shows what was already built.
+      // The button's caption says so BEFORE the tap (audit §3.7).
       router.push(creatorIdeaUrl(ideaRef));
     } catch (err) {
       setNotice(
@@ -129,10 +151,15 @@ export function CreatorCast({
     // "Couldn't load" is its own state, never an empty cast (fragility rule 13).
     return error ? (
       <p role="alert" className="text-sm text-muted-foreground">
-        Couldn’t load this cast — nothing was lost.{" "}
-        <Link href={IDEA_NEW_PATH} className="text-primary hover:underline">
-          New idea
+        Couldn’t load this cast — nothing was lost. Reload to try again, or go{" "}
+        <Link href={creatorIdeaUrl(ideaRef)} className="text-primary hover:underline">
+          back to the idea
+        </Link>{" "}
+        or{" "}
+        <Link href={creatorIdeasUrl()} className="text-primary hover:underline">
+          all your ideas
         </Link>
+        .
       </p>
     ) : (
       <CastPageSkeleton />
@@ -145,16 +172,7 @@ export function CreatorCast({
   return (
     <div className="flex flex-col gap-5">
       <header className="flex flex-col gap-2">
-        <Link
-          href={IDEA_NEW_PATH}
-          className="group -ml-1 inline-flex items-center gap-1.5 self-start rounded-md px-1 py-1 text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground pointer-coarse:min-h-11"
-        >
-          <ArrowLeft
-            className="size-3.5 transition-transform group-hover:-translate-x-0.5"
-            aria-hidden
-          />
-          New idea
-        </Link>
+        <CreatorCrumbs ideaRef={ideaRef} ideaText={data.idea.text} />
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
           <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-1">
             <h1 className="text-[26px] font-bold leading-tight tracking-tight">
@@ -182,6 +200,7 @@ export function CreatorCast({
         <CastMemberCard
           key={member.memberRef}
           ideaRef={ideaRef}
+          ideaKey={ideaKey}
           member={member}
           viewer={viewer}
         />
@@ -199,56 +218,41 @@ export function CreatorCast({
 }
 
 /**
- * One member's card — the grow-in-place cell. Its own `useBuildSheet` drives
- * it (detail poll + portrait machinery), so a landing member upgrades to the
- * full Ready card right here, with working portrait picking and "↻ 2 more" —
- * no navigation, no layout swap of the PAGE.
+ * One member's card — the grow-in-place cell. A DRAFT renders from the idea
+ * read's copy alone (no detail request at all); the moment that read says
+ * `ready`, the card's `useBuildSheet` (card mode — no timer of its own) reads
+ * the detail and the same card becomes the full Ready card, with working
+ * portrait picking and "↻ 2 more" — no navigation, no layout swap of the PAGE.
  */
 function CastMemberCard({
   ideaRef,
+  ideaKey,
   member,
   viewer,
 }: {
   ideaRef: string;
+  ideaKey: string;
   member: CreatorCastMemberWire;
   viewer: { name: string; handle: string | null; personaName: string };
 }) {
-  const sheet = useBuildSheet(ideaRef, member.memberRef);
-  const detail = sheet.detail;
+  const ready = member.status === "ready";
+  const sheet = useBuildSheet(ideaRef, member.memberRef, { ideaKey, ready });
+  // Only a READY detail upgrades the card. A stale cached draft detail (the
+  // sheet was open mid-build) is "not landed yet" — the idea read stays truth.
+  const detail = sheet.detail?.status === "ready" ? sheet.detail : undefined;
   const sheetHref = castMemberUrl(ideaRef, member.memberRef);
 
-  if (!detail) {
-    // "Couldn't load" is its own state, never a silently missing member. Until
-    // the detail lands, the idea read's copy of the member fills the card.
-    return (
-      <div className={CAST_CARD}>
-        {sheet.detailError ? (
-          <p role="alert" className="text-sm text-muted-foreground">
-            Couldn’t load {member.name || "this member"} —{" "}
-            <Link href={sheetHref} className="text-primary hover:underline">
-              open their sheet directly
-            </Link>
-          </p>
-        ) : (
-          <>
-            <CardFailure
-              sections={member.sections}
-              charge={member.charge}
-              busySection={sheet.busySection}
-              onRetry={sheet.retrySection}
-            />
-            {/* A ready member keeps the Ready silhouette on its way in — never
-                the draft body for a round trip (audit §3.5). */}
-            {member.status === "ready" ? (
-              <ReadyCardSkeleton name={member.name} avatarPath={member.avatarPath} />
-            ) : (
-              <WritingMemberBody member={member} sheetHref={sheetHref} />
-            )}
-          </>
-        )}
-      </div>
-    );
-  }
+  // The idea read is the newness signal for a ready card's detail: a portrait
+  // landing, a retry moving, an avatar pick made on the sheet in another tab.
+  // (The detail's own first fetch is SWR's; this only fires on a CHANGE.)
+  const moved = `${member.avatarHash}|${CREATOR_BUILD_SECTIONS.map((k) => member.sections[k]?.state).join()}`;
+  const { refresh } = sheet;
+  const seen = useRef(moved);
+  useEffect(() => {
+    if (seen.current === moved) return;
+    seen.current = moved;
+    refresh();
+  }, [moved, refresh]);
 
   const noticeView = sheet.notice ? (
     <CreatorNoticeView
@@ -257,6 +261,42 @@ function CastMemberCard({
       onDismiss={sheet.dismissNotice}
     />
   ) : null;
+
+  if (!detail) {
+    // A draft lives here for its whole build; a ready member only until its
+    // detail lands. Either way the idea read's copy fills the card, and the
+    // failure slot + its retry never depend on the detail (a detail 500 must
+    // not hide the one way forward — rule 13).
+    const failing = CREATOR_BUILD_SECTIONS.some((k) => member.sections[k]?.state === "failed");
+    return (
+      <div className={CAST_CARD}>
+        <CardFailure
+          sections={member.sections}
+          charge={member.charge}
+          busySection={sheet.busySection}
+          onRetry={sheet.retrySection}
+          notice={failing ? noticeView : null}
+        />
+        {sheet.detailError ? (
+          // "Couldn't load" is its own state, never a silently missing member.
+          <p role="alert" className="text-sm text-muted-foreground">
+            Couldn’t load {member.name || "this member"} —{" "}
+            <Link href={sheetHref} className="text-primary hover:underline">
+              open their sheet directly
+            </Link>
+          </p>
+        ) : ready ? (
+          // A ready member keeps the Ready silhouette on its way in — never
+          // the draft body for a round trip (audit §3.5).
+          <ReadyCardSkeleton name={member.name} avatarPath={member.avatarPath} />
+        ) : (
+          <WritingMemberBody member={member} sheetHref={sheetHref} />
+        )}
+        {noticeView && !failing ? <div className="mt-3">{noticeView}</div> : null}
+      </div>
+    );
+  }
+
   // A card with a failure says every refusal in its failure slot; otherwise a
   // Ready card keeps portrait refusals ("↻ 2 more") beside the portrait, and a
   // draft card says them under its body.
@@ -273,8 +313,7 @@ function CastMemberCard({
         onRetry={sheet.retrySection}
         notice={failing ? noticeView : null}
       />
-      {detail.status === "ready" ? (
-        <BuildReady
+      <BuildReady
           detail={detail}
           viewer={viewer}
           images={sheet.images}
@@ -285,25 +324,8 @@ function CastMemberCard({
           notice={!failing && sheet.notice?.section === "portrait" ? noticeView : null}
           // The workbench is the member's own page — a real link.
           sheetHref={sheetHref}
+          onPublished={sheet.refresh}
         />
-      ) : (
-        <WritingMemberBody
-          member={{
-            ...member,
-            // The polled detail is fresher than the idea read's copy.
-            name: detail.character.name,
-            hook: detail.character.hook,
-            avatarPath: detail.character.avatarUrl,
-            avatarHash: detail.character.avatarHash,
-            sections: detail.sections,
-            charge: detail.charge,
-          }}
-          sheetHref={sheetHref}
-        />
-      )}
-      {noticeView && !failing && detail.status !== "ready" ? (
-        <div className="mt-3">{noticeView}</div>
-      ) : null}
     </div>
   );
 }
@@ -465,10 +487,10 @@ function WritingMemberBody({
   );
 }
 
-/** The "more suggestions" CTA — a real button, and it lives in the HEADER row
- *  beside the cast count, not buried under N full-width member cards where a
- *  long cast puts it below the fold. Free to LOOK — the ✦ price only appears
- *  once a card is picked, on the idea page's Build bar. */
+/** The "deal more" CTA — a real button in the HEADER row beside the cast
+ *  count, not buried under N full-width member cards. It spends (a hand of
+ *  suggestions, cost-plus) and then opens the idea page, so it says both BEFORE
+ *  the tap, in the index's and the idea page's words (audit §3.7). */
 function MoreSuggestionsCard({
   estimate,
   busy,
@@ -495,10 +517,13 @@ function MoreSuggestionsCard({
         ) : (
           <Sparkles className="size-4" aria-hidden />
         )}
-        {busy ? "Dealing…" : "More suggestions"}
+        <span>
+          {busy ? "Dealing…" : <DealMoreLabel micro={estimate.priceMicro * estimate.cap} />}
+        </span>
       </button>
-      <span className="whitespace-nowrap text-xs text-muted-foreground">
-        Free to meet, {usdFromMicro(estimate.buildPriceMicro)} to bring one to life
+      <span className="text-xs text-muted-foreground">
+        {estimate.cap} new suggestions, on the idea page · <Price micro={estimate.buildPriceMicro} /> to
+        build one
       </span>
     </div>
   );

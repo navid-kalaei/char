@@ -690,6 +690,51 @@ async function main() {
     (await store.getMember(USER_A, b2.id))?.status === "ready",
   );
 
+  // --- 2b. the CAST PAGE watches through the idea read (audit §3.11) ----------
+  // One poller per page: the cast page no longer polls N member details, so its
+  // idea read (`?watch=1` → watchIdeaCast) is the heartbeat for every draft.
+  {
+    const mk = async (name: string) => {
+      const sug = await store.recordSuggestion(USER_A, ideaA.id, {
+        name,
+        hook: "watched from the cast page",
+        blurb: "A keeper.",
+        gender: "female",
+        age: 30,
+        tags: ["soft"],
+        status: "dealt",
+      });
+      const k = await builder.enqueueBuilds(USER_A, ideaA.id, { suggestionRefs: [sug ?? ""] });
+      const m = await memberOf(USER_A, k.ok ? k.members[0]?.memberRef : undefined);
+      if (!m) throw new Error("watch build failed to enqueue");
+      return m;
+    };
+    const stamp = async (id: string) =>
+      (await pgPool.query<{ w: string | null }>(`SELECT watched_at::text AS w FROM creator_cast_member WHERE id = $1`, [id])).rows[0]?.w ?? null;
+
+    // Isolation first: another user "watching" this idea id stamps nothing.
+    const foreign = await mk("Foreign Watch");
+    await builder.watchIdeaCast(USER_B, ideaA.id);
+    check("watch: another user's watchIdeaCast stamps nothing (isolation)", (await stamp(foreign.id)) === null);
+    await drain();
+    const linF = await cstore.getLineage(USER_A, foreign.lineageId);
+    check("watch: …so the unwatched build still notifies", (await notifCount(USER_A, linF?.shortId ?? "")) === 1);
+
+    const watched = await mk("Cast Page Watch");
+    await builder.watchIdeaCast(USER_A, ideaA.id);
+    check("watch: the owner's cast-page read stamps the draft", (await stamp(watched.id)) !== null);
+    check("watch: …and never a READY member (nothing left to suppress)", (await stamp(foreign.id)) === null);
+    await drain();
+    const linW = await cstore.getLineage(USER_A, watched.lineageId);
+    check("watch: build_ready suppressed for a build watched from the cast page", (await notifCount(USER_A, linW?.shortId ?? "")) === 0);
+    // Hand back the two build taps this block spent (USER_A's day budget is
+    // sized to the rest of the file — the C-M1 block's idiom).
+    await pgPool.query(
+      `DELETE FROM chat_rate_hit WHERE ctid IN (SELECT ctid FROM chat_rate_hit WHERE bucket = 'creator_build' AND user_id = $1 ORDER BY created_at DESC LIMIT 2)`,
+      [USER_A],
+    );
+  }
+
   // --- 3. "build my idea as written" (no suggestion) --------------------------
   const ideaW = (await store.createOrReopenIdea(USER_A, "an idea built as written")).idea;
   const kickedW = await builder.enqueueBuilds(USER_A, ideaW.id, { asWritten: true });

@@ -124,6 +124,16 @@ export function ideaApi(ideaRef: string): string {
   return `${IDEAS_API}/${encodeURIComponent(ideaRef)}`;
 }
 
+/** The cast page's idea read: the same payload, and the server stamps every
+ *  draft member under the idea as WATCHED (suppresses `build_ready` — the card
+ *  flipping on screen is the notification). A distinct SWR key on purpose: the
+ *  idea page and the sheet's sibling read must not watch. */
+export const IDEA_WATCH_PARAM = "watch";
+
+export function ideaWatchApi(ideaRef: string): string {
+  return `${ideaApi(ideaRef)}?${IDEA_WATCH_PARAM}=1`;
+}
+
 export function ideaDealApi(ideaRef: string): string {
   return `${ideaApi(ideaRef)}/deal`;
 }

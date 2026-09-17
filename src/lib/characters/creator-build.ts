@@ -48,7 +48,7 @@ import { randomInt, randomUUID } from "crypto";
 // provider directory is what the spend guard exists to catch, and render.ts is
 // the seam that re-exports the contract's constants for exactly this.
 import { SEED_MAX } from "@/lib/images/render";
-import { and, desc, eq, lt, sql } from "drizzle-orm";
+import { and, desc, eq, lt, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/index";
 import { creatorCastMember, creatorPortraitBatch, creatorSuggestion } from "@/db/schema/creator";
@@ -277,6 +277,35 @@ const WATCH_WINDOW_MS = 20_000;
 /** The sheet polls every few seconds; only rewrite `watched_at` when it aged
  *  past this (the `TOUCH_DEBOUNCE_MS` reasoning one file over). */
 const WATCH_DEBOUNCE_MS = 10_000;
+
+/** The ONE `watched_at` write — always owner-scoped, debounced in SQL. */
+async function stampWatched(userId: string, which: SQL): Promise<void> {
+  const now = nowMs();
+  await db
+    .update(creatorCastMember)
+    .set({ watchedAt: now })
+    .where(
+      and(
+        eq(creatorCastMember.userId, userId),
+        which,
+        sql`coalesce(${creatorCastMember.watchedAt}, 0) < ${now - WATCH_DEBOUNCE_MS}`,
+      ),
+    );
+}
+
+/**
+ * The CAST PAGE is watching every build under this idea (audit §3.11): its one
+ * idea read carries `?watch=1` instead of N member-detail polls, so that read
+ * is the heartbeat. Only DRAFT rows — a ready member has nothing left to
+ * suppress. The idea page and the sheet's sibling read never call this: they
+ * look at chips, and would silently kill a sibling's notification.
+ */
+export async function watchIdeaCast(userId: string, ideaId: string): Promise<void> {
+  await stampWatched(
+    userId,
+    sql`${creatorCastMember.ideaId} = ${ideaId} and ${creatorCastMember.status} = 'draft'`,
+  );
+}
 
 // ── Fake seam (CHAR_FAKE_INFERENCE / CHAR_FAKE_IMAGE do the money-path halves;
 // this knob forces per-stage FAILURES, the only way a suite can reach the
@@ -3098,12 +3127,8 @@ export async function getMemberDetail(
   ]);
   if (!idea || !character || !lineage) return null;
 
-  const now = nowMs();
-  if (build.watchedAt === null || now - build.watchedAt > WATCH_DEBOUNCE_MS) {
-    await db
-      .update(creatorCastMember)
-      .set({ watchedAt: now })
-      .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.id, memberId)));
+  if (build.watchedAt === null || nowMs() - build.watchedAt > WATCH_DEBOUNCE_MS) {
+    await stampWatched(userId, eq(creatorCastMember.id, memberId));
   }
 
   const model = await resolvePortraitModel(userId, build);
