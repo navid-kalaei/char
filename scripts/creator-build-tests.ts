@@ -1407,7 +1407,7 @@ async function main() {
     const mE = await store.getMember(USER_E, memberE.id);
     check(
       "drained: the blocking section says insufficient_balance",
-      Object.values(mE?.sections ?? {}).some((x) => x?.error === "insufficient_balance"),
+      Object.values(mE?.sections ?? {}).some((x) => typeof x === "object" && x.error === "insufficient_balance"),
       JSON.stringify(mE?.sections),
     );
   }
