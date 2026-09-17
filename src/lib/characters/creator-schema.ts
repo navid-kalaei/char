@@ -354,6 +354,27 @@ export function buildIsWriting(
   );
 }
 
+/** Every section the pipeline WRITES (the portrait renders, and never blocks). */
+export type CreatorTextSection = Exclude<CreatorBuildSection, "portrait">;
+export const CREATOR_TEXT_SECTIONS = CREATOR_BUILD_SECTIONS.filter(
+  (s): s is CreatorTextSection => s !== "portrait",
+);
+
+/**
+ * THE ready gate (owner ruling 2026-08-23): every text section done AND the
+ * portrait SETTLED — done or failed; a provider timeout must not strand a
+ * finished character as a draft. One predicate for the build pass, the late
+ * portrait verdict and the ops sweep: four hand-copies of this condition is how
+ * a row ends up ready for one of them and a draft for another (audit B5).
+ */
+export function buildReadyGateMet(sections: CreatorBuildSections): boolean {
+  const portrait = sections.portrait?.state;
+  return (
+    (portrait === "done" || portrait === "failed") &&
+    CREATOR_TEXT_SECTIONS.every((s) => sections[s]?.state === "done")
+  );
+}
+
 /**
  * Is ANY work — the portrait included — still coming for this build?
  *

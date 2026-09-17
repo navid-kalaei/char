@@ -977,6 +977,10 @@ async function main() {
           WHERE id = $1`,
         [m4f.id, model, seed, JSON.stringify({ state: "failed", error, at: Date.now() })],
       );
+    const buildTaps = async (userId: string) =>
+      Number(
+        (await pgPool.query<{ n: string }>(`SELECT count(*) AS n FROM chat_rate_hit WHERE bucket = 'creator_build' AND user_id = $1`, [userId])).rows[0]?.n,
+      );
     const rendersOf4f = async () =>
       (await imageLib.listUserImages(USER_A, { kind: "character", characterLineageId: m4f.lineageId })).length;
     const scope = "creator.build/portrait-model";
@@ -992,6 +996,9 @@ async function main() {
     check("4f(a): the portrait lands on the fallback model", aPortrait?.state === "done", JSON.stringify(aPortrait));
     check("4f(a): the fallback is RE-FROZEN on the row", a?.model === "buildtest", a?.model ?? "null");
     check("4f(a): exactly one new render", (await rendersOf4f()) === renders0 + 1);
+    // A seed inside the ceiling is the character's LOOK — a model fallback must
+    // not re-mint it (only B12's oversize seed is re-minted).
+    check("4f(a): a valid frozen seed survives the fallback", Number(a?.seed) === 12345, String(a?.seed));
     const aReports = spied(scope).slice(spy0);
     check(
       "4f(a): one warning-level report naming the retired model",
@@ -1040,6 +1047,14 @@ async function main() {
       const dReports = spied(scope).slice(spy1);
       check("4f(d): the refusal is reported with the frozen model id", dReports.length === 1 && dReports[0]?.extra?.modelId === "buildtest-retired" && dReports[0]?.level === undefined, JSON.stringify(dReports.map((r) => r.extra)));
 
+      // The report is throttled per member (a Retry loop during a catalog
+      // outage must not be one event per tap) — and the brake is NOT spent.
+      const tapsBefore = await buildTaps(USER_A);
+      const again = await builder.retryBuildSection(USER_A, m4f.id, "portrait");
+      check("4f(d): a second refused tap is NOT reported again (throttled)", again.ok === false && spied(scope).length === spy1 + 1);
+      check("4f(d): refused taps spend none of the build brake", (await buildTaps(USER_A)) === tapsBefore, `${tapsBefore} → ${await buildTaps(USER_A)}`);
+      builder.__resetModelReportThrottleForTest();
+
       // A pass already owed the portrait (e.g. queued before the catalog edit).
       await pgPool.query(
         `UPDATE creator_cast_member SET sections = jsonb_set(sections, '{portrait}', $2::jsonb), next_attempt_at = $3, attempts = 0 WHERE id = $1`,
@@ -1056,6 +1071,7 @@ async function main() {
         m4f.id,
         JSON.stringify({ state: "done", at: Date.now() }),
       ]);
+      builder.__resetModelReportThrottleForTest();
       const spy3 = spied(scope).length;
       const batch = await builder.enqueuePortraitBatch(USER_A, m4f.id);
       check("4f(d): a batch is refused model_unavailable", batch.ok === false && batch.code === "model_unavailable", JSON.stringify(batch));
