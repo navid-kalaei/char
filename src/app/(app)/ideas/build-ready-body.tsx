@@ -19,9 +19,10 @@ export function BuildReadyHeader({ character: c, className }: { character: Ready
   const facts = [c.age.trim(), c.pronouns.trim()].filter(Boolean).join(" · ");
   return (
     <div className={cn("flex min-w-0 flex-col gap-2", className)}>
-      <h1 className="text-balance text-[22px] font-bold leading-tight tracking-[-0.01em] sm:text-[25px]">
+      {/* h2: the page's h1 is "Your cast"; each card is a section of it. */}
+      <h2 className="text-balance text-[22px] font-bold leading-tight tracking-[-0.01em] sm:text-[25px]">
         {c.name}
-      </h1>
+      </h2>
       {facts ? <p className="text-[12.5px] text-muted-foreground">{facts}</p> : null}
       {c.tags.length > 0 ? (
         <ul aria-label="Tags" className="flex flex-wrap gap-1.5">

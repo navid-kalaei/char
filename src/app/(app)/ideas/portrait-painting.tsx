@@ -17,9 +17,10 @@ export function useElapsedPast(since: number | undefined, afterMs: number): bool
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (since == null) return;
-    const wait = since + afterMs - Date.now();
-    if (wait <= 0) return;
-    const id = setTimeout(() => setNow(Date.now()), wait + 50);
+    // Armed even when the deadline already passed: `since` can arrive late
+    // (text lands after the portrait started), and `now` is from mount.
+    const wait = Math.max(0, since + afterMs - Date.now() + 50);
+    const id = setTimeout(() => setNow(Date.now()), wait);
     return () => clearTimeout(id);
   }, [since, afterMs]);
   return since != null && now - since >= afterMs;
@@ -107,7 +108,8 @@ export function ReadyCardSkeleton({ name, avatarPath }: { name?: string; avatarP
 }
 
 /** One cast card's frame — shared so a skeleton and a real card line up. */
-export const CAST_CARD = "rounded-2xl border bg-card p-5 shadow-lg sm:p-7";
+// ph-no-capture: the card is generated names, prose and portraits (18+ masking).
+export const CAST_CARD = "ph-no-capture rounded-2xl border bg-card p-5 shadow-lg sm:p-7";
 
 /** The whole page's placeholder: the header row + one Ready-shaped card. */
 export function CastPageSkeleton() {

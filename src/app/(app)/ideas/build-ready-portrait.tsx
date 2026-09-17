@@ -23,21 +23,24 @@ export function BuildReadyPortrait({
   detail,
   characterRef,
   images,
+  imagesError,
   orderingPortraits,
   onOrderPortraits,
   onChoosePortrait,
-  onChangePortrait,
+  sheetHref,
   notice,
   className,
 }: {
   detail: CreatorBuildDetailWire;
   characterRef: string;
   images: GeneratedImageView[];
+  /** The candidates read failed — its own state, never "no portraits" (rule 13). */
+  imagesError: boolean;
   orderingPortraits: boolean;
   onOrderPortraits: () => void;
   onChoosePortrait: (imageId: string) => void;
-  /** The workbench door — a navigation, never the retry (audit B3). */
-  onChangePortrait: () => void;
+  /** The workbench door — a real link, never the retry (audit B3). */
+  sheetHref: string;
   notice?: React.ReactNode;
   className?: string;
 }) {
@@ -118,7 +121,8 @@ export function BuildReadyPortrait({
             </div>
           )
         )}
-        {images.length > 1 || batchRendering ? (
+        {/* The picker IS the portrait's lightbox — no artwork, no picker. */}
+        {c.avatarUrl && (images.length > 1 || batchRendering) ? (
           <button
             type="button"
             onClick={() => setPickerOpen(true)}
@@ -132,14 +136,18 @@ export function BuildReadyPortrait({
             {batchRendering ? null : <ChevronRight className="h-3 w-3 opacity-60" aria-hidden />}
           </button>
         ) : null}
+        {imagesError ? (
+          <p role="alert" className="text-[11px] text-destructive">
+            Couldn’t load the other portraits — retrying
+          </p>
+        ) : null}
         {portraitFailed ? (
-          <button
-            type="button"
-            onClick={onChangePortrait}
+          <Link
+            href={sheetHref}
             className="self-start text-left text-[11px] font-medium text-primary underline-offset-2 transition-colors hover:underline pointer-coarse:min-h-11"
           >
             Change portrait in the workbench →
-          </button>
+          </Link>
         ) : (
           <BatchShortNotice detail={detail} />
         )}

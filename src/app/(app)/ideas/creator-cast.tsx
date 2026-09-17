@@ -164,7 +164,7 @@ export function CreatorCast({
             </h1>
             <span
               title={data.idea.text || undefined}
-              className="line-clamp-2 text-pretty text-sm leading-relaxed text-muted-foreground"
+              className="ph-no-capture line-clamp-2 text-pretty text-sm leading-relaxed text-muted-foreground"
             >
               {data.idea.text ? (
                 <>from “{data.idea.text}”</>
@@ -212,7 +212,6 @@ function CastMemberCard({
   member: CreatorCastMemberWire;
   viewer: { name: string; handle: string | null; personaName: string };
 }) {
-  const router = useRouter();
   const sheet = useBuildSheet(ideaRef, member.memberRef);
   const detail = sheet.detail;
   const sheetHref = castMemberUrl(ideaRef, member.memberRef);
@@ -224,7 +223,7 @@ function CastMemberCard({
       <div className={CAST_CARD}>
         {sheet.detailError ? (
           <p role="alert" className="text-sm text-muted-foreground">
-            Couldn’t load this member —{" "}
+            Couldn’t load {member.name || "this member"} —{" "}
             <Link href={sheetHref} className="text-primary hover:underline">
               open their sheet directly
             </Link>
@@ -278,13 +277,13 @@ function CastMemberCard({
           detail={detail}
           viewer={viewer}
           images={sheet.images}
+          imagesError={sheet.imagesError != null}
           orderingPortraits={sheet.orderingPortraits}
           onOrderPortraits={sheet.orderPortraits}
           onChoosePortrait={sheet.chooseAvatar}
           notice={!failing && sheet.notice?.section === "portrait" ? noticeView : null}
-          // The workbench is the member's own page — a real navigation, so the
-          // browser's back button returns here.
-          onChangePortrait={() => router.push(sheetHref)}
+          // The workbench is the member's own page — a real link.
+          sheetHref={sheetHref}
         />
       ) : (
         <WritingMemberBody
@@ -448,12 +447,12 @@ function WritingMemberBody({
             className={cn(
               "inline-flex items-center gap-1.5 rounded-[10px] border px-4 py-2 text-[13px] font-medium transition-colors pointer-coarse:min-h-11",
               // The way forward is never the destructive palette (audit §3.8).
-              failed
+              stuck
                 ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/20"
                 : "bg-background/40 text-foreground/80 hover:bg-muted/60 hover:text-foreground",
             )}
           >
-            {failed
+            {stuck
               ? "open the sheet →"
               : painting
                 ? "read their sheet →"

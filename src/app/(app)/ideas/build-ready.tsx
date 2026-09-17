@@ -26,6 +26,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { CharacterPublishFlow } from "@/components/community/character-publish-flow";
 import { cn } from "@/lib/utils";
 import { chatUrl, characterEditorUrl } from "@/lib/app-urls";
+import { shortCharName } from "@/lib/prompts/speaker-names";
 import { type CreatorBuildDetailWire } from "@/lib/characters/creator-schema";
 import type { GeneratedImageView } from "@/lib/validators";
 import { BuildReadyBody, BuildReadyHeader } from "./build-ready-body";
@@ -38,24 +39,26 @@ export function BuildReady({
   detail,
   viewer,
   images,
+  imagesError,
   orderingPortraits,
   onOrderPortraits,
   onChoosePortrait,
   notice,
-  onChangePortrait,
+  sheetHref,
 }: {
   detail: CreatorBuildDetailWire;
   viewer: { name: string; handle: string | null; personaName: string };
   /** The portrait candidates + batch machinery — the rail's own, so ordering
    *  and choosing work right here on the card without opening the workbench. */
   images: GeneratedImageView[];
+  imagesError: boolean;
   orderingPortraits: boolean;
   onOrderPortraits: () => void;
   onChoosePortrait: (imageId: string) => void;
   notice?: React.ReactNode;
   /** The workbench door — a navigation, never the retry (audit B3). The
    *  retry itself lives in the cast card's one failure slot (audit B4). */
-  onChangePortrait: () => void;
+  sheetHref: string;
 }) {
   const [publishing, setPublishing] = useState(false);
   const c = detail.character;
@@ -76,10 +79,11 @@ export function BuildReady({
         detail={detail}
         characterRef={characterRef}
         images={images}
+        imagesError={imagesError}
         orderingPortraits={orderingPortraits}
         onOrderPortraits={onOrderPortraits}
         onChoosePortrait={onChoosePortrait}
-        onChangePortrait={onChangePortrait}
+        sheetHref={sheetHref}
         notice={notice}
       />
       <BuildReadyHeader character={c} className="sm:col-start-2" />
@@ -105,7 +109,7 @@ export function BuildReady({
           {/* ONE span: the button is inline-flex, and bare text nodes beside a
               span become separate flex items whose spaces collapse. */}
           <span>
-            Start chat<span className="sm:hidden"> with {c.name.split(" ")[0]}</span> →
+            Start chat<span className="sm:hidden"> with {shortCharName(c.name)}</span> →
           </span>
         </Link>
       </div>
@@ -124,7 +128,6 @@ export function BuildReady({
           Edit
           {loreCount > 0 ? (
             <span
-              title="lore entries"
               className="rounded-full bg-muted px-1.5 py-px font-mono text-[10px] tabular-nums text-muted-foreground"
             >
               {loreCount.toLocaleString("en-US")} lore

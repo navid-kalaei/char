@@ -341,8 +341,11 @@ describe("the cast page — cards grow in place", () => {
     wireIdea([member(failedPortrait)]);
     wireMember("mbr-maren", detail("mbr-maren", failedPortrait));
     render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
-    fireEvent.click(screen.getByRole("button", { name: /change portrait in the workbench/i }));
-    expect(push).toHaveBeenCalledWith(`/ideas/${IDEA}/cast/mbr-maren`);
+    // A real link (open-in-new-tab works), not a button that pushes.
+    expect(screen.getByRole("link", { name: /change portrait in the workbench/i })).toHaveAttribute(
+      "href",
+      `/ideas/${IDEA}/cast/mbr-maren`,
+    );
     expect(apiSend).not.toHaveBeenCalled();
   });
 });
@@ -748,13 +751,13 @@ describe("the Ready card — a character card, not a chat teaser", () => {
   it("prices the +2 tile or omits it — never “n/a”, never a promised duration", () => {
     wireReadyMaren();
     const { unmount } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
-    expect(screen.getByRole("button", { name: "Render 2 more portraits" })).toHaveTextContent(
+    expect(screen.getByRole("button", { name: /^Render 2 more portraits/ })).toHaveTextContent(
       usdFromMicro(20_000),
     );
     unmount();
     wireReadyMaren({ estimate: { portraitBatchMicro: null } });
     render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
-    expect(screen.queryByRole("button", { name: "Render 2 more portraits" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Render 2 more portraits/ })).not.toBeInTheDocument();
     expect(screen.queryByText("n/a")).not.toBeInTheDocument();
     expect(screen.queryByText(/~15s/)).not.toBeInTheDocument();
   });
