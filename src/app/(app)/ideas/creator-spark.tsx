@@ -34,7 +34,7 @@ import {
 import {
   CREATOR_IDEAS_KEY,
   CreatorNoticeView,
-  Price,
+  RoughPrice,
   creatorNotice,
   dealIdea,
   type CreatorNotice,
@@ -242,7 +242,11 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
             "Suggest characters →"
           ) : (
             <span>
-              Suggest characters · <Price micro={dealMicro} /> →
+              {/* A dealt card is charged cost-plus (creator-schema.ts
+                  §creatorDealEstimate), so this is an ESTIMATE: the rough
+                  `~$0.01` figure, not the exact ✦ `Price`. The `·` went with
+                  it — it only fenced the label off from its own price. */}
+              Suggest characters <RoughPrice micro={dealMicro} /> →
             </span>
           )}
         </Button>

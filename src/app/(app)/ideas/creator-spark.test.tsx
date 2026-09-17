@@ -7,6 +7,7 @@
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CreatorSpark } from "./creator-spark";
+import { usdRoughFromMicro } from "@/components/images/price";
 import { IDEAS_API } from "@/lib/api-urls";
 
 let responses: Record<string, { data?: unknown; error?: Error }> = {};
@@ -75,8 +76,12 @@ describe("the two doors and the one money line", () => {
   it("prices the primary button and explains the charge exactly once", () => {
     shelfLoaded(4);
     render(<CreatorSpark editRef={null} />);
+    // Cost-plus ⇒ an ESTIMATE: the rough figure, never the exact $0.0084.
     expect(screen.getByRole("button", { name: /suggest characters/i })).toHaveTextContent(
-      /\$0\.0084/,
+      usdRoughFromMicro(2_100 * 4),
+    );
+    expect(screen.getByRole("button", { name: /suggest characters/i })).not.toHaveTextContent(
+      "✦",
     );
     expect(screen.getAllByText(/charged per suggestion/i)).toHaveLength(1);
     expect(screen.queryByText(/not a quote|first portrait|empty box/i)).toBeNull();
