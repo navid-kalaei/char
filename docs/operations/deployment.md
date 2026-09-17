@@ -249,6 +249,30 @@ postgres-healthy → migrate-succeeded → app-start.
   # → "N hashed, M unparseable (left NULL)"; second run → "0 hashed"
   ```
 
+- **Retired image model (or a `SEED_MAX` change):** a `creator_cast_member` row
+  freezes its portrait model + seed, so after disabling an image catalog model
+  or lowering `SEED_MAX`, sweep the stranded rows. Report first (read-only),
+  review the table, then repair:
+
+  The app container (`char-app`) is the Next standalone bundle — it cannot run
+  a `scripts/` file — so use the same `docker run … node:20-alpine` wrapper as
+  the avatar backfill above (repo checkout + `.env.production`, same
+  `char-data` mount):
+
+  ```bash
+  # same docker run … wrapper as the avatar backfill above, then:
+  npm run ops:cast-sweep                 # report only
+  npm run ops:cast-sweep -- --apply      # repair
+  # flags: --user <email|id>  --wait <seconds>
+  ```
+
+  `--apply` re-fires each failed portrait through the retry path — **one
+  platform-paid render per failed row** — waits for verdicts, then flips any
+  draft that still satisfies the ready gate to `ready` with the portrait left
+  failed. A **non-zero exit** means at least one row could not be repaired; read
+  its line in the output and fix by hand
+  ([manual SQL: cast audit §6](../roadmap/engineering/cast-page-ux-audit-2026-09-16.md#6-re-runnable-evidence-queries)).
+
 **Before step 2, diff for new env vars** — `git pull` can bring in vars added to
 `.env.production.example` since your `.env.production` was last filled in. These
 often ship with a working `${VAR:-default}` fallback in the compose file, so

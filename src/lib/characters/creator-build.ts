@@ -3209,7 +3209,7 @@ export async function attachDeliveredBuildPortrait(
   // Never throws: a CAS miss must not strand the member `running` (C-H1).
   await applyPortraitAvatar(userId, imageRef, build.lineageId);
   await mergeSection(userId, memberId, "portrait", { state: "done", error: null });
-  await settleLatePortrait(userId, memberId, build.lineageId);
+  await flipReadyIfSettled(userId, memberId);
 }
 
 /** The sweeper could not deliver (provider failure, screen refusal, or the task
@@ -3225,14 +3225,20 @@ export async function failBuildPortrait(
   if (build.sections.portrait?.state === "done") return;
   await mergeSection(userId, memberId, "portrait", { state: "failed", error: code });
   if (code === "screen_refused") await remintPortraitSeed(userId, memberId);
-  await settleLatePortrait(userId, memberId, build.lineageId);
+  await flipReadyIfSettled(userId, memberId);
 }
 
-/** The ready gate, re-run after a late portrait verdict. Same condition as the
- *  in-pass check: every text section done, portrait settled either way. */
-async function settleLatePortrait(userId: string, memberId: string, lineageId: string): Promise<void> {
+/** The ready gate, re-run from the ROW alone — no portrait event needed (audit
+ *  B5): a late portrait verdict and the ops sweep (creator-cast-sweep.ts) both
+ *  call it. Same condition as the in-pass check: a draft whose every text
+ *  section is done and whose portrait is settled either way. True iff the
+ *  member is ready now (this call or a racing flipper won). */
+export async function flipReadyIfSettled(userId: string, memberId: string): Promise<boolean> {
   const build = await getMember(userId, memberId);
-  if (!build || build.status === "ready") return;
-  if (!TEXT_SECTIONS.every((s) => build.sections[s]?.state === "done")) return;
-  await flipReadyAndNotify(userId, memberId, lineageId);
+  if (!build || build.status !== "draft") return false;
+  const portrait = build.sections.portrait?.state;
+  if (portrait !== "done" && portrait !== "failed") return false;
+  if (!TEXT_SECTIONS.every((s) => build.sections[s]?.state === "done")) return false;
+  await flipReadyAndNotify(userId, memberId, build.lineageId);
+  return (await getMember(userId, memberId))?.status === "ready";
 }

@@ -429,6 +429,8 @@ finally: running→failed "interrupted"; next_attempt_at=NULL
 
 `portraitPrompt(name, look)` = `` `Portrait of ${name || "the character"} — ${look}, painterly lighting, head and shoulders` `` (catalog prefix/negative appended by `generateImage`). Image model = `pickStudioModel(settings.studioQuality)` frozen on `portrait_model_id` + random `portrait_seed`. Sections: `identity, description, personality, story, lore, voice, portrait`, states `pending|running|done|failed{error}`. Free retry of a failed section: `POST …/sections/[key]/retry` (re-runs the blueprint-flow task; re-freezes the price if it will re-charge). Detail/poll: `GET /api/ideas/[ideaRef]/cast/[memberRef]` (3 s while writing; also the watch stamp). Card-mutating routes 409 while `buildHasExclusiveWrite`.
 
+**Retiring an image model sweeps this table.** A member keeps its frozen `portrait_model_id` + `portrait_seed` forever, so disabling a catalog image model (or lowering `SEED_MAX`) strands every member frozen to it. `runFirstPortrait` falls back to `pickStudioModel` + re-freezes (and re-mints an out-of-range seed), so a retry now succeeds — `npm run ops:cast-sweep` (read-only; `-- --apply` re-fires those portraits and flips ready-gate drafts) is the step to run after the catalog change. Runbook: [deployment §0](../operations/deployment.md#0-agent-runbook-read-this-first).
+
 Portrait batch (`portrait_batch` flow): `POST …/cast/[memberRef]/portrait` → `PORTRAIT_BATCH_SIZE 2` user-paid renders (same prompt, fresh seeds), one live batch per member, never touches the avatar (that's `POST …/avatar`).
 
 ### 4.6 Section reroll (flat)

@@ -188,6 +188,7 @@ const USER_B = "creator-build-b";
 const USER_C = "creator-build-c"; // the brake's throwaway farm (§9b) — never funded
 const USER_D = "creator-build-d"; // the concurrency-cap 5-pick (§10)
 const USER_E = "creator-build-e"; // §10's neighbour — must not starve behind D's cap
+const USER_F = "creator-build-f"; // §sweep's subject — a clean population (audit B1/B5/B12)
 const IDEA = "a melancholy lighthouse keeper who talks to storms";
 
 async function main() {
@@ -209,7 +210,7 @@ async function main() {
   const catalog = await import("../src/lib/images/image-catalog.ts");
   const { SEED_MAX } = await import("../src/lib/images/providers/contract.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
-  await wipeUsers(pgPool, [USER_A, USER_B, USER_C, USER_D, USER_E]);
+  await wipeUsers(pgPool, [USER_A, USER_B, USER_C, USER_D, USER_E, USER_F]);
 
   // The stages read ACTIVE prompt rows even on the fake path. syncPrompts, not
   // absent-only seeding: the fallback-chain test below needs the CODE seed
@@ -304,7 +305,8 @@ async function main() {
     Number(
       (
         await pgPool.query<{ n: string }>(
-          `SELECT count(*) AS n FROM notification WHERE user_id = $1 AND kind = 'build_ready' AND target_id = $2`,
+          // notify() aggregates onto an unread row (bumps `count`), so sum it.
+          `SELECT coalesce(sum(count), 0) AS n FROM notification WHERE user_id = $1 AND kind = 'build_ready' AND target_id = $2`,
           [userId, targetId],
         )
       ).rows[0]?.n ?? 0,
@@ -1971,23 +1973,177 @@ async function main() {
     );
   }
 
+  // --- sweep. The ops repair for the B1/B12/B5 populations (audit §2, §6) -----
+  // `runCastSweep` is the ONE repair path for staging/prod rows: a retired
+  // frozen model, a seed over SEED_MAX, a draft that already satisfies the
+  // ready gate. Report-only by default; --apply retries through the product's
+  // own retryBuildSection and flips leftovers via flipReadyIfSettled. Run on a
+  // fresh user (USER_F) so the population is exactly the three seeded rows;
+  // USER_B holds a matching row a user-scoped run must never touch.
+  {
+    const sweep = await import("../src/lib/characters/creator-cast-sweep.ts");
+    // Late in the file: hand the brake its day budget back for both users.
+    await pgPool.query(`DELETE FROM chat_rate_hit WHERE bucket = 'creator_build' AND user_id = ANY($1::text[])`, [
+      [USER_F, USER_B],
+    ]);
+    await fund(USER_F, PRICE * 6 + IMG_PRICE * 6);
+    await fund(USER_B, PRICE * 2);
+
+    const built = async (userId: string, idea: string) => {
+      const i = (await store.createOrReopenIdea(userId, idea)).idea;
+      const k = await builder.enqueueBuilds(userId, i.id, { asWritten: true });
+      const m = await memberOf(userId, k.ok ? k.members[0]?.memberRef : undefined);
+      if (!m) throw new Error(`§sweep build failed to enqueue: ${JSON.stringify(k)}`);
+      return m;
+    };
+    const retired = await built(USER_F, "a sweep row frozen to a retired image model");
+    const oversize = await built(USER_F, "a sweep row with a legacy oversize seed");
+    const b5 = await built(USER_F, "a sweep row stuck as a written draft");
+    const unit = await built(USER_F, "a sweep row for the ready-gate helper");
+    const other = await built(USER_B, "another user's row frozen to a retired model");
+    await drain();
+    for (const [uid, m] of [[USER_F, retired], [USER_F, oversize], [USER_F, b5], [USER_F, unit], [USER_B, other]] as const) {
+      const row = await store.getMember(uid, m.id);
+      const charge = (await builder.getMemberDetail(uid, m.id))?.charge;
+      check(`sweep setup: ${m.shortId} built ready, charge settled`, row?.status === "ready" && charge === "settled", `${row?.status}/${charge}`);
+    }
+
+    /** Seed the legacy shape: portrait failed (full section object), frozen model/seed. */
+    const seedRow = async (id: string, set: { model: string; seed: number; error: string; draft?: boolean }) =>
+      pgPool.query(
+        `UPDATE creator_cast_member
+            SET portrait_model_id = $2, portrait_seed = $3, watched_at = NULL,
+                sections = jsonb_set(sections, '{portrait}', $4::jsonb)
+                ${set.draft ? ", status = 'draft', ready_at = NULL" : ""}
+          WHERE id = $1`,
+        [id, set.model, set.seed, JSON.stringify({ state: "failed", error: set.error, at: Date.now() })],
+      );
+    await seedRow(retired.id, { model: "buildtest-retired", seed: 12345, error: "model_unavailable" });
+    await seedRow(oversize.id, { model: "buildtest-venice", seed: 2 ** 31 - 2, error: "generation_failed" });
+    await seedRow(b5.id, { model: "buildtest", seed: 4242, error: "generation_failed", draft: true });
+    await seedRow(other.id, { model: "buildtest-retired", seed: 999, error: "model_unavailable" });
+    // Only the B5 row keeps failing: its pinned outfit carries the fake
+    // provider's failure marker, so its retried portrait fails again and the
+    // row must STILL end ready (portrait left failed).
+    await setVisualOutfit(b5.id, "a coat that breaks FAKE_IMAGE_FAIL");
+
+    const snapshotOf = async (userId: string) =>
+      (
+        await pgPool.query<{ row: string }>(
+          `SELECT m::text AS row FROM creator_cast_member m WHERE user_id = $1 ORDER BY id`,
+          [userId],
+        )
+      ).rows.map((r) => r.row);
+    const b5LineageShort = (await cstore.getLineage(USER_F, b5.lineageId))?.shortId ?? "";
+    const b5NotifBefore = await notifCount(USER_F, b5LineageShort);
+    const otherBefore = await snapshotOf(USER_B);
+    const fBefore = await snapshotOf(USER_F);
+
+    // (1) report-only: nothing moves, the outcomes say what WOULD happen.
+    const dry = await sweep.runCastSweep({ apply: false, userId: USER_F });
+    const outcome = (rows: typeof dry, id: string) => rows.find((r) => r.memberId === id);
+    check("sweep(dry): no database change", JSON.stringify(await snapshotOf(USER_F)) === JSON.stringify(fBefore));
+    check("sweep(dry): only the scoped user's rows", dry.length > 0 && dry.every((r) => r.userId === USER_F), JSON.stringify(dry));
+    check("sweep(dry): the unit row (ready, portrait done) is not in the population", !outcome(dry, unit.id));
+    check(
+      "sweep(dry): retired-model row → would_retry (retired_model)",
+      outcome(dry, retired.id)?.outcome === "would_retry" && outcome(dry, retired.id)?.reasons.includes("retired_model") === true,
+      JSON.stringify(outcome(dry, retired.id)),
+    );
+    check(
+      "sweep(dry): oversize-seed row → would_retry (oversize_seed)",
+      outcome(dry, oversize.id)?.outcome === "would_retry" && outcome(dry, oversize.id)?.reasons.includes("oversize_seed") === true,
+      JSON.stringify(outcome(dry, oversize.id)),
+    );
+    const dryB5 = outcome(dry, b5.id);
+    check(
+      "sweep(dry): B5 draft row is flagged ready_gate, outcome would_retry|would_flip",
+      dryB5?.reasons.includes("ready_gate") === true && (dryB5.outcome === "would_retry" || dryB5.outcome === "would_flip"),
+      JSON.stringify(dryB5),
+    );
+
+    // (2) apply. A pump drives the worker alongside, so the test does not depend
+    // on whether the sweep ticks the queue itself (leases make both safe).
+    let sweeping = true;
+    const pump = (async () => {
+      while (sweeping) {
+        await drain();
+        await new Promise((r) => setTimeout(r, 25));
+      }
+    })();
+    const applied = await sweep
+      .runCastSweep({ apply: true, userId: USER_F, pollMs: 50, waitMs: 20_000 })
+      .finally(() => {
+        sweeping = false;
+      });
+    await pump;
+
+    check("sweep(apply): only the scoped user's rows", applied.every((r) => r.userId === USER_F), JSON.stringify(applied));
+    check("sweep(apply): user B's row is not reported", !applied.some((r) => r.memberId === other.id));
+    const rowOf = async (id: string) =>
+      (
+        await pgPool.query<{ status: string; model: string | null; seed: number | null; portrait: string | null; ready_at: string | null }>(
+          `SELECT status, portrait_model_id AS model, portrait_seed AS seed,
+                  sections->'portrait'->>'state' AS portrait, ready_at::text AS ready_at
+             FROM creator_cast_member WHERE id = $1`,
+          [id],
+        )
+      ).rows[0];
+    const r = await rowOf(retired.id);
+    check("sweep(apply): retired row ready, portrait done", r?.status === "ready" && r.portrait === "done", JSON.stringify(r));
+    check("sweep(apply): retired row re-frozen onto an ENABLED model", r?.model === "buildtest", r?.model ?? "null");
+    check("sweep(apply): retired row outcome repaired", outcome(applied, retired.id)?.outcome === "repaired", JSON.stringify(outcome(applied, retired.id)));
+    const o = await rowOf(oversize.id);
+    check("sweep(apply): oversize row ready, portrait done", o?.status === "ready" && o.portrait === "done", JSON.stringify(o));
+    check("sweep(apply): oversize seed re-minted inside SEED_MAX", o?.seed !== null && o?.seed !== undefined && o.seed <= SEED_MAX, String(o?.seed));
+    check("sweep(apply): oversize row outcome repaired", outcome(applied, oversize.id)?.outcome === "repaired", JSON.stringify(outcome(applied, oversize.id)));
+    const d = await rowOf(b5.id);
+    check("sweep(apply): B5 row flipped to ready with its portrait left failed", d?.status === "ready" && d.portrait === "failed", JSON.stringify(d));
+    check("sweep(apply): B5 flip stamped ready_at", d?.ready_at !== null && d?.ready_at !== undefined);
+    // The flip went through flipReadyAndNotify: an unwatched build gets its inbox row.
+    check("sweep(apply): B5 flip notified the owner once (flipReadyAndNotify)", (await notifCount(USER_F, b5LineageShort)) === b5NotifBefore + 1);
+    // Ends ready = repaired, even though its portrait stays failed (audit B5
+    // "fix shape": the gate already allows a failed portrait).
+    check("sweep(apply): B5 row outcome repaired", outcome(applied, b5.id)?.outcome === "repaired", JSON.stringify(outcome(applied, b5.id)));
+    check(
+      "sweep(apply): user B's matching row is byte-for-byte untouched",
+      JSON.stringify(await snapshotOf(USER_B)) === JSON.stringify(otherBefore),
+    );
+
+    // (3) flipReadyIfSettled, directly: a settled draft flips; a draft with an
+    // unwritten section and an already-ready row do not.
+    await seedRow(unit.id, { model: "buildtest", seed: 1, error: "generation_failed", draft: true });
+    check("flipReadyIfSettled: another user's settled draft → false", (await builder.flipReadyIfSettled(USER_B, unit.id)) === false);
+    check("flipReadyIfSettled: …and it stays draft", (await rowOf(unit.id))?.status === "draft");
+    check("flipReadyIfSettled: a settled draft flips", (await builder.flipReadyIfSettled(USER_F, unit.id)) === true);
+    check("flipReadyIfSettled: …and is ready with ready_at", (await rowOf(unit.id))?.status === "ready" && (await rowOf(unit.id))?.ready_at !== null);
+    check("flipReadyIfSettled: a ready row → false", (await builder.flipReadyIfSettled(USER_F, unit.id)) === false);
+    await pgPool.query(
+      `UPDATE creator_cast_member SET status = 'draft', ready_at = NULL,
+              sections = jsonb_set(sections, '{voice}', $2::jsonb) WHERE id = $1`,
+      [unit.id, JSON.stringify({ state: "pending", at: Date.now() })],
+    );
+    check("flipReadyIfSettled: a draft with a text section not done → false", (await builder.flipReadyIfSettled(USER_F, unit.id)) === false);
+    check("flipReadyIfSettled: …and it stays draft", (await rowOf(unit.id))?.status === "draft");
+  }
+
   // --- cleanup -----------------------------------------------------------------
   // Blobs + avatar copies this run minted (fake bytes are unique per render).
   const hashes = await pgPool.query<{ hash: string }>(
-    `SELECT DISTINCT hash FROM generated_image WHERE user_id IN ($1, $2, $3, $4)`,
-    [USER_A, USER_B, USER_D, USER_E],
+    `SELECT DISTINCT hash FROM generated_image WHERE user_id IN ($1, $2, $3, $4, $5)`,
+    [USER_A, USER_B, USER_D, USER_E, USER_F],
   );
   const { deleteBlob } = await import("../src/lib/images/blobs.ts");
   for (const row of hashes.rows) {
     await deleteBlob(row.hash).catch(() => {});
     await pgPool.query(`DELETE FROM character_avatar WHERE hash = $1`, [row.hash]).catch(() => {});
   }
-  await pgPool.query(`DELETE FROM generated_image WHERE user_id IN ($1, $2, $3, $4)`, [USER_A, USER_B, USER_D, USER_E]);
+  await pgPool.query(`DELETE FROM generated_image WHERE user_id IN ($1, $2, $3, $4, $5)`, [USER_A, USER_B, USER_D, USER_E, USER_F]);
   } finally {
     // Restore the dev database's real image roster — on success AND on a throw.
     await restoreCatalogOnce();
   }
-  await wipeUsers(pgPool, [USER_A, USER_B, USER_C, USER_D, USER_E]);
+  await wipeUsers(pgPool, [USER_A, USER_B, USER_C, USER_D, USER_E, USER_F]);
   await pgPool.end().catch(() => {});
   console.log(`\n=== ${pass} passed, ${fail} failed ===`);
   if (fail > 0) process.exit(1);
