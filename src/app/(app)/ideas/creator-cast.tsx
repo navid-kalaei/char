@@ -24,7 +24,11 @@ import Link from "next/link";
 import { ArrowLeft, Loader2, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
-import { BuildStageStrip, buildStageWord } from "@/components/creator/build-stage-strip";
+import {
+  BuildStageStrip,
+  buildRunningPhrase,
+  buildStageWord,
+} from "@/components/creator/build-stage-strip";
 import { IDEA_NEW_PATH, castMemberUrl, creatorIdeaUrl } from "@/lib/app-urls";
 import { cn } from "@/lib/utils";
 import {
@@ -49,6 +53,15 @@ import { usdFromMicro } from "@/components/images/price";
 import { SectionFailed } from "./build-section-card";
 import { BuildReady } from "./build-ready";
 import { useBuildSheet } from "./use-build-sheet";
+import {
+  CAST_CARD,
+  CastPageSkeleton,
+  PORTRAIT_SLOW_MS,
+  PaintingPortrait,
+  ReadyCardSkeleton,
+  SLOW_SENTENCE,
+  useElapsedPast,
+} from "./portrait-painting";
 
 const POLL_MS = 3_000;
 
@@ -121,7 +134,7 @@ export function CreatorCast({
         </Link>
       </p>
     ) : (
-      <p className="text-sm text-muted-foreground">Loading…</p>
+      <CastPageSkeleton />
     );
   }
 
@@ -208,7 +221,7 @@ function CastMemberCard({
     // "Couldn't load" is its own state, never a silently missing member. Until
     // the detail lands, the idea read's copy of the member fills the card.
     return (
-      <div className="rounded-2xl border bg-card p-5 shadow-lg sm:p-7">
+      <div className={CAST_CARD}>
         {sheet.detailError ? (
           <p role="alert" className="text-sm text-muted-foreground">
             Couldn’t load this member —{" "}
@@ -224,7 +237,13 @@ function CastMemberCard({
               busySection={sheet.busySection}
               onRetry={sheet.retrySection}
             />
-            <WritingMemberBody member={member} sheetHref={sheetHref} />
+            {/* A ready member keeps the Ready silhouette on its way in — never
+                the draft body for a round trip (audit §3.5). */}
+            {member.status === "ready" ? (
+              <ReadyCardSkeleton name={member.name} avatarPath={member.avatarPath} />
+            ) : (
+              <WritingMemberBody member={member} sheetHref={sheetHref} />
+            )}
           </>
         )}
       </div>
@@ -244,7 +263,7 @@ function CastMemberCard({
   const failing = CREATOR_BUILD_SECTIONS.some((k) => detail.sections[k]?.state === "failed");
 
   return (
-    <div className="rounded-2xl border bg-card p-5 shadow-lg sm:p-7">
+    <div className={CAST_CARD}>
       {/* ONE failure slot for both card bodies (audit B4) — above the body, so
           it reads the same on a draft and a ready card, avatar or not. */}
       <CardFailure
@@ -354,10 +373,17 @@ function WritingMemberBody({
   sheetHref: string;
 }) {
   const writing = buildIsWriting(member.sections, member.charge);
-  const word = buildStageWord(member.sections);
+  const word = buildRunningPhrase(member.sections) ?? buildStageWord(member.sections);
   const failed = CREATOR_BUILD_SECTIONS.some((k) => member.sections[k]?.state === "failed");
   // Failed or unreadable: the failure slot speaks; this body stays neutral.
   const stuck = failed || member.sections.unreadable === true;
+  // Every text section landed, only the portrait is still coming: the
+  // character is WRITTEN and readable on its sheet — not a draft (audit §3.4).
+  // A draft can't be chatted with (no characterRef until ready), so the slow
+  // sentence offers only the sheet.
+  const painting = !writing && !stuck && buildHasWorkPending(member.sections, member.charge);
+  const portraitSince = member.sections.portrait?.at;
+  const slow = useElapsedPast(painting ? portraitSince : undefined, PORTRAIT_SLOW_MS);
   const name = member.name || "New character";
   return (
     <div className="flex flex-row gap-4 sm:gap-6">
@@ -367,8 +393,12 @@ function WritingMemberBody({
           <img
             src={member.avatarPath}
             alt=""
+            width={300}
+            height={400}
             className="aspect-[3/4] w-full rounded-[11px] border object-cover object-top"
           />
+        ) : painting ? (
+          <PaintingPortrait since={portraitSince} canChat={false} />
         ) : (
           <div className="flex aspect-[3/4] w-full items-center justify-center rounded-[11px] border-[1.5px] border-dashed bg-[radial-gradient(ellipse_at_50%_30%,hsl(var(--muted))_0%,transparent_75%)]">
             <span
@@ -401,7 +431,13 @@ function WritingMemberBody({
           ) : null}
         </div>
         <BuildStageStrip sections={member.sections} caption={writing} />
-        {writing || stuck ? null : (
+        {writing || stuck ? null : painting ? (
+          <span role="status" className="text-[12px] leading-snug text-muted-foreground">
+            {slow
+              ? `${SLOW_SENTENCE} for the portrait — the character is written; read them on the sheet meanwhile.`
+              : "Written — the portrait is still painting. Read them on the sheet meanwhile."}
+          </span>
+        ) : (
           <span className="text-[12px] leading-snug text-muted-foreground">
             Draft — open the sheet to finish it.
           </span>
@@ -417,7 +453,11 @@ function WritingMemberBody({
                 : "bg-background/40 text-foreground/80 hover:bg-muted/60 hover:text-foreground",
             )}
           >
-            {failed ? "open the sheet →" : "open the sheet — watch & edit →"}
+            {failed
+              ? "open the sheet →"
+              : painting
+                ? "read their sheet →"
+                : "open the sheet — watch & edit →"}
           </Link>
         </div>
       </div>

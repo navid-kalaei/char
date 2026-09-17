@@ -444,7 +444,7 @@ export function useBuildSheet(ideaRef: string, memberRef: string): BuildSheet {
       } catch (err) {
         // The ONE 409 that stays quiet: `batch_in_flight` means the render the
         // user asked for is already happening, and the button itself says so
-        // ("rendering 2… ~15s"). A notice would be noise, not news.
+        // ("rendering 2…"). A notice would be noise, not news.
         if (err instanceof ApiError && err.status === 409) void mutateDetail();
         else
           setNotice({

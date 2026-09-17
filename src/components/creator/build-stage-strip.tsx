@@ -40,6 +40,24 @@ export function buildStageWord(sections: CreatorBuildSections): string | null {
   return stage ? CREATOR_STAGE_LABEL[stage].toLowerCase() : null;
 }
 
+/** What is being written RIGHT NOW, as it reads after "Writing …": "their
+ *  story", "description, story, lore" for a small wave, "5 sections" for a
+ *  big one — the pass runs stages in parallel, so a single stage word
+ *  understates it. Null when nothing is running. */
+export function buildRunningPhrase(sections: CreatorBuildSections): string | null {
+  const running = TEXT_STAGES.filter((k) => sections[k]?.state === "running");
+  const first = running[0];
+  if (!first) return null;
+  if (running.length === 1) return `their ${CREATOR_STAGE_LABEL[first].toLowerCase()}`;
+  if (running.length <= WAVE_NAMES_MAX) {
+    return running.map((k) => CREATOR_STAGE_LABEL[k].toLowerCase()).join(", ");
+  }
+  return `${running.length} sections`;
+}
+
+/** Past this many stages running at once the sentence counts instead of naming. */
+const WAVE_NAMES_MAX = 3;
+
 /**
  * The stage list: a bar that fills as stages land, one pill per stage (✓ green
  * landed · spinning amber for the one being written · dashed for still to come
@@ -64,8 +82,8 @@ export function BuildStageStrip({
 }) {
   const done = TEXT_STAGES.filter((k) => sections[k]?.state === "done").length;
   const failed = TEXT_STAGES.filter((k) => sections[k]?.state === "failed").length;
-  const running = TEXT_STAGES.some((k) => sections[k]?.state === "running");
-  const word = buildStageWord(sections);
+  const phrase = buildRunningPhrase(sections);
+  const running = phrase != null;
   // The bar counts a running stage as half-landed, so it moves on every poll
   // rather than sitting still for a whole stage.
   const filled = ((done + (running ? 0.5 : 0)) / TEXT_STAGES.length) * 100;
@@ -120,13 +138,8 @@ export function BuildStageStrip({
 
       {caption ? (
         <p className="text-[12px] leading-snug text-muted-foreground">
-          {running && word ? (
-            <>
-              <span className="font-medium text-warning">Writing their {word}…</span>{" "}
-              <span className="tabular-nums">
-                {done + 1} of {TEXT_STAGES.length}
-              </span>
-            </>
+          {phrase ? (
+            <span className="font-medium text-warning">Writing {phrase}…</span>
           ) : (
             "Waiting to start…"
           )}

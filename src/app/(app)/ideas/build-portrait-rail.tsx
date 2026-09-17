@@ -41,7 +41,7 @@ export function BuildPortraitThumb({ detail }: { detail: CreatorBuildDetailWire 
   return (
     <div className="flex aspect-[3/4] w-full items-center justify-center rounded-[11px] border-[1.5px] border-dashed bg-[radial-gradient(ellipse_at_50%_30%,hsl(var(--muted))_0%,transparent_75%)] p-1.5 text-center">
       <span className="font-mono text-[9px] leading-tight text-warning">
-        {phase === "failed" ? "!" : phase === "done" ? "" : "⏳ ~15s"}
+        {phase === "failed" ? "!" : phase === "done" ? "" : "⏳"}
       </span>
     </div>
   );
@@ -134,7 +134,7 @@ export function BuildPortraitRail({
             <SectionFailed section="portrait" error={detail.sections.portrait?.error} charge={detail.charge} onRetry={onRetry} busy={busyRetry} />
           ) : firstRendering ? (
             <span className="font-mono text-[10.5px] text-warning">
-              ⏳ rendering — included, ~15s
+              ⏳ rendering — included
             </span>
           ) : null}
         </div>
@@ -202,8 +202,6 @@ export function PortraitCandidateGrid({
         >
           <span className="text-center font-mono text-[10px] text-warning">
             rendering…
-            <br />
-            ~15s
           </span>
         </div>
       ))}
@@ -329,7 +327,7 @@ export function OrderPortraitsButton({
     >
       {batchQueued || orderingPortraits ? (
         <span className="inline-flex items-center gap-1.5 font-mono text-[11.5px] text-warning">
-          <RefreshCw className="h-3 w-3 animate-spin" /> rendering 2… ~15s
+          <RefreshCw className="h-3 w-3 animate-spin" /> rendering 2…
         </span>
       ) : batchMicro === null ? (
         <span className="font-mono text-[11.5px]">↻ 2 more · price unavailable</span>
