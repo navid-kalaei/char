@@ -44,7 +44,7 @@ import {
  *  is what made a parallel deal LOOK sequential. */
 const POLL_MS = 1_500;
 
-/** Per-press hand sizes for "＋ more" — rendered as pills, filtered to the cap.
+/** Per-press hand sizes for "More" — rendered as pills, filtered to the cap.
  *  A pick is LOCAL to this screen and rides the deal request as `{ count }`;
  *  it never writes the sticky settings cap (that stays the account ceiling the
  *  server clamps to). */
@@ -72,7 +72,7 @@ function shortfallSentence(s: { missing: number; of: number }, failure: string |
   if (failure === "unavailable") {
     return `${lead} — the suggestion model is unavailable right now. Nothing was charged; try again shortly.`;
   }
-  return `${lead} — a card that fails mid-write is dropped and never charged. ＋ more deals again.`;
+  return `${lead} — a card that fails mid-write is dropped and never charged. “More” deals again.`;
 }
 
 export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
@@ -87,13 +87,13 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
   // without promising a count (a placeholder that ends without a card is a
   // near-twin that was dropped, and the deal simply finishes).
   const [hand, setHand] = useState<{ baseline: number; cap: number } | null>(null);
-  // How many the NEXT "＋ more" press asks for; null = the full settings cap
+  // How many the NEXT "More" press asks for; null = the full settings cap
   // (today's behavior). Plain local state on purpose — see MORE_COUNTS.
   const [count, setCount] = useState<number | null>(null);
   // How many seats of OUR last hand ended without a card (and out of how many).
   // A dropped near-twin is silent by design (never charged), but a hand that
   // lands short — or not at all — must SAY so, not just quietly retract its
-  // placeholders: "＋ more did nothing" was a real confusion (every concept of
+  // placeholders: "More did nothing" was a real confusion (every concept of
   // a top-up hand twinned out against the first hand's cards).
   const [shortfall, setShortfall] = useState<{ missing: number; of: number } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -362,7 +362,7 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
         ))}
         {!deck.length && !dealing && !writing ? (
           <p className="text-sm text-muted-foreground sm:col-span-2">
-            No suggestions on this idea right now — deal a hand with ＋ more.
+            No suggestions on this idea right now — deal a hand with “More”.
           </p>
         ) : null}
       </div>
@@ -375,7 +375,7 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
 
       <span className="font-mono text-[10px] leading-relaxed text-muted-foreground">
         the hand is written in parallel and cards fill in as they land; a card that fails is
-        never charged; ＋ more keeps dealing
+        never charged; “More” keeps dealing
       </span>
 
       {/* §07: on a phone the Build bar STICKS to the bottom and the card scrolls

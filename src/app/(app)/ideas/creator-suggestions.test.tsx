@@ -146,7 +146,7 @@ describe("cards stream in", () => {
     wire([], { dealing: false });
     apiSend.mockResolvedValue({ deal: { id: "d1", cap: 6 }, estimate: {} });
     const { rerender } = render(<CreatorSuggestions ideaRef={IDEA_REF} />);
-    fireEvent.click(screen.getByRole("button", { name: /more/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^More/ }));
 
     // All six seats are there from the tap — before the poll even reports dealing.
     await waitFor(() => expect(screen.getAllByLabelText(/suggestion writing/i)).toHaveLength(6));
@@ -168,7 +168,7 @@ describe("cards stream in", () => {
     apiSend.mockResolvedValue({ deal: { id: "d2", cap: 2 }, estimate: {} });
     render(<CreatorSuggestions ideaRef={IDEA_REF} />);
     fireEvent.click(screen.getByRole("radio", { name: "2" }));
-    fireEvent.click(screen.getByRole("button", { name: /more/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^More/ }));
 
     await waitFor(() => expect(screen.getAllByLabelText(/suggestion writing/i)).toHaveLength(2));
     const calls = apiSend.mock.calls as [string, string, unknown][];
@@ -181,7 +181,7 @@ describe("cards stream in", () => {
     wire([]);
     apiSend.mockResolvedValue({ deal: { id: "d3", cap: 6 }, estimate: {} });
     render(<CreatorSuggestions ideaRef={IDEA_REF} />);
-    fireEvent.click(screen.getByRole("button", { name: /more/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^More/ }));
 
     await waitFor(() => expect(screen.getAllByLabelText(/suggestion writing/i)).toHaveLength(6));
     const calls = apiSend.mock.calls as [string, string, unknown][];
@@ -190,13 +190,13 @@ describe("cards stream in", () => {
   });
 
   // A dropped near-twin is silently unpaid by design, but the HAND must not end
-  // silently: seats that vanish with no explanation read as "＋ more did
+  // silently: seats that vanish with no explanation read as "More did
   // nothing" (a real confusion — a whole top-up hand twinned out at once).
   it("says how much of the hand didn't land when seats end without cards", async () => {
     wire([card("s1", "Maren")]);
     apiSend.mockResolvedValue({ deal: { id: "d4", cap: 4 }, estimate: {} });
     const { rerender } = render(<CreatorSuggestions ideaRef={IDEA_REF} />);
-    fireEvent.click(screen.getByRole("button", { name: /more/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^More/ }));
     await waitFor(() => expect(screen.getAllByLabelText(/suggestion writing/i)).toHaveLength(4));
 
     wire([card("s1", "Maren"), card("s2", "Ilya")], { dealing: true });
@@ -215,7 +215,7 @@ describe("cards stream in", () => {
     wire([card("s1", "Maren")]);
     apiSend.mockResolvedValue({ deal: { id: "d4b", cap: 4 }, estimate: {} });
     const { rerender } = render(<CreatorSuggestions ideaRef={IDEA_REF} />);
-    fireEvent.click(screen.getByRole("button", { name: /more/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^More/ }));
     await waitFor(() => expect(screen.getAllByLabelText(/suggestion writing/i)).toHaveLength(4));
     wire([card("s1", "Maren"), card("s2", "Ilya")], { dealing: true });
     rerender(<CreatorSuggestions ideaRef={IDEA_REF} />);
@@ -236,7 +236,7 @@ describe("cards stream in", () => {
     wire([card("s1", "Maren")]);
     apiSend.mockResolvedValue({ deal: { id: "d5", cap: 2 }, estimate: {} });
     const { rerender } = render(<CreatorSuggestions ideaRef={IDEA_REF} />);
-    fireEvent.click(screen.getByRole("button", { name: /more/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^More/ }));
     await waitFor(() => expect(screen.getAllByLabelText(/suggestion writing/i)).toHaveLength(2));
 
     wire([card("s1", "Maren")], { dealing: true });
