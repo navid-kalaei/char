@@ -338,11 +338,14 @@ async function main() {
       'chat settle meta carries kind:"chat"',
       /const settleMeta = \{[^}]*kind: "chat"/s.test(chatBilling)
     );
-    const imgGen = readFileSync("src/lib/images/generate.ts", "utf8");
+    // The settle lives in deliver.ts (the ONE delivery tail both the inline and
+    // the durable render paths run through) — this pin still read generate.ts
+    // after the move and failed on clean main.
+    const imgDeliver = readFileSync("src/lib/images/deliver.ts", "utf8");
     check(
       "image settle meta carries sessionId + characterId",
-      /kind: IMAGE_LEDGER_META_KIND[\s\S]{0,600}?sessionId: input\.sessionId[\s\S]{0,300}?characterId: input\.characterLineageId/.test(
-        imgGen
+      /kind: IMAGE_LEDGER_META_KIND[\s\S]{0,600}?sessionId: ctx\.sessionId[\s\S]{0,300}?characterId: ctx\.characterLineageId/.test(
+        imgDeliver
       )
     );
   } finally {
