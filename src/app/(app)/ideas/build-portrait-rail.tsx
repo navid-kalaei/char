@@ -18,6 +18,15 @@ import type { CreatorBuildDetailWire } from "@/lib/characters/creator-schema";
 import { Price } from "./creator-states";
 import { phaseOf, SectionFailed } from "./build-section-card";
 
+/** Intrinsic 3:4 box for every thumb here — reserves the space (no CLS); CSS
+ *  sets the rendered size. */
+const THUMB_W = 300;
+const THUMB_H = 400;
+
+/** Audit B9: the sheet shows at most this many candidates; the rest are one tap
+ *  away in the Studio. Only the VISIBLE count is capped — every render is kept. */
+export const RAIL_VISIBLE_MAX = 6;
+
 /**
  * §07: the compact portrait that rides beside the name on a phone, where the
  * right rail is gone. Read-only on purpose — it is a glance at the CURRENT
@@ -34,6 +43,8 @@ export function BuildPortraitThumb({ detail }: { detail: CreatorBuildDetailWire 
       <img
         src={src}
         alt=""
+        width={THUMB_W}
+        height={THUMB_H}
         className="aspect-[3/4] w-full rounded-[11px] border object-cover"
       />
     );
@@ -140,7 +151,6 @@ export function BuildPortraitRail({
         </div>
       ) : (
         <>
-          <PortraitCandidateGrid detail={detail} images={images} onChoose={onChoose} />
           <BatchShortNotice detail={detail} />
           {phase === "failed" ? <SectionFailed section="portrait" error={detail.sections.portrait?.error} charge={detail.charge} onRetry={onRetry} busy={busyRetry} /> : null}
           <LookLine look={detail.look} pinned={detail.visualPinned} pronouns={detail.character.pronouns} onSave={onSaveLook} />
@@ -173,13 +183,19 @@ export function BuildPortraitRail({
       ) : null}
 
       {notice}
+
+      {/* Last on purpose (audit B9): the grid can grow, so it must never push
+          the state and actions above it out of reach. */}
+      {images.length > 0 ? (
+        <PortraitCandidateGrid detail={detail} images={images} onChoose={onChoose} />
+      ) : null}
     </aside>
   );
 }
 
 /** The candidate thumbnails (tap = it's the avatar) plus the in-flight
- *  placeholders of a queued batch. ONE implementation, shared by the rail and
- *  §05's Ready card, so choosing works the same wherever portraits are shown. */
+ *  placeholders of a queued batch. Capped at RAIL_VISIBLE_MAX with the current
+ *  pick first; past the cap, "all N in the Studio" is the door to the rest. */
 export function PortraitCandidateGrid({
   detail,
   images,
@@ -193,44 +209,64 @@ export function PortraitCandidateGrid({
   const inFlight =
     batch?.status === "queued" ? Math.max(0, batch.requested - batch.delivered) : 0;
   if (images.length === 0 && inFlight === 0) return null;
+  const avatarHash = detail.character.avatarHash;
+  const pick = images.find((img) => img.hash === avatarHash);
+  const ordered = pick ? [pick, ...images.filter((img) => img !== pick)] : images;
+  const visible = ordered.slice(0, RAIL_VISIBLE_MAX);
   return (
-    <div className="grid grid-cols-2 gap-2">
-      {Array.from({ length: inFlight }, (_, i) => (
-        <div
-          key={`inflight-${i}`}
-          className="flex aspect-[3/4] items-center justify-center rounded-[11px] border-[1.5px] border-dashed"
-        >
-          <span className="text-center font-mono text-[10px] text-warning">
-            rendering…
-          </span>
-        </div>
-      ))}
-      {images.map((img) => {
-        const chosen = img.hash === detail.character.avatarHash;
-        return (
-          <button
-            key={img.id}
-            type="button"
-            onClick={() => onChoose(img.id)}
-            aria-pressed={chosen}
-            aria-label={chosen ? "Current avatar" : "Make this the avatar"}
-            className={cn(
-              "relative aspect-[3/4] overflow-hidden rounded-[11px] border transition-shadow",
-              chosen
-                ? "border-2 border-primary shadow-[0_0_0_3px_hsl(var(--primary)/0.2)]"
-                : "hover:shadow-[0_0_0_2px_hsl(var(--primary)/0.25)]",
-            )}
+    <div className="flex flex-col gap-2">
+      <div className="grid grid-cols-2 gap-2">
+        {Array.from({ length: inFlight }, (_, i) => (
+          <div
+            key={`inflight-${i}`}
+            className="flex aspect-[3/4] items-center justify-center rounded-[11px] border-[1.5px] border-dashed"
           >
-            {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is an authorizing route */}
-            <img src={img.url} alt="" className="h-full w-full object-cover" />
-            {chosen ? (
-              <span className="absolute bottom-[7px] left-[7px] rounded-[5px] bg-primary px-1.5 py-0.5 text-[9.5px] font-semibold text-primary-foreground">
-                ✓ avatar
-              </span>
-            ) : null}
-          </button>
-        );
-      })}
+            <span className="text-center font-mono text-[10px] text-warning">
+              rendering…
+            </span>
+          </div>
+        ))}
+        {visible.map((img) => {
+          const chosen = img.hash === avatarHash;
+          return (
+            <button
+              key={img.id}
+              type="button"
+              onClick={() => onChoose(img.id)}
+              aria-pressed={chosen}
+              aria-label={chosen ? "Current avatar" : "Make this the avatar"}
+              className={cn(
+                "relative aspect-[3/4] overflow-hidden rounded-[11px] border transition-shadow",
+                chosen
+                  ? "border-2 border-primary shadow-[0_0_0_3px_hsl(var(--primary)/0.2)]"
+                  : "hover:shadow-[0_0_0_2px_hsl(var(--primary)/0.25)]",
+              )}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is an authorizing route */}
+              <img
+                src={img.url}
+                alt=""
+                width={THUMB_W}
+                height={THUMB_H}
+                className="h-full w-full object-cover"
+              />
+              {chosen ? (
+                <span className="absolute bottom-[7px] left-[7px] rounded-[5px] bg-primary px-1.5 py-0.5 text-[9.5px] font-semibold text-primary-foreground">
+                  ✓ avatar
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
+      {images.length > RAIL_VISIBLE_MAX ? (
+        <Link
+          href={studioUrl(detail.characterRef ?? undefined)}
+          className="self-start text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground pointer-coarse:min-h-11"
+        >
+          all {images.length} in the Studio →
+        </Link>
+      ) : null}
     </div>
   );
 }
