@@ -57,7 +57,7 @@ into sessions and records what each one left behind.
 | 3 | Ready card as a character card | §3.1 §3.2 §3.3 §3.9 §3.10 B8 §4 (build-ready) | Fable 5.1 | high | plan mode → /feature | ✅ |
 | 4 | Honest waiting | §3.4 §3.5 §4 (creator-cast:122,314) | Sonnet 5 | medium | /feature | ✅ |
 | 5 | Navigation + one poller | §3.6 §3.7 §3.11 B10 B11 | Opus 5 | medium | /feature | ⬜ |
-| 6 | Sheet rail cap + popover primitive | B9 §4 (build-section-card, build-portrait-rail) | Sonnet 5 | medium | /feature | ⬜ |
+| 6 | Sheet rail cap + popover primitive | B9 §4 (build-section-card, build-portrait-rail) | Sonnet 5 | medium | /feature | ✅ |
 | 7 | Data sweeps + ops runbook | B5 B1-population B12-population | Sonnet 5 | medium | delegate | ⬜ |
 | 8 | End-to-end verification + audit close-out | all | Opus 5 | medium | delegate | ⬜ |
 | 9 | Suggestion deal margin (aside) | B13 | Opus 5 | medium | /feature | ⬜ |
@@ -549,7 +549,7 @@ honestly what is tested vs not.
 
 ---
 
-## Session 6 — Sheet rail cap + popover primitive (B9 §4 build-section-card, build-portrait-rail) — ⬜
+## Session 6 — Sheet rail cap + popover primitive (B9 §4 build-section-card, build-portrait-rail) — ✅
 
 **Model:** Sonnet 5 · **Effort:** medium · **Mode:** /feature ·
 **Skills:** `feature`, `web-design-guidelines`, `browse`
@@ -608,7 +608,15 @@ honestly what is tested vs not.
 
 **Leftovers:**
 
-- _(not started)_
+Landed on main in `17cc8a7d7` (`479c03b47` rail cap, `91ec57b8d` Radix restore menu, `ef0d2e20b` screenshots).
+
+- In-flight "rendering…" placeholders of a queued batch are NOT counted toward the cap: while a batch renders the grid shows up to 6 + 2 cells. Deliberate (they are transient state), but it is not a strict "at most 6 cells".
+- The "all N" link for a PRE-BIRTH member (no `characterRef`) lands on the Studio home, not a per-character room; pre-birth members rarely have more than 6 renders.
+- Restore menu on the live sheet: the stash only exists after a real reroll, so the browser pass faked the reroll response and blocked the restore PUT in-page (no spend, no DB write). The PUT firing with the stashed payload was observed; the successful save round-trip is covered only by `creator-build-panel.test.tsx`. After choosing restore, focus did not land back on ⋯ in the live pass (Escape does return it); not investigated.
+- Clicking "all 41 in the Studio" creates a `studio_session` (+ a possible LLM opener). The pass ran on a `CHAR_FAKE_INFERENCE` server; the created session + `studio_active` row were deleted afterwards and the wallet ledger was unchanged.
+- `npm run typecheck` reports one error, and it is not from this change: `.next/dev/types/validator.ts` is a stale generated file from before Session 4 moved the cast page into `(index)`. It clears the next time the main `next dev` regenerates it.
+- The board still marked Session 5 ⬜ when this session ran, although the prompt said it had landed. Nothing here depends on it.
+- The sheet's bottom-bar Start chat still nests a button inside a link (§4 note). Out of scope here.
 
 ---
 

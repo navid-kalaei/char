@@ -310,13 +310,20 @@ first message is.
 
 **Resolved — Session 3 (`75bbeb534`, `576f141bc`, `2c1ff740b`):** `BuildSectionCard` and `BuildVoiceCard` take a REQUIRED `template {char,user}` and DISPLAY `applyTemplating(text, …)`; ✎ still edits the stored text. The sheet page resolves the name with `resolveUserName` (persona → account name). The voice card had the same raw `{{user}}` (greetings + sample dialogue) — found in the live pass on `5gn9kuw2naat`, fixed in the same commit. The Ready card's description/opening go through the same call.
 
-### B9. The sheet's portrait rail has no cap — the retry sits under every render ever made
+### B9. The sheet's portrait rail has no cap — the retry sits under every render ever made ✅ S6
 
 `PortraitCandidateGrid` (build-portrait-rail.tsx L183–283) renders every image in
 `images` ("every render kept" is the spec). The QA member had 40 candidates
 (`sheet-rail-40-candidates.png`) → the rail was ~3 000 px tall and the failed-portrait `SectionFailed` (L145) rendered
 BELOW all of them, at the bottom of the page. Cap the visible grid (e.g. 6 + "all
 N in the Studio") and put state/actions ABOVE the grid.
+
+**Resolved — Session 6 (`479c03b47`):** the grid shows at most `RAIL_VISIBLE_MAX`
+(6) thumbs, current avatar first, then "all N in the Studio →" (`studioUrl`);
+the failure block, batch notice, look line, "↻ 2 more" and "tweak the look"
+render above it. Evidence: `s6-desk-rail.png`, `s6-phone-rail.png`,
+`s6-desk-fail.png`, `s6-desk-studio.png` (the link lands in the Studio room,
+14 thumbs + "+27" = 41).
 
 ### B10. Ideas index shows "open cast" for ideas with zero cast
 
@@ -583,11 +590,11 @@ build-ready.tsx:244 - Publish icon-only on phone: aria-label present ✓, no vis
 build-ready.tsx:307 - three equal secondary doors under the primary CTA (hierarchy)  ✅ S3
 
 ## src/app/(app)/ideas/build-section-card.tsx
-build-section-card.tsx:99-114 - hand-rolled popover for "restore previous": no Escape, no outside-click close, not the repo's Radix ui/dropdown-menu (memory: "the ONE menu")
+build-section-card.tsx:99-114 - hand-rolled popover for "restore previous": no Escape, no outside-click close, not the repo's Radix ui/dropdown-menu (memory: "the ONE menu")  ✅ S6
 
 ## src/app/(app)/ideas/build-portrait-rail.tsx
-build-portrait-rail.tsx:34,257 - <img> without width/height
-build-portrait-rail.tsx:183 - unbounded grid (40 thumbs observed); actions below it (L145)
+build-portrait-rail.tsx:34,257 - <img> without width/height  ✅ S6
+build-portrait-rail.tsx:183 - unbounded grid (40 thumbs observed); actions below it (L145)  ✅ S6
 
 ## src/components/creator/build-stage-strip.tsx
 ✓ pass (progressbar has aria-*, icons aria-hidden, reduced-motion via global block)
