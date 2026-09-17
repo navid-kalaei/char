@@ -344,8 +344,9 @@ export function useBuildSheet(ideaRef: string, memberRef: string): BuildSheet {
   }
 
   function retrySection(section: CreatorBuildSection): void {
-    const d = detailRef.current;
-    if (!d || busySection) return;
+    // No detail needed: the cast card offers this from the idea read's copy
+    // before the member's detail lands, and the server re-checks the section.
+    if (busySection) return;
     setBusySection(section);
     setNotice(null);
     void (async () => {
@@ -384,6 +385,8 @@ export function useBuildSheet(ideaRef: string, memberRef: string): BuildSheet {
     void saveCard(section, stash).then((out) => {
       // Swap: restoring keeps the replaced version restorable — a toggle.
       if (out.ok) stashRef.current[section] = current;
+      // A failed restore says so (rule 13) — never a tap that did nothing.
+      else setNotice({ section, retry: () => restoreSection(section), body: { kind: "failed", message: out.message } });
     });
   }
 

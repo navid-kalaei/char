@@ -131,6 +131,10 @@ export function BuildStageStrip({
                 <span className="size-1.5 rounded-full bg-current opacity-50" aria-hidden />
               )}
               {CREATOR_STAGE_LABEL[stage]}
+              {/* The pill's state is colour + an aria-hidden glyph; say it. */}
+              <span className="sr-only">
+                {state === "done" ? ", done" : state === "running" ? ", writing" : state === "failed" ? ", failed" : ", queued"}
+              </span>
             </li>
           );
         })}

@@ -87,7 +87,7 @@ export function BatchShortNotice({ detail }: { detail: CreatorBuildDetailWire })
       {batch.delivered === 0 ?
         <>
           Nothing rendered — {unusable ? "neither came out usable" : "the renders didn’t finish"}, you
-          weren’t charged. Tap ↻ to try again.
+          weren’t charged. Try another batch.
         </>
       : <>
           {batch.delivered} of {batch.requested} rendered —{" "}
@@ -144,14 +144,20 @@ export function BuildPortraitRail({
           ) : phase === "failed" ? (
             <SectionFailed section="portrait" error={detail.sections.portrait?.error} charge={detail.charge} onRetry={onRetry} busy={busyRetry} />
           ) : firstRendering ? (
-            <span className="font-mono text-[10.5px] text-warning">
-              ⏳ rendering — included
+            <span role="status" className="text-[12px] font-medium text-muted-foreground">
+              Painting the portrait…
             </span>
           ) : null}
         </div>
       ) : (
         <>
           <BatchShortNotice detail={detail} />
+          {/* A re-render over existing thumbs still says it is painting (audit §3.4). */}
+          {firstRendering ? (
+            <span role="status" className="text-[12px] font-medium text-muted-foreground">
+              Painting the portrait…
+            </span>
+          ) : null}
           {phase === "failed" ? <SectionFailed section="portrait" error={detail.sections.portrait?.error} charge={detail.charge} onRetry={onRetry} busy={busyRetry} /> : null}
           <LookLine look={detail.look} pinned={detail.visualPinned} pronouns={detail.character.pronouns} onSave={onSaveLook} />
         </>
@@ -311,7 +317,8 @@ export function OrderPortraitsButton({
         aria-label={
           batchQueued || orderingPortraits
             ? "Rendering 2 more portraits"
-            : "Render 2 more portraits"
+            : // The label overrides the text, so it carries the price too.
+              `Render 2 more portraits${batchMicro !== null ? ` — ${usdFromMicro(batchMicro)}` : ""}`
         }
         className={cn(
           // Always visible directly ON the artwork (the strip's scrim is

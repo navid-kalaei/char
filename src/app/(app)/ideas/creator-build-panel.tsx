@@ -17,13 +17,17 @@
 
 import { useEffect, useRef } from "react";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { chatUrl, characterEditorUrl, creatorIdeaCastUrl } from "@/lib/app-urls";
 import { cn } from "@/lib/utils";
 import {
   CREATOR_BUILD_SECTIONS,
   CREATOR_STAGE_LABEL,
+  buildHasWorkPending,
+  buildIsWriting,
   type CreatorBuildSection,
+  type CreatorBuildSections,
+  type CreatorChargeState,
 } from "@/lib/characters/creator-schema";
 import { CreatorNoticeView } from "./creator-states";
 import { useBuildSheet } from "./use-build-sheet";
@@ -126,8 +130,14 @@ export function CreatorBuildPanel({
             deliberately NOT tab-shaped: a centered inline row of status words
             with a leading label, nothing sitting on the card edge. */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-t-2xl border-b bg-muted/30 px-5 py-2.5">
-          <span className="font-mono text-[9.5px] uppercase tracking-[0.08em] text-muted-foreground">
-            {ready ? "✓ written" : "writing · ~1 min"}
+          <span
+            role={detail.sections.unreadable ? "alert" : undefined}
+            className={cn(
+              "font-mono text-[9.5px] uppercase tracking-[0.08em] text-muted-foreground",
+              detail.sections.unreadable && "text-destructive",
+            )}
+          >
+            {progressLabel(ready, detail.sections, detail.charge)}
           </span>
           {CREATOR_BUILD_SECTIONS.map((key) => {
             const state = detail.sections[key]?.state;
@@ -306,14 +316,16 @@ export function CreatorBuildPanel({
             flow again from `sm` up. Opaque, not `/20`, while sticky — sheet
             content scrolls UNDER it and must not read through. */}
         <div className="sticky bottom-[calc(64px+env(safe-area-inset-bottom))] z-10 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-b-2xl border-t bg-card/95 px-5 py-4 backdrop-blur-sm sm:static sm:bg-muted/20 sm:backdrop-blur-none">
-          <Link
-            href={ready && detail.characterRef ? chatUrl(detail.characterRef) : "#"}
-            tabIndex={ready ? undefined : -1}
-          >
-            <Button type="button" size="lg" disabled={!ready}>
+          {/* A link wearing the button (no Link>Button nesting, audit §4). */}
+          {ready && detail.characterRef ? (
+            <Link href={chatUrl(detail.characterRef)} className={buttonVariants({ size: "lg" })}>
+              Start chat →
+            </Link>
+          ) : (
+            <Button type="button" size="lg" disabled>
               Start chat →
             </Button>
-          </Link>
+          )}
           {ready ? (
             <Link
               href={creatorIdeaCastUrl(ideaRef)}
@@ -340,4 +352,18 @@ export function CreatorBuildPanel({
       </div>
     </div>
   );
+}
+
+/** The progress line's leading word — what the build IS, never a duration
+ *  promise (audit §3.4) and never "writing" for a corrupt map (audit B7). */
+function progressLabel(ready: boolean, sections: CreatorBuildSections, charge: CreatorChargeState | null): string {
+  if (sections.unreadable) return "couldn’t read this build — reload";
+  if (buildIsWriting(sections, charge)) return "writing";
+  const failed = CREATOR_BUILD_SECTIONS.filter((k) => sections[k]?.state === "failed");
+  if (failed.some((k) => k !== "portrait")) return "stopped";
+  // Before `ready`: a born character whose portrait retry is running is
+  // still painting, not "✓ written".
+  if (buildHasWorkPending(sections, charge)) return "written · painting the portrait";
+  if (ready) return "✓ written";
+  return failed.length > 0 ? "stopped" : "draft";
 }

@@ -76,7 +76,9 @@ export function Price({ micro }: { micro: number }) {
 export type CreatorNotice =
   | { kind: "insufficient"; count: number; priceMicro: number; noun: string }
   | { kind: "rate"; retryAfterSec: number }
-  | { kind: "failed"; message: string };
+  | { kind: "failed"; message: string }
+  // A 409 "still working" is a wait, not a failure — no retry button of its own.
+  | { kind: "busy"; message: string };
 
 /** Map a thrown api-client error onto the notice the screen shows.
  *
@@ -94,6 +96,9 @@ export function creatorNotice(
     if (err.status === 429) {
       const parsed = RateLimitedBodySchema.safeParse(err.body);
       return { kind: "rate", retryAfterSec: parsed.success ? parsed.data.retryAfterSec : 60 };
+    }
+    if (err.status === 409 && (err.code === "build_busy" || err.code === "build_in_progress")) {
+      return { kind: "busy", message: err.message || "Still working — try again once this section lands." };
     }
     if (err.message) return { kind: "failed", message: err.message };
   }
@@ -143,6 +148,15 @@ export function CreatorNoticeView({
             <strong className="font-mono font-bold">{waitLabel(notice.retryAfterSec)}</strong>.
             Nothing was charged.
           </span>
+        </div>
+      );
+    case "busy":
+      return (
+        <div
+          role="status"
+          className="rounded-lg border bg-muted/40 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground"
+        >
+          {notice.message}
         </div>
       );
     case "failed":
