@@ -56,10 +56,10 @@ into sessions and records what each one left behind.
 | 2 | One failure block, one slot | B4 B6 B7 §3.8 | Sonnet 5 | medium | /feature | ✅ |
 | 3 | Ready card as a character card | §3.1 §3.2 §3.3 §3.9 §3.10 B8 §4 (build-ready) | Fable 5.1 | high | plan mode → /feature | ✅ |
 | 4 | Honest waiting | §3.4 §3.5 §4 (creator-cast:122,314) | Sonnet 5 | medium | /feature | ✅ |
-| 5 | Navigation + one poller | §3.6 §3.7 §3.11 B10 B11 | Opus 5 | medium | /feature | ⬜ |
+| 5 | Navigation + one poller | §3.6 §3.7 §3.11 B10 B11 | Opus 5 | medium | /feature | ⬜ (never run — S8 found it open) |
 | 6 | Sheet rail cap + popover primitive | B9 §4 (build-section-card, build-portrait-rail) | Sonnet 5 | medium | /feature | ✅ |
 | 7 | Data sweeps + ops runbook | B5 B1-population B12-population | Sonnet 5 | medium | delegate | ✅ |
-| 8 | End-to-end verification + audit close-out | all | Opus 5 | medium | delegate | ⬜ |
+| 8 | End-to-end verification + audit close-out | all | Opus 5 | medium | delegate | ✅ |
 | 9 | Suggestion deal margin (aside) | B13 | Opus 5 | medium | /feature | ⬜ |
 
 Legend: ⬜ not started · 🔄 in progress · ✅ DONE.
@@ -260,7 +260,7 @@ honestly what is tested vs not.
 Shipped on 2026-09-17: `ff4369c7b` (B7 per-section readback + `unreadable` marker), `46bfac152` (one failure slot, derived cost sentence, §3.8 palette). Merged as `f7368b58a`. Evidence PNGs: `cast-page-ux-audit-2026-09-16/session2-*.png`.
 
 - Both S1 leftovers routed here are closed. "tweak the look below" is gone. A refused retry now renders INSIDE the failure slot at full width (`CardFailure` `notice`), not under the portrait. It had wrapped one word per line in the 1/3 portrait column at 390 px, which was found in the live pass.
-- **→ S3** `CreatorNoticeView` still titles a 409 `build_busy` refusal "GENERATION FAILED" and offers a blue "Try again" under the violet Retry. Two retry-looking buttons, and the label is wrong for "still working" (`creator-states.tsx`).
+- ✅ S8 (`e2b3908e8`; S3 never took it) `CreatorNoticeView` still titles a 409 `build_busy` refusal "GENERATION FAILED" and offers a blue "Try again" under the violet Retry. Two retry-looking buttons, and the label is wrong for "still working" (`creator-states.tsx`).
 - **→ S4** The unreadable state wins the slot. When a map is unreadable AND a section failed, the failure block (and its retry) stays hidden until the row reads cleanly. Deliberate: there is no trustworthy section to retry.
 - The `unreadable` marker is a key on the parsed `CreatorBuildSections` map (`creator-schema.ts`), so it survives server → wire → client. It never reaches the DB because every write is a jsonb `||` patch (checked: no whole-map writer). A future whole-map writer would persist it. `buildHasWorkPending` polls an unreadable map for as long as the page is open (`ponytail:` note in place).
 - `SectionFailed` now requires `section` + `charge`, so the SHEET's failure blocks name their section and say the derived cost too. Before this, they said "free" even on a refunded build.
@@ -460,7 +460,7 @@ honestly what is tested vs not.
 - **Route move:** a `loading.tsx` above `cast/page.tsx` and `[memberRef]/page.tsx` would turn their 404s into 200s (route-guard check). The page now lives in `cast/(index)/`, and the 404 lives in its `layout.tsx`. `resolveIdeaRef` therefore runs twice per load (layout + page; `ponytail:` note). Add `React.cache` only if a trace shows it.
 - Not verified live: the route-level `loading.tsx` during a real soft navigation (dev never prefetches; confirmed only in the streamed SSR HTML), and reduced motion rendered under emulation (`Emulation.setEmulatedMedia` is not on the browse CDP allowlist; the compiled media rule was asserted instead).
 - A stale generated file, `.next/dev/types/validator.ts` (from the owner's `.next` dev dir, not running), still references the old `cast/page.js`, so `npm run typecheck` reports one error until the next `next dev` on `.next` regenerates it. Every other file typechecks clean.
-- The 41-portraits chip shows on a Ready card whose avatar is null (seen only with the seeded null avatar). It's harmless but untested; it's the rail cap's territory. **→ S6**
+- The 41-portraits chip shows on a Ready card whose avatar is null (seen only with the seeded null avatar). It's harmless but untested; it's the rail cap's territory. ✅ S8 (`a34969993`; S6 never took it — it was a dead button, not harmless)
 - The painting state's slot and caption both say "Taking longer than usual" past 60 s (the slot is the state, the caption the explanation). Trim one if it reads as repetitive.
 
 ---
@@ -696,7 +696,7 @@ and push the doc updates. Report honestly what is tested vs not.
 
 ---
 
-## Session 8 — End-to-end verification + audit close-out (all) — ⬜
+## Session 8 — End-to-end verification + audit close-out (all) — ✅
 
 **Model:** Opus 5 · **Effort:** medium · **Mode:** delegate ·
 **Skills:** `browse`, `qa-only`, `review` (via subagents), `web-design-guidelines`
@@ -756,7 +756,22 @@ what is tested vs not, and what you spent.
 
 **Leftovers:**
 
-- _(not started)_
+Shipped 2026-09-17 on `fix/cast-audit-s8`, merged `190dea7ca`: `a34969993` (cast card: late-start slow timer, portraits chip only with an avatar, workbench door is a `<Link>`, images-load error state, card name `h2`, `ph-no-capture` on `CAST_CARD`, named load failure, retry before the detail lands, failed restore says so), `e2b3908e8` (409 `build_busy` is a neutral `busy` notice — the S2→S3 leftover), `35fe48041` + `4c9029240` (sheet: derived progress label, no "~1 min", unreadable state; Start chat is a link; rail "Painting the portrait…"; "+2" label carries the price; shimmer `motion-reduce`; pill state `sr-only`; lightbox portal `ph-no-capture`), `5bccf226b` (voice card strips inline `<START>`; commit `finally`), `a2b471687` (sweep skips null/refunded-charge rows as `user_paid_build`, throws on an unreadable catalog; retry brake runs before the `model_unavailable` report).
+
+- **Session 5 never ran.** The prompt said S1–S7 were ✅; the board and the code said otherwise. Owner chose "verify now, leave S5 open": B10, B11, §3.6, §3.7, §3.11 are re-confirmed open (browse pass: `ideas-index.tsx:178`, `creator-cast.tsx:95/112/147`, a SQL-inserted member invisible for 56 s with zero requests). **→ S5**
+- Gate (twice, after each fix round): typecheck, lint, `test:guards` 90/90, `test:client-cleanup` 55/55, `test:creator-build` 297/297, vitest ideas+characters 176/176, `test:db-residue` clean.
+- Re-verified live (10/11 first round; item 5 and Sander's inline `<START>` then fixed and covered by unit tests only, not re-filmed): one `h1` + card `h2`s, workbench door `<a>`, 409 notice neutral with one POST and no sheet GET (cast + sheet), no chip without avatar, sheet unreadable label, sheet Start chat `<a>`, `ph-no-capture` on cards + lightbox portal, named 500 card, 390 px. Screenshots in the session scratchpad (`s8-browse/`, `s8-qa/`, `s8-reverify/`), not committed.
+- **Spend:** one real build on the QA idea — Caleb Drish (`tf8uf4y8kubi`, suggestion `ithmxwe5iswf`), one ledger row −$0.0495. Its Venice portrait landed at 23 s, before the text (27 s), so no live painting window was filmed; states were seeded. Every retry tap was pre-refused (409). All seeded rows restored and diffed byte-identical (two passes); the SQL-inserted member + lineage copy deleted (0 references). Caleb stays in the QA cast.
+- Unresolved subagent findings (not fixed here — see triage below for the out-of-scope ones):
+  - A member-detail 500 hides the idea read's failure slot + retry (`src/app/(app)/ideas/creator-cast.tsx`, `if (!detail)` branch renders only "Couldn't load …").
+  - The sheet keeps polling an unreadable map every 3 s (S2 leftover, deliberate `ponytail:` in `src/lib/characters/creator-schema.ts` `buildHasWorkPending`).
+  - The global reduced-motion block the audit §4 cited does not exist (`src/app/globals.css:244` is inside `@utility animate-aura`); `build-stage-strip.tsx` spinner + bar transition are unguarded (nit).
+  - Focus is lost to `<body>` after Esc in inline editors (`build-section-card.tsx`, `build-voice-card.tsx`, identity/lore/look editors) and after choosing "restore" (S6 leftover).
+  - Sweep `--apply` spends the user's retry tap brake and runs the image sweeper in a second process that can exceed `CHAR_IMAGE_MAX_CONCURRENT` (`src/lib/characters/creator-cast-sweep.ts`; S7's global-drain leftover).
+  - `cast/(index)/layout.tsx` hand-rolls `getSession()` + `redirect("/login")` instead of `requireUserId()` (same behaviour).
+  - The sticky per-card Start chat covers the next card's body at a card boundary on 390 px (accepted in S3).
+  - A born character's sheet header/voice fixes (`4c9029240`, `5bccf226b`) are unit-tested, not re-filmed.
+- Staging/prod sweep: still not run (S7 leftover stands).
 
 ---
 
@@ -828,4 +843,12 @@ add rows here when they discover out-of-scope work.
 |---|---|---|
 | §7 "Runpod arm's seed ceiling not tested with an oversize frozen seed" | Session 1's test uses the fake catalog's venice arm; a real Runpod oversize-seed render costs a cold start (200–275 s) for one assertion. | Session 8 may film it if a Runpod model is the tier pick; else memory `runpod-cold-start-is-the-latency`. |
 | flow4 audit H1/H2/H3/M1/M6/L5/L7 (portrait runner correctness) | Owned by `image-flows-audit-2026-09/flow4-creator-portraits.md`, not this audit; only M2 (= B3) and L4 (= B6) are taken here. | That audit's own execution plan. |
+| S8 QA: look line shows the raw composed prompt ("wearing Worn fisherman sweater") | Needs a display model for the pinned visual, not copy; the visual-identity feature owns it. | `build-portrait-rail.tsx` `LookLine`; memory `visual-identity-pinned-look`. |
+| S8 QA: `/ideas` row stat "✓ 4 · cast 4" unlabelled, "＋ more" unexplained, rows lay out differently at 390 px | Index polish; Session 5 rewrites that row (B10). | **→ S5** (`ideas-index.tsx:136-193`). |
+| S8 QA: no page under `(app)/ideas` sets a `<title>` | App-wide metadata gap, not the cast page. | `src/app/(app)/ideas/**/page.tsx`. |
+| S8 QA: `get-session` 429s under two browsers on one IP (20/min per IP) | Auth rate-limit policy, not the cast page. | `src/lib/auth/auth.ts:156-163`. |
+| S8 QA: ~2 MB sidebar "Your latest" avatar thumbnails | Shell/avatar serving, not the cast page. | `/api/avatars/…`, app shell. |
+| S8 QA: tag pill breaks at a hyphen at 390 px; guillemets on the sheet vs curly quotes on the cast page; "← the cast" + "✓ view the finished cast →" both on the sheet | Cosmetic; vocabulary is Session 5's (§3.6 "one vocabulary"). | **→ S5** (`build-ready-body.tsx`, `creator-build-panel.tsx:119`). |
+| S8 guidelines nits: no `focus-visible:ring-*` on several quiet doors; bare `z-10` on the Ready card's sticky CTA (local stacking, not a rule-17 hit); a disabled "rendering 2 more…" chip is status dressed as a control; thumb labels flip on `aria-pressed`; lucide icons without `aria-hidden`; look-line textarea has no Escape; ✎/↻/⋯ hover-revealed on fine pointers | Nits with no user report; batch them into the next UI pass on these files. | `creator-cast.tsx`, `build-ready*.tsx`, `build-portrait-rail.tsx`, `build-section-card.tsx`. |
+| S8: autocapture sends "Start chat with <name>" as `$el_text` | Fixed as a side effect: the card container is now `ph-no-capture`; the Start-chat funnel event, if wanted, needs an explicit `track()`. | `build-ready.tsx`; `docs/features/behavior-tracking.md`. |
 | "the {{user}}" written by the model (prompt hygiene half of B8) | Prompt-template change → needs `prompt:ab`; owned by the LLM prompt audit. | `docs/roadmap/engineering/llm-prompt-flow-audit-and-optimization.md`. |

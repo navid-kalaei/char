@@ -1,7 +1,22 @@
 # Cast page — UI/UX + bug audit (2026-09-16)
 
-**Status: OPEN — no code is fixed yet; the owner's three stuck rows were repaired
-by hand during the audit (§8).** This is the working reference for the cast-page
+**Status: CLOSED 2026-09-17 — except Session 5's findings (B10, B11, §3.6, §3.7,
+§3.11), which never shipped and stay open.** Sessions 1–4 and 6–8 of
+`cast-page-ux-audit-execution-sessions.md` landed: S1 retry works (B1 B2 B3 B12,
+merge `3ab9b2cd1`), S2 one failure slot (B4 B6 B7 §3.8, `f7368b58a`), S3 the
+Ready card as a character card (§3.1 §3.2 §3.3 §3.9 §3.10 B8, `a48a9e4a7`), S4
+honest waiting (§3.4 §3.5, `ebadf5025`), S6 sheet rail cap + Radix restore menu
+(B9, `17cc8a7d7`), S7 `ops:cast-sweep` + runbook (B5 and the B1/B12
+populations, `6566ccec2`), and S8 the end-to-end verification (four
+parallel review passes plus fixes: the sheet half of §3.4/B7, a late-start slow
+timer, a dead portraits chip, a real-link workbench door, the 409 "still
+working" notice, `ph-no-capture` on the cast card and lightbox, and a sweep
+that never re-reserves a user's wallet; merge `190dea7ca`).
+Still open: Session 5 (navigation + one poller), Session 9 (B13, billing
+aside), the staging/prod sweep run (S7), everything listed in §7, and the
+execution doc's Leftover triage table. Original status line: *OPEN — no code
+is fixed yet; the owner's three stuck rows were repaired by hand during the
+audit (§8).* This is the working reference for the cast-page
 rework. Every bug in §2 was confirmed against real rows in the dev database and/or
 reproduced live in a browser; every UX finding in §3 was observed on rendered
 screens, not inferred from code alone. Two real paid builds and one deal were run
@@ -302,6 +317,7 @@ it. Low likelihood in the product (only the runner writes sections), but the
 failure mode is silent and the copy is wrong.
 
 - [x] Per-section `.catch` (drop one bad section, keep the rest) or surface a "couldn't read this build" state; never the draft costume. — ✅ Session 2 (`ff4369c7b`, `46bfac152`)
+  **Sheet half — Session 8 (`35fe48041`, `4c9029240`):** the sheet's progress label still said "WRITING · ~1 MIN" and the lore card "queued" on a corrupt map; it now reads "couldn't read this build — reload" (`progressLabel` in creator-build-panel.tsx). The detail keeps polling an unreadable map (S2 leftover, deliberate).
 
 ### B8. Raw `{{user}}` in prose sections on the sheet
 
@@ -337,6 +353,9 @@ render above it. Evidence: `s6-desk-rail.png`, `s6-phone-rail.png`,
 "More suggestions" CTA. Three of four rows on the QA account are in this state.
 Hide the button or label it "no cast yet — deal suggestions".
 
+**Open — Session 5 never shipped.** Re-confirmed 2026-09-17 (S8 browse pass,
+`ideas-index.tsx:178`): three "✓ 0 · cast 0" rows still show "open cast".
+
 ### B11. An open cast page never learns about a member built elsewhere
 
 **Evidence (live).** With `/ideas/ibnpzsd92afv/cast` open in the browser, a build
@@ -352,7 +371,7 @@ is usually mounted AFTER the Build tap (fresh fetch), so this bites the second-t
 and "left it open" cases — but "the page never swaps on a poll" (header comment)
 was meant as "no navigation", not "no new cards".
 
-- [ ] Poll (slowly) or revalidate on focus while the idea is not `dealing`; `test:client-cleanup` still green.
+- [ ] Poll (slowly) or revalidate on focus while the idea is not `dealing`; `test:client-cleanup` still green. — **not ticked: Session 5 never shipped.** Re-confirmed 2026-09-17 (S8): a SQL-inserted member stayed invisible for 56 s with zero network requests; a reload showed it (`creator-cast.tsx:95`).
 
 ### B12. A frozen seed above the provider's ceiling makes every Venice render 400 — deterministically
 
@@ -381,6 +400,8 @@ The deal during this audit raised GlitchTip issue 173
 card loses $0.00055 at the current `priceMicro`. Not a cast-page issue; recorded
 because the anomaly fired on the audit's own deal and the price is quoted on this
 page ("Free to meet…" / "+ more · est.").
+
+**Open — owned by Session 9** (not part of this audit's close-out).
 
 ---
 
@@ -479,6 +500,16 @@ live stylesheet (browse cannot emulate the media feature). Evidence:
 `s4-desktop-painting-and-slow-ready.png` (draft at ~20 s + Ready at 90 s),
 `s4-mobile-draft-painting-slow.png` (draft at 90 s, 390 px).
 
+**Follow-ups — Session 8 (`a34969993`, `35fe48041`, `4c9029240`):** the sheet header's
+"writing · ~1 min" duration promise is replaced by a derived label ("writing" /
+"written · painting the portrait" / "stopped" / "draft"); the sheet rail says
+"Painting the portrait…" (also over existing thumbs) instead of amber "⏳
+rendering — included"; `useElapsedPast` now re-arms when the portrait's `at`
+arrives already past 60 s (it stayed false forever, so a card could say
+"Written — still painting" beside a slot saying "Taking longer than usual");
+the "N portraits" chip is hidden when there is no avatar (the lightbox it opens
+only exists with one — the S4 leftover).
+
 ### 3.5 Every load flashes the writing costume, and the page has no skeleton
 
 `CreatorCast` renders a bare "Loading…" paragraph (creator-cast.tsx L122) until the
@@ -517,6 +548,9 @@ showed it. Evidence: `s4-desktop-page-skeleton.png` (idea read held open),
 Recommendation: `Ideas › “a soft-spoken lighthouse keeper…” › Cast` as a real
 breadcrumb, with the idea text linking to the idea page.
 
+**Open — Session 5 never shipped.** S8 also found the cast page's load-failed
+state offers only "New idea" as a way out (`creator-cast.tsx:132`).
+
 ### 3.7 "More suggestions" throws you off the page
 
 `dealMore` (creator-cast.tsx L87–108) deals, then `router.push(creatorIdeaUrl)`.
@@ -527,6 +561,8 @@ without saying so, and its subtitle "Free to meet, $0.0495 to
 bring one to life" (L417) uses different words and a different number from the
 index's "+ more · est. $0.0084". Label the destination ("Deal more on the idea
 page →") or deal in place.
+
+**Open — Session 5 never shipped** (`creator-cast.tsx:112`, `:501`; index `ideas-index.tsx:192`).
 
 ### 3.8 Failed states are painted red like destructive actions
 
@@ -576,6 +612,8 @@ redesign should keep one poller per page (the idea read already carries
 `sections`/`charge` per member) and fetch a detail only for the card in view or on
 expand.
 
+**Open — Session 5 never shipped.**
+
 ---
 
 ## 4. Web Interface Guidelines pass (file:line)
@@ -584,13 +622,13 @@ expand.
 ## src/app/(app)/ideas/creator-cast.tsx
 creator-cast.tsx:314 - <img> without width/height (CLS when the avatar lands)  ✅ S4
 creator-cast.tsx:122 - "Loading…" text, no skeleton; page has no loading.tsx  ✅ S4
-creator-cast.tsx:372 - destructive palette on a non-destructive navigation ("open the sheet")
-creator-cast.tsx:133 - back link leaves the idea (IDEA_NEW_PATH), no breadcrumb to /ideas/<ref>
+creator-cast.tsx:372 - destructive palette on a non-destructive navigation ("open the sheet")  ✅ S2
+creator-cast.tsx:133 - back link leaves the idea (IDEA_NEW_PATH), no breadcrumb to /ideas/<ref>  OPEN (S5 never shipped; now :147)
 
 ## src/app/(app)/ideas/build-ready.tsx
 build-ready.tsx:144,153 - candidate strip hover-only on fine pointers (no visible affordance)  ✅ S3
 build-ready.tsx:203 - loading copy promises a duration ("~15s")  ✅ S3
-build-ready.tsx:214 - button labelled "try … again" performs navigation (B3)
+build-ready.tsx:214 - button labelled "try … again" performs navigation (B3)  ✅ S1 (retry in place) + S8 (the workbench door is a real <Link>)
 build-ready.tsx:244 - Publish icon-only on phone: aria-label present ✓, no visible label/tooltip  ✅ S3
 build-ready.tsx:307 - three equal secondary doors under the primary CTA (hierarchy)  ✅ S3
 
@@ -603,12 +641,15 @@ build-portrait-rail.tsx:183 - unbounded grid (40 thumbs observed); actions below
 
 ## src/components/creator/build-stage-strip.tsx
 ✓ pass (progressbar has aria-*, icons aria-hidden, reduced-motion via global block)
+  S8 correction: there is NO global reduced-motion block (globals.css:244 is inside
+  `@utility animate-aura`). The spinner/bar transition are unguarded (nit, triaged);
+  pill state was colour-only for screen readers — ✅ S8 (sr-only state word)
 ```
 
 Not failing but worth knowing: the Start chat `<Link>` wraps a `<Button>`
 (nested interactive: link > button) in both build-ready.tsx L288 and
 creator-build-panel.tsx — works, but assistive tech announces two controls.
-**Resolved for build-ready.tsx — Session 3 (`2c1ff740b`):** Start chat is a `<Link>` wearing `buttonVariants`. The sheet's bottom bar (creator-build-panel.tsx) still nests — left for the sheet's session.
+**Resolved for build-ready.tsx — Session 3 (`2c1ff740b`):** Start chat is a `<Link>` wearing `buttonVariants`. **Resolved for the sheet's bottom bar — Session 8 (`35fe48041`).**
 
 ---
 
@@ -721,6 +762,12 @@ from creator_cast_member where portrait_seed > 999999999;
 - "↻ 2 more" (user-paid batch) and the avatar-pick tap were not exercised in this
   pass (covered by the 2026-08-19 real-money pass, see memory
   `creator-cast-member-domain`).
+- Session 8 (2026-09-17) additionally could not verify: an ACCEPTED retry
+  that renders (every live tap was pre-refused with a far `next_attempt_at`, no
+  spend); "More suggestions" (a paid deal); a successful restore save (only the
+  request); touch sizes and reduced motion under emulation (not on the browse
+  CDP allowlist); a live painting window on the real build (the Venice portrait
+  landed at 23 s, before the text at 27 s — states were seeded instead).
 - The Runpod arm's seed ceiling (`runpod.ts` L180 draws against the shared
   `SEED_MAX` for `-1` only) was not tested with an oversize frozen seed; B12 is
   proven for Venice.
