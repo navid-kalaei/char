@@ -1,7 +1,9 @@
 # Cast page — UI/UX + bug audit (2026-09-16)
 
-**Status: CLOSED 2026-09-17 — except Session 5's findings (B10, B11, §3.6, §3.7,
-§3.11), which never shipped and stay open.** Sessions 1–4 and 6–8 of
+**Status: CLOSED 2026-09-17 — every finding shipped.** Session 5 (B10, B11, §3.6,
+§3.7, §3.11) had never run; it shipped in Session 10, the independent
+verification pass, which also fixed defects found in the earlier sessions' work
+(execution doc → Session 10). Earlier status: Sessions 1–4 and 6–8 of
 `cast-page-ux-audit-execution-sessions.md` landed: S1 retry works (B1 B2 B3 B12,
 merge `3ab9b2cd1`), S2 one failure slot (B4 B6 B7 §3.8, `f7368b58a`), S3 the
 Ready card as a character card (§3.1 §3.2 §3.3 §3.9 §3.10 B8, `a48a9e4a7`), S4
@@ -352,8 +354,9 @@ render above it. Evidence: `s6-desk-rail.png`, `s6-phone-rail.png`,
 "More suggestions" CTA. Three of four rows on the QA account are in this state.
 Hide the button or label it "no cast yet — deal suggestions".
 
-**Open — Session 5 never shipped.** Re-confirmed 2026-09-17 (S8 browse pass,
-`ideas-index.tsx:178`): three "✓ 0 · cast 0" rows still show "open cast".
+**Resolved — Session 10:** a row shows the "Cast" door (and "N ready · cast of
+M") only when `castCount > 0`; otherwise "no cast yet — see suggestions" links
+to the idea page. Live: 1 row with the door, 3 without. `ideas-index.test.tsx`.
 
 ### B11. An open cast page never learns about a member built elsewhere
 
@@ -370,7 +373,7 @@ is usually mounted AFTER the Build tap (fresh fetch), so this bites the second-t
 and "left it open" cases — but "the page never swaps on a poll" (header comment)
 was meant as "no navigation", not "no new cards".
 
-- [ ] Poll (slowly) or revalidate on focus while the idea is not `dealing`; `test:client-cleanup` still green. — **not ticked: Session 5 never shipped.** Re-confirmed 2026-09-17 (S8): a SQL-inserted member stayed invisible for 56 s with zero network requests; a reload showed it (`creator-cast.tsx:95`).
+- [x] Poll (slowly) or revalidate on focus while the idea is not `dealing`; `test:client-cleanup` still green. — ✅ Session 10: the idea read revalidates on focus and idles at 15 s (`IDLE_POLL_MS`; SWR pauses it while hidden and tears it down on unmount). Live: a member moved into the idea in SQL appeared on the open page within one tick, no reload.
 
 ### B12. A frozen seed above the provider's ceiling makes every Venice render 400 — deterministically
 
@@ -559,8 +562,10 @@ showed it. Evidence: `s4-desktop-page-skeleton.png` (idea read held open),
 Recommendation: `Ideas › “a soft-spoken lighthouse keeper…” › Cast` as a real
 breadcrumb, with the idea text linking to the idea page.
 
-**Open — Session 5 never shipped.** S8 also found the cast page's load-failed
-state offers only "New idea" as a way out (`creator-cast.tsx:132`).
+**Resolved — Session 10:** one `CreatorCrumbs` (creator-states.tsx) on the cast
+page (Ideas › “idea” › Cast) and the sheet (… › Cast › name), all app-urls
+links; the idea page links "Cast · N →" when it has members; one vocabulary
+("Cast"). The load-failed state offers the idea and the index.
 
 ### 3.7 "More suggestions" throws you off the page
 
@@ -573,7 +578,11 @@ bring one to life" (L417) uses different words and a different number from the
 index's "+ more · est. $0.0084". Label the destination ("Deal more on the idea
 page →") or deal in place.
 
-**Open — Session 5 never shipped** (`creator-cast.tsx:112`, `:501`; index `ideas-index.tsx:192`).
+**Resolved — Session 10 (labelled, not dealt in place):** the button is the ONE
+`DealMoreLabel` ("＋ more · est. ✦ X", X = est. × cap) shared with the index and
+the idea page (drift-guarded), captioned "N new suggestions, on the idea page ·
+✦ build price to build one". "Free to meet" is gone — it was false: the tap
+spends. Deal-in-place would duplicate the idea page's pick/Build bar.
 
 ### 3.8 Failed states are painted red like destructive actions
 
@@ -623,7 +632,14 @@ redesign should keep one poller per page (the idea read already carries
 `sections`/`charge` per member) and fetch a detail only for the card in view or on
 expand.
 
-**Open — Session 5 never shipped.**
+**Resolved — Session 10:** ONE poller. The cast page's idea read
+(`ideaWatchApi`, `?watch=1`) drives every draft card and is the watch heartbeat
+(`watchIdeaCast` stamps the idea's DRAFT members, owner-scoped; suite-tested incl.
+cross-user). `useBuildSheet` has a card mode: a draft card requests no detail, a
+ready card reads its detail once and again only when the idea read says it
+moved; its only timer is a portrait batch it ordered. Measured live, 5-member
+cast: idle 20 s = 2 idea GETs, 0 detail GETs; during a real retry = 1 POST, 4
+idea GETs, 3 detail re-reads.
 
 ---
 
@@ -634,7 +650,7 @@ expand.
 creator-cast.tsx:314 - <img> without width/height (CLS when the avatar lands)  ✅ S4
 creator-cast.tsx:122 - "Loading…" text, no skeleton; page has no loading.tsx  ✅ S4
 creator-cast.tsx:372 - destructive palette on a non-destructive navigation ("open the sheet")  ✅ S2
-creator-cast.tsx:133 - back link leaves the idea (IDEA_NEW_PATH), no breadcrumb to /ideas/<ref>  OPEN (S5 never shipped; now :147)
+creator-cast.tsx:133 - back link leaves the idea (IDEA_NEW_PATH), no breadcrumb to /ideas/<ref>  ✅ S10
 
 ## src/app/(app)/ideas/build-ready.tsx
 build-ready.tsx:144,153 - candidate strip hover-only on fine pointers (no visible affordance)  ✅ S3
@@ -773,6 +789,10 @@ from creator_cast_member where portrait_seed > 999999999;
 - "↻ 2 more" (user-paid batch) and the avatar-pick tap were not exercised in this
   pass (covered by the 2026-08-19 real-money pass, see memory
   `creator-cast-member-domain`).
+- ✅ Session 10 verified live what S8 could not: an ACCEPTED retry that renders
+  (`5gn9kuw2naat` seeded to `quick` + seed 1412037747 → one POST 202 → re-frozen
+  to `lustify-v8`, seed re-minted, done in 8.3 s) and "＋ more" (a real 4-card
+  deal, all `provider_cost` basis, no stranded hold).
 - Session 8 (2026-09-17) additionally could not verify: an ACCEPTED retry
   that renders (every live tap was pre-refused with a far `next_attempt_at`, no
   spend); "More suggestions" (a paid deal); a successful restore save (only the
