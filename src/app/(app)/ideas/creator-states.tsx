@@ -195,6 +195,20 @@ function waitLabel(sec: number): string {
   return mins < 60 ? `${mins} minutes` : `${Math.round(mins / 60)} hours`;
 }
 
+/** Every refusal can be put away — a "try again in 40 s" that outlives its 40 s
+ *  (or a "still working" that outlives the work) is a stale lie on the card. */
+function Dismiss({ onDismiss }: { onDismiss: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onDismiss}
+      className="rounded-md border border-current/30 px-2 py-0.5 font-medium hover:bg-background/40 pointer-coarse:min-h-11"
+    >
+      Dismiss
+    </button>
+  );
+}
+
 export function CreatorNoticeView({
   notice,
   onRetry,
@@ -218,7 +232,9 @@ export function CreatorNoticeView({
           priceMicro={notice.priceMicro}
           noun={notice.noun}
           availableMicro={balance?.availableMicro ?? null}
-        />
+        >
+          <Dismiss onDismiss={onDismiss} />
+        </InsufficientBalance>
       );
     case "rate":
       return (
@@ -231,15 +247,17 @@ export function CreatorNoticeView({
             <strong className="font-mono font-bold">{waitLabel(notice.retryAfterSec)}</strong>.
             Nothing was charged.
           </span>
+          <Dismiss onDismiss={onDismiss} />
         </div>
       );
     case "busy":
       return (
         <div
           role="status"
-          className="rounded-lg border bg-muted/40 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground"
+          className="flex flex-wrap items-center gap-2.5 rounded-lg border bg-muted/40 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground"
         >
-          {notice.message}
+          <span className="min-w-40 flex-1">{notice.message}</span>
+          <Dismiss onDismiss={onDismiss} />
         </div>
       );
     case "failed":

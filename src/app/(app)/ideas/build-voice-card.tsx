@@ -70,7 +70,7 @@ export function BuildVoiceCard({
   const sampleDialogue = messageExample.replace(/<START>[ \t]*\n?/gi, "\n").trim();
 
   const [draft, setDraft] = useState<{ greeting: string; example: string } | null>(null);
-  const [issue, setIssue] = useState<string | null>(null);
+  const [issue, setIssue] = useState<{ reason: string; message: string } | null>(null);
   const committing = useRef(false);
 
   async function commit(d: { greeting: string; example: string }) {
@@ -98,7 +98,7 @@ export function BuildVoiceCard({
       setDraft(null);
       setIssue(null);
     } else {
-      setIssue(out.message);
+      setIssue(out);
     }
   }
 
@@ -108,7 +108,8 @@ export function BuildVoiceCard({
         title="Voice — first message, alternate greetings & sample lines"
         phase={phase}
         busy={busy}
-        canEdit={canEdit && draft == null}
+        canEdit={canEdit}
+        editing={draft != null}
         hasRestore={hasStash}
         onEdit={() => {
           setDraft({ greeting: shown, example: messageExample });
@@ -157,8 +158,18 @@ export function BuildVoiceCard({
             className="font-mono text-[11.5px] leading-relaxed"
           />
           {issue ? (
-            <p role="alert" className="text-[11px] text-warning">
-              {issue}
+            <p role="alert" className="flex flex-wrap items-center gap-2 text-[11px] text-warning">
+              {issue.message}
+              {/* Same explicit way forward as the prose cards. */}
+              {issue.reason === "conflict" ? (
+                <button
+                  type="button"
+                  className="rounded-md border px-2 py-0.5 font-medium hover:bg-accent pointer-coarse:min-h-11"
+                  onClick={() => void commit(draft)}
+                >
+                  save
+                </button>
+              ) : null}
             </p>
           ) : (
             <p className="font-mono text-[10px] text-muted-foreground">commits when you click away · Esc keeps the old version</p>

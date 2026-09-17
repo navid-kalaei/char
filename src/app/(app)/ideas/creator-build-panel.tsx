@@ -285,7 +285,8 @@ export function CreatorBuildPanel({
             />
           </div>
 
-          <div className="border-t p-5 md:border-l md:border-t-0">
+          {/* Generated images + the look prompt: masked like the column beside it. */}
+          <div className="ph-no-capture border-t p-5 md:border-l md:border-t-0">
             <BuildPortraitRail
               detail={detail}
               images={sheet.images}
