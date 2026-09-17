@@ -11,7 +11,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { lorebookEditorUrl } from "@/lib/app-urls";
-import type { CreatorBuildDetailWire } from "@/lib/characters/creator-schema";
+import type { CreatorBuildDetailWire, CreatorChargeState } from "@/lib/characters/creator-schema";
 import {
   ICO_CLASS,
   phaseOf,
@@ -28,6 +28,7 @@ export function BuildLoreCard({
   lore,
   loreRestorable,
   canEdit,
+  charge,
   busy,
   notice,
   onReroll,
@@ -41,6 +42,8 @@ export function BuildLoreCard({
   lore: CreatorBuildDetailWire["lore"];
   loreRestorable: boolean;
   canEdit: boolean;
+  /** Decides the retry's cost sentence (free vs re-reserves). */
+  charge: CreatorChargeState | null;
   busy: boolean;
   notice?: React.ReactNode;
   onReroll: () => void;
@@ -68,7 +71,7 @@ export function BuildLoreCard({
           removable rows with trigger keys · runs in parallel with Voice
         </p>
       ) : phase === "failed" ? (
-        <SectionFailed onRetry={onRetry} busy={busy} />
+        <SectionFailed section="lore" charge={charge} onRetry={onRetry} busy={busy} />
       ) : (
         <>
           {(phase === "writing" || busy) && !lore?.entries.length ? <ShimmerLines /> : null}

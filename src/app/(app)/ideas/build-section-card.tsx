@@ -10,6 +10,13 @@ import { Pencil, RefreshCw, Undo2, MoreHorizontal } from "lucide-react";
 import { IconButton } from "@/components/ui/icon-button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { usdFromMicro } from "@/components/images/price";
+import {
+  CREATOR_BUILD_PRICE_MICRO,
+  CREATOR_STAGE_LABEL,
+  type CreatorBuildSection,
+  type CreatorChargeState,
+} from "@/lib/characters/creator-schema";
 import type { SaveOutcome } from "./use-build-sheet";
 
 /** Chars past which landed prose clamps behind "read all · N chars". */
@@ -122,21 +129,54 @@ export function SectionChrome({
   );
 }
 
-/** The inline failure state: never a full-page error, always one-tap retry. */
-export function SectionFailed({ onRetry, busy }: { onRetry: () => void; busy: boolean }) {
+/**
+ * What a section retry costs, DERIVED from the charge (audit B6) — the ONE
+ * sentence every failure surface says. Mirrors `retryBuildSection`: a held or
+ * settled build retries free; a null/refunded one re-reserves the flat price.
+ */
+export function retryCostSentence(charge: CreatorChargeState | null): string {
+  return charge === "held" || charge === "settled"
+    ? "Retry is free — the build price covers it."
+    : `Retry re-reserves the build price (${usdFromMicro(CREATOR_BUILD_PRICE_MICRO)}).`;
+}
+
+function failureHeadline(section: CreatorBuildSection, error: string | null | undefined): string {
+  if (section !== "portrait") return `${CREATOR_STAGE_LABEL[section]} couldn’t be written.`;
+  // Platform-failure framing, never a violation (studio-thread.tsx's line).
+  return error === "screen_refused"
+    ? "The portrait didn’t come out usable."
+    : "The portrait didn’t render.";
+}
+
+/** The ONE failure block (audit B4): names the section, carries the one-tap
+ *  retry, states its cost. Red is the headline only; the way forward is violet
+ *  (colour law — red only at destructive moments). */
+export function SectionFailed({
+  section,
+  error,
+  charge,
+  onRetry,
+  busy,
+}: {
+  section: CreatorBuildSection;
+  error?: string | null;
+  charge: CreatorChargeState | null;
+  onRetry: () => void;
+  busy: boolean;
+}) {
   return (
-    <p role="alert" className="flex items-center gap-2 text-[12.5px] text-destructive">
-      couldn’t write this —{" "}
+    <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12.5px]">
+      <span className="font-medium text-destructive">{failureHeadline(section, error)}</span>
       <button
         type="button"
         disabled={busy}
         onClick={onRetry}
         className="inline-flex items-center gap-1 rounded-md border border-remix/40 bg-remix/10 px-2 py-1 font-medium text-remix hover:bg-remix/20 disabled:opacity-50 pointer-coarse:min-h-11"
       >
-        <RefreshCw className={cn("h-3 w-3", busy && "animate-spin")} /> retry
+        <RefreshCw aria-hidden className={cn("h-3 w-3", busy && "animate-spin")} /> Retry
       </button>
-      <span className="font-mono text-[10px] text-muted-foreground">free — the build price covers it</span>
-    </p>
+      <span className="basis-full text-[11.5px] text-muted-foreground">{retryCostSentence(charge)}</span>
+    </div>
   );
 }
 
@@ -175,6 +215,8 @@ export function BuildSectionCard({
   state,
   text,
   canEdit,
+  charge,
+  section,
   busy,
   hasStash,
   notice,
@@ -190,6 +232,9 @@ export function BuildSectionCard({
   state: string | undefined;
   text: string;
   canEdit: boolean;
+  /** Decides the retry's cost sentence (free vs re-reserves). */
+  charge: CreatorChargeState | null;
+  section: CreatorBuildSection;
   busy: boolean;
   hasStash: boolean;
   /** Section-scoped refusal (402/429), rendered inside the card. */
@@ -245,7 +290,7 @@ export function BuildSectionCard({
       {phase === "queued" ? (
         <p className="text-[12px] leading-relaxed text-muted-foreground">{promise}</p>
       ) : phase === "failed" ? (
-        <SectionFailed onRetry={onRetry} busy={busy} />
+        <SectionFailed section={section} charge={charge} onRetry={onRetry} busy={busy} />
       ) : draft != null ? (
         <div className="flex flex-col gap-1.5">
           <Textarea

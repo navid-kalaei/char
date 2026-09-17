@@ -16,6 +16,7 @@ import {
   SectionShell,
   ShimmerLines,
 } from "./build-section-card";
+import type { CreatorChargeState } from "@/lib/characters/creator-schema";
 import type { SaveOutcome } from "./use-build-sheet";
 
 export function BuildVoiceCard({
@@ -24,6 +25,7 @@ export function BuildVoiceCard({
   alternateGreetings,
   messageExample,
   canEdit,
+  charge,
   busy,
   hasStash,
   notice,
@@ -38,6 +40,8 @@ export function BuildVoiceCard({
   alternateGreetings: string[];
   messageExample: string;
   canEdit: boolean;
+  /** Decides the retry's cost sentence (free vs re-reserves). */
+  charge: CreatorChargeState | null;
   busy: boolean;
   hasStash: boolean;
   notice?: React.ReactNode;
@@ -107,7 +111,7 @@ export function BuildVoiceCard({
           swipeable variants (◂ 1/3 ▸) + sample dialogue
         </p>
       ) : phase === "failed" ? (
-        <SectionFailed onRetry={onRetry} busy={busy} />
+        <SectionFailed section="voice" charge={charge} onRetry={onRetry} busy={busy} />
       ) : draft != null ? (
         <div
           className="flex flex-col gap-1.5"

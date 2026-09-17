@@ -33,7 +33,9 @@ import {
   buildIsWriting,
   creatorIdeaDetailWireSchema,
   type CreatorBuildSection,
+  type CreatorBuildSections,
   type CreatorCastMemberWire,
+  type CreatorChargeState,
   type CreatorDealEstimateWire,
 } from "@/lib/characters/creator-schema";
 import {
@@ -215,19 +217,43 @@ function CastMemberCard({
             </Link>
           </p>
         ) : (
-          <WritingMemberBody
-            member={member}
-            sheetHref={sheetHref}
-            onRetry={sheet.retrySection}
-            busySection={sheet.busySection}
-          />
+          <>
+            <CardFailure
+              sections={member.sections}
+              charge={member.charge}
+              busySection={sheet.busySection}
+              onRetry={sheet.retrySection}
+            />
+            <WritingMemberBody member={member} sheetHref={sheetHref} />
+          </>
         )}
       </div>
     );
   }
 
+  const noticeView = sheet.notice ? (
+    <CreatorNoticeView
+      notice={sheet.notice.body}
+      onRetry={sheet.notice.retry}
+      onDismiss={sheet.dismissNotice}
+    />
+  ) : null;
+  // A card with a failure says every refusal in its failure slot; otherwise a
+  // Ready card keeps portrait refusals ("↻ 2 more") beside the portrait, and a
+  // draft card says them under its body.
+  const failing = CREATOR_BUILD_SECTIONS.some((k) => detail.sections[k]?.state === "failed");
+
   return (
     <div className="rounded-2xl border bg-card p-5 shadow-lg sm:p-7">
+      {/* ONE failure slot for both card bodies (audit B4) — above the body, so
+          it reads the same on a draft and a ready card, avatar or not. */}
+      <CardFailure
+        sections={detail.sections}
+        charge={detail.charge}
+        busySection={sheet.busySection}
+        onRetry={sheet.retrySection}
+        notice={failing ? noticeView : null}
+      />
       {detail.status === "ready" ? (
         <BuildReady
           detail={detail}
@@ -236,18 +262,9 @@ function CastMemberCard({
           orderingPortraits={sheet.orderingPortraits}
           onOrderPortraits={sheet.orderPortraits}
           onChoosePortrait={sheet.chooseAvatar}
-          notice={
-            sheet.notice?.section === "portrait" ? (
-              <CreatorNoticeView
-                notice={sheet.notice.body}
-                onRetry={sheet.notice.retry}
-                onDismiss={sheet.dismissNotice}
-              />
-            ) : null
-          }
+          notice={!failing && sheet.notice?.section === "portrait" ? noticeView : null}
           // The workbench is the member's own page — a real navigation, so the
           // browser's back button returns here.
-          onRetryPortrait={() => sheet.retrySection("portrait")}
           onChangePortrait={() => router.push(sheetHref)}
         />
       ) : (
@@ -263,49 +280,84 @@ function CastMemberCard({
             charge: detail.charge,
           }}
           sheetHref={sheetHref}
-          onRetry={sheet.retrySection}
-          busySection={sheet.busySection}
         />
       )}
-      {/* A retry from HERE can be refused (build_busy 409, insufficient_balance
-          402, rate_limited 429). The notice was rendered only for `portrait` in
-          the `ready` branch, so those refusals would have been dropped on the
-          floor and the button would look inert. */}
-      {sheet.notice && detail.status !== "ready" ? (
-        <div className="mt-3">
-          <CreatorNoticeView
-            notice={sheet.notice.body}
-            onRetry={sheet.notice.retry}
-            onDismiss={sheet.dismissNotice}
-          />
-        </div>
+      {noticeView && !failing && detail.status !== "ready" ? (
+        <div className="mt-3">{noticeView}</div>
       ) : null}
     </div>
   );
 }
 
-/** A member still being written: portrait slot + stage strip + the door to its
- *  sheet (edit ✎, reroll ↻ and retry live THERE — this card only watches). */
+/**
+ * The card's ONE failure slot (audit B4/B7): the first failed section —
+ * portrait included — as the shared `SectionFailed` block with the one
+ * in-place retry, or the "couldn't read this build" state when the section map
+ * itself is unreadable (its own state, rule 13 — never the draft costume).
+ */
+function CardFailure({
+  sections,
+  charge,
+  busySection,
+  onRetry,
+  notice,
+}: {
+  sections: CreatorBuildSections;
+  charge: CreatorChargeState | null;
+  busySection: string | null;
+  onRetry: (section: CreatorBuildSection) => void;
+  /** A refused retry (409/402/429) — said right under the block that sent it,
+   *  full width, never in the portrait column (§3.10). */
+  notice?: React.ReactNode;
+}) {
+  if (sections.unreadable) {
+    return (
+      <p role="alert" className={cn(FAILURE_SLOT, "text-[12.5px] text-destructive")}>
+        Couldn’t read this build.{" "}
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="font-medium text-primary underline-offset-2 hover:underline pointer-coarse:min-h-11"
+        >
+          Reload
+        </button>
+      </p>
+    );
+  }
+  // The KEY, not just "is anything failed" — `retrySection` needs it, and only
+  // a `failed` section is retryable (a `pending` one 400s `invalid_section`).
+  const failed = CREATOR_BUILD_SECTIONS.find((k) => sections[k]?.state === "failed");
+  if (!failed) return null;
+  return (
+    <div className={FAILURE_SLOT}>
+      <SectionFailed
+        section={failed}
+        error={sections[failed]?.error}
+        charge={charge}
+        onRetry={() => onRetry(failed)}
+        busy={busySection === failed}
+      />
+      {notice ? <div className="mt-3">{notice}</div> : null}
+    </div>
+  );
+}
+
+const FAILURE_SLOT = "mb-4 rounded-[11px] border bg-background/40 px-3.5 py-3";
+
+/** A member's draft body: portrait slot + stage strip + the door to its sheet
+ *  (edit ✎ and reroll ↻ live THERE; the failure slot above carries retry). */
 function WritingMemberBody({
   member,
   sheetHref,
-  onRetry,
-  busySection,
 }: {
   member: CreatorCastMemberWire;
   sheetHref: string;
-  /** Retry the first failed section in place. The sheet's own retry, reused —
-   *  a dead card should not require a round trip through another page. */
-  onRetry: (section: CreatorBuildSection) => void;
-  busySection: string | null;
 }) {
   const writing = buildIsWriting(member.sections, member.charge);
   const word = buildStageWord(member.sections);
-  // The KEY, not just "is anything failed" — `retrySection` needs it, and only
-  // a `failed` section is retryable (a `pending` one 400s `invalid_section`).
-  const failedSection = CREATOR_BUILD_SECTIONS.find((k) => member.sections[k]?.state === "failed");
-  const failed = failedSection !== undefined;
-  const portraitFailed = member.sections.portrait?.state === "failed";
+  const failed = CREATOR_BUILD_SECTIONS.some((k) => member.sections[k]?.state === "failed");
+  // Failed or unreadable: the failure slot speaks; this body stays neutral.
+  const stuck = failed || member.sections.unreadable === true;
   const name = member.name || "New character";
   return (
     <div className="flex flex-row gap-4 sm:gap-6">
@@ -318,18 +370,11 @@ function WritingMemberBody({
             className="aspect-[3/4] w-full rounded-[11px] border object-cover object-top"
           />
         ) : (
-          <div
-            className={cn(
-              "flex aspect-[3/4] w-full items-center justify-center rounded-[11px] border-[1.5px] border-dashed",
-              portraitFailed
-                ? "border-destructive/40 bg-destructive/[0.06]"
-                : "bg-[radial-gradient(ellipse_at_50%_30%,hsl(var(--muted))_0%,transparent_75%)]",
-            )}
-          >
+          <div className="flex aspect-[3/4] w-full items-center justify-center rounded-[11px] border-[1.5px] border-dashed bg-[radial-gradient(ellipse_at_50%_30%,hsl(var(--muted))_0%,transparent_75%)]">
             <span
               className={cn(
                 "flex flex-col items-center gap-2 px-2 text-center text-[12px] font-medium leading-snug",
-                portraitFailed ? "text-destructive" : "text-warning",
+                writing && word ? "text-warning" : "text-muted-foreground",
               )}
             >
               {writing && word ? (
@@ -337,8 +382,8 @@ function WritingMemberBody({
                   <Loader2 className="size-4 animate-spin" aria-hidden />
                   Writing {word}…
                 </>
-              ) : portraitFailed ? (
-                "! portrait failed"
+              ) : stuck ? (
+                "no portrait yet"
               ) : (
                 "· draft"
               )}
@@ -356,21 +401,19 @@ function WritingMemberBody({
           ) : null}
         </div>
         <BuildStageStrip sections={member.sections} caption={writing} />
-        {writing ? null : (
+        {writing || stuck ? null : (
           <span className="text-[12px] leading-snug text-muted-foreground">
-            {failed ? "A section couldn't be written." : "Draft — open the sheet to finish it."}
+            Draft — open the sheet to finish it.
           </span>
         )}
-        {failedSection ? (
-          <SectionFailed onRetry={() => onRetry(failedSection)} busy={busySection === failedSection} />
-        ) : null}
         <div className="mt-auto pt-1">
           <Link
             href={sheetHref}
             className={cn(
               "inline-flex items-center gap-1.5 rounded-[10px] border px-4 py-2 text-[13px] font-medium transition-colors pointer-coarse:min-h-11",
+              // The way forward is never the destructive palette (audit §3.8).
               failed
-                ? "border-destructive/40 bg-destructive/[0.06] text-destructive hover:bg-destructive/10"
+                ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/20"
                 : "bg-background/40 text-foreground/80 hover:bg-muted/60 hover:text-foreground",
             )}
           >

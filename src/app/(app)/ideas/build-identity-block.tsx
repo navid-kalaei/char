@@ -9,7 +9,7 @@ import { useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import type { CharacterCardInputRaw } from "@/lib/characters/character-card";
-import { PLACEHOLDER_CHARACTER_NAME } from "@/lib/characters/creator-schema";
+import { PLACEHOLDER_CHARACTER_NAME, type CreatorChargeState } from "@/lib/characters/creator-schema";
 import { TagChipEditor } from "@/app/(app)/characters/tag-chips";
 import { phaseOf, SectionChrome, SectionFailed, ShimmerLines } from "./build-section-card";
 import type { SaveOutcome } from "./use-build-sheet";
@@ -30,6 +30,7 @@ export function BuildIdentityBlock({
   hook,
   tags,
   canEdit,
+  charge,
   busy,
   hasStash,
   notice,
@@ -46,6 +47,8 @@ export function BuildIdentityBlock({
   hook: string;
   tags: string[];
   canEdit: boolean;
+  /** Decides the retry's cost sentence (free vs re-reserves). */
+  charge: CreatorChargeState | null;
   busy: boolean;
   hasStash: boolean;
   notice?: React.ReactNode;
@@ -110,7 +113,7 @@ export function BuildIdentityBlock({
           onReroll={onReroll}
           onRestore={onRestore}
         />
-        <SectionFailed onRetry={onRetry} busy={busy} />
+        <SectionFailed section="identity" charge={charge} onRetry={onRetry} busy={busy} />
         {notice}
       </div>
     );

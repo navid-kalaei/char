@@ -48,7 +48,6 @@ export function BuildReady({
   onOrderPortraits,
   onChoosePortrait,
   notice,
-  onRetryPortrait,
   onChangePortrait,
 }: {
   detail: CreatorBuildDetailWire;
@@ -60,9 +59,8 @@ export function BuildReady({
   onOrderPortraits: () => void;
   onChoosePortrait: (imageId: string) => void;
   notice?: React.ReactNode;
-  /** Re-render the failed first portrait in place (the section retry). */
-  onRetryPortrait: () => void;
-  /** The workbench door — a navigation, never the retry (audit B3). */
+  /** The workbench door — a navigation, never the retry (audit B3). The
+   *  retry itself lives in the cast card's one failure slot (audit B4). */
   onChangePortrait: () => void;
 }) {
   const [publishing, setPublishing] = useState(false);
@@ -75,9 +73,9 @@ export function BuildReady({
   const loreCount = detail.lore?.entries.length ?? 0;
   const portrait = detail.sections.portrait;
   const portraitRendering = portrait?.state === "running" || portrait?.state === "pending";
-  // A failed render is its OWN state (fragility 7/13). It used to fall through
-  // to "no portrait yet" — the empty state — so a screen refusal read as "still
-  // coming" and the user waited for something that was never going to arrive.
+  // A failed render is its OWN state (fragility 7/13) — said by the cast
+  // card's failure slot above this body; here it only hides the batch strip
+  // and keeps the workbench door.
   const portraitFailed = portrait?.state === "failed";
   // While a batch is ordering/rendering the whole overlay stays up, so
   // results never land invisibly.
@@ -181,50 +179,22 @@ export function BuildReady({
               ) : null}
             </div>
           ) : (
-            <div
-              className={`flex aspect-[3/4] w-full items-center justify-center rounded-[13px] border-[1.5px] border-dashed p-4 text-center sm:aspect-auto sm:min-h-0 sm:flex-1 ${
-                portraitFailed
-                  ? "border-destructive/40 bg-destructive/[0.06]"
-                  : "bg-[radial-gradient(ellipse_at_50%_30%,hsl(var(--muted))_0%,transparent_75%)]"
-              }`}
-            >
-              {portraitFailed ? (
-                // Platform-failure framing, never a violation — the same line
-                // the studio already gives this exact code (studio-thread.tsx).
-                // "nothing extra" because the portrait is inside the flat build
-                // price: there is no separate charge to have refunded.
-                <span role="status" className="font-mono text-[10.5px] leading-relaxed text-destructive">
-                  {portrait?.error === "screen_refused"
-                    ? "this one didn’t come out usable — nothing extra was charged"
-                    : "the portrait didn’t render — nothing extra was charged"}
-                  <br />
-                  <span className="text-muted-foreground">
-                    tweak the look below and render again
-                  </span>
-                </span>
+            <div className="flex aspect-[3/4] w-full items-center justify-center rounded-[13px] border-[1.5px] border-dashed bg-[radial-gradient(ellipse_at_50%_30%,hsl(var(--muted))_0%,transparent_75%)] p-4 text-center sm:aspect-auto sm:min-h-0 sm:flex-1">
+              {portraitRendering ? (
+                <span className="font-mono text-[10.5px] text-warning">⏳ rendering — included, ~15s</span>
               ) : (
-                <span className="font-mono text-[10.5px] text-warning">
-                  {portraitRendering ? "⏳ rendering — included, ~15s" : "no portrait yet"}
-                </span>
+                <span className="font-mono text-[10.5px] text-muted-foreground">no portrait yet</span>
               )}
             </div>
           )}
-          {/* Under the portrait only the FAILED state keeps a button — it is
-              then the only way forward. Every other portrait BUTTON lives in
-              the footer bar, and the candidates ride the portrait itself. */}
+          {/* A failed portrait keeps one door under it: the workbench (the
+              retry is in the card's failure slot). Primary, never red (§3.8). */}
           {portraitFailed ? (
             <>
               <button
                 type="button"
-                onClick={onRetryPortrait}
-                className="self-center rounded-[9px] border border-remix/45 bg-remix/10 px-3 py-1.5 text-[11px] font-medium text-remix transition-colors hover:bg-remix/20 pointer-coarse:min-h-11"
-              >
-                ↻ try the portrait again
-              </button>
-              <button
-                type="button"
                 onClick={onChangePortrait}
-                className="self-center text-[11px] text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline pointer-coarse:min-h-11"
+                className="self-center text-[11px] font-medium text-primary underline-offset-2 transition-colors hover:underline pointer-coarse:min-h-11"
               >
                 Change portrait in the workbench →
               </button>

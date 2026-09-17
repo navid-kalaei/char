@@ -6,6 +6,8 @@ import {
   SUGGESTION_COST_MICRO,
   SUGGESTION_PRICE_MICRO,
   SUGGESTION_PRICES_MICRO,
+  buildHasWorkPending,
+  buildSectionsSchema,
   creatorDealEstimate,
   creatorGreetingsResultSchema,
   creatorIdentityResultSchema,
@@ -118,5 +120,34 @@ describe("creatorIdentityResultSchema age floor", () => {
     for (const age of ["16", "seventeen"]) {
       expect(creatorIdentityResultSchema.safeParse({ ...base, age }).success, age).toBe(false);
     }
+  });
+});
+
+describe("buildSectionsSchema — per-section readback (audit B7)", () => {
+  const ok = { state: "done", at: 1 };
+
+  it("drops ONE malformed section, keeps the rest, and marks the map unreadable", () => {
+    const parsed = buildSectionsSchema.parse({ identity: ok, story: { state: "pending" }, voice: ok });
+    expect(parsed).toEqual({ identity: ok, voice: ok, unreadable: true });
+  });
+
+  it("reads a clean map as-is, and ignores keys it doesn't know", () => {
+    expect(buildSectionsSchema.parse({ identity: ok, someFutureSection: { x: 1 } })).toEqual({ identity: ok });
+    expect(buildSectionsSchema.parse({})).toEqual({});
+  });
+
+  it("marks a non-object map unreadable rather than an empty build", () => {
+    expect(buildSectionsSchema.parse("garbage")).toEqual({ unreadable: true });
+    expect(buildSectionsSchema.parse(null)).toEqual({ unreadable: true });
+  });
+
+  it("keeps the marker across the server → wire → client re-parse", () => {
+    const server = buildSectionsSchema.parse({ identity: ok, story: { state: "bogus", at: 1 } });
+    const client = buildSectionsSchema.parse(JSON.parse(JSON.stringify(server)));
+    expect(client).toEqual({ identity: ok, unreadable: true });
+  });
+
+  it("keeps a watcher watching an unreadable build", () => {
+    expect(buildHasWorkPending({ unreadable: true }, "settled")).toBe(true);
   });
 });

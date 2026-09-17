@@ -131,7 +131,7 @@ export function BuildPortraitRail({
               couldn’t load the portraits — retrying
             </p>
           ) : phase === "failed" ? (
-            <SectionFailed onRetry={onRetry} busy={busyRetry} />
+            <SectionFailed section="portrait" error={detail.sections.portrait?.error} charge={detail.charge} onRetry={onRetry} busy={busyRetry} />
           ) : firstRendering ? (
             <span className="font-mono text-[10.5px] text-warning">
               ⏳ rendering — included, ~15s
@@ -142,7 +142,7 @@ export function BuildPortraitRail({
         <>
           <PortraitCandidateGrid detail={detail} images={images} onChoose={onChoose} />
           <BatchShortNotice detail={detail} />
-          {phase === "failed" ? <SectionFailed onRetry={onRetry} busy={busyRetry} /> : null}
+          {phase === "failed" ? <SectionFailed section="portrait" error={detail.sections.portrait?.error} charge={detail.charge} onRetry={onRetry} busy={busyRetry} /> : null}
           <LookLine look={detail.look} pinned={detail.visualPinned} pronouns={detail.character.pronouns} onSave={onSaveLook} />
         </>
       )}

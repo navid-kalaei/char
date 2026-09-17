@@ -287,15 +287,33 @@ export const creatorSectionSchema = z.object({
 });
 export type CreatorSection = z.infer<typeof creatorSectionSchema>;
 
-/** `creator_build.sections` JSONB readback boundary. `partialRecord`, NOT
- *  `record`: zod 4 makes an enum-keyed record EXHAUSTIVE, and a build in flight
- *  has only the sections that have started. `.catch({})` so a row written by a
- *  future slice with an unknown key degrades to "no section info" rather than
- *  failing the whole read. */
+/** A section map the readback could not fully read. The marker is a KEY on the
+ *  map (not a side channel) so it survives the server → wire → client
+ *  re-parse; nothing writes a whole map back (writes are jsonb `||` patches),
+ *  so it never lands in the row. */
+export type CreatorBuildSections = Partial<Record<CreatorBuildSection, CreatorSection>> & {
+  unreadable?: true;
+};
+
+/** `creator_build.sections` JSONB readback boundary. Parsed PER SECTION (audit
+ *  B7): one malformed section is dropped and the rest kept, and the map is
+ *  marked `unreadable` — it used to be a whole-map `.catch({})`, so one bad
+ *  section wiped every pill and the card read as an abandoned draft (rule 7).
+ *  Unknown keys (a future slice's section) are ignored, not unreadable. */
 export const buildSectionsSchema = z
-  .partialRecord(z.enum(CREATOR_BUILD_SECTIONS), creatorSectionSchema)
-  .catch({});
-export type CreatorBuildSections = z.infer<typeof buildSectionsSchema>;
+  .record(z.string(), z.unknown())
+  .catch({ unreadable: true })
+  .transform((raw): CreatorBuildSections => {
+    const out: CreatorBuildSections = {};
+    let unreadable = raw.unreadable === true;
+    for (const key of CREATOR_BUILD_SECTIONS) {
+      if (raw[key] === undefined) continue;
+      const parsed = creatorSectionSchema.safeParse(raw[key]);
+      if (parsed.success) out[key] = parsed.data;
+      else unreadable = true;
+    }
+    return unreadable ? { ...out, unreadable: true } : out;
+  });
 
 /** `creator_suggestion.tags` JSONB readback boundary — the 2-3 flavor chips. */
 export const suggestionTagsSchema = z.array(z.string()).catch([]);
@@ -403,6 +421,10 @@ export function buildHasWorkPending(
   sections: CreatorBuildSections,
   charge: CreatorChargeState | null,
 ): boolean {
+  // An unreadable map can't say it is finished — keep watching rather than
+  // silently stop on a row we couldn't read (B7).
+  // ponytail: a truly corrupt row polls for as long as the page is open.
+  if (sections.unreadable) return true;
   const portrait = sections.portrait?.state;
   if (portrait === "running") return true;
   // A pending portrait on a STALLED build (a text section failed, nothing
