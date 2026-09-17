@@ -58,7 +58,7 @@ into sessions and records what each one left behind.
 | 4 | Honest waiting | §3.4 §3.5 §4 (creator-cast:122,314) | Sonnet 5 | medium | /feature | ✅ |
 | 5 | Navigation + one poller | §3.6 §3.7 §3.11 B10 B11 | Opus 5 | medium | /feature | ⬜ |
 | 6 | Sheet rail cap + popover primitive | B9 §4 (build-section-card, build-portrait-rail) | Sonnet 5 | medium | /feature | ✅ |
-| 7 | Data sweeps + ops runbook | B5 B1-population B12-population | Sonnet 5 | medium | delegate | ⬜ |
+| 7 | Data sweeps + ops runbook | B5 B1-population B12-population | Sonnet 5 | medium | delegate | ✅ |
 | 8 | End-to-end verification + audit close-out | all | Opus 5 | medium | delegate | ⬜ |
 | 9 | Suggestion deal margin (aside) | B13 | Opus 5 | medium | /feature | ⬜ |
 
@@ -620,7 +620,7 @@ Landed on main in `17cc8a7d7` (`479c03b47` rail cap, `91ec57b8d` Radix restore m
 
 ---
 
-## Session 7 — Data sweeps + ops runbook (B5, B1/B12 populations) — ⬜
+## Session 7 — Data sweeps + ops runbook (B5, B1/B12 populations) — ✅
 
 **Model:** Sonnet 5 · **Effort:** medium · **Mode:** delegate ·
 **Skills:** none beyond the Agent tool (subagents: `general-purpose`, `git-committer`)
@@ -687,7 +687,12 @@ and push the doc updates. Report honestly what is tested vs not.
 
 **Leftovers:**
 
-- _(not started)_
+- Shipped (`91b3cab84`, `308894c25`, `f77298036`, `9ccb6cfd6`, merged `6566ccec2`): `flipReadyIfSettled`, `npm run ops:cast-sweep` (logic in `src/lib/characters/creator-cast-sweep.ts`), suite `sweep(dry|apply)` in `creator-build-tests.ts` (294/294), runbook item in deployment.md §0.
+- **Staging/prod: not run.** No host access this session. Run the read-only sweep after the next deploy and record the counts here. The prod run line uses the `docker run … node:20-alpine` one-off wrapper; `docker exec char-app` cannot work (standalone bundle, no `scripts/`). That wrapper has not been exercised with this script on a real host.
+- Dev: read-only run lists 86 rows (28 frozen to `quick`, 74 oversize seeds, 0 ready-gate drafts), all "portrait done, no action". `--apply` NOT run on dev (nothing to re-render → no spend). `viscastabzzz` is not listed (empty sections, no model/seed — outside the population); the audit's §6 query-3 count of 4 was an undercount (corrected there).
+- A B5 row whose portrait retry fails again is flipped by the build pass itself (in-pass gate), not by `flipReadyIfSettled`; both go through `flipReadyAndNotify`. `flipReadyIfSettled` alone is proven by the unit checks.
+- `--apply` drives `runDueCreatorBuilds` + `sweepImageRenderTasks` itself (lease-safe); that drain is global, so a `--user` run can also advance other users' already-due builds. A user with many failed rows can hit the build tap brake → `retry refused: rate_limited`, re-run later.
+- Housekeeping: `test:db-residue` initially failed on 344 `usage_event` rows from 2026-09-07 bench/eval users (not this suite); cleared with `npm run test:db-residue -- --sweep`. Removed a stale `.next/dev/types` (pointed at the pre-`(index)` cast page; no dev server was running).
 
 ---
 

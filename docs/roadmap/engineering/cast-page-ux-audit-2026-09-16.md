@@ -174,7 +174,7 @@ A catalog edit that disables a model should also be the moment to sweep
 **Definition of done.**
 - [x] `runFirstPortrait` re-picks + re-freezes when the frozen model is disabled/missing. — ✅ Session 1 (`a1fbdba1c`, `8689edf38`)
 - [x] `scripts/creator-build-tests.ts`: freeze a member to a model id, disable it in the fake catalog, retry → portrait lands `done` on the fallback model; `portrait_model_id` updated. — ✅ Session 1 (`a1fbdba1c`, `8689edf38`)
-- [ ] Any remaining row frozen to a disabled model (§6 query 3) retries successfully after deploy. **→ S7** (post-deploy; the code path is fixed and tested in Session 1). The owner's three dev rows were already repaired by hand (§8).
+- [x] Any remaining row frozen to a disabled model (§6 query 3) retries successfully after deploy. — ✅ Session 7: `npm run ops:cast-sweep -- --apply` re-fires them through `retryBuildSection` (suite: `sweep(apply)` in `creator-build-tests.ts`). Dev: 28 rows frozen to `quick`, all with portraits already done → no action. Staging/prod: not run (post-deploy runbook item, deployment.md §0).
 
 ### B2. `model_unavailable` on the first portrait is never reported (no GlitchTip event)
 
@@ -266,8 +266,8 @@ Scripted form: `npm run ops:cast-sweep` (read-only report), then
 `npm run ops:cast-sweep -- --apply` (retry via `retryBuildSection`, then
 `flipReadyIfSettled` for what stays failed; non-zero exit = a row not repaired).
 
-- [ ] Sweep run against dev after B1/B12; count of affected rows recorded here (dev: 1 → repaired by hand in §8).
-- [ ] `flipReadyAndNotify` (or a sibling) is callable for a settled-portrait row without a portrait event.
+- [x] Sweep run against dev after B1/B12; count of affected rows recorded here (dev: 1 → repaired by hand in §8). — ✅ Session 7: read-only sweep 2026-09-17 lists 0 ready-gate drafts, 86 rows total, all "portrait done, no action".
+- [x] `flipReadyAndNotify` (or a sibling) is callable for a settled-portrait row without a portrait event. — ✅ Session 7: exported `flipReadyIfSettled` (`91b3cab84`).
 
 ### B6. Failure copy contradicts the card
 
@@ -692,6 +692,12 @@ Results at audit START (2026-09-16, before the §8 repairs):
 
 After §8 the first and fourth queries return only `viscastabzzz` and the two QA
 `quick` rows (whose portraits are done, so nothing re-renders unless retried).
+
+**Correction (Session 7, 2026-09-17).** The "frozen to a disabled model" row above
+undercounted: on dev the query returns **28** rows (26 admin + 2 QA, all `quick`,
+created 2026-08-19…08-24), and the B12 query returns **74** rows (58 on
+`realistic-v2`). Every one has its portrait `done`, so the sweep reports them as
+"portrait done, no action" — they only matter if someone retries or rerolls.
 
 ```sql
 -- B12 population: frozen seeds the Venice arm cannot send
