@@ -16,7 +16,7 @@ import { creatorIdeaCastUrl, creatorIdeaUrl, creatorIdeasUrl } from "@/lib/app-u
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { creatorDealAcceptedWireSchema } from "@/lib/characters/creator-schema";
 import { BalanceResponseSchema, RateLimitedBodySchema } from "@/lib/validators";
-import { usdFromMicro } from "@/components/images/price";
+import { usdFromMicro, usdRoughFromMicro } from "@/components/images/price";
 import { GenerationFailed, InsufficientBalance } from "@/components/images/image-states";
 import { BILLING_BALANCE_API, IDEAS_API, castMemberApi, ideaApi, ideaDealApi } from "@/lib/api-urls";
 
@@ -70,16 +70,32 @@ export function Price({ micro }: { micro: number }) {
   );
 }
 
+/**
+ * The ESTIMATE twin of `Price`: same green mono figure, `usdRoughFromMicro` —
+ * two decimals and a `~`, because a cost-plus charge has no fourth decimal to
+ * be precise about. No ✦: the glyph is the design's money mark on an exact
+ * figure, and beside a `~` it made three symbols of one phrase. Every
+ * before-the-tap quote on a cost-plus action renders THROUGH this, so the rule
+ * lives in one place instead of at each call site.
+ */
+export function RoughPrice({ micro }: { micro: number }) {
+  return <span className="font-mono font-bold text-success">{usdRoughFromMicro(micro)}</span>;
+}
+
 /** The ONE "deal more" label — the index row, the idea page and the cast page
  *  all spend through `dealIdea`, so they quote it in the same words from the
  *  same estimate (audit §3.7). Null = the estimate hasn't loaded: no figure,
- *  never "$0.00" (rule 13). */
-export function DealMoreLabel({ micro }: { micro: number | null }) {
-  return micro == null ? (
-    <>＋ more</>
-  ) : (
+ *  never "$0.00" (rule 13). `count` is how many cards the figure buys. */
+export function DealMoreLabel({ micro, count }: { micro: number | null; count?: number }) {
+  return (
     <>
-      ＋ more · est. <Price micro={micro} />
+      {count == null ? "More" : `${count} more`}
+      {micro == null ? null : (
+        <>
+          {" "}
+          <RoughPrice micro={micro} />
+        </>
+      )}
     </>
   );
 }

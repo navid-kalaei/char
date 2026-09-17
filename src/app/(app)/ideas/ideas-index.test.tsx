@@ -1,5 +1,5 @@
 // The ideas index (/ideas). Load-bearing: a row with no cast has no cast door
-// (audit B10), and the "＋ more" label is the ONE `DealMoreLabel` every deal
+// (audit B10), and the "More" label is the ONE `DealMoreLabel` every deal
 // button shares (audit §3.7) — three surfaces, one set of words, one estimate.
 
 import { readFileSync } from "node:fs";
@@ -8,7 +8,7 @@ import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { IdeasIndex } from "./ideas-index";
 import { creatorIdeaCastUrl, creatorIdeaUrl } from "@/lib/app-urls";
-import { usdFromMicro } from "@/components/images/price";
+import { usdRoughFromMicro } from "@/components/images/price";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
@@ -55,8 +55,8 @@ describe("the ideas index", () => {
 
   it("quotes the hand's estimate (price × cap) on every row", () => {
     render(<IdeasIndex />);
-    for (const b of screen.getAllByRole("button", { name: /＋ more · est\./ })) {
-      expect(b).toHaveTextContent(usdFromMicro(5_000 * 4));
+    for (const b of screen.getAllByRole("button", { name: /4 more/ })) {
+      expect(b).toHaveTextContent(usdRoughFromMicro(5_000 * 4));
     }
   });
 

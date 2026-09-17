@@ -8,7 +8,7 @@
 //     its sheet; the moment its detail reads ready the SAME card becomes the
 //     full Ready card (Start chat, publish corner). The page itself never
 //     navigates on a poll.
-//   • "＋ more suggestions" spends money through the same `dealIdea` path Spark
+//   • "more suggestions" spends money through the same `dealIdea` path Spark
 //     uses, and a 409 (a deal already in flight) is a SUCCESS: cards are coming.
 //   • `buildIsWriting` separates "still being written" from an abandoned DRAFT —
 //     `status: "draft"` alone cannot, and a wrong answer either spins forever or
@@ -26,7 +26,7 @@ import {
   buildIsWriting,
   buildSectionsSchema,
 } from "@/lib/characters/creator-schema";
-import { usdFromMicro } from "@/components/images/price";
+import { usdFromMicro, usdRoughFromMicro } from "@/components/images/price";
 import { BuildStageStrip, buildStageWord } from "@/components/creator/build-stage-strip";
 import { BILLING_BALANCE_API, ideaWatchApi } from "@/lib/api-urls";
 
@@ -564,15 +564,16 @@ describe("navigation + ONE poller (audit §3.6, §3.11, B11)", () => {
   });
 });
 
-describe("＋ more suggestions on this idea", () => {
+describe("more suggestions on this idea", () => {
   it("deals through the shared path and lands on the idea page, where picking is priced", async () => {
     wireReadyMaren();
     render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
-    // The tap spends and then leaves — the button says both BEFORE the tap
-    // (audit §3.7): the hand's estimate (1_400 × 6), and where the cards land.
-    const deal = screen.getByRole("button", { name: /＋ more · est\./ });
-    expect(deal).toHaveTextContent(usdFromMicro(1_400 * 6));
-    expect(screen.getByText(/new suggestions, on the idea page/i)).toBeInTheDocument();
+    // The tap spends and then leaves — the button itself says both BEFORE the
+    // tap (audit §3.7): how many cards and what they cost (1_400 × 6), and
+    // where they land. ONE price on the button, no second figure beside it.
+    const deal = screen.getByRole("button", { name: /6 more/ });
+    // Sub-cent: "<$0.01", never a rounded "$0.00" (rule 13).
+    expect(deal).toHaveTextContent(usdRoughFromMicro(1_400 * 6));
     expect(screen.queryByText(/free to meet/i)).not.toBeInTheDocument();
     fireEvent.click(deal);
     await waitFor(() => expect(push).toHaveBeenCalledWith(`/ideas/${IDEA}`));
@@ -589,7 +590,7 @@ describe("＋ more suggestions on this idea", () => {
     wireReadyMaren();
     apiSend.mockRejectedValue(new ApiError(409, "A deal is already running.", undefined));
     render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
-    fireEvent.click(screen.getByRole("button", { name: /＋ more/ }));
+    fireEvent.click(screen.getByRole("button", { name: /6 more/ }));
     await waitFor(() => expect(push).toHaveBeenCalledWith(`/ideas/${IDEA}`));
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
@@ -600,7 +601,7 @@ describe("＋ more suggestions on this idea", () => {
       new ApiError(402, "Insufficient balance", undefined, { requiredMicro: 1_400 }),
     );
     render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
-    fireEvent.click(screen.getByRole("button", { name: /＋ more/ }));
+    fireEvent.click(screen.getByRole("button", { name: /6 more/ }));
     await waitFor(() => expect(screen.getByText(/1 suggestion needs/i)).toBeInTheDocument());
     // The cast it refused to grow is still on screen (fragility rules 7 + 13).
     expect(screen.getByRole("heading", { name: "Maren Voss" })).toBeInTheDocument();

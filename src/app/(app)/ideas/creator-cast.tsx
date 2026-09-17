@@ -18,7 +18,7 @@
 //     (B11). A draft card renders from that read alone; a ready card reads its
 //     own detail ONCE and again only when the idea read says it moved.
 //
-// "＋ more" deals through `dealIdea`, the same money path the index row and
+// "More" deals through `dealIdea`, the same money path the index row and
 // the idea page use — one implementation, one balance gate, one label.
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -50,7 +50,6 @@ import {
   CreatorCrumbs,
   CreatorNoticeView,
   DealMoreLabel,
-  Price,
   creatorNotice,
   dealIdea,
   type CreatorNotice,
@@ -490,7 +489,8 @@ function WritingMemberBody({
 /** The "deal more" CTA — a real button in the HEADER row beside the cast
  *  count, not buried under N full-width member cards. It spends (a hand of
  *  suggestions, cost-plus) and then opens the idea page, so it says both BEFORE
- *  the tap, in the index's and the idea page's words (audit §3.7). */
+ *  the tap, in the idea page's words (audit §3.7) — and it shows the ONE price
+ *  it charges, nothing else's. */
 function MoreSuggestionsCard({
   estimate,
   busy,
@@ -501,7 +501,7 @@ function MoreSuggestionsCard({
   onDeal: () => void;
 }) {
   return (
-    <div className="flex max-w-full shrink-0 flex-col items-start gap-1.5 sm:items-end">
+    <div className="flex max-w-full shrink-0 items-start sm:justify-end">
       <button
         type="button"
         disabled={busy}
@@ -517,14 +517,14 @@ function MoreSuggestionsCard({
         ) : (
           <Sparkles className="size-4" aria-hidden />
         )}
-        <span>
-          {busy ? "Dealing…" : <DealMoreLabel micro={estimate.priceMicro * estimate.cap} />}
+        <span className="text-left">
+          {busy ? (
+            "Dealing…"
+          ) : (
+            <DealMoreLabel micro={estimate.priceMicro * estimate.cap} count={estimate.cap} />
+          )}
         </span>
       </button>
-      <span className="text-xs text-muted-foreground">
-        {estimate.cap} new suggestions, on the idea page · <Price micro={estimate.buildPriceMicro} /> to
-        build one
-      </span>
     </div>
   );
 }

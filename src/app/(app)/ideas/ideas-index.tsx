@@ -63,7 +63,7 @@ export function IdeasIndex() {
   const dealMicro =
     data?.estimate != null ? data.estimate.priceMicro * data.estimate.cap : null;
 
-  /** "＋ more" straight off a row — deal a hand and open the idea. A deal
+  /** "More" straight off a row — deal a hand and open the idea. A deal
    *  already in flight (409) is a SUCCESS: cards are on their way. */
   const dealMore = useCallback(
     async (idea: CreatorIdeaWire) => {
@@ -197,7 +197,11 @@ export function IdeasIndex() {
                   onClick={() => void dealMore(idea)}
                   className="shrink-0 whitespace-nowrap rounded-lg border bg-card px-3 py-1.5 text-[11.5px] transition-colors hover:bg-accent disabled:opacity-50 pointer-coarse:min-h-11"
                 >
-                  {busyRef === idea.ref ? "dealing…" : <DealMoreLabel micro={dealMicro} />}
+                  {busyRef === idea.ref ? (
+                    "dealing…"
+                  ) : (
+                    <DealMoreLabel micro={dealMicro} count={data?.estimate?.cap} />
+                  )}
                 </button>
               </div>
             );
