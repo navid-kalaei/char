@@ -432,6 +432,14 @@ describe("the portrait rail", () => {
     expect(screen.queryByText("✓ written")).not.toBeInTheDocument();
   });
 
+  it("strips an inline <START> separator from the sample dialogue", () => {
+    const d = detailWire();
+    wire({ ...d, character: { ...d.character, messageExample: "<START>{{user}}: Hello.\n<START>\n{{char}}: Go away." } });
+    renderSheet();
+    expect(screen.queryByText(/<START>/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Maren Voss: Go away\./)).toBeInTheDocument();
+  });
+
   it("marks the chosen candidate and posts the avatar switch on tap", async () => {
     wire(detailWire());
     responses[IMAGES_KEY] = { data: { images: [image("img-1", "hash-1"), image("img-2", "hash-2")] } };

@@ -65,6 +65,9 @@ export function BuildVoiceCard({
   const [rawIdx, setIdx] = useState(0);
   const idx = Math.min(rawIdx, count - 1);
   const shown = greetings[idx] ?? "";
+  // <START> is SillyTavern's example separator — markup, not dialogue — and
+  // may sit inline ("<START>{{user}}: …"), not only on its own line.
+  const sampleDialogue = messageExample.replace(/<START>[ \t]*\n?/gi, "\n").trim();
 
   const [draft, setDraft] = useState<{ greeting: string; example: string } | null>(null);
   const [issue, setIssue] = useState<string | null>(null);
@@ -85,8 +88,12 @@ export function BuildVoiceCard({
             alternateGreetings: alternateGreetings.map((g, i) => (i === idx - 1 ? d.greeting : g)),
             messageExample: d.example,
           };
-    const out = await onCommit(patch);
-    committing.current = false;
+    let out: SaveOutcome;
+    try {
+      out = await onCommit(patch);
+    } finally {
+      committing.current = false;
+    }
     if (out.ok) {
       setDraft(null);
       setIssue(null);
@@ -179,14 +186,13 @@ export function BuildVoiceCard({
               </span>
             </div>
           ) : null}
-          {messageExample && phase === "done" ? (
+          {sampleDialogue && phase === "done" ? (
             <div className="flex flex-col gap-1 border-t pt-2">
               <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
                 sample dialogue
               </span>
               <p className="line-clamp-4 whitespace-pre-wrap font-mono text-[11.5px] leading-relaxed text-foreground/75">
-                {/* <START> is SillyTavern's example separator — markup, not dialogue. */}
-                {applyTemplating(messageExample.replace(/^<START>[ \t]*$\n?/gim, "").trim(), template.char, template.user)}
+                {applyTemplating(sampleDialogue, template.char, template.user)}
               </p>
             </div>
           ) : null}
