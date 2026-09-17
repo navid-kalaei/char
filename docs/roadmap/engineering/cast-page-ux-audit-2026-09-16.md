@@ -44,7 +44,7 @@ Files:
 
 | Concern | File |
 |---|---|
-| Page (server, gates inherited from `(app)/layout.tsx`) | `src/app/(app)/ideas/[ideaRef]/cast/page.tsx` |
+| Page (server, gates inherited from `(app)/layout.tsx`) | `src/app/(app)/ideas/[ideaRef]/cast/(index)/page.tsx` (404 lookup in its `layout.tsx`, above the `loading.tsx` skeleton) |
 | Cast page body (client) | `src/app/(app)/ideas/creator-cast.tsx` — `CreatorCast` → N × `CastMemberCard` → `BuildReady` (ready) or `WritingMemberBody` (draft) |
 | Ready card (§05) | `src/app/(app)/ideas/build-ready.tsx` |
 | Stage strip (pills + bar) | `src/components/creator/build-stage-strip.tsx` |
@@ -449,6 +449,24 @@ an elapsed timer that flips to "taking longer than usual — you can start chatt
 meanwhile" past ~60 s, and NO duration promise. Honour `prefers-reduced-motion`
 (globals.css L244 already has the media block; use `motion-reduce:animate-none`).
 
+**Resolved — Session 4 (`a9dd33d9f`, `eaf8fd63c`):** a draft whose text is all done and whose
+portrait is still coming shows a shimmering 3:4 slot saying "Painting the
+portrait…", the caption "Written — the portrait is still painting. Read them on
+the sheet meanwhile." and a "read their sheet →" door; "· draft" and "Draft —
+open the sheet to finish it" now only appear on an abandoned draft. The stage
+sentence names what is actually running ("Writing their story…", "Writing
+description, story, lore…", "Writing 5 sections…"); the "N of 6" counter is
+gone. After 60 s from the portrait section's `at`, the slot and caption say
+"Taking longer than usual". The Ready card (a born character, e.g. a portrait
+retry) adds "— you can start chatting meanwhile"; a draft cannot be chatted
+with, so it only points to the sheet. No duration promise is left anywhere
+("~15s" is also gone from the sheet rail). The one timer is cleared on unmount
+(unit-tested). The shimmer carries `motion-reduce:animate-none`, and the
+compiled `@media (prefers-reduced-motion: reduce)` rule was confirmed in the
+live stylesheet (browse cannot emulate the media feature). Evidence:
+`s4-desktop-painting-and-slow-ready.png` (draft at ~20 s + Ready at 90 s),
+`s4-mobile-draft-painting-slow.png` (draft at 90 s, 390 px).
+
 ### 3.5 Every load flashes the writing costume, and the page has no skeleton
 
 `CreatorCast` renders a bare "Loading…" paragraph (creator-cast.tsx L122) until the
@@ -463,6 +481,19 @@ occurs at all. The user-visible problem is the bare "Loading…" string, not the
 flash. Give the page a skeleton matching the card geometry (the idea read
 includes `characterRef`/`status`, so the placeholder can pick the Ready
 silhouette).
+
+**Resolved — Session 4 (`a9dd33d9f`, `eaf8fd63c`):** the bare "Loading…" is replaced by
+`CastPageSkeleton` (header + one Ready-shaped card), which is used by the client
+while the idea read loads and by the new route `loading.tsx`. A ready member
+whose detail hasn't landed renders `ReadyCardSkeleton` (name + avatar from the
+idea read, shimmer for the rest), never the draft body. The page moved to
+`cast/(index)/`, and its unknown-idea `notFound()` moved into
+`cast/(index)/layout.tsx`, above the skeleton's Suspense boundary. Probed: an
+unknown idea is still a real 404, an unknown member 404, signed out 307
+(route-guard's loading/404 check passes). The route skeleton was confirmed in
+the streamed SSR HTML only: dev does not prefetch, so a soft navigation never
+showed it. Evidence: `s4-desktop-page-skeleton.png` (idea read held open),
+`s4-desktop-ready-skeleton.png` (member details held open).
 
 ### 3.6 Breadcrumbs point the wrong way
 
@@ -539,8 +570,8 @@ expand.
 
 ```
 ## src/app/(app)/ideas/creator-cast.tsx
-creator-cast.tsx:314 - <img> without width/height (CLS when the avatar lands)
-creator-cast.tsx:122 - "Loading…" text, no skeleton; page has no loading.tsx
+creator-cast.tsx:314 - <img> without width/height (CLS when the avatar lands)  ✅ S4
+creator-cast.tsx:122 - "Loading…" text, no skeleton; page has no loading.tsx  ✅ S4
 creator-cast.tsx:372 - destructive palette on a non-destructive navigation ("open the sheet")
 creator-cast.tsx:133 - back link leaves the idea (IDEA_NEW_PATH), no breadcrumb to /ideas/<ref>
 

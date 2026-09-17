@@ -55,7 +55,7 @@ into sessions and records what each one left behind.
 | 1 | Make retry work | B1 B2 B3 B12 | Opus 5 | high | plan mode → /feature | ✅ |
 | 2 | One failure block, one slot | B4 B6 B7 §3.8 | Sonnet 5 | medium | /feature | ✅ |
 | 3 | Ready card as a character card | §3.1 §3.2 §3.3 §3.9 §3.10 B8 §4 (build-ready) | Fable 5.1 | high | plan mode → /feature | ✅ |
-| 4 | Honest waiting | §3.4 §3.5 §4 (creator-cast:122,314) | Sonnet 5 | medium | /feature | ⬜ |
+| 4 | Honest waiting | §3.4 §3.5 §4 (creator-cast:122,314) | Sonnet 5 | medium | /feature | ✅ |
 | 5 | Navigation + one poller | §3.6 §3.7 §3.11 B10 B11 | Opus 5 | medium | /feature | ⬜ |
 | 6 | Sheet rail cap + popover primitive | B9 §4 (build-section-card, build-portrait-rail) | Sonnet 5 | medium | /feature | ⬜ |
 | 7 | Data sweeps + ops runbook | B5 B1-population B12-population | Sonnet 5 | medium | delegate | ⬜ |
@@ -381,7 +381,7 @@ honestly what is tested vs not.
 
 ---
 
-## Session 4 — Honest waiting (§3.4 §3.5 §4 creator-cast:122,314) — ⬜
+## Session 4 — Honest waiting (§3.4 §3.5 §4 creator-cast:122,314) — ✅
 
 **Model:** Sonnet 5 · **Effort:** medium · **Mode:** /feature ·
 **Skills:** `feature`, `web-design-guidelines`, `vercel-react-best-practices`, `browse`
@@ -455,7 +455,13 @@ honestly what is tested vs not.
 
 **Leftovers:**
 
-- _(not started)_
+- Shipped in `a9dd33d9f`, `eaf8fd63c`. No spend: states were seeded in SQL on `n73vncrutcjr` (draft, portrait running at −5 s, then −90 s) and `5gn9kuw2naat` (ready, portrait running at −90 s), with their card `avatar_hash` nulled. All four rows were restored from a backup and read back.
+- The S3 leftover routed here is closed: the rail's "~15s" placeholders are gone (`build-portrait-rail.tsx`).
+- **Route move:** a `loading.tsx` above `cast/page.tsx` and `[memberRef]/page.tsx` would turn their 404s into 200s (route-guard check). The page now lives in `cast/(index)/`, and the 404 lives in its `layout.tsx`. `resolveIdeaRef` therefore runs twice per load (layout + page; `ponytail:` note). Add `React.cache` only if a trace shows it.
+- Not verified live: the route-level `loading.tsx` during a real soft navigation (dev never prefetches; confirmed only in the streamed SSR HTML), and reduced motion rendered under emulation (`Emulation.setEmulatedMedia` is not on the browse CDP allowlist; the compiled media rule was asserted instead).
+- A stale generated file, `.next/dev/types/validator.ts` (from the owner's `.next` dev dir, not running), still references the old `cast/page.js`, so `npm run typecheck` reports one error until the next `next dev` on `.next` regenerates it. Every other file typechecks clean.
+- The 41-portraits chip shows on a Ready card whose avatar is null (seen only with the seeded null avatar). It's harmless but untested; it's the rail cap's territory. **→ S6**
+- The painting state's slot and caption both say "Taking longer than usual" past 60 s (the slot is the state, the caption the explanation). Trim one if it reads as repetitive.
 
 ---
 
