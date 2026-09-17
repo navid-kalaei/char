@@ -34,12 +34,18 @@
 //   npm run test:creator-build
 
 import path from "node:path";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { register } from "node:module";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
 import { MARGIN_TARGET } from "../src/lib/billing/margin-policy.ts";
 import { blueprintDriftWarnings } from "../src/lib/characters/creator-schema.ts";
 ensureDatabaseUrl();
+// Observe reportError (audit B2): must be registered before the dynamic imports.
+register("./stubs/sentry-spy-hook.mjs", import.meta.url);
+type SpiedReport = { err: unknown; tags?: { scope?: string }; extra?: Record<string, unknown>; level?: string };
+const spied = (scope: string): SpiedReport[] =>
+  ((globalThis as { __sentrySpy?: SpiedReport[] }).__sentrySpy ?? []).filter((r) => r.tags?.scope === scope);
 // Must be set before the modules that read them are imported. The tiny fake
 // cost keeps 6 stages + a portrait under the flat price, so the negative-margin
 // anomaly (real plumbing, fake economics) stays quiet.
@@ -67,7 +73,7 @@ writeFileSync(
     // The fake render never reads the key, but the credential the model names
     // must EXIST — modelsMissingCredential() rejects a dangling reference on
     // every catalog write path (the guard this fixture's own leak motivated).
-    "credentials: { novita: fake-build-test-key }",
+    "credentials: { novita: fake-build-test-key, venice: fake-build-test-key }",
     "catalog:",
     "  - id: buildtest",
     "    name: Build Test Model",
@@ -83,6 +89,38 @@ writeFileSync(
     "      credential: novita",
     "      checkpoint: build-test.safetensors",
     "      params: { width: 832, height: 1216, steps: 32, guidance: 6, sampler: DPM++ 2M Karras }",
+    // §4f: a RETIRED model a legacy member is still frozen to (audit B1)…
+    "  - id: buildtest-retired",
+    "    name: Retired Build Model",
+    "    hintTag: photorealistic",
+    "    enabled: false",
+    "    tier: standard",
+    `    priceMicroPerImage: ${IMG_PRICE}`,
+    `    costMicroPerImage: ${IMG_COST}`,
+    "    promptFormat: prose",
+    "    explicitCapable: true",
+    "    backend:",
+    "      provider: novita",
+    "      credential: novita",
+    "      checkpoint: retired.safetensors",
+    "      params: { width: 832, height: 1216, steps: 32, guidance: 6, sampler: DPM++ 2M Karras }",
+    // …and a Venice row (the narrowest seed range — audit B12). `ultra`, so the
+    // standard-tier pick every other section relies on stays `buildtest`.
+    "  - id: buildtest-venice",
+    "    name: Venice Build Model",
+    "    hintTag: photorealistic",
+    "    enabled: true",
+    "    tier: ultra",
+    `    priceMicroPerImage: ${IMG_PRICE}`,
+    `    costMicroPerImage: ${IMG_COST}`,
+    "    promptFormat: prose",
+    "    explicitCapable: true",
+    "    capabilities: []",
+    "    backend:",
+    "      provider: venice",
+    "      credential: venice",
+    "      checkpoint: lustify-v8",
+    "      params: { width: 832, height: 1216, steps: 30, guidance: 6, sampler: DPM++ 2M Karras }",
   ].join("\n"),
 );
 process.env.CHAR_IMAGE_MODELS_CONFIG = IMG_YAML;
@@ -169,6 +207,7 @@ async function main() {
   const lorebooks = await import("../src/lib/lorebooks/lorebooks.ts");
   const imageLib = await import("../src/lib/images/library.ts");
   const catalog = await import("../src/lib/images/image-catalog.ts");
+  const { SEED_MAX } = await import("../src/lib/images/providers/contract.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
   await wipeUsers(pgPool, [USER_A, USER_B, USER_C, USER_D, USER_E]);
 
@@ -858,6 +897,132 @@ async function main() {
       "portrait-gate: avatar applied by the retried render",
       Boolean((await chars.getCharacterById(USER_A, bP.lineageId))?.avatarHash),
     );
+  }
+
+  // --- 4f. A retry on a RETIRED model / an oversize legacy seed (audit B1/B2/B12)
+  // A member frozen to a model that was later disabled used to fail its retry
+  // in <10 ms forever, silently; a seed minted under the old 2**31-1 ceiling
+  // 400s on Venice forever. Both must now render — and ops must hear about it.
+  {
+    const blockStart = (await pgPool.query<{ now: string }>(`SELECT now()::text AS now`)).rows[0]?.now;
+    const idea4f = (await store.createOrReopenIdea(USER_A, "a build that outlives its image model")).idea;
+    const kicked4f = await builder.enqueueBuilds(USER_A, idea4f.id, { asWritten: true });
+    const m4f = await memberOf(USER_A, kicked4f.ok ? kicked4f.members[0]?.memberRef : undefined);
+    if (!m4f) throw new Error("§4f build failed to enqueue");
+    await drain();
+    check("4f: baseline member is ready with a portrait", (await store.getMember(USER_A, m4f.id))?.sections.portrait?.state === "done");
+
+    const rowOf = async (id: string) =>
+      (
+        await pgPool.query<{ model: string | null; seed: number | null; sections: string; next: string | null; status: string }>(
+          `SELECT portrait_model_id AS model, portrait_seed AS seed, sections::text AS sections,
+                  next_attempt_at::text AS next, status FROM creator_cast_member WHERE id = $1`,
+          [id],
+        )
+      ).rows[0];
+    /** Seed a failed portrait the way a legacy row carries it (FULL section
+     *  object, `at` included — omitting it is audit B7's malformed row). */
+    const freeze = async (model: string, seed: number | null, error = "model_unavailable") =>
+      pgPool.query(
+        `UPDATE creator_cast_member
+            SET portrait_model_id = $2, portrait_seed = $3,
+                sections = jsonb_set(sections, '{portrait}', $4::jsonb)
+          WHERE id = $1`,
+        [m4f.id, model, seed, JSON.stringify({ state: "failed", error, at: Date.now() })],
+      );
+    const rendersOf4f = async () =>
+      (await imageLib.listUserImages(USER_A, { kind: "character", characterLineageId: m4f.lineageId })).length;
+    const scope = "creator.build/portrait-model";
+
+    // (a) frozen to a disabled model → falls back, re-freezes, renders, reports ONCE as a warning.
+    await freeze("buildtest-retired", 12345);
+    const renders0 = await rendersOf4f();
+    const spy0 = spied(scope).length;
+    check("4f(a): retry on a retired model is accepted", (await builder.retryBuildSection(USER_A, m4f.id, "portrait")).ok === true);
+    await drain();
+    const a = await rowOf(m4f.id);
+    const aPortrait = (await store.getMember(USER_A, m4f.id))?.sections.portrait;
+    check("4f(a): the portrait lands on the fallback model", aPortrait?.state === "done", JSON.stringify(aPortrait));
+    check("4f(a): the fallback is RE-FROZEN on the row", a?.model === "buildtest", a?.model ?? "null");
+    check("4f(a): exactly one new render", (await rendersOf4f()) === renders0 + 1);
+    const aReports = spied(scope).slice(spy0);
+    check(
+      "4f(a): one warning-level report naming the retired model",
+      aReports.length === 1 && aReports[0]?.level === "warning" && aReports[0]?.extra?.modelId === "buildtest-retired" &&
+        aReports[0]?.extra?.memberId === m4f.id && aReports[0]?.extra?.fallbackModelId === "buildtest",
+      JSON.stringify(aReports.map((r) => ({ level: r.level, extra: r.extra }))),
+    );
+
+    // (b) a legacy seed above SEED_MAX on a Venice model → re-minted, renders.
+    // (The fake Venice arm refuses it exactly like the real one — dispatch.ts.)
+    await freeze("buildtest-venice", 2 ** 31 - 2, "generation_failed");
+    check("4f(b): retry with an oversize seed is accepted", (await builder.retryBuildSection(USER_A, m4f.id, "portrait")).ok === true);
+    await drain();
+    const b = await rowOf(m4f.id);
+    const bPortrait = (await store.getMember(USER_A, m4f.id))?.sections.portrait;
+    check("4f(b): the Venice render lands", bPortrait?.state === "done", JSON.stringify(bPortrait));
+    check("4f(b): the model stays frozen (it is enabled)", b?.model === "buildtest-venice");
+    check("4f(b): the seed was re-minted inside the ceiling", b?.seed !== null && b?.seed !== undefined && b.seed <= SEED_MAX, String(b?.seed));
+    const lastParams = (
+      await pgPool.query<{ seed: string | null }>(
+        `SELECT params->>'seed' AS seed FROM generated_image WHERE character_lineage_id = $1 ORDER BY created_at DESC LIMIT 1`,
+        [m4f.lineageId],
+      )
+    ).rows[0];
+    check("4f(b): the render was SENT the re-minted seed", Number(lastParams?.seed) === b?.seed, JSON.stringify(lastParams));
+
+    // (c) isolation: B cannot retry A's member, and A's row does not move.
+    await freeze("buildtest-retired", 777);
+    const beforeC = await rowOf(m4f.id);
+    const crossUser = await builder.retryBuildSection(USER_B, m4f.id, "portrait");
+    check("4f(c): another user's retry is not_found", crossUser.ok === false && crossUser.code === "not_found", JSON.stringify(crossUser));
+    check("4f(c): A's row is untouched by B's attempt", JSON.stringify(await rowOf(m4f.id)) === JSON.stringify(beforeC));
+
+    // (d) NO model at all: the retry refuses honestly up front (and reports);
+    // a pass that finds none marks the section and reports; the batch too.
+    // The catalog reads its seed path ONCE at load, so the fixture file itself
+    // is rewritten (and put back in `finally`).
+    const fixtureYaml = readFileSync(IMG_YAML, "utf8");
+    writeFileSync(IMG_YAML, fixtureYaml.replace(/enabled: true/g, "enabled: false"));
+    try {
+      await catalog.reimportImageCatalogFromFile();
+      const spy1 = spied(scope).length;
+      const refused = await builder.retryBuildSection(USER_A, m4f.id, "portrait");
+      check("4f(d): with no enabled model the retry is refused model_unavailable", refused.ok === false && refused.code === "model_unavailable", JSON.stringify(refused));
+      check("4f(d): the refused retry changed nothing", JSON.stringify(await rowOf(m4f.id)) === JSON.stringify(beforeC));
+      const dReports = spied(scope).slice(spy1);
+      check("4f(d): the refusal is reported with the frozen model id", dReports.length === 1 && dReports[0]?.extra?.modelId === "buildtest-retired" && dReports[0]?.level === undefined, JSON.stringify(dReports.map((r) => r.extra)));
+
+      // A pass already owed the portrait (e.g. queued before the catalog edit).
+      await pgPool.query(
+        `UPDATE creator_cast_member SET sections = jsonb_set(sections, '{portrait}', $2::jsonb), next_attempt_at = $3, attempts = 0 WHERE id = $1`,
+        [m4f.id, JSON.stringify({ state: "pending", at: Date.now() }), Date.now()],
+      );
+      const spy2 = spied(scope).length;
+      await drain();
+      const dPortrait = (await store.getMember(USER_A, m4f.id))?.sections.portrait;
+      check("4f(d): the pass marks the portrait failed model_unavailable (not a spinner)", dPortrait?.state === "failed" && dPortrait.error === "model_unavailable", JSON.stringify(dPortrait));
+      const passReports = spied(scope).slice(spy2);
+      check("4f(d): the pass reports it once, with the model id", passReports.length === 1 && passReports[0]?.extra?.modelId === "buildtest-retired", JSON.stringify(passReports.map((r) => r.extra)));
+
+      await pgPool.query(`UPDATE creator_cast_member SET sections = jsonb_set(sections, '{portrait}', $2::jsonb) WHERE id = $1`, [
+        m4f.id,
+        JSON.stringify({ state: "done", at: Date.now() }),
+      ]);
+      const spy3 = spied(scope).length;
+      const batch = await builder.enqueuePortraitBatch(USER_A, m4f.id);
+      check("4f(d): a batch is refused model_unavailable", batch.ok === false && batch.code === "model_unavailable", JSON.stringify(batch));
+      check("4f(d): …and reported once", spied(scope).length === spy3 + 1);
+    } finally {
+      writeFileSync(IMG_YAML, fixtureYaml);
+      await catalog.reimportImageCatalogFromFile();
+    }
+    // Hand back this block's build + retry taps (USER_A's day budget is sized
+    // to the rest of the file — see the C-M1 block below).
+    await pgPool.query(`DELETE FROM chat_rate_hit WHERE bucket = 'creator_build' AND user_id = $1 AND created_at >= $2::timestamptz`, [
+      USER_A,
+      blockStart,
+    ]);
   }
 
   // --- 4c-bis. The first portrait is DURABLE: handed off, never cancelled -----

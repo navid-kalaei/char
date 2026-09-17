@@ -247,6 +247,7 @@ function CastMemberCard({
           }
           // The workbench is the member's own page — a real navigation, so the
           // browser's back button returns here.
+          onRetryPortrait={() => sheet.retrySection("portrait")}
           onChangePortrait={() => router.push(sheetHref)}
         />
       ) : (

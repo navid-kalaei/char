@@ -33,6 +33,8 @@ const STATUS: Record<Extract<RetryResult, { ok: false }>["code"], number> = {
   build_busy: 409,
   insufficient_balance: 402,
   rate_limited: 429,
+  // No enabled image model for a portrait retry — the platform's problem.
+  model_unavailable: 503,
 };
 
 export const POST = withUser(async (_req, { params }: Ctx, userId) => {

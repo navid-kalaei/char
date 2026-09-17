@@ -51,10 +51,13 @@ export function reportUpstream(
 export function reportError(
   scope: string,
   err: unknown,
-  extra?: Record<string, unknown>
+  extra?: Record<string, unknown>,
+  /** A handled, self-healed misconfiguration (e.g. a retired model fallen back
+   *  from) — visible to ops without paging like a failure. */
+  level?: "warning"
 ): void {
   try {
-    Sentry.captureException(err, { tags: { scope }, extra });
+    Sentry.captureException(err, { tags: { scope }, extra, level });
   } catch {
     /* never let error reporting throw into a catch block */
   }

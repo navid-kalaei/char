@@ -312,6 +312,33 @@ describe("the cast page — cards grow in place", () => {
       `/ideas/${IDEA}/cast/mbr-edda`,
     );
   });
+
+  it("retries a failed portrait on a READY card in place — the retry is not a navigation (audit B3)", async () => {
+    const failedPortrait = { sections: { ...allDone(), portrait: { state: "failed", error: "model_unavailable", at: 1 } } };
+    wireIdea([member(failedPortrait)]);
+    wireMember("mbr-maren", detail("mbr-maren", failedPortrait));
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    fireEvent.click(screen.getByRole("button", { name: /try the portrait again/i }));
+    await waitFor(() => expect(apiSend).toHaveBeenCalledTimes(1));
+    expect(apiSend).toHaveBeenCalledWith(
+      "POST",
+      `/api/ideas/${IDEA}/cast/mbr-maren/sections/portrait/retry`,
+      undefined,
+      undefined,
+      expect.anything(),
+    );
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("keeps the workbench as its own, honestly-labelled door", () => {
+    const failedPortrait = { sections: { ...allDone(), portrait: { state: "failed", error: "generation_failed", at: 1 } } };
+    wireIdea([member(failedPortrait)]);
+    wireMember("mbr-maren", detail("mbr-maren", failedPortrait));
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    fireEvent.click(screen.getByRole("button", { name: /change portrait in the workbench/i }));
+    expect(push).toHaveBeenCalledWith(`/ideas/${IDEA}/cast/mbr-maren`);
+    expect(apiSend).not.toHaveBeenCalled();
+  });
 });
 
 describe("＋ more suggestions on this idea", () => {

@@ -48,6 +48,7 @@ export function BuildReady({
   onOrderPortraits,
   onChoosePortrait,
   notice,
+  onRetryPortrait,
   onChangePortrait,
 }: {
   detail: CreatorBuildDetailWire;
@@ -59,6 +60,9 @@ export function BuildReady({
   onOrderPortraits: () => void;
   onChoosePortrait: (imageId: string) => void;
   notice?: React.ReactNode;
+  /** Re-render the failed first portrait in place (the section retry). */
+  onRetryPortrait: () => void;
+  /** The workbench door — a navigation, never the retry (audit B3). */
   onChangePortrait: () => void;
 }) {
   const [publishing, setPublishing] = useState(false);
@@ -209,13 +213,23 @@ export function BuildReady({
               then the only way forward. Every other portrait BUTTON lives in
               the footer bar, and the candidates ride the portrait itself. */}
           {portraitFailed ? (
-            <button
-              type="button"
-              onClick={onChangePortrait}
-              className="self-center rounded-[9px] border border-remix/45 bg-remix/10 px-3 py-1.5 text-[11px] font-medium text-remix transition-colors hover:bg-remix/20 pointer-coarse:min-h-11"
-            >
-              ↻ try the portrait again
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={onRetryPortrait}
+                className="self-center rounded-[9px] border border-remix/45 bg-remix/10 px-3 py-1.5 text-[11px] font-medium text-remix transition-colors hover:bg-remix/20 pointer-coarse:min-h-11"
+              >
+                ↻ try the portrait again
+              </button>
+              <button
+                type="button"
+                onClick={onChangePortrait}
+                className="self-center text-[11px] text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline pointer-coarse:min-h-11"
+              >
+                Change portrait in the workbench →
+              </button>
+              {notice}
+            </>
           ) : (
             <>
               <BatchShortNotice detail={detail} />
