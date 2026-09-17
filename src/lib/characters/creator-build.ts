@@ -2185,15 +2185,41 @@ async function runFirstPortrait(
   handedOff: Set<CreatorBuildSection>,
 ): Promise<void> {
   await mark("portrait", "running");
-  if (!build.portraitModelId || build.portraitSeed === null) {
-    const settings = await readSettings(userId);
-    const model = await pickStudioModel(settings.studioQuality, null);
-    if (!model) {
-      await mark("portrait", "failed", "model_unavailable");
-      return;
-    }
-    build.portraitModelId = build.portraitModelId ?? model.id;
-    build.portraitSeed = build.portraitSeed ?? randomInt(0, SEED_MAX);
+  // The frozen model, or — when it has since been retired — the tier pick,
+  // RE-FROZEN below (audit B1: a retry on a retired model used to fail again
+  // in <10 ms, forever). The prompt FORMAT comes from this model (subjectTag),
+  // so no model at all is a failed portrait, not a booru tag fired at a
+  // photoreal checkpoint.
+  const frozenModelId = build.portraitModelId;
+  const portraitModel = await resolvePortraitModel(userId, build);
+  if (!portraitModel) {
+    // A platform misconfiguration recorded on a user row — ops must see it (B2).
+    reportError("creator.build/portrait-model", new Error("model_unavailable"), {
+      userId,
+      memberId: build.id,
+      modelId: frozenModelId,
+    });
+    await mark("portrait", "failed", "model_unavailable");
+    return;
+  }
+  if (frozenModelId && portraitModel.id !== frozenModelId) {
+    reportError(
+      "creator.build/portrait-model",
+      new Error(`frozen model retired, fell back to ${portraitModel.id}`),
+      { userId, memberId: build.id, modelId: frozenModelId, fallbackModelId: portraitModel.id },
+      "warning",
+    );
+  }
+  // B12: a seed minted under the old 2**31-1 ceiling is one the Venice arm
+  // rejects with a 400 — deterministically, on every retry. Checked on EVERY
+  // run, not only on a fallback: the frozen model may itself be a Venice one.
+  if (build.portraitSeed !== null && build.portraitSeed > SEED_MAX) {
+    await remintPortraitSeed(userId, build.id);
+    build.portraitSeed = null;
+  }
+  if (portraitModel.id !== frozenModelId || build.portraitSeed === null) {
+    build.portraitModelId = portraitModel.id;
+    build.portraitSeed ??= randomInt(0, SEED_MAX);
     await db
       .update(creatorCastMember)
       .set({
@@ -2204,15 +2230,6 @@ async function runFirstPortrait(
       .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.id, build.id)));
   }
   const character = await getCharacterById(userId, build.lineageId);
-  // Re-resolved rather than reused from the block above: on a resumed build the
-  // model id already rode the row, so that branch never ran. The prompt FORMAT
-  // comes from here (subjectTag), so a missing model is a failed portrait, not
-  // a booru tag fired at a photoreal checkpoint.
-  const portraitModel = await resolveImageModel(build.portraitModelId ?? "");
-  if (!portraitModel) {
-    await mark("portrait", "failed", "model_unavailable");
-    return;
-  }
   const render = () =>
     generateImage(userId, {
       modelId: portraitModel.id,
@@ -2380,7 +2397,8 @@ export type RetryResult =
         | "invalid_section"
         | "build_busy"
         | "insufficient_balance"
-        | "rate_limited";
+        | "rate_limited"
+        | "model_unavailable";
       message: string;
       requiredMicro?: number;
       availableMicro?: number;
@@ -2429,6 +2447,21 @@ export async function retryBuildSection(
   // is FREE by design, so an endlessly-retried failing stage is pure platform
   // spend. Checked after the cheap state guards (a retry we would refuse as
   // `invalid_section` never started work, so it must not consume budget).
+  // A portrait retry with no model to render on would be accepted and fail
+  // again in the pass — say so now, before the brake or the wallet (B1). The
+  // re-freeze onto a fallback model stays in the pass (one write site).
+  if (section === "portrait" && !(await resolvePortraitModel(userId, build))) {
+    reportError("creator.build/portrait-model", new Error("model_unavailable"), {
+      userId,
+      memberId,
+      modelId: build.portraitModelId,
+    });
+    return {
+      ok: false,
+      code: "model_unavailable",
+      message: "No portrait model is available right now.",
+    };
+  }
   const rate = await buildTapAllowed(userId);
   if (rate) return rate;
   if (build.charge === null || build.charge === "refunded") {
@@ -2693,10 +2726,11 @@ export type EnqueueBatchResult =
       availableMicro?: number;
     };
 
-/** Resolve the model a build's portraits render with (frozen at first render;
- *  falls back to the tier pick for pre-render taps — which can't happen in the
- *  product flow, but a row is honest about its own data). */
-async function batchModel(userId: string, build: BuildRow): Promise<ImageModel | null> {
+/** The ONE resolve for the model a build's portraits render with: the frozen
+ *  id while it is still enabled, else the user's tier pick (a retired model, or
+ *  nothing frozen yet). The first portrait re-freezes what this returns; the
+ *  batch path and the detail's estimate use it as-is. */
+async function resolvePortraitModel(userId: string, build: BuildRow): Promise<ImageModel | null> {
   if (build.portraitModelId) {
     const m = await resolveImageModel(build.portraitModelId);
     if (m) return m;
@@ -2723,8 +2757,13 @@ export async function enqueuePortraitBatch(
     // "↻ 2 more" arms when the FIRST portrait lands (wireframe §04).
     return { ok: false, code: "portrait_not_ready", message: "The first portrait hasn't landed yet." };
   }
-  const model = await batchModel(userId, build);
+  const model = await resolvePortraitModel(userId, build);
   if (!model) {
+    reportError("creator.build/portrait-model", new Error("model_unavailable"), {
+      userId,
+      memberId,
+      modelId: build.portraitModelId,
+    });
     return { ok: false, code: "model_unavailable", message: "No portrait model is available." };
   }
   const priceMicro = model.priceMicroPerImage * PORTRAIT_BATCH_SIZE;
@@ -2842,8 +2881,13 @@ export async function runPortraitBatch(batch: BatchRow): Promise<void> {
       await finishBatch(batch, batch.imageIds.length > 0 ? "done" : "failed", "stalled");
       return;
     }
-    const model = await batchModel(batch.userId, build);
+    const model = await resolvePortraitModel(batch.userId, build);
     if (!model) {
+      reportError("creator.build/portrait-model", new Error("model_unavailable"), {
+        userId: batch.userId,
+        memberId: batch.memberId,
+        modelId: build.portraitModelId,
+      });
       await finishBatch(batch, batch.imageIds.length > 0 ? "done" : "failed", "model_unavailable");
       return;
     }
@@ -3061,7 +3105,7 @@ export async function getMemberDetail(
       .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.id, memberId)));
   }
 
-  const model = await batchModel(userId, build);
+  const model = await resolvePortraitModel(userId, build);
   const latest = batchRows[0];
 
   // The lore hand as rows: the build's own entries, resolved against the real

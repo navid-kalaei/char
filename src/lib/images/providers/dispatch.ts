@@ -31,6 +31,7 @@ import { numEnv, truthyEnv } from "@/lib/env-flags";
 import type { ImageBackend } from "@/lib/images/image-catalog";
 import {
   GENERATION_TIMEOUT_MS,
+  SEED_MAX,
   type ImageRenderRequest,
   type OnRenderMeta,
 } from "@/lib/images/providers/contract";
@@ -127,6 +128,12 @@ export async function dispatchRender(
       const taskId = `${FAKE_TASK_PREFIX}${kind}${randomUUID()}`;
       await hooks.onSubmitted(taskId);
       throw new RenderPendingError(taskId);
+    }
+    // Fidelity where it matters: the real Venice arm 400s on a seed outside
+    // its range, and a fake that accepts it hid audit B12 (a frozen legacy
+    // seed failing every retry).
+    if (backend.provider === "venice" && Math.abs(r.seed) > SEED_MAX) {
+      throw new Error(`fake venice 400: seed must be ≤ ${SEED_MAX}`);
     }
     const bytes = fakeRender(r);
     onMeta?.({ provider: backend.provider, httpStatus: 200, providerMs: delayMs, queueMs: 0, workerId: "fake", rateLimit: null, safety: null });
