@@ -22,7 +22,7 @@ import type { CharModel } from "@/lib/billing/char-catalog";
 import { loadCharConfig, resolveCatalogModel } from "@/lib/billing/char-catalog";
 import { getProvider, isManagedSource } from "@/lib/connection/providers";
 import { hasSecret } from "@/lib/connection/secrets";
-import { SUGGESTION_PRICES_MICRO } from "@/lib/characters/creator-schema";
+import { SUGGESTION_MODEL_IDS } from "@/lib/characters/creator-schema";
 import {
   DEFAULT_CONNECTION,
   ROUTING_FIELDS,
@@ -64,15 +64,15 @@ export type TaskExecution =
 /**
  * Managed eligibility for a USER-CHOSEN model on a task. Derived, never a
  * parallel list (fragility rule 5):
- *  - creator_suggestion → membership in the flat-price map (the price IS the
- *    offer; deliberately independent of showToUsers — char-concept is
- *    chat-hidden but is this task's default).
+ *  - creator_suggestion → membership in SUGGESTION_MODEL_IDS (deliberately
+ *    independent of showToUsers — char-concept is chat-hidden but is this
+ *    task's default).
  *  - every other userSelectable task → the public chat menu (enabled +
  *    showToUsers), the priced list users already know.
  */
 function eligibleManaged(task: LlmTask, m: CharModel): boolean {
   if (!m.enabled) return false;
-  if (task === "creator_suggestion") return SUGGESTION_PRICES_MICRO[m.id] !== undefined;
+  if (task === "creator_suggestion") return SUGGESTION_MODEL_IDS.includes(m.id);
   return m.showToUsers;
 }
 

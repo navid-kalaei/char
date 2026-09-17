@@ -273,7 +273,7 @@ export interface TaskDef {
    * user pays their provider directly) while contracts, caps, claim idempotency
    * and failure classification still apply. Implies `userSelectable` and is
    * incompatible with `internal` (enforced by task-flags.test.ts). NOT set on
-   * creator_suggestion: the deal is a flat-priced platform pipeline.
+   * creator_suggestion: the deal is a platform pipeline (cost-plus per dealt card).
    */
   byok?: boolean;
   /**
@@ -1293,8 +1293,8 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
 
   creator_suggestion: {
     structured: true,
-    // Task→model binding: user may pick among the flat-priced model map
-    // (SUGGESTION_PRICES_MICRO) — managed only, never BYOK (platform pipeline).
+    // Task→model binding: user may pick among SUGGESTION_MODEL_IDS — managed
+    // only, never BYOK (platform pipeline, charged cost-plus per dealt card).
     userSelectable: true,
     template: [
       "You are the casting director of an adult (18+) roleplay-character platform. From the user's rough idea below, propose ONE character concept they could chat with. This is a pitch, not a finished character sheet — someone reads four of these side by side and picks the one they want to meet.",

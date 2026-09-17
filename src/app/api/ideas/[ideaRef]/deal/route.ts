@@ -31,6 +31,7 @@ const STATUS: Record<Extract<EnqueueDealResult, { ok: false }>["code"], number> 
   already_dealing: 409,
   insufficient_balance: 402,
   rate_limited: 429,
+  unavailable: 503,
 };
 
 /** Optional per-press hand size. The body may be ABSENT entirely (Spark's shelf

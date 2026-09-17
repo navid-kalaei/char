@@ -3,9 +3,6 @@ import { MARGIN_TARGET, MARGIN_WARN } from "@/lib/billing/margin-policy";
 import {
   CREATOR_BUILD_COST_MICRO,
   CREATOR_BUILD_PRICE_MICRO,
-  SUGGESTION_COST_MICRO,
-  SUGGESTION_PRICE_MICRO,
-  SUGGESTION_PRICES_MICRO,
   buildHasWorkPending,
   buildSectionsSchema,
   creatorDealEstimate,
@@ -13,8 +10,9 @@ import {
   creatorIdentityResultSchema,
 } from "@/lib/characters/creator-schema";
 
-// The drift guard fragility rule 3 prescribes, for the two flat per-action
-// prices that `catalog:reprice` CANNOT see.
+// The drift guard fragility rule 3 prescribes, for the flat build price that
+// `catalog:reprice` CANNOT see. (Dealt suggestions left this guard on
+// 2026-09-17: they are cost-plus now — creator-deal-price.test.ts.)
 //
 // The regression it exists to catch actually happened: the house margin was
 // raised 2× → 3× on 2026-08-16 and every catalog was repriced, but these two
@@ -26,10 +24,6 @@ import {
 // and this fails until the prices follow.
 
 describe("flat per-action prices honour the house margin", () => {
-  it("prices a dealt suggestion at ≥ MARGIN_TARGET × its measured cost", () => {
-    expect(SUGGESTION_PRICE_MICRO).toBeGreaterThanOrEqual(SUGGESTION_COST_MICRO * MARGIN_TARGET);
-  });
-
   it("prices a build at ≥ MARGIN_TARGET × its WORST-CASE measured cost", () => {
     // Worst case, not the common one: the portrait tier is a per-user setting a
     // flat price cannot see, and pricing off the standard tier is precisely what
@@ -45,41 +39,15 @@ describe("flat per-action prices honour the house margin", () => {
     // overcharge, and nothing else in the codebase would notice. One warn band
     // of headroom above target is generous and still catches a 10× typo.
     const ceiling = MARGIN_TARGET + MARGIN_WARN;
-    expect(SUGGESTION_PRICE_MICRO).toBeLessThanOrEqual(SUGGESTION_COST_MICRO * ceiling);
     expect(CREATOR_BUILD_PRICE_MICRO).toBeLessThanOrEqual(CREATOR_BUILD_COST_MICRO * ceiling);
-  });
-
-  it("prices EVERY per-model suggestion entry within the margin band", () => {
-    // The map is the nominee picker's price list — each entry is a quote users
-    // see and a flat price they are billed, so every entry must clear the house
-    // multiple AND stay under the accident ceiling, same as the single constants.
-    const ceiling = MARGIN_TARGET + MARGIN_WARN;
-    for (const [modelId, p] of Object.entries(SUGGESTION_PRICES_MICRO)) {
-      expect(p.priceMicro, `${modelId} under target`).toBeGreaterThanOrEqual(
-        p.costMicro * MARGIN_TARGET,
-      );
-      expect(p.priceMicro, `${modelId} over accident ceiling`).toBeLessThanOrEqual(
-        p.costMicro * ceiling,
-      );
-    }
-  });
-
-  it("keeps the default model's map entry identical to the legacy constant", () => {
-    // Pre-map rows (creator_deal.price_micro NULL) settle at the CONSTANT; new
-    // rows freeze the MAP entry. If the two diverge for char-concept, identical
-    // deals bill differently depending on enqueue date.
-    expect(SUGGESTION_PRICES_MICRO["char-concept"]).toEqual({
-      priceMicro: SUGGESTION_PRICE_MICRO,
-      costMicro: SUGGESTION_COST_MICRO,
-    });
   });
 
   it("quotes the same prices it charges", () => {
     // `maxMicro` is what the Spark button renders as "est. ✦ X" and the ONLY
     // thing standing between the quote and the debit is this multiplication.
-    const est = creatorDealEstimate(6);
-    expect(est.priceMicro).toBe(SUGGESTION_PRICE_MICRO);
-    expect(est.maxMicro).toBe(SUGGESTION_PRICE_MICRO * 6);
+    const est = creatorDealEstimate(6, 10_110);
+    expect(est.priceMicro).toBe(10_110);
+    expect(est.maxMicro).toBe(10_110 * 6);
     expect(est.buildPriceMicro).toBe(CREATOR_BUILD_PRICE_MICRO);
   });
 });

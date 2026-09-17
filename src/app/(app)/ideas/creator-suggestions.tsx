@@ -35,6 +35,7 @@ import {
   creatorIdeaKey,
   creatorNotice,
   type CreatorNotice,
+  requiredMicroOf,
 } from "./creator-states";
 
 /** Poll cadence while a hand is being dealt — the app's one live-update pattern.
@@ -181,7 +182,7 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
       if (err instanceof ApiError && err.status === 409) void mutate();
       // Dealing 402s only when the wallet can't cover ONE card (it deals fewer
       // rather than refusing), so that — not the cap — is what to quote.
-      else setNotice(creatorNotice(err, { count: 1, priceMicro: estimate?.priceMicro ?? 0, noun: "suggestion" }));
+      else setNotice(creatorNotice(err, { count: 1, priceMicro: requiredMicroOf(err, estimate?.priceMicro ?? 0), noun: "suggestion" }));
     } finally {
       setBusy(false);
     }

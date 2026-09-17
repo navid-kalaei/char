@@ -76,77 +76,29 @@ export const CREATOR_DEAL_STATUSES = ["queued", "done", "failed"] as const;
 export type CreatorDealStatus = (typeof CREATOR_DEAL_STATUSES)[number];
 
 /**
- * What one dealt suggestion costs the user, in µUSD — a FLAT all-in price, the
- * `priceMicroPerImage` model rather than the per-token one.
+ * The models a user may bind the `creator_suggestion` task to (task→model→route
+ * program). MEMBERSHIP IS THE USER-ELIGIBILITY LIST: the nominee picker offers
+ * exactly these catalog ids (∩ enabled catalog entries — lib/prompts/task-binding.ts),
+ * deliberately independent of `showToUsers` (char-concept is chat-hidden but is
+ * this task's default offering). A single entry also hides the "written by"
+ * picker, since one choice is no choice. char-prime was dropped 2026-09-04.
  *
- * Flat is what makes the two money contracts in the design true by
- * construction: the button's "est." is exactly `price × cap` (never a lie), and
- * "charged per suggestion DEALT" needs no refund path — a near-twin or a failed
- * card simply releases its reserve and is never debited. The generation itself
- * is platform-paid (creator-deal.ts), so the margin lives in this number.
- *
- * PRICE POLICY (same rule as images, docs/operations/image-model-pricing.md):
- * sell = **`MARGIN_TARGET` × the MEASURED cost** of one card — 3× since the
- * owner raised the house margin 2026-08-16 (`src/lib/billing/margin-policy.ts`).
- *
- * Measured 2026-08-12 on a real (non-fake) 6-card deal through `char-concept`
- * (glm-5.2, provider reasoning OFF): ~546 prompt + ~113 completion tokens,
- * $0.000688/card provider-reported → 3× = 2064, rounded up to 2100. A full hand
- * of 6 therefore costs $0.0126. Re-measure whenever the task is repinned at
- * /admin/prompts.
- *
- * Deliberately a LITERAL, not `SUGGESTION_COST_MICRO * MARGIN_TARGET`: a quoted
- * price must hold for the user who was quoted it (price-drift.md §2), so it may
- * not float when a monitoring knob moves. The drift guard in
- * `creator-schema.test.ts` is what keeps the two honest — it fails the day
- * `MARGIN_TARGET` rises and this number does not follow, which is exactly how
- * both flat prices sat at 2× through a 3× repricing pass.
+ * NOT a price list. Since 2026-09-17 (cast-page audit B13) a dealt card is
+ * charged cost-plus through `managedChargeMicro` like every managed call, and
+ * its "est." is `dealCardQuote` (creator-deal-price.ts). The flat per-card
+ * literal it replaced (2,100 µUSD, calibrated on a 546-token prompt) lost money
+ * once the prompt reached ~2,375 tokens; `creator-deal-price.test.ts` fails if
+ * one comes back.
  */
-export const SUGGESTION_PRICE_MICRO = 2_100;
-
-/** Measured platform COGS of one dealt suggestion, in µUSD (2026-08-12) — the
- *  basis `SUGGESTION_PRICE_MICRO` is derived from, named so the drift guard can
- *  re-check the multiple. Re-measuring means moving THIS, then the price. */
-export const SUGGESTION_COST_MICRO = 688;
-
-/**
- * Per-model flat card prices for the `creator_suggestion` task (task→model→route
- * program, 2026-08-16). MAP MEMBERSHIP IS THE USER-ELIGIBILITY LIST: the nominee
- * model picker offers exactly these catalog ids (∩ enabled catalog entries —
- * lib/prompts/task-binding.ts), deliberately independent of `showToUsers`
- * (char-concept is chat-hidden but is this task's default offering).
- *
- * Every entry follows the same money rule as `SUGGESTION_PRICE_MICRO` above:
- * priceMicro = MARGIN_TARGET × the MEASURED per-card COGS on THAT model, rounded
- * up to a dime, committed as a LITERAL (a quoted price must hold — never derive
- * it from the monitoring knob at run time). The drift guard in
- * creator-schema.test.ts asserts the multiple over every entry. Adding a model =
- * one real (non-fake) deal on it, provider-reported cost → costMicro, ×3 → price.
- *
- * The quote is FROZEN on the `creator_deal` row at enqueue (model_id +
- * price_micro), so editing this map never changes what an already-queued deal
- * bills.
- */
-export const SUGGESTION_PRICES_MICRO: Record<
-  string,
-  { priceMicro: number; costMicro: number }
-> = {
-  // The ONLY offer: glm-5.2, measured 2026-08-12 (see SUGGESTION_PRICE_MICRO).
-  // char-prime (aion-2.0) was dropped 2026-09-04 (owner decision) — a single
-  // entry is also what hides the "written by" picker, since one choice is no
-  // choice. A hand dealt on it keeps its frozen quote, and a stale binding to
-  // it is ineligible → resolveTaskExecution falls through to the admin pin.
-  "char-concept": { priceMicro: SUGGESTION_PRICE_MICRO, costMicro: SUGGESTION_COST_MICRO },
-};
+export const SUGGESTION_MODEL_IDS: readonly string[] = ["char-concept"];
 
 /** What the Spark / "＋ more" button needs to render "Suggest up to N · est. ✦ X".
  *  `maxMicro` is a CEILING, not a quote — fewer dealt means less charged.
- *  `priceMicro` defaults to the classic constant; the server caller passes the
- *  user's BOUND model's per-card price (SUGGESTION_PRICES_MICRO) so the quote
- *  matches what enqueueDeal will freeze on the row. */
+ *  `priceMicro` is the per-card ESTIMATE (`dealCardQuote`) — cards are charged
+ *  cost-plus, so the rendered figure is an estimate, never a price. */
 export function creatorDealEstimate(
   cap: CreatorSuggestionCap,
-  priceMicro: number = SUGGESTION_PRICE_MICRO,
+  priceMicro: number,
 ): {
   cap: CreatorSuggestionCap;
   priceMicro: number;
@@ -171,8 +123,8 @@ export type CreatorBuildStatus = (typeof CREATOR_BUILD_STATUSES)[number];
 /**
  * What one CHARACTER BUILD costs the user, in µUSD — flat and all-in, first
  * portrait INCLUDED (design: "✦ 2 per character, first portrait included"; every
- * ✦ figure in the mocks is a placeholder bound to this constant). Same money
- * model as `SUGGESTION_PRICE_MICRO`: the generation itself is platform-paid
+ * ✦ figure in the mocks is a placeholder bound to this constant). The
+ * generation itself is platform-paid
  * (creator-build.ts), the user pays this flat price exactly once per character,
  * and a build that lands NOTHING releases its reserve — "refund on total
  * failure" with no refund path to get wrong.

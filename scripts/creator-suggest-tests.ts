@@ -5,8 +5,10 @@
 //     tag overlap — against the idea's own cards, the idea's cast, AND the
 //     user's library; dropped rows are kept as the audit trail and NEVER charged
 //   - the CAP is a ceiling (4|6|8, read server-side), never a promise
-//   - CHARGED == DEALT: the ledger moves by exactly `dealt × price`; dropped and
+//   - CHARGED == DEALT: the ledger moves by exactly `dealt × charge`; dropped and
 //     failed cards move it by zero, and no reserve is left holding funds
+//   - COST-PLUS (B13): every card's charge is provider cost × MARGIN_TARGET via
+//     managedChargeMicro, and a realistic-cost deal raises no negative-margin alert
 //   - ideas deal in PARALLEL and in isolation; one live deal per idea
 //   - the balance gate refuses before anything is written or spent
 //
@@ -19,7 +21,10 @@
 import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
 ensureDatabaseUrl();
 // Must be set before the modules that read it are imported.
-process.env.CHAR_FAKE_INFERENCE = "1";
+// The fake card's usage is the audit's losing card (B13: glm-5.2 on Alibaba,
+// 2385 + 114 tokens, $0.00265) — the one the flat 2,100 µUSD price undercharged.
+process.env.CHAR_FAKE_INFERENCE = "prompt=2385;completion=114;cost=0.00265";
+const FAKE_COST_MICRO = 2650;
 // The per-user brake, pinned for §15. The MINUTE window is disabled and the day
 // window is the one under test: this suite deals ~10 hands in two seconds, which
 // is not a rate a human reaches but is well past a minute budget — so leaving the
@@ -57,6 +62,9 @@ async function main() {
   const wallet = await import("../src/lib/billing/wallet.ts");
   const settings = await import("../src/lib/settings/settings.ts");
   const prompts = await import("../src/lib/prompts/prompt-store.ts");
+  const price = await import("../src/lib/characters/creator-deal-price.ts");
+  const costPlus = await import("../src/lib/billing/cost-plus.ts");
+  const { MARGIN_TARGET } = await import("../src/lib/billing/margin-policy.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
   await wipeUsers(pgPool, [USER_A, USER_B, USER_C, USER_D]);
 
@@ -64,7 +72,39 @@ async function main() {
   // what pins the model), so the task must be seeded. Absent-only.
   await prompts.seedPromptsIfAbsent();
 
-  const PRICE = schema.SUGGESTION_PRICE_MICRO;
+  // Every payment-anomaly the run raises, by scope (alertPaymentAnomaly logs
+  // `[payment-anomaly] <scope>` before it pushes to GlitchTip).
+  const anomalies: string[] = [];
+  const origError = console.error;
+  console.error = (...args: unknown[]) => {
+    const head = typeof args[0] === "string" ? args[0] : "";
+    if (head.startsWith("[payment-anomaly]")) anomalies.push(head.slice("[payment-anomaly] ".length));
+    origError(...args);
+  };
+
+  /** One card's hold, exactly as runDeal sizes it (idea's own prompt, card's angle). */
+  const holdFor = async (idea: string, index: number, avoid = "") => {
+    const angle = dealer.ANGLES[index % dealer.ANGLES.length] ?? "";
+    const q = await price.dealCardQuote(null, { idea, angle, avoid });
+    if (!q) throw new Error("no priceable creator_suggestion model in this environment");
+    return q.holdMicro;
+  };
+  const baseQuote = await price.dealCardQuote(null, { idea: IDEA, angle: "-", avoid: "" });
+  if (!baseQuote) throw new Error("no priceable creator_suggestion model in this environment");
+  /** Generous per-card funding unit (a hold is the most one card can need). */
+  const PRICE = baseQuote.holdMicro * 2;
+  /** What every fake card is charged — the cost-plus seam over the fake usage. */
+  const CHARGE = costPlus.costPlusChargeMicro({
+    providerCostUsd: FAKE_COST_MICRO / 1_000_000,
+    price: baseQuote.model.price,
+    promptTokens: 2385,
+    completionTokens: 114,
+  }).costMicro;
+  check(
+    "cost-plus: the audit's card is charged ≥ its cost × MARGIN_TARGET",
+    CHARGE >= FAKE_COST_MICRO * MARGIN_TARGET,
+    `charge ${CHARGE} vs cost ${FAKE_COST_MICRO} × ${MARGIN_TARGET}`,
+  );
   let creditSeq = 0;
   const fund = (userId: string, micro: number) =>
     wallet.credit({
@@ -115,9 +155,9 @@ async function main() {
 
   const after = await wallet.getBalance(USER_A);
   check(
-    "charge: ledger moved by exactly dealt × price",
-    before.balanceMicro - after.balanceMicro === nDealt * PRICE,
-    `moved ${before.balanceMicro - after.balanceMicro}, expected ${nDealt * PRICE}`,
+    "charge: ledger moved by exactly dealt × cost-plus charge",
+    before.balanceMicro - after.balanceMicro === nDealt * CHARGE,
+    `moved ${before.balanceMicro - after.balanceMicro}, expected ${nDealt * CHARGE}`,
   );
   check(
     "charge: no reserve left holding funds",
@@ -186,7 +226,7 @@ async function main() {
     check("dedupe(batch): the rest are dropped_dup", (await dropped(USER_A, dupIdea.id)) === 3);
     check(
       "dedupe(batch): charged for the one that landed, not the batch",
-      beforeSelf.balanceMicro - (await wallet.getBalance(USER_A)).balanceMicro === PRICE,
+      beforeSelf.balanceMicro - (await wallet.getBalance(USER_A)).balanceMicro === CHARGE,
     );
 
     // --- 4. dedupe by TAG OVERLAP (distinct names, one tag set) --------------
@@ -237,7 +277,7 @@ async function main() {
     check("dedupe-off: nothing recorded dropped_dup", (await dropped(USER_A, dupIdea.id)) === 0);
     check(
       "dedupe-off: charged for every dealt card",
-      beforeAll.balanceMicro - (await wallet.getBalance(USER_A)).balanceMicro === allDealt * PRICE,
+      beforeAll.balanceMicro - (await wallet.getBalance(USER_A)).balanceMicro === allDealt * CHARGE,
     );
   }
 
@@ -281,12 +321,14 @@ async function main() {
   // --- 8. the balance gate ---------------------------------------------------
   const poorIdea = (await store.createOrReopenIdea(USER_B, IDEA)).idea;
   const refused = await dealer.enqueueDeal(USER_B, poorIdea.id);
+  // The enqueue gate quotes one card on an empty idea and the first angle.
+  const enqueueHold = await holdFor("", 0);
   check("balance: a zero wallet is refused", refused.ok === false);
   check(
     "balance: refused as insufficient_balance with both figures",
     refused.ok === false &&
       refused.code === "insufficient_balance" &&
-      refused.requiredMicro === PRICE &&
+      refused.requiredMicro === enqueueHold &&
       refused.availableMicro === 0,
   );
   await drain();
@@ -294,9 +336,13 @@ async function main() {
   check("balance: nothing was charged", (await wallet.getBalance(USER_B)).balanceMicro === 0);
 
   // --- 9. the wallet is the cap when it is smaller than the cap --------------
-  await fund(USER_B, PRICE * 2);
+  // Exactly two holds: the third card's reserve is refused, so the wallet — not
+  // the cap — ends the hand.
+  const THIN = "someone new entirely";
+  const twoHolds = (await holdFor(THIN, 0)) + (await holdFor(THIN, 1));
+  await fund(USER_B, twoHolds);
   await settings.writeSettings(USER_B, { creatorMaxSuggestions: 8 });
-  const thinIdea = (await store.createOrReopenIdea(USER_B, "someone new entirely")).idea;
+  const thinIdea = (await store.createOrReopenIdea(USER_B, THIN)).idea;
   await dealer.enqueueDeal(USER_B, thinIdea.id);
   await drain();
   const thinDealt = await dealt(USER_B, thinIdea.id);
@@ -306,7 +352,11 @@ async function main() {
     `dealt ${thinDealt} on a 2-card balance`,
   );
   const thinAfter = await wallet.getBalance(USER_B);
-  check("balance: spends exactly to zero, no overdraft", thinAfter.balanceMicro === 0);
+  check(
+    "balance: charged the two cards at cost-plus, no overdraft",
+    thinAfter.balanceMicro === twoHolds - 2 * CHARGE && thinAfter.balanceMicro >= 0,
+    `balance ${thinAfter.balanceMicro}`,
+  );
   check("balance: no stranded hold", thinAfter.heldMicro === 0);
 
   // --- 10. isolation ---------------------------------------------------------
@@ -335,14 +385,43 @@ async function main() {
   // --- 12. the estimate the buttons render -----------------------------------
   const estimate = await store.readDealEstimate(USER_A);
   check("estimate: cap comes from settings", estimate.cap === 4);
-  check("estimate: ceiling is price × cap", estimate.maxMicro === PRICE * 4);
+  const estQuote = await price.dealCardQuote(null, { idea: "", angle: "-", avoid: "" });
+  check(
+    "estimate: per-card est. is the dealCardQuote estimate",
+    estQuote != null && estimate.priceMicro === estQuote.estimateMicro,
+    `${estimate.priceMicro} vs ${estQuote?.estimateMicro}`,
+  );
+  check("estimate: ceiling is est. × cap", estimate.maxMicro === estimate.priceMicro * 4);
+  check(
+    "estimate: covers the realistic card's provider cost",
+    estimate.priceMicro >= FAKE_COST_MICRO,
+    `est ${estimate.priceMicro}`,
+  );
   const detail = await store.getIdeaDetail(USER_A, ideaA.id);
-  check("estimate: rides on the idea read the UI already makes", detail?.estimate.priceMicro === PRICE);
+  check(
+    "estimate: rides on the idea read the UI already makes",
+    detail?.estimate.priceMicro === estimate.priceMicro,
+  );
 
-  // --- 13. ledger sanity: every debit is a creator debit of exactly PRICE ----
+  // --- 13. ledger sanity: every debit is a cost-plus creator debit ----------
   const ledger = await wallet.getLedger(USER_A, { limit: 200 });
   const debits = ledger.filter((e) => e.kind === "debit");
-  check("ledger: every debit is exactly one card's price", debits.every((d) => d.amountMicro === -PRICE));
+  check(
+    "ledger: every debit is one card's cost-plus charge",
+    debits.length > 0 && debits.every((d) => d.amountMicro === -CHARGE),
+    debits.map((d) => d.amountMicro).join(","),
+  );
+  check(
+    "ledger: every debit is ≥ its recorded cost × MARGIN_TARGET (basis provider_cost)",
+    debits.every(
+      (d) =>
+        typeof d.meta?.baseCostMicro === "number" &&
+        -d.amountMicro >= d.meta.baseCostMicro * MARGIN_TARGET &&
+        d.meta?.chargeBasis === "provider_cost" &&
+        typeof d.meta?.model === "string",
+    ),
+    JSON.stringify(debits[0]?.meta),
+  );
   check(
     "ledger: every debit is tagged as a creator suggestion (margin-visible)",
     debits.every(
@@ -360,9 +439,13 @@ async function main() {
   // so the second pass may only deal the remainder: "charged per suggestion
   // dealt, never above the cap" has to survive a restart, not just a happy run.
   await settings.writeSettings(USER_C, { creatorMaxSuggestions: 8 });
-  await fund(USER_C, PRICE * 3); // the wallet, not the cap, ends the first pass
-  const resumeIdea = (await store.createOrReopenIdea(USER_C, "a cartographer of drowned roads"))
-    .idea;
+  // Exactly three holds: the wallet, not the cap, ends the first pass.
+  const RESUME = "a cartographer of drowned roads";
+  await fund(
+    USER_C,
+    (await holdFor(RESUME, 0)) + (await holdFor(RESUME, 1)) + (await holdFor(RESUME, 2)),
+  );
+  const resumeIdea = (await store.createOrReopenIdea(USER_C, RESUME)).idea;
   const firstPass = await dealer.enqueueDeal(USER_C, resumeIdea.id);
   const dealId = firstPass.ok ? firstPass.dealId : "";
   await drain();
@@ -389,7 +472,7 @@ async function main() {
   const afterResume = await wallet.getBalance(USER_C);
   check(
     "resume: charged only for the cards the second pass dealt",
-    beforeResume.balanceMicro - afterResume.balanceMicro === (dealtTotal - dealtFirst) * PRICE,
+    beforeResume.balanceMicro - afterResume.balanceMicro === (dealtTotal - dealtFirst) * CHARGE,
     `moved ${beforeResume.balanceMicro - afterResume.balanceMicro}`,
   );
   check("resume: no hold left behind", afterResume.heldMicro === 0);
@@ -434,61 +517,6 @@ async function main() {
   check("brake: nothing was dealt", (await dealt(USER_D, brakeIdea.id)) === 0);
   check("brake: nothing was charged", (await wallet.getBalance(USER_D)).balanceMicro === 0);
 
-  // --- 16. task-binding freeze: the quoted per-model price holds -------------
-  // The task→model→route money contract: binding the nominee task to a pricier
-  // model quotes that model's flat price, FREEZES model+price on the deal row at
-  // enqueue, and settles every card from the ROW — so a map/catalog edit (or a
-  // rebind) mid-queue can never move an already-quoted hand's bill. Needs the
-  // REAL catalog to carry char-prime (the resolver reads it; the example
-  // template ships it) — skipped honestly when this environment's doesn't.
-  {
-    const catalogMod = await import("../src/lib/billing/char-catalog.ts");
-    // Unreadable catalog (no at-rest key in this shell) = same skip as absent:
-    // the binding resolver would equally fall back to the pin there.
-    const boundModel = await catalogMod.resolveCatalogModel("char-prime").catch(() => null);
-    const primeEntry = schema.SUGGESTION_PRICES_MICRO["char-prime"];
-    if (!boundModel || !primeEntry) {
-      console.log(
-        "  \x1b[33m⊘ SKIP\x1b[0m binding-freeze: this environment's catalog has no readable char-prime",
-      );
-    } else {
-      const USER_E = "creator-suggest-e";
-      await wipeUsers(pgPool, [USER_E]);
-      await fund(USER_E, primeEntry.priceMicro * 10);
-      await settings.writeSettings(USER_E, {
-        creatorMaxSuggestions: 4,
-        taskBindings: { creator_suggestion: { source: "char", model: "char-prime" } },
-      });
-      const boundIdea = (await store.createOrReopenIdea(USER_E, "a bound-model idea")).idea;
-      const beforeBound = await wallet.getBalance(USER_E);
-      const boundKick = await dealer.enqueueDeal(USER_E, boundIdea.id);
-      check("binding: deal accepted", boundKick.ok === true, JSON.stringify(boundKick));
-      const frozen = await pgPool.query<{ model_id: string | null; price_micro: number | null }>(
-        "SELECT model_id, price_micro FROM creator_deal WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1",
-        [USER_E],
-      );
-      check(
-        "binding: model + per-model price FROZEN on the row at enqueue",
-        frozen.rows[0]?.model_id === "char-prime" &&
-          frozen.rows[0]?.price_micro === primeEntry.priceMicro,
-        JSON.stringify(frozen.rows[0]),
-      );
-      // Rebind mid-queue — must not touch the frozen hand.
-      await settings.writeSettings(USER_E, { taskBindings: {} });
-      await drain();
-      const boundDealt = await dealt(USER_E, boundIdea.id);
-      const afterBound = await wallet.getBalance(USER_E);
-      check(
-        "binding: every card settles at the FROZEN per-model price, rebind ignored",
-        boundDealt > 0 &&
-          beforeBound.balanceMicro - afterBound.balanceMicro === boundDealt * primeEntry.priceMicro,
-        `dealt ${boundDealt}, moved ${beforeBound.balanceMicro - afterBound.balanceMicro}, per-card ${primeEntry.priceMicro}`,
-      );
-      check("binding: no hold left behind", afterBound.heldMicro === 0);
-      await wipeUsers(pgPool, [USER_E]);
-    }
-  }
-
   // --- 17. per-press count: narrows the hand, never widens, never sticky -----
   // "＋ more, but just 2" on the Suggestions screen rides the deal request as
   // `count`; the settings cap stays the ceiling AND stays unwritten.
@@ -507,9 +535,9 @@ async function main() {
     check("count: deals exactly the requested hand", twoDealt === 2, `dealt ${twoDealt}`);
     const afterCount = await wallet.getBalance(USER_F);
     check(
-      "count: charged exactly dealt × price",
-      beforeCount.balanceMicro - afterCount.balanceMicro === twoDealt * PRICE,
-      `moved ${beforeCount.balanceMicro - afterCount.balanceMicro}, expected ${twoDealt * PRICE}`,
+      "count: charged exactly dealt × cost-plus charge",
+      beforeCount.balanceMicro - afterCount.balanceMicro === twoDealt * CHARGE,
+      `moved ${beforeCount.balanceMicro - afterCount.balanceMicro}, expected ${twoDealt * CHARGE}`,
     );
 
     const wideIdea = (await store.createOrReopenIdea(USER_F, "a widening attempt")).idea;
@@ -533,6 +561,17 @@ async function main() {
     );
     await wipeUsers(pgPool, [USER_F]);
   }
+
+  // --- 18. no money anomaly on a realistic-cost deal ------------------------
+  // The B13 regression proper: GlitchTip 173 was `negative-margin` on exactly
+  // this card's usage. Cost-plus must also never fall back to the estimate or
+  // bind the ceiling on it.
+  check(
+    "anomaly: no negative-margin / cost-plus alert fired across every deal",
+    !anomalies.some((a) => a === "negative-margin" || a.startsWith("cost-plus-margin")),
+    anomalies.join(", "),
+  );
+  console.error = origError;
 
   await wipeUsers(pgPool, [USER_A, USER_B, USER_C, USER_D]);
   await pgPool.end().catch(() => {});

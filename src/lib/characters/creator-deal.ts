@@ -12,10 +12,10 @@
 //     second full hand.
 //  2. CHARGED PER CARD DEALT, and dropped/failed cards are free. This is why the
 //     generation is PLATFORM-paid (the image_screen / studio_opener shape) and
-//     the user pays a FLAT `SUGGESTION_PRICE_MICRO` per card that survives
-//     dedupe: a dup releases its reserve and is never debited, so "charged ==
-//     dealt" needs no refund path to get right. Per-token metering through
-//     runTask would settle unconditionally and charge for drops.
+//     the user pays a COST-PLUS charge (managedChargeMicro) per card that
+//     survives dedupe: a dup releases its reserve and is never debited, so
+//     "charged == dealt" needs no refund path to get right. Per-token metering
+//     through runTask would settle unconditionally and charge for drops.
 //  3. IDEAS DEAL IN PARALLEL and dealing outlives the tab. The `creator_deal`
 //     row IS the queue (the studio_turn pattern) — leased FOR UPDATE SKIP
 //     LOCKED, so a fleet needs no advisory lock and a restart mid-deal resumes
@@ -42,15 +42,13 @@ import { quoteBaseCostMicro, MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { traceGeneration } from "@/lib/prompts/platform";
 import {
   loadCharConfig,
-  resolveCatalogModel,
   getCredentialFrom,
   reasoningOutputCap,
+  type CharModel,
 } from "@/lib/billing/char-catalog";
 import { recordInternalTaskUsage } from "@/lib/billing/usage-log";
 import { isFakeInferenceEnabled, resolveFakeConfig } from "@/lib/billing/fake-inference";
 import { buildModel, structuredGenerateWithModel } from "@/lib/inference/provider";
-import { getActivePrompt } from "@/lib/prompts/prompt-store";
-import { renderTemplate } from "@/lib/prompts/task-executor";
 import { TASK_DEFS } from "@/lib/prompts/tasks";
 import { tagKey } from "@/lib/community/types";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -61,10 +59,11 @@ import { nowMs } from "@/lib/now";
 import { emitJobEvent } from "@/lib/analytics/job-lifecycle";
 import {
   creatorSuggestionConceptSchema,
-  SUGGESTION_PRICE_MICRO,
-  SUGGESTION_PRICES_MICRO,
   type CreatorSuggestionConcept,
 } from "@/lib/characters/creator-schema";
+import { dealCardQuote, type DealCardQuote } from "@/lib/characters/creator-deal-price";
+import { managedChargeMicro } from "@/lib/billing/cost-plus";
+import { CHARGE_BASIS_KEY } from "@/lib/billing/margin-sql";
 import { resolveTaskExecution } from "@/lib/prompts/task-binding";
 import { rejectsReasoningKnob } from "@/lib/prompts/task-call";
 import {
@@ -74,7 +73,6 @@ import {
   recordSuggestion,
   type DedupeSubject,
 } from "@/lib/characters/creator-store";
-import type { ModelMessage } from "ai";
 
 /** The reserve's `model` string and the ledger-meta `kind` for a dealt card.
  *  Declared once so the writer here and any later money query can't drift
@@ -269,6 +267,11 @@ function fakeConcept(index: number, idea: string): CreatorSuggestionConcept | nu
  */
 interface GeneratedCard {
   concept: CreatorSuggestionConcept;
+  /** What the charge is computed from (cost-plus, `managedChargeMicro`). */
+  model: CharModel;
+  promptTokens: number;
+  completionTokens: number;
+  costUsd: number | null;
   baseCostMicro: number;
   /** False when the base is a table estimate rather than a reported/declared
    *  cost — stamped on the ledger so margin can tell a quote from a guess. */
@@ -276,38 +279,27 @@ interface GeneratedCard {
 }
 
 /**
- * Generate ONE concept, or null on any failure (missing model/config, provider
- * error, refusal, schema miss). Never throws: a failed card is silently dropped
- * — never retried into the user's bill — and its reserve is released by the
- * caller.
+ * One concept from the task's active prompt, on the card's priced `quote`
+ * (dealCardQuote — the same render the hold was sized from). Never throws.
  */
 async function generateConcept(
   userId: string,
-  args: { idea: string; angle: string; avoid: string; index: number },
-  /** The hand's FROZEN model (creator_deal.model_id). Null = the admin pin. A
-   *  frozen model that no longer resolves (disabled/delisted mid-queue) falls
-   *  back to the pin — the QUOTE still holds (the frozen price), the COGS
-   *  variance is the platform's, never the user's. */
-  preferredModelId?: string | null,
+  quote: DealCardQuote,
+  index: number,
+  idea: string,
   sessionId?: string,
   flowId?: string,
   /** The idea this hand is dealt for — trace metadata, filterable in Langfuse. */
   ideaId?: string,
 ): Promise<GeneratedCard | null> {
   try {
-    const active = await getActivePrompt("creator_suggestion");
+    const { active, model, messages } = quote;
     const def = TASK_DEFS.creator_suggestion;
-    const vars = def.variables.safeParse({
-      idea: args.idea,
-      angle: args.angle,
-      avoid: args.avoid,
-    });
-    if (!vars.success) return null;
 
     if (isFakeInferenceEnabled()) {
       console.warn("⚠ FAKE CREATOR SUGGESTION ACTIVE — no model call.");
       const cfg = resolveFakeConfig();
-      const concept = fakeConcept(args.index, args.idea);
+      const concept = fakeConcept(index, idea);
       if (!concept) return null;
       const usage = {
         promptTokens: cfg.noUsage ? 0 : cfg.promptTokens,
@@ -317,8 +309,8 @@ async function generateConcept(
       recordInternalTaskUsage({
         kind: "task",
         userId,
-        model: preferredModelId ?? active.model,
-        realModel: preferredModelId ?? active.model,
+        model: model.id,
+        realModel: model.id,
         task: "creator_suggestion",
         hasProviderUsage: !cfg.noUsage,
         ...usage,
@@ -327,7 +319,7 @@ async function generateConcept(
       traceGeneration({
         userId,
         task: "creator_suggestion",
-        model: preferredModelId ?? active.model,
+        model: model.id,
         input: "",
         output: JSON.stringify(concept),
         sessionId,
@@ -346,26 +338,19 @@ async function generateConcept(
       });
       return {
         concept,
+        model,
+        ...usage,
         baseCostMicro: fakeBase.costMicro,
         baseCostKnown: fakeBase.priceKnown,
       };
     }
 
-    const model =
-      (preferredModelId ? await resolveCatalogModel(preferredModelId) : null) ??
-      (await resolveCatalogModel(active.model));
-    if (!model) return null;
     const cfg = await loadCharConfig();
     if (!cfg) return null;
     const primary = model.backends[0];
     if (!primary) return null;
     const cred = getCredentialFrom(cfg, primary.credential);
 
-    const rendered = renderTemplate(active.template, vars.data as Record<string, unknown>, def, model);
-    const messages: ModelMessage[] = [
-      { role: "system", content: rendered.system },
-      { role: "user", content: rendered.user },
-    ];
     // A character pitch is four short fields — there is nothing here worth
     // thinking about, and a thinking model bills its chain of thought as
     // completion and truncates the JSON before it closes (measured on glm-5.2:
@@ -438,7 +423,7 @@ async function generateConcept(
       userId,
       task: "creator_suggestion",
       model: model.id,
-      input: `${rendered.system}\n\n${rendered.user}`,
+      input: messages.map((m) => (typeof m.content === "string" ? m.content : "")).join("\n\n"),
       // The rejected text, not null — see the same seam in creator-build.ts: a
       // "no_object" is usually OUR schema refusing a body the model wrote fine.
       output: result.object ? JSON.stringify(result.object) : result.text || null,
@@ -476,7 +461,15 @@ async function generateConcept(
       promptTokens: result.promptTokens,
       completionTokens: result.completionTokens,
     });
-    return { concept: result.object, baseCostMicro: base.costMicro, baseCostKnown: base.priceKnown };
+    return {
+      concept: result.object,
+      model,
+      promptTokens: result.promptTokens,
+      completionTokens: result.completionTokens,
+      costUsd: result.costUsd,
+      baseCostMicro: base.costMicro,
+      baseCostKnown: base.priceKnown,
+    };
   } catch (err) {
     reportError("creator.deal/generate", err, { userId });
     return null;
@@ -489,7 +482,7 @@ export type EnqueueDealResult =
   | { ok: true; dealId: string; cap: number }
   | {
       ok: false;
-      code: "not_found" | "already_dealing" | "insufficient_balance" | "rate_limited";
+      code: "not_found" | "already_dealing" | "insufficient_balance" | "rate_limited" | "unavailable";
       message: string;
       requiredMicro?: number;
       availableMicro?: number;
@@ -545,8 +538,8 @@ export async function enqueueDeal(
   // resolved through the SAME resolver runTask uses (this flow bypasses runTask,
   // so this call IS its binding enforcement layer — a BYOK or ineligible ref
   // resolves to null and the hand runs the admin pin). Both the model AND its
-  // quoted flat price are FROZEN on the row: the quote the user tapped is what
-  // every card settles at, whatever the map or catalog says by run time.
+  // per-card estimate are FROZEN on the row. The estimate is a record of the
+  // quote, not a price — every card is charged cost-plus at settle (runCard).
   const exec = await resolveTaskExecution({
     task: "creator_suggestion",
     def: TASK_DEFS.creator_suggestion,
@@ -554,15 +547,20 @@ export async function enqueueDeal(
     userId,
   });
   const boundId = exec.kind === "managed" ? (exec.bound?.id ?? null) : null;
-  const priceMicro = (boundId ? SUGGESTION_PRICES_MICRO[boundId]?.priceMicro : null) ?? SUGGESTION_PRICE_MICRO;
+  // The empty-vars render understates a big `avoid` list; the run-time hold is
+  // re-sized from the real prompt, so this only gates the obviously-empty wallet.
+  const quote = await dealCardQuote(boundId, { idea: "", angle: ANGLES[0] ?? "-", avoid: "" });
+  if (!quote) {
+    return { ok: false, code: "unavailable", message: "Suggestions are unavailable right now." };
+  }
 
   const { availableMicro } = await getBalance(userId);
-  if (availableMicro < priceMicro) {
+  if (availableMicro < quote.holdMicro) {
     return {
       ok: false,
       code: "insufficient_balance",
       message: "Add credit to deal suggestions.",
-      requiredMicro: priceMicro,
+      requiredMicro: quote.holdMicro,
       availableMicro,
     };
   }
@@ -577,7 +575,7 @@ export async function enqueueDeal(
       status: "queued",
       cap,
       modelId: boundId,
-      priceMicro,
+      priceMicro: quote.estimateMicro,
       dealt: 0,
       attempts: 0,
       nextAttemptAt: now,
@@ -603,22 +601,13 @@ interface DealRow {
   userId: string;
   ideaId: string;
   cap: number;
-  /** FROZEN at enqueue: the user's bound model (null = admin pin) and the flat
-   *  per-card price quoted then. Every reserve/settle of this hand uses the
-   *  frozen price — see enqueueDeal. */
+  /** FROZEN at enqueue: the user's bound model (null = admin pin). */
   modelId: string | null;
-  priceMicro: number | null;
   /** Cards already dealt by an EARLIER pass over this row (see `bumpDealt`).
    *  The cap applies to the row, not to a pass, so this is what a resume
    *  subtracts — without it a re-lease deals a second full hand. */
   dealt: number;
   attempts: number;
-}
-
-/** The frozen per-card price of a hand; legacy rows (pre-freeze NULL) read as
- *  the classic constant. The ONE accessor both money sites use. */
-function dealPriceMicro(deal: DealRow): number {
-  return deal.priceMicro ?? SUGGESTION_PRICE_MICRO;
 }
 
 /** Lease ONE due deal (fleet-safe): pushes its wake time out by the lease window
@@ -652,7 +641,6 @@ export async function leaseDueDeal(): Promise<DealRow | null> {
         ideaId: row.ideaId,
         cap: row.cap,
         modelId: row.modelId,
-        priceMicro: row.priceMicro,
         dealt: row.dealt,
         attempts: row.attempts,
       }
@@ -715,14 +703,15 @@ type CardOutcome = "dealt" | "dropped" | "failed";
  */
 async function runCard(
   deal: DealRow,
-  reserveId: string,
-  args: { idea: string; index: number; avoid: string; taken: TakenSet },
+  hold: { reserveId: string; quote: DealCardQuote },
+  args: { idea: string; index: number; taken: TakenSet },
 ): Promise<CardOutcome> {
-  const angle = ANGLES[args.index % ANGLES.length] ?? ANGLES[0] ?? "a fresh reading of the idea";
+  const { reserveId } = hold;
   const card = await generateConcept(
     deal.userId,
-    { idea: args.idea, angle, avoid: args.avoid, index: args.index },
-    deal.modelId,
+    hold.quote,
+    args.index,
+    args.idea,
     `deal:${deal.id}`,
     deal.id,
     deal.ideaId,
@@ -754,11 +743,22 @@ async function runCard(
     return "failed";
   }
 
+  // Cost-plus, the ONE managed-charge seam (B13): never a flat per-card price.
+  const charge = managedChargeMicro({
+    providerCostUsd: card.costUsd,
+    price: card.model.price,
+    promptTokens: card.promptTokens,
+    completionTokens: card.completionTokens,
+    model: card.model.id,
+    scope: "task:creator_suggestion",
+  });
   // COGS is REQUIRED at the debit seam — see `DebitCogs` (billing/wallet.ts).
   const meta = {
     kind: CREATOR_LEDGER_META_KIND,
     dealId: deal.id,
     suggestionId,
+    model: card.model.id,
+    [CHARGE_BASIS_KEY]: charge.basis,
   };
   const cogs = cogsFromQuote(card.baseCostMicro, card.baseCostKnown);
   // Anchor BEFORE debiting: if the settle is lost, reconcileUnsettledReserves
@@ -767,14 +767,14 @@ async function runCard(
   await recordSettleInputs({
     userId: deal.userId,
     reserveId,
-    actualCostMicro: dealPriceMicro(deal),
+    actualCostMicro: charge.costMicro,
     cogs,
     meta,
   }).catch((e) => console.warn("[creator] settle-anchor write failed (swallowed):", e));
   await settleTurn({
     userId: deal.userId,
     reserveId,
-    actualCostMicro: dealPriceMicro(deal),
+    actualCostMicro: charge.costMicro,
     cogs,
     meta,
   }).catch((e) => reportError("creator.deal/settle", e, { userId: deal.userId }));
@@ -823,18 +823,26 @@ export async function runDeal(deal: DealRow): Promise<void> {
     // wallet that covers three cards produces exactly three holds and three
     // generations — never a provider call that can't be paid for, and never a
     // silent mid-batch 402.
-    const reserveIds: string[] = [];
+    // Each hold is sized from that card's own rendered prompt (dealCardQuote),
+    // the same render generation then sends.
+    const holds: { reserveId: string; quote: DealCardQuote }[] = [];
     for (let i = 0; i < remaining; i++) {
+      // Angles continue where the last pass stopped, so a resumed hand offers
+      // fresh lenses rather than re-running the ones that already landed.
+      const index = deal.dealt + i;
+      const angle = ANGLES[index % ANGLES.length] ?? ANGLES[0] ?? "a fresh reading of the idea";
+      const quote = await dealCardQuote(deal.modelId, { idea: idea.text, angle, avoid });
+      if (!quote) break;
       const reservation = await reserveForTurn({
         userId: deal.userId,
-        maxCostMicro: dealPriceMicro(deal),
+        maxCostMicro: quote.holdMicro,
         priceKnown: true,
         model: CREATOR_RESERVE_MODEL,
       });
       if (!reservation.ok) break;
-      reserveIds.push(reservation.reserveId);
+      holds.push({ reserveId: reservation.reserveId, quote });
     }
-    if (reserveIds.length === 0) {
+    if (holds.length === 0) {
       // A resumed hand whose wallet has since emptied is DONE, not failed —
       // cards already landed, and `failed` is reserved for "nothing dealt".
       await finishDeal(
@@ -849,11 +857,7 @@ export async function runDeal(deal: DealRow): Promise<void> {
     // Cards run in PARALLEL, each with its own angle; they land in the
     // suggestions table one at a time, as each returns.
     const outcomes = await Promise.all(
-      // Angles continue where the last pass stopped, so a resumed hand offers
-      // fresh lenses rather than re-running the ones that already landed.
-      reserveIds.map((reserveId, i) =>
-        runCard(deal, reserveId, { idea: idea.text, index: deal.dealt + i, avoid, taken }),
-      ),
+      holds.map((hold, i) => runCard(deal, hold, { idea: idea.text, index: deal.dealt + i, taken })),
     );
     dealtNow = outcomes.filter((o) => o === "dealt").length;
     const total = deal.dealt + dealtNow;

@@ -124,9 +124,8 @@ export const CharModelsResponseSchema = z.object({
   error: z.string().optional(),
 });
 
-/** One choice in a task's model picker (GET /api/tasks/[task]/binding). Token-priced
- *  entries carry per-1M rates; the flat-priced nominee task carries a per-card
- *  µUSD price instead. Names are the real upstream model names (legal rule). */
+/** One choice in a task's model picker (GET /api/tasks/[task]/binding), with its
+ *  per-1M rates. Names are the real upstream model names (legal rule). */
 export const TaskModelChoiceSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -134,7 +133,6 @@ export const TaskModelChoiceSchema = z.object({
   contextWindow: z.number().optional(),
   inputPerMillion: z.number().optional(),
   outputPerMillion: z.number().optional(),
-  flatPerCardMicro: z.number().optional(),
 });
 export type TaskModelChoice = z.infer<typeof TaskModelChoiceSchema>;
 

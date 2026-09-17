@@ -173,10 +173,9 @@ export const creatorDeal = pgTable(
      *  so a rebind or catalog edit mid-queue can't change what a queued hand
      *  runs. NULL (no binding / pre-freeze rows) = the admin pin at run time. */
     modelId: text("model_id"),
-    /** Flat per-card price quoted at ENQUEUE, µUSD (SUGGESTION_PRICES_MICRO
-     *  entry for `model_id`) — frozen: the quote the user saw is the price every
-     *  card of this hand settles at, whatever the map says later. NULL =
-     *  SUGGESTION_PRICE_MICRO (legacy rows). */
+    /** RECORD ONLY: the per-card "est." quoted at enqueue, µUSD (dealCardQuote).
+     *  Never read for billing — since 2026-09-17 (B13) every card is charged
+     *  cost-plus at settle. Pre-B13 rows hold the old flat price they settled at. */
     priceMicro: integer("price_micro"),
     /** How many cards actually reached the user. Near-twins and failures are
      *  excluded by construction: only a settled card increments this. */
