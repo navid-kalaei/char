@@ -8,6 +8,12 @@
 import { useRef, useState } from "react";
 import { Pencil, RefreshCw, Undo2, MoreHorizontal } from "lucide-react";
 import { IconButton } from "@/components/ui/icon-button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { applyTemplating } from "@/lib/prompts/templating";
@@ -73,7 +79,6 @@ export function SectionChrome({
   onReroll: () => void;
   onRestore: () => void;
 }) {
-  const [menuOpen, setMenuOpen] = useState(false);
   const showControls = phase === "done" && canEdit && !busy;
   return (
     <div className="flex min-h-[26px] items-center gap-2">
@@ -84,7 +89,7 @@ export function SectionChrome({
         ) : null}
       </span>
       {showControls ? (
-        <span className="ml-auto flex items-center gap-1.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
+        <span className="ml-auto flex items-center gap-1.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 has-data-[state=open]:opacity-100 pointer-coarse:opacity-100">
           {onEdit ? (
             <IconButton aria-label={`Edit ${title}`} title="Edit in place" className={ICO_CLASS} onClick={onEdit}>
               <Pencil className="h-3 w-3" />
@@ -99,30 +104,19 @@ export function SectionChrome({
             <RefreshCw className="h-3 w-3" />
           </IconButton>
           {hasRestore ? (
-            <span className="relative">
-              <IconButton
-                aria-label={`More for ${title}`}
-                aria-expanded={menuOpen}
-                className={ICO_CLASS}
-                onClick={() => setMenuOpen((v) => !v)}
-              >
-                <MoreHorizontal className="h-3 w-3" />
-              </IconButton>
-              {menuOpen ? (
-                <span className="absolute right-0 top-full z-10 mt-1 block rounded-lg border bg-popover p-1 shadow-lg">
-                  <button
-                    type="button"
-                    className="flex w-max items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11.5px] hover:bg-accent pointer-coarse:min-h-11"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onRestore();
-                    }}
-                  >
-                    <Undo2 className="h-3 w-3" /> {restoreLabel}
-                  </button>
-                </span>
-              ) : null}
-            </span>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <IconButton aria-label={`More for ${title}`} className={ICO_CLASS}>
+                  <MoreHorizontal className="h-3 w-3" />
+                </IconButton>
+              </DropdownMenuTrigger>
+              {/* Portalled to <body>, so it re-declares ph-no-capture. */}
+              <DropdownMenuContent align="end" className="ph-no-capture min-w-0">
+                <DropdownMenuItem className="text-[11.5px]" onSelect={onRestore}>
+                  <Undo2 className="h-3 w-3" /> {restoreLabel}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           ) : null}
         </span>
       ) : null}
