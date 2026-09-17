@@ -122,6 +122,19 @@ describe("the bar counts your picks, honestly", () => {
     expect(bar()).toHaveTextContent("$0.068");
   });
 
+  // Rule 13's client half: an estimate that hasn't loaded is its own state. It
+  // used to fall back to 0 µUSD, so both build doors quoted "$0.00" — a paid
+  // tap wearing a free price tag.
+  it("quotes no figure at all while the estimate is missing — never $0.00", () => {
+    wire([card("s1", "Maren")]);
+    const payload = responses[KEY]?.data as { estimate?: unknown };
+    delete payload.estimate;
+    render(<CreatorSuggestions ideaRef={IDEA_REF} />);
+    expect(bar()).toHaveTextContent(/Build Maren/);
+    expect(bar()).not.toHaveTextContent("$");
+    expect(screen.getByRole("button", { name: /build my idea/i })).not.toHaveTextContent("$");
+  });
+
   it("labels every count without ever promising a name it doesn't have", () => {
     expect(buildBarLead([])).toBe("Build characters");
     expect(buildBarLead(["Maren"])).toBe("Build Maren");

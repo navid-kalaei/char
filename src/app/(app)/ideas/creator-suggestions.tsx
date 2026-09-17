@@ -123,7 +123,9 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
   const idea = data?.idea;
   const estimate = data?.estimate;
   const dealing = idea?.dealing ?? false;
-  const buildMicro = estimate?.buildPriceMicro ?? 0;
+  // null until the read lands — a build price is never rendered as "$0.00",
+  // which reads as free (rule 13). The bar quotes nothing until it knows.
+  const buildMicro = estimate?.buildPriceMicro ?? null;
   // A picked suggestion is already a character (it lives in the cast); a skipped
   // one is out of the deck for now. The deck is what is still undecided.
   const deck = (data?.suggestions ?? []).filter((s) => s.status === "dealt");
@@ -232,7 +234,7 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
       router.push(creatorIdeaCastUrl(ideaRef));
     } catch (err) {
       // Building IS all-or-nothing across the selection — quote the whole press.
-      setNotice(creatorNotice(err, { count, priceMicro: buildMicro, noun: "character" }));
+      setNotice(creatorNotice(err, { count, priceMicro: buildMicro ?? 0, noun: "character" }));
     } finally {
       setBusy(false);
     }
@@ -395,7 +397,14 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
               lead with the verb and point forward: the old "← none of these"
               wore a back-link costume, and its tap charged the build price and
               opened a sheet already writing (a real owner-reported misread). */}
-          Build my idea as written instead · est. <Price micro={buildMicro} /> →
+          Build my idea as written instead
+          {buildMicro == null ? null : (
+            <>
+              {" "}
+              · est. <Price micro={buildMicro} />
+            </>
+          )}{" "}
+          →
         </button>
         <Button
           type="button"
@@ -407,7 +416,7 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
               text nodes between flex items collapse. */}
           <span>
             {buildBarLead(pickedCards.map((c) => c.name))}
-            {pickedCards.length ? (
+            {buildMicro != null && pickedCards.length > 0 ? (
               <>
                 {" "}
                 · est. <Price micro={buildMicro * pickedCards.length} /> →
