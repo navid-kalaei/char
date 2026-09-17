@@ -48,6 +48,7 @@ import {
   creatorNotice,
   dealIdea,
   type CreatorNotice,
+  requiredMicroOf,
 } from "./creator-states";
 import { usdFromMicro } from "@/components/images/price";
 import { SectionFailed } from "./build-section-card";
@@ -114,7 +115,7 @@ export function CreatorCast({
       setNotice(
         creatorNotice(err, {
           count: 1,
-          priceMicro: data?.estimate.priceMicro ?? 0,
+          priceMicro: requiredMicroOf(err, data?.estimate.priceMicro ?? 0),
           noun: "suggestion",
         }),
       );

@@ -18,7 +18,7 @@ board — the ratio doesn't shift by feature.
 | Action | Charged | Source |
 |---|---|---|
 | Chat turn | ~$0.007 | measured, char-prime benchmark |
-| Character idea/"deal" card | $0.0021 | `SUGGESTION_PRICE_MICRO` |
+| Character idea/"deal" card | ≈$0.002–0.008 (cost-plus, host-dependent; est. ≈$0.005) | `managedChargeMicro` (B13, 2026-09-17) |
 | Full character build | $0.0495 (flat) | `CREATOR_BUILD_PRICE_MICRO` |
 | Image gen — quality | $0.015 | `platform-cost-breakdown.md` |
 | Image gen — quick | $0.00375 | `platform-cost-breakdown.md` |

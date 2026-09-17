@@ -5,7 +5,6 @@ import { readJsonBody } from "@/lib/validation";
 import { TASK_DEFS, llmTaskSchema, type LlmTask } from "@/lib/prompts/tasks";
 import { getActivePrompt } from "@/lib/prompts/prompt-store";
 import { eligibleTaskModels } from "@/lib/prompts/task-binding";
-import { SUGGESTION_PRICES_MICRO } from "@/lib/characters/creator-schema";
 import { getProvider, isManagedSource } from "@/lib/connection/providers";
 import { hasSecret } from "@/lib/connection/secrets";
 import { readSettings, writeSettings, type ModelRef } from "@/lib/settings/settings";
@@ -49,18 +48,14 @@ async function bindingState(userId: string, task: LlmTask): Promise<TaskBindingR
     // active prompt row yet simply omits the default marker.
     getActivePrompt(task).catch(() => null),
   ]);
-  const choices: TaskModelChoice[] = eligible.map((m) => {
-    const flat = task === "creator_suggestion" ? SUGGESTION_PRICES_MICRO[m.id] : undefined;
-    return {
-      id: m.id,
-      name: m.name,
-      description: m.description,
-      contextWindow: m.contextWindow,
-      ...(flat
-        ? { flatPerCardMicro: flat.priceMicro }
-        : { inputPerMillion: m.price.inputPerMillion, outputPerMillion: m.price.outputPerMillion }),
-    };
-  });
+  const choices: TaskModelChoice[] = eligible.map((m) => ({
+    id: m.id,
+    name: m.name,
+    description: m.description,
+    contextWindow: m.contextWindow,
+    inputPerMillion: m.price.inputPerMillion,
+    outputPerMillion: m.price.outputPerMillion,
+  }));
   return {
     task,
     byokAllowed: def.byok === true,

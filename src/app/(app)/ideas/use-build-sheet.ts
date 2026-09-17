@@ -34,7 +34,13 @@ import {
   type CreatorBuildSection,
   type CreatorCastMemberWire,
 } from "@/lib/characters/creator-schema";
-import { castMemberKey, creatorIdeaKey, creatorNotice, type CreatorNotice } from "./creator-states";
+import {
+  castMemberKey,
+  creatorIdeaKey,
+  creatorNotice,
+  requiredMicroOf,
+  type CreatorNotice,
+} from "./creator-states";
 import { castMemberPartApi, castSectionApi, lorebookEntryApi } from "@/lib/api-urls";
 
 /** Poll cadence while the build moves — must stay well under the server's 20s
@@ -90,16 +96,6 @@ function sliceOf(
   }
 }
 
-/** 402 bodies ship the server's own requiredMicro — quote that, never a guess. */
-const moneyBodySchema = z.object({ requiredMicro: z.number().optional() });
-
-function requiredMicroOf(err: unknown, fallback: number): number {
-  if (err instanceof ApiError) {
-    const parsed = moneyBodySchema.safeParse(err.body);
-    if (parsed.success && parsed.data.requiredMicro != null) return parsed.data.requiredMicro;
-  }
-  return fallback;
-}
 
 export interface BuildSheet {
   detail: CreatorBuildDetailWire | undefined;

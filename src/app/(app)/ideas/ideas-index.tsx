@@ -21,6 +21,7 @@ import {
   creatorNotice,
   dealIdea,
   type CreatorNotice,
+  requiredMicroOf,
 } from "./creator-states";
 import { CastAvatars } from "@/components/creator/cast-avatars";
 
@@ -79,7 +80,7 @@ export function IdeasIndex() {
         setNotice(
           creatorNotice(err, {
             count: 1,
-            priceMicro: data?.estimate.priceMicro ?? 0,
+            priceMicro: requiredMicroOf(err, data?.estimate.priceMicro ?? 0),
             noun: "suggestion",
           }),
         );

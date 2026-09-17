@@ -101,7 +101,7 @@ when the multiplier and the constant disagree.
 
 | Product | Price | Where |
 |---|---|---|
-| Creator suggestion | `SUGGESTION_PRICE_MICRO` = $0.0021 | `src/lib/characters/creator-schema.ts` |
+| Creator suggestion | cost-plus per dealt card (provider cost × 3, `managedChargeMicro`); est. ≈ $0.005/card — B13, 2026-09-17 | `src/lib/characters/creator-deal-price.ts` |
 | Creator build | `CREATOR_BUILD_PRICE_MICRO` = $0.0495 | same |
 | Generated image | `priceMicroPerImage` per image model (e.g. $0.015 = 3 × measured render + screen) | image catalog (`data/image-models.<env>.enc.yaml`) |
 | Studio turns | ride `runTask` → cost-plus (§2) | `src/lib/studio/` |

@@ -4,8 +4,10 @@ import { LLM_TASKS, TASK_DEFS, type LlmTask } from "@/lib/prompts/tasks";
 // Repin → re-measure drift guard (margin-integrity-plan.md §4 P7 / price-drift.md
 // G4 residual).
 //
-// `SUGGESTION_PRICE_MICRO` and `CREATOR_BUILD_PRICE_MICRO` are FLAT prices, each
-// derived from ONE dated measurement run against ONE pinned model. They are not
+// `CREATOR_BUILD_PRICE_MICRO` is a FLAT price, derived from ONE dated
+// measurement run against ONE pinned model. (Dealt suggestions were too, until
+// B13 moved them to cost-plus on 2026-09-17 — a repin there now only needs an
+// outputTokenCap/reserve look.) They are not
 // per-token quotes, so nothing at run time re-derives them: repinning a task's
 // model silently invalidates the measurement and the price keeps billing the old
 // number against the new cost. Realized margin (P1) catches that eventually, but
@@ -60,7 +62,6 @@ const PINNED: Record<LlmTask, string> = {
  *  its model moves. A task absent here is metered per token, so its price tracks
  *  the model automatically and only its output cap/reserve is worth a look. */
 const FLAT_PRICE_BY_TASK: Partial<Record<LlmTask, string>> = {
-  creator_suggestion: "SUGGESTION_PRICE_MICRO (src/lib/characters/creator-schema.ts)",
   creator_build_identity: "CREATOR_BUILD_PRICE_MICRO (src/lib/characters/creator-schema.ts)",
   creator_build_description: "CREATOR_BUILD_PRICE_MICRO (src/lib/characters/creator-schema.ts)",
   creator_build_personality: "CREATOR_BUILD_PRICE_MICRO (src/lib/characters/creator-schema.ts)",

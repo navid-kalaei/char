@@ -33,7 +33,7 @@ at 3×** (E-1 and E-2 below):
 
 | Constant | File | Was | Now | Basis |
 |---|---|---|---|---|
-| `SUGGESTION_PRICE_MICRO` | `src/lib/characters/creator-schema.ts` | 1,400 ($0.0014) | **2,100** ($0.0021) | 3 × $0.000688 measured/card, 2026-08-12 |
+| `SUGGESTION_PRICE_MICRO` | `src/lib/characters/creator-schema.ts` | 1,400 ($0.0014) | 2,100 ($0.0021) — **removed 2026-09-17** (B13: now cost-plus) | 3 × $0.000688 measured/card, 2026-08-12 |
 | `CREATOR_BUILD_PRICE_MICRO` | `src/lib/characters/creator-schema.ts` | 34,000 ($0.034) | **61,200** ($0.0612) | 3 × 20,400 measured/build (WORST-CASE ultra portrait) |
 
 Both doc comments now state `MARGIN_TARGET × the MEASURED cost` and name the

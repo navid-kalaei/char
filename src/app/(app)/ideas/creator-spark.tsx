@@ -38,6 +38,7 @@ import {
   creatorNotice,
   dealIdea,
   type CreatorNotice,
+  requiredMicroOf,
 } from "./creator-states";
 import { SETTINGS_API } from "@/lib/api-urls";
 
@@ -164,7 +165,7 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
       );
       await dealAndOpen(created.idea.ref, created.idea.dealing);
     } catch (err) {
-      setNotice(creatorNotice(err, DEAL_PRESS(estimate?.priceMicro ?? 0)));
+      setNotice(creatorNotice(err, DEAL_PRESS(requiredMicroOf(err, estimate?.priceMicro ?? 0))));
     } finally {
       setBusyRef(null);
     }

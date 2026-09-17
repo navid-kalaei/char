@@ -8,6 +8,7 @@
 // Colour law (design README): green ✦ = price, amber = "you can't do this yet"
 // (insufficient balance, rate brake), red = the failure moment.
 
+import { z } from "zod";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { assertNever } from "@/lib/utils";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
@@ -79,6 +80,17 @@ export type CreatorNotice =
   | { kind: "failed"; message: string }
   // A 409 "still working" is a wait, not a failure — no retry button of its own.
   | { kind: "busy"; message: string };
+
+/** 402 bodies ship the server's own requiredMicro — quote that, never a guess. */
+const moneyBodySchema = z.object({ requiredMicro: z.number().optional() });
+
+export function requiredMicroOf(err: unknown, fallback: number): number {
+  if (err instanceof ApiError) {
+    const parsed = moneyBodySchema.safeParse(err.body);
+    if (parsed.success && parsed.data.requiredMicro != null) return parsed.data.requiredMicro;
+  }
+  return fallback;
+}
 
 /** Map a thrown api-client error onto the notice the screen shows.
  *

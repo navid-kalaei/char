@@ -40,13 +40,12 @@ import { nowMs } from "@/lib/now";
 import { readSettings } from "@/lib/settings/settings";
 import { resolveTaskExecution } from "@/lib/prompts/task-binding";
 import { TASK_DEFS } from "@/lib/prompts/tasks";
+import { dealCardQuote } from "@/lib/characters/creator-deal-price";
 import {
   buildIsWriting,
   buildSectionsSchema,
   creatorDealEstimate,
   CREATOR_LIST_LIMIT,
-  SUGGESTION_PRICE_MICRO,
-  SUGGESTION_PRICES_MICRO,
   suggestionTagsSchema,
   type CreatorBuildSections,
   type CreatorBuildStatus,
@@ -845,11 +844,11 @@ export async function getIdeaDetail(
   return { idea: row, suggestions, cast, estimate };
 }
 
-/** The deal price + the user's sticky cap, as the buttons render it. Reads
- *  settings server-side — the cap is a spend ceiling, never a client hint. The
- *  price is the user's BOUND nominee model's per-card price (task→model
- *  binding), resolved through the same resolver enqueueDeal freezes from, so
- *  the button's "est." can never disagree with what the row will bill. */
+/** The per-card estimate + the user's sticky cap, as the buttons render it.
+ *  Reads settings server-side — the cap is a spend ceiling, never a client
+ *  hint. The estimate is `dealCardQuote` on the user's BOUND nominee model
+ *  (task→model binding), the same quote enqueueDeal gates on; cards are
+ *  charged cost-plus, so it is an estimate, never a price. */
 export async function readDealEstimate(userId: string) {
   const settings = await readSettings(userId);
   const exec = await resolveTaskExecution({
@@ -859,8 +858,12 @@ export async function readDealEstimate(userId: string) {
     userId,
   });
   const boundId = exec.kind === "managed" ? exec.bound?.id : undefined;
-  const priceMicro = (boundId ? SUGGESTION_PRICES_MICRO[boundId]?.priceMicro : undefined) ?? SUGGESTION_PRICE_MICRO;
-  return creatorDealEstimate(settings.creatorMaxSuggestions, priceMicro);
+  // Empty idea/avoid: the index has no idea to render, and the avoid list is
+  // capped (AVOID_PROMPT_LIMIT) — the run-time hold is sized from the real prompt.
+  const quote = await dealCardQuote(boundId ?? null, { idea: "", angle: "-", avoid: "" });
+  // An unpriceable model is an outage, never "est. $0.00" (fragility rule 7).
+  if (!quote) throw new Error("creator_suggestion: no priceable model for the deal estimate");
+  return creatorDealEstimate(settings.creatorMaxSuggestions, quote.estimateMicro);
 }
 
 // ── Dedupe context ───────────────────────────────────────────────────────────
