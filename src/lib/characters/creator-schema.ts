@@ -830,7 +830,7 @@ export const CREATOR_REROLL_SECTIONS = CREATOR_BUILD_SECTIONS.filter(
   (s): s is Exclude<CreatorBuildSection, "portrait"> => s !== "portrait",
 );
 
-/** One live portrait batch as the sheet sees it ("rendering 2… ~15s"). A
+/** One live portrait batch as the sheet sees it ("rendering 2…"). A
  *  `done` batch may still be SHORT (`delivered < requested`: one candidate
  *  failed, refunded by construction) — `failure` carries the classified code
  *  so the rail can say so instead of re-arming as if nothing happened. */

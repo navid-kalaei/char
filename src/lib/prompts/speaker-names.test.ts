@@ -133,7 +133,7 @@ describe("no module re-invents a user-name fallback", () => {
     "src/app/chats/(index)/page.tsx",
     "src/app/chats/[id]/chat-panel.tsx",
     "src/app/(app)/characters/(index)/page.tsx",
-    "src/app/(app)/ideas/[ideaRef]/cast/page.tsx",
+    "src/app/(app)/ideas/[ideaRef]/cast/(index)/page.tsx",
     "src/app/api/chats/[id]/export/route.ts",
     "src/app/api/tokens/context/route.ts",
   ];

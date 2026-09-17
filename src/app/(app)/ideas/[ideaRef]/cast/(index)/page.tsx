@@ -1,15 +1,15 @@
-import { notFound } from "next/navigation";
 import { getSession } from "@/lib/auth/current-user";
-import { redirect } from "next/navigation";
 import { listPersonas } from "@/lib/personas/personas";
 import { resolveUserName } from "@/lib/prompts/speaker-names";
 import { resolveIdeaRef } from "@/lib/characters/creator-store";
-import { CreatorCast } from "../../creator-cast";
+import { CreatorCast } from "@/app/(app)/ideas/creator-cast";
 import { CreatorChrome } from "@/app/(app)/characters/creator-chrome";
 
 export const dynamic = "force-dynamic";
 
 // Auth/18+/onboarding inherited from the (app) layout — no new gating decision.
+// The unknown-idea 404 and the signed-out backstop live in ./layout.tsx, above
+// the loading.tsx skeleton (a navigation thrown under it would stream a 200).
 //
 // /ideas/[ideaRef]/cast — the idea's whole cast, and the creator's
 // FINISH LINE: every member is one card that grows in place from writing to
@@ -23,10 +23,15 @@ export default async function CastPage(props: { params: Promise<{ ideaRef: strin
   // the first message is shown in real chat treatment and the chat room
   // substitutes {{user}} with exactly that (chat-room.tsx).
   const session = await getSession();
-  if (!session?.user) redirect("/login");
-  const resolved = await resolveIdeaRef(session.user.id, ideaRef);
-  if (!resolved) notFound();
-  const personas = await listPersonas(session.user.id);
+  // The layout already proved both; these guards only narrow the types.
+  // ponytail: resolveIdeaRef runs twice (layout + page) — one indexed lookup;
+  // React.cache it if it ever shows up in a trace.
+  if (!session?.user) return null;
+  const [resolved, personas] = await Promise.all([
+    resolveIdeaRef(session.user.id, ideaRef),
+    listPersonas(session.user.id),
+  ]);
+  if (!resolved) return null;
   const viewer = {
     name: session.user.name || "You",
     handle: session.user.handle ?? null,

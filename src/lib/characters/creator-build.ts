@@ -2860,7 +2860,7 @@ async function finishBatch(
 }
 
 /** Run one leased batch: render the remaining candidates in PARALLEL (the rail
- *  says "rendering 2… ~15s", not 30), append delivered ids, reschedule on
+ *  says "rendering 2…", not 30), append delivered ids, reschedule on
  *  rate-limit/busy instead of bypassing those brakes, and terminal-write.
  *  Batch renders never touch the avatar — a candidate becomes the avatar only
  *  by the user's tap (`POST /api/images/[id]/avatar`). */

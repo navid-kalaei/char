@@ -15,7 +15,8 @@
 //     tells the user a live build is dead.
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CreatorCast } from "./creator-cast";
 import { ApiError } from "@/lib/api-client";
 import {
@@ -219,8 +220,7 @@ describe("the cast page — cards grow in place", () => {
     render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
     expect(screen.getByText("Old Edda")).toBeInTheDocument();
     // The stage strip + the portrait slot's stage word.
-    expect(screen.getByText("Writing story…")).toBeInTheDocument();
-    expect(screen.getByText(/Writing their story/)).toBeInTheDocument();
+    expect(screen.getAllByText("Writing their story…")).toHaveLength(2);
     // ✎/↻/retry live on the SHEET — this card only watches, and says where.
     expect(screen.getByRole("link", { name: /open the sheet — watch & edit/i })).toHaveAttribute(
       "href",
@@ -600,7 +600,8 @@ describe("the stage list", () => {
       expect(container.textContent).toContain(label);
     }
     expect(container.textContent).toContain("Writing their personality…");
-    expect(container.textContent).toContain("3 of 6");
+    // No sequential "N of 6" counter — the pass runs stages in parallel.
+    expect(container.textContent).not.toMatch(/\d of 6/);
     // The bar reflects two landed stages (+ half for the running one).
     const bar = container.querySelector("[role=progressbar]");
     expect(bar?.getAttribute("aria-valuenow")).toBe("2");
@@ -756,5 +757,119 @@ describe("the Ready card — a character card, not a chat teaser", () => {
     expect(screen.queryByRole("button", { name: "Render 2 more portraits" })).not.toBeInTheDocument();
     expect(screen.queryByText("n/a")).not.toBeInTheDocument();
     expect(screen.queryByText(/~15s/)).not.toBeInTheDocument();
+  });
+});
+
+describe("honest waiting (audit §3.4/§3.5)", () => {
+  const NOW = 1_800_000_000_000;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  /** Every text section landed; the first portrait is still rendering — the
+   *  member is still `draft` (ready waits for the portrait to settle). */
+  function wirePainting(portraitAt: number) {
+    const sections = { ...allDone(), portrait: { state: "running", at: portraitAt } };
+    const row = {
+      memberRef: "mbr-edda",
+      characterRef: null,
+      name: "Old Edda",
+      status: "draft",
+      charge: "held",
+      avatarHash: null,
+      avatarPath: null,
+      sections,
+    };
+    wireIdea([member(row)]);
+    wireMember(
+      "mbr-edda",
+      detail("mbr-edda", {
+        ...row,
+        lineageId: null,
+        character: { ...detail("mbr-edda").character, name: "Old Edda", avatarUrl: null, avatarHash: null },
+      }),
+    );
+  }
+
+  it("(a) says the portrait is painting and the character is written — never 'draft'", () => {
+    wirePainting(NOW - 5_000);
+    const { container } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.getByText("Painting the portrait…")).toBeInTheDocument();
+    expect(screen.getByText(/^Written — /)).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/draft/i);
+    expect(screen.getByRole("link", { name: /read their sheet/i })).toBeInTheDocument();
+    // The shimmer honours reduced motion.
+    expect(container.querySelector(".animate-pulse")).toHaveClass("motion-reduce:animate-none");
+    expect(container.textContent).not.toMatch(/~\d+s/);
+  });
+
+  it("(b) names a small wave and counts a big one", () => {
+    const { container, unmount } = render(
+      <BuildStageStrip
+        sections={{ identity: sec("done"), description: sec("running"), story: sec("running"), lore: sec("running") }}
+      />,
+    );
+    expect(container.textContent).toContain("Writing description, story, lore…");
+    unmount();
+    const wave = render(
+      <BuildStageStrip
+        sections={{
+          identity: sec("done"),
+          description: sec("running"),
+          personality: sec("running"),
+          story: sec("running"),
+          lore: sec("running"),
+          voice: sec("running"),
+        }}
+      />,
+    );
+    expect(wave.container.textContent).toContain("Writing 5 sections…");
+  });
+
+  it("(c) past 60 s the sentence says it is taking longer — without offering a chat an unborn draft can't start", () => {
+    wirePainting(NOW - 55_000);
+    const { container } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(container.textContent).not.toMatch(/longer than usual/);
+    act(() => vi.advanceTimersByTime(6_000));
+    expect(screen.getByText("Taking longer than usual…")).toBeInTheDocument();
+    expect(container.textContent).toMatch(/Taking longer than usual for the portrait/);
+    expect(container.textContent).not.toMatch(/start chatting/);
+  });
+
+  it("(c') a born character's slow portrait offers the chat meanwhile", () => {
+    wireReadyMaren({
+      sections: { ...allDone(), portrait: { state: "running", at: NOW - 90_000 } },
+      character: { ...detail("mbr-maren").character, avatarUrl: null, avatarHash: null },
+    });
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(
+      screen.getByText("Taking longer than usual — you can start chatting meanwhile"),
+    ).toBeInTheDocument();
+  });
+
+  it("(d) a ready member whose detail hasn't landed wears the Ready silhouette, not the draft body", () => {
+    wireIdea([member()]);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.getByText("Maren Voss")).toBeInTheDocument();
+    expect(screen.queryByText(/watch & edit/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/draft/i)).not.toBeInTheDocument();
+    expect(document.querySelector("[aria-busy]")).not.toBeNull();
+  });
+
+  it("(d') the page itself shows a skeleton, not a bare 'Loading…'", () => {
+    const { container } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Loading your cast…");
+    expect(container.querySelectorAll(".animate-pulse").length).toBeGreaterThan(3);
+  });
+
+  it("(e) unmount clears the timer", () => {
+    wirePainting(NOW - 5_000);
+    const { unmount } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
