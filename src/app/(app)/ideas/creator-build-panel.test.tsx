@@ -313,7 +313,9 @@ describe("a failed section retries free, inline", () => {
   it("shows the inline failure and posts the free retry", async () => {
     wire(draftWire({ sections: { ...allDone(), story: sec("failed") } }));
     renderSheet();
-    const alert = screen.getByText(/couldn.t write this/i).closest("p") as HTMLElement;
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Story couldn’t be written.");
+    expect(alert).toHaveTextContent("Retry is free — the build price covers it.");
     fireEvent.click(within(alert).getByRole("button", { name: /retry/i }));
     await waitFor(() =>
       expect(apiSend).toHaveBeenCalledWith(
@@ -428,6 +430,12 @@ describe("the refunded build says so", () => {
     wire(draftWire({ charge: "refunded", sections: { ...allDone(), story: sec("failed") } }));
     renderSheet();
     expect(screen.getByText(/you were not charged/i)).toBeInTheDocument();
+    // The banner and the section's block say the SAME derived cost (B6) —
+    // a refunded build's retry re-reserves; nothing on the sheet calls it free.
+    const cost = /Retry re-reserves the build price \(\$0\.0495\)\./;
+    expect(screen.getByRole("status")).toHaveTextContent(cost);
+    expect(screen.getByRole("alert")).toHaveTextContent(cost);
+    expect(screen.queryByText(/is free/)).not.toBeInTheDocument();
   });
 });
 

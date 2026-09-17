@@ -18,7 +18,13 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CreatorCast } from "./creator-cast";
 import { ApiError } from "@/lib/api-client";
-import { buildHasWorkPending, buildIsWriting } from "@/lib/characters/creator-schema";
+import {
+  CREATOR_BUILD_PRICE_MICRO,
+  buildHasWorkPending,
+  buildIsWriting,
+  buildSectionsSchema,
+} from "@/lib/characters/creator-schema";
+import { usdFromMicro } from "@/components/images/price";
 import { BuildStageStrip, buildStageWord } from "@/components/creator/build-stage-strip";
 import { BILLING_BALANCE_API } from "@/lib/api-urls";
 
@@ -292,7 +298,7 @@ describe("the cast page — cards grow in place", () => {
       }),
     );
     render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
-    expect(screen.getByText(/A section couldn.t be written/)).toBeInTheDocument();
+    expect(screen.getByText("Story couldn’t be written.")).toBeInTheDocument();
     // The retry is ON the card now. It posts for the FAILED section specifically
     // (`story` here) — a `pending` one would 400 `invalid_section`, which is why
     // the key matters and `Object.values(...).some(...)` was not enough.
@@ -318,7 +324,7 @@ describe("the cast page — cards grow in place", () => {
     wireIdea([member(failedPortrait)]);
     wireMember("mbr-maren", detail("mbr-maren", failedPortrait));
     render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
-    fireEvent.click(screen.getByRole("button", { name: /try the portrait again/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^retry$/i }));
     await waitFor(() => expect(apiSend).toHaveBeenCalledTimes(1));
     expect(apiSend).toHaveBeenCalledWith(
       "POST",
@@ -338,6 +344,138 @@ describe("the cast page — cards grow in place", () => {
     fireEvent.click(screen.getByRole("button", { name: /change portrait in the workbench/i }));
     expect(push).toHaveBeenCalledWith(`/ideas/${IDEA}/cast/mbr-maren`);
     expect(apiSend).not.toHaveBeenCalled();
+  });
+});
+
+/** Two members on one page: a DRAFT whose story failed and a READY member
+ *  (with an avatar) whose portrait failed — the audit's "two layouts" pair. */
+function wireBothFailures(charge: string = "settled") {
+  const draft = {
+    memberRef: "mbr-edda",
+    characterRef: null,
+    status: "draft",
+    charge,
+    sections: { ...writingSections(), story: sec("failed") },
+  };
+  const ready = {
+    charge,
+    sections: { ...allDone(), portrait: { state: "failed", error: "generation_failed", at: 1 } },
+  };
+  wireIdea([
+    member({ ...draft, name: "Old Edda", avatarHash: null, avatarPath: null }),
+    member(ready),
+  ]);
+  wireMember(
+    "mbr-edda",
+    detail("mbr-edda", {
+      ...draft,
+      lineageId: null,
+      character: { ...detail("mbr-edda").character, name: "Old Edda", avatarUrl: null, avatarHash: null },
+    }),
+  );
+  wireMember("mbr-maren", detail("mbr-maren", ready));
+}
+
+describe("one failure block in one slot (audit B4/B6/B7)", () => {
+  it("renders the SAME block in the SAME slot for a draft and a ready card, naming the section", () => {
+    wireBothFailures();
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    const alerts = screen.getAllByRole("alert");
+    expect(alerts.map((a) => a.textContent)).toEqual([
+      expect.stringContaining("Story couldn’t be written."),
+      expect.stringContaining("The portrait didn’t render."),
+    ]);
+    // Same slot: the block's wrapper is the FIRST child of each member card,
+    // whichever body (draft or Ready) follows it — and the Ready member HAS an
+    // avatar, so the failure is still said, never invisible.
+    for (const alert of alerts) {
+      const card = alert.parentElement?.parentElement;
+      expect(card?.firstElementChild).toBe(alert.parentElement);
+    }
+    expect(screen.getByRole("heading", { name: "Maren Voss" })).toBeInTheDocument();
+    // The per-body copies are gone, not hidden.
+    expect(screen.queryByText(/A section couldn.t be written/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/try the portrait again/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/tweak the look/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/! portrait failed/)).not.toBeInTheDocument();
+    // The door to the sheet is never the destructive palette (§3.8).
+    const door = screen.getByRole("link", { name: /open the sheet/i });
+    expect(door.className).not.toMatch(/destructive/);
+    expect(door.className).toMatch(/primary/);
+  });
+
+  it("a retry tap posts ONE retry for that card's section and never navigates", async () => {
+    wireBothFailures();
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    const [, portraitRetry] = screen.getAllByRole("button", { name: /^retry$/i });
+    if (!portraitRetry) throw new Error("expected two retry buttons");
+    fireEvent.click(portraitRetry);
+    await waitFor(() => expect(apiSend).toHaveBeenCalledTimes(1));
+    expect(apiSend).toHaveBeenCalledWith(
+      "POST",
+      `/api/ideas/${IDEA}/cast/mbr-maren/sections/portrait/retry`,
+      undefined,
+      undefined,
+      expect.anything(),
+    );
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("says a REFUSED retry inside the failure slot, full width — not in the portrait column", async () => {
+    wireBothFailures();
+    apiSend.mockRejectedValue(new ApiError(409, "The build is still working — try in a moment.", undefined));
+    const { container } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    const [, portraitRetry] = screen.getAllByRole("button", { name: /^retry$/i });
+    if (!portraitRetry) throw new Error("expected two retry buttons");
+    fireEvent.click(portraitRetry);
+    const said = await screen.findByText(/still working/);
+    const slot = container.querySelectorAll("[role=alert]")[1]?.parentElement;
+    expect(slot?.contains(said)).toBe(true);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("derives the cost sentence from the charge — free when settled, re-reserves when refunded", () => {
+    wireBothFailures("settled");
+    const { unmount } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.getAllByText("Retry is free — the build price covers it.")).toHaveLength(2);
+    expect(screen.queryByText(/re-reserves/)).not.toBeInTheDocument();
+    unmount();
+    responses = {};
+    wireBothFailures("refunded");
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(
+      screen.getAllByText(`Retry re-reserves the build price (${usdFromMicro(CREATOR_BUILD_PRICE_MICRO)}).`),
+    ).toHaveLength(2);
+    expect(screen.queryByText(/is free/)).not.toBeInTheDocument();
+  });
+
+  it("an unreadable section keeps the other pills and says so — never the draft costume", () => {
+    // What the query hook hands the card after the wire schema ran: story is
+    // missing its `at`, so it is dropped and the map is marked unreadable.
+    const sections = buildSectionsSchema.parse({
+      ...allDone(),
+      story: { state: "pending" },
+      voice: sec("pending"),
+    });
+    const row = { status: "draft", charge: "settled", characterRef: null, sections };
+    wireIdea([member({ ...row, memberRef: "mbr-odd", name: "Odd", avatarHash: null, avatarPath: null })]);
+    wireMember(
+      "mbr-odd",
+      detail("mbr-odd", {
+        ...row,
+        lineageId: null,
+        character: { ...detail("mbr-odd").character, name: "Odd", avatarUrl: null, avatarHash: null },
+      }),
+    );
+    const { container } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t read this build.");
+    expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
+    // The readable sections still paint: Identity … Lore landed.
+    expect(container.querySelector("[role=progressbar]")?.getAttribute("aria-valuenow")).toBe("4");
+    expect(screen.queryByText(/Draft — open the sheet/)).not.toBeInTheDocument();
+    expect(screen.queryByText("· draft")).not.toBeInTheDocument();
+    // And the watcher keeps watching instead of silently stopping.
+    expect(buildHasWorkPending(sections, "settled")).toBe(true);
   });
 });
 

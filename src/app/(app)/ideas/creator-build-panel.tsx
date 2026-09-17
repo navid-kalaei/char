@@ -28,7 +28,7 @@ import {
 import { CreatorNoticeView } from "./creator-states";
 import { useBuildSheet } from "./use-build-sheet";
 import { BuildIdentityBlock } from "./build-identity-block";
-import { BuildSectionCard } from "./build-section-card";
+import { BuildSectionCard, retryCostSentence } from "./build-section-card";
 import { BuildLoreCard } from "./build-lore-card";
 import { BuildVoiceCard } from "./build-voice-card";
 import { BuildPortraitRail, BuildPortraitThumb } from "./build-portrait-rail";
@@ -159,7 +159,7 @@ export function CreatorBuildPanel({
                 <span className="text-warning">Nothing could be written this time.</span>{" "}
                 <span className="font-medium text-success">You were not charged.</span>{" "}
                 <span className="text-muted-foreground">
-                  Retrying a section below runs the build again — it re-reserves the flat price.
+                  Retrying a section below runs the build again. {retryCostSentence(detail.charge)}
                 </span>
               </div>
             ) : null}
@@ -172,6 +172,7 @@ export function CreatorBuildPanel({
               hook={c.hook}
               tags={c.tags}
               canEdit={sheet.canEdit}
+              charge={detail.charge}
               busy={sheet.busySection === "identity"}
               hasStash={sheet.hasStash("identity")}
               notice={noticeFor("identity")}
@@ -185,9 +186,11 @@ export function CreatorBuildPanel({
             <BuildSectionCard
               title="Description"
               promise="queued — who they are on the page: what you'd notice, what they do, what they carry"
+              section="description"
               state={detail.sections.description?.state}
               text={c.description}
               canEdit={sheet.canEdit}
+              charge={detail.charge}
               busy={sheet.busySection === "description"}
               hasStash={sheet.hasStash("description")}
               notice={noticeFor("description")}
@@ -201,9 +204,11 @@ export function CreatorBuildPanel({
             <BuildSectionCard
               title="Personality"
               promise="queued — how they talk, what they want, what they hide"
+              section="personality"
               state={detail.sections.personality?.state}
               text={c.personality}
               canEdit={sheet.canEdit}
+              charge={detail.charge}
               busy={sheet.busySection === "personality"}
               hasStash={sheet.hasStash("personality")}
               notice={noticeFor("personality")}
@@ -217,9 +222,11 @@ export function CreatorBuildPanel({
             <BuildSectionCard
               title="Story & scenario"
               promise="queued — the scenario you meet them in, grown from your idea"
+              section="story"
               state={detail.sections.story?.state}
               text={c.scenario}
               canEdit={sheet.canEdit}
+              charge={detail.charge}
               busy={sheet.busySection === "story"}
               hasStash={sheet.hasStash("story")}
               notice={noticeFor("story")}
@@ -235,6 +242,7 @@ export function CreatorBuildPanel({
               lore={detail.lore}
               loreRestorable={detail.loreRestorable}
               canEdit={sheet.canEdit}
+              charge={detail.charge}
               busy={sheet.busySection === "lore"}
               notice={noticeFor("lore")}
               onReroll={() => sheet.reroll("lore")}
@@ -251,6 +259,7 @@ export function CreatorBuildPanel({
               alternateGreetings={c.alternateGreetings}
               messageExample={c.messageExample}
               canEdit={sheet.canEdit}
+              charge={detail.charge}
               busy={sheet.busySection === "voice"}
               hasStash={sheet.hasStash("voice")}
               notice={noticeFor("voice")}
