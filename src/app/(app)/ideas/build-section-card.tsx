@@ -5,7 +5,7 @@
 // row, hover ✎/↻/⋯, queued/writing/failed states) the lore and voice cards
 // compose. "Read, don't fill": prose until the ✎ tap, editor until blur.
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pencil, RefreshCw, Undo2, MoreHorizontal } from "lucide-react";
 import { IconButton } from "@/components/ui/icon-button";
 import {
@@ -63,6 +63,7 @@ export function SectionChrome({
   phase,
   busy,
   canEdit,
+  editing = false,
   hasRestore,
   restoreLabel = "restore previous",
   onEdit,
@@ -73,13 +74,37 @@ export function SectionChrome({
   phase: SectionPhase;
   busy: boolean;
   canEdit: boolean;
+  /** The inline editor is open: the controls step aside, and when it closes
+   *  focus comes back to ✎ instead of falling to <body>. */
+  editing?: boolean;
   hasRestore: boolean;
   restoreLabel?: string;
   onEdit?: () => void;
   onReroll: () => void;
   onRestore: () => void;
 }) {
-  const showControls = phase === "done" && canEdit && !busy;
+  // Mounted for the whole `done` phase and made INERT (aria-disabled) while a
+  // save/reroll runs — never unmounted: "restore" flips `saving` in the same
+  // tick Radix hands focus back to ⋯, and an unmounted (or `disabled`) trigger
+  // drops that focus on <body> (audit S6/S8 leftover).
+  const inert = !canEdit || busy;
+  // …but only once they have been usable: during the FIRST build the pipeline
+  // holds exclusive write and the honest affordance is no ✎/↻ at all.
+  const [armed, setArmed] = useState(false);
+  if (!inert && !armed) setArmed(true);
+  const showControls = phase === "done" && !editing && armed;
+  const act = (fn?: () => void) => (inert ? undefined : fn);
+  const controls = useRef<HTMLSpanElement>(null);
+  const wasEditing = useRef(editing);
+  useEffect(() => {
+    const closed = wasEditing.current && !editing;
+    wasEditing.current = editing;
+    // Only when focus was LOST (Esc, or the editor unmounting under it) — a
+    // blur-commit caused by clicking elsewhere keeps the click's focus.
+    if (closed && document.activeElement === document.body) {
+      controls.current?.querySelector("button")?.focus();
+    }
+  }, [editing]);
   return (
     <div className="flex min-h-[26px] items-center gap-2">
       <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
@@ -89,17 +114,30 @@ export function SectionChrome({
         ) : null}
       </span>
       {showControls ? (
-        <span className="ml-auto flex items-center gap-1.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 has-data-[state=open]:opacity-100 pointer-coarse:opacity-100">
+        <span
+          ref={controls}
+          className={cn(
+            "ml-auto flex items-center gap-1.5 opacity-0 transition-opacity focus-within:opacity-100 has-data-[state=open]:opacity-100",
+            inert ? "focus-within:opacity-50" : "group-hover:opacity-100 pointer-coarse:opacity-100",
+          )}
+        >
           {onEdit ? (
-            <IconButton aria-label={`Edit ${title}`} title="Edit in place" className={ICO_CLASS} onClick={onEdit}>
+            <IconButton
+              aria-label={`Edit ${title}`}
+              aria-disabled={inert}
+              title="Edit in place"
+              className={ICO_CLASS}
+              onClick={act(onEdit)}
+            >
               <Pencil className="h-3 w-3" />
             </IconButton>
           ) : null}
           <IconButton
             aria-label={`Reroll ${title}`}
+            aria-disabled={inert}
             title="Reroll this section only"
             className={ICO_VIOLET_CLASS}
-            onClick={onReroll}
+            onClick={act(onReroll)}
           >
             <RefreshCw className="h-3 w-3" />
           </IconButton>
@@ -112,7 +150,7 @@ export function SectionChrome({
               </DropdownMenuTrigger>
               {/* Portalled to <body>, so it re-declares ph-no-capture. */}
               <DropdownMenuContent align="end" className="ph-no-capture min-w-0">
-                <DropdownMenuItem className="text-[11.5px]" onSelect={onRestore}>
+                <DropdownMenuItem className="text-[11.5px]" disabled={inert} onSelect={act(onRestore)}>
                   <Undo2 className="h-3 w-3" /> {restoreLabel}
                 </DropdownMenuItem>
               </DropdownMenuContent>
@@ -283,7 +321,8 @@ export function BuildSectionCard({
         title={title}
         phase={phase}
         busy={busy}
-        canEdit={canEdit && draft == null}
+        canEdit={canEdit}
+        editing={draft != null}
         hasRestore={hasStash}
         onEdit={() => {
           setDraft(text);

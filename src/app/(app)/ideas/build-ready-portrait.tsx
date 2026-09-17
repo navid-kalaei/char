@@ -136,6 +136,13 @@ export function BuildReadyPortrait({
             {batchRendering ? null : <ChevronRight className="h-3 w-3 opacity-60" aria-hidden />}
           </button>
         ) : null}
+        {/* A retry repainting over an EXISTING avatar: the old artwork stays up,
+            so say the new one is coming (the empty slot says it by itself). */}
+        {c.avatarUrl && portraitRendering ? (
+          <p role="status" className="text-[11px] text-muted-foreground">
+            Painting a new portrait…
+          </p>
+        ) : null}
         {imagesError ? (
           <p role="alert" className="text-[11px] text-destructive">
             Couldn’t load the other portraits — retrying

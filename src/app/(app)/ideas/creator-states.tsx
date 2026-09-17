@@ -9,8 +9,10 @@
 // (insufficient balance, rate brake), red = the failure moment.
 
 import { z } from "zod";
+import Link from "next/link";
 import { ApiError, apiSend } from "@/lib/api-client";
-import { assertNever } from "@/lib/utils";
+import { assertNever, cn } from "@/lib/utils";
+import { creatorIdeaCastUrl, creatorIdeaUrl, creatorIdeasUrl } from "@/lib/app-urls";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { creatorDealAcceptedWireSchema } from "@/lib/characters/creator-schema";
 import { BalanceResponseSchema, RateLimitedBodySchema } from "@/lib/validators";
@@ -65,6 +67,75 @@ export async function dealIdea(ref: string, signal?: AbortSignal): Promise<void>
 export function Price({ micro }: { micro: number }) {
   return (
     <span className="font-mono font-bold text-success">✦ {usdFromMicro(micro)}</span>
+  );
+}
+
+/** The ONE "deal more" label — the index row, the idea page and the cast page
+ *  all spend through `dealIdea`, so they quote it in the same words from the
+ *  same estimate (audit §3.7). Null = the estimate hasn't loaded: no figure,
+ *  never "$0.00" (rule 13). */
+export function DealMoreLabel({ micro }: { micro: number | null }) {
+  return micro == null ? (
+    <>＋ more</>
+  ) : (
+    <>
+      ＋ more · est. <Price micro={micro} />
+    </>
+  );
+}
+
+/**
+ * Where am I in the creator's URL tree — Ideas › “the idea” › Cast › member —
+ * one vocabulary on every surface (audit §3.6). The last crumb is the current
+ * page; every crumb before it is a real link built from app-urls.
+ */
+export function CreatorCrumbs({
+  ideaRef,
+  ideaText,
+  member,
+}: {
+  ideaRef: string;
+  ideaText: string;
+  /** Set on the member sheet: Cast becomes a link and this is the page. */
+  member?: string;
+}) {
+  const link = "rounded-sm hover:text-foreground hover:underline underline-offset-[3px] pointer-coarse:py-2.5";
+  return (
+    <nav aria-label="Breadcrumb" className="min-w-0 text-[12.5px] text-muted-foreground">
+      <ol className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+        <li>
+          <Link href={creatorIdeasUrl()} className={link}>
+            Ideas
+          </Link>
+        </li>
+        <li aria-hidden>›</li>
+        <li className="ph-no-capture min-w-0 max-w-[min(60vw,32ch)]">
+          <Link href={creatorIdeaUrl(ideaRef)} className={cn(link, "block truncate")}>
+            {ideaText ? <>“{ideaText}”</> : <em>pure inspiration</em>}
+          </Link>
+        </li>
+        <li aria-hidden>›</li>
+        <li>
+          {member == null ? (
+            <span aria-current="page" className="text-foreground">
+              Cast
+            </span>
+          ) : (
+            <Link href={creatorIdeaCastUrl(ideaRef)} className={link}>
+              Cast
+            </Link>
+          )}
+        </li>
+        {member == null ? null : (
+          <>
+            <li aria-hidden>›</li>
+            <li aria-current="page" className="ph-no-capture min-w-0 truncate text-foreground">
+              {member}
+            </li>
+          </>
+        )}
+      </ol>
+    </nav>
   );
 }
 
@@ -124,6 +195,20 @@ function waitLabel(sec: number): string {
   return mins < 60 ? `${mins} minutes` : `${Math.round(mins / 60)} hours`;
 }
 
+/** Every refusal can be put away — a "try again in 40 s" that outlives its 40 s
+ *  (or a "still working" that outlives the work) is a stale lie on the card. */
+function Dismiss({ onDismiss }: { onDismiss: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onDismiss}
+      className="rounded-md border border-current/30 px-2 py-0.5 font-medium hover:bg-background/40 pointer-coarse:min-h-11"
+    >
+      Dismiss
+    </button>
+  );
+}
+
 export function CreatorNoticeView({
   notice,
   onRetry,
@@ -147,7 +232,9 @@ export function CreatorNoticeView({
           priceMicro={notice.priceMicro}
           noun={notice.noun}
           availableMicro={balance?.availableMicro ?? null}
-        />
+        >
+          <Dismiss onDismiss={onDismiss} />
+        </InsufficientBalance>
       );
     case "rate":
       return (
@@ -160,15 +247,17 @@ export function CreatorNoticeView({
             <strong className="font-mono font-bold">{waitLabel(notice.retryAfterSec)}</strong>.
             Nothing was charged.
           </span>
+          <Dismiss onDismiss={onDismiss} />
         </div>
       );
     case "busy":
       return (
         <div
           role="status"
-          className="rounded-lg border bg-muted/40 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground"
+          className="flex flex-wrap items-center gap-2.5 rounded-lg border bg-muted/40 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground"
         >
-          {notice.message}
+          <span className="min-w-40 flex-1">{notice.message}</span>
+          <Dismiss onDismiss={onDismiss} />
         </div>
       );
     case "failed":

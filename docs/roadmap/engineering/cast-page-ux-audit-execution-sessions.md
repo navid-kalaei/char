@@ -56,11 +56,12 @@ into sessions and records what each one left behind.
 | 2 | One failure block, one slot | B4 B6 B7 §3.8 | Sonnet 5 | medium | /feature | ✅ |
 | 3 | Ready card as a character card | §3.1 §3.2 §3.3 §3.9 §3.10 B8 §4 (build-ready) | Fable 5.1 | high | plan mode → /feature | ✅ |
 | 4 | Honest waiting | §3.4 §3.5 §4 (creator-cast:122,314) | Sonnet 5 | medium | /feature | ✅ |
-| 5 | Navigation + one poller | §3.6 §3.7 §3.11 B10 B11 | Opus 5 | medium | /feature | ⬜ (never run — S8 found it open) |
+| 5 | Navigation + one poller | §3.6 §3.7 §3.11 B10 B11 | Opus 5 | medium | /feature | ✅ (shipped inside Session 10) |
 | 6 | Sheet rail cap + popover primitive | B9 §4 (build-section-card, build-portrait-rail) | Sonnet 5 | medium | /feature | ✅ |
 | 7 | Data sweeps + ops runbook | B5 B1-population B12-population | Sonnet 5 | medium | delegate | ✅ |
 | 8 | End-to-end verification + audit close-out | all | Opus 5 | medium | delegate | ✅ |
 | 9 | Suggestion deal margin (aside) | B13 | Opus 5 | medium | /feature | ✅ |
+| 10 | Independent verification + Session 5 + fixes | all | Fable 5.1 | high | owner request | ✅ |
 
 Legend: ⬜ not started · 🔄 in progress · ✅ DONE.
 
@@ -465,7 +466,7 @@ honestly what is tested vs not.
 
 ---
 
-## Session 5 — Navigation + one poller (§3.6 §3.7 §3.11 B10 B11) — ⬜
+## Session 5 — Navigation + one poller (§3.6 §3.7 §3.11 B10 B11) — ✅ (in Session 10)
 
 **Model:** Opus 5 · **Effort:** medium · **Mode:** /feature ·
 **Skills:** `feature`, `vercel-react-best-practices`, `browse`
@@ -543,9 +544,7 @@ leftovers under Session 5 (or "none"), commit and push the doc updates. Report
 honestly what is tested vs not.
 ```
 
-**Leftovers:**
-
-- _(not started)_
+**Leftovers:** shipped in Session 10 — see its section.
 
 ---
 
@@ -855,6 +854,83 @@ honestly what is tested vs not, with the before/after numbers.
 - Not run: `prompt:ab` (not required: no repin, cap or prompt change), and a
   browse pass on the new est. figure (the wire shape is unchanged, and the
   UI change is only the 402 notice quoting the server's `requiredMicro`).
+
+---
+
+## Session 10 — Independent verification, Session 5, and fixes — ✅
+
+Owner request 2026-09-17: "the agent says it's done, I doubt it". Three read-only
+review passes (server retry/sweep · client sheet/cards · B13 billing) plus a live
+browser pass; every confirmed defect fixed in the same session.
+
+**Session 5 shipped here** (it had never run): see audit B10, B11, §3.6, §3.7, §3.11.
+
+**Defects found in the "done" sessions, and fixed:**
+- S7 sweep: `--apply` exited 1 FOREVER on any unpaid build (dry run said
+  `no_action`, apply said `unrepaired`) and on a draft with a failed text
+  section; a missing `DATABASE_URL` exited 0 ("SKIP") for a repair tool; drive
+  errors were swallowed under plain node; the suite's pump masked whether the
+  sweep drives the queues itself, and the sweep's own flip step was never
+  reached. Now: honest outcomes, exit 1 without a DB, loud drive errors, no pump,
+  a done-portrait draft seeded for step 3; `--all` lists the no-action tail.
+- S1/S8 retry: a REFUSED no-model retry burned the user's build brake (the same
+  bucket that gates starting builds); now refused before the brake, and the
+  `model_unavailable` report is throttled per member (the batch route had no
+  brake at all → one Sentry event per request). One `buildReadyGateMet` replaces
+  four hand-copies of the ready gate; a dead `portrait_seed = NULL` write removed;
+  a valid frozen seed surviving the fallback is now asserted.
+- Sheet (pre-existing, exposed by de-vacuuming the test): the "silent rebase
+  and retry" after an edit conflict re-sent the STALE `baseCardId` every time
+  (`detailRef` only updates after a re-render) → always a second 409. Now rebases
+  on the refetch's return value.
+- S6 restore: a refused reroll overwrote the restore stash with the CURRENT text
+  (the previous version was lost; a first refused reroll showed a ⋯ with nothing
+  to restore). Stash is written only when the reroll lands.
+- S6/S8 focus leftover: controls unmounted under Radix's focus return → focus on
+  `<body>` after restore/Esc. Controls stay mounted (aria-disabled) once armed;
+  Esc returns focus to ✎ (verified live).
+- S8 half-applied: `try/finally` commit guard + Esc-cancel missing on identity
+  and lore editors; identity shimmer without `motion-reduce`; identity draft hid
+  refusals; voice conflict had no "save"; `busy`/`rate`/`insufficient` notices
+  could never be dismissed; the sheet's portrait rail sat outside `ph-no-capture`.
+- S3: the Ready card never learned it was published (kept "Publish…", reopened
+  as a FIRST publish) → `onPublished` re-reads the detail. S1 leftover: a retry
+  repainting over an existing avatar now says "Painting a new portrait…".
+- S8 leftover: a member-detail 500 hid the failure slot + retry → slot renders
+  from the idea read regardless.
+- S9 (B13): a provider reporting NO usage dealt a FREE card (cost-plus over 0/0
+  tokens; the old flat price charged regardless) → token-estimate fallback,
+  suite-tested via a new `nousage=1` fake knob. Holds taken before a mid-loop
+  throw were stranded (~$0.05 each) → released; `runCard` really never throws;
+  an unpriceable model was reported as "insufficient balance" → `unavailable`.
+  The idea page's shortfall sentence always blamed "near-twins" (a drop that is
+  switched OFF) → the deal's own reason rides the wire (`lastDealFailure`) and a
+  thin wallet says "add credit".
+- "Pre-existing" `test:billing` failure: a stale source pin (the image settle
+  moved to `deliver.ts`); fixed, 46/46.
+- Vacuous tests rewritten: restore (reroll now returns different text), conflict
+  rebase (asserts the fresh `baseCardId`), B8 (asserts the SAVED payload keeps
+  `{{user}}`, voice card too), sheet unreadable label, Esc focus.
+
+**Gate:** typecheck, lint, `test:guards` 90/90, vitest 1396, `test:creator-build`
+308/308, `test:creator-suggest` 70/70, `test:billing:spend` 46/46; both new
+queries EXPLAINed at 200k rows (index scans).
+
+**Spend:** one platform-paid portrait render + one 4-card deal ($0.038) on the QA
+account. `5gn9kuw2naat` keeps its new `lustify-v8` portrait; the four dealt
+suggestions stay on the QA idea.
+
+**Leftovers (not fixed):**
+- The deal "est." understated the real charge ~2× live (button "est. $0.0202",
+  charged $0.0380 for 4): the est. prices OUR catalog rate over a typical reply,
+  the charge is provider cost × 3 and the serving host varies ~4.8×. Fix is a
+  host pin (`docs/operations/provider-selection.md` + `provider:survey`), not code.
+- A DB probe blip makes the image catalog fall back to its YAML seed for a TTL; a
+  portrait pass in that window can now permanently re-freeze a row onto the
+  seed's tier pick (before B1 it was a retryable failure). Loader design, low odds.
+- The sweep still settles a stale `held` charge if it retries such a row.
+- Not re-filmed: publish-then-refresh on the Ready card (unit-level only); touch
+  sizes / reduced motion under emulation; staging/prod sweep still not run.
 
 ---
 

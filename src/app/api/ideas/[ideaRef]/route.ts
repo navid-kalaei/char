@@ -8,6 +8,8 @@
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { getIdeaDetail, resolveIdeaRef, touchIdea } from "@/lib/characters/creator-store";
+import { watchIdeaCast } from "@/lib/characters/creator-build";
+import { IDEA_WATCH_PARAM } from "@/lib/api-urls";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,7 +18,7 @@ interface Ctx {
   params: Promise<{ ideaRef: string }>;
 }
 
-export const GET = withUser(async (_req, { params }: Ctx, userId) => {
+export const GET = withUser(async (req, { params }: Ctx, userId) => {
   const ref = decodeURIComponent((await params).ideaRef);
   const resolved = await resolveIdeaRef(userId, ref);
   if (!resolved) return NextResponse.json({ error: "Idea not found." }, { status: 404 });
@@ -24,6 +26,9 @@ export const GET = withUser(async (_req, { params }: Ctx, userId) => {
   // Opening the idea IS reopening it (the shelf reorders the same way as
   // re-typing the sentence).
   await touchIdea(userId, resolved.id);
+  // The cast page's read: polling it IS watching every build under the idea
+  // (the member-detail route's rule, for the page that shows them all).
+  if (new URL(req.url).searchParams.has(IDEA_WATCH_PARAM)) await watchIdeaCast(userId, resolved.id);
   const detail = await getIdeaDetail(userId, resolved.id);
   if (!detail) return NextResponse.json({ error: "Idea not found." }, { status: 404 });
   return NextResponse.json(detail);

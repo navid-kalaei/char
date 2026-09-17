@@ -93,7 +93,8 @@ export type CreatorDealStatus = (typeof CREATOR_DEAL_STATUSES)[number];
 export const SUGGESTION_MODEL_IDS: readonly string[] = ["char-concept"];
 
 /** What the Spark / "＋ more" button needs to render "Suggest up to N · est. ✦ X".
- *  `maxMicro` is a CEILING, not a quote — fewer dealt means less charged.
+ *  `maxMicro` is the full hand's ESTIMATE (est. × cap), not a ceiling: fewer
+ *  dealt means less charged, and a cost-plus card can land above its est.
  *  `priceMicro` is the per-card ESTIMATE (`dealCardQuote`) — cards are charged
  *  cost-plus, so the rendered figure is an estimate, never a price. */
 export function creatorDealEstimate(
@@ -354,6 +355,27 @@ export function buildIsWriting(
   );
 }
 
+/** Every section the pipeline WRITES (the portrait renders, and never blocks). */
+export type CreatorTextSection = Exclude<CreatorBuildSection, "portrait">;
+export const CREATOR_TEXT_SECTIONS = CREATOR_BUILD_SECTIONS.filter(
+  (s): s is CreatorTextSection => s !== "portrait",
+);
+
+/**
+ * THE ready gate (owner ruling 2026-08-23): every text section done AND the
+ * portrait SETTLED — done or failed; a provider timeout must not strand a
+ * finished character as a draft. One predicate for the build pass, the late
+ * portrait verdict and the ops sweep: four hand-copies of this condition is how
+ * a row ends up ready for one of them and a draft for another (audit B5).
+ */
+export function buildReadyGateMet(sections: CreatorBuildSections): boolean {
+  const portrait = sections.portrait?.state;
+  return (
+    (portrait === "done" || portrait === "failed") &&
+    CREATOR_TEXT_SECTIONS.every((s) => sections[s]?.state === "done")
+  );
+}
+
 /**
  * Is ANY work — the portrait included — still coming for this build?
  *
@@ -488,6 +510,12 @@ export const creatorIdeaDetailWireSchema = z.object({
   suggestions: z.array(creatorSuggestionWireSchema),
   cast: z.array(creatorCastMemberWireSchema),
   estimate: creatorDealEstimateWireSchema,
+  /** Why this idea's LATEST deal came up short or empty — a classified code
+   *  (`insufficient_balance`, `unavailable`, `generation_failed`, …), null for a
+   *  full hand. The idea page's shortfall sentence branches on it: a hand the
+   *  wallet couldn't hold must say "add credit", not blame the cards.
+   *  Optional-with-default so a cached pre-field payload still parses. */
+  lastDealFailure: z.string().nullable().default(null),
 });
 export type CreatorIdeaDetailWire = z.infer<typeof creatorIdeaDetailWireSchema>;
 

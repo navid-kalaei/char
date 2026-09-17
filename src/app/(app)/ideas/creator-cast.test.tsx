@@ -14,10 +14,11 @@
 //     `status: "draft"` alone cannot, and a wrong answer either spins forever or
 //     tells the user a live build is dead.
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CreatorCast } from "./creator-cast";
+import { CreatorCast, IDLE_POLL_MS } from "./creator-cast";
+import { creatorIdeaUrl, creatorIdeasUrl } from "@/lib/app-urls";
 import { ApiError } from "@/lib/api-client";
 import {
   CREATOR_BUILD_PRICE_MICRO,
@@ -27,7 +28,7 @@ import {
 } from "@/lib/characters/creator-schema";
 import { usdFromMicro } from "@/components/images/price";
 import { BuildStageStrip, buildStageWord } from "@/components/creator/build-stage-strip";
-import { BILLING_BALANCE_API } from "@/lib/api-urls";
+import { BILLING_BALANCE_API, ideaWatchApi } from "@/lib/api-urls";
 
 const apiSend = vi.fn();
 const push = vi.fn();
@@ -43,8 +44,13 @@ vi.mock("@/lib/api-client", async (importOriginal) => {
   return { ...actual, apiSend: (...args: unknown[]) => apiSend(...args) };
 });
 
+/** Every key the page subscribed to, and the config it passed — the polling
+ *  contract (audit §3.11 / B11) is the config, so the mock keeps it. */
+let queries: Record<string, { revalidateOnFocus?: boolean; refreshInterval?: (d: unknown) => number }> = {};
+
 vi.mock("@/lib/hooks/use-api-query", () => ({
-  useApiQuery: (key: string | null) => {
+  useApiQuery: (key: string | null, _schema: unknown, config: (typeof queries)[string]) => {
+    if (key) queries[key] = config;
     const r = key ? responses[key] : undefined;
     return { data: r?.data, error: r?.error, isLoading: false, mutate: vi.fn() };
   },
@@ -52,6 +58,8 @@ vi.mock("@/lib/hooks/use-api-query", () => ({
 
 const IDEA = "idea-1";
 const IDEA_KEY = `/api/ideas/${IDEA}`;
+/** The cast page's ONE polled read — the watch variant of the idea read. */
+const IDEA_READ = ideaWatchApi(IDEA);
 const VIEWER = { name: "You", handle: null, personaName: "Nav" };
 
 const sec = (state: "pending" | "running" | "done" | "failed") => ({ state, at: 1 });
@@ -141,7 +149,7 @@ function detail(memberRef: string, over: Record<string, unknown> = {}) {
 }
 
 function wireIdea(cast: Record<string, unknown>[]) {
-  responses[IDEA_KEY] = {
+  responses[IDEA_READ] = {
     data: {
       idea: {
         ref: IDEA,
@@ -212,6 +220,7 @@ beforeEach(() => {
   apiSend.mockResolvedValue({});
   push.mockReset();
   responses = {};
+  queries = {};
 });
 
 describe("the cast page — cards grow in place", () => {
@@ -482,12 +491,90 @@ describe("one failure block in one slot (audit B4/B6/B7)", () => {
   });
 });
 
+describe("navigation + ONE poller (audit §3.6, §3.11, B11)", () => {
+  it("breadcrumbs up the URL tree: Ideas › the idea › Cast (current)", () => {
+    wireReadyMaren();
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    const crumbs = within(screen.getByRole("navigation", { name: "Breadcrumb" }));
+    expect(crumbs.getByRole("link", { name: "Ideas" })).toHaveAttribute("href", creatorIdeasUrl());
+    expect(crumbs.getByRole("link", { name: /melancholy lighthouse keeper/ })).toHaveAttribute(
+      "href",
+      creatorIdeaUrl(IDEA),
+    );
+    expect(crumbs.getByText("Cast")).toHaveAttribute("aria-current", "page");
+    // The old back link LEFT the idea.
+    expect(screen.queryByRole("link", { name: /new idea/i })).not.toBeInTheDocument();
+  });
+
+  it("a load failure offers the idea and the index — not only a NEW idea", () => {
+    responses[IDEA_READ] = { error: new Error("boom") };
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.getByRole("alert")).toHaveTextContent(/couldn’t load this cast/i);
+    expect(screen.getByRole("link", { name: /back to the idea/i })).toHaveAttribute("href", creatorIdeaUrl(IDEA));
+  });
+
+  it("polls ONE read: a draft card asks for no detail, a ready card for its own, nobody for the plain idea read", () => {
+    wireWritingEdda();
+    const { unmount } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(Object.keys(queries)).toEqual([IDEA_READ]);
+    unmount();
+
+    queries = {};
+    wireReadyMaren();
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(Object.keys(queries).sort()).toEqual(
+      [IDEA_READ, `${IDEA_KEY}/cast/mbr-maren`, `${IDEA_KEY}/cast/mbr-maren/portraits`].sort(),
+    );
+    // The card's detail never runs a timer of its own — except for a portrait
+    // batch the card itself ordered, which the idea read does not carry.
+    const cardPoll = queries[`${IDEA_KEY}/cast/mbr-maren`]?.refreshInterval;
+    expect(cardPoll?.(detail("mbr-maren", { sections: writingSections(), charge: "held" }))).toBe(0);
+    expect(cardPoll?.(detail("mbr-maren", { portraitBatch: { status: "queued", delivered: 0 } }))).toBeGreaterThan(0);
+  });
+
+  it("follows a build fast, idles slow, and revalidates on focus — never stops (B11)", () => {
+    wireReadyMaren();
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    const q = queries[IDEA_READ];
+    expect(q?.revalidateOnFocus).toBe(true);
+    expect(q?.refreshInterval?.(responses[IDEA_READ]?.data)).toBe(IDLE_POLL_MS);
+    wireWritingEdda();
+    expect(q?.refreshInterval?.(responses[IDEA_READ]?.data)).toBeLessThan(IDLE_POLL_MS);
+  });
+
+  it("a member built elsewhere appears as a new card on the next read — no reload", () => {
+    wireReadyMaren();
+    const view = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.queryByText("Old Edda")).not.toBeInTheDocument();
+    wireIdea([
+      member(),
+      member({ memberRef: "mbr-edda", characterRef: null, name: "Old Edda", status: "draft", charge: "held", avatarHash: null, avatarPath: null, sections: writingSections() }),
+    ]);
+    view.rerender(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.getByText("Old Edda")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Maren Voss" })).toBeInTheDocument();
+  });
+
+  it("a member-detail failure keeps the failure slot and its retry (rule 13)", () => {
+    wireIdea([member({ sections: { ...allDone(), portrait: { state: "failed", error: "generation_failed", at: 1 } } })]);
+    responses[`${IDEA_KEY}/cast/mbr-maren`] = { error: new Error("500") };
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.getByText(/couldn’t load maren voss/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /retry/i })).toBeInTheDocument();
+  });
+});
+
 describe("＋ more suggestions on this idea", () => {
   it("deals through the shared path and lands on the idea page, where picking is priced", async () => {
     wireReadyMaren();
     render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
-    expect(screen.getByText(/free to meet/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /more suggestions/i }));
+    // The tap spends and then leaves — the button says both BEFORE the tap
+    // (audit §3.7): the hand's estimate (1_400 × 6), and where the cards land.
+    const deal = screen.getByRole("button", { name: /＋ more · est\./ });
+    expect(deal).toHaveTextContent(usdFromMicro(1_400 * 6));
+    expect(screen.getByText(/new suggestions, on the idea page/i)).toBeInTheDocument();
+    expect(screen.queryByText(/free to meet/i)).not.toBeInTheDocument();
+    fireEvent.click(deal);
     await waitFor(() => expect(push).toHaveBeenCalledWith(`/ideas/${IDEA}`));
     expect(apiSend).toHaveBeenCalledWith(
       "POST",
@@ -502,7 +589,7 @@ describe("＋ more suggestions on this idea", () => {
     wireReadyMaren();
     apiSend.mockRejectedValue(new ApiError(409, "A deal is already running.", undefined));
     render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
-    fireEvent.click(screen.getByRole("button", { name: /more suggestions/i }));
+    fireEvent.click(screen.getByRole("button", { name: /＋ more/ }));
     await waitFor(() => expect(push).toHaveBeenCalledWith(`/ideas/${IDEA}`));
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
@@ -513,7 +600,7 @@ describe("＋ more suggestions on this idea", () => {
       new ApiError(402, "Insufficient balance", undefined, { requiredMicro: 1_400 }),
     );
     render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
-    fireEvent.click(screen.getByRole("button", { name: /more suggestions/i }));
+    fireEvent.click(screen.getByRole("button", { name: /＋ more/ }));
     await waitFor(() => expect(screen.getByText(/1 suggestion needs/i)).toBeInTheDocument());
     // The cast it refused to grow is still on screen (fragility rules 7 + 13).
     expect(screen.getByRole("heading", { name: "Maren Voss" })).toBeInTheDocument();

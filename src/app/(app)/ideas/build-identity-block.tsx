@@ -87,12 +87,17 @@ export function BuildIdentityBlock({
       return;
     }
     committing.current = true;
-    const out = await onCommit({
-      name: d.name.trim(),
-      tags: d.tags,
-      identity: { age: d.age.trim(), pronouns: d.pronouns.trim(), hook: d.hook.trim() },
-    });
-    committing.current = false;
+    let out: Awaited<ReturnType<typeof onCommit>>;
+    try {
+      out = await onCommit({
+        name: d.name.trim(),
+        tags: d.tags,
+        identity: { age: d.age.trim(), pronouns: d.pronouns.trim(), hook: d.hook.trim() },
+      });
+    } finally {
+      // A throwing save must not lock every later commit out.
+      committing.current = false;
+    }
     if (out.ok) {
       setDraft(null);
       setIssue(null);
@@ -129,7 +134,7 @@ export function BuildIdentityBlock({
         <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
           Identity{phase === "writing" ? <span className="ml-1.5 normal-case tracking-normal text-warning">· writing…</span> : null}
         </span>
-        <span className="h-7 w-56 animate-pulse rounded bg-muted-foreground/20" />
+        <span className="h-7 w-56 animate-pulse rounded bg-muted-foreground/20 motion-reduce:animate-none" />
         <ShimmerLines />
       </div>
     );
@@ -144,6 +149,12 @@ export function BuildIdentityBlock({
           // the name and age inputs must not save five times.
           if (e.currentTarget.contains(e.relatedTarget)) return;
           void commit(draft);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            setDraft(null);
+            setIssue(null);
+          }
         }}
       >
         <div className="flex flex-wrap items-center gap-2">
@@ -183,8 +194,9 @@ export function BuildIdentityBlock({
             {issue}
           </p>
         ) : (
-          <p className="font-mono text-[10px] text-muted-foreground">commits when you click away</p>
+          <p className="font-mono text-[10px] text-muted-foreground">commits when you click away · Esc cancels</p>
         )}
+        {notice}
       </div>
     );
   }

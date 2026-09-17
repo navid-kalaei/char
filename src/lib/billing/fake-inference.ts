@@ -119,6 +119,10 @@ function parseEnvConfig(raw: string | undefined): FakeInferenceOverride {
       out.failStatus = Number(val);
     } else if (key === "delayms") {
       out.delayMs = Number(val);
+    } else if (key === "nousage") {
+      // The provider reported no usage — the path where a cost-plus charge
+      // must fall back to OUR token estimate instead of pricing 0/0 as free.
+      out.noUsage = val === "1" || val === "true";
     }
   }
   return out;

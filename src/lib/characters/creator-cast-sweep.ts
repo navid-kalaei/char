@@ -14,8 +14,8 @@ import {
   runDueCreatorBuilds,
 } from "@/lib/characters/creator-build";
 import {
+  buildReadyGateMet,
   buildSectionsSchema,
-  CREATOR_BUILD_SECTIONS,
   type CreatorBuildSections,
   type CreatorBuildStatus,
   type CreatorChargeState,
@@ -42,7 +42,6 @@ export type SweepRow = {
 
 const DEFAULT_WAIT_MS = 10 * 60_000;
 const DEFAULT_POLL_MS = 2_000;
-const TEXT_SECTIONS = CREATOR_BUILD_SECTIONS.filter((s) => s !== "portrait");
 const SETTLED_PORTRAIT = ["done", "failed"];
 
 /** The sweep's view of one member — read user-scoped, sections zod-parsed. */
@@ -89,10 +88,6 @@ function portraitLabel(m: Member | null): string {
   const p = m?.sections.portrait;
   if (!p) return "none";
   return p.state === "failed" && p.error ? `failed (${p.error})` : p.state;
-}
-
-function textDone(m: Member): boolean {
-  return TEXT_SECTIONS.every((s) => m.sections[s]?.state === "done");
 }
 
 export async function runCastSweep(opts: {
@@ -142,9 +137,7 @@ export async function runCastSweep(opts: {
     const modelId = m.portraitModelId;
     if (modelId !== null && !enabled.includes(modelId)) reasons.push("retired_model");
     if (m.portraitSeed !== null && m.portraitSeed > SEED_MAX) reasons.push("oversize_seed");
-    if (m.status === "draft" && SETTLED_PORTRAIT.includes(portraitState(m)) && textDone(m)) {
-      reasons.push("ready_gate");
-    }
+    if (m.status === "draft" && buildReadyGateMet(m.sections)) reasons.push("ready_gate");
     if (reasons.length === 0) continue; // a draft with unfinished text — not ours
     work.push({
       member: m,
@@ -228,6 +221,10 @@ export async function runCastSweep(opts: {
       await runDueCreatorBuilds();
       await sweepImageRenderTasks();
     } catch (err) {
+      // Loud on the console too: under plain node (the ops CLI) Sentry is not
+      // initialised, so reportError alone is silent and a drive that throws on
+      // every tick would read as ten minutes of "timed out waiting".
+      console.error("[cast-sweep] drive failed:", err);
       reportError("creator.cast-sweep/drive", err);
     }
     await sleep(pollMs);
@@ -262,9 +259,13 @@ export async function runCastSweep(opts: {
     if (w.flipped) parts.push(p === "done" ? "flipped ready" : "flipped ready, portrait left failed");
     else if (onlyGate && w.retried && m.status === "ready" && p !== "done") parts.push("ready, portrait left failed");
     if (w.retried && (p === "pending" || p === "running")) parts.push("timed out waiting");
-    if (!w.retried && !w.refused && !w.flipped) {
-      w.row.outcome = fixed ? "no_action" : "unrepaired";
-      w.row.detail = fixed ? "portrait done, no action" : `portrait ${p}, left alone`;
+    // Nothing the sweep may do is NOT a failed repair: same verdict as the
+    // read-only run gives this row (they used to disagree, so every --apply
+    // exited 1 forever on an unpaid build or a draft with a failed TEXT section).
+    const userPaidSkip = w.refused === "user_paid_build";
+    if (!w.retried && !w.flipped && (!w.refused || userPaidSkip)) {
+      w.row.outcome = "no_action";
+      w.row.detail = userPaidSkip ? USER_PAID_DETAIL : `portrait ${p}, no action`;
       continue;
     }
     w.row.outcome = fixed ? "repaired" : "unrepaired";

@@ -94,7 +94,7 @@ describe("resolveTaskExecution", () => {
   });
 
   it("creator_suggestion eligibility = the price map, NOT showToUsers", async () => {
-    // char-concept is chat-hidden but in SUGGESTION_PRICES_MICRO → eligible.
+    // char-concept is chat-hidden but in SUGGESTION_MODEL_IDS → eligible.
     const ok = await resolveTaskExecution({
       task: "creator_suggestion",
       def: SUGGESTION,

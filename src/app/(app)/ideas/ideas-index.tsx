@@ -17,7 +17,7 @@ import {
 import {
   CREATOR_IDEAS_KEY,
   CreatorNoticeView,
-  Price,
+  DealMoreLabel,
   creatorNotice,
   dealIdea,
   type CreatorNotice,
@@ -169,30 +169,35 @@ export function IdeasIndex() {
                     ⚠ {stalled} stalled · retry
                   </Link>
                 ) : null}
-                <span className="shrink-0 whitespace-nowrap font-mono text-[10px] text-muted-foreground">
-                  ✓ {ready} · cast {idea.castCount}
-                </span>
-                <Link
-                  href={creatorIdeaCastUrl(idea.ref)}
-                  className="shrink-0 rounded-lg border bg-card px-3 py-1.5 text-[11.5px] transition-colors hover:bg-accent pointer-coarse:min-h-11"
-                >
-                  open cast
-                </Link>
+                {/* No cast, no cast door (audit B10): the way to a cast is the
+                    idea page, where suggestions are dealt and built. */}
+                {idea.castCount > 0 ? (
+                  <>
+                    <span className="shrink-0 whitespace-nowrap font-mono text-[10px] text-muted-foreground">
+                      {ready} ready · cast of {idea.castCount}
+                    </span>
+                    <Link
+                      href={creatorIdeaCastUrl(idea.ref)}
+                      className="shrink-0 rounded-lg border bg-card px-3 py-1.5 text-[11.5px] transition-colors hover:bg-accent pointer-coarse:min-h-11"
+                    >
+                      Cast
+                    </Link>
+                  </>
+                ) : (
+                  <Link
+                    href={creatorIdeaUrl(idea.ref)}
+                    className="shrink-0 whitespace-nowrap font-mono text-[10px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
+                  >
+                    no cast yet — see suggestions
+                  </Link>
+                )}
                 <button
                   type="button"
                   disabled={busyRef !== null}
                   onClick={() => void dealMore(idea)}
                   className="shrink-0 whitespace-nowrap rounded-lg border bg-card px-3 py-1.5 text-[11.5px] transition-colors hover:bg-accent disabled:opacity-50 pointer-coarse:min-h-11"
                 >
-                  {busyRef === idea.ref ? (
-                    "dealing…"
-                  ) : dealMicro == null ? (
-                    "＋ more"
-                  ) : (
-                    <>
-                      ＋ more · est. <Price micro={dealMicro} />
-                    </>
-                  )}
+                  {busyRef === idea.ref ? "dealing…" : <DealMoreLabel micro={dealMicro} />}
                 </button>
               </div>
             );

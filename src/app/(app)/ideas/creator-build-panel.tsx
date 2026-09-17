@@ -29,7 +29,7 @@ import {
   type CreatorBuildSections,
   type CreatorChargeState,
 } from "@/lib/characters/creator-schema";
-import { CreatorNoticeView } from "./creator-states";
+import { CreatorCrumbs, CreatorNoticeView } from "./creator-states";
 import { useBuildSheet } from "./use-build-sheet";
 import { BuildIdentityBlock } from "./build-identity-block";
 import { BuildSectionCard, retryCostSentence } from "./build-section-card";
@@ -112,17 +112,12 @@ export function CreatorBuildPanel({
     <div className="flex flex-col gap-2">
       {/* Where am I: one member of the idea's cast. The cast page is one click
           up — the URL tree made real in the chrome. */}
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-1">
-        <Link
-          href={creatorIdeaCastUrl(ideaRef)}
-          className="text-[11.5px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
-        >
-          ← the cast
-        </Link>
-        <span className="min-w-0 truncate font-mono text-[10px] text-muted-foreground">
-          {c.name || "New character"}’s sheet · your idea: «
-          {detail.ideaText || "pure inspiration"}»
-        </span>
+      <div className="px-1">
+        <CreatorCrumbs
+          ideaRef={ideaRef}
+          ideaText={detail.ideaText}
+          member={c.name || "New character"}
+        />
       </div>
 
       <div className="rounded-2xl border bg-card shadow-lg">
@@ -290,7 +285,8 @@ export function CreatorBuildPanel({
             />
           </div>
 
-          <div className="border-t p-5 md:border-l md:border-t-0">
+          {/* Generated images + the look prompt: masked like the column beside it. */}
+          <div className="ph-no-capture border-t p-5 md:border-l md:border-t-0">
             <BuildPortraitRail
               detail={detail}
               images={sheet.images}
@@ -331,7 +327,7 @@ export function CreatorBuildPanel({
               href={creatorIdeaCastUrl(ideaRef)}
               className="text-[11.5px] font-medium text-success underline decoration-border underline-offset-[3px] hover:text-foreground"
             >
-              ✓ view the finished cast →
+              ✓ see the cast →
             </Link>
           ) : (
             <span className="font-mono text-[10px] text-muted-foreground">

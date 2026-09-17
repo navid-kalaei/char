@@ -31,6 +31,7 @@ import {
 import {
   CREATOR_IDEAS_KEY,
   CreatorNoticeView,
+  DealMoreLabel,
   Price,
   creatorIdeaKey,
   creatorNotice,
@@ -58,6 +59,20 @@ export function buildBarLead(names: string[]): string {
   if (names.length === 0) return "Build characters";
   const [first] = names;
   return names.length === 1 && first ? `Build ${first}` : `Build ${names.length} characters`;
+}
+
+/** Why seats stayed empty, from the deal's OWN classified reason — the old
+ *  sentence always blamed "near-twins" (a drop that is switched off), even
+ *  when the real cause was a balance that couldn't hold the hand. */
+function shortfallSentence(s: { missing: number; of: number }, failure: string | null): string {
+  const lead = s.missing === s.of ? "None of that hand landed" : `${s.missing} of that hand didn’t land`;
+  if (failure === "insufficient_balance") {
+    return `${lead} — your balance couldn’t hold ${s.missing === s.of ? "a card" : "the rest"} (each card is held at its ceiling while it is written, then charged less). Add credit to deal a full hand. Nothing was charged for the missing cards.`;
+  }
+  if (failure === "unavailable") {
+    return `${lead} — the suggestion model is unavailable right now. Nothing was charged; try again shortly.`;
+  }
+  return `${lead} — a card that fails mid-write is dropped and never charged. ＋ more deals again.`;
 }
 
 export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
@@ -271,6 +286,18 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
             >
               edit idea
             </Link>
+            {/* The way back to what this idea already built (audit §3.6). */}
+            {idea && idea.castCount > 0 ? (
+              <>
+                {" · "}
+                <Link
+                  href={creatorIdeaCastUrl(ideaRef)}
+                  className="underline decoration-border underline-offset-[3px] hover:text-foreground"
+                >
+                  Cast · {idea.castCount} →
+                </Link>
+              </>
+            ) : null}
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -306,8 +333,9 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
             onClick={() => void dealMore()}
             className="whitespace-nowrap rounded-[9px] border bg-card px-3.5 py-1.5 text-[11.5px] transition-colors hover:bg-accent disabled:opacity-50 pointer-coarse:min-h-11"
           >
-            ＋ more · est.{" "}
-            <Price micro={(estimate?.priceMicro ?? 0) * (count ?? estimate?.cap ?? 0)} />
+            <DealMoreLabel
+              micro={estimate ? estimate.priceMicro * (count ?? estimate.cap) : null}
+            />
           </button>
         </div>
       </div>
@@ -341,15 +369,13 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
 
       {shortfall && !dealing ? (
         <p role="status" className="font-mono text-[10.5px] leading-relaxed text-warning">
-          {shortfall.missing === shortfall.of
-            ? "None of that hand landed — every concept came out a near-twin of cards you already have (or failed mid-write). Nothing was charged. A different angle on the idea deals fresher cards."
-            : `${shortfall.missing} of that hand didn't land — near-twins of cards you already have (or a failed write) are dropped and never charged.`}
+          {shortfallSentence(shortfall, data.lastDealFailure)}
         </p>
       ) : null}
 
       <span className="font-mono text-[10px] leading-relaxed text-muted-foreground">
-        the hand is written in parallel and cards fill in as they land; near-twins are dropped
-        silently and never charged; ＋ more keeps dealing
+        the hand is written in parallel and cards fill in as they land; a card that fails is
+        never charged; ＋ more keeps dealing
       </span>
 
       {/* §07: on a phone the Build bar STICKS to the bottom and the card scrolls

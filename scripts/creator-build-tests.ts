@@ -690,6 +690,51 @@ async function main() {
     (await store.getMember(USER_A, b2.id))?.status === "ready",
   );
 
+  // --- 2b. the CAST PAGE watches through the idea read (audit §3.11) ----------
+  // One poller per page: the cast page no longer polls N member details, so its
+  // idea read (`?watch=1` → watchIdeaCast) is the heartbeat for every draft.
+  {
+    const mk = async (name: string) => {
+      const sug = await store.recordSuggestion(USER_A, ideaA.id, {
+        name,
+        hook: "watched from the cast page",
+        blurb: "A keeper.",
+        gender: "female",
+        age: 30,
+        tags: ["soft"],
+        status: "dealt",
+      });
+      const k = await builder.enqueueBuilds(USER_A, ideaA.id, { suggestionRefs: [sug ?? ""] });
+      const m = await memberOf(USER_A, k.ok ? k.members[0]?.memberRef : undefined);
+      if (!m) throw new Error("watch build failed to enqueue");
+      return m;
+    };
+    const stamp = async (id: string) =>
+      (await pgPool.query<{ w: string | null }>(`SELECT watched_at::text AS w FROM creator_cast_member WHERE id = $1`, [id])).rows[0]?.w ?? null;
+
+    // Isolation first: another user "watching" this idea id stamps nothing.
+    const foreign = await mk("Foreign Watch");
+    await builder.watchIdeaCast(USER_B, ideaA.id);
+    check("watch: another user's watchIdeaCast stamps nothing (isolation)", (await stamp(foreign.id)) === null);
+    await drain();
+    const linF = await cstore.getLineage(USER_A, foreign.lineageId);
+    check("watch: …so the unwatched build still notifies", (await notifCount(USER_A, linF?.shortId ?? "")) === 1);
+
+    const watched = await mk("Cast Page Watch");
+    await builder.watchIdeaCast(USER_A, ideaA.id);
+    check("watch: the owner's cast-page read stamps the draft", (await stamp(watched.id)) !== null);
+    check("watch: …and never a READY member (nothing left to suppress)", (await stamp(foreign.id)) === null);
+    await drain();
+    const linW = await cstore.getLineage(USER_A, watched.lineageId);
+    check("watch: build_ready suppressed for a build watched from the cast page", (await notifCount(USER_A, linW?.shortId ?? "")) === 0);
+    // Hand back the two build taps this block spent (USER_A's day budget is
+    // sized to the rest of the file — the C-M1 block's idiom).
+    await pgPool.query(
+      `DELETE FROM chat_rate_hit WHERE ctid IN (SELECT ctid FROM chat_rate_hit WHERE bucket = 'creator_build' AND user_id = $1 ORDER BY created_at DESC LIMIT 2)`,
+      [USER_A],
+    );
+  }
+
   // --- 3. "build my idea as written" (no suggestion) --------------------------
   const ideaW = (await store.createOrReopenIdea(USER_A, "an idea built as written")).idea;
   const kickedW = await builder.enqueueBuilds(USER_A, ideaW.id, { asWritten: true });
@@ -932,6 +977,10 @@ async function main() {
           WHERE id = $1`,
         [m4f.id, model, seed, JSON.stringify({ state: "failed", error, at: Date.now() })],
       );
+    const buildTaps = async (userId: string) =>
+      Number(
+        (await pgPool.query<{ n: string }>(`SELECT count(*) AS n FROM chat_rate_hit WHERE bucket = 'creator_build' AND user_id = $1`, [userId])).rows[0]?.n,
+      );
     const rendersOf4f = async () =>
       (await imageLib.listUserImages(USER_A, { kind: "character", characterLineageId: m4f.lineageId })).length;
     const scope = "creator.build/portrait-model";
@@ -947,6 +996,9 @@ async function main() {
     check("4f(a): the portrait lands on the fallback model", aPortrait?.state === "done", JSON.stringify(aPortrait));
     check("4f(a): the fallback is RE-FROZEN on the row", a?.model === "buildtest", a?.model ?? "null");
     check("4f(a): exactly one new render", (await rendersOf4f()) === renders0 + 1);
+    // A seed inside the ceiling is the character's LOOK — a model fallback must
+    // not re-mint it (only B12's oversize seed is re-minted).
+    check("4f(a): a valid frozen seed survives the fallback", Number(a?.seed) === 12345, String(a?.seed));
     const aReports = spied(scope).slice(spy0);
     check(
       "4f(a): one warning-level report naming the retired model",
@@ -995,6 +1047,14 @@ async function main() {
       const dReports = spied(scope).slice(spy1);
       check("4f(d): the refusal is reported with the frozen model id", dReports.length === 1 && dReports[0]?.extra?.modelId === "buildtest-retired" && dReports[0]?.level === undefined, JSON.stringify(dReports.map((r) => r.extra)));
 
+      // The report is throttled per member (a Retry loop during a catalog
+      // outage must not be one event per tap) — and the brake is NOT spent.
+      const tapsBefore = await buildTaps(USER_A);
+      const again = await builder.retryBuildSection(USER_A, m4f.id, "portrait");
+      check("4f(d): a second refused tap is NOT reported again (throttled)", again.ok === false && spied(scope).length === spy1 + 1);
+      check("4f(d): refused taps spend none of the build brake", (await buildTaps(USER_A)) === tapsBefore, `${tapsBefore} → ${await buildTaps(USER_A)}`);
+      builder.__resetModelReportThrottleForTest();
+
       // A pass already owed the portrait (e.g. queued before the catalog edit).
       await pgPool.query(
         `UPDATE creator_cast_member SET sections = jsonb_set(sections, '{portrait}', $2::jsonb), next_attempt_at = $3, attempts = 0 WHERE id = $1`,
@@ -1011,6 +1071,7 @@ async function main() {
         m4f.id,
         JSON.stringify({ state: "done", at: Date.now() }),
       ]);
+      builder.__resetModelReportThrottleForTest();
       const spy3 = spied(scope).length;
       const batch = await builder.enqueuePortraitBatch(USER_A, m4f.id);
       check("4f(d): a batch is refused model_unavailable", batch.ok === false && batch.code === "model_unavailable", JSON.stringify(batch));
@@ -2057,26 +2118,16 @@ async function main() {
     );
     const dryB5 = outcome(dry, b5.id);
     check(
-      "sweep(dry): B5 draft row is flagged ready_gate, outcome would_retry|would_flip",
-      dryB5?.reasons.includes("ready_gate") === true && (dryB5.outcome === "would_retry" || dryB5.outcome === "would_flip"),
+      "sweep(dry): B5 draft row (paid, portrait failed) is flagged ready_gate → would_retry",
+      dryB5?.reasons.includes("ready_gate") === true && dryB5.outcome === "would_retry",
       JSON.stringify(dryB5),
     );
 
-    // (2) apply. A pump drives the worker alongside, so the test does not depend
-    // on whether the sweep ticks the queue itself (leases make both safe).
-    let sweeping = true;
-    const pump = (async () => {
-      while (sweeping) {
-        await drain();
-        await new Promise((r) => setTimeout(r, 25));
-      }
-    })();
-    const applied = await sweep
-      .runCastSweep({ apply: true, userId: USER_F, pollMs: 50, waitMs: 20_000 })
-      .finally(() => {
-        sweeping = false;
-      });
-    await pump;
+    // (2) apply — with NO worker beside it: on a host the sweep runs in a
+    // one-off container, so it must drive the build queue and the render-task
+    // sweeper ITSELF. (A pump used to run alongside here, which kept this green
+    // even with the sweep's own drive deleted.)
+    const applied = await sweep.runCastSweep({ apply: true, userId: USER_F, pollMs: 50, waitMs: 20_000 });
 
     check("sweep(apply): only the scoped user's rows", applied.every((r) => r.userId === USER_F), JSON.stringify(applied));
     check("sweep(apply): user B's row is not reported", !applied.some((r) => r.memberId === other.id));
@@ -2137,9 +2188,32 @@ async function main() {
     const unpaidDry = await sweep.runCastSweep({ apply: false, userId: USER_F });
     check("sweep(dry): unpaid build is not a would_retry", outcome(unpaidDry, unit.id)?.outcome === "no_action", JSON.stringify(outcome(unpaidDry, unit.id)));
     const unpaid = await sweep.runCastSweep({ apply: true, userId: USER_F, pollMs: 50, waitMs: 2_000 });
-    check("sweep(apply): unpaid build refused as user_paid_build", outcome(unpaid, unit.id)?.detail.includes("user_paid_build") === true, JSON.stringify(outcome(unpaid, unit.id)));
+    // Same verdict as the dry run — "unrepaired" here made every --apply exit 1
+    // forever on a row the sweep is forbidden to touch.
+    check(
+      "sweep(apply): unpaid build is no_action, left for the user's retry",
+      outcome(unpaid, unit.id)?.outcome === "no_action" && outcome(unpaid, unit.id)?.detail.includes("user's retry") === true,
+      JSON.stringify(outcome(unpaid, unit.id)),
+    );
+    check("sweep(apply): …so the run has nothing unrepaired", !unpaid.some((r) => r.outcome === "unrepaired"), JSON.stringify(unpaid));
     const u = await rowOf(unit.id);
     check("sweep(apply): unpaid build's portrait left failed (no retry fired)", u?.portrait === "failed", JSON.stringify(u));
+
+    // (5) the sweep's OWN flip: a written draft whose portrait is DONE has no
+    // retry to ride on — only step 3 (`flipReadyIfSettled`) can birth it.
+    await pgPool.query(
+      `UPDATE creator_cast_member SET status = 'draft', ready_at = NULL, charge = 'settled',
+              sections = jsonb_set(sections, '{portrait}', $2::jsonb) WHERE id = $1`,
+      [unit.id, JSON.stringify({ state: "done", at: Date.now() })],
+    );
+    const flipDry = outcome(await sweep.runCastSweep({ apply: false, userId: USER_F }), unit.id);
+    check("sweep(dry): a written draft with a done portrait → would_flip", flipDry?.outcome === "would_flip", JSON.stringify(flipDry));
+    const flipped = outcome(await sweep.runCastSweep({ apply: true, userId: USER_F, pollMs: 50, waitMs: 2_000 }), unit.id);
+    check(
+      "sweep(apply): …is flipped ready BY THE SWEEP and reported repaired",
+      flipped?.outcome === "repaired" && flipped.detail.includes("flipped ready") && (await rowOf(unit.id))?.status === "ready",
+      JSON.stringify(flipped),
+    );
   }
 
   // --- cleanup -----------------------------------------------------------------

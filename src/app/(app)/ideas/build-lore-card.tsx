@@ -125,8 +125,11 @@ function LoreRow({
       .map((k) => k.trim())
       .filter(Boolean);
     committing.current = true;
-    await onSave({ title: d.title.trim(), keys, content: d.content });
-    committing.current = false;
+    try {
+      await onSave({ title: d.title.trim(), keys, content: d.content });
+    } finally {
+      committing.current = false;
+    }
     setDraft(null);
   }
 
@@ -137,6 +140,9 @@ function LoreRow({
         onBlur={(e) => {
           if (e.currentTarget.contains(e.relatedTarget)) return;
           void commit(draft);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") setDraft(null);
         }}
       >
         <div className="flex flex-wrap gap-1.5">

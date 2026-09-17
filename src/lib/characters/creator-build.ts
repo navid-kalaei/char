@@ -48,7 +48,7 @@ import { randomInt, randomUUID } from "crypto";
 // provider directory is what the spend guard exists to catch, and render.ts is
 // the seam that re-exports the contract's constants for exactly this.
 import { SEED_MAX } from "@/lib/images/render";
-import { and, desc, eq, lt, sql } from "drizzle-orm";
+import { and, desc, eq, lt, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/index";
 import { creatorCastMember, creatorPortraitBatch, creatorSuggestion } from "@/db/schema/creator";
@@ -111,9 +111,12 @@ import {
   releaseSuggestionPick,
 } from "@/lib/characters/creator-store";
 import {
+  buildReadyGateMet,
   buildSectionsSchema,
   CREATOR_BUILD_PRICE_MICRO,
   CREATOR_BUILD_SECTIONS,
+  CREATOR_TEXT_SECTIONS,
+  type CreatorTextSection,
   CREATOR_REROLL_SECTIONS,
   PLACEHOLDER_CHARACTER_NAME,
   PORTRAIT_BATCH_SIZE,
@@ -277,6 +280,35 @@ const WATCH_WINDOW_MS = 20_000;
 /** The sheet polls every few seconds; only rewrite `watched_at` when it aged
  *  past this (the `TOUCH_DEBOUNCE_MS` reasoning one file over). */
 const WATCH_DEBOUNCE_MS = 10_000;
+
+/** The ONE `watched_at` write — always owner-scoped, debounced in SQL. */
+async function stampWatched(userId: string, which: SQL): Promise<void> {
+  const now = nowMs();
+  await db
+    .update(creatorCastMember)
+    .set({ watchedAt: now })
+    .where(
+      and(
+        eq(creatorCastMember.userId, userId),
+        which,
+        sql`coalesce(${creatorCastMember.watchedAt}, 0) < ${now - WATCH_DEBOUNCE_MS}`,
+      ),
+    );
+}
+
+/**
+ * The CAST PAGE is watching every build under this idea (audit §3.11): its one
+ * idea read carries `?watch=1` instead of N member-detail polls, so that read
+ * is the heartbeat. Only DRAFT rows — a ready member has nothing left to
+ * suppress. The idea page and the sheet's sibling read never call this: they
+ * look at chips, and would silently kill a sibling's notification.
+ */
+export async function watchIdeaCast(userId: string, ideaId: string): Promise<void> {
+  await stampWatched(
+    userId,
+    sql`${creatorCastMember.ideaId} = ${ideaId} and ${creatorCastMember.status} = 'draft'`,
+  );
+}
 
 // ── Fake seam (CHAR_FAKE_INFERENCE / CHAR_FAKE_IMAGE do the money-path halves;
 // this knob forces per-stage FAILURES, the only way a suite can reach the
@@ -496,8 +528,8 @@ function fakeStageResult(
 // ── Stage plumbing ───────────────────────────────────────────────────────────
 
 /** Everything below `portrait` runs an LLM task; portrait runs an image. */
-type TextSection = Exclude<CreatorBuildSection, "portrait">;
-const TEXT_SECTIONS = CREATOR_BUILD_SECTIONS.filter((s): s is TextSection => s !== "portrait");
+type TextSection = CreatorTextSection;
+const TEXT_SECTIONS = CREATOR_TEXT_SECTIONS;
 
 /** The REROLL costume's task per section — the six chained single-section
  *  tasks, deliberately NOT the blueprint-flow tasks: a reroll regenerates one
@@ -2006,11 +2038,7 @@ export async function runBuild(build: BuildRow): Promise<void> {
     // covers the resume case where everything landed on an earlier pass but
     // the flip was lost with the runner — idempotent, the UPDATE is guarded
     // on 'draft'.
-    const portraitSettled =
-      sections.portrait?.state === "done" || sections.portrait?.state === "failed";
-    if (TEXT_SECTIONS.every((s) => sections[s]?.state === "done") && portraitSettled) {
-      await flipReadyAndNotify(userId, memberId, lineageId);
-    }
+    if (buildReadyGateMet(sections)) await flipReadyAndNotify(userId, memberId, lineageId);
     await settleOrRelease(userId, build, money, sections);
   } catch (err) {
     reportError("creator.build/run", err, { userId, lineageId });
@@ -2193,12 +2221,7 @@ async function runFirstPortrait(
   const frozenModelId = build.portraitModelId;
   const portraitModel = await resolvePortraitModel(userId, build);
   if (!portraitModel) {
-    // A platform misconfiguration recorded on a user row — ops must see it (B2).
-    reportError("creator.build/portrait-model", new Error("model_unavailable"), {
-      userId,
-      memberId: build.id,
-      modelId: frozenModelId,
-    });
+    reportModelUnavailable(userId, build.id, frozenModelId);
     await mark("portrait", "failed", "model_unavailable");
     return;
   }
@@ -2213,10 +2236,8 @@ async function runFirstPortrait(
   // B12: a seed minted under the old 2**31-1 ceiling is one the Venice arm
   // rejects with a 400 — deterministically, on every retry. Checked on EVERY
   // run, not only on a fallback: the frozen model may itself be a Venice one.
-  if (build.portraitSeed !== null && build.portraitSeed > SEED_MAX) {
-    await remintPortraitSeed(userId, build.id);
-    build.portraitSeed = null;
-  }
+  // Nulling it here is enough — the block below mints and writes the new one.
+  if (build.portraitSeed !== null && build.portraitSeed > SEED_MAX) build.portraitSeed = null;
   if (portraitModel.id !== frozenModelId || build.portraitSeed === null) {
     build.portraitModelId = portraitModel.id;
     build.portraitSeed ??= randomInt(0, SEED_MAX);
@@ -2443,28 +2464,25 @@ export async function retryBuildSection(
   if (build.nextAttemptAt !== null || hasFreshRunning(sections)) {
     return { ok: false, code: "build_busy", message: "The build is still working — try in a moment." };
   }
-  // Same brake as build start, and this is the tap that most needs it: a retry
-  // is FREE by design, so an endlessly-retried failing stage is pure platform
-  // spend. Checked after the cheap state guards (a retry we would refuse as
-  // `invalid_section` never started work, so it must not consume budget).
-  const rate = await buildTapAllowed(userId);
-  if (rate) return rate;
   // A portrait retry with no model to render on would be accepted and fail
-  // again in the pass — say so now, before the wallet (B1). After the brake,
-  // so a user hammering Retry during a catalog outage can't flood the
-  // reports. The re-freeze onto a fallback model stays in the pass.
+  // again in the pass — say so now, before the wallet (B1) AND before the
+  // brake: a retry we refuse never started work, so it must not spend the
+  // budget that also gates starting builds (a catalog outage used to burn it
+  // one refused tap at a time). The report is throttled per member instead.
+  // The re-freeze onto a fallback model stays in the pass.
   if (section === "portrait" && !(await resolvePortraitModel(userId, build))) {
-    reportError("creator.build/portrait-model", new Error("model_unavailable"), {
-      userId,
-      memberId,
-      modelId: build.portraitModelId,
-    });
+    reportModelUnavailable(userId, memberId, build.portraitModelId);
     return {
       ok: false,
       code: "model_unavailable",
       message: "No portrait model is available right now.",
     };
   }
+  // Same brake as build start, and this is the tap that most needs it: a retry
+  // is FREE by design, so an endlessly-retried failing stage is pure platform
+  // spend. Checked after the state guards (see above).
+  const rate = await buildTapAllowed(userId);
+  if (rate) return rate;
   if (build.charge === null || build.charge === "refunded") {
     const { availableMicro } = await getBalance(userId);
     if (availableMicro < CREATOR_BUILD_PRICE_MICRO) {
@@ -2727,6 +2745,29 @@ export type EnqueueBatchResult =
       availableMicro?: number;
     };
 
+/** A platform misconfiguration recorded on a user row — ops must see it (audit
+ *  B2) — but ONCE a minute per member: the retry and batch routes are taps, and
+ *  a loop on either during a catalog outage must not be one event per request.
+ *  ponytail: in-process map (one app process today); move to the rate-limit
+ *  store if a second replica ever matters for report volume. */
+const modelReportAt = new Map<string, number>();
+const MODEL_REPORT_EVERY_MS = 60_000;
+/** Test seam — the throttle is process state (the `failure-watch` idiom). */
+export function __resetModelReportThrottleForTest(): void {
+  modelReportAt.clear();
+}
+function reportModelUnavailable(userId: string, memberId: string, modelId: string | null): void {
+  const now = nowMs();
+  if (now - (modelReportAt.get(memberId) ?? 0) < MODEL_REPORT_EVERY_MS) return;
+  if (modelReportAt.size > 1_000) modelReportAt.clear();
+  modelReportAt.set(memberId, now);
+  reportError("creator.build/portrait-model", new Error("model_unavailable"), {
+    userId,
+    memberId,
+    modelId,
+  });
+}
+
 /** The ONE resolve for the model a build's portraits render with: the frozen
  *  id while it is still enabled, else the user's tier pick (a retired model, or
  *  nothing frozen yet). The first portrait re-freezes what this returns; the
@@ -2760,11 +2801,7 @@ export async function enqueuePortraitBatch(
   }
   const model = await resolvePortraitModel(userId, build);
   if (!model) {
-    reportError("creator.build/portrait-model", new Error("model_unavailable"), {
-      userId,
-      memberId,
-      modelId: build.portraitModelId,
-    });
+    reportModelUnavailable(userId, memberId, build.portraitModelId);
     return { ok: false, code: "model_unavailable", message: "No portrait model is available." };
   }
   const priceMicro = model.priceMicroPerImage * PORTRAIT_BATCH_SIZE;
@@ -2884,11 +2921,7 @@ export async function runPortraitBatch(batch: BatchRow): Promise<void> {
     }
     const model = await resolvePortraitModel(batch.userId, build);
     if (!model) {
-      reportError("creator.build/portrait-model", new Error("model_unavailable"), {
-        userId: batch.userId,
-        memberId: batch.memberId,
-        modelId: build.portraitModelId,
-      });
+      reportModelUnavailable(batch.userId, batch.memberId, build.portraitModelId);
       await finishBatch(batch, batch.imageIds.length > 0 ? "done" : "failed", "model_unavailable");
       return;
     }
@@ -3098,12 +3131,8 @@ export async function getMemberDetail(
   ]);
   if (!idea || !character || !lineage) return null;
 
-  const now = nowMs();
-  if (build.watchedAt === null || now - build.watchedAt > WATCH_DEBOUNCE_MS) {
-    await db
-      .update(creatorCastMember)
-      .set({ watchedAt: now })
-      .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.id, memberId)));
+  if (build.watchedAt === null || nowMs() - build.watchedAt > WATCH_DEBOUNCE_MS) {
+    await stampWatched(userId, eq(creatorCastMember.id, memberId));
   }
 
   const model = await resolvePortraitModel(userId, build);
@@ -3232,14 +3261,12 @@ export async function failBuildPortrait(
 /** The ready gate, re-run from the ROW alone — no portrait event needed (audit
  *  B5): a late portrait verdict and the ops sweep (creator-cast-sweep.ts) both
  *  call it. Same condition as the in-pass check: a draft whose every text
- *  section is done and whose portrait is settled either way. True iff the
- *  member is ready now (this call or a racing flipper won). */
+ *  section is done and whose portrait is settled either way. True iff THIS
+ *  call found a draft that met the gate and it is ready now (a racing flipper
+ *  may have won the UPDATE); false for a row that was already ready. */
 export async function flipReadyIfSettled(userId: string, memberId: string): Promise<boolean> {
   const build = await getMember(userId, memberId);
-  if (!build || build.status !== "draft") return false;
-  const portrait = build.sections.portrait?.state;
-  if (portrait !== "done" && portrait !== "failed") return false;
-  if (!TEXT_SECTIONS.every((s) => build.sections[s]?.state === "done")) return false;
+  if (!build || build.status !== "draft" || !buildReadyGateMet(build.sections)) return false;
   await flipReadyAndNotify(userId, memberId, build.lineageId);
   return (await getMember(userId, memberId))?.status === "ready";
 }

@@ -4,7 +4,12 @@
 // renders of what this returns; every mutation lives here so the cache
 // discipline has a single home:
 //
-//  • EXACTLY ONE build detail is ever polled — the active tab's. Polling the
+//  • On the CAST PAGE (`card` mode) this hook polls NOTHING on a timer except a
+//    portrait batch its own card ordered: the page's one idea read is the
+//    poller and the watch heartbeat (audit §3.11), a draft card fetches no
+//    detail at all, and a ready card re-reads its detail only when the idea
+//    read says the member moved (`refresh`).
+//  • On the SHEET exactly one build detail is polled — the active tab's. Polling the
 //    detail IS the watch heartbeat (it stamps `watched_at`, suppressing the
 //    build_ready notification), so fetching a sibling's detail would silently
 //    kill that sibling's notification. Tab chips come from the IDEA read,
@@ -21,6 +26,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { setActivity } from "@/lib/analytics/analytics-client";
 import { z } from "zod";
 import { ApiError, apiSend } from "@/lib/api-client";
+import { useSWRConfig } from "swr";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { ImageListResponseSchema, type GeneratedImageView } from "@/lib/validators";
 import type { CharacterCardInputRaw } from "@/lib/characters/character-card";
@@ -100,6 +106,8 @@ function sliceOf(
 export interface BuildSheet {
   detail: CreatorBuildDetailWire | undefined;
   detailError: Error | undefined;
+  /** Re-read the detail now (card mode: the idea read saw this member move). */
+  refresh: () => void;
   /** The idea's cast, for the tab strip (empty until the idea read lands). */
   cast: CreatorCastMemberWire[];
   /** Every render for this character, newest first (the portrait rail). */
@@ -132,8 +140,18 @@ export interface BuildSheet {
   deleteLoreEntry: (entryId: string) => Promise<void>;
 }
 
-export function useBuildSheet(ideaRef: string, memberRef: string): BuildSheet {
-  const memberKey = castMemberKey(ideaRef, memberRef);
+/** Cast-page mode: `ideaKey` is the page's ONE polled idea read (revalidated
+ *  after a retry, since this hook's own poll is off); `ready` gates the detail
+ *  fetch — a draft card renders from the idea read alone. */
+export interface BuildSheetCard {
+  ideaKey: string;
+  ready: boolean;
+}
+
+export function useBuildSheet(ideaRef: string, memberRef: string, card?: BuildSheetCard): BuildSheet {
+  const memberKey = card && !card.ready ? null : castMemberKey(ideaRef, memberRef);
+  const cardMode = card != null;
+  const { mutate: mutateKey } = useSWRConfig();
   const [busySection, setBusySection] = useState<CreatorBuildSection | null>(null);
   const [saving, setSaving] = useState(false);
   const [orderingPortraits, setOrderingPortraits] = useState(false);
@@ -162,6 +180,9 @@ export function useBuildSheet(ideaRef: string, memberRef: string): BuildSheet {
   } = useApiQuery(memberKey, creatorBuildDetailWireSchema, {
     revalidateOnFocus: false,
     refreshInterval: (latest) => {
+      // Card mode: section progress arrives through the page's idea read; only
+      // a queued portrait batch (not on that read) is this card's to follow.
+      if (card) return latest?.portraitBatch?.status === "queued" ? POLL_MS : 0;
       if (!latest) return POLL_MS;
       // The ONE watcher predicate (creator-schema): also goes idle on a
       // STALLED build (a section failed, nothing moving until the retry tap,
@@ -182,10 +203,21 @@ export function useBuildSheet(ideaRef: string, memberRef: string): BuildSheet {
     ? buildHasWorkPending(detail.sections, detail.charge) || detail.portraitBatch?.status === "queued"
     : false;
   useEffect(() => {
-    if (!building) return;
+    // Card mode: the cast page owns the activity (N cards would stomp it).
+    if (!building || cardMode) return;
     setActivity({ name: "creator_build", status: "building", job_id: memberRef });
     return () => setActivity(null);
-  }, [building, memberRef]);
+  }, [building, memberRef, cardMode]);
+
+  // A "still working" refusal is about the work in flight — when that work
+  // lands, the sentence is no longer true, so it goes with it.
+  // (Adjusted DURING render — the prev-value pattern; a data transition, not
+  // a side effect.)
+  const [prevBuilding, setPrevBuilding] = useState(building);
+  if (building !== prevBuilding) {
+    setPrevBuilding(building);
+    if (!building && notice?.body.kind === "busy") setNotice(null);
+  }
 
   // Latest detail for commit-time reads: a blur handler must build its payload
   // from the freshest cardId/cardInput, not from its render closure.
@@ -197,7 +229,8 @@ export function useBuildSheet(ideaRef: string, memberRef: string): BuildSheet {
   // Sibling data — the idea read, which does NOT stamp any watch state.
   const mountedAt = useRef(Date.now());
   const { data: ideaDetail } = useApiQuery(
-    creatorIdeaKey(ideaRef),
+    // Card mode: the page already holds the idea read — no second subscriber.
+    card ? null : creatorIdeaKey(ideaRef),
     creatorIdeaDetailWireSchema,
     {
       revalidateOnFocus: false,
@@ -218,7 +251,7 @@ export function useBuildSheet(ideaRef: string, memberRef: string): BuildSheet {
   // Candidate images — the member-scoped list (same GeneratedImageView shape
   // as the library's) — no interval of its own; the detail poll is the newness
   // signal (effect below).
-  const imagesKey = castMemberPartApi(ideaRef, memberRef, "portraits");
+  const imagesKey = memberKey ? castMemberPartApi(ideaRef, memberRef, "portraits") : null;
   const {
     data: imageList,
     error: imagesError,
@@ -276,7 +309,12 @@ export function useBuildSheet(ideaRef: string, memberRef: string): BuildSheet {
                 message: "Still writing — your text is kept; save again once this section lands.",
               };
             }
-            await mutateDetail();
+            // Rebase onto what the refetch RETURNED: `detailRef` only catches
+            // up after React re-renders, which is later than this microtask —
+            // reading it here re-sent the stale baseCardId, so the "silent
+            // retry" conflicted again every time.
+            const fresh = await mutateDetail();
+            if (fresh) detailRef.current = fresh;
             if (attempt === 0) continue;
             return {
               ok: false,
@@ -298,8 +336,11 @@ export function useBuildSheet(ideaRef: string, memberRef: string): BuildSheet {
   function reroll(section: RerollableSection): void {
     const d = detailRef.current;
     if (!d || busySection) return;
-    // Stash the outgoing version first (lore restores server-side instead).
-    if (section !== "lore") stashRef.current[section] = sliceOf(section, d.cardInput);
+    // The outgoing version (lore restores server-side instead) — captured now,
+    // stashed only once the reroll LANDS: a refused reroll (409/402/429) used
+    // to overwrite the stash with the current text, destroying the one version
+    // "restore previous" existed to bring back.
+    const outgoing = section === "lore" ? null : sliceOf(section, d.cardInput);
     setBusySection(section);
     setNotice(null);
     void (async () => {
@@ -316,6 +357,7 @@ export function useBuildSheet(ideaRef: string, memberRef: string): BuildSheet {
         // Populate, don't refetch: SWR discards any poll dispatched before
         // this, so the old section can't repaint over the fresh one.
         await mutateDetail(res.detail, { revalidate: false });
+        if (section !== "lore" && outgoing) stashRef.current[section] = outgoing;
       } catch (err) {
         // A 409 here is `build_busy` — the server refuses a reroll while ANY
         // section is running, the still-rendering portrait included (both a
@@ -366,8 +408,10 @@ export function useBuildSheet(ideaRef: string, memberRef: string): BuildSheet {
         });
       } finally {
         // ALWAYS refresh: the 202 changed server state the poll predicate
-        // reads from cache — skip this and the sheet freezes mid-build.
+        // reads from cache — skip this and the sheet freezes mid-build. In card
+        // mode that predicate lives on the page's idea read.
         void mutateDetail();
+        if (card) void mutateKey(card.ideaKey);
         setBusySection(null);
       }
     })();
@@ -545,6 +589,7 @@ export function useBuildSheet(ideaRef: string, memberRef: string): BuildSheet {
   return {
     detail,
     detailError,
+    refresh: () => void mutateDetail(),
     cast: ideaDetail?.cast ?? [],
     images: imageList?.images ?? [],
     imagesError,

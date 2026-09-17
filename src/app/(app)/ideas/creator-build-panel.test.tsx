@@ -41,17 +41,36 @@ vi.mock("@/lib/api-client", async (importOriginal) => {
   return { ...actual, apiSend: (...args: unknown[]) => apiSend(...args) };
 });
 
-vi.mock("@/lib/hooks/use-api-query", () => ({
-  useApiQuery: (key: string | null) => {
-    const r = key ? responses[key] : undefined;
-    let mutate = key ? mutateSpies.get(key) : undefined;
-    if (!mutate) {
-      mutate = vi.fn();
-      if (key) mutateSpies.set(key, mutate);
-    }
-    return { data: r?.data, error: r?.error, isLoading: false, mutate };
-  },
-}));
+/** What the NEXT bare `mutate()` (a refetch) of a key returns — the server
+ *  having moved on. Without this the cache never changes under the hook, and a
+ *  test of "rebase onto the fresh card" / "restore the OLD text" passes on a
+ *  hook that ignores both. */
+let refetched: Record<string, unknown[]> = {};
+
+vi.mock("@/lib/hooks/use-api-query", async () => {
+  const { useReducer } = await import("react");
+  return {
+    useApiQuery: (key: string | null) => {
+      const [, rerender] = useReducer((n: number) => n + 1, 0);
+      const r = key ? responses[key] : undefined;
+      let mutate = key ? mutateSpies.get(key) : undefined;
+      if (!mutate) {
+        mutate = vi.fn();
+        if (key) mutateSpies.set(key, mutate);
+      }
+      // SWR's two shapes: mutate(data) populates; mutate() refetches.
+      mutate.mockImplementation((data?: unknown) => {
+        if (!key) return undefined;
+        const next = data ?? refetched[key]?.shift();
+        if (next === undefined) return undefined;
+        responses[key] = { data: next };
+        rerender();
+        return next;
+      });
+      return { data: r?.data, error: r?.error, isLoading: false, mutate };
+    },
+  };
+});
 
 const IDEA = "idea-1";
 const MEMBER = "mbr-maren";
@@ -167,6 +186,7 @@ beforeEach(() => {
   apiSend.mockReset();
   apiSend.mockResolvedValue({});
   responses = {};
+  refetched = {};
   mutateSpies.clear();
 });
 
@@ -193,7 +213,7 @@ describe("the sheet is ALWAYS the workbench — page = f(URL), never f(status)",
       "href",
       `/chats/${CHAR_REF}`,
     );
-    expect(screen.getByRole("link", { name: /view the finished cast/i })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /see the cast/i })).toHaveAttribute(
       "href",
       `/ideas/${IDEA}/cast`,
     );
@@ -210,7 +230,7 @@ describe("the sheet is ALWAYS the workbench — page = f(URL), never f(status)",
     expect(screen.getByRole("button", { name: /start chat/i })).toBeDisabled();
     expect(screen.getByText(/enables when the whole card/i)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "open full editor" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /view the finished cast/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /see the cast/i })).not.toBeInTheDocument();
   });
 
   it("ready means READY — a running portrait keeps the sheet draft-gated upstream, but a ready wire enables chat", () => {
@@ -246,7 +266,7 @@ describe("✎ edit in place", () => {
     expect(payload.creatorNotes).toContain("Built from the idea");
   });
 
-  it("DISPLAYS prose templated, but edits the stored text — {{user}} is never rewritten (audit B8)", () => {
+  it("DISPLAYS prose templated, but edits the stored text — {{user}} is never rewritten (audit B8)", async () => {
     const base = detailWire();
     wire(
       detailWire({
@@ -257,9 +277,57 @@ describe("✎ edit in place", () => {
     expect(screen.getByText("He warms slowly toward Nav.")).toBeInTheDocument();
     expect(screen.queryByText(/\{\{user\}\}/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Edit Personality" }));
-    expect(screen.getByRole("textbox", { name: "Edit Personality" })).toHaveValue(
-      "He warms slowly toward {{user}}.",
+    const editor = screen.getByRole("textbox", { name: "Edit Personality" });
+    expect(editor).toHaveValue("He warms slowly toward {{user}}.");
+    // …and what is SAVED is the raw text: display templating never leaks into
+    // the card (that would burn one player's name into the character).
+    fireEvent.change(editor, { target: { value: "He warms quickly toward {{user}}." } });
+    fireEvent.blur(editor);
+    await waitFor(() => expect(apiSend).toHaveBeenCalled());
+    const body = (apiSend.mock.calls[0] as [string, string, FormData])[2];
+    expect(JSON.parse(String(body.get("payload")))).toMatchObject({
+      personality: "He warms quickly toward {{user}}.",
+    });
+  });
+
+  it("the Voice card too: templated on display, raw in the editor and in the save", async () => {
+    const base = detailWire();
+    wire(
+      detailWire({
+        character: { ...base.character, firstMessage: "Oh — {{user}}. You came back.", messageExample: "<START>\n{{user}}: hi" },
+        cardInput: { ...base.cardInput, firstMessage: "Oh — {{user}}. You came back.", messageExample: "<START>\n{{user}}: hi" },
+      }),
     );
+    renderSheet();
+    expect(screen.getByText("Oh — Nav. You came back.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^Edit Voice/ }));
+    const editor = screen.getByRole("textbox", { name: "Edit first message" });
+    expect(editor).toHaveValue("Oh — {{user}}. You came back.");
+    fireEvent.change(editor, { target: { value: "Ah, {{user}}." } });
+    fireEvent.blur(editor);
+    await waitFor(() => expect(apiSend).toHaveBeenCalled());
+    const body = (apiSend.mock.calls[0] as [string, string, FormData])[2];
+    expect(JSON.parse(String(body.get("payload")))).toMatchObject({
+      firstMessage: "Ah, {{user}}.",
+      messageExample: "<START>\n{{user}}: hi",
+    });
+  });
+
+  it("Esc cancels and hands focus back to ✎ — never to <body>", async () => {
+    wire(detailWire());
+    renderSheet();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Personality" }));
+    const editor = screen.getByRole("textbox", { name: "Edit Personality" });
+    editor.focus();
+    fireEvent.keyDown(editor, { key: "Escape" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Edit Personality" })).toHaveFocus());
+    expect(apiSend).not.toHaveBeenCalled();
+  });
+
+  it("says an unreadable build is unreadable — not 'writing', not 'draft'", () => {
+    wire(draftWire({ sections: { ...allDone(), story: { state: "pending" }, unreadable: true } }));
+    renderSheet();
+    expect(screen.getByText(/couldn’t read this build/i)).toBeInTheDocument();
   });
 
   it("an unchanged draft commits nothing", async () => {
@@ -302,7 +370,12 @@ describe("↻ reroll — one section only, old version restorable", () => {
       "data-build-section",
       "personality",
     );
-    const swapped = detailWire();
+    const base = detailWire();
+    const swapped = detailWire({
+      cardId: "card-8",
+      character: { ...base.character, personality: "Loud now." },
+      cardInput: { ...base.cardInput, personality: "Loud now." },
+    });
     resolveReroll({ ok: true, detail: swapped });
     await waitFor(() =>
       expect(screen.queryByText(/· writing…/)).not.toBeInTheDocument(),
@@ -320,10 +393,53 @@ describe("↻ reroll — one section only, old version restorable", () => {
       expect(put).toBeTruthy();
       expect(put?.[1]).toBe(`${MEMBER_KEY}/card`);
       const payload = JSON.parse(String(put?.[2]?.get("payload"))) as Record<string, unknown>;
+      // The OLD text, PUT over the card that now says "Loud now." — on the
+      // fresh base. A hook that ignored the stash would send "Loud now.".
       expect(payload.personality).toBe(
         "Quiet in the way of someone who has run out of people to talk to.",
       );
+      expect(put?.[2]?.get("baseCardId")).toBe("card-8");
     });
+  });
+
+  it("a REFUSED reroll leaves the stash alone — restore still brings back the version before the last GOOD reroll", async () => {
+    const { ApiError } = await import("@/lib/api-client");
+    const base = detailWire();
+    wire(base);
+    const rerolled = detailWire({
+      character: { ...base.character, personality: "Loud now." },
+      cardInput: { ...base.cardInput, personality: "Loud now." },
+    });
+    apiSend
+      .mockResolvedValueOnce({ ok: true, detail: rerolled })
+      .mockRejectedValueOnce(new ApiError(409, "Still writing.", "build_busy"))
+      .mockResolvedValue({});
+    renderSheet();
+    fireEvent.click(screen.getByRole("button", { name: "Reroll Personality" }));
+    expect(await screen.findByText("Loud now.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Reroll Personality" }));
+    expect(await screen.findByText("Still writing.")).toBeInTheDocument();
+
+    fireEvent.keyDown(screen.getByRole("button", { name: "More for Personality" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: /restore previous/i }));
+    await waitFor(() => {
+      const put = (apiSend.mock.calls as [string, string, FormData?][]).find(([m]) => m === "PUT");
+      const payload = JSON.parse(String(put?.[2]?.get("payload"))) as Record<string, unknown>;
+      expect(payload.personality).toBe(base.cardInput.personality);
+    });
+  });
+
+  it("a refused FIRST reroll offers nothing to restore", async () => {
+    const { ApiError } = await import("@/lib/api-client");
+    wire(detailWire());
+    apiSend.mockRejectedValueOnce(new ApiError(409, "Still writing.", "build_busy"));
+    renderSheet();
+    fireEvent.click(screen.getByRole("button", { name: "Reroll Personality" }));
+    expect(await screen.findByText("Still writing.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "More for Personality" })).not.toBeInTheDocument();
+    // …and the refusal can be put away.
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText("Still writing.")).not.toBeInTheDocument();
   });
 });
 
@@ -620,7 +736,12 @@ describe("a refused tap always says something", () => {
 describe("an edit conflict never loses what you typed", () => {
   it("rebases onto the fresh card and retries once, silently", async () => {
     const { ApiError } = await import("@/lib/api-client");
-    wire(detailWire());
+    const base = detailWire();
+    wire(base);
+    // The conflict's refetch: someone else moved the card (new id, new tags).
+    refetched[MEMBER_KEY] = [
+      detailWire({ cardId: "card-8", cardInput: { ...base.cardInput, tags: ["moved"] } }),
+    ];
     apiSend
       .mockRejectedValueOnce(new ApiError(409, "Changed elsewhere.", "edit_conflict"))
       .mockResolvedValueOnce({});
@@ -633,6 +754,13 @@ describe("an edit conflict never loses what you typed", () => {
     await waitFor(() =>
       expect((apiSend.mock.calls as unknown[][]).filter((c) => c[0] === "PUT")).toHaveLength(2),
     );
+    const puts = (apiSend.mock.calls as [string, string, FormData][]).filter((c) => c[0] === "PUT");
+    expect(puts[0]?.[2].get("baseCardId")).toBe("card-7");
+    // The retry is REBASED: the fresh card's id and its other fields, my text.
+    expect(puts[1]?.[2].get("baseCardId")).toBe("card-8");
+    const rebased = JSON.parse(String(puts[1]?.[2].get("payload"))) as Record<string, unknown>;
+    expect(rebased.tags).toEqual(["moved"]);
+    expect(rebased.description).toBe("Second try wins.");
     // Editor closed = the retry landed; nothing was lost and nothing was asked.
     await waitFor(() =>
       expect(screen.queryByRole("textbox", { name: "Edit Description" })).not.toBeInTheDocument(),

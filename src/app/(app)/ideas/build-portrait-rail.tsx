@@ -6,7 +6,7 @@
 // line stays editable throughout (edits apply to the NEXT batch); one batch in
 // flight — while rendering, the button is state, not a dead control.
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { RefreshCw } from "lucide-react";
 import { studioUrl } from "@/lib/app-urls";

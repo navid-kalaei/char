@@ -45,6 +45,7 @@ export function BuildReady({
   onChoosePortrait,
   notice,
   sheetHref,
+  onPublished,
 }: {
   detail: CreatorBuildDetailWire;
   viewer: { name: string; handle: string | null; personaName: string };
@@ -59,6 +60,10 @@ export function BuildReady({
   /** The workbench door — a navigation, never the retry (audit B3). The
    *  retry itself lives in the cast card's one failure slot (audit B4). */
   sheetHref: string;
+  /** Re-read the detail: it is a client read that no longer polls on a
+   *  finished build, so without this the card keeps saying "Publish…" (and
+   *  reopens the flow as a FIRST publish) until a reload. */
+  onPublished: () => void;
 }) {
   const [publishing, setPublishing] = useState(false);
   const c = detail.character;
@@ -169,7 +174,10 @@ export function BuildReady({
         nextSeq={detail.published?.nextSeq ?? 1}
         allowImageGeneration={detail.published?.allowImageGeneration ?? false}
         onClose={() => setPublishing(false)}
-        onPublished={() => setPublishing(false)}
+        onPublished={() => {
+          setPublishing(false);
+          onPublished();
+        }}
       />
     </div>
   );

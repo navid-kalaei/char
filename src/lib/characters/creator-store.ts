@@ -828,7 +828,7 @@ export async function getIdeaDetail(
 ): Promise<CreatorIdeaDetailWire | null> {
   const idea = await getIdea(userId, ideaId);
   if (!idea) return null;
-  const [suggestions, cast, shelf, estimate] = await Promise.all([
+  const [suggestions, cast, shelf, estimate, lastDeal] = await Promise.all([
     listSuggestions(userId, ideaId),
     listCast(userId, ideaId),
     // The rollup shape the shelf row uses — same query, so the Cast screen and
@@ -838,10 +838,16 @@ export async function getIdeaDetail(
     // value the deal route will enforce, so the button can never advertise a
     // ceiling the dealer won't honour.
     readDealEstimate(userId),
+    db
+      .select({ failure: creatorDeal.failure })
+      .from(creatorDeal)
+      .where(and(eq(creatorDeal.userId, userId), eq(creatorDeal.ideaId, ideaId)))
+      .orderBy(desc(creatorDeal.createdAt))
+      .limit(1),
   ]);
   const row = shelf[0];
   if (!row) return null;
-  return { idea: row, suggestions, cast, estimate };
+  return { idea: row, suggestions, cast, estimate, lastDealFailure: lastDeal[0]?.failure ?? null };
 }
 
 /** The per-card estimate + the user's sticky cap, as the buttons render it.
