@@ -261,6 +261,11 @@ sections done and portrait `failed`, retry the portrait (platform-paid, one
 render each); anything still failed after that goes through `flipReadyAndNotify`
 with the portrait left failed (the gate already allows it).
 
+Dev count at audit time: **1 row** (`y5mnuzhdqbwv`), repaired by hand in §8.
+Scripted form: `npm run ops:cast-sweep` (read-only report), then
+`npm run ops:cast-sweep -- --apply` (retry via `retryBuildSection`, then
+`flipReadyIfSettled` for what stays failed; non-zero exit = a row not repaired).
+
 - [ ] Sweep run against dev after B1/B12; count of affected rows recorded here (dev: 1 → repaired by hand in §8).
 - [ ] `flipReadyAndNotify` (or a sibling) is callable for a settled-portrait row without a portrait event.
 
@@ -643,6 +648,9 @@ retry POST, no navigation; ready flash on load), `creator-build-tests.ts`
 
 `psql` is not on the host; run inside the container:
 `docker exec char-postgres psql -U char -d char -Atc "<sql>"`.
+
+The third and fourth queries below and the B12 query are scripted as
+`npm run ops:cast-sweep` (read-only; `-- --apply` repairs — B5 fix shape).
 
 ```sql
 -- Every member with a failed portrait or still draft, with the frozen model
