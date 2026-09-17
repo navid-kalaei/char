@@ -36,9 +36,13 @@ import { BuildPortraitRail, BuildPortraitThumb } from "./build-portrait-rail";
 export function CreatorBuildPanel({
   ideaRef,
   memberRef,
+  userName,
 }: {
   ideaRef: string;
   memberRef: string;
+  /** The resolved {{user}} (`resolveUserName`, on the server page) — prose
+   *  sections DISPLAY templated (audit B8); stored text is untouched. */
+  userName: string;
 }) {
   const sheet = useBuildSheet(ideaRef, memberRef);
   const { detail } = sheet;
@@ -89,6 +93,7 @@ export function CreatorBuildPanel({
 
   const ready = detail.status === "ready";
   const c = detail.character;
+  const template = { char: c.name, user: userName };
 
   const noticeFor = (section: CreatorBuildSection) =>
     sheet.notice?.section === section ? (
@@ -189,6 +194,7 @@ export function CreatorBuildPanel({
               section="description"
               state={detail.sections.description?.state}
               text={c.description}
+              template={template}
               canEdit={sheet.canEdit}
               charge={detail.charge}
               busy={sheet.busySection === "description"}
@@ -207,6 +213,7 @@ export function CreatorBuildPanel({
               section="personality"
               state={detail.sections.personality?.state}
               text={c.personality}
+              template={template}
               canEdit={sheet.canEdit}
               charge={detail.charge}
               busy={sheet.busySection === "personality"}
@@ -225,6 +232,7 @@ export function CreatorBuildPanel({
               section="story"
               state={detail.sections.story?.state}
               text={c.scenario}
+              template={template}
               canEdit={sheet.canEdit}
               charge={detail.charge}
               busy={sheet.busySection === "story"}
@@ -258,6 +266,7 @@ export function CreatorBuildPanel({
               firstMessage={c.firstMessage}
               alternateGreetings={c.alternateGreetings}
               messageExample={c.messageExample}
+              template={template}
               canEdit={sheet.canEdit}
               charge={detail.charge}
               busy={sheet.busySection === "voice"}

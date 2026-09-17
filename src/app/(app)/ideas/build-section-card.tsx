@@ -10,6 +10,7 @@ import { Pencil, RefreshCw, Undo2, MoreHorizontal } from "lucide-react";
 import { IconButton } from "@/components/ui/icon-button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { applyTemplating } from "@/lib/prompts/templating";
 import { usdFromMicro } from "@/components/images/price";
 import {
   CREATOR_BUILD_PRICE_MICRO,
@@ -214,6 +215,7 @@ export function BuildSectionCard({
   promise,
   state,
   text,
+  template,
   canEdit,
   charge,
   section,
@@ -231,6 +233,11 @@ export function BuildSectionCard({
   promise: string;
   state: string | undefined;
   text: string;
+  /** Audit B8: the READ view substitutes {{char}}/{{user}} the way chat does —
+   *  display only; ✎ edits (and commits) the stored text untouched. `user` is
+   *  the server-resolved name (`resolveUserName`), REQUIRED so no mount can
+   *  default one (hygiene rule 3). */
+  template: { char: string; user: string };
   canEdit: boolean;
   /** Decides the retry's cost sentence (free vs re-reserves). */
   charge: CreatorChargeState | null;
@@ -334,7 +341,7 @@ export function BuildSectionCard({
               (phase === "writing" || busy) && text && "opacity-70",
             )}
           >
-            {text}
+            {applyTemplating(text, template.char, template.user)}
           </p>
           {phase === "writing" || busy ? <ShimmerLines /> : null}
           {text.length > CLAMP_CHARS && phase === "done" ? (
