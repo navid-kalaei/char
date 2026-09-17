@@ -18,6 +18,17 @@ export function usdFromMicro(micro: number): string {
 }
 
 /**
+ * µUSD → a ROUGH figure for an estimate, where four decimals are false
+ * precision no one reads: money's two decimals, prefixed `~`. Sub-cent it says
+ * `<$0.01` — `$0.00` would read as free (fragility rule 13) and `~$0.01` would
+ * quote 7× a one-card deal. The exact figure still belongs on anything the user
+ * is actually charged; this is for "about what will this cost me".
+ */
+export function usdRoughFromMicro(micro: number): string {
+  return micro < MICRO_PER_CENT ? "<$0.01" : `~$${(micro / MICRO_PER_USD).toFixed(2)}`;
+}
+
+/**
  * The roster's price FLOOR — "from $0.02 an image" (§03) and the threshold the
  * header wallet turns amber below (§01). Derived from the live roster rather than
  * written down, so a roster edit can never leave a stale price in the copy.
