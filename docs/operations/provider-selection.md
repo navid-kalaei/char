@@ -642,5 +642,12 @@ or `ignore` lists and need the read.
   cause (ours, not the host's), the reasoning-off decision, and a re-pin done
   in the shipped shape. Read the addenda; they are what a re-pin actually
   looks like.
+- [`glm-5.3-flash-survey-2026-09-17.md`](../archive/benchmarks/glm-5.3-flash-survey-2026-09-17.md)
+  — the first **rejection** on record, and the one that shows G8 layer 2 doing
+  its job: a model that passes layer 1 (`is_moderated: false`), every §3 gate,
+  P1 (21/28 hosts eligible) and R3, and still cannot ship — it refuses explicit
+  roleplay 11/16 across FOUR hosts, in prose, with `content_filter` 0 on every
+  sample. Also the worked case of a model whose reasoning cannot be turned off
+  (HTTP 400), so the char-deep-0813 latency fix has no equivalent here.
 - [`price-drift.md`](price-drift.md) §1 — the z-ai incident, in full, with why
   "add more headroom" is the wrong lesson.
