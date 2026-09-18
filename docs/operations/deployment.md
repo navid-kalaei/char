@@ -1437,7 +1437,7 @@ Setup:
      applied by hand. The code enforces the block either way (the `minor` field
      is forced by provider structured output), but a stale template will reason
      about it badly.
-   - Knobs (all optional, compose-forwarded): `CHAR_IMAGE_RATE_PER_MIN` (5) /
+   - Knobs (all optional, compose-forwarded): `CHAR_IMAGE_RATE_PER_MIN` (20) /
      `CHAR_IMAGE_RATE_PER_DAY` (200), `CHAR_IMAGE_REFUSAL_STRIKES` (5 — refused
      renders per user per day before generation pauses for the account; audit
      CH-M2), `CHAR_IMAGE_MODELS_RELOAD_TTL_MS` (5000), and the kill switch

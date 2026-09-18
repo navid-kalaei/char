@@ -386,7 +386,7 @@ JSON parse.
 
 Callers: standalone `POST /api/images {modelId, subject:{characterRef|personaRef}, prompt, negative?, seed?}` (`maxDuration 120`; flow `image_generation`); studio per-image `POST /api/studio/turns/[ref]/images` (flow `studio_turn`); creator first portrait / batch (flows `creator_build` / `portrait_batch`, first portrait `platformPaid`).
 
-Gate order: `CHAR_IMAGE_GENERATION` kill switch (default on) → subject ownership (`subject_not_found`) → catalog resolve, enabled only (`model_unavailable`) → reference resolve (must be the user's, non-refused, same character lineage; else `generation_failed`) → rate limit `image_generate` `CHAR_IMAGE_RATE_PER_MIN` 5 / `_PER_DAY` 200 (skipped when platformPaid) → global slot `CHAR_IMAGE_MAX_CONCURRENT` 16 (`busy` 503, retry 15 s) → wallet reserve `model.priceMicroPerImage` (skipped when platformPaid) → **render** → store blob (sha256) → **`image_screen`** → policy downgrade → `generated_image` row → settle (or refuse: purge + refund, row kept).
+Gate order: `CHAR_IMAGE_GENERATION` kill switch (default on) → subject ownership (`subject_not_found`) → catalog resolve, enabled only (`model_unavailable`) → reference resolve (must be the user's, non-refused, same character lineage; else `generation_failed`) → rate limit `image_generate` `CHAR_IMAGE_RATE_PER_MIN` 20 / `_PER_DAY` 200 (skipped when platformPaid) → global slot `CHAR_IMAGE_MAX_CONCURRENT` 16 (`busy` 503, retry 15 s) → wallet reserve `model.priceMicroPerImage` (skipped when platformPaid) → **render** → store blob (sha256) → **`image_screen`** → policy downgrade → `generated_image` row → settle (or refuse: purge + refund, row kept).
 
 Render inputs: `positive = [model.qualityPrefix, prompt].join(", ")`, `negative = [model.negativeDefault, input.negative].join(", ")`, `seed ?? -1`, dims = reference dims **or** `renderDims(params, orientation)` (portrait = native; landscape = swapped; square = mean side snapped to /8); img2img `strength = IMG2IMG_STRENGTH 0.65`; Novita async txt2img/img2img, poll every 2 s, `GENERATION_TIMEOUT_MS 90 000`. Row stores the prompt WITHOUT the quality prefix and the negative WITHOUT the catalog default. Trace `image_render`: input = positive (+ `NEGATIVE:`), output = hash, metadata `{hash, imageId, provider, width, height, referenceImageId, screenVerdict}`.
 
@@ -566,7 +566,7 @@ Hard invariants the map encodes:
 | | screen timeouts | image 60 s (≤90 s), publish 60 s, opener 20 s | screen.ts / publish-screen.ts / opener.ts |
 | | `CHAR_MODERATION_POLICY`, `CHAR_IMPORT_MODERATION` | `config/moderation-policy.yaml`, on | moderation-policy.ts, card-moderation.ts |
 | | `CARD_SCREEN_CHUNK_CHARS`, card-screen `MAX_CHUNKS`, `CHAR_CARD_IMPORT_RATE_PER_MIN`/`_DAY` | 60 000, 12, 6 / 100 | tasks.ts, card-moderation.ts, chat-transfer-rate.ts |
-| Images | `CHAR_IMAGE_GENERATION`, `CHAR_IMAGE_RATE_PER_MIN`/`_DAY`, `CHAR_IMAGE_MAX_CONCURRENT` | on, 5 / 200, 16 | generate.ts, concurrency.ts |
+| Images | `CHAR_IMAGE_GENERATION`, `CHAR_IMAGE_RATE_PER_MIN`/`_DAY`, `CHAR_IMAGE_MAX_CONCURRENT` | on, 20 / 200, 16 | generate.ts, concurrency.ts |
 | | `IMG2IMG_STRENGTH`, `GENERATION_TIMEOUT_MS`, `BUSY_RETRY_AFTER_SEC` | 0.65, 90 000, 15 | render.ts, generate.ts |
 | | `CHAR_FAKE_IMAGE`, `CHAR_FAKE_IMAGE_BYTES`, `CHAR_FAKE_IMAGE_DELAY_MS` | off, 0, 0 | render.ts |
 | Studio | `HISTORY_TURNS`, `QUEUE_FIRST_WAKE_MS`, `LOW_BALANCE_IMAGES_LEFT`, `MAX_FAILURES`, `TITLE_MAX` | 12, 60 000, 2, 10, 60 | turns.ts |

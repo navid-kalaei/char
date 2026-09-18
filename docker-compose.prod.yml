@@ -203,7 +203,7 @@ services:
       # Image-generation catalog (slice 2b) — same seed-then-Postgres mechanics.
       CHAR_IMAGE_MODELS_CONFIG: ${CHAR_IMAGE_MODELS_CONFIG:-data/image-models.yaml}
       CHAR_IMAGE_MODELS_RELOAD_TTL_MS: ${CHAR_IMAGE_MODELS_RELOAD_TTL_MS:-5000}
-      CHAR_IMAGE_RATE_PER_MIN: ${CHAR_IMAGE_RATE_PER_MIN:-5}
+      CHAR_IMAGE_RATE_PER_MIN: ${CHAR_IMAGE_RATE_PER_MIN:-20}
       CHAR_IMAGE_RATE_PER_DAY: ${CHAR_IMAGE_RATE_PER_DAY:-200}
       CHAR_IMAGE_REFUSAL_STRIKES: ${CHAR_IMAGE_REFUSAL_STRIKES:-5}
       # Kill switch (ON unless explicitly off) — must be forwarded to be usable.

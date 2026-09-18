@@ -69,8 +69,22 @@ import type { StudioOrientation } from "@/lib/studio/studio-schema";
 
 // Per-user brake on the generate button (spec §5: seed 5/min — a knob, not a
 // constant). Same bucket machinery as every other limited action.
-const PER_MIN = numEnv(process.env.CHAR_IMAGE_RATE_PER_MIN, 5);
-const PER_DAY = numEnv(process.env.CHAR_IMAGE_RATE_PER_DAY, 200);
+//
+// Retuned 5 → 20 on 2026-09-17. The minute window is an ABUSE brake, and at 5 it
+// was mistuned into a latency bug: one "↻ 2 more" tap is TWO renders, so a user
+// got 2.5 taps a minute, and the third tap parked the portrait batch behind the
+// rest of the minute — measured 70–92 s wall clock on a batch whose actual
+// render took 8.2 s (creator_portrait_batch, attempts=2). 20 is ten "+2" taps a
+// minute: past anyone comparing portraits by hand, nowhere near a script. The
+// real spend brakes are unchanged and are what bound the money — the wallet
+// reserve (step 4, full price held before the provider is called), PER_DAY, and
+// the global concurrency cap (concurrency.ts).
+//
+// Read PER CALL, like the kill switch below and unlike the refusal-strike cap:
+// the tap bucket is the one knob a suite needs to move mid-process (tripping it
+// for real is the only way to test the parked path without spending money).
+const perMin = () => numEnv(process.env.CHAR_IMAGE_RATE_PER_MIN, 20);
+const perDay = () => numEnv(process.env.CHAR_IMAGE_RATE_PER_DAY, 200);
 /** Audit CH-M2: `screen_refused` renders per user per day before image
  *  generation pauses for the account. A refusal is refunded in full and costs
  *  the platform a render + a screen, so without this a probe of the blocked
@@ -336,8 +350,8 @@ export async function generateImage(
     const rate = await checkRateLimit({
       bucket: "image_generate",
       subject: userId,
-      perMin: PER_MIN,
-      perDay: PER_DAY,
+      perMin: perMin(),
+      perDay: perDay(),
     });
     if (!rate.ok) {
       return {
