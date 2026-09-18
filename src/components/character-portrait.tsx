@@ -28,7 +28,9 @@ interface CharacterPortraitProps {
    *  THAT image ("Use this portrait"). */
   lightboxAction?: React.ReactNode | ((index: number) => React.ReactNode);
   /** Controlled lightbox — lets a control OUTSIDE the artwork (the Ready card's
-   *  "N portraits" chip) open the same viewer. Uncontrolled when omitted. */
+   *  candidate strip) open the same viewer. Pair it with a controlled
+   *  `gallery.index` to open ON a chosen image: the viewer reads that index
+   *  whenever it has not been paged. Uncontrolled when omitted. */
   lightboxOpen?: boolean;
   onLightboxOpenChange?: (open: boolean) => void;
 }

@@ -15,15 +15,34 @@ import { possessive } from "./build-portrait-rail";
 
 type ReadyCharacter = CreatorBuildDetailWire["character"];
 
-export function BuildReadyHeader({ character: c, className }: { character: ReadyCharacter; className?: string }) {
+export function BuildReadyHeader({
+  character: c,
+  className,
+  actions,
+}: {
+  character: ReadyCharacter;
+  className?: string;
+  /** The card's lifecycle doors (edit · publish), on the NAME's line — the tags
+   *  and the prose below keep the column's full width. On a phone this column
+   *  is narrow (the portrait has the other half), so they wrap under the name. */
+  actions?: React.ReactNode;
+}) {
   const facts = [c.age.trim(), c.pronouns.trim()].filter(Boolean).join(" · ");
   return (
     <div className={cn("flex min-w-0 flex-col gap-2", className)}>
       {/* h2: the page's h1 is "Your cast"; each card is a section of it. */}
-      <h2 className="text-balance text-[22px] font-bold leading-tight tracking-[-0.01em] sm:text-[25px]">
-        {c.name}
-      </h2>
-      {facts ? <p className="text-[12.5px] text-muted-foreground">{facts}</p> : null}
+      <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1">
+        {/* Identity is ONE left cluster: the facts are an annotation ON the
+            name, so they ride its BASELINE (centring 12.5px text against a
+            25px heading is what makes a subtitle read as a second title). */}
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-3.5 gap-y-0.5">
+          <h2 className="text-balance text-[22px] font-bold leading-tight tracking-[-0.01em] sm:text-[25px]">
+            {c.name}
+          </h2>
+          {facts ? <p className="text-[12.5px] text-muted-foreground">{facts}</p> : null}
+        </div>
+        {actions}
+      </div>
       {c.tags.length > 0 ? (
         <ul aria-label="Tags" className="flex flex-wrap gap-1.5">
           {c.tags.map((tag) => (

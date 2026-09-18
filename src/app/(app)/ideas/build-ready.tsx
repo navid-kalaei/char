@@ -74,13 +74,53 @@ export function BuildReady({
   const loreCount = detail.lore?.entries.length ?? 0;
   const publishLabel = detail.published ? "Publish update…" : "Publish…";
 
+  // The lifecycle doors — ONE mount (the "one edit door" rule is a count, so a
+  // width-duplicated copy would break it), riding the NAME row inside the
+  // header. They were a row of their own under the blue button, where `ml-auto`
+  // stranded Edit and Publish at opposite ends of an otherwise empty strip.
+  const actions = (
+    <div className="-mr-2 flex shrink-0 flex-wrap items-center justify-end gap-x-1">
+      <Link
+        href={characterEditorUrl(characterRef)}
+        className={QUIET_DOOR}
+        aria-label={
+          loreCount > 0
+            ? `Edit — ${loreCount.toLocaleString("en-US")} lore ${loreCount === 1 ? "entry" : "entries"}`
+            : undefined
+        }
+      >
+        <Pencil className="h-3.5 w-3.5 opacity-60" aria-hidden />
+        Edit
+        {loreCount > 0 ? (
+          <span className="rounded-full bg-muted px-1.5 py-px font-mono text-[10px] tabular-nums text-muted-foreground">
+            {loreCount.toLocaleString("en-US")} lore
+          </span>
+        ) : null}
+      </Link>
+      <button type="button" onClick={() => setPublishing(true)} className={QUIET_DOOR}>
+        <Upload className="h-3.5 w-3.5 opacity-60" aria-hidden />
+        {publishLabel}
+      </button>
+      {detail.published ? (
+        <a
+          href={detail.published.url}
+          target="_blank"
+          rel="noreferrer"
+          className="px-1 text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
+        >
+          view public page ↗
+        </a>
+      ) : null}
+    </div>
+  );
+
   return (
     // §07/§3.10: on a phone the portrait sits beside the WHO block (half the row —
     // never smaller than the name) and the prose runs full width under both;
     // from `sm` the portrait is a fixed column beside everything.
-    <div className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-[220px_minmax(0,1fr)] sm:gap-x-6">
+    <div className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-[300px_minmax(0,1fr)] sm:gap-x-6">
       <BuildReadyPortrait
-        className="self-start sm:row-span-4"
+        className="self-start sm:row-span-3"
         detail={detail}
         characterRef={characterRef}
         images={images}
@@ -91,7 +131,7 @@ export function BuildReady({
         sheetHref={sheetHref}
         notice={notice}
       />
-      <BuildReadyHeader character={c} className="sm:col-start-2" />
+      <BuildReadyHeader character={c} className="sm:col-start-2" actions={actions} />
       <BuildReadyBody
         character={c}
         userName={viewer.personaName}
@@ -119,41 +159,6 @@ export function BuildReady({
         </Link>
       </div>
 
-      <div className="col-span-2 flex flex-wrap items-center gap-x-2 gap-y-1 sm:col-span-1 sm:col-start-2">
-        <Link
-          href={characterEditorUrl(characterRef)}
-          className={QUIET_DOOR}
-          aria-label={
-            loreCount > 0
-              ? `Edit — ${loreCount.toLocaleString("en-US")} lore ${loreCount === 1 ? "entry" : "entries"}`
-              : undefined
-          }
-        >
-          <Pencil className="h-3.5 w-3.5 opacity-60" aria-hidden />
-          Edit
-          {loreCount > 0 ? (
-            <span
-              className="rounded-full bg-muted px-1.5 py-px font-mono text-[10px] tabular-nums text-muted-foreground"
-            >
-              {loreCount.toLocaleString("en-US")} lore
-            </span>
-          ) : null}
-        </Link>
-        <button type="button" onClick={() => setPublishing(true)} className={cn(QUIET_DOOR, "ml-auto")}>
-          <Upload className="h-3.5 w-3.5 opacity-60" aria-hidden />
-          {publishLabel}
-        </button>
-        {detail.published ? (
-          <a
-            href={detail.published.url}
-            target="_blank"
-            rel="noreferrer"
-            className="text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
-          >
-            view public page ↗
-          </a>
-        ) : null}
-      </div>
 
       {/* The EXISTING community flow — same component the library ⋯ menu mounts,
           so the §10.1 screen and the §10.2 avatar gate are the ones already

@@ -808,16 +808,28 @@ describe("the Ready card — a character card, not a chat teaser", () => {
     expect(publish).not.toHaveAttribute("aria-label");
   });
 
-  it("opens the picker from an always-visible portraits chip, and picks from it", async () => {
+  it("shows every candidate as a strip tile and marks the live one", async () => {
     wireReadyMaren();
     wirePortraits(3);
     render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
-    fireEvent.click(screen.getByRole("button", { name: /3 portraits/ }));
-    // Opens on the CURRENT avatar — nothing to pick yet; Studio is here.
+    // The picker is VISIBLE — three candidates, three tiles, no "3 portraits ›"
+    // pill to discover first.
+    expect(screen.getByRole("button", { name: "Portrait 1 of 3 — the current one" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Portrait 3 of 3" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^Portrait 1 of 3/ }));
+    // The live one opens as the live one — nothing to pick; Studio is here.
     expect(await screen.findByRole("button", { name: "✓ Current portrait" })).toBeDisabled();
     expect(screen.getByRole("link", { name: /generate more in the studio/i })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /next/i }));
-    fireEvent.click(screen.getByRole("button", { name: "Use this portrait" }));
+  });
+
+  it("opens the viewer ON the tile tapped, so a pick is one tap and no paging", async () => {
+    wireReadyMaren();
+    wirePortraits(3);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    fireEvent.click(screen.getByRole("button", { name: "Portrait 2 of 3" }));
+    // Straight to img-2: the old chip landed on the current avatar and made
+    // every pick a tap plus one "next" per candidate.
+    fireEvent.click(await screen.findByRole("button", { name: "Use this portrait" }));
     await waitFor(() =>
       expect(apiSend).toHaveBeenCalledWith(
         "POST",
@@ -829,11 +841,32 @@ describe("the Ready card — a character card, not a chat teaser", () => {
     );
   });
 
-  it("shows no chip for a single portrait", () => {
+  it("folds the tail into ONE +N tile that opens on the first candidate it hides", async () => {
+    wireReadyMaren();
+    wirePortraits(10);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    // Three tiles + the overflow — the count the old pill carried survives on it.
+    expect(screen.getByRole("button", { name: "Portrait 3 of 10" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Portrait 4 of 10" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "See all 10 portraits" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Use this portrait" }));
+    await waitFor(() =>
+      expect(apiSend).toHaveBeenCalledWith(
+        "POST",
+        `${IDEA_KEY}/cast/mbr-maren/avatar`,
+        { imageId: "img-4" },
+        undefined,
+        expect.anything(),
+      ),
+    );
+  });
+
+  it("shows no strip for a single portrait", () => {
     wireReadyMaren();
     wirePortraits(1);
     render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
-    expect(screen.queryByRole("button", { name: /\d portraits/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Portrait \d/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /See all/ })).not.toBeInTheDocument();
   });
 
   it("prices the +2 tile or omits it — never “n/a”, never a promised duration", () => {
