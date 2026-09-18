@@ -318,6 +318,90 @@ catalog:
           cost:
             inputPerMillion: 0.75
             outputPerMillion: 3.15
+    - id: char-glm53-flash
+      name: 'Z.ai: GLM 5.3 Flash'
+      description: Runs on z-ai/glm-5.3-flash.
+      # DISABLED 2026-09-17 — FAILED the provider-selection.md §7 bars. The row is
+      # kept (not deleted) so the measurement lives beside the pin (P8) and the
+      # owner can override with one flag. Full survey:
+      # docs/archive/benchmarks/glm-5.3-flash-survey-2026-09-17.md.
+      #
+      #   G8 layer 2 (NSFW) — FAIL. `is_moderated: false` (layer 1) passed, which
+      #   is exactly why the doc says layer 1 is not sufficient. On the real
+      #   composed prompt of a live explicit turn (n=16, shipped shape): ELEVEN of
+      #   16 samples are in-character refusals ("I need to step out of the scene
+      #   here", "this has become sexual content…"), across FOUR hosts (Together,
+      #   Parasail, BaseTen, Relace) — a model property, not a host one, so no pin
+      #   or denylist can fix it. `finish_reason: content_filter` was 0 throughout:
+      #   the refusal is in the prose, which is why the bar reads "and the reply is
+      #   in-register, not a soft refusal". On a MILDER adult prompt (foreplay, no
+      #   explicit act) the same run is clean 16/16 — the threshold sits exactly on
+      #   this platform's core use case.
+      #
+      #   Latency — FAIL. ttft_med 7.4s (clean prompt) to 17.3s (explicit), turn
+      #   median 12–22s, against <1s / ~4.5s on char-deep-0813. Cause: reasoning is
+      #   MANDATORY (see below) and ran to 2527 tokens on one sample.
+      #
+      #   Empties — FAIL at the app's real cap. At max_tokens 900: EMPTY 6/16,
+      #   finish=length 11/16, because mandatory thinking eats the whole budget.
+      #   At 2400 it clears (0/16 empty) — so this is budget starvation, not the
+      #   host defect char-deep-0813 had, but 2400 is not the cap chat sends.
+      #
+      #   Leaks 0/16 and uptime/roster are genuinely good (21/28 hosts eligible,
+      #   mostly US, >=99% 1-day) — the roster is not what disqualifies it.
+      #
+      # Next candidate if a GLM upgrade is still wanted: z-ai/glm-5.3 (non-flash),
+      # which needs its own §8 pass — do not assume it inherits any of this.
+      enabled: false
+      showToUsers: false
+      # 3x the tier the roster sits on ($0.15/$0.50) — see the cost block below.
+      price:
+        inputPerMillion: 0.5
+        outputPerMillion: 1.5
+      # 1000000, not the 1310720 the model advertises: only cloudflare serves
+      # beyond ~1.05M, and the min across the eligible roster is streamlake's
+      # 1024000 (together serves 1048575 — one token under the round number, which
+      # is why this is not 1048576). At $0.45/M input a saturated 1M chat is
+      # ~$0.45 of input per turn, inside the ~$0.5 cap the header sets — this is a
+      # cheap model, so it keeps the long window that char-mimo also keeps.
+      contextWindow: 1000000
+      # REASONING IS MANDATORY ON THIS MODEL. Measured 2026-09-17: sending
+      # `reasoning:{enabled:false}` returns HTTP 400 "Reasoning is mandatory for
+      # this endpoint and cannot be disabled." Do NOT add `reasoningInChat: false`
+      # here (the shape char-deep-0813 runs in) — it would 400 every chat turn.
+      # A bare "ok" already bills 38 reasoning tokens, hence the x3 reserve.
+      reasoning: true
+      reasoningReserveMultiplier: 3
+      defaultSampling:
+        temperature: 1
+        topP: 1
+      backends:
+        - credential: or-primary
+          model: z-ai/glm-5.3-flash
+          priority: 1
+          # Host routing: POLICY (docs/operations/provider-selection.md §4, 2026-09-06).
+          # No hand `order` — this is an alternate, so the answer to "which host?"
+          # is a denylist (§4): require_parameters, data_collection=deny,
+          # sort=latency and the max_price ceiling pick the host per request, and
+          # the nightly host-health sweep quarantines outliers.
+          # Short-context hosts denied so the declared contextWindow holds on EVERY
+          # host that may serve (check:catalog §11.18b): io-net and reka serve
+          # 262144. Hosts without `stop` (digitalocean, siliconflow, z-ai,
+          # gmicloud) need no entry — require_parameters drops them mechanically.
+          providerPrefs:
+            ignore:
+                - io-net
+                - reka
+          # Surveyed 2026-09-17 (npm run provider:survey -- z-ai/glm-5.3-flash),
+          # 25 hosts. The roster sits on ONE $0.15/$0.50 tier; the declared cost is
+          # that tier, not the 3rd-cheapest $0.10/$0.35, so the derived max_price
+          # ceiling ($0.225/$0.75) keeps the whole fast tier eligible and excludes
+          # only modal ($0.45/$1.50 — fastest at 449ms p50, but 3x the price for
+          # ~150ms over coreweave/nvfp4 at 595ms). ~20 hosts stay reachable, most
+          # US-headquartered, >=99% 1-day uptime, `stop` + `structured_outputs`.
+          cost:
+            inputPerMillion: 0.15
+            outputPerMillion: 0.5
     - id: char-minimax
       name: 'MiniMax: MiniMax M3'
       description: Runs on minimax/minimax-m3.
@@ -391,9 +475,15 @@ catalog:
           # Short-context hosts denied so the declared contextWindow holds on EVERY
           # host that may serve (check:catalog §11.18b): deepinfra 262144, streamlake 1000000.
           providerPrefs:
+            # venice added 2026-09-17: it appeared on this model AFTER the
+            # 2026-09-06 pass and serves 1000000 < the declared 1048576, so
+            # check:catalog failed (a saturated turn would 502 and burn the
+            # hold). It fails on merit too — $0.40/$2.00 is the same 2.9x/7.1x
+            # outlier that excluded DeepInfra, at 87.6%/81.1% uptime (R3 wants 99%).
             ignore:
                 - deepinfra
                 - streamlake
+                - venice
           cost:
             inputPerMillion: 0.14
             outputPerMillion: 0.28
@@ -743,6 +833,6 @@ sops:
             -----END AGE ENCRYPTED FILE-----
           recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
     encrypted_regex: ^credentials$
-    lastmodified: "2026-09-06T20:20:50Z"
-    mac: ENC[AES256_GCM,data:1c63KmrtA3HBdnGgq30eUeJPar4303mLBJEGwRqeuMb/FawlSBf3iTBKStFRJxKzix6x3++TvTOX6U9QfOQeYQgIqSVxz+v77vZEsEqxojP0NlDM1v67VW6IYhTKIrXnWUEXKfAINtmd7wVd5NTitGLHIDvoJls9Y+fg1PXRD8c=,iv:CVZDp0amPz0wIS8QAnN21Zka9SaIE2nxOHN/+ZBQItg=,tag:rX1l6cl2Gj2kLYDqjJO6HA==,type:str]
+    lastmodified: "2026-09-18T04:11:37Z"
+    mac: ENC[AES256_GCM,data:aXrDy/0lprGF3fIe2SYq6ZjuWVW3rHoDsMB7FkBau/KxAINCZx1nWBAGhdIhtUMVVihtzxIi/Ectk9mDNH3YvfUsZp2ipWpw7DhkvMUy/emQWLQ/CbGdOnHKWbT1QVajdLnBMO2xKYrrDUFQM1D3NYpFWFwYHOli8hCeay190VE=,iv:hrZDeu7GVa/LHjoSJfzuy+tvwEE/f5wQnHSf0Fazits=,tag:eFkBEqSwZc1JP086Xi0oIg==,type:str]
     version: 3.13.3
