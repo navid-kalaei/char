@@ -158,6 +158,27 @@ noise; fix the code, don't disable the rule (a genuine exception uses a scoped
     dialog AND the overlay. *(guard: `npm run test:z-layers`, in `test:guards`;
     `dialog-stack.test.tsx`.)*
 
+18. **A thumbnail row's NON-thumb cells have ONE declaration, and a picker row
+    has ONE order.** Six surfaces show generated-image thumbs (chat filmstrip,
+    studio library strip, character library, portrait rail, cast Ready card,
+    sidebar "YOUR LATEST"). Their LAYOUT differs on purpose — fixed quarters,
+    `flex-1`, a scroll track, a wrapping row, a two-column grid — so there is
+    deliberately **no shared strip component** (it would need six booleans). What
+    is shared is the two non-thumb cells, `PendingImageTile` (the dashed
+    arriving tile; `waiting` stops its spinner when a job is PARKED, because a
+    tile spinning through a rate-limit window lies exactly like the word
+    "rendering") and `OverflowTile` (the dashed, EMPTY `+N` door — never a thumb
+    under a scrim, which still reads as "an image"), both declared only in
+    `components/images/image-states.tsx`. And the reading order:
+    **`[action] → pending → thumbs → +N`**, with `+N` in the terminator seat. A
+    TRANSCRIPT row (the studio thread) is not a picker — it appends
+    chronologically and correctly trails its pending tiles. All of this was
+    already prose in source comments and drifted anyway: `+N` emitted before the
+    placeholders put the door mid-row, the filmstrip shipped the scrim an owner
+    call had rejected on another strip, and five modules hand-rolled a pending
+    tile — one of them 364 lines under the shared component's own export.
+    *(guard: `npm run test:image-strips`, in `test:guards`.)*
+
 Full rationale + the enforcement/prevention analysis:
 `docs/archive/code-quality/code-fragility-audit.md`.
 
