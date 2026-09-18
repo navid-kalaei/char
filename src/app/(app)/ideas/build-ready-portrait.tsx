@@ -238,6 +238,30 @@ function PortraitStrip({
 
   return (
     <div className={cn("flex gap-1.5", STRIP_HEIGHT)}>
+      {/* The house order for every picker strip in the app: the ones arriving,
+          then the ones here, then the door to all of them. "+N" holds the
+          terminator seat — it used to sit BEFORE the placeholders, so ordering
+          a batch shoved the door into the middle of the row (2026-09-17).
+          Stated once here; the chat filmstrip (chat-header.tsx) and the studio
+          library strip (image-library.tsx) follow the same reading. */}
+      {held > 0 ? (
+        <>
+          {/* The parked case has a VISIBLE line under the strip (below), so
+              only the honest-work case needs an invisible one here. */}
+          {waiting ? null : (
+            <span role="status" className="sr-only">
+              Rendering {held} more {held === 1 ? "portrait" : "portraits"}…
+            </span>
+          )}
+          {Array.from({ length: held }, (_, i) => (
+            <div
+              key={`pending-${i}`}
+              className={cn(TILE, "border-dashed", !waiting && "animate-pulse")}
+              aria-hidden
+            />
+          ))}
+        </>
+      ) : null}
       {thumbs.map((img, i) => (
         <button
           key={img.id}
@@ -275,24 +299,6 @@ function PortraitStrip({
         >
           +{rest.toLocaleString("en-US")}
         </button>
-      ) : null}
-      {held > 0 ? (
-        <>
-          {/* The parked case has a VISIBLE line under the strip (below), so
-              only the honest-work case needs an invisible one here. */}
-          {waiting ? null : (
-            <span role="status" className="sr-only">
-              Rendering {held} more {held === 1 ? "portrait" : "portraits"}…
-            </span>
-          )}
-          {Array.from({ length: held }, (_, i) => (
-            <div
-              key={`pending-${i}`}
-              className={cn(TILE, "border-dashed", !waiting && "animate-pulse")}
-              aria-hidden
-            />
-          ))}
-        </>
       ) : null}
     </div>
   );

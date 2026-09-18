@@ -175,7 +175,10 @@ describe("a parked batch says it is waiting, not rendering", () => {
 // The Ready card's strip is the surface the report was about: its placeholder
 // tiles pulsed for the whole rate-limit window. Same wire field, same sentence.
 describe("the Ready card's portrait strip", () => {
-  const readyCard = (waiting: CreatorBuildDetailWire["portraitBatch"]) => {
+  const readyCard = (
+    waiting: CreatorBuildDetailWire["portraitBatch"],
+    imgs: GeneratedImageView[] = images(2),
+  ) => {
     const base = detail("hash-1");
     return render(
       <BuildReadyPortrait
@@ -185,7 +188,7 @@ describe("the Ready card's portrait strip", () => {
           character: { ...base.character, name: "Sander Yeo" },
         }}
         characterRef={CHAR_REF}
-        images={images(2)}
+        images={imgs}
         imagesError={false}
         orderingPortraits={false}
         onOrderPortraits={vi.fn()}
@@ -217,5 +220,25 @@ describe("the Ready card's portrait strip", () => {
     });
     expect(screen.queryByText(/waiting/i)).toBeNull();
     expect(container.querySelector(".animate-pulse")).not.toBeNull();
+  });
+
+  // The order is the app's, not this strip's: arriving → here → the door to all
+  // of them. "+N" used to be emitted BEFORE the placeholders, so ordering a
+  // batch shoved the overflow tile into the middle of the row (2026-09-17).
+  it("keeps +N in the terminator seat while a batch renders, placeholders leading", () => {
+    readyCard(
+      { status: "queued", requested: 2, delivered: 0, failure: null, waiting: null },
+      images(6),
+    );
+    const overflow = screen.getByRole("button", { name: /see all 6 portraits/i });
+    const row = overflow.parentElement;
+    if (!row) throw new Error("expected the strip row");
+    expect(row.lastElementChild).toBe(overflow);
+
+    const cells = Array.from(row.children);
+    const firstThumb = cells.findIndex((el) => el.querySelector("img") !== null);
+    const firstPending = cells.findIndex((el) => el.classList.contains("border-dashed"));
+    expect(firstPending).toBeGreaterThanOrEqual(0);
+    expect(firstThumb).toBeGreaterThan(firstPending);
   });
 });
