@@ -151,8 +151,9 @@ export function GalleryFilmstrip({
         {/* ✨ LEADS the row: this strip doesn't scroll, so the row reads
             left-to-right as "make one → the ones arriving → the recent ones →
             all of them", and the +N tile keeps the terminator seat it earned.
-            (The cast sheet's add-tile stays at its tail for the opposite
-            reason — that strip scrolls and new renders append there.) */}
+            That order is the app's, not this strip's — the studio library strip
+            (image-library.tsx) and the cast Ready strip (build-ready-portrait.tsx)
+            read the same way. */}
         <button
           type="button"
           onClick={onGenerate}
