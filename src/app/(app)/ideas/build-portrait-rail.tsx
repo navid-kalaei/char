@@ -14,7 +14,10 @@ import { usdFromMicro } from "@/components/images/price";
 
 import { cn } from "@/lib/utils";
 import type { GeneratedImageView } from "@/lib/validators";
-import type { CreatorBuildDetailWire } from "@/lib/characters/creator-schema";
+import type {
+  CreatorBuildDetailWire,
+  CreatorPortraitBatchWire,
+} from "@/lib/characters/creator-schema";
 import { Price } from "./creator-states";
 import { phaseOf, SectionFailed } from "./build-section-card";
 
@@ -66,6 +69,24 @@ export function possessive(pronouns: string): string {
   if (p.startsWith("she")) return "Her";
   if (p.startsWith("he")) return "His";
   return "Their";
+}
+
+/**
+ * The ONE sentence for a batch that is PARKED behind a brake rather than
+ * rendering (2026-09-17). A queued batch used to pulse "rendering" whether it
+ * was eight seconds into a real render or sixty seconds into a rate-limit
+ * penalty box — a wait that claims to be working is the defect, not the wait.
+ * Server-derived (`waiting.sec` is recomputed on every poll), so this never
+ * counts down on its own and never lies about a countdown that stopped.
+ *
+ * ponytail: no client ticker. The sheet already polls a queued batch every few
+ * seconds, so the number refreshes on its own; add one if the poll ever stops.
+ */
+export function waitingLabel(waiting: NonNullable<CreatorPortraitBatchWire["waiting"]>): string {
+  const when = waiting.sec > 0 ? `waiting ~${waiting.sec}s` : "waiting";
+  return waiting.reason === "rate_limited"
+    ? `${when} — you’ve hit the per-minute render limit`
+    : `${when} — the image queue is full`;
 }
 
 /** A SETTLED batch that delivered fewer than it promised: the missing renders
@@ -215,6 +236,7 @@ export function PortraitCandidateGrid({
   const inFlight =
     batch?.status === "queued" ? Math.max(0, batch.requested - batch.delivered) : 0;
   if (images.length === 0 && inFlight === 0) return null;
+  const waiting = batch?.waiting ?? null;
   const avatarHash = detail.character.avatarHash;
   const pick = images.find((img) => img.hash === avatarHash);
   const ordered = pick ? [pick, ...images.filter((img) => img !== pick)] : images;
@@ -227,8 +249,8 @@ export function PortraitCandidateGrid({
             key={`inflight-${i}`}
             className="flex aspect-[3/4] items-center justify-center rounded-[11px] border-[1.5px] border-dashed"
           >
-            <span className="text-center font-mono text-[10px] text-warning">
-              rendering…
+            <span className="text-center font-mono text-[10px] leading-tight text-warning">
+              {waiting ? waitingLabel(waiting) : "rendering…"}
             </span>
           </div>
         ))}
@@ -303,6 +325,7 @@ export function OrderPortraitsButton({
 }) {
   const phase = phaseOf(detail.sections.portrait?.state);
   const batchQueued = detail.portraitBatch?.status === "queued";
+  const waiting = batchQueued ? (detail.portraitBatch?.waiting ?? null) : null;
   const batchMicro = detail.estimate.portraitBatchMicro;
   const armed = phase === "done" && !batchQueued && !orderingPortraits && batchMicro !== null;
   if (compact) {
@@ -315,10 +338,12 @@ export function OrderPortraitsButton({
         disabled={!armed}
         onClick={onOrder}
         aria-label={
-          batchQueued || orderingPortraits
-            ? "Rendering 2 more portraits"
-            : // The label overrides the text, so it carries the price too.
-              `Render 2 more portraits${batchMicro !== null ? ` — ${usdFromMicro(batchMicro)}` : ""}`
+          waiting
+            ? `2 more portraits — ${waitingLabel(waiting)}`
+            : batchQueued || orderingPortraits
+              ? "Rendering 2 more portraits"
+              : // The label overrides the text, so it carries the price too.
+                `Render 2 more portraits${batchMicro !== null ? ` — ${usdFromMicro(batchMicro)}` : ""}`
         }
         className={cn(
           // Always visible directly ON the artwork (the strip's scrim is
@@ -336,8 +361,15 @@ export function OrderPortraitsButton({
       >
         {batchQueued || orderingPortraits ? (
           <>
-            <RefreshCw className="h-3.5 w-3.5 animate-spin text-warning" aria-hidden />
-            <span className="font-mono text-[9px] text-warning">rendering</span>
+            {/* Parked behind a brake: the spinner stops too. A spinning tile
+                over a 60 s penalty box is the same lie as the word. */}
+            <RefreshCw
+              className={cn("h-3.5 w-3.5 text-warning", !waiting && "animate-spin")}
+              aria-hidden
+            />
+            <span className="font-mono text-[9px] text-warning">
+              {waiting ? `${waiting.sec > 0 ? `~${waiting.sec}s` : "soon"}` : "rendering"}
+            </span>
           </>
         ) : (
           <>
@@ -370,7 +402,8 @@ export function OrderPortraitsButton({
     >
       {batchQueued || orderingPortraits ? (
         <span className="inline-flex items-center gap-1.5 font-mono text-[11.5px] text-warning">
-          <RefreshCw className="h-3 w-3 animate-spin" /> rendering 2…
+          <RefreshCw className={cn("h-3 w-3", !waiting && "animate-spin")} />{" "}
+          {waiting ? waitingLabel(waiting) : "rendering 2…"}
         </span>
       ) : batchMicro === null ? (
         <span className="font-mono text-[11.5px]">↻ 2 more · price unavailable</span>

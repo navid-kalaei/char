@@ -1,19 +1,31 @@
 "use client";
 
 // The Ready card's PORTRAIT column — everything about images lives here and
-// nowhere else on the card (audit §3.3/§3.9): the artwork, the always-visible
-// "N portraits ▸" chip that opens the lightbox AS the picker ("Use this
-// portrait" + the Studio door ride its action slot), and the priced "+2" tile.
-// Nothing is hover-only: a control a mouse user can't see is one nobody finds.
+// nowhere else on the card (audit §3.3/§3.9): the artwork, the STRIP of the
+// other candidates under it (the picker, visible — it opens the lightbox, where
+// "Use this portrait" and the Studio door ride the action slot), and the priced
+// "+2" tile. Nothing is hover-only: a control a mouse user can't see is one
+// nobody finds.
+//
+// The strip replaced a lone "N portraits ▸" pill, which was narrower than the
+// artwork and left-aligned under it — so the column ended on a ragged edge with
+// ~115px of empty card beneath, and its mere presence changed the column's
+// height (337px with it, 293px without). The strip spans the artwork's full
+// width at a FIXED height, so every ready card's portrait column ends in the
+// same place, level with the text column beside it.
 
 import { useState } from "react";
 import Link from "next/link";
-import { ChevronRight, Images } from "lucide-react";
 import { CharacterPortrait } from "@/components/character-portrait";
 import { studioUrl } from "@/lib/app-urls";
-import type { CreatorBuildDetailWire } from "@/lib/characters/creator-schema";
+import { cn } from "@/lib/utils";
+import {
+  PORTRAIT_BATCH_SIZE,
+  type CreatorBuildDetailWire,
+  type CreatorPortraitBatchWire,
+} from "@/lib/characters/creator-schema";
 import type { GeneratedImageView } from "@/lib/validators";
-import { BatchShortNotice, OrderPortraitsButton } from "./build-portrait-rail";
+import { BatchShortNotice, OrderPortraitsButton, waitingLabel } from "./build-portrait-rail";
 import { PaintingPortrait } from "./portrait-painting";
 
 const LIGHTBOX_PILL =
@@ -45,13 +57,21 @@ export function BuildReadyPortrait({
   className?: string;
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
+  // Which candidate the lightbox opens ON. `CharacterPortrait` reads
+  // `gallery.index` whenever it hasn't been paged, so a strip tile is a real
+  // deep link into the viewer; closing clears it back to the current artwork.
+  const [openAt, setOpenAt] = useState<number | null>(null);
   const c = detail.character;
   const portrait = detail.sections.portrait;
   const portraitRendering = portrait?.state === "running" || portrait?.state === "pending";
   // A failed render is its OWN state (fragility 7/13) — said by the cast
   // card's failure slot; here it only hides "+2" and keeps the workbench door.
   const portraitFailed = portrait?.state === "failed";
-  const batchRendering = orderingPortraits || detail.portraitBatch?.status === "queued";
+  const batchQueued = detail.portraitBatch?.status === "queued";
+  const batchRendering = orderingPortraits || batchQueued;
+  // A queued batch PARKED behind a brake is not rendering — the strip says so
+  // (and stops pulsing) rather than animating through a rate-limit window.
+  const batchWaiting = batchQueued ? (detail.portraitBatch?.waiting ?? null) : null;
 
   return (
     <div className={className}>
@@ -67,15 +87,20 @@ export function BuildReadyPortrait({
                 images.length > 1
                   ? {
                       urls: images.map((img) => img.url),
-                      index: Math.max(
-                        0,
-                        images.findIndex((img) => img.hash === c.avatarHash),
-                      ),
+                      index:
+                        openAt ??
+                        Math.max(
+                          0,
+                          images.findIndex((img) => img.hash === c.avatarHash),
+                        ),
                     }
                   : undefined
               }
               lightboxOpen={pickerOpen}
-              onLightboxOpenChange={setPickerOpen}
+              onLightboxOpenChange={(next) => {
+                setPickerOpen(next);
+                if (!next) setOpenAt(null);
+              }}
               lightboxAction={(index) => {
                 const shown = images.length > 1 ? images[index] : undefined;
                 const current = shown?.hash === c.avatarHash;
@@ -123,18 +148,23 @@ export function BuildReadyPortrait({
         )}
         {/* The picker IS the portrait's lightbox — no artwork, no picker. */}
         {c.avatarUrl && (images.length > 1 || batchRendering) ? (
-          <button
-            type="button"
-            onClick={() => setPickerOpen(true)}
-            disabled={images.length < 2}
-            className="flex min-h-9 items-center justify-center gap-1.5 self-start whitespace-nowrap rounded-full border bg-background/40 px-3 text-[11.5px] font-medium text-foreground/85 transition-colors hover:bg-muted/60 hover:text-foreground disabled:opacity-70 pointer-coarse:min-h-11"
-          >
-            <Images className="h-3.5 w-3.5 opacity-60" aria-hidden />
-            {batchRendering
-              ? "rendering 2 more…"
-              : `${images.length.toLocaleString("en-US")} portraits`}
-            {batchRendering ? null : <ChevronRight className="h-3 w-3 opacity-60" aria-hidden />}
-          </button>
+          <PortraitStrip
+            images={images}
+            avatarHash={c.avatarHash}
+            pending={batchRendering ? PORTRAIT_BATCH_SIZE : 0}
+            waiting={batchWaiting}
+            onOpenAt={(index) => {
+              setOpenAt(index);
+              setPickerOpen(true);
+            }}
+          />
+        ) : null}
+        {/* Why the strip's tiles are sitting still. `sec` is the server's own
+            countdown, refreshed by the poll the queued batch already drives. */}
+        {batchWaiting ? (
+          <p role="status" className="font-mono text-[10.5px] leading-relaxed text-warning">
+            {waitingLabel(batchWaiting)}
+          </p>
         ) : null}
         {/* A retry repainting over an EXISTING avatar: the old artwork stays up,
             so say the new one is coming (the empty slot says it by itself). */}
@@ -160,6 +190,110 @@ export function BuildReadyPortrait({
         )}
         {notice}
       </div>
+    </div>
+  );
+}
+
+/** How many tiles the strip shows. Four fills the artwork's width at a legible
+ *  size; past that a candidate is a smudge, so the rest live behind `+N`. */
+const STRIP_TILES = 4;
+/** ONE strip height for every card — the tiles crop to it rather than the strip
+ *  growing with the count, so a member with 3 portraits and one with 42 end
+ *  their column in the same place (the pill this replaced did not). */
+const STRIP_HEIGHT = "h-[92px]";
+const TILE =
+  "relative min-w-0 flex-1 overflow-hidden rounded-[7px] border bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
+
+/**
+ * The other candidates, under the artwork: a full-width row of tiles that open
+ * the lightbox ON the one tapped — the picker made visible. The count the old
+ * pill carried survives on the overflow tile, so nothing was traded away for it.
+ */
+function PortraitStrip({
+  images,
+  avatarHash,
+  pending,
+  waiting,
+  onOpenAt,
+}: {
+  images: GeneratedImageView[];
+  /** The live avatar — ringed when it happens to be among the shown tiles. */
+  avatarHash: string | null;
+  /** Renders still coming (a queued "+2" batch), as placeholder tiles. */
+  pending: number;
+  /** The batch is parked behind a brake, not rendering: the tiles go still and
+   *  the status line says why and for how long (rule 13's sibling — a wait that
+   *  claims to be work is as dishonest as an error that reads as "none"). */
+  waiting: NonNullable<CreatorPortraitBatchWire["waiting"]> | null;
+  onOpenAt: (index: number) => void;
+}) {
+  // Placeholders never take the whole strip: at least one real candidate stays
+  // visible while a batch renders.
+  const held = Math.min(pending, STRIP_TILES - 1);
+  const budget = STRIP_TILES - held;
+  // The last slot becomes "+N" only when it would otherwise hide candidates.
+  const overflows = images.length > budget;
+  const thumbs = images.slice(0, overflows ? budget - 1 : budget);
+  const rest = images.length - thumbs.length;
+
+  return (
+    <div className={cn("flex gap-1.5", STRIP_HEIGHT)}>
+      {thumbs.map((img, i) => (
+        <button
+          key={img.id}
+          type="button"
+          onClick={() => onOpenAt(i)}
+          aria-label={`Portrait ${i + 1} of ${images.length.toLocaleString("en-US")}${
+            img.hash === avatarHash ? " — the current one" : ""
+          }`}
+          className={cn(
+            TILE,
+            "hover:border-foreground/40",
+            img.hash === avatarHash && "ring-2 ring-primary ring-offset-1 ring-offset-card",
+          )}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is the app's own serving route */}
+          <img
+            src={img.url}
+            alt=""
+            width={72}
+            height={92}
+            loading="lazy"
+            className="h-full w-full object-cover object-top"
+          />
+        </button>
+      ))}
+      {overflows ? (
+        <button
+          type="button"
+          onClick={() => onOpenAt(thumbs.length)}
+          aria-label={`See all ${images.length.toLocaleString("en-US")} portraits`}
+          className={cn(
+            TILE,
+            "flex items-center justify-center bg-background/40 font-mono text-[12px] tabular-nums text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+          )}
+        >
+          +{rest.toLocaleString("en-US")}
+        </button>
+      ) : null}
+      {held > 0 ? (
+        <>
+          {/* The parked case has a VISIBLE line under the strip (below), so
+              only the honest-work case needs an invisible one here. */}
+          {waiting ? null : (
+            <span role="status" className="sr-only">
+              Rendering {held} more {held === 1 ? "portrait" : "portraits"}…
+            </span>
+          )}
+          {Array.from({ length: held }, (_, i) => (
+            <div
+              key={`pending-${i}`}
+              className={cn(TILE, "border-dashed", !waiting && "animate-pulse")}
+              aria-hidden
+            />
+          ))}
+        </>
+      ) : null}
     </div>
   );
 }
