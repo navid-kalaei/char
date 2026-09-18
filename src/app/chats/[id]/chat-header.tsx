@@ -138,7 +138,6 @@ export function GalleryFilmstrip({
   // empty frame, and the composer's ✨ is what teaches the feature.
   if (thumbs.length === 0 && pending === 0) return null;
   const overflow = images.length - thumbs.length;
-  const overflowArt = images[STRIP_THUMBS];
 
   return (
     <div className="flex-none bg-background px-2.5 pb-[11px] pt-[9px]">
@@ -216,25 +215,19 @@ export function GalleryFilmstrip({
           );
         })}
         {overflow > 0 ? (
+          // An EMPTY dashed card, not a thumb under a scrim (owner call
+          // 2026-08-01, made on the studio library strip): a scrimmed image
+          // still reads as "an image", and gives no clue that tapping it opens
+          // the whole gallery. Same card in image-library.tsx and
+          // build-ready-portrait.tsx — one look for "the door to all of them".
           <button
             type="button"
             onClick={onOpenAll}
             aria-label={`View all ${images.length} images`}
-            className="relative basis-1/4 overflow-hidden rounded-7 border bg-card transition-colors hover:border-primary/50"
+            className="flex basis-1/4 items-center justify-center rounded-7 border border-dashed bg-card font-mono text-[11px] font-bold tabular-nums text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
             style={{ aspectRatio: "3 / 4" }}
           >
-            {overflowArt ? (
-              // eslint-disable-next-line @next/next/no-img-element -- authorizing route
-              <img
-                src={overflowArt.url}
-                alt=""
-                loading="lazy"
-                className="h-full w-full object-cover"
-              />
-            ) : null}
-            <span className="absolute inset-0 flex items-center justify-center bg-black/70 font-mono text-[11px] font-bold text-white">
-              {`+${overflow}`}
-            </span>
+            {`+${overflow}`}
           </button>
         ) : null}
       </div>

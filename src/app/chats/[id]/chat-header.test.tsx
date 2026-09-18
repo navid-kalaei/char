@@ -79,6 +79,31 @@ describe("filmstrip ✨ tile (audit I3)", () => {
     fireEvent.click(tile);
     expect(onGenerate).toHaveBeenCalledTimes(1);
   });
+
+  // The owner call of 2026-08-01, made on the studio library strip: "+N" is an
+  // EMPTY dashed card, never a thumb under a scrim — a scrimmed image still
+  // reads as "an image" and gives no clue that tapping it opens the gallery.
+  // This strip shipped the rejected version until 2026-09-17.
+  it("closes the row with an empty dashed +N card, not a scrimmed thumb", () => {
+    const img = (n: number) =>
+      ({ id: `img-${n}`, url: `/img/hash-${n}` }) as React.ComponentProps<
+        typeof GalleryFilmstrip
+      >["images"][number];
+    render(
+      <GalleryFilmstrip
+        images={[img(1), img(2), img(3), img(4), img(5)]}
+        unseenIds={new Set()}
+        pending={0}
+        onOpenImage={vi.fn()}
+        onOpenAll={vi.fn()}
+        onGenerate={vi.fn()}
+      />
+    );
+    const all = screen.getByRole("button", { name: "View all 5 images" });
+    expect(all).toHaveTextContent("+3");
+    expect(all.querySelector("img")).toBeNull();
+    expect(all.className).toContain("border-dashed");
+  });
 });
 
 describe("MobileArtHeader", () => {

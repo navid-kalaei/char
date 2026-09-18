@@ -288,13 +288,18 @@ function PortraitStrip({
         </button>
       ))}
       {overflows ? (
+        // The same empty dashed card the studio library strip and the chat
+        // filmstrip use (owner call 2026-08-01) — one look for "the door to all
+        // of them". It shares `border-dashed` with the pending tiles beside it
+        // and stays distinct the way it does there: this one carries a count,
+        // a placeholder carries nothing.
         <button
           type="button"
           onClick={() => onOpenAt(thumbs.length)}
           aria-label={`See all ${images.length.toLocaleString("en-US")} portraits`}
           className={cn(
             TILE,
-            "flex items-center justify-center bg-background/40 font-mono text-[12px] tabular-nums text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+            "flex items-center justify-center border-dashed bg-card font-mono text-[12px] font-semibold tabular-nums text-muted-foreground hover:border-primary/40 hover:text-foreground",
           )}
         >
           +{rest.toLocaleString("en-US")}
