@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { Check, Search, Star } from "lucide-react";
+import { Check, ChevronRight, Search, Star } from "lucide-react";
 import { getProvider } from "@/lib/connection/providers";
 import { useDialogChrome } from "@/lib/hooks/use-dialog-chrome";
 import { cn } from "@/lib/utils";
@@ -287,13 +287,16 @@ export function ModelPickerDialog({
           )}
         </div>
 
-        {/* Footer */}
-        <div className="border-t">
+        {/* Footer — reads as a CONTROL, not card padding: the card's edge is
+            near-invisible on the scrim, and a full-width muted link flush with
+            that edge was being hit by users aiming for "outside the modal". */}
+        <div className="border-t bg-muted/40">
           <Link
             href={CONNECTION_PATH}
-            className="block px-4 py-3 text-sm text-muted-foreground hover:bg-accent"
+            className="flex items-center justify-between px-4 py-3 text-sm text-foreground/80 hover:bg-accent hover:text-foreground"
           >
-            Manage connections…
+            <span>Manage connections</span>
+            <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden />
           </Link>
         </div>
       </div>
