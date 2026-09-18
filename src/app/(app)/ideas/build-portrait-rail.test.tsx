@@ -11,6 +11,7 @@ import type { CreatorBuildDetailWire } from "@/lib/characters/creator-schema";
 import type { GeneratedImageView } from "@/lib/validators";
 import { studioUrl } from "@/lib/app-urls";
 import { BuildPortraitRail, RAIL_VISIBLE_MAX } from "./build-portrait-rail";
+import { BuildReadyPortrait } from "./build-ready-portrait";
 
 const CHAR_REF = "chr-sander";
 
@@ -118,5 +119,103 @@ describe("the portrait rail caps its visible candidates (B9)", () => {
         above.compareDocumentPosition(firstThumb as Node) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
     }
+  });
+});
+
+// A queued batch PARKED behind a brake is not rendering (2026-09-17). The row
+// knows the difference (`waiting`); before this the rail spun and said
+// "rendering 2…" through a 60-second rate-limit window, so eight seconds of
+// real work and a minute in a penalty box looked identical.
+describe("a parked batch says it is waiting, not rendering", () => {
+  const parked = (waiting: CreatorBuildDetailWire["portraitBatch"]) => {
+    const d = detail("hash-1");
+    return { ...d, portraitBatch: waiting };
+  };
+
+  it("names the brake and the wait on the rail's in-flight cell and its button", () => {
+    renderRail(
+      parked({
+        status: "queued",
+        requested: 2,
+        delivered: 0,
+        failure: null,
+        waiting: { reason: "rate_limited", sec: 47 },
+      }),
+      images(1),
+    );
+    expect(screen.getAllByText(/waiting ~47s — you’ve hit the per-minute render limit/)).not.toHaveLength(0);
+    expect(screen.queryByText(/rendering/i)).toBeNull();
+  });
+
+  it("says the queue is full for the global cap, and stops the spinner", () => {
+    const { container } = renderRail(
+      parked({
+        status: "queued",
+        requested: 2,
+        delivered: 1,
+        failure: null,
+        waiting: { reason: "busy", sec: 15 },
+      }),
+      images(1),
+    );
+    expect(screen.getAllByText(/waiting ~15s — the image queue is full/)).not.toHaveLength(0);
+    expect(container.querySelector(".animate-spin")).toBeNull();
+  });
+
+  it("still says rendering while the batch is genuinely working", () => {
+    renderRail(
+      parked({ status: "queued", requested: 2, delivered: 0, failure: null, waiting: null }),
+      images(1),
+    );
+    expect(screen.getAllByText(/rendering/i)).not.toHaveLength(0);
+    expect(screen.queryByText(/waiting/i)).toBeNull();
+  });
+});
+
+// The Ready card's strip is the surface the report was about: its placeholder
+// tiles pulsed for the whole rate-limit window. Same wire field, same sentence.
+describe("the Ready card's portrait strip", () => {
+  const readyCard = (waiting: CreatorBuildDetailWire["portraitBatch"]) => {
+    const base = detail("hash-1");
+    return render(
+      <BuildReadyPortrait
+        detail={{
+          ...base,
+          portraitBatch: waiting,
+          character: { ...base.character, name: "Sander Yeo" },
+        }}
+        characterRef={CHAR_REF}
+        images={images(2)}
+        imagesError={false}
+        orderingPortraits={false}
+        onOrderPortraits={vi.fn()}
+        onChoosePortrait={vi.fn()}
+        sheetHref="/ideas/idea-1/cast/mbr-1"
+      />,
+    );
+  };
+
+  it("says why it is waiting and holds the tiles still", () => {
+    const { container } = readyCard({
+      status: "queued",
+      requested: 2,
+      delivered: 0,
+      failure: null,
+      waiting: { reason: "rate_limited", sec: 52 },
+    });
+    expect(screen.getByText(/waiting ~52s — you’ve hit the per-minute render limit/)).toBeInTheDocument();
+    expect(container.querySelector(".animate-pulse")).toBeNull();
+  });
+
+  it("pulses and stays quiet while the batch is genuinely rendering", () => {
+    const { container } = readyCard({
+      status: "queued",
+      requested: 2,
+      delivered: 0,
+      failure: null,
+      waiting: null,
+    });
+    expect(screen.queryByText(/waiting/i)).toBeNull();
+    expect(container.querySelector(".animate-pulse")).not.toBeNull();
   });
 });

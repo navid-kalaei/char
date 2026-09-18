@@ -1749,6 +1749,98 @@ async function main() {
         `moved ${beforeShort.balanceMicro - afterShort.balanceMicro}`,
       );
     }
+    // --- 8b. PARKED behind the tap bucket (2026-09-17) -----------------------
+    // The reported defect: a "+2" tap took 8 s of rendering and 70-92 s of wall
+    // clock, and the card looked identical either way. `CHAR_IMAGE_RATE_PER_MIN`
+    // was 5 and one tap is TWO renders, so the third tap put the batch in a
+    // penalty box for the rest of the minute while the strip pulsed "rendering".
+    // Three things have to hold: only what was BLOCKED comes back (the sibling
+    // that landed is neither re-rendered nor re-charged), the row says WHY it is
+    // waiting so the wire can, and a wait does not spend a `stalled` attempt.
+    //
+    // The bucket is tripped for real (perMin() is read per call) rather than
+    // faked, so this exercises the same code path a user hits.
+    await setVisualOutfit(b1.id, "parked coat");
+    const clearImageBucket = () =>
+      pgPool.query(`DELETE FROM chat_rate_hit WHERE bucket = 'image_generate' AND user_id = $1`, [
+        USER_A,
+      ]);
+    const parkRow = async (id: string) =>
+      (
+        await pgPool.query<{
+          status: string;
+          image_ids: string[];
+          attempts: number;
+          waiting: string | null;
+          next_attempt_at: string | null;
+        }>(
+          `SELECT status, image_ids, attempts, waiting, next_attempt_at
+             FROM creator_portrait_batch WHERE id = $1`,
+          [id],
+        )
+      ).rows[0];
+    await clearImageBucket();
+    process.env.CHAR_IMAGE_RATE_PER_MIN = "1";
+    const parked = await builder.enqueuePortraitBatch(USER_A, b1.id);
+    check("batch-parked: re-arms after the short batch", parked.ok === true);
+    if (parked.ok) {
+      const beforePark = await wallet.getBalance(USER_A);
+      // ONE pass only — `drain()` would loop until the batch is terminal, and a
+      // parked batch is due again immediately in a fake clock's eyes.
+      await builder.runDuePortraitBatches();
+      const p1 = await parkRow(parked.batchId);
+      check(
+        "batch-parked: one candidate lands, the blocked one leaves the batch queued",
+        p1?.status === "queued" && p1.image_ids.length === 1,
+        JSON.stringify(p1),
+      );
+      check(
+        "batch-parked: the row records WHY it is waiting (not silence)",
+        p1?.waiting === "rate_limited" && Number(p1.next_attempt_at) > Date.now(),
+        JSON.stringify(p1),
+      );
+      check(
+        "batch-parked: waiting behind the brake costs no `stalled` attempt",
+        p1?.attempts === 0,
+        `attempts=${p1?.attempts}`,
+      );
+      const parkedDetail = await builder.getMemberDetail(USER_A, b1.id);
+      check(
+        "wire: the parked batch says waiting + why + for how long (not 'rendering')",
+        parkedDetail?.portraitBatch?.status === "queued" &&
+          parkedDetail.portraitBatch.waiting?.reason === "rate_limited" &&
+          (parkedDetail.portraitBatch.waiting?.sec ?? 0) > 0,
+        JSON.stringify(parkedDetail?.portraitBatch),
+      );
+      const midPark = await wallet.getBalance(USER_A);
+      check(
+        "batch-parked: exactly ONE render charged so far (the blocked one cost nothing)",
+        beforePark.balanceMicro - midPark.balanceMicro === IMG_PRICE && midPark.heldMicro === 0,
+        `moved ${beforePark.balanceMicro - midPark.balanceMicro}`,
+      );
+      // The window rolls: the outstanding candidate — and ONLY it — re-renders.
+      await clearImageBucket();
+      process.env.CHAR_IMAGE_RATE_PER_MIN = "0";
+      await pgPool.query(`UPDATE creator_portrait_batch SET next_attempt_at = 0 WHERE id = $1`, [
+        parked.batchId,
+      ]);
+      await drain();
+      const p2 = await parkRow(parked.batchId);
+      check(
+        "batch-parked: the resumed pass renders the outstanding candidate only (2, never 3)",
+        p2?.status === "done" && p2.image_ids.length === 2 && p2.waiting === null,
+        JSON.stringify(p2),
+      );
+      const afterPark = await wallet.getBalance(USER_A);
+      check(
+        "batch-parked: the delivered candidate is never re-charged (2 renders, 2 debits)",
+        afterPark.balanceMicro === beforePark.balanceMicro - IMG_PRICE * 2 && afterPark.heldMicro === 0,
+        `moved ${beforePark.balanceMicro - afterPark.balanceMicro}`,
+      );
+    }
+    process.env.CHAR_IMAGE_RATE_PER_MIN = "0";
+    await clearImageBucket();
+
     // C-M7 (2026-09-10): the BATCH is durable too. It used to run on the
     // interactive 90 s budget with a deadline that CANCELLED the job, so a
     // scale-to-zero endpoint ate the whole budget on a cold start and both
@@ -1756,7 +1848,7 @@ async function main() {
     // that rendered NOTHING because its only notice was gated on `done`.
     await setVisualOutfit(b1.id, "FAKE_IMAGE_PENDING handoff coat");
     const pending = await builder.enqueuePortraitBatch(USER_A, b1.id);
-    check("batch-durable: re-arms after the short batch", pending.ok === true);
+    check("batch-durable: re-arms after the parked batch", pending.ok === true);
     if (pending.ok) {
       const { sweepImageRenderTasks } = await import("../src/lib/images/render-tasks.ts");
       const batchRowOf = async (id: string) =>

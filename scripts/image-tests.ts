@@ -1044,6 +1044,26 @@ async function testGeneration(
   check("unknown model → 503", (await gen(owner, { modelId: "nope" })).status === 503);
   check("DISABLED model → 503 (not generatable)", (await gen(owner, { modelId: "imgoff" })).status === 503);
 
+  // ── 🔒 The SERVER-INTERNAL flags are not reachable from the body ──
+  // `platformPaid` skips the wallet reserve AND the tap bucket — a request that
+  // could set it would be free, unlimited image generation on the platform's
+  // card. `durable`/`timeoutMs`/`rawPrompt`/`sessionId` are the same class of
+  // flag. The route's zod strips unknown keys, so the pin is behavioural: send
+  // them all and assert the user was still charged the full catalog price.
+  const bBypass = await balanceOf(ownerId);
+  const bypass = await gen(owner, {
+    platformPaid: true,
+    durable: { origin: "images" },
+    timeoutMs: 1,
+    sessionId: "attacker-supplied",
+  });
+  check("🔒 a body-supplied `platformPaid` does not make the render free", bypass.status === 200, `status ${bypass.status}`);
+  check(
+    "💰 …the wallet still moved the full catalog price",
+    (await balanceOf(ownerId)) === bBypass - PRICE && (await heldOf(ownerId)) === 0,
+    `moved ${bBypass - (await balanceOf(ownerId))} want ${PRICE}`,
+  );
+
   // ── Gate matrix: minor + logged-out ──
   const mn = await gen(minor);
   check("🔒 stored minor → 403 (18+ lockout, central)", mn.status === 403, `status ${mn.status}`);
