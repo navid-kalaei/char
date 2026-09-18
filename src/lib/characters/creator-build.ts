@@ -138,6 +138,7 @@ import {
   type CreatorBuildDetailWire,
   type CreatorBuildSection,
   type CreatorBuildSections,
+  type CreatorPortraitBatchWaiting,
   type CreatorChargeState,
   type CreatorDescriptionResult,
   type CreatorIdentityResult,
@@ -270,6 +271,15 @@ export function portraitRendersInFlight(): number {
   return portraitGate.inFlight();
 }
 
+// Crash recovery only — how long a dead runner's batch stays un-retried. LEFT
+// AT 5 MIN (2026-09-17, after the parked-batch work): it is not the retry delay
+// anyone actually waits on (a brake park sets its own short `next_attempt_at`,
+// and PORTRAIT_TIMEOUT_MS is 150 s), so shortening it buys nothing in the normal
+// case and buys a double-pay risk in the abnormal one — the in-flight guard
+// (`countLiveRenderTasks`) only sees a render once the provider has ISSUED a job
+// id, so a second runner leasing inside the submit window would pay twice. What
+// makes this feel like a stall is dev-only: every file save hot-reloads and kills
+// the floating `void runDuePortraitBatches()` the portrait route kicks.
 const BATCH_LEASE_MS = 5 * 60_000;
 const BATCH_STALE_MS = 30 * 60_000;
 const MAX_BATCH_ATTEMPTS = 3;
@@ -2845,7 +2855,7 @@ type BatchRow = typeof creatorPortraitBatch.$inferSelect;
 async function leaseDueBatch(): Promise<BatchRow | null> {
   const now = nowMs();
   const res = await db.execute<Record<string, unknown>>(sql`
-    UPDATE ${creatorPortraitBatch} SET next_attempt_at = ${now + BATCH_LEASE_MS}, attempts = attempts + 1
+    UPDATE ${creatorPortraitBatch} SET next_attempt_at = ${now + BATCH_LEASE_MS}, attempts = attempts + 1, waiting = NULL
     WHERE id = (
       SELECT id FROM ${creatorPortraitBatch}
       WHERE status = 'queued' AND next_attempt_at <= ${now}
@@ -2876,7 +2886,7 @@ async function finishBatch(
   // without this the loser emits a second job_succeeded/job_failed for one batch.
   const closed = await db
     .update(creatorPortraitBatch)
-    .set({ status, failure: failure ?? null, nextAttemptAt: null, updatedAt: nowMs() })
+    .set({ status, failure: failure ?? null, nextAttemptAt: null, waiting: null, updatedAt: nowMs() })
     .where(and(eq(creatorPortraitBatch.id, batch.id), eq(creatorPortraitBatch.status, "queued")))
     .returning({ id: creatorPortraitBatch.id });
   if (closed.length === 0) return;
@@ -2938,7 +2948,15 @@ export async function runPortraitBatch(batch: BatchRow): Promise<void> {
     // in-flight term a rate-limit reschedule would re-render a candidate the
     // sweeper is already paying for.
     const remaining = Math.max(0, batch.requested - batch.imageIds.length - inFlight);
-    let retryAfterSec: number | null = null;
+    // The two brakes a pass WAITS behind rather than fails on. Longest wait
+    // wins; `rate_limited` wins the naming when both tripped — "you hit your
+    // own per-minute limit" is something the user can act on, "the queue is
+    // full" is not.
+    // Held in a cell, not a bare `let`: TS discards narrowing on a variable a
+    // closure assigns to, so `park` would read as `never` after the Promise.all.
+    const park: { at: { reason: CreatorPortraitBatchWaiting; retryAfterSec: number } | null } = {
+      at: null,
+    };
     let handedOff = 0;
     const failures: string[] = [];
     await Promise.all(
@@ -2977,17 +2995,39 @@ export async function runPortraitBatch(batch: BatchRow): Promise<void> {
         // Not a failure, and explicitly not something to re-render.
         else if (result.code === "pending") handedOff += 1;
         else if (result.code === "rate_limited" || result.code === "busy") {
-          retryAfterSec = Math.max(retryAfterSec ?? 0, result.retryAfterSec ?? 30);
+          park.at = {
+            reason:
+              result.code === "rate_limited" || park.at?.reason === "rate_limited" ? "rate_limited" : "busy",
+            retryAfterSec: Math.max(park.at?.retryAfterSec ?? 0, result.retryAfterSec ?? 30),
+          };
         } else failures.push(result.code);
       }),
     );
 
-    if (retryAfterSec !== null) {
+    if (park.at !== null) {
       // The per-user image bucket is the abuse brake — reschedule behind it
-      // rather than bypassing it (delivered and handed-off candidates stay).
+      // rather than bypassing it. Only what was BLOCKED comes back: a delivered
+      // candidate is already in `image_ids` and a handed-off one has a live
+      // render task, and the next lease re-reads both into `remaining` above —
+      // so a park never re-renders (or re-charges) a sibling that landed.
+      //
+      // `waiting` is what makes the wait honest downstream: with it set,
+      // `next_attempt_at` is a "come back at" time and not a lease expiry, so
+      // the strip can say "waiting ~Ns" instead of pulsing like it is working.
+      //
+      // The lease's `attempts` increment is GIVEN BACK. That counter decides
+      // when a batch is declared `stalled` (MAX_BATCH_ATTEMPTS), and sitting out
+      // a rate-limit window is not a failed try — four parks used to be enough
+      // to kill a batch that had never failed a single render. Unbounded looping
+      // is not the risk it looks like: BATCH_STALE_MS is the backstop.
       await db
         .update(creatorPortraitBatch)
-        .set({ nextAttemptAt: nowMs() + retryAfterSec * 1000, updatedAt: nowMs() })
+        .set({
+          nextAttemptAt: nowMs() + park.at.retryAfterSec * 1000,
+          waiting: park.at.reason,
+          attempts: Math.max(0, batch.attempts - 1),
+          updatedAt: nowMs(),
+        })
         .where(eq(creatorPortraitBatch.id, batch.id));
       return;
     }
@@ -3175,6 +3215,17 @@ export async function getMemberDetail(
           requested: latest.requested,
           delivered: latest.imageIds.length,
           failure: latest.failure ?? null,
+          // Parked behind a brake, not rendering. The countdown is computed
+          // HERE, per read, so the sheet's existing poll refreshes it and no
+          // client timer has to exist (and a stale `waiting` on a terminal row
+          // can never leak — the status gate is first).
+          waiting:
+            latest.status === "queued" && latest.waiting && latest.nextAttemptAt
+              ? {
+                  reason: latest.waiting,
+                  sec: Math.max(0, Math.ceil((latest.nextAttemptAt - nowMs()) / 1000)),
+                }
+              : null,
         }
       : null,
     character: {

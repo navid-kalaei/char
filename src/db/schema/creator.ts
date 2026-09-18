@@ -17,12 +17,14 @@ import {
   CREATOR_CHARGE_STATES,
   CREATOR_DEAL_STATUSES,
   CREATOR_PORTRAIT_BATCH_STATUSES,
+  CREATOR_PORTRAIT_BATCH_WAITING,
   CREATOR_SUGGESTION_STATUSES,
   type CreatorBuildSections,
   type CreatorBuildStatus,
   type CreatorChargeState,
   type CreatorDealStatus,
   type CreatorPortraitBatchStatus,
+  type CreatorPortraitBatchWaiting,
   type CreatorSuggestionStatus,
 } from "../../lib/characters/creator-schema";
 
@@ -385,6 +387,12 @@ export const creatorPortraitBatch = pgTable(
     imageIds: jsonb("image_ids").$type<string[]>().default([]).notNull(),
     attempts: integer().default(0).notNull(),
     nextAttemptAt: bigint("next_attempt_at", { mode: "number" }),
+    /** CreatorPortraitBatchWaiting — set when a pass PARKED behind a brake (the
+     *  per-user image bucket or the global concurrency cap) instead of failing.
+     *  `next_attempt_at` is then the honest "come back at" time rather than a
+     *  lease expiry, which is what lets the strip say "waiting ~Ns" instead of
+     *  pulsing as if it were rendering. Cleared by the lease that runs next. */
+    waiting: text().$type<CreatorPortraitBatchWaiting>(),
     /** Why nothing rendered — classified, never a raw provider string. */
     failure: text(),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
@@ -409,6 +417,10 @@ export const creatorPortraitBatch = pgTable(
     check(
       "creator_portrait_batch_status",
       sql.raw(`status IN (${sqlList(CREATOR_PORTRAIT_BATCH_STATUSES)})`),
+    ),
+    check(
+      "creator_portrait_batch_waiting",
+      sql.raw(`waiting IS NULL OR waiting IN (${sqlList(CREATOR_PORTRAIT_BATCH_WAITING)})`),
     ),
     check("creator_portrait_batch_requested", sql`requested > 0`),
     check("creator_portrait_batch_images_arr", sql`jsonb_typeof(image_ids) = 'array'::text`),

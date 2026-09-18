@@ -190,6 +190,14 @@ export type CreatorChargeState = (typeof CREATOR_CHARGE_STATES)[number];
 export const CREATOR_PORTRAIT_BATCH_STATUSES = ["queued", "done", "failed"] as const;
 export type CreatorPortraitBatchStatus = (typeof CREATOR_PORTRAIT_BATCH_STATUSES)[number];
 
+/** Why a `queued` batch is PARKED rather than rendering — the two brakes a pass
+ *  reschedules behind instead of bypassing (`generateImage`'s `rate_limited` /
+ *  `busy`). It is the difference between eight seconds of real work and a minute
+ *  in a penalty box, and the strip has to be able to say which. Also the DB
+ *  CHECK source for `creator_portrait_batch.waiting`. */
+export const CREATOR_PORTRAIT_BATCH_WAITING = ["rate_limited", "busy"] as const;
+export type CreatorPortraitBatchWaiting = (typeof CREATOR_PORTRAIT_BATCH_WAITING)[number];
+
 /**
  * The build's sections, in the order the sheet writes them. These are the
  * user-facing stage names from the design (no pipeline vocabulary on screen);
@@ -819,6 +827,14 @@ export const creatorPortraitBatchWireSchema = z.object({
   requested: z.number(),
   delivered: z.number(),
   failure: z.string().nullable(),
+  /** Set only while `queued` AND parked behind a brake: the strip must not
+   *  claim to be rendering while the row is sitting out a rate-limit window
+   *  (a 60 s wait that pulses like work was the actual defect — 2026-09-17).
+   *  `sec` is the server's own countdown to `next_attempt_at`, recomputed on
+   *  every poll rather than ticked on the client. */
+  waiting: z
+    .object({ reason: z.enum(CREATOR_PORTRAIT_BATCH_WAITING), sec: z.number() })
+    .nullable(),
 });
 export type CreatorPortraitBatchWire = z.infer<typeof creatorPortraitBatchWireSchema>;
 

@@ -88,5 +88,6 @@
   "0086_durable_portrait_batch.sql": "cd592a0bbb7f5b773c94979c1b329ae7c0fb8c0afad55c3553054ee11a5ecffd",
   "0087_reply_length_model_max.sql": "95e72f9ad8a5cdb8e9770b314d290b4ad7cdc249a15d61386a4bb28a8a60f7dc",
   "0088_lineage_avatar_focal_y.sql": "fa09dcd9ae603740546d0acfadd1be299146e95559eb4de25c929f731a07f4fe",
-  "0089_character_card_body_hash.sql": "9ae5c7650b11d8ee35582a477ab5c4867ed2828ed60459f657e48a688a148c69"
+  "0089_character_card_body_hash.sql": "9ae5c7650b11d8ee35582a477ab5c4867ed2828ed60459f657e48a688a148c69",
+  "0090_portrait_batch_waiting.sql": "643affeb468857fd161befca8ce5e8ebf21d902a4f166ab59592ac154f3520b1"
 }

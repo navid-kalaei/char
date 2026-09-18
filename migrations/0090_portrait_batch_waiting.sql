@@ -1,0 +1,2 @@
+ALTER TABLE "creator_portrait_batch" ADD COLUMN "waiting" text;--> statement-breakpoint
+ALTER TABLE "creator_portrait_batch" ADD CONSTRAINT "creator_portrait_batch_waiting" CHECK (waiting IS NULL OR waiting IN ('rate_limited', 'busy'));

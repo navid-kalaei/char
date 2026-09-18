@@ -631,6 +631,13 @@
       "when": 1789528845302,
       "tag": "0089_character_card_body_hash",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1789696859439,
+      "tag": "0090_portrait_batch_waiting",
+      "breakpoints": true
     }
   ]
 }
