@@ -378,7 +378,13 @@ export function OrderPortraitsButton({
           </>
         ) : (
           <>
-            <span>+2</span>
+            {/* "↻ 2", not "+2" (2026-09-18). This tile sits ~60px from the
+                strip's "+N" overflow card, and on a member with exactly 5
+                portraits BOTH read "+2" — one costs money, one opens a
+                lightbox. `↻` is already this action's glyph on the rail's
+                full-width twin ("↻ 2 more · price"), so the same action now
+                wears the same mark on both doors and the collision is gone. */}
+            <span>↻ 2</span>
             {/* The price stays (a one-tap PAID action must wear its cost —
                 pricing rule: never a free-looking button) but muted: it is
                 information here, not the highlight. */}
