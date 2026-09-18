@@ -609,6 +609,79 @@ artwork or move the picker into the lightbox that already pages through them.
 
 **Resolved — Session 3 (`75bbeb534`, `576f141bc`, `2c1ff740b`):** an always-visible "N portraits ›" chip under the artwork opens the lightbox, which is now the picker ("Use this portrait" / "✓ Current portrait" beside the Studio pill). The hover scrim + compact strip are deleted. The "+2" tile is ABSENT when the batch price is null (never "n/a") and no longer promises "~15s". Evidence: `cast-page-ux-audit-2026-09-16/session3-desktop-picker.png`.
 
+**Superseded 2026-09-17 — the chip is now a STRIP (owner report: "the layout of
+each card is ugly").** The chip solved discovery and created a layout hole: it
+was narrower than the artwork and left-aligned under it, so the portrait column
+ended on a ragged edge with **115–159px of empty card below it** (measured
+across five members), and its mere presence changed the column's height (337px
+with it, 293px without). The picker is now a full-width row of candidate tiles
+under the artwork (`PortraitStrip` in `build-ready-portrait.tsx`): up to four
+tiles at ONE fixed height, the live one ringed, the tail folded into a `+N`
+tile that carries the count the chip used to. A tile opens the lightbox **on
+that candidate** (`gallery.index`), so a pick is one tap instead of a tap plus
+one "next" per candidate. The portrait column went 220px → 300px in the same
+pass, which takes the prose column from ~100 to ~78 characters a line. Dead
+space under a member with candidates: **0**. Suites: the three strip tests in
+`creator-cast.test.tsx`.
+
+**Follow-up 2026-09-17 — the "+2" wait was dishonest, and the bucket behind it
+was mistuned.** Owner report: the same tap sometimes took ~10 s and sometimes
+~90 s, with an identical-looking card either way. Measured off
+`creator_portrait_batch` before any change: `attempts = 1` batches closed in
+8–47 s (most recent: **8.2 s**, two `lustify-v8` renders), every `attempts = 2`
+batch took **70–92 s**. The render was never slow; the wall clock was a penalty
+box. Three findings, three fixes:
+
+1. **The bucket was sized for single renders, not for a tap that makes two.**
+   `CHAR_IMAGE_RATE_PER_MIN` defaulted to 5 and one "+2" is TWO renders, so a
+   user got 2.5 taps a minute and the third parked the batch for the rest of the
+   minute. Retuned to **20** (ten taps a minute — past anyone comparing
+   portraits, nowhere near a script) in `images/generate.ts`,
+   `.env.production.example` and `docker-compose.prod.yml`. `PER_DAY` stays 200
+   and `CHAR_IMAGE_MAX_CONCURRENT` stays 16: the daily cap is the abuse ceiling
+   and the wallet reserve (full price held before the provider is called) is the
+   real spend brake. The minute window never was either.
+2. **A park now says so.** `creator_portrait_batch.waiting`
+   (`rate_limited | busy`, migration `0090`) is written when a pass reschedules
+   behind a brake and cleared by the lease that next runs, so `next_attempt_at`
+   is a "come back at" time instead of an ambiguous lease expiry. The wire
+   (`creatorPortraitBatchWireSchema.waiting = { reason, sec }`) carries a
+   server-computed countdown — the sheet already polls a queued batch, so no
+   client ticker exists — and `waitingLabel()` in `build-portrait-rail.tsx` is
+   the ONE sentence all three surfaces render: the Ready card's strip, the
+   sheet rail's in-flight cells and the "+2" tile. Parked tiles stop pulsing and
+   the spinner stops spinning; a wait that animates is the same lie as the word
+   "rendering". Verified live at `CHAR_IMAGE_RATE_PER_MIN=1`: the tap delivered
+   one candidate, then the card read "waiting ~60s — you've hit the per-minute
+   render limit", counting down to ~26 s on the poll
+   (`cast-page-ux-audit-2026-09-16/parked-batch-waiting.png`).
+3. **Waiting no longer spends a `stalled` attempt.** `attempts` counts LEASES,
+   and `MAX_BATCH_ATTEMPTS` declares a batch stalled — so four rate-limit parks
+   used to kill a batch that had never failed a render. A brake park now gives
+   the lease's increment back; `BATCH_STALE_MS` (30 min) is the loop bound.
+
+Re-render scope was already correct and is now pinned by a test: `remaining =
+requested − delivered − in-flight` is recomputed from the re-read row on every
+lease, so a park re-renders only the blocked candidate and never re-charges the
+sibling that landed (measured: 2 renders, 2 debits of $0.03 across a park).
+
+**Not changed: `BATCH_LEASE_MS` (5 min)** and **the build path**. The lease is
+crash recovery, not a retry delay — shortening it buys nothing (a park sets its
+own short `next_attempt_at`) and risks a double-pay, because
+`countLiveRenderTasks` only sees a render once the provider has issued a job id.
+What makes it feel like a stall is dev-only: a file save hot-reloads and kills
+the floating `runDuePortraitBatches()` the portrait route kicks. Build portraits
+are `platformPaid: true`, and the bucket check is `if (!input.platformPaid)`, so
+they never touch it; `runDueCreatorBuilds` is a serial `for(;;)`, so dealing and
+building 8 characters is not throttled by this limit and never was. Verified by
+building 2 characters with the per-minute bucket held saturated: both portraits
+landed and the user's `image_generate` bucket recorded zero hits.
+
+Suites: `batch-parked:` in `scripts/creator-build-tests.ts` (park scope, money,
+the `waiting` row, the attempt give-back, the wire), the parked-state tests in
+`build-portrait-rail.test.tsx`, and the body-supplied-`platformPaid` pin in
+`scripts/image-tests.ts`.
+
 ### 3.10 Phone layout (`mobile-failed-both-layouts.png`, 390×844)
 
 - Cast page: Start chat is a full screen below the fold on a phone (the message
@@ -691,8 +764,9 @@ redesign.
 2. **One failure block, one slot.** B4 + B6: a single component (portrait or text
    section), rendered in the same place on both card states, naming the section,
    with the one retry and a cost sentence derived from `charge`.
-3. **Ready card as a character card, not a chat teaser.** Portrait (with a visible
-   "N portraits" chip) · name, age/pronouns, tags · one description paragraph
+3. **Ready card as a character card, not a chat teaser.** Portrait (with the
+   visible candidate strip under it — a chip until 2026-09-17, see §3.9) ·
+   name, age/pronouns, tags · one description paragraph
    (templated) · the opening line clamped with "read the opening" · ONE primary
    Start chat (sticky on phone) · one "Edit" door (lore inside, count badge) ·
    Publish in the card's ⋯ menu or kept top-right with a label. Studio only on
