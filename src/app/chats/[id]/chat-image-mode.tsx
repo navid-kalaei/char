@@ -41,7 +41,7 @@ import {
   InsufficientBalance,
   SafetyRefused,
 } from "@/components/images/image-states";
-import { PendingImageTile } from "@/components/images/image-library";
+import { PendingImageTile } from "@/components/images/image-states";
 import {
   ImageCountStepper,
   ImageModelChip,

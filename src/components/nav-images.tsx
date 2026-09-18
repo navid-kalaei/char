@@ -15,6 +15,7 @@ import Link from "next/link";
 import { Images, Sparkles } from "lucide-react";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { imageListKey } from "@/components/images/image-library";
+import { PendingImageTile } from "@/components/images/image-states";
 import { useImagesInFlight } from "@/lib/images/generation-activity";
 import { recordNewLabelFollowed, useImagesSeenAt, useShowNewLabel } from "@/lib/images/unseen";
 import { ImageListResponseSchema, type GeneratedImageView } from "@/lib/validators";
@@ -171,6 +172,11 @@ export function YourLatestCard({
         ) : null}
       </div>
       <div className="flex gap-1.5">
+        {/* Arriving cells LEAD the row, as in every other picker strip — the
+            shared reading order, pinned by `npm run test:image-strips`. */}
+        {inflight > 0 ? (
+          <PendingImageTile className="aspect-auto w-auto flex-1 rounded-sm border-[1.5px] bg-background" />
+        ) : null}
         {thumbs.map((img) => (
           <Link
             key={img.id}
@@ -188,19 +194,6 @@ export function YourLatestCard({
             />
           </Link>
         ))}
-        {inflight > 0 ? (
-          <span
-            role="status"
-            aria-label="An image is rendering"
-            className="flex flex-1 items-center justify-center rounded-sm border-[1.5px] border-dashed border-border bg-background"
-            style={{ aspectRatio: "3 / 4" }}
-          >
-            <span
-              aria-hidden
-              className="size-3 animate-spin rounded-full border-2 border-accent border-t-remix"
-            />
-          </span>
-        ) : null}
       </div>
       <Link
         href={generateHref}

@@ -9,7 +9,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { CornerUpLeft, RotateCcw, Sparkles } from "lucide-react";
-import { PendingImageTile } from "@/components/images/image-library";
+import { PendingImageTile } from "@/components/images/image-states";
 import { cn } from "@/lib/utils";
 import type { StudioTurnWire } from "@/lib/studio/studio-schema";
 import type { StudioReference } from "@/components/studio/use-studio-thread";

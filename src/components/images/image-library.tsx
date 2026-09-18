@@ -17,6 +17,7 @@ import { apiSend } from "@/lib/api-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { ImageListResponseSchema, type GeneratedImageView } from "@/lib/validators";
 import { usdFromMicro } from "@/components/images/price";
+import { OverflowTile, PendingImageTile } from "@/components/images/image-states";
 import { PublishImageButton } from "@/components/community/publish-image";
 import { cn } from "@/lib/utils";
 import { imageApi, imageAvatarApi, imagesApi } from "@/lib/api-urls";
@@ -201,16 +202,7 @@ export function CharacterImageLibrary({
           <div className="-mx-1 flex snap-x gap-2.5 overflow-x-auto px-1 pb-1 sm:mx-0 sm:grid sm:grid-cols-4 sm:overflow-visible sm:px-0 sm:pb-0">
             {Array.from({ length: pending }, (_, i) => (
               <div key={`pending-${i}`} className="w-28 shrink-0 snap-start sm:w-auto">
-                <div
-                  role="status"
-                  aria-label="Generating image"
-                  className="flex aspect-[3/4] w-full animate-pulse items-center justify-center rounded-9 border border-dashed bg-muted/30"
-                >
-                  <span
-                    aria-hidden
-                    className="size-5 animate-spin rounded-full border-2 border-accent border-t-primary"
-                  />
-                </div>
+                <PendingImageTile />
               </div>
             ))}
             {images.map((img) => (
@@ -562,34 +554,6 @@ function SelectableThumb({
   );
 }
 
-/** The dashed arriving-image tile — filmstrip/grid scale by default; the studio
- *  reuses it at canvas scale (empty-library first press) via `className`. */
-export function PendingImageTile({
-  className,
-  children,
-}: {
-  className?: string;
-  /** Extra caption under the spinner (the canvas-scale "arriving…"). */
-  children?: React.ReactNode;
-}) {
-  return (
-    <span
-      role="status"
-      aria-label="Generating image"
-      className={cn(
-        "flex aspect-[3/4] w-full flex-col items-center justify-center gap-2 rounded-9 border-2 border-dashed border-border bg-muted/30",
-        className,
-      )}
-    >
-      <span
-        aria-hidden
-        className="size-3.5 shrink-0 animate-spin rounded-full border-2 border-accent border-t-remix"
-      />
-      {children}
-    </span>
-  );
-}
-
 /** Cell geometry of one strip thumb — must match the `w-12` cells + `gap-2` row
  *  below. Used to fit as many thumbs as the strip's real width holds instead of
  *  a hardcoded count (which starved a desktop and overflowed a phone). */
@@ -701,17 +665,12 @@ export function ImageFilmstrip({
           </span>
         ))}
         {overflow > 0 ? (
-          // Deliberately an EMPTY card, not another thumb under a scrim: a
-          // scrimmed image still reads as "an image", and gives no clue that
-          // tapping it opens the whole grid (owner call 2026-08-01).
-          <button
-            type="button"
+          <OverflowTile
+            count={overflow}
+            label={`Show all ${images.length} images`}
             onClick={onOpenGrid}
-            aria-label={`Show all ${images.length} images`}
-            className="flex aspect-[3/4] min-w-12 max-w-16 flex-1 items-center justify-center rounded-9 border border-dashed bg-card text-xs font-semibold tabular-nums text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
-          >
-            +{overflow}
-          </button>
+            className="aspect-[3/4] min-w-12 max-w-16 flex-1 text-xs"
+          />
         ) : null}
       </div>
       {trailing !== undefined ? (

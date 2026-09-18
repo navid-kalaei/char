@@ -5,6 +5,7 @@ import type { GeneratedImageView } from "@/lib/validators";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { FadeInImage } from "@/components/fade-in-image";
+import { OverflowTile, PendingImageTile } from "@/components/images/image-states";
 import { IconButton } from "@/components/ui/icon-button";
 import { avatarObjectPosition } from "@/lib/characters/avatar-focal";
 
@@ -167,18 +168,13 @@ export function GalleryFilmstrip({
           <span aria-hidden>{"Make image"}</span>
         </button>
         {Array.from({ length: pending }, (_, i) => (
-          <span
+          // Geometry only: a fixed quarter of the column like every other tile
+          // in this row (never flex-1 — see the note above), the strip's radius,
+          // the strip's fill. The dashed-plus-spinner LOOK is the shared one.
+          <PendingImageTile
             key={`pending-${i}`}
-            role="status"
-            aria-label="An image is rendering"
-            className="flex basis-1/4 items-center justify-center rounded-7 border-[1.5px] border-dashed border-border bg-card"
-            style={{ aspectRatio: "3 / 4" }}
-          >
-            <span
-              aria-hidden
-              className="size-3 animate-spin rounded-full border-2 border-accent border-t-remix"
-            />
-          </span>
+            className="w-auto basis-1/4 rounded-7 border-[1.5px] bg-card"
+          />
         ))}
         {thumbs.map((img, i) => {
           const isNew = unseenIds.has(img.id);
@@ -215,20 +211,13 @@ export function GalleryFilmstrip({
           );
         })}
         {overflow > 0 ? (
-          // An EMPTY dashed card, not a thumb under a scrim (owner call
-          // 2026-08-01, made on the studio library strip): a scrimmed image
-          // still reads as "an image", and gives no clue that tapping it opens
-          // the whole gallery. Same card in image-library.tsx and
-          // build-ready-portrait.tsx — one look for "the door to all of them".
-          <button
-            type="button"
+          <OverflowTile
+            count={overflow}
+            label={`View all ${images.length} images`}
             onClick={onOpenAll}
-            aria-label={`View all ${images.length} images`}
-            className="flex basis-1/4 items-center justify-center rounded-7 border border-dashed bg-card font-mono text-[11px] font-bold tabular-nums text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+            className="basis-1/4 rounded-7 font-mono text-[11px]"
             style={{ aspectRatio: "3 / 4" }}
-          >
-            {`+${overflow}`}
-          </button>
+          />
         ) : null}
       </div>
     </div>

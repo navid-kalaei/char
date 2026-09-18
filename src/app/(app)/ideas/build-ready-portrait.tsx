@@ -17,6 +17,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { CharacterPortrait } from "@/components/character-portrait";
+import { OverflowTile, PendingImageTile } from "@/components/images/image-states";
 import { studioUrl } from "@/lib/app-urls";
 import { cn } from "@/lib/utils";
 import {
@@ -253,11 +254,18 @@ function PortraitStrip({
               Rendering {held} more {held === 1 ? "portrait" : "portraits"}…
             </span>
           )}
+          {/* No caption: at 71px there is no room for one, so the sentence
+              lives under the strip instead (below). The tile still goes STILL
+              when parked — `waiting` is what stops the spinner. */}
           {Array.from({ length: held }, (_, i) => (
-            <div
+            // `bg-…` is re-stated after TILE on purpose: TILE carries
+            // `bg-muted` for a photo cell, and letting it win turned the shared
+            // ghost into a filled tile (and the "+N" door two shades light).
+            // Geometry from TILE, palette from the vocabulary.
+            <PendingImageTile
               key={`pending-${i}`}
-              className={cn(TILE, "border-dashed", !waiting && "animate-pulse")}
-              aria-hidden
+              waiting={waiting !== null}
+              className={cn(TILE, "aspect-auto h-full w-auto border-[1.5px] bg-muted/30")}
             />
           ))}
         </>
@@ -288,22 +296,12 @@ function PortraitStrip({
         </button>
       ))}
       {overflows ? (
-        // The same empty dashed card the studio library strip and the chat
-        // filmstrip use (owner call 2026-08-01) — one look for "the door to all
-        // of them". It shares `border-dashed` with the pending tiles beside it
-        // and stays distinct the way it does there: this one carries a count,
-        // a placeholder carries nothing.
-        <button
-          type="button"
+        <OverflowTile
+          count={rest}
+          label={`See all ${images.length.toLocaleString("en-US")} portraits`}
           onClick={() => onOpenAt(thumbs.length)}
-          aria-label={`See all ${images.length.toLocaleString("en-US")} portraits`}
-          className={cn(
-            TILE,
-            "flex items-center justify-center border-dashed bg-card font-mono text-[12px] font-semibold tabular-nums text-muted-foreground hover:border-primary/40 hover:text-foreground",
-          )}
-        >
-          +{rest.toLocaleString("en-US")}
-        </button>
+          className={cn(TILE, "bg-card font-mono text-[12px]")}
+        />
       ) : null}
     </div>
   );

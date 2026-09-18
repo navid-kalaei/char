@@ -230,3 +230,101 @@ export function GenerationProgress({ count = 1 }: { count?: number }) {
     </div>
   );
 }
+
+// ---------------------------------------------------------------------------
+// The thumbnail-strip tile vocabulary.
+//
+// Five surfaces show a row of generated-image thumbs — the chat filmstrip, the
+// studio library strip, the character image library, the creator's portrait rail
+// and the cast Ready card. Each row is laid out locally (fixed quarters, flex-1,
+// a scroll track, a wrapping row, a two-column grid), but the NON-thumb cells in
+// it are the same two things everywhere, and they are declared HERE and nowhere
+// else. `npm run test:image-strips` enforces that.
+//
+// Reading order in every picker row: what is ARRIVING, then what is HERE, then
+// the DOOR to all of it — `[action] → pending → thumbs → +N`, with the overflow
+// tile in the terminator seat. (A transcript row like the studio thread is not a
+// picker: it appends chronologically and trails its pending tiles.) That order
+// drifted in the cast strip and put the door mid-row; the guard pins it now.
+// ---------------------------------------------------------------------------
+
+/** The dashed arriving-image tile — filmstrip/grid scale by default; the studio
+ *  reuses it at canvas scale (empty-library first press) via `className`. */
+export function PendingImageTile({
+  className,
+  children,
+  waiting = false,
+}: {
+  className?: string;
+  /** Extra caption under the spinner (the canvas-scale "arriving…"). */
+  children?: React.ReactNode;
+  /** The job is PARKED behind a brake — rate limit, full queue — not working.
+   *  The spinner STOPS: a tile spinning through a 60 s penalty box tells the
+   *  same lie as the word "rendering", and the honest wait is the whole point
+   *  of `waitingLabel`. The caller still owns the sentence saying why. */
+  waiting?: boolean;
+}) {
+  return (
+    <span
+      role="status"
+      // The rendering name is load-bearing — surfaces count their in-flight
+      // tiles by it. A parked tile says something different because it IS
+      // something different.
+      aria-label={waiting ? "Waiting to generate image" : "Generating image"}
+      className={cn(
+        "flex aspect-[3/4] w-full flex-col items-center justify-center gap-2 rounded-9 border-2 border-dashed border-border bg-muted/30",
+        className,
+      )}
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "size-3.5 shrink-0 rounded-full border-2 border-accent border-t-remix",
+          !waiting && "animate-spin motion-reduce:animate-none",
+        )}
+      />
+      {children}
+    </span>
+  );
+}
+
+/** The `+N` tile that CLOSES a thumbnail row — the door to the full grid.
+ *
+ *  An EMPTY dashed card, never a thumbnail under a scrim (owner call
+ *  2026-08-01): a scrimmed image still reads as "an image", and gives no clue
+ *  that tapping it opens everything. It shares `border-dashed` with the pending
+ *  tiles beside it and stays distinct the way it does in the studio strip —
+ *  this one carries a count, a pending tile carries a spinner.
+ *
+ *  Geometry (radius, width basis, type scale) belongs to the row and rides
+ *  `className`; the dashed-empty LOOK belongs here. */
+export function OverflowTile({
+  count,
+  label,
+  onClick,
+  className,
+  style,
+}: {
+  count: number;
+  /** The accessible name — "See all 44 portraits", "View all 44 images". It
+   *  carries the TOTAL, which the visible `+N` (the hidden remainder) does not. */
+  label: string;
+  onClick: () => void;
+  className?: string;
+  style?: React.CSSProperties;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      style={style}
+      className={cn(
+        "flex items-center justify-center rounded-9 border border-dashed bg-card font-semibold tabular-nums text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground",
+        className,
+      )}
+    >
+      +{count.toLocaleString("en-US")}
+    </button>
+  );
+}

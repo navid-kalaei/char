@@ -11,6 +11,7 @@ import Link from "next/link";
 import { RefreshCw } from "lucide-react";
 import { studioUrl } from "@/lib/app-urls";
 import { usdFromMicro } from "@/components/images/price";
+import { PendingImageTile } from "@/components/images/image-states";
 
 import { cn } from "@/lib/utils";
 import type { GeneratedImageView } from "@/lib/validators";
@@ -244,15 +245,19 @@ export function PortraitCandidateGrid({
   return (
     <div className="flex flex-col gap-2">
       <div className="grid grid-cols-2 gap-2">
+        {/* The rail's cell is wide enough to SAY why it is waiting, so the
+            sentence rides the tile here; the Ready card's 71px cell can't, and
+            puts the same sentence under its strip. One tile, two widths. */}
         {Array.from({ length: inFlight }, (_, i) => (
-          <div
+          <PendingImageTile
             key={`inflight-${i}`}
-            className="flex aspect-[3/4] items-center justify-center rounded-[11px] border-[1.5px] border-dashed"
+            waiting={waiting !== null}
+            className="rounded-[11px] border-[1.5px] bg-transparent"
           >
-            <span className="text-center font-mono text-[10px] leading-tight text-warning">
+            <span className="px-1 text-center font-mono text-[10px] leading-tight text-warning">
               {waiting ? waitingLabel(waiting) : "rendering…"}
             </span>
-          </div>
+          </PendingImageTile>
         ))}
         {visible.map((img) => {
           const chosen = img.hash === avatarHash;

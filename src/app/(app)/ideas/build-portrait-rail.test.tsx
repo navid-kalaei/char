@@ -207,7 +207,9 @@ describe("the Ready card's portrait strip", () => {
       waiting: { reason: "rate_limited", sec: 52 },
     });
     expect(screen.getByText(/waiting ~52s — you’ve hit the per-minute render limit/)).toBeInTheDocument();
-    expect(container.querySelector(".animate-pulse")).toBeNull();
+    // The shared PendingImageTile holds its spinner STILL while parked.
+    expect(container.querySelector(".animate-spin")).toBeNull();
+    expect(screen.getAllByLabelText("Waiting to generate image").length).toBeGreaterThan(0);
   });
 
   it("pulses and stays quiet while the batch is genuinely rendering", () => {
@@ -219,7 +221,8 @@ describe("the Ready card's portrait strip", () => {
       waiting: null,
     });
     expect(screen.queryByText(/waiting/i)).toBeNull();
-    expect(container.querySelector(".animate-pulse")).not.toBeNull();
+    expect(container.querySelector(".animate-spin")).not.toBeNull();
+    expect(screen.getAllByLabelText("Generating image").length).toBeGreaterThan(0);
   });
 
   // The order is the app's, not this strip's: arriving → here → the door to all
