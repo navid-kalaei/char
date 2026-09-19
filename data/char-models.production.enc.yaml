@@ -2,7 +2,7 @@ credentials:
     or-primary:
         provider: ENC[AES256_GCM,data:dIjbia+oeNZgVQ==,iv:J8vyxQHweIfehkPtyuueBWMcUolzMktG+FwKow/xhD8=,tag:Kz/sePpGcyivZmWj+tx87w==,type:str]
         apiKey: ENC[AES256_GCM,data:OI6EzObcoY7x9GjpVEU11MOCkiUISV4C4L4WmqClDlC+0Y/UFd0g83DyI9pmjOmCtNepyAGGmTCaED1UcuX0T45iOUG+sxZQtQ==,iv:EzvR1LZc7oNgFLh4zH3R9CNVVg1FVhl9TdUqLOqelMA=,tag:IUYNRYsf26/+QumEr1GACw==,type:str]
-defaultModelId: char-deep-0813
+defaultModelId: char-mimo-pro
 extractionModelId: char-extract
 catalog:
     # ── Serving-host policy, stated once ────────────────────────────────────────
@@ -833,6 +833,6 @@ sops:
             -----END AGE ENCRYPTED FILE-----
           recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
     encrypted_regex: ^credentials$
-    lastmodified: "2026-09-18T04:11:37Z"
-    mac: ENC[AES256_GCM,data:aXrDy/0lprGF3fIe2SYq6ZjuWVW3rHoDsMB7FkBau/KxAINCZx1nWBAGhdIhtUMVVihtzxIi/Ectk9mDNH3YvfUsZp2ipWpw7DhkvMUy/emQWLQ/CbGdOnHKWbT1QVajdLnBMO2xKYrrDUFQM1D3NYpFWFwYHOli8hCeay190VE=,iv:hrZDeu7GVa/LHjoSJfzuy+tvwEE/f5wQnHSf0Fazits=,tag:eFkBEqSwZc1JP086Xi0oIg==,type:str]
+    lastmodified: "2026-09-19T03:58:43Z"
+    mac: ENC[AES256_GCM,data:UQYZ9aeY1mZZCkS9T5KeBmhKoCyYK9XbWhs941x5LAlLWVPNcjttVILZDTw67EypBLJKeU5OF0yHHjdReY9mozchpGingpbzos5o39ET7ebJ/1gK6LCH1AJyLZQuCyGQn7eC8Z16ofOCNb4nT/awHaze5U7e5vDps8dyBs/Pqas=,iv:EIP5dUMAtlBRVc4/M0Lb52/sGWBGnB7lLHOfOruhjQE=,tag:xkNbP4SKsHcpsgAI/5xmxg==,type:str]
     version: 3.13.3
