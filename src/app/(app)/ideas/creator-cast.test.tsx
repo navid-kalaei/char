@@ -239,6 +239,44 @@ describe("the cast page — cards grow in place", () => {
     expect(screen.queryByRole("link", { name: /start chat/i })).not.toBeInTheDocument();
   });
 
+  it("wears ONE geometry from writing to landing to ready — a poll never reshapes the card", () => {
+    // The card used to be a flex row with a 200px portrait while writing, a
+    // 220px grid while its detail loaded, and a 300px grid once ready — so
+    // every landing build made the page jump. The three states now share the
+    // grid, the portrait cell, the name size and the action seat.
+    const shape = () => {
+      const grid = document.querySelector(".rounded-2xl > .grid");
+      const portrait = grid?.firstElementChild;
+      const name = grid?.querySelector("h2, span.text-balance");
+      const bar = grid?.lastElementChild?.matches(".sticky") ? grid.lastElementChild : grid?.querySelector(".sticky");
+      return {
+        grid: grid?.className,
+        portrait: portrait?.className.includes("sm:row-span-3"),
+        strip: portrait?.querySelector("[data-cast-strip]")?.className.includes("h-[92px]"),
+        name: name?.className,
+        bar: bar?.className,
+      };
+    };
+    wireWritingEdda();
+    const writing = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    const a = shape();
+    writing.unmount();
+    responses = {};
+    wireIdea([member()]); // ready on the idea read, detail not landed yet
+    const landing = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    const b = shape();
+    landing.unmount();
+    responses = {};
+    wireReadyMaren();
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    const c = shape();
+    expect(a.grid).toContain("300px");
+    expect(b).toEqual(a);
+    expect(c).toEqual(a);
+    expect(a.portrait).toBe(true);
+    expect(a.bar).toBeTruthy();
+  });
+
   it("renders a READY member as the full Ready card, chat one click away — and never navigates itself", () => {
     wireReadyMaren();
     render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
@@ -861,12 +899,15 @@ describe("the Ready card — a character card, not a chat teaser", () => {
     );
   });
 
-  it("shows no strip for a single portrait", () => {
+  it("keeps the strip row for a single portrait — one tile — so ordering more never reshapes the card", () => {
     wireReadyMaren();
     wirePortraits(1);
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
-    expect(screen.queryByRole("button", { name: /^Portrait \d/ })).not.toBeInTheDocument();
+    const { container } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.getByRole("button", { name: "Portrait 1 of 1 — the current one" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /See all/ })).not.toBeInTheDocument();
+    // The strip used to mount on the first "↻ 2 more" tap, growing the
+    // portrait column by its own height; now the tap only adds tiles to it.
+    expect(container.querySelector("[data-cast-strip]")).toHaveClass("h-[92px]");
   });
 
   it("prices the +2 tile or omits it — never “n/a”, never a promised duration", () => {
