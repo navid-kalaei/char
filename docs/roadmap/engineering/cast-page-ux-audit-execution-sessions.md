@@ -934,6 +934,66 @@ suggestions stay on the QA idea.
 
 ---
 
+## Session 11 — One card geometry, writing → landing → ready — ✅ (2026-09-18)
+
+**Owner report:** "when the state of a character goes from building to built,
+the layout of the card changes; the growth and change is bad behaviour."
+
+**Root cause.** The card wore three layouts in one life: the writing body was a
+flex row with a `w-1/3 max-w-[200px]` portrait and a 19px name; the landing
+skeleton (ready on the idea read, detail not yet loaded) was a
+`sm:grid-cols-[220px_…]` grid; the Ready card was a `300px` grid with a 25px
+name and a full-width action bar. Measured on dev (1280 px / 390 px): the card
+went 270 → 510 px tall on desktop and 399 → 668 px on a phone, the portrait
+column 200 → 300 px, and the name 19 → 25 px, on the poll that flipped it.
+
+**Fix (`portrait-painting.tsx` is the ONE declaration).** `CAST_GRID`,
+`CAST_PORTRAIT_CELL`, `CAST_HEADER_CELL`, `CAST_BODY_CELL`, `CAST_ACTION_CELL`,
+`CAST_ACTION_BAR`, `CAST_ARTWORK`, `CAST_NAME`: the writing body, the landing
+skeleton and `BuildReady` all render the same four seats — portrait (300 px
+column, 3:4, `row-span-3` from `sm`), header (name at the Ready size; the
+hook where age · pronouns will be), body, action bar (52 px explicit height —
+the outline door and the primary bar differed by their 1px border). The body
+row is `1fr`, so the bar ends level with the artwork, and while a build is
+pending the body holds `ProseBones` — ghost lines sized to the Ready body's
+own clamps — so the text column is as tall before the prose lands as after.
+A stalled/abandoned draft holds no bones (a shimmer on a card that will not
+move is a lie). The sheet door is the action seat's quiet (outline) occupant;
+the same seat turns blue on landing.
+
+**Measured after** (`getBoundingClientRect`, dev, same member forced to a
+writing draft with a patched `fetch` — no build spent):
+
+| | writing | ready | before (writing) |
+|---|---|---|---|
+| desktop card height | 507 | 511 | 270 |
+| desktop portrait | 300×400 | 300×400 | 200×267 |
+| desktop action bar | 610×52 @ 426 | 610×52 @ 430 | narrow inline link |
+| phone card height | 651 | 670 | 399 |
+| phone action bar | 301×60 | 301×60 | narrow inline link |
+| name | 25 / 22 px | 25 / 22 px | 19 px |
+
+Guard: `creator-cast.test.tsx` "wears ONE geometry from writing to landing to
+ready" renders all three states and asserts the grid/portrait/name/bar classes
+are identical. Suites: `ideas/` 134 ✓, typecheck ✓, lint ✓, `test:guards` ✓.
+
+**Not done here:** the remaining 4 px (desktop) / 19 px (phone) is prose length
+under the clamps (tags wrapping, a short description) — content, not layout. No
+live build was filmed; the transition was reproduced by patching the idea read.
+
+**Same bug, second door — "↻ 2 more" (owner report, same day).** The candidate
+strip mounted only when a second portrait existed or a batch was rendering, so
+the first order tap grew the portrait column by the strip's 100 px (400 → 500)
+and, through the `1fr` body row, dropped the action bar 47 px. Now the strip is
+a PERMANENT row of a ready card with artwork (`CAST_STRIP`, one 71 px tile for
+one portrait; `max-w-[71px]` so a lone tile no longer stretches to 300 px), the
+landing skeleton and the writing card hold `StripBones` in the same seat, and
+an order only adds pending tiles inside it. Measured with the detail read
+patched to a queued batch: card 558 → 558, bar 477 → 477. The single-portrait
+test flipped from "shows no strip" to "keeps the strip row".
+
+---
+
 ## Leftover triage
 
 Findings deliberately not packaged into a session, with the reason. Sessions
