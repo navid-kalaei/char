@@ -1778,11 +1778,14 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     // THREE distinct models, not two: `generateStageObject` walks
     // `chain[min(attempt-1, len-1)]`, so with one fallback attempt 3 merely
     // repeated attempt 2 on the same backend — the blueprint failed 3x in
-    // production having really had only two shots. minimax-m3 is a different
-    // family from glm-5.2 (same credential, so this buys model diversity, not
-    // provider diversity). Widened HERE only: the blueprint blocks every other
-    // section, so it is the one whose failure kills a card.
-    fallbackModels: ["char-flash", "char-minimax"],
+    // production having really had only two shots. V4 Pro is a different model
+    // from V4 Flash (same credential, so this buys model diversity, not
+    // provider diversity) and scored 8/8 on the blueprint bench above. It
+    // replaced char-minimax (2026-09-19): minimax-m3 had ONE host serving
+    // `structured_outputs`, which fails check:catalog's two-host rule for a
+    // structured pin; V4 Pro has 16. Widened HERE only: the blueprint blocks
+    // every other section, so it is the one whose failure kills a card.
+    fallbackModels: ["char-flash", "char-deep-0813"],
     description:
       "INTERNAL — Creator blueprint (rework Phase 3+): the one canon call every section expands from in parallel (src/lib/characters/creator-build.ts). Platform-paid inside the flat build price.",
     variables: z.object({ idea: ideaVar, concept: conceptVar }),
