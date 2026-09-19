@@ -1,9 +1,12 @@
 "use client";
 
-// SPARK (design §01) — "the only mandatory input". One box, one blue primary,
-// one outline peer ("Write it yourself" → the blank editor), the money rule said
-// ONCE under the primary, and the idea shelf linked beside the title.
-// Everything else on this screen is a nudge, never a step.
+// SPARK (design §01) — "the only mandatory input". One box, one blue primary
+// ("Create this character" — straight from the sentence), one violet secondary
+// ("Suggest N variations first"), one outline peer ("Write it yourself" → the
+// blank editor), the money rule said ONCE at the bottom, and the idea shelf
+// linked beside the title. Everything else on this screen is a nudge, never a
+// step. Create is primary because most people who type a sentence want THAT
+// character (owner decision 2026-09-18); suggestions are the browse path.
 //
 // The three contracts the annotations make load-bearing here:
 //   • the idea is stored VERBATIM and an exact re-type REOPENS it (the server's
@@ -17,16 +20,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { RotateCw } from "lucide-react";
+import { RotateCw, Sparkles } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { apiSend } from "@/lib/api-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
-import { CHARACTER_NEW_PATH, creatorIdeasUrl, creatorIdeaUrl } from "@/lib/app-urls";
+import {
+  CHARACTER_NEW_PATH,
+  creatorIdeaCastUrl,
+  creatorIdeasUrl,
+  creatorIdeaUrl,
+} from "@/lib/app-urls";
 import { cn } from "@/lib/utils";
 import {
   CREATOR_SUGGESTION_CAPS,
   MAX_IDEA_CHARS,
+  creatorBuildAcceptedWireSchema,
   creatorIdeaCreatedWireSchema,
   creatorIdeaListWireSchema,
   type CreatorSuggestionCap,
@@ -34,13 +43,15 @@ import {
 import {
   CREATOR_IDEAS_KEY,
   CreatorNoticeView,
+  CreatorPriceNote,
+  Price,
   RoughPrice,
   creatorNotice,
   dealIdea,
   type CreatorNotice,
   requiredMicroOf,
 } from "./creator-states";
-import { SETTINGS_API } from "@/lib/api-urls";
+import { SETTINGS_API, ideaCastApi } from "@/lib/api-urls";
 
 /** "Try:" — a STATIC curated pool. Deliberately not generated: this is a
  *  nudge, and no tap on this screen may cost money before the priced one. */
@@ -68,6 +79,9 @@ const BUILD_TAIL_MS = 3 * 60_000;
  *  and simply deals fewer when the wallet is thin, so it 402s only at zero. */
 const DEAL_PRESS = (priceMicro: number) => ({ count: 1, priceMicro, noun: "suggestion" });
 
+/** The two paid buttons on this screen. */
+type Press = "create" | "suggest";
+
 export function CreatorSpark({ editRef }: { editRef: string | null }) {
   const router = useRouter();
   // What the user has typed, or null while the box still shows what it was
@@ -76,8 +90,9 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
   const [typed, setTyped] = useState<string | null>(null);
   const [capOverride, setCapOverride] = useState<CreatorSuggestionCap | null>(null);
   const [exampleOffset, setExampleOffset] = useState(0);
-  const [busyRef, setBusyRef] = useState<string | null>(null); // "" = the main button
-  const [notice, setNotice] = useState<CreatorNotice | null>(null);
+  const [pressing, setPressing] = useState<Press | null>(null);
+  // Which button the notice belongs to, so its Retry repeats THAT press.
+  const [notice, setNotice] = useState<{ press: Press; view: CreatorNotice } | null>(null);
 
   // Stamped after mount (not during render — Date.now() is impure there).
   const mountedAt = useRef(0);
@@ -155,23 +170,43 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
     router.push(creatorIdeaUrl(ref));
   }
 
-  async function submit() {
-    if (busyRef !== null) return;
-    setBusyRef("");
+  /** Store the sentence (an exact re-type REOPENS its idea), then either
+   *  create one character from it as written, or deal suggestions. A retry
+   *  after a failed create re-posts the same text, reopens the same idea, and
+   *  only then creates — the failed create charged nothing. */
+  async function submit(press: Press) {
+    if (pressing !== null) return;
+    setPressing(press);
     setNotice(null);
     try {
       const created = await withAbort((signal) =>
         apiSend("POST", CREATOR_IDEAS_KEY, { text }, creatorIdeaCreatedWireSchema, { signal }),
       );
-      await dealAndOpen(created.idea.ref, created.idea.dealing);
+      const ref = created.idea.ref;
+      if (press === "suggest") {
+        await dealAndOpen(ref, created.idea.dealing);
+        return;
+      }
+      await withAbort((signal) =>
+        apiSend("POST", ideaCastApi(ref), { asWritten: true }, creatorBuildAcceptedWireSchema, { signal }),
+      );
+      void mutate();
+      // Same landing as every other create: the cast page, where the card grows.
+      router.push(creatorIdeaCastUrl(ref));
     } catch (err) {
-      setNotice(creatorNotice(err, DEAL_PRESS(requiredMicroOf(err, estimate?.priceMicro ?? 0))));
+      setNotice({
+        press,
+        view:
+          press === "suggest"
+            ? creatorNotice(err, DEAL_PRESS(requiredMicroOf(err, estimate?.priceMicro ?? 0)))
+            : creatorNotice(err, { count: 1, priceMicro: estimate?.buildPriceMicro ?? 0, noun: "character" }),
+      });
     } finally {
-      setBusyRef(null);
+      setPressing(null);
     }
   }
 
-  const busy = busyRef !== null;
+  const busy = pressing !== null;
 
   return (
     <div className="flex flex-col gap-5">
@@ -229,35 +264,64 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
         </button>
       </div>
 
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-2.5">
         <Button
           type="button"
-          onClick={() => void submit()}
+          onClick={() => void submit("create")}
           disabled={busy || !estimate}
           className="h-auto w-full rounded-xl py-[15px] text-[15.5px] font-semibold shadow-[0_10px_30px_hsl(var(--primary)/0.3)]"
         >
-          {busyRef === "" ? (
-            "Dealing…"
-          ) : dealMicro == null ? (
-            "Suggest characters →"
-          ) : (
-            <span>
-              {/* A dealt card is charged cost-plus (creator-schema.ts
-                  §creatorDealEstimate), so this is an ESTIMATE: the rough
-                  `~$0.01` figure, not the exact ✦ `Price`. The `·` went with
-                  it — it only fenced the label off from its own price. */}
-              Suggest characters <RoughPrice micro={dealMicro} /> →
-            </span>
-          )}
+          {/* ONE inline child: the Button is a flex container. The label follows
+              the box — an empty sentence is valid and means "surprise me". */}
+          <span>
+            {pressing === "create" ? (
+              "Creating…"
+            ) : (
+              <>
+                {text.trim() ? "Create this character" : "Create a surprise character"}
+                {estimate ? (
+                  <>
+                    {" · "}
+                    <Price micro={estimate.buildPriceMicro} />
+                  </>
+                ) : null}{" "}
+                →
+              </>
+            )}
+          </span>
         </Button>
-        {/* The ONE line about money: the cap (sticky per account, the server
-            re-reads it on every deal) and the estimate rule. The pick price
-            belongs on the idea page, where picks are built — not here. */}
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-muted-foreground">
-          <span>Up to</span>
+        {/* The browse path: violet (AI generation), the blue is Create's. The
+            pills are the user's sticky CAP — the server re-reads it on every
+            deal, so the button's count and price can never disagree with it. */}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <button
+            type="button"
+            onClick={() => void submit("suggest")}
+            disabled={busy || !estimate}
+            className={cn(
+              "inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-remix/60 bg-remix/15 px-4 py-3 text-sm font-semibold text-remix transition-colors pointer-coarse:min-h-11",
+              "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-remix/50 disabled:opacity-60",
+              !busy && "hover:border-remix hover:bg-remix/25",
+            )}
+          >
+            <Sparkles className="size-4" aria-hidden />
+            {pressing === "suggest" ? (
+              "Writing suggestions…"
+            ) : (
+              <span>
+                Or see {cap == null ? "" : `${cap} `}suggestions first
+                {dealMicro == null ? null : (
+                  <>
+                    {" · "}
+                    <RoughPrice micro={dealMicro} />
+                  </>
+                )}
+              </span>
+            )}
+          </button>
           <span
             role="radiogroup"
-            aria-label="Maximum suggestions per hand"
+            aria-label="How many suggestions"
             className="inline-flex overflow-hidden rounded-md border"
           >
             {CREATOR_SUGGESTION_CAPS.map((n) => (
@@ -270,7 +334,7 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
                 className={cn(
                   "px-2.5 py-1 text-xs transition-colors pointer-coarse:min-h-11",
                   cap === n
-                    ? "bg-primary/[0.18] font-semibold text-foreground shadow-[inset_0_0_0_1.5px_hsl(var(--primary))]"
+                    ? "bg-remix/20 font-semibold text-foreground"
                     : "bg-card text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -278,14 +342,13 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
               </button>
             ))}
           </span>
-          <span>suggestions · estimate, charged per suggestion dealt</span>
         </div>
       </div>
 
       {notice ? (
         <CreatorNoticeView
-          notice={notice}
-          onRetry={() => void submit()}
+          notice={notice.view}
+          onRetry={() => void submit(notice.press)}
           onDismiss={() => setNotice(null)}
         />
       ) : null}
@@ -305,6 +368,8 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
         </Link>
         <p className="text-xs text-muted-foreground">Every field by hand. Nothing charged.</p>
       </div>
+
+      <CreatorPriceNote estimate={estimate} />
 
       {!data && error ? (
         // "Couldn't load" is its own state (rule 13): the priced button stays

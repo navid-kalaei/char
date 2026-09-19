@@ -4,22 +4,26 @@
 // real "4" on every visit (fragility rule 13's client half — an unloaded value
 // is its own state, never a plausible-looking one).
 
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CreatorSpark } from "./creator-spark";
-import { usdRoughFromMicro } from "@/components/images/price";
-import { IDEAS_API } from "@/lib/api-urls";
+import { usdFromMicro, usdRoughFromMicro } from "@/components/images/price";
+import { ApiError } from "@/lib/api-client";
+import { IDEAS_API, ideaCastApi } from "@/lib/api-urls";
+import { creatorIdeaCastUrl } from "@/lib/app-urls";
 
 let responses: Record<string, { data?: unknown; error?: Error }> = {};
+const apiSend = vi.fn();
+const push = vi.fn();
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  useRouter: () => ({ refresh: vi.fn(), push: (url: string) => push(url) }),
   useSearchParams: () => new URLSearchParams(),
 }));
 
 vi.mock("@/lib/api-client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api-client")>();
-  return { ...actual, apiSend: vi.fn() };
+  return { ...actual, apiSend: (...args: unknown[]) => apiSend(...args) };
 });
 
 vi.mock("@/lib/hooks/use-api-query", () => ({
@@ -33,13 +37,20 @@ function shelfLoaded(cap: 4 | 6 | 8) {
   responses[IDEAS_API] = {
     data: {
       ideas: [],
-      estimate: { cap, priceMicro: 2_100, maxMicro: 2_100 * cap, buildPriceMicro: 34_000 },
+      estimate: { cap, priceMicro: 2_100, maxMicro: 2_100 * cap, buildPriceMicro: BUILD_PRICE },
     },
   };
 }
 
+const BUILD_PRICE = 34_000;
+// The two paid buttons. Create's label follows the box ("this" / "a surprise").
+const create = () => screen.getByRole("button", { name: /^create /i });
+const suggest = () => screen.getByRole("button", { name: /suggestions first/i });
+
 beforeEach(() => {
   responses = {};
+  apiSend.mockReset();
+  push.mockReset();
 });
 
 describe("the cap pills never guess the setting", () => {
@@ -48,8 +59,11 @@ describe("the cap pills never guess the setting", () => {
     for (const pill of screen.getAllByRole("radio")) {
       expect(pill).toHaveAttribute("aria-checked", "false");
     }
-    // The primary button is equally honest: no price, not pressable.
-    expect(screen.getByRole("button", { name: /suggest characters/i })).toBeDisabled();
+    // Both paid buttons are equally honest: no price, not pressable.
+    for (const button of [create(), suggest()]) {
+      expect(button).toBeDisabled();
+      expect(button).not.toHaveTextContent("$");
+    }
   });
 
   it("checks the SERVER's cap once the estimate lands, not the default", () => {
@@ -73,25 +87,75 @@ describe("the two doors and the one money line", () => {
     expect(screen.queryByText(/skip AI/i)).toBeNull();
   });
 
-  it("prices the primary button and explains the charge exactly once", () => {
+  // Owner report 2026-09-18: two prices side by side with no reason given. Each
+  // button says what it buys, and ONE sentence says why they differ.
+  it("prices both buttons and explains the difference exactly once", () => {
     shelfLoaded(4);
     render(<CreatorSpark editRef={null} />);
-    // Cost-plus ⇒ an ESTIMATE: the rough figure, never the exact $0.0084.
-    expect(screen.getByRole("button", { name: /suggest characters/i })).toHaveTextContent(
-      usdRoughFromMicro(2_100 * 4),
-    );
-    expect(screen.getByRole("button", { name: /suggest characters/i })).not.toHaveTextContent(
-      "✦",
-    );
-    expect(screen.getAllByText(/charged per suggestion/i)).toHaveLength(1);
-    expect(screen.queryByText(/not a quote|first portrait|empty box/i)).toBeNull();
+    // Flat ⇒ exact, no `~`. Cost-plus ⇒ an ESTIMATE: the rough figure.
+    expect(create()).toHaveTextContent(`Create a surprise character · ${usdFromMicro(BUILD_PRICE)}`);
+    expect(suggest()).toHaveTextContent(`4 suggestions first · ${usdRoughFromMicro(2_100 * 4)}`);
+    for (const button of [create(), suggest()]) expect(button).not.toHaveTextContent(/✦|est\./);
+    expect(screen.getAllByText(/suggestions are short pitches/i)).toHaveLength(1);
+    expect(screen.queryByText(/charged per suggestion dealt/i)).toBeNull();
+  });
+
+  it("names the character once a sentence is typed", () => {
+    shelfLoaded(4);
+    render(<CreatorSpark editRef={null} />);
+    fireEvent.change(screen.getByRole("textbox", { name: /your idea/i }), {
+      target: { value: "a knight who lost her god" },
+    });
+    expect(create()).toHaveTextContent(/^Create this character/);
   });
 
   it("keeps the manual door open when the shelf read fails (rule 13)", () => {
     responses[IDEAS_API] = { error: new Error("boom") };
     render(<CreatorSpark editRef={null} />);
     expect(screen.getByRole("status")).toHaveTextContent(/couldn.t load your creator settings/i);
-    expect(screen.getByRole("button", { name: /suggest characters/i })).toBeDisabled();
+    expect(create()).toBeDisabled();
+    expect(suggest()).toBeDisabled();
     expect(screen.getByRole("link", { name: /write it yourself/i })).toBeVisible();
+  });
+});
+
+describe("create this character — straight from the sentence", () => {
+  it("stores the idea, creates ONE character as written, and opens the cast", async () => {
+    shelfLoaded(4);
+    apiSend
+      .mockResolvedValueOnce({ idea: { ref: "idea-1", dealing: false } })
+      .mockResolvedValueOnce({ members: [{ memberRef: "m-1" }] });
+    render(<CreatorSpark editRef={null} />);
+    fireEvent.change(screen.getByRole("textbox", { name: /your idea/i }), {
+      target: { value: "a knight who lost her god" },
+    });
+    fireEvent.click(create());
+    await waitFor(() => expect(push).toHaveBeenCalledWith(creatorIdeaCastUrl("idea-1")));
+    const calls = apiSend.mock.calls as [string, string, unknown][];
+    expect(calls.map(([m, url, body]) => [m, url, body])).toEqual([
+      ["POST", IDEAS_API, { text: "a knight who lost her god" }],
+      ["POST", ideaCastApi("idea-1"), { asWritten: true }],
+    ]);
+  });
+
+  // A failed create stays on the screen as a notice, and its Retry
+  // repeats the CREATE — never the suggest press.
+  it("a refused create is a notice here, and Retry creates again", async () => {
+    shelfLoaded(4);
+    apiSend
+      .mockResolvedValueOnce({ idea: { ref: "idea-1", dealing: false } })
+      .mockRejectedValueOnce(new ApiError(503, "The writer is unavailable right now."));
+    render(<CreatorSpark editRef={null} />);
+    fireEvent.click(create());
+    await screen.findByText(/the writer is unavailable/i);
+    expect(push).not.toHaveBeenCalled();
+
+    apiSend
+      .mockResolvedValueOnce({ idea: { ref: "idea-1", dealing: false } })
+      .mockResolvedValueOnce({ members: [{ memberRef: "m-1" }] });
+    fireEvent.click(screen.getByRole("button", { name: /retry|try again/i }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith(creatorIdeaCastUrl("idea-1")));
+    const urls = (apiSend.mock.calls as [string, string][]).map(([, url]) => url);
+    expect(urls.filter((u) => u.endsWith("/deal"))).toHaveLength(0);
   });
 });
