@@ -212,7 +212,7 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-1.5">
-          <h1 className="text-[26px] font-bold leading-tight tracking-tight">
+          <h1 className="text-balance text-[26px] font-bold leading-tight tracking-tight">
             Who do you want to meet?
           </h1>
           <p className="text-sm text-muted-foreground">
@@ -264,15 +264,21 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
         </button>
       </div>
 
-      <div className="flex flex-col gap-2.5">
+      {/* Three paths, three weights — never three equal slabs (owner report
+          2026-09-18): a FILLED primary, a TONAL secondary half its visual mass,
+          and the manual door as an outline below a labelled divider. The price
+          note sits with the two paid actions it explains. */}
+      <div className="flex flex-col gap-3">
         <Button
           type="button"
           onClick={() => void submit("create")}
           disabled={busy || !estimate}
-          className="h-auto w-full rounded-xl py-[15px] text-[15.5px] font-semibold shadow-[0_10px_30px_hsl(var(--primary)/0.3)]"
+          className="h-auto min-h-13 w-full whitespace-normal rounded-xl px-5 py-3 text-[15.5px] font-semibold shadow-[0_10px_30px_hsl(var(--primary)/0.3)]"
         >
           {/* ONE inline child: the Button is a flex container. The label follows
-              the box — an empty sentence is valid and means "surprise me". */}
+              the box — an empty sentence is valid and means "surprise me". The
+              green price sits on a dark chip: green on the blue fill failed
+              contrast. */}
           <span>
             {pressing === "create" ? (
               "Creating…"
@@ -281,8 +287,10 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
                 {text.trim() ? "Create this character" : "Create a surprise character"}
                 {estimate ? (
                   <>
-                    {" · "}
-                    <Price micro={estimate.buildPriceMicro} />
+                    {" "}
+                    <span className="ml-1 whitespace-nowrap rounded-md bg-black/30 px-1.5 py-0.5 text-[14px]">
+                      <Price micro={estimate.buildPriceMicro} />
+                    </span>
                   </>
                 ) : null}{" "}
                 →
@@ -290,26 +298,31 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
             )}
           </span>
         </Button>
-        {/* The browse path: violet (AI generation), the blue is Create's. The
-            pills are the user's sticky CAP — the server re-reads it on every
-            deal, so the button's count and price can never disagree with it. */}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+
+        {/* The browse path: violet (AI generation), the blue is Create's. ONE
+            split control, so the count visibly belongs to the button it prices.
+            The pills are the user's sticky CAP — the server re-reads it on
+            every deal, so the button's count and price can never disagree. */}
+        <div className="flex flex-col overflow-hidden rounded-xl border border-remix/40 bg-remix/10 focus-within:border-remix/70 sm:flex-row sm:items-stretch">
           <button
             type="button"
             onClick={() => void submit("suggest")}
             disabled={busy || !estimate}
             className={cn(
-              "inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-remix/60 bg-remix/15 px-4 py-3 text-sm font-semibold text-remix transition-colors pointer-coarse:min-h-11",
-              "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-remix/50 disabled:opacity-60",
-              !busy && "hover:border-remix hover:bg-remix/25",
+              "inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-remix transition-colors sm:justify-start sm:text-left",
+              "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-remix/60 disabled:opacity-60",
+              !busy && "hover:bg-remix/15",
             )}
           >
-            <Sparkles className="size-4" aria-hidden />
+            <Sparkles className="size-4 shrink-0" aria-hidden />
             {pressing === "suggest" ? (
               "Writing suggestions…"
             ) : (
               <span>
-                Or see {cap == null ? "" : `${cap} `}suggestions first
+                {/* "Or" costs the phone its one-line label; the split box
+                    already says "alternative" there. */}
+                <span className="hidden sm:inline">Or see</span>
+                <span className="sm:hidden">See</span> {cap == null ? "" : `${cap} `}suggestions first
                 {dealMicro == null ? null : (
                   <>
                     {" · "}
@@ -319,11 +332,16 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
               </span>
             )}
           </button>
+          {/* Phone: its own labelled row under the button (side by side it
+              squeezed the label onto three lines). Desktop: the split's right. */}
           <span
             role="radiogroup"
             aria-label="How many suggestions"
-            className="inline-flex overflow-hidden rounded-md border"
+            className="flex shrink-0 items-center justify-center gap-0.5 border-t border-remix/30 px-1.5 py-1 sm:border-l sm:border-t-0 sm:py-0"
           >
+            <span className="mr-1.5 text-xs text-muted-foreground sm:hidden" aria-hidden>
+              How many
+            </span>
             {CREATOR_SUGGESTION_CAPS.map((n) => (
               <button
                 key={n}
@@ -332,10 +350,11 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
                 aria-checked={cap === n}
                 onClick={() => setCap(n)}
                 className={cn(
-                  "px-2.5 py-1 text-xs transition-colors pointer-coarse:min-h-11",
+                  "min-w-8 rounded-md px-2 py-1 text-xs tabular-nums transition-colors pointer-coarse:min-h-11",
+                  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-remix/60",
                   cap === n
-                    ? "bg-remix/20 font-semibold text-foreground"
-                    : "bg-card text-muted-foreground hover:text-foreground",
+                    ? "bg-remix/30 font-semibold text-foreground"
+                    : "text-muted-foreground hover:bg-remix/15 hover:text-foreground",
                 )}
               >
                 {n}
@@ -343,6 +362,15 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
             ))}
           </span>
         </div>
+
+        <CreatorPriceNote estimate={estimate} />
+        {!data && error ? (
+          // "Couldn't load" is its own state (rule 13): the priced buttons stay
+          // disabled without the estimate, so say why — right under them.
+          <p role="status" className="text-xs text-muted-foreground">
+            Couldn’t load your creator settings — reload to try again.
+          </p>
+        ) : null}
       </div>
 
       {notice ? (
@@ -355,29 +383,25 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
 
       {/* The manual path is a PEER of the AI one, not a footnote: the blank
           editor, every field by hand, nothing metered. (The v2 handoff drew it
-          as a quiet side link; it was invisible there — promoted 2026-09-16.) */}
-      <div className="flex flex-col gap-2">
-        <Link
-          href={CHARACTER_NEW_PATH}
-          className={cn(
-            buttonVariants({ variant: "outline" }),
-            "h-auto w-full rounded-xl py-[13px] text-[15px] font-semibold",
-          )}
-        >
-          Write it yourself →
-        </Link>
-        <p className="text-xs text-muted-foreground">Every field by hand. Nothing charged.</p>
+          as a quiet side link; it was invisible there — promoted 2026-09-16.)
+          A labelled divider makes it a separate CHOICE rather than a third
+          stacked slab competing with Create. */}
+      <div className="flex flex-col gap-3">
+        <div className="flex items-center gap-3 text-xs text-muted-foreground" aria-hidden>
+          <span className="h-px flex-1 bg-border" />
+          or
+          <span className="h-px flex-1 bg-border" />
+        </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Link
+            href={CHARACTER_NEW_PATH}
+            className={cn(buttonVariants({ variant: "outline" }), "rounded-xl px-5 font-semibold pointer-coarse:min-h-11")}
+          >
+            Write it yourself →
+          </Link>
+          <p className="text-xs text-muted-foreground">Every field by hand. Nothing charged.</p>
+        </div>
       </div>
-
-      <CreatorPriceNote estimate={estimate} />
-
-      {!data && error ? (
-        // "Couldn't load" is its own state (rule 13): the priced button stays
-        // disabled without the estimate, so say why rather than sitting dumb.
-        <p role="status" className="text-xs text-muted-foreground">
-          Couldn’t load your creator settings — reload to try again.
-        </p>
-      ) : null}
     </div>
   );
 }

@@ -78,12 +78,15 @@ describe("the cap pills never guess the setting", () => {
 // said once. A regression back to the footnote link (or a second disclaimer)
 // is what made the blank form unfindable.
 describe("the two doors and the one money line", () => {
-  it("offers the blank editor as a full-width peer link, not a footnote", () => {
+  it("offers the blank editor as a button-styled peer link, not a footnote", () => {
     shelfLoaded(4);
     render(<CreatorSpark editRef={null} />);
     const door = screen.getByRole("link", { name: /write it yourself/i });
     expect(door).toHaveAttribute("href", "/characters/new");
-    expect(door.className).toContain("w-full");
+    // A real outline button (not an underlined text link), but NOT a third
+    // full-width slab competing with Create (owner report 2026-09-18).
+    expect(door.className).toContain("border");
+    expect(door.className).not.toContain("w-full");
     expect(screen.queryByText(/skip AI/i)).toBeNull();
   });
 
@@ -93,7 +96,7 @@ describe("the two doors and the one money line", () => {
     shelfLoaded(4);
     render(<CreatorSpark editRef={null} />);
     // Flat ⇒ exact, no `~`. Cost-plus ⇒ an ESTIMATE: the rough figure.
-    expect(create()).toHaveTextContent(`Create a surprise character · ${usdFromMicro(BUILD_PRICE)}`);
+    expect(create()).toHaveTextContent(`Create a surprise character ${usdFromMicro(BUILD_PRICE)} →`);
     expect(suggest()).toHaveTextContent(`4 suggestions first · ${usdRoughFromMicro(2_100 * 4)}`);
     for (const button of [create(), suggest()]) expect(button).not.toHaveTextContent(/✦|est\./);
     expect(screen.getAllByText(/suggestions are short pitches/i)).toHaveLength(1);
