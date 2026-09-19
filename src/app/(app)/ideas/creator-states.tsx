@@ -109,13 +109,18 @@ export function CreatorCrumbs({
   ideaRef,
   ideaText,
   member,
+  ideaIsPage = false,
 }: {
   ideaRef: string;
   ideaText: string;
   /** Set on the member sheet: Cast becomes a link and this is the page. */
   member?: string;
+  /** Set on the idea page itself: the idea crumb is the current page and the
+   *  trail stops there (no Cast crumb — that surface is a door below). */
+  ideaIsPage?: boolean;
 }) {
   const link = "rounded-sm hover:text-foreground hover:underline underline-offset-[3px] pointer-coarse:py-2.5";
+  const ideaLabel = ideaText ? <>“{ideaText}”</> : <em>pure inspiration</em>;
   return (
     <nav aria-label="Breadcrumb" className="min-w-0 text-[12.5px] text-muted-foreground">
       <ol className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
@@ -126,10 +131,18 @@ export function CreatorCrumbs({
         </li>
         <li aria-hidden>›</li>
         <li className="ph-no-capture min-w-0 max-w-[min(60vw,32ch)]">
-          <Link href={creatorIdeaUrl(ideaRef)} className={cn(link, "block truncate")}>
-            {ideaText ? <>“{ideaText}”</> : <em>pure inspiration</em>}
-          </Link>
+          {ideaIsPage ? (
+            <span aria-current="page" className="block truncate text-foreground">
+              {ideaLabel}
+            </span>
+          ) : (
+            <Link href={creatorIdeaUrl(ideaRef)} className={cn(link, "block truncate")}>
+              {ideaLabel}
+            </Link>
+          )}
         </li>
+        {ideaIsPage ? null : (
+          <>
         <li aria-hidden>›</li>
         <li>
           {member == null ? (
@@ -148,6 +161,8 @@ export function CreatorCrumbs({
             <li aria-current="page" className="ph-no-capture min-w-0 truncate text-foreground">
               {member}
             </li>
+          </>
+        )}
           </>
         )}
       </ol>
