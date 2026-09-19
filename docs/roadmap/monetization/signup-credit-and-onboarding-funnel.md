@@ -19,7 +19,7 @@ board — the ratio doesn't shift by feature.
 |---|---|---|
 | Chat turn | ~$0.007 | measured, char-prime benchmark |
 | Character idea/"deal" card | ≈$0.002–0.008 (cost-plus, host-dependent; est. ≈$0.005) | `managedChargeMicro` (B13, 2026-09-17) |
-| Full character build | $0.0495 (flat) | `CREATOR_BUILD_PRICE_MICRO` |
+| Full character build | $0.05 (flat) | `CREATOR_BUILD_PRICE_MICRO` |
 | Image gen — quality | $0.015 | `platform-cost-breakdown.md` |
 | Image gen — quick | $0.00375 | `platform-cost-breakdown.md` |
 | Image remix (img2img) | same as gen | billed by step count, not by mode |
@@ -27,7 +27,7 @@ board — the ratio doesn't shift by feature.
 ## Recommended amount: $2.00, one wallet, no per-feature splits
 
 A $2 credit covers a full first session with room to spare: 1 character
-build ($0.0495) + 5 deal cards ($0.0105) + 10 quality images ($0.15) +
+build ($0.05) + 5 deal cards ($0.0105) + 10 quality images ($0.15) +
 **~250 chat turns** off the remainder. Don't ring-fence separate buckets per
 feature — one pool, spent in whatever order the user wants.
 

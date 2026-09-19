@@ -24,6 +24,8 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CreatorBuildPanel } from "./creator-build-panel";
 import { BILLING_BALANCE_API } from "@/lib/api-urls";
+import { CREATOR_BUILD_PRICE_MICRO } from "@/lib/characters/creator-schema";
+import { usdFromMicro } from "@/components/images/price";
 
 const apiSend = vi.fn();
 let responses: Record<string, { data?: unknown; error?: Error }> = {};
@@ -581,7 +583,7 @@ describe("the refunded build says so", () => {
     expect(screen.getByText(/you were not charged/i)).toBeInTheDocument();
     // The banner and the section's block say the SAME derived cost (B6) —
     // a refunded build's retry re-reserves; nothing on the sheet calls it free.
-    const cost = /Retry re-reserves the build price \(\$0\.0495\)\./;
+    const cost = `Retry re-reserves the build price (${usdFromMicro(CREATOR_BUILD_PRICE_MICRO)}).`;
     expect(screen.getByRole("status")).toHaveTextContent(cost);
     expect(screen.getByRole("alert")).toHaveTextContent(cost);
     expect(screen.queryByText(/is free/)).not.toBeInTheDocument();

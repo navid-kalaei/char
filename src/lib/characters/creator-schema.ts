@@ -152,8 +152,12 @@ export type CreatorBuildStatus = (typeof CREATOR_BUILD_STATUSES)[number];
  * on the build row at reserve time (as `portraitModelId` already is), or a user
  * flipping `studioQuality` mid-build reserves at one price and settles at
  * another. Re-measure whenever a stage is repinned at /admin/prompts.
+ *
+ * Rounded UP from 49,500 to 50,000 (owner decision 2026-09-18): "$0.0495"
+ * beside a "~$0.03" estimate read as a bug to a first-time user; "$0.05" reads
+ * as a price. 3.03× ultra, 3.92× standard — still inside the margin guards.
  */
-export const CREATOR_BUILD_PRICE_MICRO = 49_500;
+export const CREATOR_BUILD_PRICE_MICRO = 50_000;
 
 /** Measured platform COGS of one full build, in µUSD (2026-08-18) — the
  *  WORST-CASE (ultra portrait) figure the price above is derived from. Standard
@@ -502,8 +506,8 @@ export type CreatorIdeaWire = z.infer<typeof creatorIdeaWireSchema>;
 /** What the deal buttons need to price themselves. Server-computed (the cap is
  *  read from settings server-side, which is what makes it a spend ceiling rather
  *  than a client hint) and shipped on every creator read, so there is no separate
- *  estimate endpoint to keep in sync. `buildPriceMicro` prices the Build bar
- *  ("Build N characters · est. ✦ …") the same way. */
+ *  estimate endpoint to keep in sync. `buildPriceMicro` prices the Create bar
+ *  ("Create N characters · $0.10") the same way. */
 export const creatorDealEstimateWireSchema = z.object({
   cap: z.union([z.literal(4), z.literal(6), z.literal(8)]),
   priceMicro: z.number(),
