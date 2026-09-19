@@ -11,11 +11,18 @@
 //     dealer only appends);
 //   • skipped-not-picked is kept as data (the pick-rate signal), recorded when
 //     the user commits to a build.
+//
+// Layout (2026-09-18 redesign): the IDEA is the hero — the sentence is the h1,
+// the cast it already built is a strip of faces under it, and the deck is a
+// section of its own with the deal controls in its header. The Build bar
+// floats at the bottom on every width, because the deck can be 15 cards long
+// and the bar is the whole point of the screen.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { mutate as globalMutate } from "swr";
+import { Check, Loader2, Pencil, Sparkles } from "lucide-react";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { Button } from "@/components/ui/button";
@@ -26,13 +33,16 @@ import {
   creatorBuildAcceptedWireSchema,
   creatorDealAcceptedWireSchema,
   creatorIdeaDetailWireSchema,
+  type CreatorCastMemberWire,
   type CreatorSuggestionWire,
 } from "@/lib/characters/creator-schema";
 import {
   CREATOR_IDEAS_KEY,
+  CreatorCrumbs,
   CreatorNoticeView,
   DealMoreLabel,
   Price,
+  RoughPrice,
   creatorIdeaKey,
   creatorNotice,
   type CreatorNotice,
@@ -49,6 +59,9 @@ const POLL_MS = 1_500;
  *  it never writes the sticky settings cap (that stays the account ceiling the
  *  server clamps to). */
 const MORE_COUNTS = [1, 2, 4, 6, 8] as const;
+
+/** How many cast names the strip spells out before "and N more". */
+const CAST_NAMES_SHOWN = 3;
 
 /**
  * The bar's leading words. Pure and exported so the money copy is unit-tested
@@ -154,6 +167,14 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
     : dealing
       ? 1
       : 0;
+  // Nothing to pick from and nothing arriving. Every card the user kept is
+  // `picked` (built) and the rest are skipped, so after a build the deck is
+  // usually EMPTY — and a disabled "Build characters" bar under a "tap to drop
+  // any you don't want" title read as a broken button (owner report
+  // 2026-09-18). The screen changes costume instead: no bar, a title that says
+  // where the cards went, the cast as the way forward.
+  const deckEmpty = deck.length === 0 && writing === 0 && !dealing;
+  const built = (data?.suggestions ?? []).filter((s) => s.status === "picked").length;
 
   function toggle(id: string) {
     setUnpicked((prev) => {
@@ -260,6 +281,59 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
     }
   }
 
+  const handSize = count ?? estimate?.cap ?? null;
+  const dealMicro = estimate && handSize != null ? estimate.priceMicro * handSize : null;
+  // Same pill interaction as Spark's cap picker, but LOCAL: this sets only the
+  // next press's hand size, never the account setting. ONE element, mounted in
+  // the deck header on a live deck and inside the empty block otherwise.
+  const countPills = (
+    <span
+      role="radiogroup"
+      aria-label="How many more suggestions"
+      className="inline-flex h-9 overflow-hidden rounded-full border bg-card/60 pointer-coarse:h-11"
+    >
+      {MORE_COUNTS.filter((n) => n <= (estimate?.cap ?? 0)).map((n) => (
+        <button
+          key={n}
+          type="button"
+          role="radio"
+          aria-checked={handSize === n}
+          disabled={busy}
+          onClick={() => setCount(n)}
+          className={cn(
+            "min-w-9 px-3 text-xs tabular-nums transition-colors touch-manipulation disabled:opacity-50",
+            "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+            handSize === n
+              ? "bg-remix/20 font-semibold text-foreground"
+              : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+          )}
+        >
+          {n}
+        </button>
+      ))}
+    </span>
+  );
+  // The violet "More" — the same costume as the cast page's deal button, so
+  // the one spend both pages share looks the same on both (colour law: violet
+  // = AI generation; the blue is reserved for Build).
+  const moreButton = (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={() => void dealMore()}
+      className={cn(
+        "inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full border border-remix/60 bg-remix/15 px-4 text-[13px] font-semibold text-remix transition-[background-color,border-color,box-shadow] touch-manipulation pointer-coarse:h-11",
+        "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-remix/50",
+        busy ? "opacity-60" : "hover:border-remix hover:bg-remix/25 hover:shadow-[0_0_0_4px_hsl(var(--remix)/0.12)]",
+      )}
+    >
+      {busy ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Sparkles className="size-3.5" aria-hidden />}
+      <span>
+        <DealMoreLabel micro={dealMicro} />
+      </span>
+    </button>
+  );
+
   if (!data) {
     return error ? (
       <p role="alert" className="text-sm text-muted-foreground">
@@ -269,78 +343,42 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
         </Link>
       </p>
     ) : (
-      <p className="text-sm text-muted-foreground">Loading…</p>
+      <IdeaPageSkeleton />
     );
   }
 
+  const castCount = idea?.castCount ?? 0;
+
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <h1 className="text-xl font-bold tracking-tight">
-            Suggestions for your idea — tap to drop any you don’t want
-          </h1>
-          <span className="font-mono text-[11px] text-muted-foreground">
-            {idea?.text ? <>“{idea.text}”</> : <em>pure inspiration — no words</em>}{" "}
-            <Link
-              href={creatorIdeaSparkUrl(ideaRef)}
-              className="underline decoration-border underline-offset-[3px] hover:text-foreground"
-            >
-              edit idea
-            </Link>
-            {/* The way back to what this idea already built (audit §3.6). */}
-            {idea && idea.castCount > 0 ? (
-              <>
-                {" · "}
-                <Link
-                  href={creatorIdeaCastUrl(ideaRef)}
-                  className="underline decoration-border underline-offset-[3px] hover:text-foreground"
-                >
-                  Cast · {idea.castCount} →
-                </Link>
-              </>
-            ) : null}
-          </span>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {/* Same pill interaction as Spark's cap picker, but LOCAL: this sets
-              only the next press's hand size, never the account setting. */}
-          <span
-            role="radiogroup"
-            aria-label="How many more suggestions"
-            className="inline-flex overflow-hidden rounded-[9px] border"
+    <div className="flex flex-col gap-6">
+      <header className="flex flex-col gap-3">
+        <CreatorCrumbs ideaRef={ideaRef} ideaText={idea?.text ?? ""} ideaIsPage />
+        <h1 className="ph-no-capture text-pretty text-[26px] font-bold leading-tight tracking-tight sm:text-[30px]">
+          {idea?.text ? (
+            <>“{idea.text}”</>
+          ) : (
+            <em className="font-medium text-muted-foreground">Pure inspiration — no words</em>
+          )}
+        </h1>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px] text-muted-foreground">
+          <Link
+            href={creatorIdeaSparkUrl(ideaRef)}
+            className="inline-flex items-center gap-1.5 rounded-sm hover:text-foreground hover:underline underline-offset-[3px] pointer-coarse:min-h-11"
           >
-            {MORE_COUNTS.filter((n) => n <= (estimate?.cap ?? 0)).map((n) => (
-              <button
-                key={n}
-                type="button"
-                role="radio"
-                aria-checked={(count ?? estimate?.cap) === n}
-                disabled={busy}
-                onClick={() => setCount(n)}
-                className={cn(
-                  "px-3 py-1.5 text-xs transition-colors disabled:opacity-50 pointer-coarse:min-h-11",
-                  (count ?? estimate?.cap) === n
-                    ? "bg-primary/[0.18] font-semibold text-foreground shadow-[inset_0_0_0_1.5px_hsl(var(--primary))]"
-                    : "bg-card text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {n}
-              </button>
-            ))}
-          </span>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void dealMore()}
-            className="whitespace-nowrap rounded-[9px] border bg-card px-3.5 py-1.5 text-[11.5px] transition-colors hover:bg-accent disabled:opacity-50 pointer-coarse:min-h-11"
-          >
-            <DealMoreLabel
-              micro={estimate ? estimate.priceMicro * (count ?? estimate.cap) : null}
-            />
-          </button>
+            <Pencil className="size-3.5" aria-hidden />
+            Edit idea
+          </Link>
+          {built > 0 ? (
+            <span className="tabular-nums">
+              {built.toLocaleString("en-US")} built
+            </span>
+          ) : null}
         </div>
-      </div>
+      </header>
+
+      {/* The way back to what this idea already built (audit §3.6) — as faces,
+          not a count: a cast strip is what makes a built idea look built. */}
+      {castCount > 0 ? <CastStrip ideaRef={ideaRef} count={castCount} cast={data.cast} /> : null}
 
       {notice ? (
         <CreatorNoticeView
@@ -350,82 +388,299 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
         />
       ) : null}
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        {deck.map((card) => (
-          <SuggestionCard
-            key={card.id}
-            card={card}
-            selected={!unpicked.has(card.id)}
-            onToggle={() => toggle(card.id)}
-          />
-        ))}
-        {Array.from({ length: writing }, (_, i) => (
-          <WritingCard key={`writing-${i}`} index={i} />
-        ))}
-        {!deck.length && !dealing && !writing ? (
-          <p className="text-sm text-muted-foreground sm:col-span-2">
-            No suggestions on this idea right now — deal a hand with “More”.
-          </p>
-        ) : null}
+      {deckEmpty ? (
+        <EmptyDeck
+          built={built}
+          handSize={handSize}
+          dealMicro={dealMicro}
+          buildMicro={buildMicro}
+          busy={busy}
+          countPills={countPills}
+          onDeal={() => void dealMore()}
+          onBuildAsWritten={() => void build({ asWritten: true })}
+        />
+      ) : (
+        <section aria-labelledby="deck-heading" className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+            <div className="flex min-w-0 flex-col gap-1">
+              <h2 id="deck-heading" className="text-lg font-semibold leading-tight tracking-tight">
+                Suggestions
+                {deck.length > 0 ? (
+                  <span className="font-normal tabular-nums text-muted-foreground"> · {deck.length}</span>
+                ) : null}
+              </h2>
+              <p className="text-pretty text-[13px] text-muted-foreground">
+                Every card starts picked. Tap one to drop it, tap again to keep it.
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              {countPills}
+              {moreButton}
+            </div>
+          </div>
+
+          <div className="ph-no-capture grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {deck.map((card) => (
+              <SuggestionCard
+                key={card.id}
+                card={card}
+                selected={!unpicked.has(card.id)}
+                onToggle={() => toggle(card.id)}
+              />
+            ))}
+            {Array.from({ length: writing }, (_, i) => (
+              <WritingCard key={`writing-${i}`} index={i} />
+            ))}
+          </div>
+
+          {shortfall && !dealing ? (
+            <p role="status" className="text-pretty text-[13px] leading-relaxed text-warning">
+              {shortfallSentence(shortfall, data.lastDealFailure)}
+            </p>
+          ) : null}
+
+          {writing > 0 ? (
+            <p aria-live="polite" className="text-[12.5px] text-muted-foreground">
+              The hand is written in parallel and cards fill in as they land. A card that fails is never charged.
+            </p>
+          ) : null}
+
+          {/* §07: the Build bar STICKS to the bottom on every width and the deck
+              scrolls under it — the deck can be long and the bar is the whole
+              point of the screen. Below `lg` it parks above AppNav's mobile tab
+              bar, safe-area aware. */}
+          <div className="sticky bottom-[calc(64px+env(safe-area-inset-bottom))] z-10 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-2xl border bg-card/90 px-4 py-3 shadow-lg backdrop-blur-md lg:bottom-4">
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <div className="flex flex-wrap items-center gap-x-2 text-sm">
+                <span className="font-medium tabular-nums">
+                  {pickedCards.length.toLocaleString("en-US")} of {deck.length.toLocaleString("en-US")} picked
+                </span>
+                {deck.length > 1 ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setUnpicked(pickedCards.length === 0 ? new Set() : new Set(deck.map((c) => c.id)))
+                    }
+                    className="rounded-sm text-xs text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground pointer-coarse:min-h-11"
+                  >
+                    {pickedCards.length === 0 ? "Keep all" : "Drop all"}
+                  </button>
+                ) : null}
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void build({ asWritten: true })}
+                className="w-fit rounded-sm text-left text-xs text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground disabled:opacity-50 pointer-coarse:min-h-11"
+              >
+                {/* The §02 escape hatch. It STARTS A PAID BUILD from the raw idea —
+                    lead with the verb and point forward: the old "← none of these"
+                    wore a back-link costume, and its tap charged the build price and
+                    opened a sheet already writing (a real owner-reported misread). */}
+                Build my idea as written instead
+                {buildMicro == null ? null : (
+                  <>
+                    {" "}
+                    · est. <Price micro={buildMicro} />
+                  </>
+                )}{" "}
+                →
+              </button>
+            </div>
+            <Button
+              type="button"
+              disabled={busy || pickedCards.length === 0}
+              onClick={() => void build({ suggestionRefs: pickedCards.map((c) => c.id) })}
+              className="h-auto rounded-[11px] px-6 py-3 text-sm font-semibold shadow-[0_10px_30px_hsl(var(--primary)/0.3)]"
+            >
+              {/* ONE inline child: the Button is a flex container, and whitespace-only
+                  text nodes between flex items collapse. */}
+              <span>
+                {buildBarLead(pickedCards.map((c) => c.name))}
+                {buildMicro != null && pickedCards.length > 0 ? (
+                  <>
+                    {" "}
+                    · est. <Price micro={buildMicro * pickedCards.length} /> →
+                  </>
+                ) : null}
+              </span>
+            </Button>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
+
+/** The header + a three-card grid, so the page keeps its shape while the read
+ *  is in flight instead of collapsing to one word. */
+function IdeaPageSkeleton() {
+  return (
+    <div aria-busy className="flex flex-col gap-6 motion-reduce:[&_*]:animate-none">
+      <span className="sr-only">Loading…</span>
+      <div className="flex flex-col gap-3">
+        <span className="h-3 w-40 animate-pulse rounded bg-muted" />
+        <span className="h-8 w-3/4 animate-pulse rounded bg-muted" />
+        <span className="h-3 w-24 animate-pulse rounded bg-muted" />
       </div>
-
-      {shortfall && !dealing ? (
-        <p role="status" className="font-mono text-[10.5px] leading-relaxed text-warning">
-          {shortfallSentence(shortfall, data.lastDealFailure)}
-        </p>
-      ) : null}
-
-      <span className="font-mono text-[10px] leading-relaxed text-muted-foreground">
-        the hand is written in parallel and cards fill in as they land; a card that fails is
-        never charged; “More” keeps dealing
-      </span>
-
-      {/* §07: on a phone the Build bar STICKS to the bottom and the card scrolls
-          under it — the deck can be long and the bar is the whole point of the
-          screen. Same shape the character form's save bar already uses: parked
-          above AppNav's mobile tab bar, safe-area aware, and plain flow again
-          from `sm` up. The `-mx-6 px-6` bleed matches this card's own padding
-          (character-creator.tsx), so the bar spans the card edge to edge. */}
-      <div className="sticky bottom-[calc(64px+env(safe-area-inset-bottom))] z-10 -mx-6 flex flex-wrap items-center gap-3 border-t bg-card/95 px-6 py-3 backdrop-blur-sm sm:static sm:mx-0 sm:bg-transparent sm:px-0 sm:pt-4 sm:backdrop-blur-none">
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void build({ asWritten: true })}
-          className="text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground disabled:opacity-50 pointer-coarse:min-h-11"
-        >
-          {/* The §02 escape hatch. It STARTS A PAID BUILD from the raw idea —
-              lead with the verb and point forward: the old "← none of these"
-              wore a back-link costume, and its tap charged the build price and
-              opened a sheet already writing (a real owner-reported misread). */}
-          Build my idea as written instead
-          {buildMicro == null ? null : (
-            <>
-              {" "}
-              · est. <Price micro={buildMicro} />
-            </>
-          )}{" "}
-          →
-        </button>
-        <Button
-          type="button"
-          disabled={busy || pickedCards.length === 0}
-          onClick={() => void build({ suggestionRefs: pickedCards.map((c) => c.id) })}
-          className="ml-auto h-auto rounded-[11px] px-6 py-3 text-sm font-semibold shadow-[0_10px_30px_hsl(var(--primary)/0.3)]"
-        >
-          {/* ONE inline child: the Button is a flex container, and whitespace-only
-              text nodes between flex items collapse. */}
-          <span>
-            {buildBarLead(pickedCards.map((c) => c.name))}
-            {buildMicro != null && pickedCards.length > 0 ? (
-              <>
-                {" "}
-                · est. <Price micro={buildMicro * pickedCards.length} /> →
-              </>
-            ) : null}
-          </span>
-        </Button>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {[0, 1, 2].map((i) => (
+          <span key={i} className="h-40 animate-pulse rounded-xl border bg-card/40" />
+        ))}
       </div>
     </div>
+  );
+}
+
+/**
+ * The idea's cast, as faces: stacked avatars, the first few names, and ONE
+ * door to the cast page. It is the whole row that links, so the name of the
+ * link reads "Cast · N — Hester, Sander … Open the cast".
+ */
+function CastStrip({
+  ideaRef,
+  count,
+  cast,
+}: {
+  ideaRef: string;
+  count: number;
+  cast: CreatorCastMemberWire[];
+}) {
+  const names = cast.map((m) => m.name).filter(Boolean);
+  const shown = names.slice(0, CAST_NAMES_SHOWN);
+  const rest = names.length - shown.length;
+  const faces = cast.slice(0, 5);
+  return (
+    <Link
+      href={creatorIdeaCastUrl(ideaRef)}
+      className="group flex items-center gap-3.5 rounded-2xl border bg-card/60 px-4 py-3 transition-colors hover:border-primary/40 hover:bg-card focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+    >
+      {faces.length > 0 ? (
+        <span className="flex shrink-0 -space-x-3">
+          {faces.map((m) =>
+            m.avatarPath ? (
+              // eslint-disable-next-line @next/next/no-img-element -- /api/avatars/<cardId> is a withUser-gated route
+              <img
+                key={m.memberRef}
+                src={m.avatarPath}
+                alt=""
+                width={36}
+                height={36}
+                className="size-9 rounded-full border-2 border-background object-cover"
+              />
+            ) : (
+              <span
+                key={m.memberRef}
+                aria-hidden
+                className="flex size-9 items-center justify-center rounded-full border-2 border-background bg-muted text-xs font-semibold text-muted-foreground"
+              >
+                {m.name.charAt(0)}
+              </span>
+            ),
+          )}
+        </span>
+      ) : null}
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="text-sm font-semibold">
+          Cast · <span className="tabular-nums">{count.toLocaleString("en-US")}</span>
+        </span>
+        {shown.length > 0 ? (
+          <span className="ph-no-capture truncate text-[12.5px] text-muted-foreground">
+            {shown.join(", ")}
+            {rest > 0 ? ` and ${rest.toLocaleString("en-US")} more` : ""}
+          </span>
+        ) : null}
+      </span>
+      <span className="shrink-0 text-[13px] font-medium text-primary transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none">
+        Open the cast →
+      </span>
+    </Link>
+  );
+}
+
+/**
+ * The deck with nothing in it. After a build every kept card is `picked` and
+ * the rest are `skipped`, so this is the NORMAL state of a built idea, not an
+ * error — and what a built idea is FOR is dealing the next hand. So the deal
+ * is the one blue action here, with the hand-size pills beside it and the
+ * price in the button (design §01: the price sits in the button, never a
+ * dialog after). The as-written build is the quiet door; the cast strip above
+ * is the other.
+ */
+function EmptyDeck({
+  built,
+  handSize,
+  dealMicro,
+  buildMicro,
+  busy,
+  countPills,
+  onDeal,
+  onBuildAsWritten,
+}: {
+  built: number;
+  handSize: number | null;
+  dealMicro: number | null;
+  buildMicro: number | null;
+  busy: boolean;
+  countPills: React.ReactNode;
+  onDeal: () => void;
+  onBuildAsWritten: () => void;
+}) {
+  return (
+    <section className="flex flex-col items-center gap-5 rounded-2xl border border-dashed bg-card/40 px-6 py-10 text-center sm:py-14">
+      <span
+        aria-hidden
+        className="flex size-12 items-center justify-center rounded-full border border-remix/40 bg-remix/15 text-remix"
+      >
+        <Sparkles className="size-5" />
+      </span>
+      <div className="flex max-w-md flex-col gap-1.5">
+        <h2 className="text-pretty text-lg font-semibold leading-tight tracking-tight">
+          {built > 0 ? "Every suggestion here is built" : "No suggestions on this idea yet"}
+        </h2>
+        <p className="text-pretty text-sm leading-relaxed text-muted-foreground">
+          {built > 0
+            ? `All ${built.toLocaleString("en-US")} ${built === 1 ? "suggestion you kept is" : "suggestions you kept are"} in the cast. Deal a fresh hand to meet more.`
+            : "Deal a hand of suggestions to get started, or build the idea exactly as written."}
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center justify-center gap-3">
+        <Button
+          type="button"
+          disabled={busy || dealMicro == null}
+          onClick={onDeal}
+          className="h-auto rounded-[11px] px-6 py-3 text-sm font-semibold shadow-[0_10px_30px_hsl(var(--primary)/0.3)]"
+        >
+          <span>
+            {busy
+              ? "Dealing…"
+              : handSize == null
+                ? "Suggest more characters →"
+                : (
+                  <>
+                    Suggest {handSize} more <RoughPrice micro={dealMicro ?? 0} /> →
+                  </>
+                )}
+          </span>
+        </Button>
+        {countPills}
+      </div>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={onBuildAsWritten}
+        className="rounded-sm text-[13px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground disabled:opacity-50 pointer-coarse:min-h-11"
+      >
+        Build my idea as written
+        {buildMicro == null ? null : (
+          <>
+            {" "}
+            · est. <Price micro={buildMicro} />
+          </>
+        )}{" "}
+        →
+      </button>
+    </section>
   );
 }
 
@@ -444,36 +699,41 @@ function SuggestionCard({
       onClick={onToggle}
       aria-pressed={selected}
       className={cn(
-        "relative flex flex-col gap-2 rounded-xl border p-4 text-left transition-colors",
+        "group relative flex w-full flex-col gap-2 rounded-xl border p-4 text-left transition-[background-color,border-color,opacity,box-shadow] touch-manipulation",
+        "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
         selected
-          ? "border-[1.5px] border-primary bg-primary/[0.07] shadow-[0_0_0_3px_hsl(var(--primary)/0.12)]"
-          : "bg-card hover:bg-accent/40",
+          ? "border-primary/50 bg-primary/[0.06] hover:border-primary/80 hover:bg-primary/[0.1]"
+          : "border-dashed bg-transparent opacity-60 hover:bg-accent/40 hover:opacity-90",
       )}
     >
       <span
         aria-hidden
         className={cn(
-          "absolute right-3 top-3 flex size-[21px] items-center justify-center rounded-[7px] text-[11px]",
+          "absolute right-3 top-3 flex size-[22px] items-center justify-center rounded-full transition-colors",
           selected
             ? "bg-primary text-primary-foreground"
-            : "border-[1.5px] border-border bg-card",
+            : "border-[1.5px] border-muted-foreground/50 bg-transparent",
         )}
       >
-        {selected ? "✓" : ""}
+        {selected ? <Check className="size-3.5" strokeWidth={3} /> : null}
       </span>
-      <span className="pr-8 text-[15.5px] font-bold">{card.name}</span>
-      <span className="text-xs italic text-muted-foreground">{card.hook}</span>
-      <span className="text-[12.5px] leading-relaxed text-foreground/80">{card.blurb}</span>
-      <span className="flex flex-wrap gap-1.5">
-        {card.tags.map((tag) => (
-          <span
-            key={tag}
-            className="rounded-full border bg-card px-2.5 py-0.5 font-mono text-[10px] text-muted-foreground"
-          >
-            {tag}
-          </span>
-        ))}
+      <span className={cn("pr-8 text-[15.5px] font-semibold leading-snug", selected ? "" : "text-muted-foreground")}>
+        {card.name}
       </span>
+      <span className="text-pretty text-[13px] italic leading-snug text-foreground/85">{card.hook}</span>
+      <span className="text-pretty text-[12.5px] leading-relaxed text-muted-foreground">{card.blurb}</span>
+      {card.tags.length > 0 ? (
+        <span className="flex flex-wrap gap-1.5 pt-0.5">
+          {card.tags.map((tag) => (
+            <span
+              key={tag}
+              className="rounded-full border bg-background/40 px-2.5 py-0.5 text-[11px] text-muted-foreground"
+            >
+              {tag}
+            </span>
+          ))}
+        </span>
+      ) : null}
     </button>
   );
 }
@@ -488,13 +748,14 @@ function WritingCard({ index }: { index: number }) {
     <div
       aria-label="suggestion writing"
       style={{ animationDelay: `${delay}ms` }}
-      // self-start: a seat keeps its own small height instead of stretching to
-      // match a long card beside it in the same grid row.
-      className="flex flex-col gap-2.5 self-start rounded-xl border border-dashed bg-card/40 p-4"
+      className="flex flex-col gap-2.5 rounded-xl border border-dashed bg-card/40 p-4 motion-reduce:[&_*]:animate-none"
     >
-      <span className="font-mono text-[10px] text-muted-foreground">writing…</span>
+      <span className="inline-flex items-center gap-1.5 text-xs text-warning">
+        <Loader2 className="size-3 animate-spin" aria-hidden />
+        writing…
+      </span>
       <span
-        className="h-2.5 w-2/5 animate-pulse rounded bg-muted-foreground/25"
+        className="h-3 w-2/5 animate-pulse rounded bg-muted-foreground/25"
         style={{ animationDelay: `${delay}ms` }}
       />
       <span

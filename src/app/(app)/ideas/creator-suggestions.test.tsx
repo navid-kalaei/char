@@ -46,15 +46,15 @@ const KEY = `/api/ideas/${IDEA_REF}`;
 const PRICE = 1_400;
 const BUILD_PRICE = 34_000;
 
-function card(id: string, name: string) {
+function card(id: string, name: string, status: "dealt" | "picked" = "dealt") {
   return {
     id,
     name,
     hook: `${name} hook`,
     blurb: `${name} blurb`,
     tags: ["a"],
-    status: "dealt" as const,
-    memberRef: null,
+    status,
+    memberRef: status === "picked" ? `m-${id}` : null,
   };
 }
 
@@ -89,6 +89,9 @@ function wire(
 // The Build BAR, as distinct from the as-written escape hatch (which now also
 // leads with "Build" — it is a build action and must read as one).
 const bar = () => screen.getByRole("button", { name: /^build(?! my idea)/i });
+// The deal button: "More" beside the title on a live deck, the primary
+// "Suggest N more" inside the block on an empty one — same tap either way.
+const more = () => screen.getByRole("button", { name: /^(more|suggest .* more)/i });
 
 beforeEach(() => {
   apiSend.mockReset();
@@ -159,7 +162,7 @@ describe("cards stream in", () => {
     wire([], { dealing: false });
     apiSend.mockResolvedValue({ deal: { id: "d1", cap: 6 }, estimate: {} });
     const { rerender } = render(<CreatorSuggestions ideaRef={IDEA_REF} />);
-    fireEvent.click(screen.getByRole("button", { name: /^More/ }));
+    fireEvent.click(more());
 
     // All six seats are there from the tap — before the poll even reports dealing.
     await waitFor(() => expect(screen.getAllByLabelText(/suggestion writing/i)).toHaveLength(6));
@@ -181,7 +184,7 @@ describe("cards stream in", () => {
     apiSend.mockResolvedValue({ deal: { id: "d2", cap: 2 }, estimate: {} });
     render(<CreatorSuggestions ideaRef={IDEA_REF} />);
     fireEvent.click(screen.getByRole("radio", { name: "2" }));
-    fireEvent.click(screen.getByRole("button", { name: /^More/ }));
+    fireEvent.click(more());
 
     await waitFor(() => expect(screen.getAllByLabelText(/suggestion writing/i)).toHaveLength(2));
     const calls = apiSend.mock.calls as [string, string, unknown][];
@@ -194,7 +197,7 @@ describe("cards stream in", () => {
     wire([]);
     apiSend.mockResolvedValue({ deal: { id: "d3", cap: 6 }, estimate: {} });
     render(<CreatorSuggestions ideaRef={IDEA_REF} />);
-    fireEvent.click(screen.getByRole("button", { name: /^More/ }));
+    fireEvent.click(more());
 
     await waitFor(() => expect(screen.getAllByLabelText(/suggestion writing/i)).toHaveLength(6));
     const calls = apiSend.mock.calls as [string, string, unknown][];
@@ -209,7 +212,7 @@ describe("cards stream in", () => {
     wire([card("s1", "Maren")]);
     apiSend.mockResolvedValue({ deal: { id: "d4", cap: 4 }, estimate: {} });
     const { rerender } = render(<CreatorSuggestions ideaRef={IDEA_REF} />);
-    fireEvent.click(screen.getByRole("button", { name: /^More/ }));
+    fireEvent.click(more());
     await waitFor(() => expect(screen.getAllByLabelText(/suggestion writing/i)).toHaveLength(4));
 
     wire([card("s1", "Maren"), card("s2", "Ilya")], { dealing: true });
@@ -228,7 +231,7 @@ describe("cards stream in", () => {
     wire([card("s1", "Maren")]);
     apiSend.mockResolvedValue({ deal: { id: "d4b", cap: 4 }, estimate: {} });
     const { rerender } = render(<CreatorSuggestions ideaRef={IDEA_REF} />);
-    fireEvent.click(screen.getByRole("button", { name: /^More/ }));
+    fireEvent.click(more());
     await waitFor(() => expect(screen.getAllByLabelText(/suggestion writing/i)).toHaveLength(4));
     wire([card("s1", "Maren"), card("s2", "Ilya")], { dealing: true });
     rerender(<CreatorSuggestions ideaRef={IDEA_REF} />);
@@ -249,7 +252,7 @@ describe("cards stream in", () => {
     wire([card("s1", "Maren")]);
     apiSend.mockResolvedValue({ deal: { id: "d5", cap: 2 }, estimate: {} });
     const { rerender } = render(<CreatorSuggestions ideaRef={IDEA_REF} />);
-    fireEvent.click(screen.getByRole("button", { name: /^More/ }));
+    fireEvent.click(more());
     await waitFor(() => expect(screen.getAllByLabelText(/suggestion writing/i)).toHaveLength(2));
 
     wire([card("s1", "Maren")], { dealing: true });
@@ -260,6 +263,23 @@ describe("cards stream in", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(/None of that hand landed/);
     // And the card that was already there never moved.
     expect(screen.getByText("Maren")).toBeInTheDocument();
+  });
+
+  // 15 preselected cards and a user who wants two = 13 taps. "Drop all" is
+  // the bulk unpick; it flips to "Keep all" at zero. Both are LOCAL (the
+  // inverted set), so a card that lands later is still picked by default.
+  it("Drop all unpicks the deck; Keep all restores it", () => {
+    wire([card("s1", "Maren"), card("s2", "Ilya"), card("s3", "Edda")]);
+    render(<CreatorSuggestions ideaRef={IDEA_REF} />);
+    expect(screen.getByText(/3 of 3 picked/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /drop all/i }));
+    expect(screen.getByText(/0 of 3 picked/)).toBeInTheDocument();
+    expect(bar()).toBeDisabled();
+    fireEvent.click(screen.getByText("Maren")); // one back in, by hand
+    expect(bar()).toHaveTextContent(/Build Maren/);
+    fireEvent.click(screen.getByRole("button", { name: /drop all/i }));
+    fireEvent.click(screen.getByRole("button", { name: /keep all/i }));
+    expect(bar()).toHaveTextContent(/Build 3 characters/);
   });
 
   it("picks a card that lands mid-deal, and keeps an unpick unpicked", () => {
@@ -339,5 +359,54 @@ describe("committing to a build", () => {
     );
     expect(push).not.toHaveBeenCalled();
     expect(bar()).toHaveTextContent(/Build Maren/); // the pick survived
+  });
+});
+
+// After a build every kept card is `picked` and the rest `skipped`, so the deck
+// is EMPTY on a built idea — the normal state, not an error. It used to keep
+// the pick-from-the-deck costume: a disabled "Build characters" bar under
+// "tap to drop any you don't want" (owner report 2026-09-18: "the build button
+// is disabled — why?").
+describe("an empty deck changes costume instead of disabling the bar", () => {
+  it("all built: no Build bar, the title says so, the cast is the way forward", () => {
+    wire([card("s1", "Maren", "picked")], { castCount: 1 });
+    render(<CreatorSuggestions ideaRef={IDEA_REF} />);
+    expect(screen.queryByRole("button", { name: /^build(?! my idea)/i })).toBeNull();
+    // The h1 is the IDEA (the page's hero); the deck's state is the section title.
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/melancholy lighthouse keeper/);
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(/every suggestion here is built/i);
+    // ONE cast door — the strip of faces under the title — never two.
+    expect(screen.getByRole("link", { name: /cast · 1/i })).toHaveAttribute(
+      "href",
+      `/ideas/${IDEA_REF}/cast`,
+    );
+    // The escape hatch survives, priced.
+    expect(screen.getByRole("button", { name: /build my idea as written/i })).toBeEnabled();
+    // Dealing is the primary: priced from the pills' hand size, and a tap deals.
+    const deal = screen.getByRole("button", { name: /suggest 6 more/i });
+    expect(deal).toBeEnabled();
+    fireEvent.click(screen.getByRole("radio", { name: "2" }));
+    expect(screen.getByRole("button", { name: /suggest 2 more/i })).toBeInTheDocument();
+    apiSend.mockResolvedValueOnce({ deal: { cap: 2 } });
+    fireEvent.click(screen.getByRole("button", { name: /suggest 2 more/i }));
+    expect(apiSend).toHaveBeenCalledWith("POST", `/api/ideas/${IDEA_REF}/deal`, { count: 2 }, expect.anything(), expect.anything());
+    // The tap holds seats: the deck is no longer "empty", so the grid is back.
+    expect(screen.getAllByLabelText("suggestion writing")).toHaveLength(2);
+  });
+
+  it("never dealt: no bar, no cast door, the as-written build still offered", () => {
+    wire([]);
+    render(<CreatorSuggestions ideaRef={IDEA_REF} />);
+    expect(screen.queryByRole("button", { name: /^build(?! my idea)/i })).toBeNull();
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(/no suggestions on this idea yet/i);
+    expect(screen.queryByRole("link", { name: /cast ·/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /build my idea as written/i })).toBeEnabled();
+  });
+
+  it("a deal in flight is not an empty deck — the placeholder and the bar stay", () => {
+    wire([], { dealing: true });
+    render(<CreatorSuggestions ideaRef={IDEA_REF} />);
+    expect(screen.getByLabelText("suggestion writing")).toBeInTheDocument();
+    expect(bar()).toBeDisabled();
   });
 });
