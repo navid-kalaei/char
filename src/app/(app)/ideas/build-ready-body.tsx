@@ -12,6 +12,7 @@ import { applyTemplating } from "@/lib/prompts/templating";
 import { cn } from "@/lib/utils";
 import type { CreatorBuildDetailWire } from "@/lib/characters/creator-schema";
 import { possessive } from "./build-portrait-rail";
+import { CAST_NAME } from "./portrait-painting";
 
 type ReadyCharacter = CreatorBuildDetailWire["character"];
 
@@ -36,9 +37,7 @@ export function BuildReadyHeader({
             name, so they ride its BASELINE (centring 12.5px text against a
             25px heading is what makes a subtitle read as a second title). */}
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-3.5 gap-y-0.5">
-          <h2 className="text-balance text-[22px] font-bold leading-tight tracking-[-0.01em] sm:text-[25px]">
-            {c.name}
-          </h2>
+          <h2 className={CAST_NAME}>{c.name}</h2>
           {facts ? <p className="text-[12.5px] text-muted-foreground">{facts}</p> : null}
         </div>
         {actions}

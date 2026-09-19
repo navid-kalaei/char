@@ -31,6 +31,14 @@ import { type CreatorBuildDetailWire } from "@/lib/characters/creator-schema";
 import type { GeneratedImageView } from "@/lib/validators";
 import { BuildReadyBody, BuildReadyHeader } from "./build-ready-body";
 import { BuildReadyPortrait } from "./build-ready-portrait";
+import {
+  CAST_ACTION_BAR,
+  CAST_ACTION_CELL,
+  CAST_BODY_CELL,
+  CAST_GRID,
+  CAST_HEADER_CELL,
+  CAST_PORTRAIT_CELL,
+} from "./portrait-painting";
 
 const QUIET_DOOR =
   "flex min-h-9 items-center gap-1.5 rounded-[10px] px-2 text-[12.5px] font-medium text-foreground/80 transition-colors hover:bg-muted/60 hover:text-foreground pointer-coarse:min-h-11";
@@ -117,10 +125,13 @@ export function BuildReady({
   return (
     // §07/§3.10: on a phone the portrait sits beside the WHO block (half the row —
     // never smaller than the name) and the prose runs full width under both;
-    // from `sm` the portrait is a fixed column beside everything.
-    <div className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-[300px_minmax(0,1fr)] sm:gap-x-6">
+    // from `sm` the portrait is a fixed column beside everything. The grid is
+    // the ONE cast-card geometry (portrait-painting.tsx) — the writing card and
+    // the landing skeleton are the same cells, so a build landing changes what
+    // each cell shows and nothing else.
+    <div className={CAST_GRID}>
       <BuildReadyPortrait
-        className="self-start sm:row-span-3"
+        className={CAST_PORTRAIT_CELL}
         detail={detail}
         characterRef={characterRef}
         images={images}
@@ -131,22 +142,16 @@ export function BuildReady({
         sheetHref={sheetHref}
         notice={notice}
       />
-      <BuildReadyHeader character={c} className="sm:col-start-2" actions={actions} />
-      <BuildReadyBody
-        character={c}
-        userName={viewer.personaName}
-        className="col-span-2 sm:col-span-1 sm:col-start-2"
-      />
+      <BuildReadyHeader character={c} className={CAST_HEADER_CELL} actions={actions} />
+      <BuildReadyBody character={c} userName={viewer.personaName} className={CAST_BODY_CELL} />
 
-      {/* A grid child, so its sticky range is the WHOLE card: on a phone it
-          parks above AppNav's tab bar (the sheet's bar, same offsets) for as
-          long as this card is on screen; ordinary flow from `sm`. */}
-      <div className="sticky bottom-[calc(64px+env(safe-area-inset-bottom))] z-10 col-span-2 -mx-1 rounded-xl bg-card/95 p-1 backdrop-blur-sm sm:static sm:col-span-1 sm:col-start-2 sm:mx-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none">
+      <div className={CAST_ACTION_CELL}>
         <Link
           href={chatUrl(characterRef)}
           className={cn(
             buttonVariants({ size: "lg" }),
-            "h-auto w-full rounded-xl py-3.5 text-[15px] font-semibold shadow-[0_10px_30px_hsl(var(--primary)/0.3)]",
+            CAST_ACTION_BAR,
+            "shadow-[0_10px_30px_hsl(var(--primary)/0.3)]",
           )}
         >
           {/* On a phone the bar is sticky, so at a card boundary two of them

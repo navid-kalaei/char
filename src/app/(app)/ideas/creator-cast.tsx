@@ -26,6 +26,7 @@ import Link from "next/link";
 import { Loader2, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
+import { buttonVariants } from "@/components/ui/button";
 import {
   BuildStageStrip,
   buildRunningPhrase,
@@ -59,12 +60,22 @@ import { SectionFailed } from "./build-section-card";
 import { BuildReady } from "./build-ready";
 import { useBuildSheet } from "./use-build-sheet";
 import {
+  CAST_ACTION_BAR,
+  CAST_ACTION_CELL,
+  CAST_ARTWORK,
+  CAST_BODY_CELL,
   CAST_CARD,
+  CAST_GRID,
+  CAST_HEADER_CELL,
+  CAST_NAME,
+  CAST_PORTRAIT_CELL,
   CastPageSkeleton,
   PORTRAIT_SLOW_MS,
   PaintingPortrait,
+  ProseBones,
   ReadyCardSkeleton,
   SLOW_SENTENCE,
+  StripBones,
   useElapsedPast,
 } from "./portrait-painting";
 
@@ -406,9 +417,14 @@ function WritingMemberBody({
   const portraitSince = member.sections.portrait?.at;
   const slow = useElapsedPast(painting ? portraitSince : undefined, PORTRAIT_SLOW_MS);
   const name = member.name || "New character";
+  // The Ready card's grid, cell for cell (portrait-painting.tsx): the portrait
+  // seat, the name seat, the body seat (the stage strip, where the prose will
+  // be) and the action seat (the sheet door, where "Start chat" will be). When
+  // the build lands each seat changes what it holds; the card keeps its
+  // shape, its column widths and its name size.
   return (
-    <div className="flex flex-row gap-4 sm:gap-6">
-      <div className="w-1/3 max-w-[200px] flex-none sm:w-1/4">
+    <div className={CAST_GRID}>
+      <div className={cn("flex flex-col gap-2", CAST_PORTRAIT_CELL)}>
         {member.avatarPath ? (
           // eslint-disable-next-line @next/next/no-img-element -- /api/avatars/<cardId> is a withUser-gated route
           <img
@@ -416,12 +432,12 @@ function WritingMemberBody({
             alt=""
             width={300}
             height={400}
-            className="aspect-[3/4] w-full rounded-[11px] border object-cover object-top"
+            className={cn(CAST_ARTWORK, "object-cover object-top")}
           />
         ) : painting ? (
-          <PaintingPortrait since={portraitSince} canChat={false} />
+          <PaintingPortrait since={portraitSince} canChat={false} className="rounded-[13px]" />
         ) : (
-          <div className="flex aspect-[3/4] w-full items-center justify-center rounded-[11px] border-[1.5px] border-dashed bg-[radial-gradient(ellipse_at_50%_30%,hsl(var(--muted))_0%,transparent_75%)]">
+          <div className="flex aspect-[3/4] w-full items-center justify-center rounded-[13px] border-[1.5px] border-dashed bg-[radial-gradient(ellipse_at_50%_30%,hsl(var(--muted))_0%,transparent_75%)]">
             <span
               className={cn(
                 "flex flex-col items-center gap-2 px-2 text-center text-[12px] font-medium leading-snug",
@@ -441,46 +457,67 @@ function WritingMemberBody({
             </span>
           </div>
         )}
+        {/* The candidate strip's seat (the Ready card's permanent row) — held
+            only while the portrait is actually coming, like ProseBones. */}
+        {writing || painting ? <StripBones /> : null}
       </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-        <div className="flex flex-col gap-1">
-          <span className="truncate text-[19px] font-bold leading-tight">{name}</span>
-          {member.hook ? (
-            <span className="line-clamp-2 text-[12px] italic leading-snug text-muted-foreground">
-              {member.hook}
+
+      <div className={cn("flex min-w-0 flex-col gap-2", CAST_HEADER_CELL)}>
+        {/* h2, like the Ready card: each card is a section of "Your cast". */}
+        <h2 className={CAST_NAME}>{name}</h2>
+        {member.hook ? (
+          // The hook sits where the age · pronouns annotation will.
+          <p className="line-clamp-2 text-[12.5px] italic leading-snug text-muted-foreground">
+            {member.hook}
+          </p>
+        ) : null}
+      </div>
+
+      <div className={cn("flex min-w-0 flex-col gap-4", CAST_BODY_CELL)}>
+        <div className="flex flex-col gap-2.5">
+          <BuildStageStrip sections={member.sections} caption={writing} />
+          {writing || stuck ? null : painting ? (
+            <span role="status" className="text-[12px] leading-snug text-muted-foreground">
+              {slow
+                ? `${SLOW_SENTENCE} for the portrait — the character is written; read them on the sheet meanwhile.`
+                : "Written — the portrait is still painting. Read them on the sheet meanwhile."}
             </span>
-          ) : null}
+          ) : (
+            <span className="text-[12px] leading-snug text-muted-foreground">
+              Draft — open the sheet to finish it.
+            </span>
+          )}
         </div>
-        <BuildStageStrip sections={member.sections} caption={writing} />
-        {writing || stuck ? null : painting ? (
-          <span role="status" className="text-[12px] leading-snug text-muted-foreground">
-            {slow
-              ? `${SLOW_SENTENCE} for the portrait — the character is written; read them on the sheet meanwhile.`
-              : "Written — the portrait is still painting. Read them on the sheet meanwhile."}
-          </span>
-        ) : (
-          <span className="text-[12px] leading-snug text-muted-foreground">
-            Draft — open the sheet to finish it.
-          </span>
-        )}
-        <div className="mt-auto pt-1">
-          <Link
-            href={sheetHref}
-            className={cn(
-              "inline-flex items-center gap-1.5 rounded-[10px] border px-4 py-2 text-[13px] font-medium transition-colors pointer-coarse:min-h-11",
-              // The way forward is never the destructive palette (audit §3.8).
-              stuck
-                ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/20"
-                : "bg-background/40 text-foreground/80 hover:bg-muted/60 hover:text-foreground",
-            )}
-          >
+        {/* The prose's seat, held at the prose's size while it is coming. An
+            abandoned or stalled draft holds nothing: a shimmer on a card that
+            will not move is a lie (rule 13's sibling). */}
+        {writing || painting ? <ProseBones /> : null}
+      </div>
+
+      {/* The action seat. Quiet (outline) while there is nothing to start; the
+          same bar turns into the blue "Start chat" when the build lands. */}
+      <div className={CAST_ACTION_CELL}>
+        <Link
+          href={sheetHref}
+          className={cn(
+            buttonVariants({ variant: "outline", size: "lg" }),
+            CAST_ACTION_BAR,
+            // The way forward is never the destructive palette (audit §3.8).
+            stuck
+              ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/20 hover:text-primary"
+              : "bg-background/40 text-foreground/80 hover:bg-muted/60 hover:text-foreground",
+          )}
+        >
+          {/* ONE span: the bar is inline-flex, and bare text beside a node
+              becomes its own flex item whose edge spaces collapse. */}
+          <span>
             {stuck
-              ? "open the sheet →"
+              ? "Open the sheet →"
               : painting
-                ? "read their sheet →"
-                : "open the sheet — watch & edit →"}
-          </Link>
-        </div>
+                ? "Read their sheet →"
+                : "Open the sheet — watch & edit →"}
+          </span>
+        </Link>
       </div>
     </div>
   );

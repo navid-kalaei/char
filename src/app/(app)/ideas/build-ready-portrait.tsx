@@ -27,7 +27,7 @@ import {
 } from "@/lib/characters/creator-schema";
 import type { GeneratedImageView } from "@/lib/validators";
 import { BatchShortNotice, OrderPortraitsButton, waitingLabel } from "./build-portrait-rail";
-import { PaintingPortrait } from "./portrait-painting";
+import { CAST_ARTWORK, CAST_STRIP, PaintingPortrait } from "./portrait-painting";
 
 const LIGHTBOX_PILL =
   "rounded-full border border-white/20 bg-white/10 px-4 py-2 text-[13px] font-medium text-white backdrop-blur-xs transition-colors hover:bg-white/20 disabled:opacity-70 disabled:hover:bg-white/10";
@@ -83,7 +83,7 @@ export function BuildReadyPortrait({
               src={c.avatarUrl}
               name={c.name}
               fallback={c.name.slice(0, 2).toUpperCase()}
-              className="aspect-[3/4] w-full rounded-[13px] border shadow-[0_16px_40px_rgba(0,0,0,0.45)]"
+              className={CAST_ARTWORK}
               gallery={
                 images.length > 1
                   ? {
@@ -147,8 +147,11 @@ export function BuildReadyPortrait({
             </div>
           )
         )}
-        {/* The picker IS the portrait's lightbox — no artwork, no picker. */}
-        {c.avatarUrl && (images.length > 1 || batchRendering) ? (
+        {/* The picker IS the portrait's lightbox — no artwork, no picker. With
+            artwork the strip is ALWAYS there (one tile for one portrait): it
+            used to mount on the first "↻ 2 more" tap and shove the card
+            ~100px taller (see CAST_STRIP). */}
+        {c.avatarUrl ? (
           <PortraitStrip
             images={images}
             avatarHash={c.avatarHash}
@@ -198,12 +201,11 @@ export function BuildReadyPortrait({
 /** How many tiles the strip shows. Four fills the artwork's width at a legible
  *  size; past that a candidate is a smudge, so the rest live behind `+N`. */
 const STRIP_TILES = 4;
-/** ONE strip height for every card — the tiles crop to it rather than the strip
- *  growing with the count, so a member with 3 portraits and one with 42 end
- *  their column in the same place (the pill this replaced did not). */
-const STRIP_HEIGHT = "h-[92px]";
+// `max-w-[71px]`: four tiles fill the 300px artwork width at 71px each, and
+// `flex-1` alone let ONE tile stretch to all 300px — a wide crop of the same
+// face under the portrait. Tiles shrink on a phone, never grow past a thumb.
 const TILE =
-  "relative min-w-0 flex-1 overflow-hidden rounded-[7px] border bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
+  "relative min-w-0 max-w-[71px] flex-1 overflow-hidden rounded-[7px] border bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
 
 /**
  * The other candidates, under the artwork: a full-width row of tiles that open
@@ -238,7 +240,10 @@ function PortraitStrip({
   const rest = images.length - thumbs.length;
 
   return (
-    <div className={cn("flex gap-1.5", STRIP_HEIGHT)}>
+    // ONE strip height for every card (CAST_STRIP) — the tiles crop to it rather
+    // than the strip growing with the count, so a member with 3 portraits and
+    // one with 42 end their column in the same place.
+    <div data-cast-strip className={cn("flex gap-1.5", CAST_STRIP)}>
       {/* The house order for every picker strip in the app: the ones arriving,
           then the ones here, then the door to all of them. "+N" holds the
           terminator seat — it used to sit BEFORE the placeholders, so ordering
