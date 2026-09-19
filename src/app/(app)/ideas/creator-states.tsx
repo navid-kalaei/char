@@ -14,7 +14,10 @@ import { ApiError, apiSend } from "@/lib/api-client";
 import { assertNever, cn } from "@/lib/utils";
 import { creatorIdeaCastUrl, creatorIdeaUrl, creatorIdeasUrl } from "@/lib/app-urls";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
-import { creatorDealAcceptedWireSchema } from "@/lib/characters/creator-schema";
+import {
+  creatorDealAcceptedWireSchema,
+  type CreatorDealEstimateWire,
+} from "@/lib/characters/creator-schema";
 import { BalanceResponseSchema, RateLimitedBodySchema } from "@/lib/validators";
 import { usdFromMicro, usdRoughFromMicro } from "@/components/images/price";
 import { GenerationFailed, InsufficientBalance } from "@/components/images/image-states";
@@ -61,22 +64,21 @@ export async function dealIdea(ref: string, signal?: AbortSignal): Promise<void>
 }
 
 /**
- * The ✦ figure, always green, always derived from the live estimate — every ✦
- * number in the mocks is a placeholder for one of these (design README).
+ * An EXACT price (a flat charge, e.g. a build) — green mono, no `~`, no "est.".
+ * No ✦ either: everywhere else in the app ✦ means "generate", and as a money
+ * mark beside the `~` estimate it made one page's two prices read as two
+ * different kinds of number (owner-reported).
  */
 export function Price({ micro }: { micro: number }) {
-  return (
-    <span className="font-mono font-bold text-success">✦ {usdFromMicro(micro)}</span>
-  );
+  return <span className="font-mono font-bold text-success">{usdFromMicro(micro)}</span>;
 }
 
 /**
  * The ESTIMATE twin of `Price`: same green mono figure, `usdRoughFromMicro` —
  * two decimals and a `~`, because a cost-plus charge has no fourth decimal to
- * be precise about. No ✦: the glyph is the design's money mark on an exact
- * figure, and beside a `~` it made three symbols of one phrase. Every
- * before-the-tap quote on a cost-plus action renders THROUGH this, so the rule
- * lives in one place instead of at each call site.
+ * be precise about. The `~` IS the "estimate" marker, so only cost-plus
+ * figures wear it. Every before-the-tap quote on a cost-plus action renders
+ * THROUGH this, so the rule lives in one place instead of at each call site.
  */
 export function RoughPrice({ micro }: { micro: number }) {
   return <span className="font-mono font-bold text-success">{usdRoughFromMicro(micro)}</span>;
@@ -89,14 +91,30 @@ export function RoughPrice({ micro }: { micro: number }) {
 export function DealMoreLabel({ micro, count }: { micro: number | null; count?: number }) {
   return (
     <>
-      {count == null ? "More" : `${count} more`}
+      {count == null ? "More suggestions" : `${count} more suggestions`}
       {micro == null ? null : (
         <>
-          {" "}
+          {" · "}
           <RoughPrice micro={micro} />
         </>
       )}
     </>
+  );
+}
+
+/** The ONE sentence that says why the creator's two prices differ — a
+ *  suggestion is a short pitch, a character is the whole thing plus its
+ *  portrait. Without it a first-time user saw "under $0.01" and "$0.05" side by
+ *  side with no reason given (owner report 2026-09-18). Figures come from the
+ *  live estimate; nothing renders until it lands (rule 13). */
+export function CreatorPriceNote({ estimate }: { estimate: CreatorDealEstimateWire | undefined }) {
+  if (!estimate) return null;
+  return (
+    <p className="text-pretty text-xs leading-relaxed text-muted-foreground">
+      Suggestions are short pitches, <RoughPrice micro={estimate.priceMicro} /> each. Creating a
+      character writes the whole thing and paints its portrait:{" "}
+      <Price micro={estimate.buildPriceMicro} /> each.
+    </p>
   );
 }
 

@@ -20,12 +20,13 @@ export function usdFromMicro(micro: number): string {
 /**
  * µUSD → a ROUGH figure for an estimate, where four decimals are false
  * precision no one reads: money's two decimals, prefixed `~`. Sub-cent it says
- * `<$0.01` — `$0.00` would read as free (fragility rule 13) and `~$0.01` would
- * quote 7× a one-card deal. The exact figure still belongs on anything the user
- * is actually charged; this is for "about what will this cost me".
+ * `under $0.01` — `$0.00` would read as free (fragility rule 13), `~$0.01` would
+ * quote 7× a one-card deal, and `<$0.01` read as code to a first-time user. The
+ * exact figure still belongs on anything the user is actually charged; this is
+ * for "about what will this cost me".
  */
 export function usdRoughFromMicro(micro: number): string {
-  return micro < MICRO_PER_CENT ? "<$0.01" : `~$${(micro / MICRO_PER_USD).toFixed(2)}`;
+  return micro < MICRO_PER_CENT ? "under $0.01" : `~$${(micro / MICRO_PER_USD).toFixed(2)}`;
 }
 
 /**

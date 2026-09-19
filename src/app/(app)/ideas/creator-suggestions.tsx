@@ -34,15 +34,16 @@ import {
   creatorDealAcceptedWireSchema,
   creatorIdeaDetailWireSchema,
   type CreatorCastMemberWire,
+  type CreatorDealEstimateWire,
   type CreatorSuggestionWire,
 } from "@/lib/characters/creator-schema";
 import {
   CREATOR_IDEAS_KEY,
   CreatorCrumbs,
   CreatorNoticeView,
+  CreatorPriceNote,
   DealMoreLabel,
   Price,
-  RoughPrice,
   creatorIdeaKey,
   creatorNotice,
   type CreatorNotice,
@@ -69,23 +70,24 @@ const CAST_NAMES_SHOWN = 3;
  * batch tooling), several count them, none is the disabled state.
  */
 export function buildBarLead(names: string[]): string {
-  if (names.length === 0) return "Build characters";
+  if (names.length === 0) return "Create characters";
   const [first] = names;
-  return names.length === 1 && first ? `Build ${first}` : `Build ${names.length} characters`;
+  return names.length === 1 && first ? `Create ${first}` : `Create ${names.length} characters`;
 }
 
 /** Why seats stayed empty, from the deal's OWN classified reason — the old
  *  sentence always blamed "near-twins" (a drop that is switched off), even
  *  when the real cause was a balance that couldn't hold the hand. */
 function shortfallSentence(s: { missing: number; of: number }, failure: string | null): string {
-  const lead = s.missing === s.of ? "None of that hand landed" : `${s.missing} of that hand didn’t land`;
+  const lead =
+    s.missing === s.of ? "None of those suggestions landed" : `${s.missing} of those suggestions didn’t land`;
   if (failure === "insufficient_balance") {
-    return `${lead} — your balance couldn’t hold ${s.missing === s.of ? "a card" : "the rest"} (each card is held at its ceiling while it is written, then charged less). Add credit to deal a full hand. Nothing was charged for the missing cards.`;
+    return `${lead} — your balance couldn’t hold ${s.missing === s.of ? "one" : "the rest"} (each is held at its ceiling while it is written, then charged less). Add credit to get the full set. Nothing was charged for the missing ones.`;
   }
   if (failure === "unavailable") {
     return `${lead} — the suggestion model is unavailable right now. Nothing was charged; try again shortly.`;
   }
-  return `${lead} — a card that fails mid-write is dropped and never charged. “More” deals again.`;
+  return `${lead} — a suggestion that fails mid-write is dropped and never charged. “More suggestions” tries again.`;
 }
 
 export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
@@ -329,7 +331,7 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
     >
       {busy ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Sparkles className="size-3.5" aria-hidden />}
       <span>
-        <DealMoreLabel micro={dealMicro} />
+        <DealMoreLabel micro={dealMicro} count={handSize ?? undefined} />
       </span>
     </button>
   );
@@ -370,7 +372,7 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
           </Link>
           {built > 0 ? (
             <span className="tabular-nums">
-              {built.toLocaleString("en-US")} built
+              {built.toLocaleString("en-US")} created
             </span>
           ) : null}
         </div>
@@ -393,7 +395,7 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
           built={built}
           handSize={handSize}
           dealMicro={dealMicro}
-          buildMicro={buildMicro}
+          estimate={estimate}
           busy={busy}
           countPills={countPills}
           onDeal={() => void dealMore()}
@@ -404,7 +406,7 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
           <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
             <div className="flex min-w-0 flex-col gap-1">
               <h2 id="deck-heading" className="text-lg font-semibold leading-tight tracking-tight">
-                Suggestions
+                Pick who to create
                 {deck.length > 0 ? (
                   <span className="font-normal tabular-nums text-muted-foreground"> · {deck.length}</span>
                 ) : null}
@@ -412,6 +414,7 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
               <p className="text-pretty text-[13px] text-muted-foreground">
                 Every card starts picked. Tap one to drop it, tap again to keep it.
               </p>
+              <CreatorPriceNote estimate={estimate} />
             </div>
             <div className="flex shrink-0 items-center gap-2">
               {countPills}
@@ -441,7 +444,7 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
 
           {writing > 0 ? (
             <p aria-live="polite" className="text-[12.5px] text-muted-foreground">
-              The hand is written in parallel and cards fill in as they land. A card that fails is never charged.
+              Suggestions are written in parallel and fill in as they land. One that fails is never charged.
             </p>
           ) : null}
 
@@ -476,12 +479,14 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
                 {/* The §02 escape hatch. It STARTS A PAID BUILD from the raw idea —
                     lead with the verb and point forward: the old "← none of these"
                     wore a back-link costume, and its tap charged the build price and
-                    opened a sheet already writing (a real owner-reported misread). */}
-                Build my idea as written instead
+                    opened a sheet already writing (a real owner-reported misread).
+                    "From my sentence", not "directly": the free "Write it
+                    yourself" is direct too. */}
+                Create from my sentence instead
                 {buildMicro == null ? null : (
                   <>
-                    {" "}
-                    · est. <Price micro={buildMicro} />
+                    {" · "}
+                    <Price micro={buildMicro} />
                   </>
                 )}{" "}
                 →
@@ -499,8 +504,8 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
                 {buildBarLead(pickedCards.map((c) => c.name))}
                 {buildMicro != null && pickedCards.length > 0 ? (
                   <>
-                    {" "}
-                    · est. <Price micro={buildMicro * pickedCards.length} /> →
+                    {" · "}
+                    <Price micro={buildMicro * pickedCards.length} /> →
                   </>
                 ) : null}
               </span>
@@ -611,7 +616,7 @@ function EmptyDeck({
   built,
   handSize,
   dealMicro,
-  buildMicro,
+  estimate,
   busy,
   countPills,
   onDeal,
@@ -620,7 +625,7 @@ function EmptyDeck({
   built: number;
   handSize: number | null;
   dealMicro: number | null;
-  buildMicro: number | null;
+  estimate: CreatorDealEstimateWire | undefined;
   busy: boolean;
   countPills: React.ReactNode;
   onDeal: () => void;
@@ -636,12 +641,12 @@ function EmptyDeck({
       </span>
       <div className="flex max-w-md flex-col gap-1.5">
         <h2 className="text-pretty text-lg font-semibold leading-tight tracking-tight">
-          {built > 0 ? "Every suggestion here is built" : "No suggestions on this idea yet"}
+          {built > 0 ? "Everyone you picked is in the cast" : "No suggestions on this idea yet"}
         </h2>
         <p className="text-pretty text-sm leading-relaxed text-muted-foreground">
           {built > 0
-            ? `All ${built.toLocaleString("en-US")} ${built === 1 ? "suggestion you kept is" : "suggestions you kept are"} in the cast. Deal a fresh hand to meet more.`
-            : "Deal a hand of suggestions to get started, or build the idea exactly as written."}
+            ? `${built.toLocaleString("en-US")} ${built === 1 ? "character was" : "characters were"} created from this idea. Get more suggestions to meet someone new.`
+            : "Get a few suggestions to pick from, or create a character straight from your sentence."}
         </p>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-3">
@@ -652,15 +657,13 @@ function EmptyDeck({
           className="h-auto rounded-[11px] px-6 py-3 text-sm font-semibold shadow-[0_10px_30px_hsl(var(--primary)/0.3)]"
         >
           <span>
-            {busy
-              ? "Dealing…"
-              : handSize == null
-                ? "Suggest more characters →"
-                : (
-                  <>
-                    Suggest {handSize} more <RoughPrice micro={dealMicro ?? 0} /> →
-                  </>
-                )}
+            {busy ? (
+              "Writing suggestions…"
+            ) : (
+              <>
+                <DealMoreLabel micro={dealMicro} count={handSize ?? undefined} /> →
+              </>
+            )}
           </span>
         </Button>
         {countPills}
@@ -671,15 +674,18 @@ function EmptyDeck({
         onClick={onBuildAsWritten}
         className="rounded-sm text-[13px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground disabled:opacity-50 pointer-coarse:min-h-11"
       >
-        Build my idea as written
-        {buildMicro == null ? null : (
+        Create from my sentence
+        {estimate ? (
           <>
-            {" "}
-            · est. <Price micro={buildMicro} />
+            {" · "}
+            <Price micro={estimate.buildPriceMicro} />
           </>
-        )}{" "}
+        ) : null}{" "}
         →
       </button>
+      <div className="max-w-md">
+        <CreatorPriceNote estimate={estimate} />
+      </div>
     </section>
   );
 }

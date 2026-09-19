@@ -153,7 +153,7 @@ export function IdeasIndex() {
                 </Link>
                 {idea.dealing ? (
                   <span className="shrink-0 whitespace-nowrap font-mono text-[10px] text-warning">
-                    ⏳ dealing
+                    ⏳ writing suggestions
                   </span>
                 ) : null}
                 {building > 0 ? (
@@ -198,7 +198,7 @@ export function IdeasIndex() {
                   className="shrink-0 whitespace-nowrap rounded-lg border bg-card px-3 py-1.5 text-[11.5px] transition-colors hover:bg-accent disabled:opacity-50 pointer-coarse:min-h-11"
                 >
                   {busyRef === idea.ref ? (
-                    "dealing…"
+                    "writing…"
                   ) : (
                     <DealMoreLabel micro={dealMicro} count={data?.estimate?.cap} />
                   )}

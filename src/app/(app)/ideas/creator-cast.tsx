@@ -519,7 +519,7 @@ function MoreSuggestionsCard({
         )}
         <span className="text-left">
           {busy ? (
-            "Dealing…"
+            "Writing suggestions…"
           ) : (
             <DealMoreLabel micro={estimate.priceMicro * estimate.cap} count={estimate.cap} />
           )}
