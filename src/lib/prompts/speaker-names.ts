@@ -15,6 +15,15 @@
 export const FALLBACK_USER_NAME = "you";
 
 /**
+ * The speaker label frozen into an ANONYMOUS published story when no persona
+ * is active. Deliberately not `resolveUserName`: that chain reaches the
+ * account's first name, and an anonymous story must never carry it (ToS §5 —
+ * anonymous hides the publisher from the public). Capitalised because it is a
+ * public transcript label, not a prompt token.
+ */
+export const ANONYMOUS_SPEAKER = "You";
+
+/**
  * The name `{{user}}` expands to: the active persona, else the first token of
  * the account display name, else `"you"`. **Never** the literal "User".
  *

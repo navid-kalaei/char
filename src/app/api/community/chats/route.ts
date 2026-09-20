@@ -47,6 +47,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
       title: parsed.data.title,
       description: parsed.data.description,
       anonymous: parsed.data.anonymous,
+      ...(parsed.data.publishCharacter ? { publishCharacter: parsed.data.publishCharacter } : {}),
     });
   } catch (err) {
     reportError("community.chat.publish", err, { userId });
@@ -59,18 +60,29 @@ export const POST = withUser(async (req, _ctx, userId) => {
         return NextResponse.json({ error: result.message, code: result.code }, { status: 404 });
       case "empty_chat":
       case "character_not_public":
-      case "no_persona":
-      case "persona_not_published":
       case "transcript_too_long":
       case "screen_refused":
         return NextResponse.json({ error: result.message, code: result.code }, { status: 422 });
+      case "character_publish_failed":
+        // The character half refused; nothing was written for the chat. The
+        // inner code (and the H2 material when present) travels so the modal
+        // can open the avatar / distinctness step instead of a dead error.
+        return NextResponse.json(
+          {
+            error: result.message,
+            code: result.code,
+            inner: result.inner,
+            ...(result.distinctness ? { distinctness: result.distinctness } : {}),
+          },
+          { status: result.inner === "screen_unavailable" ? 503 : 422 },
+        );
       case "already_published":
       case "removed":
         return NextResponse.json({ error: result.message, code: result.code }, { status: 409 });
       case "screen_unavailable":
         return NextResponse.json({ error: result.message, code: result.code }, { status: 503 });
       default:
-        return assertNever(result.code);
+        return assertNever(result);
     }
   }
 

@@ -6,18 +6,24 @@
 // chat publishes exactly once, forever — only title/description stay editable
 // (decision 20), and deletion tombstones (§1.3).
 //
-// Gate order in publishChat (cheap → expensive):
+// Gate order in publishChat (cheap → expensive; everything that can refuse
+// without an LLM call runs BEFORE anything permanent or paid):
 //   1. ownership       — chat scoped by userId (foreign/absent = same miss)
 //   2. one-publication — the (publisher, source) unique pair; a removed
 //                        publication never resurrects
-//   3. character gate  — B1: the chat's PINNED card must be live in the public
-//                        catalog (content-addressed card_id match — a private
-//                        edit produces a different card_id and correctly fails)
-//   4. persona gate    — B1: the user's ACTIVE persona must be published; the
-//                        publish pins (persona_public_id, current_seq)
-//   5. publish screen  — §10.1, CHUNKED for long transcripts, fail-closed
+//   3. speaker         — the persona is OPTIONAL (2026-09-18): a live-published
+//                        active persona is pinned + linked; otherwise the story
+//                        freezes a speaker label and pins nothing
+//   4. freeze + budget — visible transcript; empty / too-long refuse here
+//   5. character gate  — B1: the chat's PINNED card must be live in the public
+//                        catalog. When it isn't and the caller asked
+//                        (`publishCharacter`), the character is published HERE,
+//                        in the same request — after the cheap chat gates, so a
+//                        chat that was going to fail on "empty" never makes its
+//                        character public for nothing
+//   6. publish screen  — §10.1, CHUNKED for long transcripts, fail-closed
 //                        (refuse blocks, any flag is stored as the queue trail)
-//   6. insert          — public id mint + parent/message rows in one tx
+//   7. insert          — public id mint + parent/message rows in one tx
 
 import { and, asc, desc, eq, isNull, sql, type AnyColumn } from "drizzle-orm";
 import {
@@ -42,10 +48,18 @@ import { reportError } from "@/lib/report-error";
 import { numEnv } from "@/lib/env-flags";
 import { getCard } from "@/lib/characters/character-store";
 import { getActivePersona } from "@/lib/personas/personas";
+import { accountDisplayName } from "@/lib/auth/current-user";
+import { ANONYMOUS_SPEAKER, resolveUserName } from "@/lib/prompts/speaker-names";
 import { notify, notifyMany } from "@/lib/community/notifications";
 import { publishedStateForPersona } from "@/lib/community/published-personas";
+import {
+  publishCharacter,
+  type PublishCharacterCode,
+} from "@/lib/community/published-characters";
+import type { DistinctnessHit } from "@/lib/community/validators";
 import { targetOwner } from "@/lib/community/targets";
 import { screenPublishText } from "@/lib/community/publish-screen";
+import { chatPublishMaxScreenChunks, publishScreenEnabled } from "@/lib/moderation-config";
 import { randomUUID } from "node:crypto";
 import { newPublicId, isPublicId } from "@/lib/short-id";
 import type {
@@ -78,7 +92,9 @@ const SCREEN_CHUNK_CHARS = 16_000;
 // messages to shrink the visible transcript, or publish a shorter chat).
 // Knob, not constant: raising it trades request time for reach, and the owner
 // may want to after seeing who hits it (every hit is reported to GlitchTip).
-const MAX_SCREEN_CHUNKS = numEnv(process.env.CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS, 12);
+// MANDATORY, and read per CALL rather than into a module const: a const is
+// evaluated at import time, before the boot gate runs, so a missing value would
+// resolve to a default in the one place that must never have one.
 
 // Chunks are screened a few at a time: sequential is too slow near the cap
 // (12 chunks × a few seconds each brushes the proxy's request budget), full
@@ -137,6 +153,13 @@ export interface PublishChatInput {
   title: string;
   description: string;
   anonymous: boolean;
+  /**
+   * Publish the chat's character in the same request when its pinned card
+   * isn't public yet (the modal's one-button flow). Ignored when the card is
+   * already public. Runs the user-facing core with the §10.2 avatar gate ON —
+   * this is the user's door, never the admin waiver.
+   */
+  publishCharacter?: { allowImageGeneration: boolean };
 }
 
 export type PublishChatResult =
@@ -149,13 +172,38 @@ export type PublishChatResult =
         | "already_published"
         | "removed"
         | "character_not_public"
-        | "no_persona"
-        | "persona_not_published"
         | "transcript_too_long"
         | "screen_refused"
         | "screen_unavailable";
       message: string;
+    }
+  | {
+      ok: false;
+      /** The combined publish stopped at the CHARACTER. Nothing was written for
+       *  the chat; the inner code is `publishCharacter`'s own so the modal can
+       *  route a resolvable gate (avatar, distinctness) to its existing step. */
+      code: "character_publish_failed";
+      message: string;
+      inner: PublishCharacterCode;
+      distinctness?: DistinctnessHit;
     };
+
+/**
+ * The ONE speaker-label rule for a frozen story (schema `speaker_name`). A
+ * persona names the user's turns whether or not it is published; without one,
+ * an attributed story uses the same name the live room does (`resolveUserName`
+ * → account first name), and an anonymous story uses the generic label — the
+ * account name is exactly what anonymity hides (ToS §5).
+ */
+export function speakerNameFor(
+  persona: { name: string } | null,
+  anonymous: boolean,
+  accountName: string | null,
+): string {
+  if (persona) return resolveUserName(persona.name, accountName);
+  if (anonymous) return ANONYMOUS_SPEAKER;
+  return resolveUserName(null, accountName);
+}
 
 export async function publishChat(
   userId: string,
@@ -169,6 +217,8 @@ export async function publishChat(
   const chatRows = await db
     .select({
       characterId: chatTable.characterId,
+      // The lineage is what `publishCharacter` is keyed by (the combined door).
+      lineageId: chatTable.lineageId,
       // 4b: fork provenance rides from the private chat onto the publication —
       // this stamp, and nothing else, is what puts the story in the source's
       // Continuations shelf (§3.2).
@@ -189,52 +239,29 @@ export async function publishChat(
       : { ok: false, code: "already_published", message: "This chat is already published." };
   }
 
-  // 3. B1 character gate: the pinned snapshot must be a published VERSION of a
-  // live character (`publishedCharacterForCard` — the one predicate, widened in
-  // slice 5a; see its doc comment for why equality against the CURRENT card was
-  // wrong the moment characters gained versions). The refusal it keeps is the
-  // deliberate one: a card that was never published — a private edit, an
-  // unpublished remix — still fails, because a visitor could not resolve those
-  // bytes from anywhere public.
-  const catalog = await publishedCharacterForCard(chat.characterId);
-  if (!catalog) {
-    return {
-      ok: false,
-      code: "character_not_public",
-      message: "This chat's character isn't public, so the chat can't be published.",
-    };
-  }
+  // 3. Speaker: the ACTIVE persona names the user's turns and is pinned when it
+  // has a LIVE public page (a removed page is never resurrected as a link);
+  // no persona is not a refusal — see `speakerNameFor`.
+  const [persona, accountName] = await Promise.all([
+    getActivePersona(userId),
+    accountDisplayName(userId),
+  ]);
+  const personaState = persona ? await publishedStateForPersona(userId, persona.id) : null;
+  const personaPin =
+    personaState && !personaState.removed
+      ? { publicId: personaState.publicId, seq: personaState.currentSeq }
+      : null;
+  const speakerName = speakerNameFor(persona, input.anonymous, accountName);
   const card = await getCard(chat.characterId);
   const characterName = (typeof card?.card.name === "string" && card.card.name) || "Character";
 
-  // 4. B1 persona gate: the ACTIVE persona is what the story is "as", and it
-  // must already have a public page (the client resolves this inline — the
-  // persona publish modal layers over the gate — so these misses are the
-  // safety net, not the UX).
-  const persona = await getActivePersona(userId);
-  if (!persona) {
-    return { ok: false, code: "no_persona", message: "Pick a persona before publishing a chat." };
-  }
-  const personaState = await publishedStateForPersona(userId, persona.id);
-  if (!personaState || personaState.removed) {
-    return {
-      ok: false,
-      code: "persona_not_published",
-      message: "Publish your persona first — a published chat links (or snapshots) its persona.",
-    };
-  }
-
-  // 5. Freeze: visible messages only — hidden rows excluded by the WHERE, and
+  // 4. Freeze: visible messages only — hidden rows excluded by the WHERE, and
   // non-selected swipes excluded by construction (`content` IS the selected
   // swipe; the alternates live only in message_swipe). Renumbered dense from 1:
   // source seqs have hidden-message gaps, and the public seq is a reaction/
   // report target id that must be stable and meaningless. {{char}}/{{user}}
   // macros render here because readers have no live template context (the live
   // room renders them the same way, chat-room.tsx).
-  // Not routed through resolveUserName: publishing REQUIRES a published persona,
-  // so this is a frozen public transcript with a name already guaranteed — the
-  // fallback is unreachable belt-and-braces, not a live name resolution.
-  const personaName = persona.name || "User";
   const sourceMessages = await db
     .select({ role: chatMessage.role, content: chatMessage.content })
     .from(chatMessage)
@@ -244,25 +271,34 @@ export async function publishChat(
     seq: i + 1,
     // The chats layer only ever writes StoredRole values; narrow, don't cast wide.
     role: m.role as StoredRole,
-    content: applyTemplating(m.content, characterName, personaName),
+    content: applyTemplating(m.content, characterName, speakerName),
   }));
   if (frozen.length === 0) {
     return { ok: false, code: "empty_chat", message: "There's nothing visible to publish yet." };
   }
 
-  // 6. §10.1 screen — title/description are going public too, so they ride the
-  // first chunk. Fail-closed: an unavailable screen blocks the publish.
-  const speaker = (role: StoredRole) => (role === "user" ? personaName : characterName);
+  // The screen's transcript — title/description are going public too, so they
+  // ride the first chunk. Built (and budget-checked) BEFORE the character gate:
+  // "too long" must refuse without having made a character public.
+  const speaker = (role: StoredRole) => (role === "user" ? speakerName : characterName);
   const lines = [
     `Title: ${input.title}`,
     ...(input.description ? [`Description: ${input.description}`] : []),
     ...frozen.map((m) => `${speaker(m.role)}: ${m.content}`),
   ];
   const chunks = planScreenChunks(lines);
-  // The screen budget (see MAX_SCREEN_CHUNKS). The per-chunk cap catches the
+  const maxScreenChunks = chatPublishMaxScreenChunks();
+  // The screen budget (see maxScreenChunks). The per-chunk cap catches the
   // one shape the chunk count doesn't: a single imported message so large it
   // would fail the screen task's own content validation and read as an outage.
-  if (chunks.length > MAX_SCREEN_CHUNKS || chunks.some((c) => c.length > PUBLISH_SCREEN_CONTENT_CAP)) {
+  // It is a SCREEN budget, so it lifts with the screen: with CHAR_PUBLISH_SCREEN
+  // off there is no per-chunk call to pay for or time out, and refusing a
+  // publish with "the content screen reviews up to ~N characters" would name a
+  // screen that isn't running.
+  if (
+    publishScreenEnabled() &&
+    (chunks.length > maxScreenChunks || chunks.some((c) => c.length > PUBLISH_SCREEN_CONTENT_CAP))
+  ) {
     const chars = lines.reduce((sum, l) => sum + l.length, 0);
     // Owner visibility, not an exception: every hit lands in GlitchTip with the
     // SIZES (never content) so "who needs long-chat publishing" is answerable.
@@ -275,16 +311,57 @@ export async function publishChat(
         chars,
         messages: frozen.length,
         chunks: chunks.length,
-        maxChunks: MAX_SCREEN_CHUNKS,
+        maxChunks: maxScreenChunks,
       },
     );
-    const budget = (MAX_SCREEN_CHUNKS * SCREEN_CHUNK_CHARS).toLocaleString("en-US");
+    const budget = (maxScreenChunks * SCREEN_CHUNK_CHARS).toLocaleString("en-US");
     return {
       ok: false,
       code: "transcript_too_long",
       message: `This chat is too long to publish — the content screen reviews up to ~${budget} characters of transcript per story. Hide messages you don't want in the story, or publish a shorter chat.`,
     };
   }
+
+  // 5. B1 character gate: the pinned snapshot must be a published VERSION of a
+  // live character (`publishedCharacterForCard` — the one predicate, widened in
+  // slice 5a; see its doc comment for why equality against the CURRENT card was
+  // wrong the moment characters gained versions). The refusal it keeps is the
+  // deliberate one: a card that was never published — a private edit, an
+  // unpublished remix — still fails, because a visitor could not resolve those
+  // bytes from anywhere public.
+  //
+  // The combined door: when the caller asked, publish the lineage FIRST (its
+  // own gates, screen and version row — permanent the moment it succeeds) and
+  // re-run the predicate. Publishing the lineage makes its CURRENT card a
+  // published version, which unlocks this chat only while the chat is pinned to
+  // that card; a chat on an older snapshot still fails the re-check below and
+  // says so (the room's version banner is the way forward there).
+  let catalog = await publishedCharacterForCard(chat.characterId);
+  if (!catalog && input.publishCharacter) {
+    const published = await publishCharacter(userId, chat.lineageId, {
+      avatarGate: true,
+      allowImageGeneration: input.publishCharacter.allowImageGeneration,
+    });
+    if (!published.ok) {
+      return {
+        ok: false,
+        code: "character_publish_failed",
+        message: published.message,
+        inner: published.code,
+        ...(published.distinctness ? { distinctness: published.distinctness } : {}),
+      };
+    }
+    catalog = await publishedCharacterForCard(chat.characterId);
+  }
+  if (!catalog) {
+    return {
+      ok: false,
+      code: "character_not_public",
+      message: "This chat's character isn't public, so the chat can't be published.",
+    };
+  }
+
+  // 6. §10.1 screen. Fail-closed: an unavailable screen blocks the publish.
   let screen;
   try {
     // One flow trace per publish: the N chunk screens nest as one tree
@@ -327,8 +404,9 @@ export async function publishChat(
           characterPublicId: catalog.publicId,
           characterCardId: chat.characterId,
           characterName,
-          personaPublicId: personaState.publicId,
-          personaVersionSeq: personaState.currentSeq,
+          speakerName,
+          personaPublicId: personaPin?.publicId ?? null,
+          personaVersionSeq: personaPin?.seq ?? null,
           // Continuation provenance (4b) — copied verbatim from the private
           // chat's fork columns. Both or neither: the pair is written together
           // by the fork path and never edited.
@@ -542,8 +620,11 @@ export interface PublishedChatRow {
   characterPublicId: string;
   characterCardId: string;
   characterName: string;
-  personaPublicId: string;
-  personaVersionSeq: number;
+  /** Frozen label for the user's turns — the ONE name the page renders. */
+  speakerName: string;
+  /** NULL = no live-published persona at publish time (chip is a plain snapshot). */
+  personaPublicId: string | null;
+  personaVersionSeq: number | null;
   messageCount: number;
   /** Denormalized: public AND private forks (4b) — the header stat. */
   forkCount: number;
@@ -569,6 +650,7 @@ export async function getPublishedChat(publicId: string): Promise<PublishedChatR
     characterPublicId: r.characterPublicId,
     characterCardId: r.characterCardId,
     characterName: r.characterName,
+    speakerName: r.speakerName,
     personaPublicId: r.personaPublicId,
     personaVersionSeq: r.personaVersionSeq,
     messageCount: r.messageCount,

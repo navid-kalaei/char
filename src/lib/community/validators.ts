@@ -292,6 +292,10 @@ export const ChatPublishSchema = z.object({
   title: ChatTitleSchema,
   description: ChatDescriptionSchema.optional().default(""),
   anonymous: z.boolean().optional().default(false),
+  /** Also publish the chat's character in this request when it isn't public
+   *  yet (the modal's one-button flow). The studio opt-in rides along because
+   *  it is the character publish's own consent checkbox. */
+  publishCharacter: z.object({ allowImageGeneration: z.boolean() }).optional(),
 });
 
 /** PATCH /api/community/chats/[id] — the two mutable fields (decision 20). */
@@ -408,6 +412,14 @@ export const DistinctnessHitSchema = z.object({
   // "edit it" and "new portrait", never a label.
 });
 export type DistinctnessHit = z.infer<typeof DistinctnessHitSchema>;
+
+/** 422 body of `character_publish_failed` — the inner character-publish
+ *  refusal, so the modal can route a resolvable gate to its existing step. */
+export const ChatPublishCharacterFailureSchema = z.object({
+  inner: z.string(),
+  distinctness: DistinctnessHitSchema.optional(),
+});
+
 
 /** What a `remix_not_distinct` 422 body carries, safeParsed by the modal. */
 export const DistinctnessRefusalSchema = z.object({ distinctness: DistinctnessHitSchema });
