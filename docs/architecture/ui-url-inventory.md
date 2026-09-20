@@ -66,6 +66,7 @@ invisible to the server render (§11.10's one-shot handoffs, all self-stripping)
 | `/c` | 308 → `/` (namespace root, §11.2) | — |
 | `/c/<short>[/<slug>]` | Character page (public share anchor) | `?stories=top\|viewed\|new` `?comments=top\|new` `?highlights=reacted\|viewed` |
 | `/i` | Global image gallery — the `i` namespace index | `?sort=trending\|new\|top\|viewed\|chatted\|commented` |
+| `/s` | Global stories index — every live published chat | `?q=` `?sort=trending\|new\|viewed\|top\|messages` `?time=any\|day\|week\|month\|year` |
 | `/i/<short>` | Published-image page (no slug — images have no name) | `?comments=top\|new` `?from=<shelf>` |
 | `/p/<short>[/<slug>]` | Published persona | `?version=<seq>` `?chats=top\|viewed\|new` |
 | `/s/<short>[/<slug>]` | Story (published chat) | `?comments=top\|new` |
@@ -182,6 +183,7 @@ Every canonical redirect below is the ONE helper, `redirectToCanonical()`
 | `/c` | **Namespace root** | — | — | 308 → `/`; Discover IS the character index (§11.2) |
 | `/c/[id]/[[...slug]]` | **Character page** — the public share anchor (art hero, Start chat, stories shelf, highlights, gallery, comments, reactions, remix) | `[id]` = short · `[[...slug]]` = decorative | `stories` = `top\|viewed\|new` (def `top`) · `comments` = `top\|new` (def `top`) · `highlights` = `reacted\|viewed` (def `reacted`) | wrong/absent slug → 308 to canonical carrying the whole query · owner sees Edit · removed → tombstone stub (noindex) · archived → 404 · a SOFT navigation from any (public) page (a Discover card) renders the same body as an OVERLAY over the grid via the `@modal/(.)c/[id]` intercepting route — same URL, Esc/back/backdrop close; a hard load is the page |
 | `/i` | **Global image gallery** — every published image, masonry, six sorts | — | `sort` (def `trending`; chip links) | `CHAR_GALLERY` off → plain **404**, and the OG override is withheld too |
+| `/s` | **Global stories index** — every live published chat; the shared search + sort + time toolbar (`components/list-toolbar.tsx`) | — | `q` (free text, ≤80 chars, words ANDed over title/description/character name — never the publisher handle) · `sort` = `trending\|new\|viewed\|top\|messages` (def `trending`; `top` is labelled "Most forked", `top`/`viewed`/`new` rank exactly like the character shelf) · `time` = `any\|day\|week\|month\|year` (def `any`; means PUBLISHED within) | defaults are omitted (one canonical `/s`, built only by `storiesIndexUrl()`) · unknown values render the default view, never an error · a `?q=` page is `noindex` and its canonical stays bare `/s` · the toolbar `replace`s, so Back leaves the page |
 | `/i/[id]` | **Published-image page** — full image, prev/next + filmstrip within the SHELF it was opened from (`?from=`; default = its character's gallery), the funnel back to `/c`, reactions, comments | `[id]` = short | `comments` = `top\|new` · `from` = `g:<sort>\|t:<tagKey>\|u:<handle>:<sort>\|m` (the shelf; absent = character gallery; server-read; junk or a shelf that doesn't contain the image FALLS BACK to the character gallery, never 404s — `image-neighbourhood.ts`) | unknown id → 404 · removed → tombstone stub · its character resolved server-side from the image row; a missing/archived character → 404 |
 | `/p/[id]/[[...slug]]` | **Published persona** — current card, version timeline, Use-persona CTA, chats-using-it shelf | `[id]` = short · slug decorative | `version` = seq, 1–6 digits (def = current) · `chats` = `top\|viewed\|new` | `version` > current or garbage → **404** · removed → tombstone stub |
 | `/s/[id]/[[...slug]]` | **Story page** — a frozen published chat, read end to end, fork CTA | `[id]` = short · slug decorative | `comments` = `top\|new` | removed → tombstone stub |
@@ -218,7 +220,7 @@ its own copy of the gates while `/chats` and `/import` inherited `(app)`'s.
 
 | URL | page | path params | query params | conditional behavior |
 |---|---|---|---|---|
-| `/chats` | **All conversations**, across every character | — | none | — |
+| `/chats` | **All conversations**, across every character — the same shared toolbar as `/s`, filtered in the browser over the rows it already holds | — | `sort` = `recent\|oldest\|messages\|character` (def `recent`) · `time` = `any\|day\|week\|month\|year` (def `any`; means last ACTIVE within) — written with `history.replaceState`, defaults omitted. The search text is deliberately NOT in the URL (it is the user's own content; a private history list should not write it into browser history) | — |
 | `/chats/import` | **Chat import** — ST-format file or URL → analyze → commit | — | none | — |
 | `/chats/[id]` | **Chat room, latest thread** — the main product surface (portrait panel, transcript, model picker, memory drawer, gallery panel, publish flow) | `[id]` = lineage short | **none** | unresolvable ref → 404 · **unborn** character (a cast member still writing it) → redirect to `/ideas/…/cast/[memberRef]` |
 | `/chats/[id]/[chatId]` | **Chat room, specific thread** | lineage short + chat short | none | same 404 + unborn redirect |
@@ -569,8 +571,8 @@ Same grouping and columns as §2. **ᶜ** = client-read one-shot (rule 10).
 | `/terms` | Terms of Service (consent-exempt) | — |
 | `/eighteen-plus` | 18+ lockout exit (consent-exempt) | — |
 
-Bare roots: `/c` and `/t` 308 → `/`; `/i` renders the gallery; `/s` `/p` `/u`
-404 (rule 2).
+Bare roots: `/c` and `/t` 308 → `/`; `/i` renders the gallery; `/s` renders the
+stories index; `/p` `/u` 404 (rule 2).
 
 **Auth / entry** — bare top-level routes, self-gating, proxy-public
 
