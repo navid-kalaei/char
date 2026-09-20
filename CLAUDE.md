@@ -66,6 +66,21 @@ noise; fix the code, don't disable the rule (a genuine exception uses a scoped
    `disabledEnv` (so `=true`/`=on`/`=off` work, not only `=1`) and `numEnv` (so a
    garbage value falls back instead of `NaN`-disabling a guard). Never
    `process.env.X === "1"` or `Number(process.env.X)`. *(lint.)*
+   **Exception — MODERATION settings have no defaults at all**
+   (`src/lib/moderation-config.ts`): `CHAR_PUBLISH_SCREEN`, `CHAR_IMAGE_SCREEN`,
+   `CHAR_CARD_SCREEN`, `CHAR_MODERATION_POLICY` and
+   `CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS` are MANDATORY in every env file and
+   parsed STRICTLY (only `on/1/true/yes` / `off/0/false/no`; anything else,
+   including blank, throws). A default is a safety posture nobody typed — the
+   image screen defaulted OFF and staging ran for months with the
+   apparent-minor block disarmed. A missing value fails in three places,
+   earliest first: `check:env` → compose `${VAR:?}` → the boot gate in
+   `instrumentation.ts`, which refuses to start. There is no opt-out flag, so a
+   new environment (CI included) states its posture; a disarmed screen logs a
+   `⚠` and a `moderation.screen-disabled` breadcrumb, because an unscreened row
+   stores `screen_verdict='allow'` like any other. A test process declares its
+   posture with `setTestModerationConfig()` (`scripts/test-support.ts`) — never
+   `delete process.env.CHAR_*_SCREEN`.
 3. **Single-source constants + strings; import, never copy.** Name magic numbers;
    when two sites must agree, derive one from the other (`SAFETY_MARGIN`,
    `billing/timing.ts`) and pin it with a drift-guard test that fails if the bare

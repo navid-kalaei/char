@@ -11,6 +11,10 @@ screen is the automated stand-in for a human reviewer, so it is **fail-closed**
 of three layers, not the whole defense: screen (before publish) → Cloudflare
 CSAM hash-scanning (at the CDN) → reports + 24h/72h human SLA (after publish).
 
+The one way past it is the operator switch `CHAR_PUBLISH_SCREEN=off` (§4.5),
+which is MANDATORY to set — there is no default, an unset value refuses the boot
+— and which `check:env` refuses to see off in a production env file.
+
 ## 1. What gets screened, when
 
 | content | when screened | executor | verdict stored on |
@@ -95,10 +99,13 @@ into chunks and screens them:
    versioning, one-click rollback, audit log. This is where you'd calibrate
    over/under-refusal (e.g. sharpen the "adult content is acceptable" framing
    if it refuses legitimate NSFW, or tighten an axis that's leaking).
-2. **Policy categories** — edit `config/moderation-policy.yaml` (or point
-   `CHAR_MODERATION_POLICY` at a copy on the data volume for no-redeploy
-   edits). Changes both the publish screen and card-import gating — they are
-   intentionally the same list.
+2. **Policy categories** — edit the file `CHAR_MODERATION_POLICY` names (every
+   env file sets it; `config/moderation-policy.yaml` is the image-bundled copy,
+   or point it at the data volume for no-redeploy edits). Changes both the
+   publish screen and card-import gating — they are intentionally the same
+   list. The path is mandatory and the file is loaded AT BOOT, so a missing,
+   malformed or empty category list refuses to start rather than surfacing at
+   the first publish.
 3. **Model repin** — the active prompt row's `model` field. `publish_screen`
    (text) and `image_screen` (multimodal) are SEPARATE rows that both happen
    to pin `char-screen`: you can repin the text screen to a cheaper/sharper
@@ -108,7 +115,31 @@ into chunks and screens them:
 4. **Backend swap** — repoint `char-screen`'s backend in the catalog
    (`data/image-models.yaml`-style flow: `char-models.yaml` seed / catalog
    admin) without touching the prompt rows at all.
-5. **Throughput knobs** — `CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS` (budget) and
+5. **The on/off switch** — `CHAR_PUBLISH_SCREEN`, one of the five **mandatory**
+   moderation settings (`src/lib/moderation-config.ts`). Off = no classifier
+   call at all: every publish is allowed through, nothing is flagged for the
+   §7b queue, no platform spend, and the chunk budget in §3 lifts with it (it
+   only ever bounded screen cost). Read per call, so a flip takes effect on the
+   next publish — no rebuild.
+
+   **There is no default and no opt-out.** Unset, blank or an unrecognised
+   value (`onn`) refuses the boot; `docker compose up` aborts even earlier
+   naming the key, and `check:env` earlier still. Accepted: `on/1/true/yes` or
+   `off/0/false/no`. A screen that is deliberately off logs a `⚠` line at boot
+   and raises a Sentry breadcrumb (`moderation.screen-disabled`) — otherwise an
+   unscreened publish is indistinguishable from a screened one forever, since
+   both store `screen_verdict='allow'`.
+
+   The five, all mandatory in every environment: `CHAR_PUBLISH_SCREEN`,
+   `CHAR_IMAGE_SCREEN` (generation screen), `CHAR_CARD_SCREEN` (card import —
+   renamed from `CHAR_IMPORT_MODERATION`, and the old key now refuses the boot
+   rather than being ignored), `CHAR_MODERATION_POLICY` (§4.2) and
+   `CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS` (§3). `check:env` additionally FAILS a
+   production env file where the publish or card screen is off. Turning one off
+   is for local/staging work — in production it means publishing unmoderated to
+   the surface crawlers and payment processors see
+   (`docs/operations/legal-risk-and-content-compliance.md`).
+6. **Throughput knobs** — `CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS` (budget) and
    the publish rate limits (`CHAR_CHAT_PUBLISH_RATE_*`,
    `CHAR_PERSONA_PUBLISH_RATE_*`) which bound total daily screen spend per
    user. Chunk size/concurrency are code constants in `published-chats.ts` —

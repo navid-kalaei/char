@@ -754,7 +754,8 @@ webhook URLs use your real domain in place of `char.chat`.
 
 Run the env validator — it checks required vars, build-vs-runtime mirrors, live-vs-test
 key mistakes, and **fails if any dev/test-only or emergency flag leaked in** (the
-`CHAR_FAKE_*` seams, `CHAR_PROMPT_INSPECTOR`, `CHAR_IMPORT_MODERATION=off`,
+`CHAR_FAKE_*` seams, `CHAR_PROMPT_INSPECTOR`, `CHAR_CARD_SCREEN=off`,
+`CHAR_PUBLISH_SCREEN=off`,
 `AUTH_DISABLE_RATELIMIT`, `CHAR_MIGRATE_NONFATAL`, `CHAR_ALLOW_UNRESERVED_REASONING`).
 Exit code is non-zero on any error. It validates the *file*; the companion
 `npm run test:env-contract` validates the *wiring* (that the compose file actually
@@ -1411,16 +1412,30 @@ Setup:
      preflight proves reachability, not that the worker's ComfyUI can load the
      files). The Novita rows stay in the catalog `enabled: false` as dormant
      failover.
-   - **`CHAR_IMAGE_SCREEN` must be `on` in production** — it is the flag that
-     arms the generation-time content screen, and the apparent-minor verdict is
-     the only thing that blocks a render. It **defaults OFF** (a gate you turn
-     on), so `check:env` WARNs about it everywhere and **exits 1 on a
-     production env file** where it is off or unset; `deploy.sh` is gated on
-     that, so a prod deploy without it fails before it starts. Add it with
-     `npm run env:edit -- .env.production.enc`. With the screen off nothing is
-     classified, so every image is stored `explicit=true` (unknown is treated
-     as NSFW, never as safe) and public gallery/OG art blurs by default. This
-     covers generation only — `publish_screen` is unaffected.
+   - **The five moderation settings are MANDATORY in every env file** — there
+     are no defaults (`src/lib/moderation-config.ts`, owner rule 2026-09-19):
+     `CHAR_PUBLISH_SCREEN`, `CHAR_IMAGE_SCREEN`, `CHAR_CARD_SCREEN`,
+     `CHAR_MODERATION_POLICY` and `CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS`. A
+     missing or unrecognised value fails in three places, earliest first:
+     `check:env` (deploy.sh step 2/8) → `docker compose up` (the keys use `:?`,
+     so it aborts naming the key) → the app's boot gate (refuses to start).
+     Edit with `npm run env:edit -- .env.production.enc`. Booleans take
+     `on/1/true/yes` or `off/0/false/no`.
+     - `CHAR_CARD_SCREEN` was renamed from `CHAR_IMPORT_MODERATION`; a leftover
+       old key **refuses the boot** instead of being silently ignored.
+     - `check:env` additionally **exits 1** when the publish or card screen is
+       off in a production env file, and when the image screen is off there.
+     - With `CHAR_IMAGE_SCREEN=off` nothing is classified, so every image is
+       stored `explicit=true` (unknown is treated as NSFW, never as safe) and
+       public gallery/OG art blurs by default; the apparent-minor block — the
+       only verdict that blocks a render — is not running.
+     - With `CHAR_PUBLISH_SCREEN=off` every persona, character and chat publish
+       goes public unscreened and unflagged, and the chat publish size budget
+       lifts with it (it only ever bounded screen cost).
+     - A screen that is deliberately off logs a `⚠` line at boot and raises a
+       `moderation.screen-disabled` breadcrumb in GlitchTip — the only trail
+       there is, since an unscreened row stores `screen_verdict='allow'` like
+       any other.
    - Make sure the **`char-screen`** vision model exists (enabled) in the
      *char* catalog — the `image_screen` gate runs on it, and while it is
      missing every generation refunds and delivers nothing. (Only matters when

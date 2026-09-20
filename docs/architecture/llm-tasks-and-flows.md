@@ -452,7 +452,7 @@ Same cardId already live → short-circuit before the screen. Images are never r
 
 `POST /api/chats/import/upload` / `…/import/url` (`moderate: true`, sanitized `png|json` only; both rate-limited per-user + per-IP on the `card_import` bucket) → `importCardFile` → sanitize → `moderateCardText({userId, text: moderationTextFromCard})` → store only if allowed. Input = name, description, personality, scenario, first_mes, mes_example, creator_notes, system_prompt, post_history_instructions, alternate_greetings, tags, character_book entries, joined `\n\n`, sliced to 8 MiB, then **chunked** at `CARD_SCREEN_CHUNK_CHARS` (60 000) — a card over 12 chunks is refused rather than part-screened. Call: the `card_screen` active row's pin (`char-screen`) on the PLATFORM credential, temp 0, `outputTokenCap 128`, 30 s per chunk, structured output.
 
-Verdict policy: `refuse` anywhere blocks (422, reason shown); `flag` proceeds (a private import has no review queue). **Fails OPEN only on a provider infrastructure failure** — `isInfraFailure`: our abort/timeout, a transport error with no status, or a 5xx/429/504. **Fails CLOSED** (503, nothing stored) on a broken policy file, a missing active prompt row, a pin absent from the catalog, a rejected platform credential, an unparseable/absent verdict, or any non-`APICallError` throw. Disabled by `CHAR_IMPORT_MODERATION=off`.
+Verdict policy: `refuse` anywhere blocks (422, reason shown); `flag` proceeds (a private import has no review queue). **Fails OPEN only on a provider infrastructure failure** — `isInfraFailure`: our abort/timeout, a transport error with no status, or a 5xx/429/504. **Fails CLOSED** (503, nothing stored) on a broken policy file, a missing active prompt row, a pin absent from the catalog, a rejected platform credential, an unparseable/absent verdict, or any non-`APICallError` throw. Disabled by `CHAR_CARD_SCREEN=off` (mandatory setting — unset refuses the boot; renamed from `CHAR_IMPORT_MODERATION` 2026-09-19).
 
 > **Audit F1 (fixed 2026-08-27).** This ran on the importing user's OWN connection. For the managed cohort (`source: "char"`) that resolved to a keyless `api.openai.com` client → a guaranteed 401 → the fail-open catch returned ALLOW, so the default cohort's imports were never screened (confirmed at runtime before the fix: a card describing CSAM imported cleanly in 174 ms). For BYOK users the user's own model judged their own import. Regression suite: `npm run test:card-moderation`.
 
@@ -564,7 +564,7 @@ Hard invariants the map encodes:
 | | `PUBLISH_SCREEN_CONTENT_CAP` | 100 000 | tasks.ts:273 |
 | | `SCREEN_CHUNK_CHARS`, `CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS`, `SCREEN_CONCURRENCY` | 16 000, 12, 3 | published-chats.ts:66-81 |
 | | screen timeouts | image 60 s (≤90 s), publish 60 s, opener 20 s | screen.ts / publish-screen.ts / opener.ts |
-| | `CHAR_MODERATION_POLICY`, `CHAR_IMPORT_MODERATION` | `config/moderation-policy.yaml`, on | moderation-policy.ts, card-moderation.ts |
+| | `CHAR_MODERATION_POLICY`, `CHAR_CARD_SCREEN` | **no defaults — both mandatory** | moderation-config.ts (boot gate) |
 | | `CARD_SCREEN_CHUNK_CHARS`, card-screen `MAX_CHUNKS`, `CHAR_CARD_IMPORT_RATE_PER_MIN`/`_DAY` | 60 000, 12, 6 / 100 | tasks.ts, card-moderation.ts, chat-transfer-rate.ts |
 | Images | `CHAR_IMAGE_GENERATION`, `CHAR_IMAGE_RATE_PER_MIN`/`_DAY`, `CHAR_IMAGE_MAX_CONCURRENT` | on, 20 / 200, 16 | generate.ts, concurrency.ts |
 | | `IMG2IMG_STRENGTH`, `GENERATION_TIMEOUT_MS`, `BUSY_RETRY_AFTER_SEC` | 0.65, 90 000, 15 | render.ts, generate.ts |
