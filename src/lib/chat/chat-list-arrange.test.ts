@@ -3,9 +3,15 @@ import { MS_PER_DAY } from "@/lib/now";
 import {
   CHAT_SORTS,
   CHAT_SORT_LABELS,
+  CHAT_VIEWS,
+  CHAT_VIEW_LABELS,
   DEFAULT_CHAT_SORT,
+  DEFAULT_CHAT_VIEW,
   arrangeChats,
+  chatViewCounts,
+  chatViewOf,
   parseChatSort,
+  parseChatView,
   type ChatListItem,
   type ChatListView,
 } from "@/lib/chat/chat-list-arrange";
@@ -25,8 +31,7 @@ const view = (over: Partial<ChatListView> = {}): ChatListView => ({
   q: "",
   sort: "recent",
   time: "any",
-  showEmpty: false,
-  showArchived: false,
+  view: "conversations",
   ...over,
 });
 const ids = (rows: { id: string }[]) => rows.map((r) => r.id);
@@ -49,10 +54,39 @@ describe("chat list arrangement", () => {
     for (const bad of ["", "nope", null, undefined]) expect(parseChatSort(bad)).toBe(DEFAULT_CHAT_SORT);
   });
 
-  it("hides empty drafts and archived chats until their toggles are on", () => {
+  it("parses views and labels every member; unknown → the default", () => {
+    for (const v of CHAT_VIEWS) {
+      expect(parseChatView(v)).toBe(v);
+      expect(CHAT_VIEW_LABELS[v].length).toBeGreaterThan(0);
+    }
+    for (const bad of ["", "nope", "ARCHIVED", null, undefined]) {
+      expect(parseChatView(bad)).toBe(DEFAULT_CHAT_VIEW);
+    }
+  });
+
+  it("puts every chat in exactly one view, and the counts partition the list", () => {
+    expect(chatViewOf(row({ id: "1" }))).toBe("conversations");
+    expect(chatViewOf(row({ id: "2", isEmpty: true }))).toBe("drafts");
+    expect(chatViewOf(row({ id: "3", archived: true }))).toBe("archived");
+    // Archived wins over empty: an archived draft is archived, not a draft.
+    expect(chatViewOf(row({ id: "4", archived: true, isEmpty: true }))).toBe("archived");
+    const counts = chatViewCounts(rows);
+    expect(counts).toEqual({ conversations: 4, drafts: 1, archived: 1 });
+    expect(counts.conversations + counts.drafts + counts.archived).toBe(rows.length);
+  });
+
+  it("shows only the selected view", () => {
     expect(ids(arrangeChats(rows, view(), NOW))).toEqual(["a", "b", "c", "d"]);
-    expect(ids(arrangeChats(rows, view({ showEmpty: true }), NOW))[0]).toBe("empty");
-    expect(ids(arrangeChats(rows, view({ showArchived: true }), NOW))).toContain("arch");
+    expect(ids(arrangeChats(rows, view({ view: "drafts" }), NOW))).toEqual(["empty"]);
+    expect(ids(arrangeChats(rows, view({ view: "archived" }), NOW))).toEqual(["arch"]);
+  });
+
+  it("search and the window narrow WITHIN a view, not across views", () => {
+    // "hello there" is in every fixture's preview, including the draft and the
+    // archived chat — only the selected view's rows may come back.
+    expect(ids(arrangeChats(rows, view({ q: "hello", view: "drafts" }), NOW))).toEqual(["empty"]);
+    expect(ids(arrangeChats(rows, view({ q: "hello", view: "archived" }), NOW))).toEqual(["arch"]);
+    expect(ids(arrangeChats(rows, view({ view: "drafts", time: "day" }), NOW))).toEqual(["empty"]);
   });
 
   it("sorts: recent, oldest, most messages (ties by recency), character A–Z (case-insensitive)", () => {

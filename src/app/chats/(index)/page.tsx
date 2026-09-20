@@ -13,7 +13,9 @@ import { livePublishedChatsBySource } from "@/lib/community/published-chats";
 import { publishedChatUrl } from "@/lib/community/urls";
 import { Button } from "@/components/ui/button";
 import { DiscordNudge } from "@/components/discord-nudge";
-import { ChatsView, type ChatRow } from "./chats-view";
+import { ListPageHeader } from "@/components/list-page-header";
+import type { ChatRow } from "./chat-list-row";
+import { ChatsView } from "./chats-view";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -85,24 +87,18 @@ export default async function ChatsPage() {
   // Most-recent activity first.
   rows.sort((a, b) => b.activityAt - a.activityAt);
 
-  // Header counts describe the live history; archived chats are summarised by
-  // the "Show N archived" toggle in ChatsView instead.
-  const nonEmpty = rows.filter((r) => !r.isEmpty && !r.archived);
-  const draftCount = rows.filter((r) => r.isEmpty && !r.archived).length;
-
+  // With chats, ChatsView owns the header (its summary follows the active tab,
+  // search and window); with none there is nothing to be client-side about.
   return (
     <main className="container mx-auto max-w-list py-10">
-      <header className="mb-6 space-y-1 border-b pb-6">
-        <h1 className="text-3xl font-semibold tracking-tight">Chat history</h1>
-        <p className="text-sm text-muted-foreground">
-          {nonEmpty.length === 0
-            ? "You haven't started a real conversation yet. Pick a character and say hello."
-            : `${nonEmpty.length} conversation${nonEmpty.length === 1 ? "" : "s"} · ${draftCount} unused draft${draftCount === 1 ? "" : "s"}`}
-        </p>
-      </header>
-
       {rows.length === 0 ? (
-        <EmptyState />
+        <>
+          <ListPageHeader
+            title="Chat history"
+            summary="You haven't started a real conversation yet. Pick a character and say hello."
+          />
+          <EmptyState />
+        </>
       ) : (
         <ChatsView rows={rows} now={nowMs()} />
       )}
