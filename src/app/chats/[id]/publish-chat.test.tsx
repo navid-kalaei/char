@@ -88,6 +88,41 @@ describe("ChatPublishModals — one modal, one button", () => {
     expect(body.publishCharacter).toBeUndefined();
   });
 
+  // The regression this fixes: the success step printed `done.url` raw — a
+  // site-relative path — so the "link" a publisher was handed read half-built
+  // and couldn't be pasted anywhere. It is now the shared SharePanel: absolute
+  // URL, OG preview, named destinations.
+  it("the success step hands over an ABSOLUTE link and the share destinations", async () => {
+    apiSend.mockResolvedValueOnce({ publicId: "s1", url: "/s/s1/a-story" });
+    mount();
+    agree();
+    fireEvent.click(publishCta());
+    await waitFor(() => expect(screen.getByText(/your story is live/i)).toBeInTheDocument());
+
+    const url = `${window.location.origin}/s/s1/a-story`;
+    // Absolute, and the bare path is NOT presented as the link.
+    expect(screen.getByText(url)).toBeInTheDocument();
+    expect(screen.queryByText("/s/s1/a-story")).toBeNull();
+
+    // The destinations carry that same absolute URL into their intents.
+    expect(screen.getByRole("link", { name: /share to x/i })).toHaveAttribute(
+      "href",
+      expect.stringContaining(encodeURIComponent(url)),
+    );
+    expect(screen.getByRole("link", { name: /share to reddit/i })).toHaveAttribute(
+      "href",
+      expect.stringContaining(encodeURIComponent(url)),
+    );
+    expect(screen.getByRole("button", { name: /copy link/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /share to discord/i })).toBeInTheDocument();
+    // The OG card that will actually unfurl, previewed before they paste it.
+    expect(document.querySelector('img[src="/og/s/s1"]')).not.toBeNull();
+    expect(screen.getByRole("link", { name: /view story/i })).toHaveAttribute(
+      "href",
+      "/s/s1/a-story",
+    );
+  });
+
   it("no persona is NOT a prerequisite: publishable, chip unlinked, speaker is the room's name", () => {
     mount({ persona: null, speakerName: "Navid" });
     expect(screen.queryByText(/persona/i)).toBeNull();

@@ -31,7 +31,7 @@ import {
   type ChatPublished,
 } from "@/lib/community/validators";
 import { ANONYMOUS_SPEAKER } from "@/lib/prompts/speaker-names";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -41,7 +41,11 @@ import {
   type CharacterPublishFlowProps,
   type CharacterPublishTarget,
 } from "@/components/community/character-publish-flow";
+import { SharePanel } from "@/components/community/share-sheet";
+import type { EntityViewProps } from "@/lib/community/analytics";
+import { ogImageUrl } from "@/lib/community/urls";
 import { COMMUNITY_CHATS_API, communityChatApi } from "@/lib/api-urls";
+import { cn } from "@/lib/utils";
 
 /** Server-derived publish state, computed in chat-room.tsx (RSC) and refreshed
  *  by router.refresh() — no client effects re-derive any of it. */
@@ -169,7 +173,6 @@ function Flows({
   const [description, setDescription] = React.useState("");
   const [anonymous, setAnonymous] = React.useState(false);
   const [done, setDone] = React.useState<ChatPublished | null>(null);
-  const [copied, setCopied] = React.useState(false);
 
   // Manage inputs (prefilled from the live publication).
   const [editTitle, setEditTitle] = React.useState(info.published?.title ?? "");
@@ -509,7 +512,6 @@ function Flows({
           throw err;
         }
         setDone(res);
-        setCopied(false);
         setStep("done");
         router.refresh();
       }}
@@ -517,39 +519,69 @@ function Flows({
   );
 
   // ── Success ─────────────────────────────────────────────────────────────────
+  // Publishing IS the share intent — so the success step is the share sheet,
+  // not a bare path in a mono box. It used to print `done.url` raw, which is a
+  // site-relative path (`/s/<id>/<slug>`): a link that reads half-built and
+  // can't be pasted anywhere. `SharePanel` is the SAME component the story's
+  // own page mounts (rule 3, one declaration), so it shows the absolute URL,
+  // previews the exact OG card that will unfurl, and carries the five
+  // destinations — and `entity_shared` aggregates on the same §9 key a later
+  // share from the public page does.
+  const doneEntity: EntityViewProps | null = done
+    ? {
+        entity_kind: "chat",
+        entity_id: done.publicId,
+        entity_name: title.trim() || chatTitle,
+        // Anonymity is the whole point of the toggle: it must not leak into an
+        // analytics property either.
+        creator_handle: anonymous ? null : info.publisher.handle,
+      }
+    : null;
+
   const doneModal = (
     <Modal
       open={step === "done" && done !== null}
       onClose={onClose}
-      title="Your story is live"
+      title={
+        <span className="flex items-center gap-2.5">
+          <span
+            aria-hidden
+            className="flex size-6.5 shrink-0 items-center justify-center rounded-7 bg-success/20 text-[13px] text-success"
+          >
+            ✓
+          </span>
+          Your story is live
+        </span>
+      }
       className="sm:max-w-md"
+      footer={
+        done ? (
+          <Link
+            href={done.url}
+            onClick={onClose}
+            className={cn(buttonVariants(), "w-full sm:w-auto")}
+          >
+            View story
+          </Link>
+        ) : null
+      }
     >
-      {done ? (
-        <div className="space-y-4">
-          <p className="text-sm text-muted-foreground">
+      {done && doneEntity ? (
+        // ph-no-capture: the OG card renders the character art and the link
+        // slug carries the story title (replay masks text, never attributes).
+        <div className="ph-no-capture space-y-3">
+          <p aria-live="polite" className="text-sm text-muted-foreground">
             Anyone with the link can read it{anonymous ? " — you're not named" : ""}.
           </p>
-          <p className="rounded-lg border bg-muted/40 px-3 py-2 font-mono text-xs text-muted-foreground">
-            {done.url}
-          </p>
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(new URL(done.url, window.location.origin).href);
-                  setCopied(true);
-                } catch {
-                  // Clipboard denied — the URL is visible above to copy by hand.
-                }
-              }}
-            >
-              {copied ? "Copied ✓" : "Copy link"}
-            </Button>
-            <Link href={done.url}>
-              <Button type="button">View story</Button>
-            </Link>
+          {/* Negative inset + hairline frame: the panel's rows are edge-to-edge
+              by design, and Modal's body carries its own padding. */}
+          <div className="-mx-1.5 overflow-hidden rounded-xl border">
+            <SharePanel
+              path={done.url}
+              ogPath={ogImageUrl("s", done.publicId)}
+              title={doneEntity.entity_name}
+              entity={doneEntity}
+            />
           </div>
         </div>
       ) : null}
