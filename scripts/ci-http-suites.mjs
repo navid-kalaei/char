@@ -14,6 +14,13 @@
 // These suites all accept CHAR_BASE and skip their own server boot; the CALLER
 // is responsible for the server having the right env (see the required-env
 // column below, mirrored in nightly.yml's "Start server" step).
+//
+// EVERY server also needs the mandatory moderation config (CHAR_PUBLISH_SCREEN,
+// CHAR_IMAGE_SCREEN, CHAR_CARD_SCREEN, CHAR_MODERATION_POLICY,
+// CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS — src/lib/moderation-config.ts): without
+// them it refuses to boot, so `waitForServer` times out and EVERY suite here
+// fails at once. It is not in the per-suite column because it is not per-suite;
+// it lives in nightly.yml's job-level env.
 import { spawnSync } from "node:child_process";
 
 // [npm script, why it is a security gate, server env it needs]

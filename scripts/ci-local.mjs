@@ -95,6 +95,13 @@ if (failed) {
         // SENTRY_DSN is boot-required (observability-gate); mirror CI's explicit
         // opt-out so the DB suites' servers boot without an error backend.
         CHAR_ALLOW_NO_OBSERVABILITY: "1",
+        // Moderation config is MANDATORY and has NO opt-out (moderation-config.ts):
+        // mirror ci.yml's job env so a local CI rehearsal matches the runner.
+        CHAR_PUBLISH_SCREEN: "on",
+        CHAR_IMAGE_SCREEN: "on",
+        CHAR_CARD_SCREEN: "on",
+        CHAR_MODERATION_POLICY: "config/moderation-policy.yaml",
+        CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS: "12",
       },
     };
     step("db:setup (bootstrap from empty)", "npm", ["run", "db:setup"], dbEnv);

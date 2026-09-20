@@ -137,6 +137,15 @@ jobs:
       # SENTRY_DSN is boot-required (observability-gate); CI runners have no
       # error backend, so the suites that boot next servers opt out EXPLICITLY.
       CHAR_ALLOW_NO_OBSERVABILITY: "1"
+      # Moderation config is MANDATORY (src/lib/moderation-config.ts) — a
+      # missing value refuses the boot, on purpose: no environment, CI included,
+      # runs against a moderation posture nobody typed. There is no opt-out flag
+      # to mirror CHAR_ALLOW_NO_OBSERVABILITY with; CI states its posture.
+      CHAR_PUBLISH_SCREEN: "on"
+      CHAR_IMAGE_SCREEN: "on"
+      CHAR_CARD_SCREEN: "on"
+      CHAR_MODERATION_POLICY: config/moderation-policy.yaml
+      CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS: "12"
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
