@@ -222,6 +222,16 @@ becomes the user-facing publish target too:
   `content` has `{{char}}`/`{{user}}` macros RENDERED (readers have no live
   template context). The persona pin is the publisher's ACTIVE persona at
   publish time (chats don't record which persona spoke historically).
+  *2026-09-18 — the persona became OPTIONAL.* `persona_public_id` +
+  `persona_version_seq` are nullable (CHECK: both or neither) and the row
+  gained **`speaker_name`** (frozen, the `character_name` posture): the ONE
+  label the page renders for the user's turns and what `{{user}}` rendered to.
+  The rule (`speakerNameFor` in `published-chats.ts`): persona name when a
+  persona is active (pinned only when it has a LIVE public page); otherwise the
+  account first name via `resolveUserName` on an attributed story, and the
+  generic `ANONYMOUS_SPEAKER` ("You") on an anonymous one — the account name is
+  exactly what anonymity hides (ToS §5). The chip links to `/p/` only when
+  pinned AND attributed; every other case is the unlinked snapshot.
 - **Fork (B3)**: private `chat` gains nullable columns
   `forked_from_published_chat_id` + `forked_from_seq`. Forking copies
   `published_chat_message` rows up to the branch point into a new private
@@ -240,9 +250,21 @@ becomes the user-facing publish target too:
   (it answers "did anyone take this somewhere"); Continuations lists only the
   published ones, anonymous forks INCLUDED but handle-less — the shelf is a
   content chain (§1.3), not an identity join like the profile/persona shelves.
-- **Publish gate (B1)**: character must be public AND persona published
-  (Epic I); enforced server-side in the publish route, composed inline in the
-  modal UX.
+- **Publish gate (B1)**: character must be public; enforced server-side in the
+  publish route. *Revised 2026-09-18:* the persona half of the gate is GONE
+  (persona optional, see §3.2's `speaker_name`), and a still-private character
+  is published **in the same request** when the body carries
+  `publishCharacter: { allowImageGeneration }` — `publishChat` runs the cheap
+  chat gates (ownership, one-publication, empty, screen budget) FIRST, then
+  `publishCharacter` (the user door: avatar gate ON, its own screen + version
+  row, permanent), then the chat screen + insert. A character-side refusal is
+  `422 character_publish_failed` with the inner code (`avatar_not_generated`,
+  `remix_not_distinct` + its `distinctness` payload, …) and NOTHING written for
+  the chat; the modal routes the two resolvable ones to the shared character
+  flow's gate step (`entry` prop), never to a second confirm. The UX is ONE
+  modal: consequence line + studio opt-in for the character, anonymous toggle,
+  one button. A chat that can't be published at all (older snapshot, deleted
+  character) is a disabled ⋯ row carrying the reason.
 
 ### 3.3 Images (Epics C2, F) — generator ships IN-PROGRAM
 
@@ -325,10 +347,11 @@ characters the version copies its bytes):
   append-only, immutable. (`screen_verdict` added at build time, slice 3a:
   the §10.1 allow|flag stored where the screened content lives, so the slice-7
   queue can find allow-and-flag publishes — refuse never creates a row.)
-  Published chats pin `(persona_public_id, persona_version_seq)`; version rows
-  survive tombstoning, so anonymous chats and tombstoned personas still render
-  the unlinked name+avatar snapshot (B1 anonymity tension) with zero extra
-  snapshot storage.
+  Published chats MAY pin `(persona_public_id, persona_version_seq)` (nullable
+  since 2026-09-18 — a story needs no persona; the name is frozen as
+  `published_chat.speaker_name`); when pinned, version rows survive tombstoning,
+  so anonymous chats and tombstoned personas still render the unlinked
+  name+avatar snapshot (B1 anonymity tension) with zero extra snapshot storage.
 - **"Use this persona" (idempotent copy)**: private `persona` gains nullable
   `based_on_public_id` + `based_on_seq`. Provenance is the dedup (decision in
   brief): the CTA's state = does the viewer already have a persona with this

@@ -3,6 +3,12 @@
 > Engineer's risk map compiled from research (2026-08-04). **Not legal advice** —
 > validate the load-bearing decisions (ToS, age verification, payment processing)
 > with a Canadian internet/tech lawyer.
+>
+> **2026-09-19:** the per-category content rules, the law by jurisdiction with
+> sources, and the processor prohibited lists now live in
+> [`content-policy-legal-reference.md`](content-policy-legal-reference.md). Note
+> that its §1.3 records that the "public surface is SFW / `hideNsfw`" property
+> described in §2 below is **not implemented** in code.
 
 Char's exposure profile: 18+ AI character-chat platform with user publishing,
 AI image generation, and Stripe payments, operated by a Canadian corporation

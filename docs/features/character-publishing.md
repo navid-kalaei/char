@@ -195,6 +195,20 @@ edit, an unpublished remix — still fails, because a visitor could not resolve
 those bytes from anywhere public. Both halves are asserted in
 `test:character-publish` §4.
 
+**The combined door (2026-09-18).** The chat publish modal no longer sends the
+user through this flow's own irreversibility modal to satisfy the gate. When the
+chat's pinned card is the lineage's CURRENT card and still private, the chat
+publish body carries `publishCharacter: { allowImageGeneration }` and
+`publishChat` calls `publishCharacter(userId, lineageId, { avatarGate: true, … })`
+itself — after the chat's cheap gates, before its screen — then re-runs
+`publishedCharacterForCard`. The gates here are unchanged and still refuse:
+`avatar_not_generated` / `remix_not_distinct` come back as
+`422 character_publish_failed { inner, distinctness? }` and the modal mounts
+`CharacterPublishFlow` with `entry: { step: "avatarGate" | "distinctness" }`, so
+the user lands on the gate (which generates and publishes the character itself)
+rather than on a second "permanently" confirm. Asserted in `test:chat-publish`
+("combined").
+
 Consequence for fixtures: a `published_character` row with **no version row** is
 now an invalid state the app never produces (every publish appends one; the
 migration backfilled the legacy catalog). The 4a/4b suites seeded exactly that
