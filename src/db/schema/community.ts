@@ -192,7 +192,8 @@ export const publishedChat = pgTable(
     // live set, the gallery's `published_image_live_recent_idx` posture:
     // recency serves the "new" chip AND the shell's storiesNavVisible probe
     // (which runs on nearly every navigation); the fork/length/recency triple
-    // is the DEFAULT "top" sort. EXPLAIN'd at 200k rows: top-N heapsort
+    // serves the "top" (Most forked) sort — the /s default is now Trending, a computed
+    // score no index can order by (see `storyIndexOrder`). EXPLAIN'd at 200k rows: top-N heapsort
     // 34 ms seq scan → ordered index scan. "viewed" deliberately has no index —
     // a secondary chip riding a 240-cap top-N is fine until view counts carry
     // real weight.

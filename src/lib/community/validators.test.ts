@@ -15,8 +15,10 @@ import {
   normalizeHandle,
   parseGallerySort,
   parseImageOrigin,
+  parseStoryIndexSort,
 } from "@/lib/community/validators";
 import { imageOriginParam } from "@/lib/community/urls";
+import { PUBLISHED_CHAT_SORTS, STORY_INDEX_SORTS, STORY_INDEX_SORT_LABELS } from "@/lib/community/types";
 import {
   GALLERY_SORTS,
   PROFILE_IMAGE_SORTS,
@@ -209,5 +211,19 @@ describe("image origin (?from=) — the shelf an image is browsed inside", () =>
     // The tab mounts on "top"; a link built before the reader touches the
     // switch must still describe what they are looking at.
     expect(parseImageOrigin("u:mika")).toEqual({ kind: "user", handle: "mika", sort: "top" });
+  });
+});
+
+describe("parseStoryIndexSort", () => {
+  it("accepts every index sort and falls back to trending for anything else", () => {
+    for (const s of STORY_INDEX_SORTS) expect(parseStoryIndexSort(s)).toBe(s);
+    for (const bad of ["", "garbage", "TOP", undefined]) expect(parseStoryIndexSort(bad)).toBe("trending");
+  });
+
+  it("labels every sort, and keeps every shelf sort valid on the index", () => {
+    // A shared `/s?sort=top` link (and the character shelf's three chips) must
+    // keep meaning what they meant when the index grew its own list.
+    for (const s of STORY_INDEX_SORTS) expect(STORY_INDEX_SORT_LABELS[s].length).toBeGreaterThan(0);
+    for (const shelf of PUBLISHED_CHAT_SORTS) expect(STORY_INDEX_SORTS).toContain(shelf);
   });
 });

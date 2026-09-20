@@ -40,8 +40,8 @@ import {
 import { getPublishedImage } from "@/lib/community/published-images";
 import { galleryEnabled, listGallery, listGalleryForCharacters } from "@/lib/community/gallery";
 import { hasTagKey, tagLabel } from "@/lib/community/tags";
-import { tagKey, type GallerySort, type PublishedChatSort } from "@/lib/community/types";
-import { parseGallerySort, parsePublishedChatSort } from "@/lib/community/validators";
+import { tagKey, type GallerySort, type StoryIndexSort } from "@/lib/community/types";
+import { parseGallerySort, parseStoryIndexSort } from "@/lib/community/validators";
 import {
   getPublishedPersona,
   getVersionContent,
@@ -323,10 +323,12 @@ async function galleryCard(sort: string): Promise<OgCard | null> {
 }
 
 /** One subtitle per sort — exhaustive, the `GALLERY_SUBTITLES` rule. */
-const STORIES_SUBTITLES: Record<PublishedChatSort, string> = {
+const STORIES_SUBTITLES: Record<StoryIndexSort, string> = {
+  trending: "The stories people are reading now",
   top: "The most-forked stories",
   viewed: "The most-read stories",
   new: "The newest stories",
+  messages: "The longest stories",
 };
 
 /**
@@ -335,7 +337,7 @@ const STORIES_SUBTITLES: Record<PublishedChatSort, string> = {
  * portrait probed exactly as `tagCard` does; an empty feed gets no card.
  */
 async function storiesIndexCard(sort: string): Promise<OgCard | null> {
-  const parsed = parsePublishedChatSort(sort);
+  const parsed = parseStoryIndexSort(sort);
   const rows = await listPublishedChats(parsed);
   if (rows.length === 0) return null;
   let art: string | null = null;

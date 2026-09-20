@@ -269,6 +269,33 @@ export const PUBLISHED_CHAT_SORT_LABELS: Record<PublishedChatSort, string> = {
   new: "New",
 };
 
+/**
+ * How the `/s` stories INDEX is ordered — a superset of the shelf's three
+ * (`PUBLISHED_CHAT_SORTS`), deliberately a separate list: a character page's
+ * 12-row shelf keeps the wireframe's Top | Most viewed | New chips, while a
+ * global index over every story earns the fuller set. `top`, `viewed` and `new`
+ * mean exactly what they mean on the shelf (same ORDER BY), so a shared
+ * `/s?sort=top` link keeps its meaning; on the index `top` is LABELLED "Most
+ * forked" because that is what it measures (forks, then length — stories have
+ * no reactions of their own, see `chatShelfOrder`).
+ *
+ * `trending` is the default: recent engagement, decayed by age, so the top of
+ * the page changes and a brand-new story can surface without already having
+ * months of views. `messages` is the length ranking — a long story is a
+ * reasonable thing to go looking for.
+ */
+export const STORY_INDEX_SORTS = ["trending", "new", "viewed", "top", "messages"] as const;
+export type StoryIndexSort = (typeof STORY_INDEX_SORTS)[number];
+export const DEFAULT_STORY_INDEX_SORT: StoryIndexSort = "trending";
+
+export const STORY_INDEX_SORT_LABELS: Record<StoryIndexSort, string> = {
+  trending: "Trending",
+  new: "Newest",
+  viewed: "Most viewed",
+  top: "Most forked",
+  messages: "Most messages",
+};
+
 /** How a comment list is ordered (wireframe §05's Top | New tabs). */
 export const COMMENT_SORTS = ["top", "new"] as const;
 export type CommentSort = (typeof COMMENT_SORTS)[number];

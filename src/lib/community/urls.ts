@@ -9,7 +9,13 @@
  * canonical metadata all import the same builder.
  */
 
-import { tagKey, type ImageOrigin } from "@/lib/community/types";
+import {
+  DEFAULT_STORY_INDEX_SORT,
+  tagKey,
+  type ImageOrigin,
+  type StoryIndexSort,
+} from "@/lib/community/types";
+import { DEFAULT_TIMEFRAME, TIMEFRAME_PARAM, type Timeframe } from "@/lib/timeframe";
 import { buildSearchParams } from "@/lib/url-params";
 import { assertNever } from "@/lib/utils";
 
@@ -155,6 +161,31 @@ export function publishedChatUrl(publicId: string, title?: string): string {
  * path (§15.14).
  */
 export const STORIES_PATH = "/s";
+
+/** The `/s` index's view state. Every field is optional and defaults to "the
+ *  bare canonical URL" — a default is omitted, never spelled out. */
+export interface StoriesIndexView {
+  sort?: StoryIndexSort;
+  time?: Timeframe;
+  q?: string;
+}
+
+/**
+ * The ONE builder for a `/s` URL with view state — the toolbar, the "clear
+ * filters" link and tests all go through it, so a default (`trending`, `any`, no
+ * query) can never leak into a URL and fork the canonical.
+ */
+export function storiesIndexUrl(view: StoriesIndexView = {}): string {
+  const qs = buildSearchParams(
+    [
+      { key: "q" },
+      { key: "sort", default: DEFAULT_STORY_INDEX_SORT },
+      { key: TIMEFRAME_PARAM, default: DEFAULT_TIMEFRAME },
+    ],
+    { q: view.q, sort: view.sort, [TIMEFRAME_PARAM]: view.time },
+  );
+  return qs ? `${STORIES_PATH}?${qs}` : STORIES_PATH;
+}
 
 /**
  * The global image gallery (§7, slice 6c) — the `i` namespace's INDEX (§11.2),

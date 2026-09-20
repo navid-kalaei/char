@@ -10,6 +10,7 @@ import {
   isPublicGroupPage,
   profileUrl,
   startChatUrl,
+  storiesIndexUrl,
   tagUrl,
 } from "@/lib/community/urls";
 
@@ -55,5 +56,20 @@ describe("isPublicGroupPage", () => {
     for (const s of segments) {
       expect(isPublicGroupPage(s ? `/${s}` : "/"), s || "(discover) /").toBe(true);
     }
+  });
+});
+
+describe("storiesIndexUrl", () => {
+  it("is the bare canonical path when nothing (or only defaults) is set", () => {
+    expect(storiesIndexUrl()).toBe(STORIES_PATH);
+    expect(storiesIndexUrl({ sort: "trending", time: "any", q: "" })).toBe(STORIES_PATH);
+  });
+
+  it("emits only non-default fields, url-encoding the query", () => {
+    expect(storiesIndexUrl({ sort: "viewed" })).toBe("/s?sort=viewed");
+    expect(storiesIndexUrl({ time: "week" })).toBe("/s?time=week");
+    expect(storiesIndexUrl({ q: "dragon tavern", sort: "top", time: "month" })).toBe(
+      "/s?q=dragon+tavern&sort=top&time=month",
+    );
   });
 });

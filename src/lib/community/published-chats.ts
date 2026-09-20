@@ -25,7 +25,7 @@
 //                        (refuse blocks, any flag is stored as the queue trail)
 //   7. insert          — public id mint + parent/message rows in one tx
 
-import { and, asc, desc, eq, isNull, sql, type AnyColumn } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, isNull, or, sql, type AnyColumn } from "drizzle-orm";
 import {
   db,
   chat as chatTable,
@@ -66,9 +66,11 @@ import type {
   RemovalKind,
   ImageScreenVerdict,
   PublishedChatSort,
+  StoryIndexSort,
 } from "@/lib/community/types";
 import type { StoredRole } from "@/lib/inference/message-roles";
 import { nowMs } from "@/lib/now";
+import { SEARCH_MAX_TERMS, escapeLike } from "@/lib/search-terms";
 
 /** allow|flag — what a `published_chat` row may store (refuse never lands). */
 type StoredVerdict = Exclude<ImageScreenVerdict, "refuse">;
@@ -935,6 +937,62 @@ export interface StoryIndexRow extends PublishedChatCard {
 }
 
 /**
+ * The Trending score — `(forks × FORK_WEIGHT + views) / (age_hours + OFFSET) ^
+ * GRAVITY`, the shape Hacker News and Reddit's "hot" made familiar: engagement
+ * pushes a story up, age pulls it down, so the page turns over instead of being
+ * frozen by whatever collected views first. A fork outweighs a view because it
+ * is the stronger signal (someone took the story somewhere). OFFSET keeps a
+ * story minutes old from dividing by ~0; GRAVITY 1.5 halves a score in roughly
+ * a day and a half. Zero-engagement stories score 0 and tie-break by recency,
+ * so a quiet index degrades to Newest, not to arbitrary order.
+ * ponytail: built from the two all-time counters we already keep — there is no
+ * per-event timestamp for views/forks to window on. Swap in a windowed count if
+ * the counters ever move to an event table.
+ */
+export const TRENDING_FORK_WEIGHT = 5;
+export const TRENDING_GRAVITY = 1.5;
+export const TRENDING_AGE_OFFSET_HOURS = 2;
+const MS_PER_HOUR = 3_600_000;
+
+/** The `/s` ORDER BY for every StoryIndexSort. The three the character shelf
+ *  also offers delegate to it, so shelf and index can never rank differently. */
+function storyIndexOrder(sort: StoryIndexSort, now: number) {
+  switch (sort) {
+    case "top":
+    case "viewed":
+    case "new":
+      return chatShelfOrder(sort);
+    case "messages":
+      return [descNullsLast(publishedChat.messageCount), descNullsLast(publishedChat.publishedAt)];
+    case "trending": {
+      // Cast to float8 BEFORE multiplying: `fork_count * 5` in int4 arithmetic
+      // overflows past ~429M forks and turns the whole page into a 500 (the
+      // suite found this with an extreme row — a rank must never be an error).
+      // GREATEST(…, 0): a published_at in the future (clock skew) must not push
+      // the base of power() negative — a fractional power of a negative number
+      // is a query ERROR in Postgres, not a low score.
+      const ageHours = sql`(greatest(${now}::bigint - ${publishedChat.publishedAt}, 0)::float8 / ${MS_PER_HOUR}::float8)`;
+      return [
+        sql`((${publishedChat.forkCount}::float8 * ${TRENDING_FORK_WEIGHT}::float8 + ${publishedChat.viewCount}::float8) / power(${ageHours} + ${TRENDING_AGE_OFFSET_HOURS}::float8, ${TRENDING_GRAVITY}::float8)) desc`,
+        descNullsLast(publishedChat.publishedAt),
+      ];
+    }
+    default:
+      return assertNever(sort);
+  }
+}
+
+/** What narrows the `/s` feed besides its sort. */
+export interface StoryIndexFilter {
+  /** Lower-cased search words (`searchTerms()`); every one must appear in the
+   *  title, description or character name. */
+  terms?: readonly string[];
+  /** Oldest `published_at` to keep (`timeframeCutoff()`), or null/absent for any time. */
+  since?: number | null;
+  limit?: number;
+}
+
+/**
  * The global stories feed. A content shelf like the character shelf, so
  * ANONYMOUS ROWS ARE INCLUDED (they render "Anonymous"; the filter posture is
  * documented on {@link listPublishedChatsForCharacter}). The INNER JOIN on the
@@ -942,11 +1000,36 @@ export interface StoryIndexRow extends PublishedChatCard {
  * or removed stays readable at `/s/<id>` but stops headlining the browse
  * surface — and it guarantees every row's pinned-card art still resolves
  * through the public-avatar gate.
+ *
+ * Search matches title, description and character name — NOT the publisher's
+ * handle: an anonymous row's publisher never leaves the database (decision 1),
+ * so a handle search would either skip those rows or, worse, confirm who wrote
+ * one. Each term is an escaped ILIKE `%term%` (see `escapeLike`), ANDed across
+ * terms, so `100%` searches for "100%" and not everything.
+ * EXPLAINed at 200k rows, ~196k live (rule 14): Trending ~31 ms and Most
+ * messages ~27 ms (top-N heapsort over the live set — no index can order by a
+ * computed score or an unindexed count; the same honest cost the gallery's
+ * counted sorts carry), a time window on any sort under 1 ms (it rides
+ * `published_chat_live_recent_idx`), and a search that MATCHES NOTHING ~94 ms
+ * (it walks the whole live set in recency order; a query with hits stops at the
+ * cap). Deliberately NOT cached — a publisher sees their story the moment it
+ * lands.
+ * ponytail: ILIKE cannot use a btree, so search scans the live set. Add a
+ * pg_trgm GIN index on title/description/character_name (a migration that also
+ * needs CREATE EXTENSION) when a search shows in slow-query logs.
  */
 export async function listPublishedChats(
-  sort: PublishedChatSort,
-  limit = STORIES_FEED_CAP,
+  sort: StoryIndexSort,
+  { terms = [], since = null, limit = STORIES_FEED_CAP }: StoryIndexFilter = {},
 ): Promise<StoryIndexRow[]> {
+  const termClauses = terms.slice(0, SEARCH_MAX_TERMS).map((term) => {
+    const pattern = `%${escapeLike(term)}%`;
+    return or(
+      ilike(publishedChat.title, pattern),
+      ilike(publishedChat.description, pattern),
+      ilike(publishedChat.characterName, pattern),
+    );
+  });
   return db
     .select({ ...publishedChatCardCols, characterCardId: publishedChat.characterCardId })
     .from(publishedChat)
@@ -954,8 +1037,14 @@ export async function listPublishedChats(
       publishedCharacter,
       and(eq(publishedCharacter.publicId, publishedChat.characterPublicId), liveCharacter()),
     )
-    .where(liveOnly())
-    .orderBy(...chatShelfOrder(sort))
+    .where(
+      and(
+        liveOnly(),
+        since === null ? undefined : gte(publishedChat.publishedAt, since),
+        ...termClauses,
+      ),
+    )
+    .orderBy(...storyIndexOrder(sort, nowMs()))
     .limit(limit);
 }
 

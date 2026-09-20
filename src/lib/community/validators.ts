@@ -19,6 +19,8 @@ import {
   DEFAULT_PROFILE_IMAGE_SORT,
   PROFILE_IMAGE_SORTS,
   PUBLISHED_CHAT_SORTS,
+  STORY_INDEX_SORTS,
+  DEFAULT_STORY_INDEX_SORT,
   REACTION_EMOJI,
   REACTION_TARGET_KINDS,
   REPORT_REASONS,
@@ -31,6 +33,7 @@ import {
   type ImageOrigin,
   type ProfileImageSort,
   type PublishedChatSort,
+  type StoryIndexSort,
   type TagSegment,
 } from "@/lib/community/types";
 
@@ -482,6 +485,12 @@ export function parsePublishedChatSort(raw: string | undefined): PublishedChatSo
   return (PUBLISHED_CHAT_SORTS as readonly string[]).includes(raw ?? "")
     ? (raw as PublishedChatSort)
     : "top";
+}
+
+/** `?sort=` on the `/s` stories index. Same forgiving posture: garbage is the
+ *  default, not a 400. */
+export function parseStoryIndexSort(raw: string | undefined): StoryIndexSort {
+  return STORY_INDEX_SORTS.find((s) => s === raw) ?? DEFAULT_STORY_INDEX_SORT;
 }
 
 // ── "Use this persona" + the upstream update offer (§3.4 / §10.4) ────────────
