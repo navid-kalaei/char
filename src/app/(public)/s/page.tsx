@@ -16,6 +16,7 @@ import { parsePublishedChatSort } from "@/lib/community/validators";
 import { STORIES_PATH } from "@/lib/community/urls";
 import { withParam } from "@/lib/url-params";
 import { ogMetadata } from "@/lib/community/og";
+import { Button } from "@/components/ui/button";
 import { PublicShell } from "@/components/public-shell";
 import { FilterChip } from "@/components/community/filter-chip";
 import { StoryRows } from "@/components/community/story-rows";
@@ -85,32 +86,24 @@ export default async function StoriesPage(props: PageProps) {
           creator_handle: null,
         }}
       />
-      <main className="mx-auto w-full max-w-3xl px-4 pb-16 pt-8 lg:px-8">
-        <header className="border-b border-border pb-3.5">
-          <div className="flex items-center gap-x-4">
-            <h1 className="text-2xl font-bold tracking-tight">Stories</h1>
-            {rows.length > 0 ? (
-              <p className="ml-auto font-mono text-[10px] text-muted-foreground/70">
-                {rows.length === STORIES_FEED_CAP
-                  ? `showing the first ${STORIES_FEED_CAP}`
-                  : `${rows.length} ${rows.length === 1 ? "story" : "stories"}`}
-              </p>
-            ) : null}
-            {/* The page's one primary action — read stories, publish yours.
-                Logged-out visitors ride the proxy's /login?next= bounce. */}
-            <Link
-              href={CHATS_PATH}
-              data-attr="stories:publish"
-              className={`rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90${
-                rows.length > 0 ? "" : " ml-auto"
-              }`}
-            >
-              Publish yours
-            </Link>
-          </div>
+      {/* Same frame as /chats (chats/(index)/page.tsx): list-width container,
+          3xl heading, one-line count, then a toolbar row above the rows. */}
+      <main className="container mx-auto max-w-list py-10">
+        <header className="mb-6 space-y-1 border-b pb-6">
+          <h1 className="text-3xl font-semibold tracking-tight">Stories</h1>
+          <p className="text-sm text-muted-foreground">
+            {rows.length === 0
+              ? "Chats the community has published. Publish one of yours to be first."
+              : rows.length === STORIES_FEED_CAP
+                ? `Showing the first ${STORIES_FEED_CAP} stories · read one, then fork it or start your own.`
+                : `${rows.length} ${rows.length === 1 ? "story" : "stories"} · read one, then fork it or start your own.`}
+          </p>
+        </header>
+
+        <div className="flex flex-wrap items-center gap-3">
           <nav
             aria-label="Sort"
-            className="mt-3 flex gap-2 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            className="flex gap-2 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             {PUBLISHED_CHAT_SORTS.map((option) => (
               <FilterChip key={option} href={hrefFor(option)} active={option === sort}>
@@ -118,33 +111,23 @@ export default async function StoriesPage(props: PageProps) {
               </FilterChip>
             ))}
           </nav>
-        </header>
-
-        <p className="mt-3 text-xs text-muted-foreground">
-          Chats the community has published. Tap one to read it — then fork it or start your own.
-        </p>
+          {/* The page's one primary action — read stories, publish yours.
+              Logged-out visitors ride the proxy's /login?next= bounce. */}
+          <Link
+            href={CHATS_PATH}
+            data-attr="stories:publish"
+            className="ml-auto rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+          >
+            Publish yours
+          </Link>
+        </div>
 
         <div className="mt-4">
           {rows.length === 0 ? (
-            <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border px-6 py-14 text-center">
-              <span
-                aria-hidden
-                className="flex h-11 w-11 items-center justify-center rounded-xl border-[1.5px] border-dashed border-border text-lg text-muted-foreground/50"
-              >
-                ◱
-              </span>
-              <div className="flex flex-col items-center gap-1">
-                <p className="text-sm font-semibold text-muted-foreground">Nothing here yet</p>
-                <p className="max-w-xs text-xs leading-relaxed text-muted-foreground/70">
-                  Published chats from every public character land here. Publish one of yours to
-                  be first.
-                </p>
-              </div>
-              <Link
-                href="/"
-                className="rounded-lg border border-border px-3.5 py-2 text-xs font-medium transition-colors hover:bg-secondary"
-              >
-                Browse characters →
+            <div className="rounded-xl border border-dashed bg-card/40 p-10 text-center text-muted-foreground">
+              <p className="mb-4">No stories yet — publish a chat from your history to be first.</p>
+              <Link href="/">
+                <Button>Browse characters</Button>
               </Link>
             </div>
           ) : (
