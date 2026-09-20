@@ -28,6 +28,17 @@ export async function register() {
       await verifyTracePlatformAtBoot(); // throws → boot refused
       og.__charObservabilityOk = true;
     }
+    // Moderation config gate (same posture, NO opt-out): every screen switch,
+    // the policy path and the chat screen budget must be explicitly set — a
+    // moderation posture is never implied by an absent var (owner rule,
+    // 2026-09-19). Runs after observability so a disarmed screen can be
+    // reported, not just logged.
+    const mg = globalThis as typeof globalThis & { __charModerationOk?: boolean };
+    if (!mg.__charModerationOk) {
+      const { verifyModerationConfigAtBoot } = await import("./lib/moderation-config");
+      await verifyModerationConfigAtBoot(); // throws → boot refused
+      mg.__charModerationOk = true;
+    }
     await import("../sentry.server.config");
     // Apply pending Drizzle migrations at boot. This is the in-process schema
     // mechanism for dev and a safety net in prod (the deploy can also run
