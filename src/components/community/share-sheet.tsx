@@ -30,7 +30,8 @@
 import * as React from "react";
 import { useMediaQuery } from "usehooks-ts";
 import { usePostHog } from "posthog-js/react";
-import { Check, Copy, Share2 } from "lucide-react";
+import { Check, Copy, MoreHorizontal, Share2 } from "lucide-react";
+import { DiscordIcon, RedditIcon, XIcon } from "@/components/brand-icons";
 import type { EntityViewProps, ShareChannel } from "@/lib/community/analytics";
 import { Modal } from "@/components/ui/modal";
 import { usePopoverDismiss } from "@/lib/hooks/use-popover-dismiss";
@@ -100,23 +101,36 @@ const TILE =
 /** The trailing hint glyph (⧉ = copies, ↗ = leaves the site). */
 const HINT = "ml-auto shrink-0 text-[11px] text-muted-foreground/60";
 
-/** The panel body — identical in the popover and the sheet, so the two
- *  presentations can never drift in what they offer. */
-function ShareBody({
+/**
+ * The panel body — identical in the popover and the sheet, so the two
+ * presentations can never drift in what they offer.
+ *
+ * EXPORTED because the publish-success modals need the same rows and already
+ * own a dialog: mounting `ShareSheet` inside one would nest a second dialog
+ * (and a popover) in the first. They render this directly instead, so "share
+ * the thing you just published" and "share the thing you're looking at" can
+ * never offer different destinations.
+ */
+export function SharePanel({
   path,
   ogPath,
   title,
-  explicit,
+  explicit = false,
   entity,
-  canNativeShare,
 }: {
   path: string;
   ogPath: string;
   title: string;
-  explicit: boolean;
+  explicit?: boolean;
   entity: EntityViewProps;
-  canNativeShare: boolean;
 }) {
+  // The OS HANDOFF is keyed to the pointer, which is the honest signal for
+  // "this device has a share sheet". `navigator.share` exists on some desktop
+  // browsers too, but the wireframe hands off to the OS only from mobile — on
+  // desktop the named destinations ARE the affordance. Resolved HERE rather
+  // than passed in, so the second mount can't get it wrong.
+  const coarse = useCoarsePointer();
+  const canNativeShare = coarse && typeof navigator !== "undefined" && !!navigator.share;
   // PostHog ONLY, for the same reason TrackEntityView is: this mounts on
   // logged-out-reachable pages and `/api/analytics/events` is `withUser`, so a
   // dual-fire would 401 on exactly the visitors whose shares we most want to
@@ -187,6 +201,13 @@ function ShareBody({
         alt=""
         width={1200}
         height={630}
+        // Rule 13 for an IMAGE: a card that fails to render must not leave an
+        // empty framed box sitting there looking like a broken preview. It
+        // removes itself instead — the rows below are the point, and nothing
+        // about sharing depends on the preview succeeding.
+        onError={(e) => {
+          e.currentTarget.style.display = "none";
+        }}
         className="mx-2.5 mt-2.5 aspect-[1200/630] w-[calc(100%-1.25rem)] rounded-lg border border-border bg-secondary/40 object-cover"
       />
 
@@ -224,7 +245,7 @@ function ShareBody({
             aria-hidden
             className={cn(TILE, "border-discord/35 bg-discord/15 text-discord")}
           >
-            D
+            <DiscordIcon className="h-3.5 w-3.5" />
           </span>
           <span className="flex min-w-0 flex-1 flex-col gap-px">
             <span className="text-[13px] text-foreground/90">Share to Discord</span>
@@ -243,7 +264,7 @@ function ShareBody({
           className={ROW}
         >
           <span aria-hidden className={TILE}>
-            R
+            <RedditIcon className="h-3.5 w-3.5" />
           </span>
           <span className="text-[13px] text-foreground/90">Share to Reddit</span>
           <span aria-hidden className={HINT}>
@@ -259,7 +280,7 @@ function ShareBody({
           className={ROW}
         >
           <span aria-hidden className={TILE}>
-            X
+            <XIcon className="h-3 w-3" />
           </span>
           <span className="text-[13px] text-foreground/90">Share to X</span>
           <span aria-hidden className={HINT}>
@@ -270,7 +291,7 @@ function ShareBody({
         {canNativeShare ? (
           <button type="button" onClick={() => void nativeShare()} className={ROW}>
             <span aria-hidden className={TILE}>
-              ⋯
+              <MoreHorizontal className="h-3.5 w-3.5" />
             </span>
             <span className="text-[13px] text-foreground/90">More…</span>
             <span aria-hidden className={HINT}>
@@ -324,15 +345,8 @@ export function ShareSheet({
   // whatever the input device is. `640px` is Tailwind's `sm`, which is exactly
   // where Modal itself stops being a full-width sheet.
   const narrow = useMediaQuery("(max-width: 639px)");
-  // The OS HANDOFF is keyed to the pointer, which is the honest signal for "this
-  // device has a share sheet". `navigator.share` exists on some desktop browsers
-  // too, but the wireframe hands off to the OS only from mobile — on desktop the
-  // named destinations ARE the affordance.
-  const coarse = useCoarsePointer();
   const close = React.useCallback(() => setOpen(false), []);
   const popoverRef = usePopoverDismiss<HTMLDivElement>(open && !narrow, close);
-
-  const canNativeShare = coarse && typeof navigator !== "undefined" && !!navigator.share;
 
   const trigger = (
     <button
@@ -355,16 +369,7 @@ export function ShareSheet({
     </button>
   );
 
-  const body = (
-    <ShareBody
-      path={path}
-      ogPath={ogPath}
-      title={title}
-      explicit={explicit}
-      entity={entity}
-      canNativeShare={canNativeShare}
-    />
-  );
+  const body = <SharePanel path={path} ogPath={ogPath} title={title} explicit={explicit} entity={entity} />;
 
   // Narrow: the Modal is already a full-width bottom sheet under `sm` (see
   // components/ui/modal.tsx) and brings Escape, scroll lock and focus handling
