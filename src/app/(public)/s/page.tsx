@@ -21,6 +21,7 @@ import {
 } from "@/lib/timeframe";
 import { firstValue, type RawSearchParams } from "@/lib/url-params";
 import { Button } from "@/components/ui/button";
+import { ListPageHeader } from "@/components/list-page-header";
 import { PublicShell } from "@/components/public-shell";
 import { StoriesToolbar } from "@/components/community/stories-toolbar";
 import { StoryRows } from "@/components/community/story-rows";
@@ -127,10 +128,10 @@ export default async function StoriesPage(props: PageProps) {
           3xl heading, one-line summary, then the shared search/sort/time
           toolbar above the rows. */}
       <main className="container mx-auto max-w-list py-10">
-        <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b pb-6">
-          <div className="space-y-1">
-            <h1 className="text-3xl font-semibold tracking-tight">Stories</h1>
-            <p className="text-sm text-muted-foreground" aria-live="polite">
+        <ListPageHeader
+          title="Stories"
+          summary={
+            <>
               {summaryLine({ count: rows.length, q, time, filtered })}
               {filtered ? (
                 <>
@@ -148,16 +149,18 @@ export default async function StoriesPage(props: PageProps) {
                   </Link>
                 </>
               ) : null}
-            </p>
-          </div>
-          {/* The page's one primary action, where every list page keeps it (top
-              right of the header: /characters "Create a character", /lorebooks
-              "New lore book") — so users learn one place to look. Logged-out
-              visitors ride the proxy's /login?next= bounce. */}
-          <Link href={CHATS_PATH} data-attr="stories:publish">
-            <Button>Publish yours</Button>
-          </Link>
-        </header>
+            </>
+          }
+          /* The page's one primary action, where every list page keeps it (top
+             right of the header: /characters "Create a character", /lorebooks
+             "New lore book") — so users learn one place to look. Logged-out
+             visitors ride the proxy's /login?next= bounce. */
+          action={
+            <Link href={CHATS_PATH} data-attr="stories:publish">
+              <Button>Publish yours</Button>
+            </Link>
+          }
+        />
 
         <StoriesToolbar q={q} sort={sort} time={time} />
 
