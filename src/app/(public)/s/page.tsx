@@ -7,18 +7,22 @@ import {
   listPublishedChats,
   STORIES_FEED_CAP,
 } from "@/lib/community/published-chats";
-import {
-  PUBLISHED_CHAT_SORTS,
-  PUBLISHED_CHAT_SORT_LABELS,
-  type PublishedChatSort,
-} from "@/lib/community/types";
-import { parsePublishedChatSort } from "@/lib/community/validators";
-import { STORIES_PATH } from "@/lib/community/urls";
-import { withParam } from "@/lib/url-params";
+import { parseStoryIndexSort } from "@/lib/community/validators";
+import { STORIES_PATH, storiesIndexUrl } from "@/lib/community/urls";
 import { ogMetadata } from "@/lib/community/og";
+import { nowMs } from "@/lib/now";
+import { normalizeQuery, searchTerms } from "@/lib/search-terms";
+import {
+  DEFAULT_TIMEFRAME,
+  TIMEFRAME_LABELS,
+  parseTimeframe,
+  timeframeCutoff,
+  type Timeframe,
+} from "@/lib/timeframe";
+import { firstValue, type RawSearchParams } from "@/lib/url-params";
 import { Button } from "@/components/ui/button";
 import { PublicShell } from "@/components/public-shell";
-import { FilterChip } from "@/components/community/filter-chip";
+import { StoriesToolbar } from "@/components/community/stories-toolbar";
 import { StoryRows } from "@/components/community/story-rows";
 import { TrackEntityView } from "@/components/community/track-entity-view";
 
@@ -30,32 +34,59 @@ import { TrackEntityView } from "@/components/community/track-entity-view";
  *
  * No launch flag, unlike `/i`: every row here is already public via the
  * `/c/[id]` shelves, so the index reveals nothing — only the NAV entry is
- * volume-gated (`storiesNavVisible`). Sort chips are plain `?sort=` links
- * (server state, shareable, no hydration); anonymity is enforced in the feed
- * query itself (an anonymous row's publisher id arrives as null).
+ * volume-gated (`storiesNavVisible`). Anonymity is enforced in the feed query
+ * itself (an anonymous row's publisher id arrives as null).
+ *
+ * View state is the URL, defaults omitted: `?q=` (search title/description/
+ * character), `?sort=` (Trending default), `?time=` (published within — the
+ * same window vocabulary `/chats` uses for last activity). The toolbar is the
+ * one writer (`storiesIndexUrl`); this page only parses, so an unknown value
+ * renders the default view rather than an error.
  */
 
 export const dynamic = "force-dynamic";
 
-type PageProps = { searchParams: Promise<{ [key: string]: string | string[] | undefined }> };
-
-/** The chip/return URL for a sort — the default sort is the bare canonical path. */
-function hrefFor(sort: PublishedChatSort): string {
-  return withParam(STORIES_PATH, "sort", sort === "top" ? null : sort);
-}
+type PageProps = { searchParams: Promise<RawSearchParams> };
 
 /** `generateMetadata`, not static, so the OG card names the shelf being linked
- *  to. The CANONICAL stays sort-less on purpose: Top and New are two views of
- *  one page, not two pages. */
+ *  to. The CANONICAL stays view-less on purpose: sorts, windows and searches
+ *  are views of one page, not pages — and a SEARCH result is thin content that
+ *  should never be indexed as one. */
 export async function generateMetadata(props: PageProps): Promise<Metadata> {
-  const raw = (await props.searchParams).sort;
-  const sort = parsePublishedChatSort(typeof raw === "string" ? raw : undefined);
+  const sp = await props.searchParams;
+  const sort = parseStoryIndexSort(firstValue(sp.sort));
+  const searching = normalizeQuery(firstValue(sp.q)) !== "";
   return {
     title: "Stories · Char",
     description: "Every chat the community has published, newest and most read.",
     alternates: { canonical: STORIES_PATH },
+    ...(searching ? { robots: { index: false, follow: true } } : {}),
     ...ogMetadata("st", sort),
   };
+}
+
+/** The header's one-line summary: what is shown, under which filters. */
+function summaryLine({
+  count,
+  q,
+  time,
+  filtered,
+}: {
+  count: number;
+  q: string;
+  time: Timeframe;
+  filtered: boolean;
+}): string {
+  if (count === 0 && !filtered) {
+    return "Chats the community has published. Publish one of yours to be first.";
+  }
+  const noun = count === 1 ? "story" : "stories";
+  const shown = count === STORIES_FEED_CAP ? `Showing the first ${STORIES_FEED_CAP} stories` : `${count} ${noun}`;
+  const parts = [
+    q ? `${shown} matching “${q}”` : shown,
+    time !== DEFAULT_TIMEFRAME ? `published in the ${TIMEFRAME_LABELS[time].toLowerCase()}` : null,
+  ].filter(Boolean);
+  return filtered ? parts.join(" · ") : `${parts.join(" · ")} · read one, then fork it or start your own.`;
 }
 
 export default async function StoriesPage(props: PageProps) {
@@ -63,10 +94,16 @@ export default async function StoriesPage(props: PageProps) {
   // (the test:session-prefetch pattern).
   const sessionPending = prefetchSession();
 
-  const raw = (await props.searchParams).sort;
-  const sort = parsePublishedChatSort(typeof raw === "string" ? raw : undefined);
+  const sp = await props.searchParams;
+  const sort = parseStoryIndexSort(firstValue(sp.sort));
+  const time = parseTimeframe(firstValue(sp.time));
+  const q = normalizeQuery(firstValue(sp.q));
+  const filtered = q !== "" || time !== DEFAULT_TIMEFRAME;
 
-  const [rows] = await Promise.all([listPublishedChats(sort), sessionPending]);
+  const [rows] = await Promise.all([
+    listPublishedChats(sort, { terms: searchTerms(q), since: timeframeCutoff(time, nowMs()) }),
+    sessionPending,
+  ]);
 
   // Publisher handles in ONE batch. Anonymous rows arrive with a null
   // publisher id (masked in the query), so they can never join here.
@@ -87,49 +124,63 @@ export default async function StoriesPage(props: PageProps) {
         }}
       />
       {/* Same frame as /chats (chats/(index)/page.tsx): list-width container,
-          3xl heading, one-line count, then a toolbar row above the rows. */}
+          3xl heading, one-line summary, then the shared search/sort/time
+          toolbar above the rows. */}
       <main className="container mx-auto max-w-list py-10">
-        <header className="mb-6 space-y-1 border-b pb-6">
-          <h1 className="text-3xl font-semibold tracking-tight">Stories</h1>
-          <p className="text-sm text-muted-foreground">
-            {rows.length === 0
-              ? "Chats the community has published. Publish one of yours to be first."
-              : rows.length === STORIES_FEED_CAP
-                ? `Showing the first ${STORIES_FEED_CAP} stories · read one, then fork it or start your own.`
-                : `${rows.length} ${rows.length === 1 ? "story" : "stories"} · read one, then fork it or start your own.`}
-          </p>
+        <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b pb-6">
+          <div className="space-y-1">
+            <h1 className="text-3xl font-semibold tracking-tight">Stories</h1>
+            <p className="text-sm text-muted-foreground" aria-live="polite">
+              {summaryLine({ count: rows.length, q, time, filtered })}
+              {filtered ? (
+                <>
+                  {" · "}
+                  {/* Drops the search and the window, keeps the sort — /chats'
+                      "Clear filters" does the same (sort is a view, not a filter). */}
+                  <Link
+                    href={storiesIndexUrl({ sort })}
+                    replace
+                    scroll={false}
+                    data-attr="stories:clear-filters"
+                    className="text-foreground/80 underline-offset-4 hover:underline"
+                  >
+                    Clear filters
+                  </Link>
+                </>
+              ) : null}
+            </p>
+          </div>
+          {/* The page's one primary action, where every list page keeps it (top
+              right of the header: /characters "Create a character", /lorebooks
+              "New lore book") — so users learn one place to look. Logged-out
+              visitors ride the proxy's /login?next= bounce. */}
+          <Link href={CHATS_PATH} data-attr="stories:publish">
+            <Button>Publish yours</Button>
+          </Link>
         </header>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <nav
-            aria-label="Sort"
-            className="flex gap-2 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          >
-            {PUBLISHED_CHAT_SORTS.map((option) => (
-              <FilterChip key={option} href={hrefFor(option)} active={option === sort}>
-                {PUBLISHED_CHAT_SORT_LABELS[option]}
-              </FilterChip>
-            ))}
-          </nav>
-          {/* The page's one primary action — read stories, publish yours.
-              Logged-out visitors ride the proxy's /login?next= bounce. */}
-          <Link
-            href={CHATS_PATH}
-            data-attr="stories:publish"
-            className="ml-auto rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
-          >
-            Publish yours
-          </Link>
-        </div>
+        <StoriesToolbar q={q} sort={sort} time={time} />
 
         <div className="mt-4">
           {rows.length === 0 ? (
-            <div className="rounded-xl border border-dashed bg-card/40 p-10 text-center text-muted-foreground">
-              <p className="mb-4">No stories yet — publish a chat from your history to be first.</p>
-              <Link href="/">
-                <Button>Browse characters</Button>
-              </Link>
-            </div>
+            filtered ? (
+              <div className="rounded-xl border border-dashed bg-card/40 p-10 text-center text-muted-foreground">
+                <p className="mb-4">
+                  {q ? `No stories match “${q}”` : "No stories in that time range"}
+                  {q && time !== DEFAULT_TIMEFRAME ? " in that time range" : ""}.
+                </p>
+                <Link href={storiesIndexUrl({ sort })}>
+                  <Button variant="outline">Clear filters</Button>
+                </Link>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-dashed bg-card/40 p-10 text-center text-muted-foreground">
+                <p className="mb-4">No stories yet — publish a chat from your history to be first.</p>
+                <Link href="/">
+                  <Button>Browse characters</Button>
+                </Link>
+              </div>
+            )
           ) : (
             <StoryRows
               rows={rows.map((r) => {
