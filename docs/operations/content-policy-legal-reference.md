@@ -18,6 +18,14 @@
 > reachable for confirmation (403): the Seventh Circuit *Anderegg* opinion — it
 > stays **[verify]**.
 >
+> **2026-09-20:** every load-bearing claim here was re-verified against primary
+> sources and the code audited against §7. Fifteen corrections (C-16's reporting
+> amendments NOT in force, Quebec, AI Act Art. 50 not delayed, 46 AI-CSAM states, 27
+> AV states, Cal. 1708.86 damages, Segpay step-relations, MATCH codes, …) and the
+> resulting action plan live in
+> [`legal-compliance-action-plan.md`](legal-compliance-action-plan.md) §1. Until they
+> are folded back here, that document is the newer truth where the two disagree.
+>
 > Companion docs: [`legal-risk-and-content-compliance.md`](legal-risk-and-content-compliance.md)
 > (risk map + payments landscape), [`moderation-runbook.md`](moderation-runbook.md)
 > (what to do when a report arrives), [`stripe-survival-plan.md`](stripe-survival-plan.md),
