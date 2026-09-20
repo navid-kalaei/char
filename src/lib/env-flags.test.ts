@@ -76,8 +76,12 @@ describe("env-flag conventions stay centralized (item #12 drift guard)", () => {
     { flag: "CHAR_PROMPT_INSPECTOR", file: "./chat/prepare-chat-turn.ts", helper: "truthyEnv" },
     { flag: "REQUIRE_EMAIL_VERIFICATION", file: "./auth/auth.ts", helper: "truthyEnv" },
     { flag: "NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION", file: "../components/auth-form.tsx", helper: "truthyEnv" },
-    { flag: "CHAR_IMPORT_MODERATION", file: "./characters/card-moderation.ts", helper: "disabledEnv" },
   ];
+  // NOTE: the moderation flags used to be listed here (CHAR_IMPORT_MODERATION →
+  // disabledEnv). They moved to lib/moderation-config.ts on 2026-09-19, which
+  // parses them STRICTLY instead: they are mandatory, so `disabledEnv`'s
+  // "unset reads as on" default is exactly what they must not have.
+  // moderation-config.test.ts is their drift guard now.
 
   for (const { flag, file, helper } of SITES) {
     it(`${flag} is read via ${helper}(), not a bare literal`, () => {

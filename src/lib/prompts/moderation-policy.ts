@@ -15,20 +15,20 @@
 // client import of that barrel can never pull `fs` in.
 
 import { readFileSync } from "fs";
-import path from "path";
 import yaml from "js-yaml";
+
+import { moderationPolicyPath } from "@/lib/moderation-config";
 
 /** Resolved per-load (not memoized as a module const) so the test seam can point
  *  CHAR_MODERATION_POLICY at a fixture and re-load via __resetModerationPolicyCache. */
 function configPath(): string {
-  // Default is IMAGE-BUNDLED at config/ (COPY'd into the container), NOT the
-  // mounted data/ volume — so a fresh deploy always has a valid policy and can't
-  // fail closed on missing config. Set CHAR_MODERATION_POLICY to a path on the
-  // data volume (e.g. data/moderation-policy.yaml) for no-redeploy edits.
-  return (
-    process.env.CHAR_MODERATION_POLICY ??
-    path.join(process.cwd(), "config", "moderation-policy.yaml")
-  );
+  // MANDATORY since 2026-09-19 — there is no built-in default any more (the
+  // moderation posture is never implied; lib/moderation-config.ts). Every env
+  // file states the path: `config/moderation-policy.yaml` is the IMAGE-BUNDLED
+  // copy that always ships, or point it at the mounted data/ volume (e.g.
+  // data/moderation-policy.yaml) for no-redeploy edits. A relative value
+  // resolves against cwd, exactly as the old default did.
+  return moderationPolicyPath();
 }
 
 /** The validated, non-empty list of hard-block categories. */

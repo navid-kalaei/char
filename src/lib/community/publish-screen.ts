@@ -5,6 +5,11 @@
 // goes public unscreened). Refuse blocks with the reason; allow/flag publish
 // (flag is stored on the version row as the slice-7 queue's trail).
 //
+// One deliberate exception to "nothing goes public unscreened": the operator
+// kill switch `CHAR_PUBLISH_SCREEN` (lib/moderation-config.ts), which is
+// MANDATORY — unset refuses the boot, never publishes unscreened — and which
+// `check:env` refuses to see off in a production env file.
+//
 // Deliberately NOT runTask, for image_screen's reasons (src/lib/images/
 // screen.ts): platform COGS never metered to the user, provider structured
 // output — but the prompt text lives in the SAME llm_prompt store (task
@@ -27,6 +32,7 @@ import { isFakeInferenceEnabled, resolveFakeConfig } from "@/lib/billing/fake-in
 import { recordInternalTaskUsage } from "@/lib/billing/usage-log";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { traceGeneration } from "@/lib/prompts/platform";
+import { publishScreenEnabled } from "@/lib/moderation-config";
 import type { ModelMessage } from "ai";
 
 const SCREEN_TIMEOUT_MS = 60_000;
@@ -105,6 +111,12 @@ export interface PublishScreenArgs {
  * THROWS (fail-closed — the caller must block the publish on any throw).
  */
 export async function screenPublishText(args: PublishScreenArgs): Promise<PublishScreenResult> {
+  // Screen off: no model call, no usage row, no latency, no COGS — everything
+  // publishes unscreened. `allow`, never `flag`: flag is the slice-7 review
+  // queue's trail, and filling that queue with rows no screen ever looked at
+  // would make the trail lie. Turning this off is an operator decision; the
+  // human paths (user reports, the moderation queue, removal) still run.
+  if (!publishScreenEnabled()) return { verdict: "allow", reason: null };
   // Owner-tunable state resolves first so a missing active row fails closed
   // even in the fake path; the policy file throws LOUD if missing/empty.
   const active = await getActivePrompt("publish_screen");

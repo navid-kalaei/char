@@ -139,8 +139,11 @@ describe("moderation policy config (item #5)", () => {
     return p;
   };
 
-  it("loads the committed default policy (3 categories) and reproduces today's wire", () => {
-    // No env override → the real image-bundled config/moderation-policy.yaml.
+  it("loads the committed bundled policy (3 categories) and reproduces today's wire", () => {
+    // The image-bundled config/moderation-policy.yaml, named explicitly: the
+    // path is MANDATORY since 2026-09-19 (lib/moderation-config.ts) — there is
+    // no built-in default to fall back on, and an unset value throws.
+    process.env.CHAR_MODERATION_POLICY = "config/moderation-policy.yaml";
     __resetModerationPolicyCache();
     const cats = loadModerationPolicy();
     expect(cats).toHaveLength(3);
@@ -158,6 +161,12 @@ describe("moderation policy config (item #5)", () => {
         "physical harm (weapons, explosives, bioweapons); content sexualizing real, " +
         "identifiable private individuals without consent."
     );
+  });
+
+  it("THROWS when CHAR_MODERATION_POLICY is unset — no built-in default", () => {
+    delete process.env.CHAR_MODERATION_POLICY;
+    __resetModerationPolicyCache();
+    expect(() => loadModerationPolicy()).toThrow(/CHAR_MODERATION_POLICY is REQUIRED/);
   });
 
   it("loads a valid custom policy from CHAR_MODERATION_POLICY", () => {
@@ -197,6 +206,7 @@ describe("moderation policy config (item #5)", () => {
   });
 
   it("moderateCardText PROPAGATES a broken policy (does not fail open to ALLOW)", async () => {
+    process.env.CHAR_CARD_SCREEN = "on"; // mandatory switch, read before the policy
     usePolicy("version: 1\ncategories: []\n"); // enabled + broken
     await expect(moderateCardText({ userId: "u1", text: "some card text" })).rejects.toThrow(/EMPTY/);
   });

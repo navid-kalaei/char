@@ -37,7 +37,7 @@
 import { APICallError } from "ai";
 import type { ModelMessage } from "ai";
 
-import { disabledEnv } from "@/lib/env-flags";
+import { cardScreenEnabled } from "@/lib/moderation-config";
 import { moderationPolicyText } from "@/lib/prompts/moderation-policy";
 import { getActivePrompt } from "@/lib/prompts/prompt-store";
 import { renderTemplate } from "@/lib/prompts/task-executor";
@@ -271,7 +271,10 @@ async function screenChunk(userId: string, card: string): Promise<ModerationVerd
  * infrastructure failure yields a fail-open ALLOW.
  */
 export async function moderateCardText(args: ModerateArgs): Promise<ModerationVerdict> {
-  if (disabledEnv(process.env.CHAR_IMPORT_MODERATION)) return ALLOW;
+  // MANDATORY switch (was CHAR_IMPORT_MODERATION; renamed 2026-09-19 so all
+  // three screens read CHAR_*_SCREEN). Unset/garbage throws rather than
+  // resolving to a default — see lib/moderation-config.ts.
+  if (!cardScreenEnabled()) return ALLOW;
   const text = args.text.trim();
   if (!text) return ALLOW;
 

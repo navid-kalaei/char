@@ -32,27 +32,15 @@ import { isFakeInferenceEnabled, resolveFakeConfig } from "@/lib/billing/fake-in
 import { recordInternalTaskUsage } from "@/lib/billing/usage-log";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { traceGeneration } from "@/lib/prompts/platform";
-import { truthyEnv } from "@/lib/env-flags";
+// Is the generation-time screen running at all? MANDATORY — there is no default
+// any more (`lib/moderation-config.ts`): an unset or unrecognised
+// CHAR_IMAGE_SCREEN refuses the boot instead of silently reading as "off", which
+// is how staging ran with the apparent-minor block disarmed. Re-exported here
+// because this module is where the generation screen lives.
+import { imageScreenEnabled } from "@/lib/moderation-config";
 import type { ModelMessage } from "ai";
 
-/**
- * Is the generation-time screen running at all?
- *
- * DEFAULT OFF — `truthyEnv`, the `CHAR_GALLERY` shape: a gate you turn ON, so an
- * unset var never reads as "armed". Turning it on is what arms the apparent-minor
- * block (the one hard rule); with it off every render is delivered.
- *
- * Read per call, not at module load, so an operator flip takes effect on the next
- * generation and tests can drive both states in one booted server.
- *
- * This is the GENERATION screen only. `lib/community/publish-screen.ts` — the
- * gate on everything logged-out-reachable — is deliberately NOT covered: the
- * public surface is what crawlers, processors and reviewers see, and it keeps
- * its fail-closed screen regardless of this flag.
- */
-export function imageScreenEnabled(): boolean {
-  return truthyEnv(process.env.CHAR_IMAGE_SCREEN);
-}
+export { imageScreenEnabled };
 
 /** Wall-clock budget for the one screen call — inside the generation flow's own
  *  90 s provider budget, and far inside RESERVE_TTL_MIN (billing/timing.ts).
