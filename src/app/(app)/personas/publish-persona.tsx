@@ -9,11 +9,14 @@
 import * as React from "react";
 import Link from "next/link";
 import { type PersonaPublished } from "@/lib/community/validators";
-import { personaUrl } from "@/lib/community/urls";
+import { ogImageUrl, personaUrl } from "@/lib/community/urls";
+import type { EntityViewProps } from "@/lib/community/analytics";
 import type { Persona } from "@/lib/personas/persona-types";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { PersonaPublishFlow } from "@/components/community/persona-publish-flow";
+import { SharePanel } from "@/components/community/share-sheet";
+import { cn } from "@/lib/utils";
 
 export interface PublishedState {
   publicId: string;
@@ -38,7 +41,6 @@ export function PublishPersonaSection({
 }) {
   const [flowActive, setFlowActive] = React.useState(false);
   const [done, setDone] = React.useState<PersonaPublished | null>(null);
-  const [copied, setCopied] = React.useState(false);
 
   const isRepublish = published !== null && !published.removed;
   const nextSeq = isRepublish ? published.currentSeq + 1 : 1;
@@ -96,12 +98,18 @@ export function PublishPersonaSection({
         onPublished={(res) => {
           setFlowActive(false);
           setDone(res);
-          setCopied(false);
         }}
       />
 
-      {/* Success card (hi-fi §01): quiet — a green ✓, the new URL, and the one
-          blue action that takes them to it. */}
+      {/* Success card (hi-fi §01): a green ✓, the share sheet the public page
+          itself mounts, and the one blue action that takes them to it.
+
+          §01's second button was "Share", and this file used to note that it
+          couldn't have one because the §9 entity contract wasn't in scope. It
+          is — publicId, name and the publisher handle are all right here — so
+          the deviation is closed: `SharePanel` is the SAME component the
+          persona's public page mounts, which also fixes the raw site-relative
+          path that used to be printed as if it were the link. */}
       <Modal
         open={done !== null}
         onClose={() => setDone(null)}
@@ -119,8 +127,8 @@ export function PublishPersonaSection({
         className="sm:max-w-md"
       >
         {done ? (
-          <div className="space-y-3.5">
-            <p className="text-sm text-muted-foreground">
+          <div className="ph-no-capture space-y-3">
+            <p aria-live="polite" className="text-sm text-muted-foreground">
               {done.seq === 1 ? (
                 <>Your persona now has a public page.</>
               ) : (
@@ -130,41 +138,33 @@ export function PublishPersonaSection({
                 </>
               )}
             </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[10.5px] text-muted-foreground/70">now at</span>
-              <span className="min-w-0 truncate rounded-md border border-primary/30 bg-primary/10 px-2 py-1 font-mono text-[11px] text-primary">
-                {done.url}
-              </span>
+            {/* Negative inset + hairline frame: the panel's rows are edge-to-edge
+                by design, and Modal's body carries its own padding. */}
+            <div className="-mx-1.5 overflow-hidden rounded-xl border">
+              <SharePanel
+                path={done.url}
+                ogPath={ogImageUrl("p", done.publicId)}
+                title={persona.name}
+                entity={personaEntity(done.publicId, persona.name, publisher.handle)}
+              />
             </div>
-            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
-              {/* DESIGN-DEVIATION: §01's second button is "Share". The share
-                  sheet needs the §9 entity contract (kind/id/name/handle), which
-                  this editor doesn't have in scope — and on this screen the one
-                  thing a publisher wants is the link. So it copies it. */}
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full sm:w-auto"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(new URL(done.url, window.location.origin).href);
-                    setCopied(true);
-                  } catch {
-                    // Clipboard denied — the URL is visible above to copy by hand.
-                  }
-                }}
-              >
-                {copied ? "Copied ✓" : "Copy link"}
-              </Button>
-              <Link href={done.url} className="sm:flex-1">
-                <Button type="button" className="w-full">
-                  View persona page
-                </Button>
-              </Link>
-            </div>
+            <Link
+              href={done.url}
+              onClick={() => setDone(null)}
+              className={cn(buttonVariants(), "w-full")}
+            >
+              View persona page
+            </Link>
           </div>
         ) : null}
       </Modal>
     </section>
   );
+}
+
+/** The §9 entity contract for a persona page — the same shape `/p/[id]` hands
+ *  TrackEntityView, so a share from here and a share from there aggregate on
+ *  one key (rule 11). */
+function personaEntity(publicId: string, name: string, handle: string | null): EntityViewProps {
+  return { entity_kind: "persona", entity_id: publicId, entity_name: name, creator_handle: handle };
 }
