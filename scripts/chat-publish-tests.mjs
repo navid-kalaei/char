@@ -1024,6 +1024,107 @@ async function run(pool) {
     check("bad ?sort= falls back instead of erroring", badSort.status === 200, `status ${badSort.status}`);
   }
   {
+    // ── The /s toolbar's server half: search, sort, time window ──────────────
+    // Row-relative on purpose: the dev database holds other stories, so every
+    // assertion is about OUR two rows (A attributed, ANON anonymous), never
+    // page-wide counts.
+    const page = async (qs) => {
+      const r = await fetch(`${BASE}/s${qs}`, { redirect: "manual" });
+      return { status: r.status, html: r.status === 200 ? await r.text() : "" };
+    };
+    const has = (html, id) => html.includes(`href="/s/${id}/`);
+    const at = (html, id) => html.indexOf(`href="/s/${id}/`);
+    const enc = encodeURIComponent;
+
+    const byTitle = await page(`?q=${enc(`3am ${RUN}`)}`);
+    check("search finds a story by its title words", byTitle.status === 200 && has(byTitle.html, publicIdA) && !has(byTitle.html, anonId), `status ${byTitle.status}`);
+    const byChar = await page(`?q=${enc(CHAR_NAME.toLowerCase())}`);
+    check("search matches the character name, case-insensitively", has(byChar.html, publicIdA) && has(byChar.html, anonId), "rows missing");
+    const anded = await page(`?q=${enc(`colder 3am ${RUN}`)}`);
+    check("search ANDs its words — no single row has both", !has(anded.html, publicIdA) && !has(anded.html, anonId), "an OR leaked through");
+    const byHandle = await page(`?q=${enc(PUBLISHER_HANDLE)}`);
+    check(
+      "🔒 the publisher handle is NOT searchable (it would out an anonymous author)",
+      byHandle.status === 200 && !has(byHandle.html, anonId) && !has(byHandle.html, publicIdA),
+      "a handle search returned our stories",
+    );
+    const wild = await page(`?q=${enc("%")}`);
+    check("a literal % is escaped, not a wildcard", wild.status === 200 && !has(wild.html, publicIdA) && !has(wild.html, anonId), "% matched everything");
+    const xss = await page(`?q=${enc("<img src=x onerror=alert(1)>")}`);
+    check("a hostile query renders inert", xss.status === 200 && !xss.html.includes("<img src=x onerror"), "unescaped markup in the page");
+    check("a search result page is noindex; the bare index is not", /noindex/.test(byTitle.html) && !/noindex/.test((await page("")).html), "robots meta wrong");
+    const garbage = await page(`?sort=zzz&time=nope`);
+    check("garbage ?sort=/?time= render the default view, not an error", garbage.status === 200 && has(garbage.html, publicIdA), `status ${garbage.status}`);
+
+    // Sort + window need engagement / ages the fixtures do not have — set them at
+    // the row level and RESTORE in `finally` (the rows outlive this block).
+    const orig = (
+      await pool.query(
+        `SELECT public_id, view_count, message_count, fork_count, published_at FROM published_chat WHERE public_id = ANY($1)`,
+        [[publicIdA, anonId]],
+      )
+    ).rows;
+    try {
+      await pool.query(
+        `UPDATE published_chat SET view_count = 900000000, message_count = 900000000, fork_count = 900000000 WHERE public_id = $1`,
+        [anonId],
+      );
+      for (const sort of ["trending", "viewed", "top", "messages", "new"]) {
+        const r = await page(`?sort=${sort}`);
+        check(
+          `sort=${sort} ranks the more-engaged / newer story first`,
+          r.status === 200 && at(r.html, anonId) !== -1 && at(r.html, publicIdA) !== -1 && at(r.html, anonId) < at(r.html, publicIdA),
+          `anon@${at(r.html, anonId)} A@${at(r.html, publicIdA)}`,
+        );
+      }
+      // Trending must DECAY: an engaged story from long ago loses to a fresh one.
+      await pool.query(
+        `UPDATE published_chat SET view_count = 0, message_count = 1, fork_count = 0 WHERE public_id = $1`,
+        [anonId],
+      );
+      await pool.query(`UPDATE published_chat SET view_count = 50, published_at = $2 WHERE public_id = $1`, [
+        publicIdA,
+        Date.now() - 60 * 24 * 3_600_000, // 60 days old, 50 views
+      ]);
+      const decay = await page(`?sort=trending`);
+      await pool.query(`UPDATE published_chat SET view_count = 3 WHERE public_id = $1`, [anonId]);
+      const fresh = await page(`?sort=trending`);
+      check(
+        "trending decays with age: 3 views today beats 50 views two months ago",
+        at(fresh.html, anonId) !== -1 && at(fresh.html, anonId) < at(fresh.html, publicIdA) && decay.status === 200,
+        `anon@${at(fresh.html, anonId)} A@${at(fresh.html, publicIdA)}`,
+      );
+
+      // Time window: backdate the anonymous story 40 days.
+      await pool.query(`UPDATE published_chat SET published_at = $2 WHERE public_id = $1`, [anonId, Date.now() - 40 * 24 * 3_600_000]);
+      await pool.query(`UPDATE published_chat SET published_at = $2 WHERE public_id = $1`, [publicIdA, Date.now() - 60_000]);
+      const windows = {
+        day: [true, false],
+        week: [true, false],
+        month: [true, false],
+        year: [true, true],
+      };
+      for (const [time, [wantA, wantAnon]] of Object.entries(windows)) {
+        const r = await page(`?time=${time}`);
+        check(
+          `time=${time}: fresh story ${wantA ? "in" : "out"}, 40-day-old story ${wantAnon ? "in" : "out"}`,
+          r.status === 200 && has(r.html, publicIdA) === wantA && has(r.html, anonId) === wantAnon,
+          `A=${has(r.html, publicIdA)} anon=${has(r.html, anonId)}`,
+        );
+      }
+      const composed = await page(`?q=colder&time=week`);
+      const composedYear = await page(`?q=colder&time=year`);
+      check("search composes with the window (AND)", !has(composed.html, anonId) && has(composedYear.html, anonId), "filters did not compose");
+    } finally {
+      for (const o of orig) {
+        await pool.query(
+          `UPDATE published_chat SET view_count = $2, message_count = $3, fork_count = $4, published_at = $5 WHERE public_id = $1`,
+          [o.public_id, o.view_count, o.message_count, o.fork_count, o.published_at],
+        );
+      }
+    }
+  }
+  {
     // The same anonymity rule on the CHARACTER page's shelf (a content shelf —
     // anonymous rows are listed, handle-less). This is the regression test for
     // the shared-projection CASE: the publisher id of an anonymous row must
