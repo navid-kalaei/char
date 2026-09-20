@@ -511,7 +511,7 @@ else OK(`ops failure notifications on (Discord webhook set)`);
 //                              synthetic usage (test seam).
 //   CHAR_PROMPT_INSPECTOR    — lets a caller dump the fully-composed prompt
 //                              (system/jailbreak/persona/memories) via dryRun.
-//   CHAR_IMPORT_MODERATION      — disables the imported-card content-safety classifier
+//   CHAR_CARD_SCREEN         — disables the imported-card content-safety classifier
 //                              when set to any off-token (off/0/false/no).
 if (set("CHAR_FAKE_INFERENCE"))
   E(`CHAR_FAKE_INFERENCE is set — dev/test-only billing seam, must NEVER be set in production`);
@@ -572,8 +572,48 @@ if (set("CHAR_PROMPT_INSPECTOR"))
 // Mirror disabledEnv()'s off-token set in src/lib/env-flags.ts — any of these
 // disables the safety classifier, so all must be flagged for production.
 const OFF_TOKENS = new Set(["off", "0", "false", "no"]);
-if (OFF_TOKENS.has((env.CHAR_IMPORT_MODERATION ?? "").trim().toLowerCase()))
-  E(`CHAR_IMPORT_MODERATION is disabled (off/0/false/no) — import content moderation must not be off in production`);
+const ON_TOKENS = new Set(["on", "1", "true", "yes"]);
+// ── Moderation config: MANDATORY everywhere (src/lib/moderation-config.ts) ───
+// The app's boot gate refuses to start on any of these being unset, blank or
+// unrecognised, and compose's `:?` aborts before that. Catching it HERE is the
+// earliest of the three — deploy.sh runs check:env at step 2/8, before the
+// backup and the build — so the failure costs seconds, not a rollback.
+// Keep the token sets and the var list in agreement with moderation-config.ts.
+{
+  const bools = ["CHAR_PUBLISH_SCREEN", "CHAR_IMAGE_SCREEN", "CHAR_CARD_SCREEN"];
+  for (const k of bools) {
+    const v = (env[k] ?? "").trim().toLowerCase();
+    if (v === "") E(`${k} is REQUIRED but blank/missing — moderation config has no defaults (the app refuses to boot)`);
+    else if (!ON_TOKENS.has(v) && !OFF_TOKENS.has(v))
+      E(`${k}="${v}" is not a recognised value — expected on/1/true/yes or off/0/false/no`);
+  }
+  // Renamed 2026-09-19. A stale key would look like a setting while being read
+  // by nothing, which is exactly the implied-posture failure this rule exists
+  // to kill — the app's boot gate refuses it too.
+  if ((env.CHAR_IMPORT_MODERATION ?? "").trim() !== "")
+    E(`CHAR_IMPORT_MODERATION was renamed to CHAR_CARD_SCREEN — remove the old key (the app refuses to boot while it is present)`);
+  const policy = (env.CHAR_MODERATION_POLICY ?? "").trim();
+  if (policy === "")
+    E(`CHAR_MODERATION_POLICY is REQUIRED but blank/missing — set it to config/moderation-policy.yaml (the image-bundled list) or a path on the data volume`);
+  else OK(`CHAR_MODERATION_POLICY set (${policy})`);
+  const chunks = (env.CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS ?? "").trim();
+  if (chunks === "")
+    E(`CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS is REQUIRED but blank/missing — moderation config has no defaults`);
+  else if (!/^\d+$/.test(chunks) || Number(chunks) < 1)
+    E(`CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS="${chunks}" is invalid — expected a whole number >= 1`);
+}
+// A screen that is explicitly OFF is a legitimate value everywhere except
+// production, where it means shipping unmoderated.
+if (OFF_TOKENS.has((env.CHAR_CARD_SCREEN ?? "").trim().toLowerCase()))
+  E(`CHAR_CARD_SCREEN is disabled (off/0/false/no) — import content moderation must not be off in production`);
+// The publish screen (community §10.1) — the gate on everything logged-out-
+// reachable, so the same posture as the import screen: legitimate switch, fatal
+// in a prod env file. Off means personas/characters/chats go public unscreened
+// AND nothing reaches the moderation queue.
+if (OFF_TOKENS.has((env.CHAR_PUBLISH_SCREEN ?? "").trim().toLowerCase()))
+  E(`CHAR_PUBLISH_SCREEN is disabled (off/0/false/no) — the publish screen must not be off in production: every persona/character/chat would go public unscreened and unflagged`);
+else if (ON_TOKENS.has((env.CHAR_PUBLISH_SCREEN ?? "").trim().toLowerCase()))
+  OK(`CHAR_PUBLISH_SCREEN is on — public text is screened before it goes live`);
 // Legitimate prod kill switch (unlike the flags above) — but flag it so a
 // forgotten "off" doesn't silently keep the wand features dark forever.
 if (OFF_TOKENS.has((env.CHAR_LLM_TASKS ?? "").trim().toLowerCase()))
@@ -581,21 +621,21 @@ if (OFF_TOKENS.has((env.CHAR_LLM_TASKS ?? "").trim().toLowerCase()))
 // Same posture for the image-generation kill switch (community slice 2b).
 if (OFF_TOKENS.has((env.CHAR_IMAGE_GENERATION ?? "").trim().toLowerCase()))
   W(`CHAR_IMAGE_GENERATION is disabled (off/0/false/no) — image generation is OFF`);
-// The generation-time screen. Default OFF by product decision, so unset is a
-// legitimate state — but it is also what arms the apparent-minor block, the one
-// verdict that blocks anything, and that is the single category with personal
-// criminal exposure (legal-risk-and-content-compliance.md §0.3). Advisory
-// everywhere, FATAL in a production env file: shipping prod with it off should
-// be a typed decision, not a var nobody remembered to set.
+// The generation-time screen. Unset is no longer a state at all (the mandatory
+// block above already errored on it) — what remains is an explicit OFF, which
+// disarms the apparent-minor block, the one verdict that blocks anything and
+// the single category with personal criminal exposure
+// (legal-risk-and-content-compliance.md §0.3). Advisory outside production,
+// FATAL in a production env file.
 {
   const screen = (env.CHAR_IMAGE_SCREEN ?? "").trim().toLowerCase();
-  const screenOff = screen === "" || OFF_TOKENS.has(screen);
   const screenSeverity = charEnv === "production" ? E : W;
-  if (screenOff)
+  if (OFF_TOKENS.has(screen))
     screenSeverity(
-      `CHAR_IMAGE_SCREEN is off/unset — the generation-time screen is NOT running: the apparent-minor block is disarmed, and every generated image is delivered stamped explicit=true (so public gallery/OG art blurs by default). Set "on" to arm it.`,
+      `CHAR_IMAGE_SCREEN is off — the generation-time screen is NOT running: the apparent-minor block is disarmed, and every generated image is delivered stamped explicit=true (so public gallery/OG art blurs by default). Set "on" to arm it.`,
     );
-  else OK(`CHAR_IMAGE_SCREEN is on — apparent-minor block armed on every generation`);
+  else if (ON_TOKENS.has(screen))
+    OK(`CHAR_IMAGE_SCREEN is on — apparent-minor block armed on every generation`);
 }
 // The admin prompt playground's DEDICATED test credential. Playground runs
 // refuse to touch the catalog production key by design — unset means admins

@@ -208,7 +208,13 @@ services:
       CHAR_IMAGE_REFUSAL_STRIKES: ${CHAR_IMAGE_REFUSAL_STRIKES:-5}
       # Kill switch (ON unless explicitly off) — must be forwarded to be usable.
       CHAR_IMAGE_GENERATION: ${CHAR_IMAGE_GENERATION:-}
-      CHAR_IMAGE_SCREEN: ${CHAR_IMAGE_SCREEN:-}
+      # ── Moderation config: MANDATORY, `:?` not `:-` ───────────────────────
+      # These five decide whether content is screened, so an absent key must
+      # ABORT `docker compose up` naming the key — with `:-` it would arrive as
+      # "" and the app's boot gate would refuse to start instead, which is the
+      # same outcome diagnosed one layer later. Never soften these to `:-`.
+      CHAR_IMAGE_SCREEN: ${CHAR_IMAGE_SCREEN:?set CHAR_IMAGE_SCREEN (on/off) in the env file — moderation config is mandatory}
+      CHAR_PUBLISH_SCREEN: ${CHAR_PUBLISH_SCREEN:?set CHAR_PUBLISH_SCREEN (on/off) in the env file — moderation config is mandatory}
       # Persona publishing (community slice 3a) — per-user publish brake.
       CHAR_PERSONA_PUBLISH_RATE_PER_MIN: ${CHAR_PERSONA_PUBLISH_RATE_PER_MIN:-5}
       CHAR_PERSONA_PUBLISH_RATE_PER_DAY: ${CHAR_PERSONA_PUBLISH_RATE_PER_DAY:-50}
@@ -222,7 +228,7 @@ services:
       # Chat publishing (community slice 4a) — publish + published-story meta edits.
       CHAR_CHAT_PUBLISH_RATE_PER_MIN: ${CHAR_CHAT_PUBLISH_RATE_PER_MIN:-5}
       CHAR_CHAT_PUBLISH_RATE_PER_DAY: ${CHAR_CHAT_PUBLISH_RATE_PER_DAY:-50}
-      CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS: ${CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS:-12}
+      CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS: ${CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS:?set CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS (whole number >= 1) in the env file — moderation config is mandatory}
       # Character publishing (community slice 5a) — the multimodal screen makes
       # this the priciest publish, so it gets the tightest budget.
       CHAR_CHARACTER_PUBLISH_RATE_PER_MIN: ${CHAR_CHARACTER_PUBLISH_RATE_PER_MIN:-3}
@@ -249,11 +255,11 @@ services:
       CHAR_FORK_RATE_PER_DAY: ${CHAR_FORK_RATE_PER_DAY:-100}
       CHAR_COMMENT_RATE_PER_MIN: ${CHAR_COMMENT_RATE_PER_MIN:-15}
       CHAR_COMMENT_RATE_PER_DAY: ${CHAR_COMMENT_RATE_PER_DAY:-300}
-      # Card-import moderation policy. Blank = the image-bundled config/moderation-
-      # policy.yaml; set to a path on the mounted data volume (e.g.
-      # data/moderation-policy.yaml) for no-redeploy edits. MUST be forwarded here
-      # or the documented override is silently ignored (compose lists env explicitly).
-      CHAR_MODERATION_POLICY: ${CHAR_MODERATION_POLICY:-}
+      # The moderation policy file — MANDATORY (`:?`, see the block above).
+      # config/moderation-policy.yaml is the image-bundled copy; point it at the
+      # mounted data volume (e.g. data/moderation-policy.yaml) for no-redeploy
+      # edits. MUST be forwarded here or the path is silently ignored.
+      CHAR_MODERATION_POLICY: ${CHAR_MODERATION_POLICY:?set CHAR_MODERATION_POLICY (path) in the env file — moderation config is mandatory}
       # Wallet reconciliation. Blank interval = in-process sweep OFF (use the
       # billing:reconcile cron); GRACE/ABANDON/LIMIT feed loop + cron alike.
       CHAR_RECONCILE_INTERVAL_MS: ${CHAR_RECONCILE_INTERVAL_MS:-}
@@ -336,9 +342,10 @@ services:
       # ONLY this key, never the catalog production key. Unset = playground off
       # and new prompt versions can't pass the activation gate.
       CHAR_PROMPT_TEST_API_KEY: ${CHAR_PROMPT_TEST_API_KEY:-}
-      # Card-import moderation kill switch — ON unless explicitly off; check:env
-      # fails a prod env file that turns it off.
-      CHAR_IMPORT_MODERATION: ${CHAR_IMPORT_MODERATION:-}
+      # Card-import screen — MANDATORY (`:?`, see the moderation block above).
+      # Renamed from CHAR_IMPORT_MODERATION 2026-09-19; the old key is not read
+      # here and refuses the app's boot if it lingers in an env file.
+      CHAR_CARD_SCREEN: ${CHAR_CARD_SCREEN:?set CHAR_CARD_SCREEN (on/off) in the env file — moderation config is mandatory}
       # Reverse proxies appending to X-Forwarded-For before the app reads it (host
       # nginx = 1; CDN in front of that = 2). Wrong value makes per-IP limiting
       # spoofable (too high) or lumps everyone into one bucket (too low).
