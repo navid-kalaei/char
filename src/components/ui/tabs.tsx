@@ -1,0 +1,63 @@
+"use client";
+
+// shadcn Tabs (Radix), trimmed to what the app uses and drawn as the platform's
+// underline strip — the same look `/favorites` and the profile page already
+// have, so a state switch reads identically everywhere.
+//
+// This is the CLIENT-STATE tab: the active value lives in a parent's state, and
+// Radix supplies the ARIA tabs contract (roving tabindex, arrow/Home/End keys,
+// tab ↔ panel ids). It is deliberately NOT what `/favorites` or the profile use:
+// those tabs are LINKS to URL-backed server state (shareable, crawlable, one
+// navigation per tab), which a controlled-value component cannot model. Reach
+// for this one when the data is already in the browser (`/chats`, `/import`).
+
+import * as React from "react";
+import { Tabs as TabsPrimitive } from "radix-ui";
+import { cn } from "@/lib/utils";
+
+function Tabs(props: React.ComponentProps<typeof TabsPrimitive.Root>) {
+  return <TabsPrimitive.Root data-slot="tabs" {...props} />;
+}
+
+function TabsList({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.List>) {
+  return (
+    <TabsPrimitive.List
+      data-slot="tabs-list"
+      className={cn("flex gap-5 border-b border-border", className)}
+      {...props}
+    />
+  );
+}
+
+function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.Trigger>) {
+  return (
+    <TabsPrimitive.Trigger
+      data-slot="tabs-trigger"
+      className={cn(
+        "-mb-px flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 border-transparent pb-3 text-[13px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ring-offset-background data-[state=active]:border-primary data-[state=active]:font-semibold data-[state=active]:text-foreground pointer-coarse:min-h-11",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+function TabsContent({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.Content>) {
+  return (
+    <TabsPrimitive.Content
+      data-slot="tabs-content"
+      className={cn("focus-visible:outline-hidden", className)}
+      {...props}
+    />
+  );
+}
+
+/** The small mono count beside a tab label — omit it when there is nothing to
+ *  count (`/favorites` drops a zero rather than printing "0"). */
+function TabCount({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="font-mono text-[10px] tabular-nums text-muted-foreground/70">{children}</span>
+  );
+}
+
+export { Tabs, TabsList, TabsTrigger, TabsContent, TabCount };
