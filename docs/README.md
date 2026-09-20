@@ -138,6 +138,7 @@ docs/
 **Safety, legal & moderation**
 - [moderation-runbook.md](operations/moderation-runbook.md) — **what to do when a report arrives**: the 24 h/72 h SLA, the NCMEC CyberTipline procedure + the 90-day preservation duty, manual removal/ban SQL, the DSA gap table. Drafted in-house, unreviewed by counsel
 - [legal-risk-and-content-compliance.md](operations/legal-risk-and-content-compliance.md) — the engineer's legal-risk map: §0 recommended posture, the realistic risk ranking, the NSFW payments landscape, the image-screening vendor landscape, lawsuit case studies. **Not legal advice**
+- [content-policy-legal-reference.md](operations/content-policy-legal-reference.md) — **the content-category reference (2026-09-19)**: every gate as built, the three enforcement classes (criminal / regulator / processor contract), the law by jurisdiction (Canada first, US, EU, UK, DE) with sources, card-network and processor prohibited lists, the category × surface matrix, the gaps list and the owner decisions. Written after the screen refused adult-sibling fiction on a rule nobody wrote. **Not legal advice**
 
 **Testing & verification**
 - [verification-pitfalls.md](operations/verification-pitfalls.md) — **read before saying "verified"**: ten checks that produced a confident WRONG answer on this repo (`ci:local` ≠ CI, `| tail` destroying exit codes, `numEnv("")` silently disabling a guard, …)
