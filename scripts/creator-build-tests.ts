@@ -37,7 +37,7 @@ import path from "node:path";
 import { register } from "node:module";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
+import { ensureDatabaseUrl, setTestModerationConfig, wipeUsers } from "./test-support.ts";
 import { MARGIN_TARGET } from "../src/lib/billing/margin-policy.ts";
 import { blueprintDriftWarnings } from "../src/lib/characters/creator-schema.ts";
 ensureDatabaseUrl();
@@ -51,6 +51,10 @@ const spied = (scope: string): SpiedReport[] =>
 // anomaly (real plumbing, fake economics) stays quiet.
 const FAKE_BASE = "cost=0.0005";
 process.env.CHAR_FAKE_INFERENCE = FAKE_BASE;
+// Mandatory moderation config for an in-process suite. This one runs with the
+// generation screen OFF (every render allowed, no classifier call); the one
+// refusal case below flips it ON for a single retry.
+setTestModerationConfig({ imageScreen: "off" });
 process.env.CHAR_FAKE_IMAGE = "1";
 // The §cap checks are written against a 3-slot lease (4th pick queues, 5-pick
 // drains); the shipped default is 8 (largest hand) — pin the knob, not the test.
@@ -1226,11 +1230,11 @@ async function main() {
     // This file runs with the screen OFF (every render allowed, no classifier
     // call); the refusal needs it ON — the fake screen (screen.ts FAKE_MARKERS)
     // is gated on the CHAR_FAKE_INFERENCE this suite already sets.
-    process.env.CHAR_IMAGE_SCREEN = "1";
+    process.env.CHAR_IMAGE_SCREEN = "1"; // mandatory var: set, never deleted
     await armPortraitRetry(bD.id, "FAKE_SCREEN_MINOR oilskin coat");
     check("refusal: portrait retry accepted", (await builder.retryBuildSection(USER_A, bD.id, "portrait")).ok === true);
     await drain();
-    delete process.env.CHAR_IMAGE_SCREEN;
+    process.env.CHAR_IMAGE_SCREEN = "off"; // back to this suite's posture (never unset — it is mandatory)
     const refused = await store.getMember(USER_A, bD.id);
     check(
       "refusal: the portrait fails `screen_refused` and the member stays READY",

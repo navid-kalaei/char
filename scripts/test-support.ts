@@ -48,6 +48,35 @@ export function ensureDatabaseUrl(): void {
   }
 }
 
+/**
+ * Declare this test process's moderation posture (src/lib/moderation-config.ts).
+ *
+ * Every moderation setting is MANDATORY — unset or unrecognised throws, by
+ * design, so nothing ever runs against a posture nobody typed. A booted suite
+ * inherits `.env.local`; an IN-PROCESS suite gets nothing (ensureDatabaseUrl is
+ * deliberately narrow), so it states its own here, at the top, before importing
+ * anything that screens.
+ *
+ * Defaults mirror the product's shipping posture (all three screens on). Pass
+ * overrides for a suite that exercises the off path — and pass a VALUE, never
+ * `delete process.env.X`, which is now a throw rather than "the default".
+ */
+export function setTestModerationConfig(
+  overrides: {
+    publishScreen?: "on" | "off";
+    imageScreen?: "on" | "off";
+    cardScreen?: "on" | "off";
+    policy?: string;
+    chatChunks?: number;
+  } = {},
+): void {
+  process.env.CHAR_PUBLISH_SCREEN = overrides.publishScreen ?? "on";
+  process.env.CHAR_IMAGE_SCREEN = overrides.imageScreen ?? "on";
+  process.env.CHAR_CARD_SCREEN = overrides.cardScreen ?? "on";
+  process.env.CHAR_MODERATION_POLICY = overrides.policy ?? "config/moderation-policy.yaml";
+  process.env.CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS = String(overrides.chatChunks ?? 12);
+}
+
 function readFileOr(fallback: string, path: string): string {
   try {
     return readFileSync(path, "utf8");

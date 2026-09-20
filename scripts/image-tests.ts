@@ -28,7 +28,7 @@ import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:f
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { ensureDatabaseUrl } from "./test-support.ts";
+import { ensureDatabaseUrl, setTestModerationConfig } from "./test-support.ts";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 import { MARGIN_TARGET } from "../src/lib/billing/margin-policy.ts";
 import { MY_IMAGES_PATH, chatUrl, myImageUrl, studioUrl } from "../src/lib/app-urls.ts";
@@ -88,6 +88,9 @@ writeFileSync(
     "      params: { width: 512, height: 512, steps: 20, guidance: 7, sampler: Euler a }",
   ].join("\n"),
 );
+// Moderation config is mandatory and this suite runs in-process (no .env.local):
+// state the posture. Section A drives both states explicitly from here.
+setTestModerationConfig({ imageScreen: "off" });
 process.env.CHAR_IMAGE_MODELS_CONFIG = IMG_YAML;
 process.env.CHAR_IMAGE_MODELS_RELOAD_TTL_MS = "0";
 
@@ -429,19 +432,33 @@ async function testSchemaInvariants(userId: string): Promise<void> {
   }
 }
 
-// ── A. The screen's OFF default (CHAR_IMAGE_SCREEN) ──────────────────────────
+// ── A. The screen OFF (CHAR_IMAGE_SCREEN) ────────────────────────────────────
 // In-process on purpose: the flag is read PER CALL, so both states can be driven
 // here without a second `next dev`. The booted server runs with it ON (see
-// bootServer) — this is the only place the shipping DEFAULT is exercised, and
-// without it every screen assertion in this file would prove nothing about what
-// users actually get.
+// bootServer) — this is the only place the OFF path is exercised, and without it
+// every screen assertion in this file would prove nothing about what users get
+// when an operator turns it off.
+//
+// The flag is MANDATORY since 2026-09-19 (lib/moderation-config.ts): there is no
+// longer an "unset" state to test — unset THROWS, which is asserted here and in
+// moderation-config.test.ts.
 async function testScreenDisabled(userId: string): Promise<void> {
-  console.log("\nGeneration screen — the CHAR_IMAGE_SCREEN default (off)\n");
+  console.log("\nGeneration screen — CHAR_IMAGE_SCREEN off\n");
   const before = process.env.CHAR_IMAGE_SCREEN;
   try {
-    delete process.env.CHAR_IMAGE_SCREEN;
-    check("unset reads as OFF (a gate you turn ON, never one you forget to turn off)", !imageScreenEnabled());
-    for (const off of ["0", "false", "off", "no", ""]) {
+    process.env.CHAR_IMAGE_SCREEN = "";
+    check(
+      "unset THROWS — a mandatory gate is never silently off",
+      (() => {
+        try {
+          imageScreenEnabled();
+          return false;
+        } catch (e) {
+          return e instanceof Error && /CHAR_IMAGE_SCREEN is REQUIRED/.test(e.message);
+        }
+      })(),
+    );
+    for (const off of ["0", "false", "off", "no"]) {
       process.env.CHAR_IMAGE_SCREEN = off;
       check(`"${off}" reads as OFF`, !imageScreenEnabled());
     }
@@ -452,7 +469,7 @@ async function testScreenDisabled(userId: string): Promise<void> {
 
     // With the screen off the classifier is never called — so this resolves even
     // though the args below would fail a real screen (empty bytes, no model).
-    delete process.env.CHAR_IMAGE_SCREEN;
+    process.env.CHAR_IMAGE_SCREEN = "off";
     const verdict = await screenGeneratedImage({
       bytes: png(7),
       prompt: "anything at all",
@@ -467,8 +484,7 @@ async function testScreenDisabled(userId: string): Promise<void> {
     );
     check("screen off → no reason invented", verdict.reason === null);
   } finally {
-    if (before === undefined) delete process.env.CHAR_IMAGE_SCREEN;
-    else process.env.CHAR_IMAGE_SCREEN = before;
+    process.env.CHAR_IMAGE_SCREEN = before ?? "off";
   }
 }
 
@@ -1620,6 +1636,14 @@ async function testCheckEnv(): Promise<void> {
     // Boot-required everywhere since the observability-gate slice — without it
     // every fixture fails on the DSN rule instead of the rule under test.
     "SENTRY_DSN=https://abc123abc123abc123abc123abc123ab@glitchtip.char.chat/1",
+    // Moderation config is mandatory in every env file since 2026-09-19 —
+    // without it every fixture fails on those rules instead of the rule under
+    // test. The moderation rules themselves are driven explicitly below.
+    "CHAR_PUBLISH_SCREEN=on",
+    "CHAR_IMAGE_SCREEN=on",
+    "CHAR_CARD_SCREEN=on",
+    "CHAR_MODERATION_POLICY=config/moderation-policy.yaml",
+    "CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS=12",
   ];
   const R2_OK = [
     "CHAR_R2_ENDPOINT=https://acct.r2.cloudflarestorage.com",
@@ -1668,14 +1692,83 @@ async function testCheckEnv(): Promise<void> {
     const killImg = await run(["CHAR_IMAGE_GENERATION=off"]);
     check("CHAR_IMAGE_GENERATION=off is a WARNING, not an error (legit kill switch)", killImg.code === 0 && killImg.out.includes("CHAR_IMAGE_GENERATION is disabled"));
 
-    // The screen flag: advisory in a non-prod env file, FATAL in a production
-    // one — off is a legitimate product default, but shipping prod with the
-    // apparent-minor block disarmed has to be typed out, not forgotten.
-    check("CHAR_IMAGE_SCREEN unset is a WARNING outside production", none.code === 0 && none.out.includes("CHAR_IMAGE_SCREEN is off/unset"));
-    const screenOffProd = await run([...R2_OK, "CHAR_ENV=production"]);
+    // ── Moderation config is MANDATORY in every env file (2026-09-19) ─────
+    // The app refuses to boot without these and compose aborts before that;
+    // check:env is the earliest of the three (deploy.sh step 2/8).
+    const runNoMod = async (drop: string, extra: string[] = []) => {
+      const file = path.join(dir, `env-${randomUUID()}`);
+      await writeFile(
+        file,
+        [...BASE_ENV.filter((l) => !l.startsWith(`${drop}=`)), ...extra].join("\n"),
+      );
+      const child = spawn("node", ["scripts/check-env.mjs", file], { stdio: ["ignore", "pipe", "pipe"] });
+      let out = "";
+      child.stdout.on("data", (d: Buffer) => (out += d.toString()));
+      child.stderr.on("data", (d: Buffer) => (out += d.toString()));
+      const code: number = await new Promise((res) => child.on("close", (c) => res(c ?? 0)));
+      return { code, out };
+    };
+    for (const key of [
+      "CHAR_PUBLISH_SCREEN",
+      "CHAR_IMAGE_SCREEN",
+      "CHAR_CARD_SCREEN",
+      "CHAR_MODERATION_POLICY",
+      "CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS",
+    ]) {
+      const missing = await runNoMod(key);
+      check(
+        `${key} missing is an ERROR in ANY env file (mandatory, no default)`,
+        missing.code === 1 && missing.out.includes(`${key} is REQUIRED`),
+        missing.out,
+      );
+    }
+    const badToken = await runNoMod("CHAR_PUBLISH_SCREEN", ["CHAR_PUBLISH_SCREEN=onn"]);
     check(
-      "CHAR_IMAGE_SCREEN unset in a PRODUCTION env file is an ERROR",
-      screenOffProd.code === 1 && screenOffProd.out.includes("CHAR_IMAGE_SCREEN is off/unset"),
+      "an unrecognised moderation token is an ERROR (never read as on)",
+      badToken.code === 1 && badToken.out.includes("not a recognised value"),
+      badToken.out,
+    );
+    const badChunks = await runNoMod("CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS", [
+      "CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS=0",
+    ]);
+    check(
+      "a chat screen budget below 1 is an ERROR",
+      badChunks.code === 1 && badChunks.out.includes("expected a whole number"),
+      badChunks.out,
+    );
+    const staleKey = await run(["CHAR_IMPORT_MODERATION=on"]);
+    check(
+      "the RETIRED CHAR_IMPORT_MODERATION key is an ERROR, never silently ignored",
+      staleKey.code === 1 && staleKey.out.includes("renamed to CHAR_CARD_SCREEN"),
+      staleKey.out,
+    );
+    const publishOffProd = await runNoMod("CHAR_PUBLISH_SCREEN", [
+      "CHAR_PUBLISH_SCREEN=off",
+      "CHAR_ENV=production",
+    ]);
+    check(
+      "CHAR_PUBLISH_SCREEN=off in a PRODUCTION env file is an ERROR",
+      publishOffProd.code === 1 && publishOffProd.out.includes("publish screen must not be off"),
+      publishOffProd.out,
+    );
+
+    // The generation screen: explicitly off is advisory outside production,
+    // FATAL in a production env file — shipping prod with the apparent-minor
+    // block disarmed has to be a typed decision.
+    const screenOffDev = await runNoMod("CHAR_IMAGE_SCREEN", ["CHAR_IMAGE_SCREEN=off"]);
+    check(
+      "CHAR_IMAGE_SCREEN=off is a WARNING outside production",
+      screenOffDev.code === 0 && screenOffDev.out.includes("CHAR_IMAGE_SCREEN is off"),
+      screenOffDev.out,
+    );
+    const screenOffProd = await runNoMod("CHAR_IMAGE_SCREEN", [
+      "CHAR_IMAGE_SCREEN=off",
+      "CHAR_ENV=production",
+      ...R2_OK,
+    ]);
+    check(
+      "CHAR_IMAGE_SCREEN=off in a PRODUCTION env file is an ERROR",
+      screenOffProd.code === 1 && screenOffProd.out.includes("CHAR_IMAGE_SCREEN is off"),
       screenOffProd.out,
     );
     const screenOnProd = await run([...R2_OK, "CHAR_ENV=production", "CHAR_IMAGE_SCREEN=on"]);

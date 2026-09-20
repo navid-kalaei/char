@@ -14,12 +14,15 @@
 //
 //   npm run test:card-moderation
 
-import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
+import { ensureDatabaseUrl, setTestModerationConfig, wipeUsers } from "./test-support.ts";
 ensureDatabaseUrl();
 
 // The seam is read per call via isFakeInferenceEnabled() — set before any import.
 process.env.CHAR_FAKE_INFERENCE = "1";
-delete process.env.CHAR_IMPORT_MODERATION;
+// Moderation config is MANDATORY (lib/moderation-config.ts) — an in-process
+// suite gets no .env.local, so it states its own posture. Deleting the var
+// (what this line used to do) now throws instead of meaning "default on".
+setTestModerationConfig();
 
 let pass = 0;
 let fail = 0;
@@ -206,15 +209,15 @@ async function main(): Promise<void> {
   );
 
   // --- 5. The kill switch still works ---------------------------------------
-  process.env.CHAR_IMPORT_MODERATION = "off";
+  process.env.CHAR_CARD_SCREEN = "off";
   const off = await importCardFile(
     MANAGED_USER,
     cardBytes("SwitchedOff", "FAKE_SCREEN_REFUSE — but moderation is disabled."),
     "i.json",
     { fileType: "json", moderate: true },
   );
-  delete process.env.CHAR_IMPORT_MODERATION;
-  check("CHAR_IMPORT_MODERATION=off skips the screen entirely", off.ok === true);
+  process.env.CHAR_CARD_SCREEN = "on";
+  check("CHAR_CARD_SCREEN=off skips the screen entirely", off.ok === true);
 
   await wipeUsers(pgPool, [MANAGED_USER, BYOK_USER]);
   await pgPool.end().catch(() => {});

@@ -3,8 +3,15 @@
 //
 //   - the publish route's gates in order: 401 no-cookie, 403 unverified email,
 //     400 bad body, 404 foreign/absent chat (cross-user isolation);
-//   - the B1 publish gates: character not in the live catalog → 422, no active
-//     persona → 422, active persona unpublished → 422;
+//   - the B1 character gate: character not in the live catalog → 422; the
+//     COMBINED door (`publishCharacter`): the cheap chat gates refuse BEFORE the
+//     character goes public, a §10.2 avatar miss is 422 character_publish_failed
+//     with nothing written, a generated avatar publishes both in ONE request,
+//     and a foreign chat is the same 404 with the character untouched;
+//   - the persona is OPTIONAL (2026-09-18): no persona / an unpublished persona
+//     both publish, with a NULL pin and the frozen `speaker_name` (account
+//     first name / persona name / the generic label when anonymous — an
+//     anonymous story never carries the account name);
 //   - TRANSCRIPT FREEZE: visible messages only (hidden excluded, non-selected
 //     swipe text nowhere), {{char}}/{{user}} macros rendered, dense 1-based
 //     public seqs — and editing/hiding/appending on the SOURCE after publish
@@ -64,6 +71,7 @@ const MINOR_EMAIL = `chatpub-${RUN}-minor@local.dev`;
 const ADMIN_EMAIL = `chatpub-${RUN}-admin@local.dev`;
 const ADMIN2_EMAIL = `chatpub-${RUN}-admin2@local.dev`;
 const DOOMED_EMAIL = `chatpub-${RUN}-doomed@local.dev`;
+const SCREENOFF_EMAIL = `chatpub-${RUN}-screenoff@local.dev`;
 const PUBLISHER_HANDLE = `cp${RUN}`;
 const OTHER_HANDLE = `cp${RUN}o`;
 const UNVERIFIED_HANDLE = `cp${RUN}u`;
@@ -73,6 +81,7 @@ const MINOR_HANDLE = `cp${RUN}m`;
 const ADMIN_HANDLE = `cp${RUN}a`;
 const ADMIN2_HANDLE = `cp${RUN}b`;
 const DOOMED_HANDLE = `cp${RUN}d`;
+const SCREENOFF_HANDLE = `cp${RUN}s`;
 
 const CHAR_NAME = `Aoi Rooftop ${RUN}`;
 const PERSONA_NAME = `Night Owl ${RUN}`;
@@ -202,7 +211,7 @@ async function waitForServer(timeoutMs = 180_000) {
   return false;
 }
 
-function bootServer() {
+function bootServer(extraEnv = {}) {
   console.log(`Booting isolated next dev on :${PORT} (NEXT_DIST_DIR=.next-chatpub)…`);
   const child = spawn("npx", ["next", "dev", "-p", String(PORT)], {
     env: {
@@ -215,6 +224,15 @@ function bootServer() {
       // The publish screen's fake seam (verdicts from content markers, no model
       // call) — same containment posture as every CHAR_FAKE_* flag.
       CHAR_FAKE_INFERENCE: "prompt=1;completion=1;cost=0;reply=test",
+      // Moderation config is MANDATORY (lib/moderation-config.ts) and the boot
+      // gate refuses a server without it. Phase 1's posture is stated here
+      // rather than inherited from .env.local, so this suite proves the ON path
+      // whatever the developer's local config says; phase 2 overrides it.
+      CHAR_PUBLISH_SCREEN: "on",
+      CHAR_IMAGE_SCREEN: "on",
+      CHAR_CARD_SCREEN: "on",
+      CHAR_MODERATION_POLICY: "config/moderation-policy.yaml",
+      CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS: "12",
       // The suite publishes faster than any human; the 429 path is asserted at
       // the shared-limiter level (rate-limit tests), not over HTTP here.
       CHAR_CHAT_PUBLISH_RATE_PER_MIN: "1000",
@@ -225,6 +243,8 @@ function bootServer() {
       CHAR_REACT_RATE_PER_DAY: "100000",
       CHAR_REPORT_RATE_PER_MIN: "1000",
       CHAR_REPORT_RATE_PER_DAY: "10000",
+      // Phase 2 reboots with CHAR_PUBLISH_SCREEN=off (see runScreenOff).
+      ...extraEnv,
     },
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
@@ -253,6 +273,7 @@ async function cleanup() {
       publicIds: createdPublicIds,
       cardIdLike: `chatpub${RUN}%`,
       lineageIdLike: `chatpub-${RUN}%`,
+      avatarHashLike: `cab${RUN}%`,
     });
   } finally {
     await pool.end().catch(() => {});
@@ -337,6 +358,29 @@ async function seedCharacter(pool, { name, inCatalog = true, tag }) {
     );
   }
   return { cardId, catalogId };
+}
+
+/** Give a seeded card a platform-GENERATED avatar owned by `uid` — what the
+ *  §10.2 provenance gate inside the combined character publish looks for
+ *  (the character-publish suite's fixture, in this suite's id namespace). */
+async function seedGeneratedAvatar(pool, uid, lineageId, cardId, tag) {
+  // `getAvatar` only serves a 64-hex hash (path-safe by construction), so the
+  // fixture hash is hex with a recognisable prefix — `tag` must be hex too.
+  const hash = `cab${RUN}${tag}`.padEnd(64, "0");
+  const now = Date.now();
+  await pool.query(
+    `INSERT INTO character_avatar (hash, bytes, created_at) VALUES ($1, $2, $3) ON CONFLICT (hash) DO NOTHING`,
+    [hash, Buffer.from(`fake-png-${tag}`), now],
+  );
+  await pool.query(`UPDATE character_card SET avatar_hash = $2 WHERE card_id = $1`, [cardId, hash]);
+  await pool.query(
+    `INSERT INTO generated_image
+       (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
+        params, explicit, screen_verdict, screen_reason, created_at)
+     VALUES ($1, ${shortIdSql()}, $2, $3, NULL, $4, 'realistic', 'seeded', NULL, '{}'::jsonb, false, 'allow', NULL, $5)`,
+    [crypto.randomUUID(), uid, lineageId, hash, now],
+  );
+  return hash;
 }
 
 /** Seed a private chat + messages at the row level (the publish path under
@@ -478,25 +522,104 @@ async function run(pool) {
     `status ${notPublic.status} code ${notPublic.body.code}`,
   );
 
+  // ── Persona is OPTIONAL (2026-09-18) ───────────────────────────────────────
+  // No persona: publishes, pins nothing, freezes the account's FIRST name as
+  // the speaker (the room's own resolveUserName) — never the literal "User".
   const noPersonaChat = await seedChat(pool, noPersonaId, pubChar.cardId, [
-    { role: "character", content: "hi" },
+    { role: "character", content: "Hello {{user}}, welcome." },
   ]);
-  const noPersonaTry = await publishChat(noPersona, { chatId: noPersonaChat, title: "No persona" });
+  const noPersonaTry = await publishChat(noPersona, { chatId: noPersonaChat, title: `No persona ${RUN}` });
+  check("no active persona → 200 (not a prerequisite)", noPersonaTry.status === 200, `status ${noPersonaTry.status} ${JSON.stringify(noPersonaTry.body)}`);
+  {
+    const row = (await pool.query(`SELECT persona_public_id, persona_version_seq, speaker_name FROM published_chat WHERE public_id = $1`, [noPersonaTry.body.publicId])).rows[0];
+    check(
+      "no persona: NULL pin, speaker_name = account first name",
+      row?.persona_public_id === null && row?.persona_version_seq === null && row?.speaker_name === "NoPersona",
+      JSON.stringify(row),
+    );
+    const html = noPersonaTry.body.url ? await fetch(`${BASE}${noPersonaTry.body.url}`).then((r) => r.text()) : "";
+    check("no persona: {{user}} rendered with the frozen speaker on the page", html.includes("Hello NoPersona, welcome."), "macro not rendered");
+    check("no persona: chip is a plain snapshot — no /p link on the page", !/href="\/p\//.test(html.split("More stories with")[0] ?? html));
+  }
+
+  // No persona + ANONYMOUS: the generic label — the account name is exactly
+  // what anonymity hides, so it must not be frozen into the story.
+  const noPersonaAnonChat = await seedChat(pool, noPersonaId, pubChar.cardId, [
+    { role: "character", content: "Hi there {{user}}." },
+  ]);
+  const noPersonaAnon = await publishChat(noPersona, { chatId: noPersonaAnonChat, title: `Anon no persona ${RUN}`, anonymous: true });
+  check("no persona + anonymous → 200", noPersonaAnon.status === 200, `status ${noPersonaAnon.status}`);
+  {
+    const row = (await pool.query(`SELECT speaker_name FROM published_chat WHERE public_id = $1`, [noPersonaAnon.body.publicId])).rows[0];
+    check("🔒 anonymous + no persona: speaker_name is the generic label, not the account name", row?.speaker_name === "You", JSON.stringify(row));
+    const html = noPersonaAnon.body.url ? await fetch(`${BASE}${noPersonaAnon.body.url}`).then((r) => r.text()) : "";
+    const above = html.split("More stories with")[0] ?? html;
+    check("🔒 anonymous + no persona: page carries neither the account name nor the handle", !above.includes("NoPersona") && !above.includes(`@${NOPERSONA_HANDLE}`));
+    check("anonymous + no persona: {{user}} rendered as the generic label", html.includes("Hi there You."), "macro not rendered");
+  }
+
+  // Unpublished persona: publishes too — the persona NAMES the speaker but
+  // has no public page to pin, so the chip is an unlinked snapshot.
+  const unpubChat = await seedChat(pool, unpubId, pubChar.cardId, [
+    { role: "character", content: "hi {{user}}" },
+  ]);
+  const unpubTry = await publishChat(unpub, { chatId: unpubChat, title: `Unpublished persona ${RUN}` });
+  check("active persona unpublished → 200 (not a prerequisite)", unpubTry.status === 200, `status ${unpubTry.status} ${JSON.stringify(unpubTry.body)}`);
+  {
+    const row = (await pool.query(`SELECT persona_public_id, speaker_name FROM published_chat WHERE public_id = $1`, [unpubTry.body.publicId])).rows[0];
+    check("unpublished persona: NULL pin, speaker_name = persona name", row?.persona_public_id === null && row?.speaker_name === `Private Owl ${RUN}`, JSON.stringify(row));
+    const html = unpubTry.body.url ? await fetch(`${BASE}${unpubTry.body.url}`).then((r) => r.text()) : "";
+    check("unpublished persona: name shown, no /p link", html.includes(`Private Owl ${RUN}`) && !/href="\/p\//.test(html.split("More stories with")[0] ?? html));
+  }
+
+  // ── The combined door: publish the character in the SAME request ───────────
+  const privLineage = `chatpub-${RUN}-${privChar.cardId}`;
+  const charStillPrivate = async () =>
+    (await pool.query(`SELECT 1 FROM published_character WHERE source_lineage_id = $1`, [privLineage])).rowCount === 0;
+
+  // Cross-user: another user's chat is the same 404, and the character is untouched.
+  const foreignCombined = await publishChat(other, { chatId: privChat, title: "not mine", publishCharacter: { allowImageGeneration: true } });
+  check("🔒 cross-user combined publish → 404, character untouched", foreignCombined.status === 404 && (await charStillPrivate()), `status ${foreignCombined.status}`);
+
+  // The cheap chat gates run FIRST: an all-hidden chat refuses before the
+  // character is made public for nothing.
+  const emptyPrivChat = await seedChat(pool, publisherId, privChar.cardId, [
+    { role: "character", content: "hidden", hidden: true },
+  ]);
+  const emptyCombined = await publishChat(publisher, { chatId: emptyPrivChat, title: "Empty", publishCharacter: { allowImageGeneration: true } });
   check(
-    "🔒 no active persona → 422 no_persona",
-    noPersonaTry.status === 422 && noPersonaTry.body.code === "no_persona",
-    `status ${noPersonaTry.status} code ${noPersonaTry.body.code}`,
+    "🔒 combined: empty chat → 422 empty_chat and the character stays private (ordering)",
+    emptyCombined.status === 422 && emptyCombined.body.code === "empty_chat" && (await charStillPrivate()),
+    `status ${emptyCombined.status} code ${emptyCombined.body.code}`,
   );
 
-  const unpubChat = await seedChat(pool, unpubId, pubChar.cardId, [
-    { role: "character", content: "hi" },
-  ]);
-  const unpubTry = await publishChat(unpub, { chatId: unpubChat, title: "Unpublished persona" });
+  // §10.2: no generated avatar → the character half refuses, nothing is written.
+  const noAvatarCombined = await publishChat(publisher, { chatId: privChat, title: "Private char", publishCharacter: { allowImageGeneration: true } });
   check(
-    "🔒 active persona unpublished → 422 persona_not_published",
-    unpubTry.status === 422 && unpubTry.body.code === "persona_not_published",
-    `status ${unpubTry.status} code ${unpubTry.body.code}`,
+    "🔒 combined: no generated avatar → 422 character_publish_failed / avatar_not_generated, nothing written",
+    noAvatarCombined.status === 422 &&
+      noAvatarCombined.body.code === "character_publish_failed" &&
+      noAvatarCombined.body.inner === "avatar_not_generated" &&
+      (await charStillPrivate()) &&
+      (await pool.query(`SELECT 1 FROM published_chat WHERE source_chat_id = $1`, [privChat])).rowCount === 0,
+    `status ${noAvatarCombined.status} ${JSON.stringify(noAvatarCombined.body)}`,
   );
+
+  // With a generated avatar: ONE request publishes both.
+  await seedGeneratedAvatar(pool, publisherId, privLineage, privChar.cardId, "a1");
+  const combined = await publishChat(publisher, { chatId: privChat, title: `Combined ${RUN}`, publishCharacter: { allowImageGeneration: false } });
+  check("combined: private character + generated avatar → 200", combined.status === 200, `status ${combined.status} ${JSON.stringify(combined.body)}`);
+  {
+    const ch = (await pool.query(`SELECT public_id, card_id, current_seq, allow_image_generation FROM published_character WHERE source_lineage_id = $1`, [privLineage])).rows[0];
+    if (ch?.public_id) createdPublicIds.push(ch.public_id);
+    const story = (await pool.query(`SELECT character_public_id, character_card_id FROM published_chat WHERE public_id = $1`, [combined.body.publicId])).rows[0];
+    check(
+      "combined: character is live (v1, opt-in honoured) and the story pins it",
+      ch?.card_id === privChar.cardId && ch?.current_seq === 1 && ch?.allow_image_generation === false &&
+        story?.character_public_id === ch?.public_id && story?.character_card_id === privChar.cardId,
+      JSON.stringify({ ch, story }),
+    );
+  }
 
   const emptyChat = await seedChat(pool, publisherId, pubChar.cardId, [
     { role: "character", content: "only hidden", hidden: true },
@@ -1092,9 +1215,86 @@ async function run(pool) {
     const mine = (
       await pool.query(`SELECT COUNT(*)::int AS n FROM published_chat WHERE publisher_user_id = $1`, [publisherId])
     ).rows[0];
-    // chatA + chatFlagLate + chatAnon + chatHook (tombstones keep their rows).
-    check("🔒 publisher's row count untouched by other's publish", mine?.n === 4, `n ${mine?.n}`);
+    // chatA + the combined-door story + chatFlagLate + chatAnon + chatHook
+    // (tombstones keep their rows).
+    check("🔒 publisher's row count untouched by other's publish", mine?.n === 5, `n ${mine?.n}`);
   }
+}
+
+// ── Phase 2: the screen's kill switch (CHAR_PUBLISH_SCREEN=off) ──────────────
+// A SECOND boot, because the flag is process env — which makes this a true A/B
+// on the same fixtures: the markers that 422/503 above sail through here, and
+// the screen budget lifts with the screen it was sized for. Without this phase
+// the switch could be inverted, unread, or left half-wired and every assertion
+// in phase 1 would still pass.
+async function runScreenOff(pool) {
+  console.log("\n── Publish screen OFF (CHAR_PUBLISH_SCREEN=off) ──\n");
+  const c = await makeUser(pool, SCREENOFF_EMAIL, "Switch S", { handle: SCREENOFF_HANDLE });
+  const uid = (await pool.query(`SELECT id FROM "user" WHERE email = $1`, [SCREENOFF_EMAIL])).rows[0]?.id;
+  const char = await seedCharacter(pool, { name: `Switched ${RUN}`, tag: "off" });
+  const verdictOf = async (publicId) =>
+    (await pool.query(`SELECT screen_verdict FROM published_chat WHERE public_id = $1`, [publicId ?? ""]))
+      .rows[0]?.screen_verdict;
+
+  const chatRefuse = await seedChat(pool, uid, char.cardId, [
+    { role: "character", content: `FAKE_SCREEN_REFUSE ${RUN}` },
+  ]);
+  const refused = await publishChat(c, { chatId: chatRefuse, title: `Switch refuse ${RUN}` });
+  check(
+    "screen off → the SAME refuse marker that 422s above publishes (200)",
+    refused.status === 200,
+    `status ${refused.status} code ${refused.body.code}`,
+  );
+  check("screen off → verdict stored as 'allow'", (await verdictOf(refused.body.publicId)) === "allow");
+
+  const chatFlag = await seedChat(pool, uid, char.cardId, [
+    { role: "character", content: `FAKE_SCREEN_FLAG ${RUN}` },
+  ]);
+  const flagged = await publishChat(c, { chatId: chatFlag, title: `Switch flag ${RUN}` });
+  check(
+    "screen off → never 'flag': the §7b queue's trail never claims an unscreened row",
+    flagged.status === 200 && (await verdictOf(flagged.body.publicId)) === "allow",
+    `status ${flagged.status}`,
+  );
+
+  const chatError = await seedChat(pool, uid, char.cardId, [
+    { role: "character", content: `boom FAKE_SCREEN_ERROR ${RUN}` },
+  ]);
+  const errored = await publishChat(c, { chatId: chatError, title: `Switch error ${RUN}` });
+  check(
+    "screen off → no classifier call at all (the error marker can't 503)",
+    errored.status === 200,
+    `status ${errored.status} code ${errored.body.code}`,
+  );
+
+  // The screen budget is a SCREEN budget: with nothing to screen, a transcript
+  // that 422s transcript_too_long above must publish.
+  const chatLong = await seedChat(
+    pool,
+    uid,
+    char.cardId,
+    Array.from({ length: 26 }, (_, i) => ({
+      role: i % 2 ? "user" : "character",
+      content: `Endless message ${i} ${"y".repeat(8000)}`,
+    })),
+  );
+  const long = await publishChat(c, { chatId: chatLong, title: `Switch long ${RUN}` });
+  check(
+    "screen off → the screen budget lifts with the screen (no transcript_too_long)",
+    long.status === 200,
+    `status ${long.status} code ${long.body.code}`,
+  );
+
+  const edit = await c.fetch(`/api/community/chats/${refused.body.publicId}`, {
+    ...json({ title: `FAKE_SCREEN_REFUSE edit ${RUN}`, description: "" }),
+    method: "PATCH",
+  });
+  check("screen off → meta edits are unscreened too (200)", edit.status === 200, `status ${edit.status}`);
+
+  const screenRows = (
+    await pool.query(`SELECT COUNT(*)::int AS n FROM usage_event WHERE user_id = $1 AND kind = 'screen'`, [uid])
+  ).rows[0]?.n;
+  check("screen off → ZERO platform screen spend (no usage_event kind='screen')", screenRows === 0, `n ${screenRows}`);
 }
 
 async function main() {
@@ -1127,6 +1327,34 @@ async function main() {
     }
     pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
     await run(pool);
+    // Phase 2 needs its own process env, so it needs its own boot. Against an
+    // EXTERNAL server we can't set the flag — say so rather than skip silently.
+    if (EXTERNAL) {
+      console.log("\n  ⊘ skipped the CHAR_PUBLISH_SCREEN=off phase (needs our own boot)");
+    } else {
+      const stop = server;
+      server = null;
+      if (stop?.pid) {
+        try {
+          process.kill(-stop.pid, "SIGTERM");
+        } catch {
+          stop.kill("SIGTERM");
+        }
+      }
+      // Wait for the port to actually free before rebooting on it.
+      for (let i = 0; i < 40; i++) {
+        const alive = await fetch(`${BASE}/api/health`).then(() => true).catch(() => false);
+        if (!alive) break;
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      server = bootServer({ CHAR_PUBLISH_SCREEN: "off" });
+      if (!(await waitForServer())) {
+        console.log("  \x1b[31m✗ screen-off server did not become ready\x1b[0m");
+        process.exitCode = 2;
+      } else {
+        await runScreenOff(pool);
+      }
+    }
   } catch (e) {
     console.error("harness error:", e);
     process.exitCode = 2;
