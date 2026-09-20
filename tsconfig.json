@@ -124,9 +124,7 @@
     ".next-s7/types/**/*.ts",
     ".next-s7/dev/types/**/*.ts",
     ".next-replylen/types/**/*.ts",
-    ".next-replylen/dev/types/**/*.ts",
-    ".next-gatecheck/types/**/*.ts",
-    ".next-gatecheck/dev/types/**/*.ts"
+    ".next-replylen/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",
