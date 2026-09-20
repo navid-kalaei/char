@@ -1,13 +1,37 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { apiSend } from "@/lib/api-client";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { ChatActions } from "@/components/chat-actions";
+import {
+  SearchClearIcon,
+  SearchField,
+  ToolbarRow,
+  ToolbarSelect,
+  searchClearClass,
+} from "@/components/list-toolbar";
+import {
+  CHAT_SORTS,
+  CHAT_SORT_LABELS,
+  CHAT_SORT_PARAM,
+  DEFAULT_CHAT_SORT,
+  arrangeChats,
+  parseChatSort,
+  type ChatSort,
+} from "@/lib/chat/chat-list-arrange";
+import {
+  DEFAULT_TIMEFRAME,
+  TIMEFRAMES,
+  TIMEFRAME_LABELS,
+  TIMEFRAME_PARAM,
+  parseTimeframe,
+  type Timeframe,
+} from "@/lib/timeframe";
+import { withParam } from "@/lib/url-params";
 import { cn } from "@/lib/utils";
 import { chatUrl } from "@/lib/app-urls";
 import { chatSessionApi } from "@/lib/api-urls";
@@ -48,44 +72,105 @@ export interface ChatRow {
 
 interface Props {
   rows: ChatRow[];
+  /** The server's request time (epoch ms) — the clock the "Active" window is
+   *  measured against, passed down so SSR and hydration filter identically
+   *  (a client `Date.now()` here would drift at a window's edge). */
+  now: number;
 }
 
-export function ChatsView({ rows }: Props) {
+export function ChatsView({ rows, now }: Props) {
   const router = useRouter();
   const [q, setQ] = useState("");
   const [showEmpty, setShowEmpty] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
 
-  const filtered = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    return rows
-      // Archived chats are hidden behind their own toggle so the list reads as
-      // your live history; flip it on to restore or permanently delete them.
-      .filter((r) => (showArchived ? true : !r.archived))
-      .filter((r) => (showEmpty ? true : !r.isEmpty))
-      .filter((r) => {
-        if (!needle) return true;
-        return (
-          r.characterName.toLowerCase().includes(needle) ||
-          r.title.toLowerCase().includes(needle) ||
-          r.preview.toLowerCase().includes(needle)
-        );
-      });
-  }, [rows, q, showEmpty, showArchived]);
+  // Sort + "Active" window live in the URL (`?sort=`/`?time=`, defaults
+  // omitted) so a view survives a reload — the my-images convention: the params
+  // SEED state and `replaceState` writes them, with no server re-render for a
+  // list the browser already holds. The search text stays OUT of the URL on
+  // purpose: it is the user's own content, and a private history list is where
+  // it should not land in browser history.
+  const params = useSearchParams();
+  const [sort, setSort] = useState<ChatSort>(() => parseChatSort(params.get(CHAT_SORT_PARAM)));
+  const [time, setTime] = useState<Timeframe>(() => parseTimeframe(params.get(TIMEFRAME_PARAM)));
+  const writeParam = (key: string, value: string | null) => {
+    const here = `${window.location.pathname}${window.location.search}`;
+    window.history.replaceState(null, "", withParam(here, key, value));
+  };
+  const pickSort = (next: ChatSort) => {
+    setSort(next);
+    writeParam(CHAT_SORT_PARAM, next === DEFAULT_CHAT_SORT ? null : next);
+  };
+  const pickTime = (next: Timeframe) => {
+    setTime(next);
+    writeParam(TIMEFRAME_PARAM, next === DEFAULT_TIMEFRAME ? null : next);
+  };
+
+  // Derived during render — a search/sort/window is arithmetic over rows we
+  // hold, so there is no state to keep in sync and no effect.
+  const filtered = useMemo(
+    () => arrangeChats(rows, { q, sort, time, showEmpty, showArchived }, now),
+    [rows, q, sort, time, showEmpty, showArchived, now],
+  );
+  // What the toggles alone leave — the denominator of "N of M" when a search or
+  // window is narrowing it.
+  const visibleTotal = useMemo(
+    () => arrangeChats(rows, { q: "", sort, time: DEFAULT_TIMEFRAME, showEmpty, showArchived }, now).length,
+    [rows, sort, showEmpty, showArchived, now],
+  );
+  const narrowed = q.trim() !== "" || time !== DEFAULT_TIMEFRAME;
+  const clearNarrowing = () => {
+    setQ("");
+    pickTime(DEFAULT_TIMEFRAME);
+  };
 
   const emptyCount = rows.filter((r) => r.isEmpty && !r.archived).length;
   const archivedCount = rows.filter((r) => r.archived).length;
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <Input
+      <ToolbarRow>
+        <SearchField
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Search chats by character, title, or message…"
-          className="min-w-0 flex-1 sm:min-w-[220px]"
+          aria-label="Search chats"
+          data-attr="chats:search"
+          clear={
+            q ? (
+              <button
+                type="button"
+                onClick={() => setQ("")}
+                aria-label="Clear search"
+                data-attr="chats:clear-search"
+                className={searchClearClass}
+              >
+                <SearchClearIcon />
+              </button>
+            ) : null
+          }
         />
+        <ToolbarSelect
+          label="Sort"
+          values={CHAT_SORTS}
+          labels={CHAT_SORT_LABELS}
+          value={sort}
+          onChange={(e) => pickSort(parseChatSort(e.target.value))}
+          data-attr="chats:sort"
+        />
+        <ToolbarSelect
+          label="Active"
+          values={TIMEFRAMES}
+          labels={TIMEFRAME_LABELS}
+          value={time}
+          onChange={(e) => pickTime(parseTimeframe(e.target.value))}
+          data-attr="chats:timeframe"
+        />
+      </ToolbarRow>
+
+      {emptyCount > 0 || archivedCount > 0 || narrowed ? (
+      <ToolbarRow className="gap-x-5 gap-y-2">
         {emptyCount > 0 ? (
           <>
             <label className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -146,13 +231,31 @@ export function ChatsView({ rows }: Props) {
             </span>
           </label>
         ) : null}
-      </div>
+        {narrowed ? (
+          <p className="ml-auto flex items-center gap-3 text-sm text-muted-foreground" aria-live="polite">
+            <span>
+              {filtered.length} of {visibleTotal} chat{visibleTotal === 1 ? "" : "s"}
+            </span>
+            <button
+              type="button"
+              onClick={clearNarrowing}
+              data-attr="chats:clear-filters"
+              className="text-foreground/80 underline-offset-4 hover:underline"
+            >
+              Clear filters
+            </button>
+          </p>
+        ) : null}
+      </ToolbarRow>
+      ) : null}
 
       {filtered.length === 0 ? (
         <div className="rounded-xl border border-dashed bg-card/40 p-10 text-center text-sm text-muted-foreground">
           {q.trim()
-            ? "No chats match that search."
-            : "Nothing here — try checking the empty drafts toggle above."}
+            ? `No chats match “${q.trim()}”${time !== DEFAULT_TIMEFRAME ? " in that time range" : ""}.`
+            : time !== DEFAULT_TIMEFRAME
+              ? "No chats were active in that time range."
+              : "Nothing here — try checking the empty drafts toggle above."}
         </div>
       ) : (
         <ul className="divide-y divide-border overflow-hidden rounded-xl border bg-card">
