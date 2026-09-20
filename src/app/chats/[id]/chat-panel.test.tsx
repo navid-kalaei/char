@@ -88,6 +88,7 @@ const props: React.ComponentProps<typeof ChatPanel> = {
     characterAvatar: "/api/avatars/sander.png",
     previewMessages: [],
     visibleMessageCount: 1,
+    speakerName: "Nav",
     characterPublic: true,
     characterPublish: null,
     persona: null,

@@ -302,9 +302,9 @@ async function seedPublishedChat(pool, publisherId, characterPublicId, cardId, t
   await pool.query(
     `INSERT INTO published_chat
        (public_id, source_chat_id, publisher_user_id, anonymous, title, description,
-        character_public_id, character_card_id, character_name, persona_public_id,
+        character_public_id, character_card_id, character_name, speaker_name, persona_public_id,
         persona_version_seq, message_count, screen_verdict, view_count, fork_count, published_at)
-     VALUES ($1, $2, $3, false, $4, '', $5, $6, 'Seed', $7, 1, 1, 'allow', 0, 0, $8)`,
+     VALUES ($1, $2, $3, false, $4, '', $5, $6, 'Seed', 'Seed', $7, 1, 1, 'allow', 0, 0, $8)`,
     [publicId, `${publicId}-src`, publisherId, title, characterPublicId, cardId, `${publicId}-p`, now],
   );
   await pool.query(

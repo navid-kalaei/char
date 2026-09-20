@@ -700,9 +700,9 @@ async function run(pool) {
       await pool.query(
         `INSERT INTO published_chat
            (public_id, source_chat_id, publisher_user_id, anonymous, title, description,
-            character_public_id, character_card_id, character_name, persona_public_id,
+            character_public_id, character_card_id, character_name, speaker_name, persona_public_id,
             persona_version_seq, message_count, screen_verdict, published_at)
-         VALUES ($1, $2, $3, false, $4, '', $5, $6, $7, $8, 1, 2, 'allow', $9)`,
+         VALUES ($1, $2, $3, false, $4, '', $5, $6, $7, 'Seed', $8, 1, 2, 'allow', $9)`,
         [
           publicId,
           `${publicId}-src`,

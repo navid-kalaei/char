@@ -43,6 +43,7 @@ type Published = { url: string; removed: boolean } | null;
 function open(
   replyTokens: { override: number | null; default: number } = { override: null, default: 0 },
   published: Published = null,
+  publishBlocked: string | null = null,
 ) {
   render(
     <ChatMenu
@@ -54,6 +55,7 @@ function open(
       onOpenConnection={vi.fn()}
       onChanged={vi.fn()}
       published={published}
+      publishBlocked={publishBlocked}
       onOpenPublish={vi.fn()}
       onOpenManage={vi.fn()}
       onZen={onZen}
@@ -109,6 +111,13 @@ describe("grouping (audit N1)", () => {
       "View public page ↗",
       "Manage story…",
     ]);
+  });
+
+  it("a blocked publish is a DISABLED row carrying the reason — no modal that would refuse", () => {
+    open(undefined, null, "This chat is pinned to an older version of Sander Yeo.");
+    const row = item(/publish chat/i);
+    expect(row).toHaveAttribute("data-disabled");
+    expect(row).toHaveTextContent(/pinned to an older version/);
   });
 
   it("Share holds only the note for a removed story", () => {

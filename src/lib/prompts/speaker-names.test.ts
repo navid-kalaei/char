@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { buildStyleGuard } from "@/lib/prompts/composer";
 import {
+  ANONYMOUS_SPEAKER,
   FALLBACK_USER_NAME,
   resolveUserName,
   shortCharName,
@@ -39,6 +40,15 @@ describe("resolveUserName", () => {
         expect(resolveUserName(persona, account)).not.toBe("User");
       }
     }
+  });
+
+  // The anonymous story label is the one place a generic word is CORRECT (it
+  // must not be the account name) — but still never the "User" the model was
+  // once told, and never something resolveUserName could return for a real
+  // account, or a reader could mistake an anonymous story for one by "You".
+  it("ANONYMOUS_SPEAKER is a generic label, not 'User'", () => {
+    expect(ANONYMOUS_SPEAKER).not.toBe("User");
+    expect(resolveUserName("Nav", "Someone Else")).not.toBe(ANONYMOUS_SPEAKER);
   });
 });
 
@@ -136,6 +146,10 @@ describe("no module re-invents a user-name fallback", () => {
     "src/app/(app)/ideas/[ideaRef]/cast/(index)/page.tsx",
     "src/app/api/chats/[id]/export/route.ts",
     "src/app/api/tokens/context/route.ts",
+    // The frozen story transcript + its page: `persona.name || "User"` here
+    // meant a persona-less publish would have addressed the reader as "User".
+    "src/lib/community/published-chats.ts",
+    "src/app/(public)/s/[id]/[[...slug]]/page.tsx",
   ];
   // The literal that actually regressed, in fallback position: `?? "User"`.
   // Deliberately NOT matching `|| "You"` — several of these files carry a
