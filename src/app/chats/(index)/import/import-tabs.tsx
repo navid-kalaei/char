@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { cn } from "@/lib/utils";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ImportPanel } from "./import-panel";
 import { ChatImportPanel } from "./chat-import-panel";
 
@@ -33,45 +33,27 @@ export function ImportTabs({ allowUnsafeFormats }: { allowUnsafeFormats: boolean
   const active = TABS.find((t) => t.id === tab) ?? TABS[0];
 
   return (
-    <>
+    <Tabs value={tab} onValueChange={(v) => setTab(v === "chats" ? "chats" : "character")}>
       <header className="mb-6 space-y-1">
         <h1 className="text-3xl font-semibold tracking-tight">Import</h1>
       </header>
 
-      <div role="tablist" aria-label="What to import" className="mb-4 flex gap-1 border-b">
+      <TabsList aria-label="What to import" className="mb-4">
         {TABS.map((t) => (
-          <button
-            key={t.id}
-            role="tab"
-            id={`import-tab-${t.id}`}
-            aria-selected={tab === t.id}
-            aria-controls={`import-panel-${t.id}`}
-            onClick={() => setTab(t.id)}
-            className={cn(
-              "-mb-px border-b-2 px-4 py-2 text-sm font-medium transition-colors",
-              tab === t.id
-                ? "border-foreground text-foreground"
-                : "border-transparent text-muted-foreground hover:text-foreground"
-            )}
-          >
+          <TabsTrigger key={t.id} value={t.id}>
             {t.label}
-          </button>
+          </TabsTrigger>
         ))}
-      </div>
+      </TabsList>
 
       <p className="mb-8 border-b pb-6 text-sm text-muted-foreground">{active?.blurb}</p>
 
-      <div
-        role="tabpanel"
-        id={`import-panel-${tab}`}
-        aria-labelledby={`import-tab-${tab}`}
-      >
-        {tab === "character" ? (
-          <ImportPanel allowUnsafeFormats={allowUnsafeFormats} />
-        ) : (
-          <ChatImportPanel onGoToCharacters={() => setTab("character")} />
-        )}
-      </div>
-    </>
+      <TabsContent value="character">
+        <ImportPanel allowUnsafeFormats={allowUnsafeFormats} />
+      </TabsContent>
+      <TabsContent value="chats">
+        <ChatImportPanel onGoToCharacters={() => setTab("character")} />
+      </TabsContent>
+    </Tabs>
   );
 }
