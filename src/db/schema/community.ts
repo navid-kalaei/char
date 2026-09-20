@@ -131,12 +131,20 @@ export const publishedChat = pgTable(
     // header must keep rendering after the catalog entry is renamed/removed,
     // without parsing card JSONB per page view.
     characterName: text("character_name").notNull(),
-    // Pinned persona version (§3.4): the version row survives persona
-    // tombstoning, so the chip's name+avatar snapshot always renders — linked
-    // when attributed, unlinked when anonymous (a live link would out the
-    // publisher).
-    personaPublicId: text("persona_public_id").notNull(),
-    personaVersionSeq: integer("persona_version_seq").notNull(),
+    // Frozen speaker label for the user's turns — what `{{user}}` rendered to
+    // and what the "as …" chip says. Same posture as character_name: a story
+    // must render without any live persona/account lookup. Since 2026-09-18 a
+    // persona is OPTIONAL for publishing, so this is the ONE name the page
+    // reads (persona name / account first name / "You" when anonymous — the
+    // rule lives in published-chats.ts, `speakerNameFor`).
+    speakerName: text("speaker_name").notNull(),
+    // Pinned persona version (§3.4), NULL when the publisher had no LIVE-
+    // published active persona at publish time. When set, the version row
+    // survives persona tombstoning, so the chip's avatar snapshot always
+    // renders — linked when attributed, unlinked when anonymous (a live link
+    // would out the publisher). Both columns travel together (CHECK below).
+    personaPublicId: text("persona_public_id"),
+    personaVersionSeq: integer("persona_version_seq"),
     // Continuation provenance — dormant until 4b's fork flow stamps them.
     forkOfPublishedChatId: text("fork_of_published_chat_id"),
     forkPointSeq: integer("fork_point_seq"),
@@ -200,6 +208,12 @@ export const publishedChat = pgTable(
     check("published_chat_removed_kind", sql.raw(`removed_kind IS NULL OR removed_kind IN (${KINDS})`)),
     check("published_chat_removed_pair", sql`(removed_at IS NULL) = (removed_kind IS NULL)`),
     check("published_chat_verdict", sql.raw(`screen_verdict IN (${STORED_VERDICTS})`)),
+    // A persona pin is (public id, version seq) or nothing — half a pin is a
+    // write-path bug, not a representable state.
+    check(
+      "published_chat_persona_pair",
+      sql`(persona_public_id IS NULL) = (persona_version_seq IS NULL)`,
+    ),
   ],
 );
 
