@@ -5,28 +5,40 @@
 // IrreversibilityModal's footer `options` slot, and the owner-side manage/
 // delete modals. The server re-derives every gate — everything here is UX.
 //
-// The prerequisites (a public character, a published persona) are a CHECKLIST
-// AT THE TOP OF THE CONFIRM, not a separate "step 1 of 2" screen: each unmet
-// row carries the door that resolves it in place (the persona flow, the
-// character flow), the row flips ✓ when that flow returns, and the CTA lights
-// the moment both are ✓ — no "Continue →", no extra modal. The earlier gate
-// screen had no door for the character at all, which made a chat on a
-// never-published character impossible to publish from here.
+// ONE modal, one button (2026-09-18). There are no prerequisites the user has
+// to go publish elsewhere first: a persona is optional (the story freezes a
+// speaker label; a published persona is linked when attributed), and a
+// still-private character is published IN THE SAME REQUEST — listed as a
+// consequence line with its own studio opt-in, never as a second
+// irreversibility modal. The only extra step is a real gate the server can
+// refuse on: the character needs a generated avatar (§10.2) or fails remix
+// distinctness (H2). That opens the shared character flow AT THE GATE (it
+// generates, publishes the character itself, and returns here with the row
+// flipped ✓), so the user never sees two "permanently" confirmations for one
+// intent. A chat that cannot be published at all (older snapshot, deleted
+// character) never gets this far: the ⋯ row is disabled with the reason.
 
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { StoredRole } from "@/lib/inference/message-roles";
 import { ApiError, apiSend } from "@/lib/api-client";
-import { ChatPublishedSchema, CHAT_TITLE_MAX, CHAT_DESCRIPTION_MAX, type ChatPublished } from "@/lib/community/validators";
+import {
+  ChatPublishedSchema,
+  ChatPublishCharacterFailureSchema,
+  CHAT_TITLE_MAX,
+  CHAT_DESCRIPTION_MAX,
+  type ChatPublished,
+} from "@/lib/community/validators";
+import { ANONYMOUS_SPEAKER } from "@/lib/prompts/speaker-names";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { IrreversibilityModal } from "@/components/community/irreversibility-modal";
-import { PersonaPublishFlow } from "@/components/community/persona-publish-flow";
 import {
   CharacterPublishFlow,
+  type CharacterPublishFlowProps,
   type CharacterPublishTarget,
 } from "@/components/community/character-publish-flow";
 import { COMMUNITY_CHATS_API, communityChatApi } from "@/lib/api-urls";
@@ -42,6 +54,11 @@ export interface ChatPublishInfo {
   previewMessages: Array<{ role: StoredRole; content: string }>;
   /** Messages that would freeze (visible only — hidden excluded). */
   visibleMessageCount: number;
+  /** The label an ATTRIBUTED story freezes for the user's turns — persona
+   *  name, else account first name (the room's own `resolveUserName`). The
+   *  anonymous no-persona case swaps in `ANONYMOUS_SPEAKER` here, live with
+   *  the toggle; the server derives the same answer. */
+  speakerName: string;
   /** B1: the chat's pinned card is live in the public catalog. */
   characterPublic: boolean;
   /** When it isn't: how that gate can be resolved from here — the character
@@ -58,7 +75,9 @@ export interface ChatPublishInfo {
       }
     | { kind: "blocked"; reason: string }
     | null;
-  /** The ACTIVE persona — what the publish pins. Null = none selected. */
+  /** The ACTIVE persona — names the user's turns and, when it has a live
+   *  public page, is pinned + linked on an attributed story. Null = none
+   *  selected, which is fine: the story then speaks as `speakerName`. */
   persona: {
     /** The persona's humane SHORT ref — §10 A2's one id, and what the publish
      *  door names it by. */
@@ -85,7 +104,6 @@ export interface ChatPublishInfo {
 
 type Step =
   | null
-  | "personaFlow"
   | "characterFlow"
   | "confirm"
   | "done"
@@ -123,16 +141,27 @@ function Flows({
   onClose: () => void;
 }) {
   const router = useRouter();
-  // The two checks flip ✓ in place when their inline flow publishes; the
-  // checklist only renders when something was private at open (wireframe §01)
-  // and then stays, so the user sees the ✓ land.
-  const [personaPublished, setPersonaPublished] = React.useState(
-    info.persona !== null && info.persona.publishedSeq !== null && !info.persona.publishedRemoved,
-  );
+  const characterDoor = info.characterPublish;
+  // Flips ✓ when the gate sub-flow publishes the character on our behalf; the
+  // confirm then re-posts the chat alone.
   const [characterPublished, setCharacterPublished] = React.useState(info.characterPublic);
-  const [checklist] = React.useState(!info.characterPublic || !personaPublished);
-  const ready = characterPublished && personaPublished;
+  // The one thing that can keep the CTA dark: a character that cannot be
+  // published from here at all. (The ⋯ row is already disabled for it; this is
+  // the belt for a modal opened before the room refreshed.)
+  const blocked = !characterPublished && characterDoor?.kind === "blocked";
+  // Publish the character in the same request (the consequence line + opt-in).
+  const willPublishCharacter = !characterPublished && characterDoor?.kind === "flow";
   const [step, setStep] = React.useState<Step>(mode === "manage" ? "manage" : "confirm");
+  // The gate the server sent us to, when it refused the character half.
+  const [characterEntry, setCharacterEntry] = React.useState<CharacterPublishFlowProps["entry"]>();
+  // The studio opt-in rides the character publish (its own consent checkbox,
+  // same default rule as the character flow: first publish pre-checked, a
+  // republish keeps the catalog's current value).
+  const [allowGen, setAllowGen] = React.useState(
+    characterDoor?.kind === "flow" && characterDoor.nextSeq > 1
+      ? characterDoor.allowImageGeneration
+      : true,
+  );
 
   // Publish inputs live at this level so the gate → confirm transition and an
   // in-modal error never lose them.
@@ -149,67 +178,30 @@ function Flows({
   const [manageError, setManageError] = React.useState<string | null>(null);
   const [manageSaved, setManageSaved] = React.useState(false);
 
-  const personaName = info.persona?.name ?? "your persona";
+  // The speaker label as the story will freeze it: the persona (or account
+  // first name) when attributed; the generic label when anonymous with no
+  // persona — the account name is exactly what anonymity hides.
+  const speakerName = anonymous && info.persona === null ? ANONYMOUS_SPEAKER : info.speakerName;
+  // The chip links to the persona page only when the persona has a LIVE
+  // public page and the story is attributed; otherwise it's a plain snapshot.
+  const personaLinked =
+    !anonymous &&
+    info.persona !== null &&
+    info.persona.publishedSeq !== null &&
+    !info.persona.publishedRemoved;
 
-  // ── The checklist (§01's two checks), rendered INSIDE the confirm ─────────
-  // Not an error screen: each unmet row carries the action that resolves it in
-  // place, and the CTA lights when both are ✓.
-  const characterDoor = info.characterPublish;
-  const checklistRows = checklist ? (
-    <div className="space-y-2">
-      <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground/70">
-        Before it goes live
-      </p>
-      <GateRow
-        ok={characterPublished}
-        title={characterPublished ? "Character is public" : "Character isn't public"}
-        detail={
-          characterPublished
-            ? `${info.characterName} · published`
-            : characterDoor?.kind === "blocked"
-              ? characterDoor.reason
-              : `${info.characterName} is still private — stories live on its public page.`
-        }
-        action={
-          !characterPublished && characterDoor?.kind === "flow" ? (
-            <Button type="button" size="sm" onClick={() => setStep("characterFlow")}>
-              Publish it
-            </Button>
-          ) : null
-        }
-      />
-      <GateRow
-        ok={personaPublished}
-        title={personaPublished ? "Persona is published" : "Persona isn't published"}
-        detail={
-          info.persona === null
-            ? "Pick a persona in the chat header first — the story shows who you spoke as."
-            : info.persona.publishedRemoved
-              ? `${personaName}'s public page was removed — switch to another persona to publish.`
-              : personaPublished
-                ? `${personaName} has a public page`
-                : `${personaName} is still private`
-        }
-        action={
-          info.persona !== null && !personaPublished && !info.persona.publishedRemoved ? (
-            <Button type="button" size="sm" onClick={() => setStep("personaFlow")}>
-              Publish it
-            </Button>
-          ) : null
-        }
-      />
-    </div>
-  ) : null;
-
-  // ── The inline character publish (a door on the checklist) ────────────────
+  // ── The character gate sub-flow (only when the server refused the character
+  // half on a resolvable gate — avatar / distinctness). It opens AT the gate,
+  // publishes the character itself, and returns here with the row flipped ✓.
   const characterFlow =
-    characterDoor?.kind === "flow" ? (
+    characterDoor?.kind === "flow" && characterEntry ? (
       <CharacterPublishFlow
         active={step === "characterFlow"}
+        entry={characterEntry}
         character={{ ...characterDoor.target, ref: characterDoor.ref }}
         publisher={info.publisher}
         nextSeq={characterDoor.nextSeq}
-        allowImageGeneration={characterDoor.allowImageGeneration}
+        allowImageGeneration={allowGen}
         onClose={() => setStep("confirm")}
         onPublished={() => {
           // Back to the confirm with the check flipped ✓ — never a dead-end.
@@ -219,60 +211,46 @@ function Flows({
       />
     ) : null;
 
-  // ── The inline persona publish (layered over the gate, wireframe §01) ──────
-  const personaFlow =
-    info.persona !== null ? (
-      <PersonaPublishFlow
-        persona={{
-          ref: info.persona.ref,
-          name: info.persona.name,
-          description: info.persona.description,
-          avatarPath: info.persona.avatarPath,
-        }}
-        publisher={info.publisher}
-        nextSeq={1}
-        active={step === "personaFlow"}
-        onClose={() => setStep("confirm")}
-        onPublished={() => {
-          // Back to the confirm with the check flipped ✓ — never a dead-end.
-          setPersonaPublished(true);
-          setStep("confirm");
-        }}
-      />
-    ) : null;
+  // The status row above the fields: only when something about the character
+  // is worth saying — it's blocked, or it just went public from the gate flow.
+  const characterRow = blocked && characterDoor?.kind === "blocked" ? (
+    <GateRow ok={false} title="This chat can't be published yet" detail={characterDoor.reason} />
+  ) : characterPublished && !info.characterPublic ? (
+    <GateRow ok title="Character is public" detail={`${info.characterName} · published`} />
+  ) : null;
 
   // ── Confirm (the IrreversibilityModal instance) ─────────────────────────────
   // §01: the editable fields, then a "What becomes visible" card showing the
-  // REAL first turns, the frozen length, and the persona as it will appear —
-  // linked when attributed, a grayed unlinked snapshot when anonymous.
+  // REAL first turns, the frozen length, and the speaker as it will appear —
+  // linked when attributed + published, a grayed unlinked snapshot otherwise.
   const personaChip = (
     <span
       className={
-        anonymous
-          ? "inline-flex items-center gap-1.5 rounded-full border border-dashed border-border bg-secondary/40 py-[3px] pl-1 pr-2.5"
-          : "inline-flex items-center gap-1.5 rounded-full border border-border py-[3px] pl-1 pr-2.5"
+        personaLinked
+          ? "inline-flex items-center gap-1.5 rounded-full border border-border py-[3px] pl-1 pr-2.5"
+          : "inline-flex items-center gap-1.5 rounded-full border border-dashed border-border bg-secondary/40 py-[3px] pl-1 pr-2.5"
       }
     >
       <PreviewAvatar
         src={info.persona?.avatarPath ?? null}
-        name={personaName}
-        className={anonymous ? "size-4 grayscale-[0.5]" : "size-4"}
+        name={speakerName}
+        className={personaLinked ? "size-4" : "size-4 grayscale-[0.5]"}
       />
       <span
         className={
-          anonymous
-            ? "text-[10.5px] text-muted-foreground"
-            : "text-[10.5px] text-primary underline decoration-primary/40 underline-offset-2"
+          personaLinked
+            ? "text-[10.5px] text-primary underline decoration-primary/40 underline-offset-2"
+            : "text-[10.5px] text-muted-foreground"
         }
       >
-        {personaName}
+        {speakerName}
       </span>
     </span>
   );
 
   const publishPreview = (
     <div className="space-y-3.5">
-      {checklistRows}
+      {characterRow}
       <div className="space-y-1.5">
         <label htmlFor="publish-title" className="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground/70">
           Title
@@ -317,7 +295,7 @@ function Flows({
                   <div key={i} className="flex flex-row-reverse items-start gap-1.5">
                     <PreviewAvatar
                       src={info.persona?.avatarPath ?? null}
-                      name={personaName}
+                      name={speakerName}
                       className="size-[22px]"
                     />
                     <span className="max-w-[70%] rounded-md rounded-br-3 bg-chat-user-bg px-2.5 py-1.5 text-[11px] leading-snug text-chat-user-fg">
@@ -366,15 +344,17 @@ function Flows({
             </div>
           )}
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[10.5px] text-muted-foreground">persona:</span>
+            <span className="text-[10.5px] text-muted-foreground">you appear as</span>
             {personaChip}
             <span className="text-[9.5px] text-muted-foreground/70">
-              {anonymous ? "↳ snapshot · not linked" : "↳ linked"}
+              {personaLinked ? "↳ linked to your persona page" : "↳ not linked"}
             </span>
           </div>
         </div>
         {anonymous ? (
           <>
+            {/* Short and literal, the owner's ask: what anonymous protects
+                and what it does NOT. */}
             <p className="flex items-start gap-2.5 rounded-9 border border-border bg-secondary/40 px-3 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
               <span
                 aria-hidden
@@ -383,10 +363,11 @@ function Flows({
                 i
               </span>
               <span>
-                The persona shows as an{" "}
-                <strong className="font-medium text-foreground">unlinked snapshot</strong> — its name
-                and avatar appear, but it doesn’t link back to your persona page. A live link
-                would reveal who you are.
+                <strong className="font-medium text-foreground">
+                  Anonymous hides your name and @handle as the publisher.
+                </strong>{" "}
+                It does not change the messages: everything you wrote is published as-is and may
+                reveal who you are.
               </span>
             </p>
             {/* The §11-decided disclosure. Its promise must match /terms §5
@@ -403,6 +384,38 @@ function Flows({
           </>
         ) : null}
       </div>
+
+      {willPublishCharacter && characterDoor?.kind === "flow" ? (
+        // The second thing this ONE decision publishes — said in the body with
+        // its own opt-in (the character flow's consent checkbox), and again in
+        // the consequences list. Not a door to another modal.
+        <div className="space-y-2.5 rounded-md border border-warning/35 bg-warning/8 p-3">
+          <div className="flex items-center gap-2.5">
+            <PreviewAvatar src={info.characterAvatar} name={info.characterName} className="size-7" />
+            <div className="min-w-0 flex-1">
+              <p className="text-[12.5px] font-semibold">{info.characterName} goes public too</p>
+              <p className="text-[10.5px] text-muted-foreground">
+                Stories live on their character’s public page, so publishing this chat publishes{" "}
+                {info.characterName} — permanently, remixable by anyone, with a public page of its own.
+              </p>
+            </div>
+          </div>
+          <label className="flex cursor-pointer items-start gap-2.5 text-[11px] leading-relaxed text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={allowGen}
+              onChange={(e) => setAllowGen(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+            />
+            <span>
+              <span className="font-medium text-foreground">
+                Let anyone generate images of {info.characterName} in the Studio.
+              </span>{" "}
+              Reversible: publish the character again to turn it off.
+            </span>
+          </label>
+        </div>
+      ) : null}
     </div>
   );
 
@@ -415,6 +428,20 @@ function Flows({
       previewLabel={null}
       consequences={[
         { icon: "✕", tone: "danger", text: <>Can <strong>never</strong> be made private again.</> },
+        ...(willPublishCharacter
+          ? [
+              {
+                icon: "✕",
+                tone: "danger" as const,
+                text: (
+                  <>
+                    Also makes <strong>{info.characterName}</strong> public — permanent, and anyone
+                    can remix it.
+                  </>
+                ),
+              },
+            ]
+          : []),
         {
           icon: "✕",
           tone: "danger",
@@ -425,8 +452,8 @@ function Flows({
         { icon: "◱", text: "Anyone — including logged-out visitors — can read and react to it." },
       ]}
       agreeLabel="I understand publishing is permanent."
-      confirmLabel="Publish"
-      confirmDisabled={!ready}
+      confirmLabel={willPublishCharacter ? "Publish both" : "Publish"}
+      confirmDisabled={blocked}
       options={
         // §01 draws the anonymous option as a switch, and its label goes from
         // muted to foreground when it's on — the state has to read at a glance
@@ -447,12 +474,40 @@ function Flows({
       }
       onConfirm={async () => {
         if (!title.trim()) throw new Error("Give your story a title first.");
-        const res = await apiSend(
-          "POST",
-          COMMUNITY_CHATS_API,
-          { chatId: info.chatId, title: title.trim(), description: description.trim(), anonymous },
-          ChatPublishedSchema,
-        );
+        let res: ChatPublished;
+        try {
+          res = await apiSend(
+            "POST",
+            COMMUNITY_CHATS_API,
+            {
+              chatId: info.chatId,
+              title: title.trim(),
+              description: description.trim(),
+              anonymous,
+              ...(willPublishCharacter ? { publishCharacter: { allowImageGeneration: allowGen } } : {}),
+            },
+            ChatPublishedSchema,
+          );
+        } catch (err) {
+          // The character half refused on a gate the user can RESOLVE: open the
+          // shared flow at that gate (a fork in the flow, not an error). The
+          // body is safeParsed, never trusted by shape (rule 4). Anything else
+          // — screen refusal, outage — is shown in place by the modal.
+          if (err instanceof ApiError && err.code === "character_publish_failed") {
+            const parsed = ChatPublishCharacterFailureSchema.safeParse(err.body);
+            if (parsed.success && parsed.data.inner === "avatar_not_generated") {
+              setCharacterEntry({ step: "avatarGate" });
+              setStep("characterFlow");
+              return;
+            }
+            if (parsed.success && parsed.data.inner === "remix_not_distinct" && parsed.data.distinctness) {
+              setCharacterEntry({ step: "distinctness", hit: parsed.data.distinctness });
+              setStep("characterFlow");
+              return;
+            }
+          }
+          throw err;
+        }
         setDone(res);
         setCopied(false);
         setStep("done");
@@ -653,7 +708,6 @@ function Flows({
   return (
     <>
       {characterFlow}
-      {personaFlow}
       {confirm}
       {doneModal}
       {manage}

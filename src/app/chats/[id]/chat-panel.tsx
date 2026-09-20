@@ -859,6 +859,9 @@ export function ChatPanel({
       published={
         publish.published ? { url: publish.published.url, removed: publish.published.removed } : null
       }
+      publishBlocked={
+        publish.characterPublish?.kind === "blocked" ? publish.characterPublish.reason : null
+      }
       onOpenPublish={() => setPublishOpen("publish")}
       onOpenManage={() => setPublishOpen("manage")}
       onZen={enterZen}

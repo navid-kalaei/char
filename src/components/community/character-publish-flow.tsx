@@ -94,6 +94,15 @@ export interface CharacterPublishFlowProps {
    * unchanged — they only appear when the server refuses the character.
    */
   alsoPublishImage?: { id: string; url: string; explicit: boolean };
+  /**
+   * Open straight at a GATE instead of the confirm — for a host that already
+   * took the user's consent (the chat publish modal's one-button flow) and got
+   * the server's refusal back: `avatarGate` for `avatar_not_generated`,
+   * `distinctness` (with the refusal's `hit`) for `remix_not_distinct`. The
+   * gate then publishes the character itself, exactly as when reached from
+   * the confirm. Default: the confirm.
+   */
+  entry?: { step: "avatarGate" } | { step: "distinctness"; hit: DistinctnessHit };
   onClose: () => void;
   /** `image` is present only for a combined publish (`alsoPublishImage`). */
   onPublished: (res: CharacterPublished, image?: ImagePublished) => void;
@@ -117,9 +126,10 @@ function Flow({
   onPublished,
   adminBypass = false,
   alsoPublishImage,
+  entry,
 }: CharacterPublishFlowProps) {
   const router = useRouter();
-  const [step, setStep] = React.useState<Step>("confirm");
+  const [step, setStep] = React.useState<Step>(entry?.step ?? "confirm");
   // A combined publish that got the character through but not the image: the
   // character is public now (permanent), so a retry must not POST it again.
   const characterDone = React.useRef<CharacterPublished | null>(null);
@@ -135,7 +145,9 @@ function Flow({
   const [bypassError, setBypassError] = React.useState<string | null>(null);
   // What the H2 refusal sent along: the original to compare against. Held so
   // the resolution screen can render without a second round-trip.
-  const [hit, setHit] = React.useState<DistinctnessHit | null>(null);
+  const [hit, setHit] = React.useState<DistinctnessHit | null>(
+    entry?.step === "distinctness" ? entry.hit : null,
+  );
   const name = character.name;
   // The avatar as the flow currently knows it — replaced in place when the
   // picker applies a new one, so both gates' previews show what will publish

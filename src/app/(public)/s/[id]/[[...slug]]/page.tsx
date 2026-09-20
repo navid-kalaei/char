@@ -3,6 +3,7 @@ import Link from "next/link";
 import { cache } from "react";
 import { notFound } from "next/navigation";
 import { redirectToCanonical } from "@/lib/community/canonical";
+import { ANONYMOUS_SPEAKER } from "@/lib/prompts/speaker-names";
 import { firstValue } from "@/lib/url-params";
 import { and, eq, isNull } from "drizzle-orm";
 import { db, publishedCharacter } from "@/db/index";
@@ -139,8 +140,12 @@ export default async function PublishedChatPage(props: PageProps) {
   const [messages, session, personaParent, personaVersion, catalogRows, continuations, moreStories] = await Promise.all([
     listPublishedChatMessages(chat.publicId),
     sessionPending,
-    getPublishedPersona(chat.personaPublicId),
-    getVersionContent(chat.personaPublicId, chat.personaVersionSeq),
+    // Persona pin is OPTIONAL (2026-09-18): a pinless story renders its frozen
+    // `speakerName` as a plain chip and looks nothing up.
+    chat.personaPublicId ? getPublishedPersona(chat.personaPublicId) : Promise.resolve(null),
+    chat.personaPublicId && chat.personaVersionSeq !== null
+      ? getVersionContent(chat.personaPublicId, chat.personaVersionSeq)
+      : Promise.resolve(null),
     // The character chip's avatar rides the LIVE catalog entry (the frozen name
     // is on the row). An archived/removed entry just drops the image — the
     // frozen story keeps rendering.
@@ -193,17 +198,22 @@ export default async function PublishedChatPage(props: PageProps) {
           : { kind: "user", name: creator.name, handle: creator.handle, avatarUrl: creator.avatarUrl };
   }
 
-  // Persona chip (§3.4): the pinned version row survives persona tombstoning,
-  // so the snapshot always renders — EXCEPT a moderation scrub, which flattens
-  // the chip to a neutral "User" (§5 matrix). Linked only when attributed: a
-  // live link on an anonymous story would out the publisher (wireframe §01).
+  // Speaker chip (§3.4): the frozen `speakerName` is the ONE label (persona
+  // name, account first name, or the anonymous "You"). A pinned persona adds
+  // its version avatar — the row survives persona tombstoning — and a link
+  // when attributed: a live link on an anonymous story would out the publisher
+  // (wireframe §01). A moderation scrub flattens the chip to a neutral label
+  // (§5 matrix).
   const personaScrubbed = personaParent?.removedKind === "moderation";
-  const personaName = personaScrubbed ? "User" : (personaVersion?.name ?? "User");
+  const personaName = personaScrubbed ? ANONYMOUS_SPEAKER : chat.speakerName;
   const personaAvatarUrl =
-    !personaScrubbed && personaVersion?.hasAvatar
+    !personaScrubbed && personaVersion?.hasAvatar && chat.personaPublicId && chat.personaVersionSeq !== null
       ? publicPersonaAvatarApi(chat.personaPublicId, chat.personaVersionSeq)
       : null;
-  const personaLinked = !chat.anonymous && !personaScrubbed;
+  const personaHref =
+    !chat.anonymous && !personaScrubbed && chat.personaPublicId
+      ? personaUrl(chat.personaPublicId)
+      : null;
 
   // Slice 6a: the §4 view counter (the publisher's own views excluded) and this
   // viewer's private save state.
@@ -330,11 +340,12 @@ export default async function PublishedChatPage(props: PageProps) {
               <AttributionChip attribution={attribution} size="compact" />
             </span>
 
-            {/* Persona chip — linked when attributed, unlinked snapshot when
-                anonymous (§3.4's B1 anonymity rule). */}
+            {/* Speaker chip — linked to the persona page only when attributed
+                AND pinned; otherwise a plain snapshot (§3.4's B1 anonymity
+                rule; a persona-less story has nothing to link). */}
             <span
               className={
-                personaLinked
+                personaHref
                   ? "inline-flex items-center gap-1.5 rounded-full border border-border py-1 pl-1 pr-3"
                   : "inline-flex items-center gap-1.5 rounded-full border border-dashed border-border py-1 pl-1 pr-3"
               }
@@ -347,7 +358,7 @@ export default async function PublishedChatPage(props: PageProps) {
                   width={22}
                   height={22}
                   className={
-                    personaLinked
+                    personaHref
                       ? "size-[22px] shrink-0 rounded-full border border-border object-cover"
                       : "size-[22px] shrink-0 rounded-full border border-border object-cover grayscale-[0.5]"
                   }
@@ -363,9 +374,9 @@ export default async function PublishedChatPage(props: PageProps) {
               <span className="text-[9px] font-semibold uppercase tracking-wide text-muted-foreground/70">
                 as
               </span>
-              {personaLinked ? (
+              {personaHref ? (
                 <Link
-                  href={personaUrl(chat.personaPublicId)}
+                  href={personaHref}
                   className="text-[11.5px] font-semibold text-primary underline-offset-2 hover:underline"
                 >
                   {personaName}

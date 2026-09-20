@@ -214,6 +214,10 @@ export async function ChatRoom({ lineageId, requestedChatId }: ChatRoomProps) {
       content: clipPreview(tmpl(m.content)),
     })),
     visibleMessageCount: visibleMessages.length,
+    // The label an ATTRIBUTED story freezes for the user's turns — the same
+    // resolution the room renders with. The anonymous no-persona case is the
+    // modal's to swap (the toggle is live there); the server re-derives both.
+    speakerName: userName,
     characterPublic,
     characterPublish,
     persona: activePersona

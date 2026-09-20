@@ -107,7 +107,7 @@ export function Modal({
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
         {footer ? (
-          <div className="flex items-center justify-end gap-3 border-t px-5 py-3">{footer}</div>
+          <div data-modal-footer className="flex items-center justify-end gap-3 border-t px-5 py-3">{footer}</div>
         ) : null}
       </div>
     </div>,

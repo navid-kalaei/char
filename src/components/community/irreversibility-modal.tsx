@@ -127,39 +127,62 @@ function IrreversibilityModalOpen({
       }
       className="sm:max-w-md"
       footer={
+        // The GATE lives in the sticky footer, not at the end of the scroll
+        // body: with a tall preview the agree box and any inline error fell
+        // below the fold, overlay scrollbars hid that there was more, and the
+        // muted CTA read as broken (a real report, 2026-09-19). Consequences
+        // stay in the body; the box the user must tick, and the message that
+        // says why a press failed, are always on screen.
         // Mobile stacks full-width with the CTA on top (thumb-side); from sm it
         // is the desktop row. One child of the Modal's footer flex, so the shell
         // needs no variant.
-        <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:items-center sm:gap-3">
-          {options ? <div className="sm:mr-auto">{options}</div> : null}
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onClose}
-            disabled={busy}
-            data-attr="confirm-modal:cancel"
-            className="w-full sm:w-auto"
-          >
-            {cancelLabel}
-          </Button>
-          <Button
-            type="button"
-            onClick={() => void confirm()}
-            disabled={!agreed || busy || confirmDisabled}
-            data-attr="confirm-modal:confirm"
-            // Muted, not just translucent, while the agree box is unchecked:
-            // a disabled blue button still reads as "the thing to press".
-            // Destructive stays muted-RED rather than muted-grey (§04): the
-            // button never stops announcing what it does.
-            className={cn(
-              "w-full disabled:opacity-100 sm:w-auto",
-              destructive
-                ? "bg-destructive text-destructive-foreground hover:bg-destructive/90 disabled:bg-destructive/15 disabled:text-destructive/60"
-                : "disabled:bg-muted disabled:text-muted-foreground",
-            )}
-          >
-            {busy ? busyLabel : confirmLabel}
-          </Button>
+        <div className="flex w-full flex-col gap-3">
+          {error ? (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          ) : null}
+          {/* Label wraps the control: one hit target, no dead zone. */}
+          <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-border bg-secondary/60 px-3.5 py-3">
+            <input
+              type="checkbox"
+              checked={agreed}
+              onChange={(e) => setAgreed(e.target.checked)}
+              className="size-4.5 shrink-0 rounded-sm border-input bg-background accent-primary"
+            />
+            <span className="text-[13px]">{agreeLabel}</span>
+          </label>
+          <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:items-center sm:gap-3">
+            {options ? <div className="sm:mr-auto">{options}</div> : null}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onClose}
+              disabled={busy}
+              data-attr="confirm-modal:cancel"
+              className="w-full sm:w-auto"
+            >
+              {cancelLabel}
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void confirm()}
+              disabled={!agreed || busy || confirmDisabled}
+              data-attr="confirm-modal:confirm"
+              // Muted, not just translucent, while the agree box is unchecked:
+              // a disabled blue button still reads as "the thing to press".
+              // Destructive stays muted-RED rather than muted-grey (§04): the
+              // button never stops announcing what it does.
+              className={cn(
+                "w-full disabled:opacity-100 sm:w-auto",
+                destructive
+                  ? "bg-destructive text-destructive-foreground hover:bg-destructive/90 disabled:bg-destructive/15 disabled:text-destructive/60"
+                  : "disabled:bg-muted disabled:text-muted-foreground",
+              )}
+            >
+              {busy ? busyLabel : confirmLabel}
+            </Button>
+          </div>
         </div>
       }
     >
@@ -197,23 +220,6 @@ function IrreversibilityModalOpen({
             ))}
           </ul>
         </section>
-
-        {/* Label wraps the control: one hit target, no dead zone. */}
-        <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-border bg-secondary/60 px-3.5 py-3">
-          <input
-            type="checkbox"
-            checked={agreed}
-            onChange={(e) => setAgreed(e.target.checked)}
-            className="size-4.5 shrink-0 rounded-sm border-input bg-background accent-primary"
-          />
-          <span className="text-[13px]">{agreeLabel}</span>
-        </label>
-
-        {error ? (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        ) : null}
       </div>
     </Modal>
   );

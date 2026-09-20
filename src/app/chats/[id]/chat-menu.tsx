@@ -64,6 +64,7 @@ export function ChatMenu({
   onOpenConnection,
   onChanged,
   published,
+  publishBlocked,
   onOpenPublish,
   onOpenManage,
   onZen,
@@ -87,6 +88,10 @@ export function ChatMenu({
   onChanged: () => void;
   /** This chat's publication (slice 4a). Null = never published. */
   published: { url: string; removed: boolean } | null;
+  /** Why publishing can't succeed right now (an older snapshot, a deleted
+   *  character) — said HERE, on a disabled row, instead of opening a modal
+   *  that would refuse. Null = the publish door is open. */
+  publishBlocked: string | null;
   /** Opens the publish flow (parent-rendered, like the connection dialog). */
   onOpenPublish: () => void;
   /** Opens the manage-story modal for a live publication. */
@@ -301,9 +306,15 @@ export function ChatMenu({
           <DropdownMenuGroup>
             <DropdownMenuLabel>Share</DropdownMenuLabel>
             {published === null ? (
-              <DropdownMenuItem className="block" onSelect={() => queue(onOpenPublish)}>
+              <DropdownMenuItem
+                className="block"
+                disabled={publishBlocked !== null}
+                onSelect={() => queue(onOpenPublish)}
+              >
                 ↗ Publish chat…
-                <span className={hint}>Share it as a public, read-only story</span>
+                <span className={hint}>
+                  {publishBlocked ?? "Share it as a public, read-only story"}
+                </span>
               </DropdownMenuItem>
             ) : !published.removed ? (
               <>
