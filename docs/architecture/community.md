@@ -702,7 +702,27 @@ is unforgeable server-side. Provenance proves *origin*, not *content* — the
   generated avatar before publishing — the H2 inline avatar picker (generate
   in-modal with progress, or pick from the user's existing generated images
   of it) is the **shared component**, mounted in both remix-publish (H2) and
-  import-publish.
+  import-publish. *Smoothed 2026-09-20:* the gate is **answered up front** by
+  the ONE predicate `avatarIsGenerated` (`community/published-characters.ts`,
+  also the batched `avatarProvenanceByLineage`) — the same check the publish
+  route refuses on — so the chat publish modal shows it as a step with the fix
+  beside it and the library flow opens at the picker. In a PUBLISH flow the
+  picker has **no free-text lever**: one button, **Create a portrait**, runs
+  `POST /api/characters/[ref]/portrait` (`lib/images/card-portrait.ts`) — a
+  prompt written FROM THE CARD by the same metered wand task the studio uses,
+  rendered on the roster's default (first enabled) row, screened like every
+  generation, and applied as the portrait, all server-side — beside "pick one
+  you made" (screened images only). The studio's editable prompt stays where
+  private images are made; what governs any picked image is the §10.1 screens,
+  not the prompt. From the chat door a portrait applied after the user pressed
+  Publish re-submits the chat by itself (one consent, never the character
+  flow's second "permanently"). An img2img "start from the current portrait"
+  seed shipped for a day and was removed: only Runpod rows can img2img, and a
+  cold worker turned the gate into a three-minute wait. The editor's
+  portrait column offers the same picker; on the creator's own live
+  publication the upload control is gone and `PUT /api/characters/[id]`
+  refuses an uploaded `avatar` with `422 avatar_locked` — an upload there could
+  only ever surface as a refusal at the next republish.
 - **Grandfathering (decided)**: existing admin-curated catalog avatars stay
   (human-reviewed at curation time); the gate applies to new publishes and
   new versions.

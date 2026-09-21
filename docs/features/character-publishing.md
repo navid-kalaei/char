@@ -97,9 +97,13 @@ here", never "is this content allowed".
    answer is a remix (5b, with the H2 distinctness gate), not a byte-identical
    second catalog entry.
 4. **§10.2 avatar provenance** — the card's `avatar_hash` must match an owned,
-   non-`refuse`d `generated_image`. **No avatar-less escape**, unlike personas:
-   §10.2 is explicit that an imported character MUST get a generated avatar
-   first, and a character page without a portrait is not a product.
+   non-`refuse`d `generated_image` (a remix inherits its pinned source's). The
+   predicate is `avatarIsGenerated` in `published-characters.ts` — ONE
+   declaration, also read by the chat room and the library page so the UI can
+   show the gate BEFORE the request (`avatarGenerated` on the flow's props /
+   `ChatPublishInfo.characterPublish`). **No avatar-less escape**, unlike
+   personas: §10.2 is explicit that an imported character MUST get a generated
+   avatar first, and a character page without a portrait is not a product.
 5. **§10.1 screen, MULTIMODAL** — the card text and the avatar go into ONE call.
    Fail-closed.
 6. **versioned upsert** — mints a §7.1 humane public id on a first publish (the
@@ -203,11 +207,20 @@ publish body carries `publishCharacter: { allowImageGeneration }` and
 itself — after the chat's cheap gates, before its screen — then re-runs
 `publishedCharacterForCard`. The gates here are unchanged and still refuse:
 `avatar_not_generated` / `remix_not_distinct` come back as
-`422 character_publish_failed { inner, distinctness? }` and the modal mounts
-`CharacterPublishFlow` with `entry: { step: "avatarGate" | "distinctness" }`, so
-the user lands on the gate (which generates and publishes the character itself)
-rather than on a second "permanently" confirm. Asserted in `test:chat-publish`
-("combined").
+`422 character_publish_failed { inner, distinctness? }`. H2 mounts
+`CharacterPublishFlow` with `entry: { step: "distinctness" }` (it publishes the
+character itself and returns with the row ✓). §10.2 is handled IN the chat
+modal (2026-09-20): the server answers it up front (`avatarGenerated`), so an
+imported portrait is a row in the "goes public too" block with **Choose a
+portrait** beside it; the shared `AvatarGenerationModal` opens OVER the confirm
+(which stays mounted — consent kept) in its `create` variant — the why-card,
+ONE "Create a portrait" button (`POST /api/characters/[ref]/portrait`: prompt
+from the card, default model, screened, applied, server-side) and "pick one
+you made"; and when the user had already pressed Publish, a portrait arriving
+either way re-submits the chat by itself. The refusal path
+still lands in that same modal (the belt). Neither gate ever shows the
+character flow's own "permanently" confirm. Asserted in `test:chat-publish`
+("combined") and `publish-chat.test.tsx`.
 
 Consequence for fixtures: a `published_character` row with **no version row** is
 now an invalid state the app never produces (every publish appends one; the
@@ -243,7 +256,9 @@ in `ci-http-suites.mjs`):
 
 - publish gates: 401 no-cookie, 403 unverified, 404 foreign/unknown lineage,
   422 avatar gate (no avatar · imported avatar · a `refuse`d generated image · a
-  FOREIGN user's generated image of the same hash), 422 already-public,
+  FOREIGN user's generated image of the same hash), the editor upload lock on a
+  published character (`PUT` with an `avatar` → 422 `avatar_locked`, nothing
+  written; the same save without one lands), 422 already-public,
   422 screen-refused, 503 screen-unavailable, 409 no-changes, allow-and-flag
   stored as the queue trail;
 - versions: v2 appends, v1 still pins the original card, archived-restore

@@ -300,6 +300,7 @@ pages; "external" = never fetched by app JS.
 | `/api/characters/[id]/history` | GET POST PATCH | lineage short | `/characters/[id]/edit` |
 | `/api/characters/[id]/lorebooks` | GET PUT POST | lineage short; PUT body `lorebookRefs` | `/characters/[id]/lore` |
 | `/api/characters/[id]/chats` | GET POST | lineage short — the character's chat collection | chat rooms (history dropdown), `/characters/[id]/edit` |
+| `/api/characters/[id]/portrait` | POST | lineage short — the one-click card portrait (prompt from the card → render → screen → applied), the publish flows' §10.2 gate | chat publish modal, character publish flow |
 | `/api/characters/[id]/images` | GET | lineage short — the character's image sub-collection | image library on character surfaces |
 | `/api/avatars/[cardId]` | GET | card (32-hex prefix) — content-addressed, so not a short ref | card avatars everywhere private: chat rooms, `/characters`, Discover, `/ideas` |
 | `/api/public-avatars/[cardId]` | GET, no auth | card | public pages `/c` `/p` `/s` `/u`, `/favorites`, `/inbox` |

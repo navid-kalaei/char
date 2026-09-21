@@ -143,7 +143,14 @@ lineage.currentCardId`, dismissable, and re-pins to the current snapshot when ta
 
 - `PUT /api/characters/[id]` — edit (multipart `payload` + optional `avatar` + `baseCardId`;
   unchanged avatar reuses its blob). Optimistic concurrency: stale `baseCardId` → **409**
-  (`CharacterEditConflict`).
+  (`CharacterEditConflict`). An `avatar` on a lineage with the creator's own LIVE
+  publication → **422 `avatar_locked`** (checked before validation, nothing written): a
+  public character's portrait is generated on Char (§10.2), so an upload could only
+  surface as a refusal at the next republish. The editor hides the upload control for
+  the same case and offers **Generate or pick…** (the shared `AvatarGenerationModal`)
+  for every character; applying one is the §10.3 crossover (`POST /api/images/[id]/avatar`),
+  whose response now carries the new `cardId` so the form advances its concurrency base
+  instead of 409ing its next save.
 - `GET /api/characters/[id]/history` — the snapshot history (newest-first).
 - `POST /api/characters/[id]/history` — `{ cardId }` revert.
 - `POST /api/characters/[id]/clone` — "make a copy to edit" (fork a public character →
