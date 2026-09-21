@@ -106,7 +106,11 @@ export function CharacterHeroCtas({
       {...{ [ROW_ATTR]: "" }}
       className="hidden gap-2.5 pt-1 sm:flex sm:items-center"
     >
-      <Link href={startHref} className={cn(START_CHAT_CLASS, "max-w-xs")}>
+      {/* Capped only when Remix rides beside it. Alone (the owner, who gets
+          Edit in the action cluster instead) the cap left a hole the width of
+          the missing button, so the row read as broken rather than as
+          one-action. */}
+      <Link href={startHref} className={cn(START_CHAT_CLASS, remix && "max-w-xs")}>
         Start chat →
       </Link>
       {remix ? <RemixCta {...remix} /> : null}
