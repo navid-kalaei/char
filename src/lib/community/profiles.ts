@@ -13,6 +13,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { db, generatedImage } from "@/db/index";
 import { user } from "@/db/schema/auth";
 import { imagePath, isImageHash } from "@/lib/images/urls";
+import type { Attribution } from "@/components/community/attribution-chip";
 
 /** The public identity surface of one user — everything `/u/[handle]` renders. */
 export interface PublicProfile {
@@ -180,6 +181,18 @@ export interface ProfileCounts {
 
 export function profileCounts(): ProfileCounts {
   return { characters: 0, chats: 0, images: 0, personas: 0, reactions: 0, remixes: 0 };
+}
+
+/**
+ * The ONE `AttributionUser` → `Attribution` variant mapping (community §3.1/§5):
+ * missing or banned → deleted; no handle yet → legacy, name only; otherwise a
+ * linked user. Anonymity is the CALLER's decision (a masked publisher id never
+ * reaches this function), so `anonymous` is not produced here.
+ */
+export function toAttribution(creator: AttributionUser | undefined): Attribution {
+  if (!creator || creator.banned) return { kind: "deleted" };
+  if (!creator.handle) return { kind: "legacy", name: creator.name };
+  return { kind: "user", name: creator.name, handle: creator.handle, avatarUrl: creator.avatarUrl };
 }
 
 /** What creator attribution needs to know about a user — nothing more. */
