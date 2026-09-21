@@ -62,6 +62,8 @@ interface CharacterActionsProps {
     nextSeq: number;
     /** Current studio opt-in (slice 4) — the flow's checkbox default. */
     allowImageGeneration: boolean;
+    /** §10.2 answered server-side: false opens the flow AT the avatar step. */
+    avatarGenerated: boolean;
     publisher: { name: string; handle: string | null };
     target: Omit<CharacterPublishTarget, "id" | "ref">;
   };
@@ -466,6 +468,7 @@ export function CharacterActions({
           publisher={communityPublish.publisher}
           nextSeq={communityPublish.nextSeq}
           allowImageGeneration={communityPublish.allowImageGeneration}
+          avatarGenerated={communityPublish.avatarGenerated}
           // The §10.2 waiver rides the one door now; `publish` is only ever
           // passed for an active-admin session (server-gated at the mount site).
           adminBypass={!!publish}

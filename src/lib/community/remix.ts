@@ -329,6 +329,40 @@ export async function remixSourceForLineage(
 }
 
 /**
+ * The same read for MANY of the caller's own lineages at once — the library
+ * grid's §10.2 pre-check (`avatarProvenanceByLineage`) asks about every card
+ * on the page, and a per-row `remixSourceForLineage` would be N round-trips.
+ * Keyed by lineage id; a lineage that isn't a remix is simply absent.
+ */
+export async function remixSourcesForLineages(
+  userId: string,
+  lineageIds: string[],
+): Promise<Map<string, RemixSource>> {
+  const unique = [...new Set(lineageIds)].filter(Boolean);
+  if (unique.length === 0) return new Map();
+  const rows = await db
+    .select({ lineageId: characterRemix.lineageId, ...edgeColumns })
+    .from(characterRemix)
+    .innerJoin(characterLineage, eq(characterLineage.id, characterRemix.lineageId))
+    .innerJoin(publishedCharacterVersion, pinnedVersion)
+    .innerJoin(characterCard, pinnedCard)
+    .leftJoin(parentCatalog, eq(parentCatalog.publicId, characterRemix.sourcePublicId))
+    // ONE array param, never `inArray` (see remixSourcesFor).
+    .where(
+      and(
+        sql`${characterRemix.lineageId} = ANY(${sql.param(unique)}::text[])`,
+        eq(characterLineage.userId, userId),
+      ),
+    );
+  const out = new Map<string, RemixSource>();
+  for (const r of rows) {
+    const source = toRemixSource(r);
+    if (source) out.set(r.lineageId, source);
+  }
+  return out;
+}
+
+/**
  * Batch "which of these published characters are remixes, and of what" — the
  * badge on Discover cards (H3) and on the character page hero.
  *

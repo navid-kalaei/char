@@ -51,9 +51,9 @@ import { getAvatar, getCard, getLineage } from "@/lib/characters/character-store
 import { unbornSheetRefs } from "@/lib/characters/creator-store";
 import { PUBLIC_LIBRARY_TAG } from "@/lib/characters/public-library-tag";
 import { isUniqueViolation } from "@/lib/db/errors";
-import { ownsGeneratedHash } from "@/lib/images/provenance";
+import { ownedGeneratedHashes, ownsGeneratedHash } from "@/lib/images/provenance";
 import { screenPublishText } from "@/lib/community/publish-screen";
-import { remixSourceForLineage } from "@/lib/community/remix";
+import { remixSourceForLineage, remixSourcesForLineages, type RemixSource } from "@/lib/community/remix";
 import type { DistinctnessHit } from "@/lib/community/validators";
 import { notify, notifyMany } from "@/lib/community/notifications";
 import { tombstoneImagesForCharacter } from "@/lib/community/published-images";
@@ -128,6 +128,62 @@ export interface PublishCharacterOptions {
    * short-circuit: catalog metadata, so no version row and no §10.1 re-screen.
    */
   allowImageGeneration?: boolean;
+}
+
+/**
+ * The §10.2 predicate, ONE declaration: is this card's portrait in the
+ * platform-generated set for THIS user? Used by the publish core (the gate)
+ * and by the two info builders that show the gate BEFORE the first request
+ * (the chat publish modal, the library's publish flow) — so what the UI says
+ * up front and what the server refuses can never disagree.
+ *
+ * A REMIX inherits its pinned source version's portrait (slice 5b — an
+ * additive reading of §10.2, recorded in architecture §3.1). Those bytes are
+ * in the platform-generated set and were screened when the ORIGINAL published
+ * them; the `character_remix` row is the entitlement. Without this the remixer
+ * would be told their avatar "wasn't generated on Char" — untrue, and it would
+ * make the H2 duplication case (same name AND avatar) unreachable for exactly
+ * the remixes it was designed for. Owner-scoping still applies to every other
+ * avatar: that check, not set membership, is what stops someone re-uploading a
+ * downloaded public image.
+ */
+export async function avatarIsGenerated(
+  userId: string,
+  avatarHash: string | null,
+  remixSource: Pick<RemixSource, "avatarHash"> | null,
+): Promise<boolean> {
+  if (!avatarHash) return false;
+  if (remixSource !== null && remixSource.avatarHash === avatarHash) return true;
+  return ownsGeneratedHash(userId, avatarHash);
+}
+
+/**
+ * The batched form for a whole library page: two queries (owned hashes, remix
+ * sources) instead of 2N. Same answer as `avatarIsGenerated` per row.
+ */
+export async function avatarProvenanceByLineage(
+  userId: string,
+  rows: Array<{ lineageId: string; avatarHash: string | null }>,
+): Promise<Map<string, boolean>> {
+  const [owned, sources] = await Promise.all([
+    ownedGeneratedHashes(
+      userId,
+      rows.flatMap((r) => (r.avatarHash ? [r.avatarHash] : [])),
+    ),
+    remixSourcesForLineages(
+      userId,
+      rows.map((r) => r.lineageId),
+    ),
+  ]);
+  return new Map(
+    rows.map((r) => {
+      const source = sources.get(r.lineageId) ?? null;
+      const ok =
+        r.avatarHash !== null &&
+        ((source !== null && source.avatarHash === r.avatarHash) || owned.has(r.avatarHash));
+      return [r.lineageId, ok] as const;
+    }),
+  );
 }
 
 /** Everything about the card that becomes public, as one screenable document.
@@ -260,17 +316,8 @@ export async function publishCharacter(
         message: "Give this character a generated avatar before publishing it.",
       };
     }
-    // A REMIX inherits its pinned source version's portrait (slice 5b — an
-    // additive reading of §10.2, recorded in architecture §3.1). Those bytes are
-    // in the platform-generated set and were screened when the ORIGINAL
-    // published them; the `character_remix` row is the entitlement. Without this
-    // the remixer would be told their avatar "wasn't generated on Char" —
-    // untrue, and it would make the H2 duplication case (same name AND avatar)
-    // unreachable for exactly the remixes it was designed for.
-    // Owner-scoping still applies to every other avatar: that check, not set
-    // membership, is what stops someone re-uploading a downloaded public image.
-    const inherited = remixSource !== null && remixSource.avatarHash === avatarHash;
-    if (!inherited && !(await ownsGeneratedHash(userId, avatarHash))) {
+    // Remix inheritance + owner-scoped set membership: `avatarIsGenerated`.
+    if (!(await avatarIsGenerated(userId, avatarHash, remixSource))) {
       return {
         ok: false,
         code: "avatar_not_generated",

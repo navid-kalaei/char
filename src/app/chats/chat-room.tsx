@@ -32,7 +32,8 @@ import { getPublicCatalog } from "@/lib/billing/char-catalog";
 import { resolveChatCreditGate } from "@/lib/billing/chat-billing";
 import { applyTemplating } from "@/lib/prompts/templating";
 import { resolveUserName } from "@/lib/prompts/speaker-names";
-import { upstreamCharacterUpdate } from "@/lib/community/published-characters";
+import { avatarIsGenerated, upstreamCharacterUpdate } from "@/lib/community/published-characters";
+import { remixSourceForLineage } from "@/lib/community/remix";
 import { livePublishedByLineage } from "@/lib/characters/published-catalog";
 import { ChatPanel } from "./[id]/chat-panel";
 import { TrackCharacterOpen } from "@/components/track-character-open";
@@ -174,9 +175,17 @@ export async function ChatRoom({ lineageId, requestedChatId }: ChatRoomProps) {
   // to that card; an older snapshot has to be brought forward first (the
   // version banner), and a deleted character can't be published at all — both
   // are said plainly rather than offered as a door that wouldn't open.
-  const liveCharacter = characterPublic
-    ? null
-    : ((await livePublishedByLineage(userId)).get(lineageId) ?? null);
+  const [liveCharacter, avatarGenerated] = characterPublic
+    ? [null, true]
+    : await Promise.all([
+        livePublishedByLineage(userId).then((m) => m.get(lineageId) ?? null),
+        // The §10.2 gate, answered BEFORE the first request so the modal can
+        // show it as a step instead of a refusal (same predicate the server
+        // refuses on, so the two can't disagree).
+        remixSourceForLineage(userId, lineageId).then((source) =>
+          avatarIsGenerated(userId, current.avatarHash ?? null, source),
+        ),
+      ]);
   const characterPublish = characterPublic
     ? null
     : characterDeleted
@@ -194,6 +203,7 @@ export async function ChatRoom({ lineageId, requestedChatId }: ChatRoomProps) {
             ref: current.id,
             nextSeq: (liveCharacter?.currentSeq ?? 0) + 1,
             allowImageGeneration: liveCharacter?.allowImageGeneration ?? false,
+            avatarGenerated,
             target: {
               name: current.name,
               description: current.description,

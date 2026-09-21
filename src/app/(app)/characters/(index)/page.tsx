@@ -6,6 +6,7 @@ import { listCharacters, type Character } from "@/lib/characters/characters";
 import { lineageRefsById } from "@/lib/characters/character-store";
 import { listPublishedSourceIds } from "@/lib/characters/public-library";
 import { livePublishedByLineage } from "@/lib/characters/published-catalog";
+import { avatarProvenanceByLineage } from "@/lib/community/published-characters";
 import { listPersonas } from "@/lib/personas/personas";
 import { getResumeChatMap, lastActivityAt, listChats } from "@/lib/chat/chats";
 import { listIdeas } from "@/lib/characters/creator-store";
@@ -202,6 +203,17 @@ export default async function CharactersPage(props: {
   // built in the id its consumer actually holds — a `.get(c.id)` against a
   // uuid-keyed map compiles fine and silently returns undefined.
   const refOf = await lineageRefsById(userId);
+  const lineageOfRef = new Map([...refOf].map(([lineageId, ref]) => [ref, lineageId] as const));
+  // §10.2 answered up front (two batched queries for the page) so the publish
+  // flow opens AT the avatar step for an imported portrait instead of after a
+  // refusal. Keyed by ref, like every other map the grid reads.
+  const provenance = await avatarProvenanceByLineage(
+    userId,
+    characters.flatMap((c) => {
+      const lineageId = lineageOfRef.get(c.id);
+      return lineageId ? [{ lineageId, avatarHash: c.avatarHash ?? null }] : [];
+    }),
+  );
   const publishedByRef = new Map(
     [...communityPublished].flatMap(([lineageId, live]) => {
       const ref = refOf.get(lineageId);
@@ -364,6 +376,8 @@ export default async function CharactersPage(props: {
                     // Sticky default: the checkbox opens showing the CURRENT
                     // opt-in, so a republish never silently flips it.
                     allowImageGeneration: live?.allowImageGeneration ?? false,
+                    // Unknown (no lineage row) reads as "let the server say".
+                    avatarGenerated: provenance.get(lineageOfRef.get(c.id) ?? "") ?? true,
                     publisher,
                     target: {
                       name: c.name,

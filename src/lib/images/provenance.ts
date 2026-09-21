@@ -1,4 +1,4 @@
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import { generatedImage } from "@/db/schema/images";
 import { isImageHash } from "@/lib/images/urls";
@@ -53,6 +53,27 @@ export async function findOwnedImage(userId: string, hash: string): Promise<Owne
  */
 export async function ownsGeneratedHash(userId: string, hash: string): Promise<boolean> {
   return (await findOwnedImage(userId, hash)) !== null;
+}
+
+/**
+ * The batched form of `ownsGeneratedHash` — which of these hashes does THIS user
+ * have a non-refused generated image for. One `= ANY` query for a whole library
+ * page; the same userId scoping and `refuse` exclusion as the single read.
+ */
+export async function ownedGeneratedHashes(userId: string, hashes: string[]): Promise<Set<string>> {
+  const unique = [...new Set(hashes)].filter(isImageHash);
+  if (unique.length === 0) return new Set();
+  const rows = await db
+    .select({ hash: generatedImage.hash })
+    .from(generatedImage)
+    .where(
+      and(
+        sql`${generatedImage.hash} = ANY(${sql.param(unique)}::text[])`,
+        eq(generatedImage.userId, userId),
+        ne(generatedImage.screenVerdict, "refuse"),
+      ),
+    );
+  return new Set(rows.map((r) => r.hash));
 }
 
 /**
