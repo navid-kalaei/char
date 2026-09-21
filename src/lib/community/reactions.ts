@@ -17,10 +17,12 @@
  * always comes from the verified session, never the body).
  */
 
+import { revalidateTag, unstable_cache } from "next/cache";
 import { and, eq, sql } from "drizzle-orm";
 import { db, reaction } from "@/db/index";
 import { notifyTargetOwner } from "@/lib/community/notifications";
 import { REACTION_EMOJI, type ReactionEmoji, type ReactionTargetKind } from "@/lib/community/types";
+import { DISCOVER_REVALIDATE_SEC } from "@/lib/discover/discover-constants";
 import { nowMs } from "@/lib/now";
 
 export interface ReactionTarget {
@@ -117,6 +119,13 @@ export async function toggleReaction(
         ),
       );
   }
+  // A message reaction changes its story's /s total; bust the index's cached
+  // map so the count is live after a tap, not a window later (the
+  // PUBLIC_LIBRARY_TAG shape). `{ expire: 0 }`, NOT "max": "max" is
+  // stale-while-revalidate in Next 16, so the very next view still served the
+  // old total (measured — the suite's row check caught it). Other kinds never
+  // feed that map.
+  if (target.kind === "chat_message") revalidateTag(STORY_REACTIONS_TAG, { expire: 0 });
   return { ...(await readReactions(target, userId)), reacted };
 }
 
@@ -191,4 +200,52 @@ export async function countReactionsForTargets(
       ),
     );
   return rows[0]?.n ?? 0;
+}
+
+/* ── Per-story totals for the /s index ───────────────────────────────────── */
+
+/**
+ * Live reaction total per PUBLISHED CHAT — the `/s` index row's ♥ count. A
+ * story has no reactions of its own (§4: only its messages are targets, under
+ * `publishedChatId:seq` ids — see `chatMessageTargetId`), so the row's number
+ * is the sum over its messages, exactly what the story page's header sums per
+ * request. This is the `discover-stories.ts` shape: ONE un-parameterised
+ * aggregate over the whole `chat_message` range of the PK (an index-only walk
+ * — no per-row probe, no array param), grouped by the id prefix, cached on the
+ * shared Discover window so 240 rows cost one query per window, not per view.
+ *
+ * Tagged, and busted by `toggleReaction` on every message reaction, so the
+ * window only bounds staleness from a write this process did NOT see (another
+ * replica) — a tap shows on the index at once.
+ *
+ * `{}` on any failure — a missing count is decoration, a 500 on the index is
+ * not (the discover-stories rule-7 exception, same reasoning).
+ * ponytail: whole-range aggregate every window; move to a denormalized
+ * `reaction_count` on `published_chat` (maintained in `toggleReaction`) when
+ * the reaction table is in the millions or a "Most reacted" sort ships.
+ */
+const STORY_REACTIONS_TAG = "story-reactions";
+
+async function queryStoryReactionCounts(): Promise<Record<string, number>> {
+  try {
+    const story = sql<string>`split_part(${reaction.targetId}, ':', 1)`;
+    const rows = await db
+      .select({ story, n: sql<number>`COUNT(*)::int` })
+      .from(reaction)
+      .where(eq(reaction.targetKind, "chat_message" satisfies ReactionTargetKind))
+      .groupBy(story);
+    const map: Record<string, number> = {};
+    for (const r of rows) map[r.story] = r.n;
+    return map;
+  } catch {
+    return {};
+  }
+}
+
+/** Cached map of published-chat public id → reaction total (see above). */
+export function getStoryReactionCountMap(): Promise<Record<string, number>> {
+  return unstable_cache(queryStoryReactionCounts, [STORY_REACTIONS_TAG], {
+    revalidate: DISCOVER_REVALIDATE_SEC,
+    tags: [STORY_REACTIONS_TAG],
+  })();
 }
