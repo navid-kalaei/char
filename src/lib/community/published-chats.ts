@@ -1073,3 +1073,51 @@ export async function storiesNavVisible(): Promise<boolean> {
     return false;
   }
 }
+
+/* ── Story openings: the index card's blurb when the publisher wrote none ──── */
+
+/**
+ * How far into a transcript the opening may sit. The line we want is the
+ * character's first reply AFTER the reader's first message (the default title
+ * is that first user message, so the reply is what the title does not already
+ * say); a story whose first exchange lies deeper than this is not a story
+ * whose opening a blurb can carry. Bounds the per-story index range so the
+ * LATERAL never walks a 500-message transcript.
+ */
+export const OPENING_WINDOW_SEQ = 40;
+
+/**
+ * The opening line of many stories in ONE query — `publicId → raw message
+ * content` (markdown, macros already resolved at freeze time; run it through
+ * `plainExcerpt` before showing it). Per story, preference order: the first
+ * `character` message after the first `user` message, else the first
+ * `character` message, else the first message at all — so a greeting-only
+ * story still has a line. One LATERAL `LIMIT 1` per id over the PK's
+ * `(published_chat_id, seq)` range, so only ONE content row per story is ever
+ * fetched. Absent ids (removed stories) are simply missing from the map.
+ */
+export async function storyOpenings(ids: string[]): Promise<Map<string, string>> {
+  const unique = [...new Set(ids)].filter(Boolean);
+  if (unique.length === 0) return new Map();
+  const rows = await db.execute<{ id: string; content: string | null }>(sql`
+    SELECT p.id, m.content
+      FROM unnest(${sql.param(unique)}::text[]) AS p(id)
+      LEFT JOIN LATERAL (
+        SELECT m.content
+          FROM ${publishedChatMessage} m
+         WHERE m.published_chat_id = p.id
+           AND m.seq <= ${OPENING_WINDOW_SEQ}
+         ORDER BY
+           (m.role = 'character' AND m.seq > COALESCE((
+              SELECT min(u.seq) FROM ${publishedChatMessage} u
+               WHERE u.published_chat_id = p.id AND u.role = 'user'
+                 AND u.seq <= ${OPENING_WINDOW_SEQ}), 0)) DESC,
+           (m.role = 'character') DESC,
+           m.seq
+         LIMIT 1
+      ) m ON true
+  `);
+  const map = new Map<string, string>();
+  for (const r of rows.rows) if (r.content) map.set(r.id, r.content);
+  return map;
+}
