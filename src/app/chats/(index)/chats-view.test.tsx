@@ -42,6 +42,7 @@ const row = (chatRef: string, over: Partial<ChatRow> = {}): ChatRow => ({
   updatedAt: NOW,
   activityAt: NOW,
   activityLabel: "now",
+  activityTitle: "Last active now",
   isActive: false,
   isEmpty: false,
   archived: false,
@@ -179,5 +180,51 @@ describe("ChatsView drafts bulk delete", () => {
     expect(targets).toContain("draft1");
     expect(targets).toContain("draft2");
     expect(targets).not.toContain("draft3");
+  });
+});
+
+describe("ChatListRow", () => {
+  // The row carries the /s vocabulary: the count of the sort you picked is
+  // always visible, the public reception rides on published rows, and the
+  // public link is reachable on every width (icon below `sm`, word above).
+  it("always shows the message count, and marks it as the sort under Most messages", () => {
+    nav.search = new URLSearchParams("sort=messages");
+    render(<ChatsView rows={ROWS} now={NOW} />);
+    const first = screen.getAllByRole("listitem")[0];
+    if (!first) throw new Error("no rows");
+    const count = within(first).getByText("4 messages");
+    expect(count.parentElement?.className).toMatch(/text-foreground/);
+    nav.search = new URLSearchParams();
+  });
+
+  it("drops the redundant EMPTY badge — the Drafts tab already says so", () => {
+    nav.search = new URLSearchParams("view=drafts");
+    render(<ChatsView rows={ROWS} now={NOW} />);
+    expect(screen.queryByText(/^empty$/i)).not.toBeInTheDocument();
+    nav.search = new URLSearchParams();
+  });
+
+  it("links a published row to its public story with its reception, zero-dropped", () => {
+    render(
+      <ChatsView
+        rows={[
+          row("pub", {
+            published: { url: "/s/abc/x", anonymous: true, viewCount: 12, forkCount: 0, reactionCount: 3 },
+          }),
+        ]}
+        now={NOW}
+      />,
+    );
+    const item = screen.getByRole("listitem");
+    expect(within(item).getByRole("link", { name: "View the public story" })).toHaveAttribute("href", "/s/abc/x");
+    expect(within(item).getByText("12 views")).toBeInTheDocument();
+    expect(within(item).getByText("3 reactions")).toBeInTheDocument();
+    expect(within(item).queryByText("0 forks")).not.toBeInTheDocument();
+    expect(within(item).getByText("anon")).toBeInTheDocument();
+  });
+
+  it("puts the full date in the time element's tooltip", () => {
+    render(<ChatsView rows={[row("x")]} now={NOW} />);
+    expect(screen.getByText("now").closest("time")).toHaveAttribute("title", "Last active now");
   });
 });

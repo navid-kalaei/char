@@ -1,6 +1,9 @@
 import Link from "next/link";
+import { ExternalLink } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { ChatActions } from "@/components/chat-actions";
+import { StoryStats } from "@/components/community/story-rows";
+import type { ChatSort } from "@/lib/chat/chat-list-arrange";
 import { cn } from "@/lib/utils";
 import { chatUrl } from "@/lib/app-urls";
 
@@ -17,6 +20,8 @@ export interface ChatRow {
   characterName: string;
   characterAvatar: string;
   title: string;
+  /** Plain prose (markdown already stripped by `plainExcerpt` on the server) —
+   *  a `*"Nav."*` in a list row reads as a typo, not as emphasis. */
   preview: string;
   messageCount: number;
   updatedAt: number;
@@ -29,26 +34,43 @@ export interface ChatRow {
    * it server-side instead; it's a timestamp, staleness until refresh is fine.
    */
   activityLabel: string;
+  /** The full date for the label's tooltip — server-formatted for the same
+   *  reason (a client Intl call would render in the viewer's zone and mismatch). */
+  activityTitle: string;
   isActive: boolean;
   isEmpty: boolean;
   archived: boolean;
   /** Live publication of this chat (slice 4a) — drives the Published badge +
    *  the public link. `anonymous` is owner-only information (§04), and the
-   *  frozen stats ride along on the same row. */
-  published: { url: string; anonymous: boolean; viewCount: number; forkCount: number } | null;
+   *  frozen stats ride along on the same row; `reactionCount` is the sum over
+   *  the published messages (the /s index's number). */
+  published: {
+    url: string;
+    anonymous: boolean;
+    viewCount: number;
+    forkCount: number;
+    reactionCount: number;
+  } | null;
 }
 
 /**
  * One row of the chat list — presentation only. `ChatsView` owns which rows
  * show and in what order; this owns what a row looks like, so the orchestrator
- * stays about state.
+ * stays about state. The WHOLE row opens the chat (one link — the character
+ * name is the row's lead, so it must not be a second, silent destination); the
+ * actions and the public link sit in their own column beside it.
+ *
+ * `sort` puts the ordering fact in the foreground (the /s rule): the date
+ * under Recent/Oldest, the message count under Most messages — a list sorted
+ * by a number must show that number.
  */
-export function ChatListRow({ row }: { row: ChatRow }) {
+export function ChatListRow({ row, sort }: { row: ChatRow; sort: ChatSort }) {
+  const publicLabel = "View the public story";
   return (
     <li className="group relative flex items-stretch transition-colors hover:bg-accent/40 focus-within:bg-accent/40">
       <Link
         href={chatUrl(row.characterRef, row.chatRef)}
-        className="flex min-w-0 flex-1 items-start gap-4 py-3 pl-4 pr-1 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className="flex min-w-0 flex-1 items-start gap-3 py-3 pl-3.5 pr-1 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:gap-4 sm:pl-4"
       >
         <Avatar className="h-12 w-12 shrink-0">
           {row.characterAvatar ? (
@@ -63,9 +85,18 @@ export function ChatListRow({ row }: { row: ChatRow }) {
             <span className="truncate text-sm font-semibold">
               {row.characterName}
             </span>
-            <span className="shrink-0 text-xs text-muted-foreground">
+            <time
+              dateTime={new Date(row.activityAt).toISOString()}
+              title={row.activityTitle}
+              className={cn(
+                "shrink-0 text-xs tabular-nums",
+                sort === "recent" || sort === "oldest"
+                  ? "font-semibold text-foreground"
+                  : "text-muted-foreground",
+              )}
+            >
               {row.activityLabel}
-            </span>
+            </time>
           </div>
           <div className="mt-0.5 flex items-center gap-2">
             <span
@@ -78,18 +109,19 @@ export function ChatListRow({ row }: { row: ChatRow }) {
             >
               {row.title}
             </span>
+            {/* The chat its character opens to — the ONE the bulk draft
+                delete never touches. Named in the tooltip because "active"
+                alone reads as "in progress". */}
             {row.isActive ? (
-              <span className="rounded-full bg-success/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-success">
+              <span
+                title="The chat this character opens to"
+                className="shrink-0 rounded-full bg-success/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-success"
+              >
                 active
               </span>
             ) : null}
-            {row.isEmpty ? (
-              <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
-                empty
-              </span>
-            ) : null}
             {row.archived ? (
-              <span className="rounded-full bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-warning">
+              <span className="shrink-0 rounded-full bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-warning">
                 archived
               </span>
             ) : null}
@@ -98,35 +130,41 @@ export function ChatListRow({ row }: { row: ChatRow }) {
                 {/* §04: primary-tinted "Published" — blue is the token
                     for a published badge, and it is the only chip on
                     this row anyone but you can see the effect of. */}
-                <span className="rounded border border-primary/35 bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.04em] text-primary">
+                <span className="shrink-0 rounded border border-primary/35 bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.04em] text-primary">
                   published
                 </span>
                 {row.published.anonymous ? (
-                  <span className="rounded border border-border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.04em] text-muted-foreground">
+                  <span
+                    title="Published anonymously — your handle is not shown"
+                    className="shrink-0 rounded border border-border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.04em] text-muted-foreground"
+                  >
                     anon
                   </span>
                 ) : null}
               </>
             ) : null}
           </div>
-          {/* Frozen stats ride along (§04) — zero-dropped, as everywhere. */}
-          {row.published && (row.published.viewCount > 0 || row.published.forkCount > 0) ? (
-            <p className="mt-0.5 font-mono text-[10.5px] text-muted-foreground">
-              {[
-                row.published.viewCount > 0
-                  ? `${row.published.viewCount} ${row.published.viewCount === 1 ? "view" : "views"}`
-                  : null,
-                row.published.forkCount > 0
-                  ? `${row.published.forkCount} ${row.published.forkCount === 1 ? "fork" : "forks"}`
-                  : null,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </p>
-          ) : null}
           <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
             {row.preview || "No messages yet."}
           </p>
+          {/* The row's numbers, in the one vocabulary every story surface uses:
+              the chat's own length always; the public reception (views, forks,
+              reactions) only once it is published, zero-dropped as everywhere. */}
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <StoryStats
+              messageCount={row.messageCount}
+              emphasis={sort === "messages" ? "messages" : null}
+              className="text-[11px]"
+            />
+            {row.published ? (
+              <StoryStats
+                viewCount={row.published.viewCount}
+                forkCount={row.published.forkCount}
+                reactionCount={row.published.reactionCount}
+                className="text-[11px]"
+              />
+            ) : null}
+          </div>
         </div>
       </Link>
       {/* Actions live in their own column so they never cover the
@@ -136,9 +174,13 @@ export function ChatListRow({ row }: { row: ChatRow }) {
         {row.published ? (
           <Link
             href={row.published.url}
-            className="mr-1 hidden rounded-md border border-border px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:block"
+            aria-label={publicLabel}
+            title={publicLabel}
+            data-attr="chats:view-public"
+            className="mr-1 flex h-9 items-center gap-1 rounded-md border border-border px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-10"
           >
-            View public ↗
+            <ExternalLink className="size-3.5" aria-hidden />
+            <span className="max-sm:sr-only">View public</span>
           </Link>
         ) : null}
         <ChatActions

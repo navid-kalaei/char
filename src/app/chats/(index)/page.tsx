@@ -9,7 +9,9 @@ import { resolveUserName } from "@/lib/prompts/speaker-names";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { nowMs } from "@/lib/now";
 import { listPersonas } from "@/lib/personas/personas";
+import { plainExcerpt } from "@/lib/community/excerpt";
 import { livePublishedChatsBySource } from "@/lib/community/published-chats";
+import { getStoryReactionCountMap } from "@/lib/community/reactions";
 import { publishedChatUrl } from "@/lib/community/urls";
 import { Button } from "@/components/ui/button";
 import { DiscordNudge } from "@/components/discord-nudge";
@@ -21,15 +23,19 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
+const ACTIVITY_DATE = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" });
+
 export default async function ChatsPage() {
   const userId = await requireUserId();
-  const [chats, characters, personaStore, activeMap, publishedBySource] = await Promise.all([
-    listChats(userId),
-    listCharacters(userId),
-    listPersonas(userId),
-    getActiveChatMap(userId),
-    livePublishedChatsBySource(userId),
-  ]);
+  const [chats, characters, personaStore, activeMap, publishedBySource, reactions] =
+    await Promise.all([
+      listChats(userId),
+      listCharacters(userId),
+      listPersonas(userId),
+      getActiveChatMap(userId),
+      livePublishedChatsBySource(userId),
+      getStoryReactionCountMap(),
+    ]);
   const charById = new Map(characters.map((c) => [c.id, c]));
   const activePersona =
     personaStore.personas.find((p) => p.id === personaStore.activeId) ?? null;
@@ -65,11 +71,12 @@ export default async function ChatsPage() {
       characterName,
       characterAvatar: char?.avatarPath ?? "",
       title: chat.title || (isEmpty ? "Draft" : "New chat"),
-      preview,
+      preview: plainExcerpt(preview),
       messageCount: chat.messages.length,
       updatedAt: chat.updatedAt,
       activityAt,
       activityLabel: formatRelativeTime(activityAt),
+      activityTitle: `Last active ${ACTIVITY_DATE.format(new Date(activityAt))}`,
       isActive: activeMap.get(characterRef) === chat.shortId,
       isEmpty,
       archived: chat.archived,
@@ -79,6 +86,7 @@ export default async function ChatsPage() {
             anonymous: publication.anonymous,
             viewCount: publication.viewCount,
             forkCount: publication.forkCount,
+            reactionCount: reactions[publication.publicId] ?? 0,
           }
         : null,
     }];

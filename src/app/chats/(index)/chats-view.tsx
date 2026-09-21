@@ -266,9 +266,9 @@ export function ChatsView({ rows, now }: Props) {
             {emptyMessage(view, query, narrowedByTime)}
           </div>
         ) : (
-          <ul className="divide-y divide-border overflow-hidden rounded-xl border bg-card">
+          <ul className="ph-no-capture divide-y divide-border overflow-hidden rounded-xl border bg-card">
             {filtered.map((row) => (
-              <ChatListRow key={row.chatRef} row={row} />
+              <ChatListRow key={row.chatRef} row={row} sort={sort} />
             ))}
           </ul>
         )}
