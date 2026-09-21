@@ -2,10 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { CHATS_PATH } from "@/lib/app-urls";
 import { prefetchSession } from "@/lib/auth/current-user";
-import { attributionUsers } from "@/lib/community/profiles";
+import { attributionUsers, toAttribution } from "@/lib/community/profiles";
+import { getStoryReactionCountMap } from "@/lib/community/reactions";
+import type { StoryIndexSort } from "@/lib/community/types";
+import { getActivePersona } from "@/lib/personas/personas";
+import { plainExcerpt } from "@/lib/community/excerpt";
 import {
   listPublishedChats,
   STORIES_FEED_CAP,
+  storyOpenings,
 } from "@/lib/community/published-chats";
 import { parseStoryIndexSort } from "@/lib/community/validators";
 import { STORIES_PATH, storiesIndexUrl } from "@/lib/community/urls";
@@ -24,7 +29,7 @@ import { Button } from "@/components/ui/button";
 import { ListPageHeader } from "@/components/list-page-header";
 import { PublicShell } from "@/components/public-shell";
 import { StoriesToolbar } from "@/components/community/stories-toolbar";
-import { StoryRows } from "@/components/community/story-rows";
+import { StoryCards, type StoryEmphasis } from "@/components/community/story-card";
 import { TrackEntityView } from "@/components/community/track-entity-view";
 
 /**
@@ -43,9 +48,24 @@ import { TrackEntityView } from "@/components/community/track-entity-view";
  * same window vocabulary `/chats` uses for last activity). The toolbar is the
  * one writer (`storiesIndexUrl`); this page only parses, so an unknown value
  * renders the default view rather than an error.
+ *
+ * Rows are `StoryCards` (2026-09-20 redesign): the whole card opens the story,
+ * and the creator, the character, Continue (fork) and Chat are each their own
+ * door. The metric the current sort orders by is always rendered (zero
+ * included) and set in the foreground — a list sorted by views shows the views.
  */
 
 export const dynamic = "force-dynamic";
+
+/** Which fact each sort puts in the foreground on every card. A closed map over
+ *  the sort union, so a new sort must declare its emphasis (rule 5). */
+const SORT_EMPHASIS: Record<StoryIndexSort, StoryEmphasis | null> = {
+  trending: null,
+  new: "published",
+  viewed: "views",
+  top: "forks",
+  messages: "messages",
+};
 
 type PageProps = { searchParams: Promise<RawSearchParams> };
 
@@ -101,16 +121,36 @@ export default async function StoriesPage(props: PageProps) {
   const q = normalizeQuery(firstValue(sp.q));
   const filtered = q !== "" || time !== DEFAULT_TIMEFRAME;
 
-  const [rows] = await Promise.all([
+  const [rows, session, reactions] = await Promise.all([
     listPublishedChats(sort, { terms: searchTerms(q), since: timeframeCutoff(time, nowMs()) }),
     sessionPending,
+    getStoryReactionCountMap(),
   ]);
+  const viewerId = session?.user?.id ?? null;
 
   // Publisher handles in ONE batch. Anonymous rows arrive with a null
   // publisher id (masked in the query), so they can never join here.
-  const publishers = await attributionUsers(
-    rows.map((r) => r.publisherUserId).filter((id): id is string => id !== null),
-  );
+  // Publisher handles in one batch, the viewer's persona (whose voice a fork
+  // would speak in — the story page's rule) alongside: independent reads.
+  const [publishers, viewerPersona, openings] = await Promise.all([
+    attributionUsers(
+      rows.map((r) => r.publisherUserId).filter((id): id is string => id !== null),
+    ),
+    viewerId ? getActivePersona(viewerId) : null,
+    // Only the rows with no description need an opening line fetched.
+    storyOpenings(rows.filter((r) => r.description === "").map((r) => r.publicId)),
+  ]);
+  const blurbOf = (r: (typeof rows)[number]) => {
+    if (r.description !== "") return { kind: "description" as const, text: r.description };
+    const opening = openings.get(r.publicId);
+    const text = opening === undefined ? "" : plainExcerpt(opening);
+    return text === "" ? null : { kind: "opening" as const, text };
+  };
+  const viewer = {
+    signedIn: viewerId !== null,
+    personaName: viewerPersona?.name ?? null,
+    returnTo: storiesIndexUrl({ q, sort, time }),
+  };
 
   return (
     <PublicShell>
@@ -185,27 +225,28 @@ export default async function StoriesPage(props: PageProps) {
               </div>
             )
           ) : (
-            <StoryRows
-              rows={rows.map((r) => {
-                const publisher = r.publisherUserId
-                  ? publishers.get(r.publisherUserId)
-                  : undefined;
-                const byLabel =
-                  publisher && !publisher.banned && publisher.handle
-                    ? `@${publisher.handle}`
-                    : "Anonymous";
-                return {
-                  publicId: r.publicId,
-                  title: r.title,
-                  // A shelf spanning many characters names each row's (§01's
-                  // single-character shelves get the name from the page header).
-                  by: `${byLabel} · with ${r.characterName}`,
-                  messageCount: r.messageCount,
-                  forkCount: r.forkCount,
-                  viewCount: r.viewCount,
-                  artCardId: r.characterCardId,
-                };
-              })}
+            <StoryCards
+              emphasis={SORT_EMPHASIS[sort]}
+              viewer={viewer}
+              rows={rows.map((r) => ({
+                publicId: r.publicId,
+                title: r.title,
+                blurb: blurbOf(r),
+                // Decision 1: a masked (anonymous) publisher id is null in the
+                // feed itself, so it can never resolve to a chip with a link.
+                attribution:
+                  r.publisherUserId === null
+                    ? { kind: "anonymous" }
+                    : toAttribution(publishers.get(r.publisherUserId)),
+                characterName: r.characterName,
+                characterPublicId: r.characterPublicId,
+                artCardId: r.characterCardId,
+                messageCount: r.messageCount,
+                forkCount: r.forkCount,
+                viewCount: r.viewCount,
+                reactionCount: reactions[r.publicId] ?? 0,
+                publishedAt: r.publishedAt,
+              }))}
             />
           )}
         </div>

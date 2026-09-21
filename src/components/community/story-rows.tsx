@@ -1,6 +1,8 @@
 import Link from "next/link";
+import { Eye, GitBranch, Heart, MessageSquare } from "lucide-react";
 import { publicAvatarApi } from "@/lib/api-urls";
 import { publishedChatUrl } from "@/lib/community/urls";
+import { cn } from "@/lib/utils";
 
 /**
  * One published-story row, publisher already RESOLVED by the caller: each
@@ -21,21 +23,94 @@ export interface StoryRowItem {
   artCardId: string;
 }
 
-const NUMBER_FORMAT = new Intl.NumberFormat("en-US", { notation: "compact" });
+export const NUMBER_FORMAT = new Intl.NumberFormat("en-US", { notation: "compact" });
+
+/** The counters a story carries. `reactions` is the sum over its messages
+ *  (`getStoryReactionCountMap`); the rest are the row's own columns. */
+export type StoryMetric = "reactions" | "views" | "forks" | "messages";
+
+const STATS: { key: StoryMetric; Icon: typeof Heart; one: string; many: string }[] = [
+  { key: "reactions", Icon: Heart, one: "reaction", many: "reactions" },
+  { key: "views", Icon: Eye, one: "view", many: "views" },
+  { key: "forks", Icon: GitBranch, one: "fork", many: "forks" },
+  { key: "messages", Icon: MessageSquare, one: "message", many: "messages" },
+];
 
 /**
- * The story-row list (wireframe §01) — one definition for the `/c/[id]` shelf,
- * the `/s/[id]` "more stories" rail, and the `/s` index. Server component;
- * every row is one link.
+ * The ONE stat strip every story surface renders (rail rows + the index card),
+ * so views, forks, messages and reactions carry the same icon, order and
+ * wording everywhere. Zero-dropped, as everywhere in the app — EXCEPT the
+ * metric that ordered the list (`emphasis`), which always shows, zero
+ * included, in the foreground: a list sorted by views must show the views.
+ * Messages always show (a published chat has at least one). Icons are the
+ * shared lucide set with the words for assistive tech, not dingbats.
+ */
+export function StoryStats({
+  viewCount,
+  forkCount,
+  messageCount,
+  reactionCount = 0,
+  emphasis = null,
+  className,
+}: {
+  viewCount: number;
+  forkCount: number;
+  messageCount: number;
+  reactionCount?: number;
+  emphasis?: StoryMetric | null;
+  className?: string;
+}) {
+  const values: Record<StoryMetric, number> = {
+    reactions: reactionCount,
+    views: viewCount,
+    forks: forkCount,
+    messages: messageCount,
+  };
+  return (
+    <div
+      className={cn(
+        "flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-muted-foreground",
+        className,
+      )}
+    >
+      {STATS.map(({ key, Icon, one, many }) => {
+        const n = values[key];
+        if (n === 0 && key !== "messages" && key !== emphasis) return null;
+        const label = `${n} ${n === 1 ? one : many}`;
+        return (
+          <span
+            key={key}
+            title={label}
+            className={cn(
+              "flex items-center gap-1",
+              key === emphasis && "font-semibold text-foreground",
+            )}
+          >
+            <Icon className="size-3.5 shrink-0" aria-hidden />
+            <span aria-hidden>{NUMBER_FORMAT.format(n)}</span>
+            <span className="sr-only">{label}</span>
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * The compact story-row list (wireframe §01) — one definition for the
+ * `/c/[id]` shelf and the `/s/[id]` "more stories" rail, both of which sit on
+ * a page that IS the character, so the row carries no character link. The
+ * global `/s` index uses the richer `StoryCards`. Server component; every row
+ * is one link.
  */
 export function StoryRows({ rows }: { rows: StoryRowItem[] }) {
   return (
-    <ul className="flex flex-col gap-2.5">
+    <ul className="ph-no-capture flex flex-col gap-2.5">
       {rows.map((c) => (
         <li key={c.publicId}>
           <Link
             href={publishedChatUrl(c.publicId, c.title)}
-            className="flex items-center gap-3.5 rounded-xl border border-border bg-card/60 px-3.5 py-3 transition-colors hover:bg-secondary/40"
+            className="flex items-center gap-3.5 rounded-xl border border-border bg-card/60 px-3.5 py-3 transition-colors hover:border-foreground/20 hover:bg-secondary/40 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
             {/* §01: every story row leads with the character art. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -44,24 +119,20 @@ export function StoryRows({ rows }: { rows: StoryRowItem[] }) {
               alt=""
               width={40}
               height={50}
+              loading="lazy"
+              decoding="async"
               className="h-[50px] w-10 shrink-0 rounded-lg border border-border/60 object-cover object-top"
             />
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold">{c.title}</p>
-              <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
-                {c.by}
-                {` · ${c.messageCount} ${c.messageCount === 1 ? "message" : "messages"}`}
-                {c.forkCount > 0
-                  ? ` · ⑂ ${c.forkCount} ${c.forkCount === 1 ? "fork" : "forks"}`
-                  : ""}
-              </p>
+              <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">{c.by}</p>
+              <StoryStats
+                viewCount={c.viewCount}
+                forkCount={c.forkCount}
+                messageCount={c.messageCount}
+                className="mt-1.5 text-[11px]"
+              />
             </div>
-            <span className="flex shrink-0 items-center gap-3.5 text-[11px] tabular-nums text-muted-foreground">
-              {c.viewCount > 0 ? <span>◔ {NUMBER_FORMAT.format(c.viewCount)}</span> : null}
-              <span aria-hidden className="text-muted-foreground/50">
-                ›
-              </span>
-            </span>
           </Link>
         </li>
       ))}

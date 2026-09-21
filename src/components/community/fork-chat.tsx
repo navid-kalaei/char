@@ -69,6 +69,34 @@ export function ForkCta(props: ForkButtonProps) {
   );
 }
 
+/**
+ * The list-row form (the `/s` index card): a quiet outline button beside
+ * "Chat", never the glow CTA — a row's destination is the story itself, and
+ * the fork is a shortcut past it. Same trigger, same modal, same sign-in
+ * prompt when signed out.
+ */
+export function ForkRowButton(props: ForkButtonProps) {
+  return (
+    <ForkTrigger
+      {...props}
+      render={(onClick) => (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={onClick}
+          aria-label={`Continue this story with ${props.characterName}`}
+          title="Fork this story and continue it yourself"
+          className={cn("gap-1.5 px-3 text-xs font-semibold", props.className)}
+        >
+          <GitBranch className="size-3.5" aria-hidden />
+          Continue
+        </Button>
+      )}
+    />
+  );
+}
+
 /** The per-message affordance (wireframe §02: "stays quiet, reveals on hover"). */
 export function BranchFromHere(props: ForkButtonProps) {
   return (
