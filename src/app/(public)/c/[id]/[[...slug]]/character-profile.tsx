@@ -49,6 +49,7 @@ import {
   startChatUrl,
 } from "@/lib/community/urls";
 import type { EntityViewProps } from "@/lib/community/analytics";
+import { CharacterHeroArt, type GenerateDoor } from "@/components/community/character-hero-art";
 import { ShareSheet } from "@/components/community/share-sheet";
 import { PUBLISHED_CHAT_SORTS, PUBLISHED_CHAT_SORT_LABELS } from "@/lib/community/types";
 import { parseCommentSort, parsePublishedChatSort } from "@/lib/community/validators";
@@ -332,6 +333,19 @@ export async function CharacterProfile({
           returnTo: canonicalPath,
         },
   };
+  // The hero art's viewer + strip (character-hero-art.tsx). The creator's
+  // HIDDEN slots are dropped: keeping them visible is the Gallery section's
+  // management view (decision 19), not something to page through up here.
+  const heroImages = gallery
+    .filter((img) => !img.hidden)
+    .map((img) => ({ publicId: img.publicId, url: img.url, tileUrl: img.tileUrl }));
+  // The ONE "make an image of this character" door for this viewer: the
+  // Studio for a holder, otherwise the chat that creates a copy. The hero's ✨
+  // tile, its viewer pill and the Gallery empty state all use this object, so
+  // they cannot name three different doors.
+  const generateDoor: GenerateDoor = studioPath
+    ? { href: studioPath, label: "Generate an image" }
+    : { href: startChatUrl(row.publicId), label: "Start chat to generate images" };
   const overlay = presentation === "overlay";
 
   const entity: EntityViewProps = {
@@ -445,16 +459,18 @@ export async function CharacterProfile({
             ) : null}
           </div>
 
-          {/* Plain <img>, not Radix AvatarImage (which renders nothing in SSR):
-              a public page's hero must be in the crawlable HTML. Served by the
-              public-avatar route, whose gate now accepts any published version. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={publicAvatarApi(row.cardId)}
-            alt={`${character.name} portrait`}
-            width={224}
-            height={288}
-            className="hidden aspect-3/4 w-56 shrink-0 rounded-xl border border-border object-cover object-top shadow-xl shadow-black/40 sm:block"
+          {/* A plain <img> under the hood, not Radix AvatarImage (which renders
+              nothing in SSR): a public page's hero must be in the crawlable
+              HTML, and a client component still server-renders its markup.
+              Served by the public-avatar route, whose gate now accepts any
+              published version. The art EXPANDS and pages through the gallery
+              below it — see character-hero-art.tsx. */}
+          <CharacterHeroArt
+            avatarUrl={publicAvatarApi(row.cardId)}
+            name={character.name}
+            images={heroImages}
+            door={generateDoor}
+            className="hidden w-56 shrink-0 sm:flex"
           />
           <div className="flex min-w-0 flex-1 flex-col gap-3.5 pt-4 sm:pt-0">
             <div className="flex flex-col gap-2">
@@ -721,10 +737,10 @@ export async function CharacterProfile({
                 </p>
               </div>
               <Link
-                href={studioPath ?? startChatUrl(row.publicId)}
+                href={generateDoor.href}
                 className="rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
               >
-                {studioPath ? "Generate an image →" : "Start chat to generate images →"}
+                {`${generateDoor.label} →`}
               </Link>
             </div>
           ) : (

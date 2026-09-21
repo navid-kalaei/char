@@ -48,6 +48,10 @@ const PICKERS = [
   // The sidebar's "YOUR LATEST" row — a sixth strip this guard found on its
   // first run, hand-rolling a pending tile AND trailing it behind the thumbs.
   ["src/components/nav-images.tsx", "YourLatestCard"],
+  // The public character hero's gallery teaser. Nothing renders on a public
+  // page, so it has no arriving cell — only thumbs and the "+N" door, which
+  // still has to hold the terminator seat.
+  ["src/components/community/character-hero-art.tsx", "GalleryStrip"],
 ];
 
 /** Chronological rows — pending correctly trails. Exempt from the ORDER rule. */
