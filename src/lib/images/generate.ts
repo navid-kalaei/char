@@ -92,6 +92,22 @@ const perDay = () => numEnv(process.env.CHAR_IMAGE_RATE_PER_DAY, 200);
  *  too (the account is what is paused). <= 0 disables. */
 const REFUSAL_STRIKES_PER_DAY = numEnv(process.env.CHAR_IMAGE_REFUSAL_STRIKES, 5);
 
+/** HTTP status per error code — ONE map for every route that fronts
+ *  `generateImage` (`POST /api/images`, the one-click card portrait). */
+export const GENERATE_ERROR_STATUS: Record<GenerateImageErrorCode, number> = {
+  feature_disabled: 403,
+  subject_not_found: 404,
+  model_unavailable: 503,
+  rate_limited: 429,
+  busy: 503,
+  insufficient_balance: 402,
+  generation_failed: 502,
+  screen_refused: 422,
+  // The job outlived the request (novita-outage §6.2): the client polls
+  // GET /api/images/tasks/[ref] — see ImageTaskResponseSchema.
+  pending: 202,
+};
+
 export type GenerateImageErrorCode =
   | "feature_disabled"
   | "subject_not_found"

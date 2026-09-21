@@ -63,6 +63,13 @@ export function characterApi(ref: string): string {
   return `${CHARACTERS_API}/${encodeURIComponent(ref)}`;
 }
 
+/** POST — the one-click portrait: a prompt written from the card, rendered on
+ *  the default model, screened, and set as the portrait, all server-side (the
+ *  §10.2 gate's way through — no prompt ever crosses the client). */
+export function characterPortraitApi(ref: string): string {
+  return `${characterApi(ref)}/portrait`;
+}
+
 /** Its revision history: GET / POST (save) / PATCH (revert). */
 export function characterHistoryApi(ref: string): string {
   return `${characterApi(ref)}/history`;

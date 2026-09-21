@@ -288,7 +288,17 @@ export type AvatarTarget =
   | { kind: "persona"; personaRef: string };
 
 export type ApplyAvatarResult =
-  | { ok: true; kind: "character"; avatarUrl: string; version: number | null; changed: boolean }
+  | {
+      ok: true;
+      kind: "character";
+      avatarUrl: string;
+      version: number | null;
+      changed: boolean;
+      /** The card snapshot the avatar now lives on (the one just appended, or
+       *  the unchanged current one) — the editor's next optimistic-concurrency
+       *  base, so applying a portrait mid-edit doesn't 409 the following save. */
+      cardId: string;
+    }
   | { ok: true; kind: "persona"; avatarUrl: string }
   | { ok: false; code: "not_found" | "bytes_missing" | "conflict"; message: string };
 
@@ -339,7 +349,14 @@ export async function applyImageAsAvatar(
     // Still (re)record the canonical reference: a pre-visual row, or a pick of
     // the image whose bytes already ARE the avatar, must end up pointing at it.
     await setMemberReferenceImage(userId, target.characterLineageId, image.id);
-    return { ok: true, kind: "character", avatarUrl: character.avatarPath, version: null, changed: false };
+    return {
+      ok: true,
+      kind: "character",
+      avatarUrl: character.avatarPath,
+      version: null,
+      changed: false,
+      cardId: character.cardId,
+    };
   }
   // Re-save the CURRENT card content with the new avatar. `character.cardId` is
   // the snapshot we just read, so it is also the correct CAS base — a racing edit
@@ -362,6 +379,7 @@ export async function applyImageAsAvatar(
     avatarUrl: characterAvatarUrl(saved.cardId),
     version: saved.version,
     changed: saved.changed,
+    cardId: saved.cardId,
   };
 }
 

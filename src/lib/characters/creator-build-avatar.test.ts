@@ -13,7 +13,7 @@ import { applyImageAsAvatar } from "@/lib/images/library";
 import { reportError } from "@/lib/report-error";
 
 const apply = vi.mocked(applyImageAsAvatar);
-const ok = { ok: true, kind: "character", avatarUrl: "/a", version: 2, changed: true } as const;
+const ok = { ok: true, kind: "character", avatarUrl: "/a", version: 2, changed: true, cardId: "card2" } as const;
 
 afterEach(() => vi.clearAllMocks());
 

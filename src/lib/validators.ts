@@ -859,6 +859,25 @@ export const CharacterSaveResponseSchema = z.object({
   version: z.number().nullable(),
 });
 
+/** POST /api/images/[id]/avatar for a CHARACTER target — what the editor needs
+ *  back: the new portrait URL and the snapshot it lives on (the next save's
+ *  base). The persona arm has no client reader. */
+export const CharacterAvatarAppliedSchema = z.object({
+  kind: z.literal("character"),
+  avatarUrl: z.string(),
+  cardId: z.string(),
+  changed: z.boolean(),
+  version: z.number().nullable(),
+});
+
+/** POST /api/characters/[id]/portrait — the one-click card portrait (the §10.2
+ *  gate's way through): the image that was made, and the same "applied" shape
+ *  as the crossover, since the server already set it as the portrait. */
+export const CardPortraitResponseSchema = CharacterAvatarAppliedSchema.extend({
+  image: z.object({ id: z.string(), hash: z.string(), url: z.string(), explicit: z.boolean() }),
+});
+export type CardPortraitResponse = z.infer<typeof CardPortraitResponseSchema>;
+
 /** The creator's dual-door submit (POST create / PUT after an early-create):
  *  the pair both routes guarantee and the creator stores. */
 export const CharacterUpsertResponseSchema = z.object({

@@ -14,8 +14,7 @@ import { readJsonBody } from "@/lib/validation";
 import { getPublicImageCatalog } from "@/lib/images/image-catalog";
 import {
   generateImage,
-  type GenerateImageErrorCode,
-} from "@/lib/images/generate";
+  type GenerateImageErrorCode, GENERATE_ERROR_STATUS } from "@/lib/images/generate";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -64,19 +63,6 @@ const BodySchema = z.object({
   // render — with the catalog's negatives and a fresh seed.
 });
 
-const STATUS: Record<GenerateImageErrorCode, number> = {
-  feature_disabled: 403,
-  subject_not_found: 404,
-  model_unavailable: 503,
-  rate_limited: 429,
-  busy: 503,
-  insufficient_balance: 402,
-  generation_failed: 502,
-  screen_refused: 422,
-  // The job outlived the request (novita-outage §6.2): the client polls
-  // GET /api/images/tasks/[ref] — see ImageTaskResponseSchema.
-  pending: 202,
-};
 
 /**
  * Generate an image — a POST that CREATES one, so it is a POST to the collection
@@ -105,7 +91,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
     durable: { origin: "images" },
   });
   if (!result.ok && result.code === "pending" && result.taskRef) {
-    return NextResponse.json({ pending: true, taskId: result.taskRef }, { status: STATUS.pending });
+    return NextResponse.json({ pending: true, taskId: result.taskRef }, { status: GENERATE_ERROR_STATUS.pending });
   }
   if (result.ok) {
     return NextResponse.json({
@@ -129,6 +115,6 @@ export const POST = withUser(async (req, _ctx, userId) => {
       // fetch gives JS no portable access to the Retry-After header here.
       ...(result.retryAfterSec != null ? { retryAfterSec: result.retryAfterSec } : {}),
     },
-    { status: STATUS[result.code], headers },
+    { status: GENERATE_ERROR_STATUS[result.code], headers },
   );
 });
