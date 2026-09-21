@@ -287,6 +287,7 @@ export function ImageStudio({
       <ImageModelPicker models={models} value={modelId} onChange={chooseModel} />
     );
 
+
   // The result takes over, collapsed to the one "Use as avatar" action — the
   // flow it interrupted is waiting.
   if (result) {

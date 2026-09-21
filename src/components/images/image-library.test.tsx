@@ -150,7 +150,7 @@ describe("AvatarGenerationModal", () => {
     tags: "t",
   };
 
-  it("opens on Generate and explains why it opened", () => {
+  it("opens on PICK when the subject already has generated images (with the count), and explains why it opened", () => {
     responses[LIST_KEY] = { data: { images: [IMG] } };
     render(
       <AvatarGenerationModal
@@ -163,43 +163,92 @@ describe("AvatarGenerationModal", () => {
     );
     expect(screen.getByText(/publishing needs a generated avatar/i)).toBeInTheDocument();
     expect(screen.getByText(/create an avatar for mirelle/i)).toBeInTheDocument();
+    // "Choose between them instead of generating a new one": the existing
+    // images are the first thing shown — the studio (and its metered wand) is
+    // not mounted.
+    expect(screen.getByRole("tab", { name: /pick from existing/i })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: /pick from existing/i })).toHaveTextContent("1");
+    expect(screen.queryByTestId("studio")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /red hair, freckles/i })).toBeInTheDocument();
+  });
+
+  it("opens on GENERATE when the subject has no images yet", () => {
+    responses[LIST_KEY] = { data: { images: [] } };
+    render(<AvatarGenerationModal open onClose={vi.fn()} subject={SUBJECT} onApply={vi.fn()} />);
+    expect(screen.getByRole("tab", { name: /generate/i })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByTestId("studio")).toBeInTheDocument();
   });
 
-  it("pick-from-existing single-selects and applies the chosen image", async () => {
-    responses[LIST_KEY] = { data: { images: [IMG] } };
-    const onApply = vi.fn();
-    render(<AvatarGenerationModal open onClose={vi.fn()} subject={SUBJECT} onApply={onApply} />);
-    fireEvent.click(screen.getByRole("tab", { name: /pick from existing/i }));
-    expect(screen.getByRole("button", { name: /use as avatar/i })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: /red hair, freckles/i }));
-    fireEvent.click(screen.getByRole("button", { name: /use as avatar/i }));
-    await waitFor(() => expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ id: "img-1" })));
-  });
-
-  it("an EMPTY pick grid falls back to Generate — but an ERRORED one does not (rule 13)", () => {
-    responses[LIST_KEY] = { data: { images: [] } };
-    const { unmount } = render(
-      <AvatarGenerationModal open onClose={vi.fn()} subject={SUBJECT} onApply={vi.fn()} />,
-    );
-    fireEvent.click(screen.getByRole("tab", { name: /pick from existing/i }));
-    expect(screen.getByTestId("studio")).toBeInTheDocument(); // fell back
-    unmount();
-
-    responses[LIST_KEY] = { error: new Error("boom") };
+  it("decides NOTHING until the list has answered — no studio flash for a user about to see their images", () => {
+    delete responses[LIST_KEY];
     render(<AvatarGenerationModal open onClose={vi.fn()} subject={SUBJECT} onApply={vi.fn()} />);
-    fireEvent.click(screen.getByRole("tab", { name: /pick from existing/i }));
-    expect(screen.getByRole("alert")).toHaveTextContent(/couldn’t load your images/i);
+    expect(screen.getByRole("status")).toHaveTextContent(/loading/i);
     expect(screen.queryByTestId("studio")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /use as avatar/i })).not.toBeInTheDocument();
   });
 
-  it("a list that has not LOADED is not an empty one (rule 13, audit AV-M1)", () => {
-    delete responses[LIST_KEY]; // in flight: useApiQuery has neither data nor error
-    render(<AvatarGenerationModal open onClose={vi.fn()} subject={SUBJECT} onApply={vi.fn()} />);
-    fireEvent.click(screen.getByRole("tab", { name: /pick from existing/i }));
-    expect(screen.getByText(/loading/i)).toBeInTheDocument();
-    expect(screen.queryByText(/no images of this subject yet/i)).not.toBeInTheDocument();
-    expect(screen.queryByTestId("studio")).not.toBeInTheDocument(); // no fallback either
+  it("the §10.2 gate variant: the why-card names the uploaded portrait", () => {
+    responses[LIST_KEY] = { data: { images: [] } };
+    render(
+      <AvatarGenerationModal
+        open
+        onClose={vi.fn()}
+        subject={SUBJECT}
+        portrait={{ url: "/avatars/imported.png", uploaded: true }}
+        onApply={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/mirelle’s portrait was uploaded, so it can’t go public yet/i)).toBeInTheDocument();
+    expect(screen.getByText(/keeps other people’s photos and other artists’ work off public pages/i)).toBeInTheDocument();
+  });
+
+  it("the publish-flow variant: ONE 'Create a portrait' button runs the server-side call and reports the applied portrait — no studio, no prompt", async () => {
+    responses[LIST_KEY] = { data: { images: [IMG] } };
+    responses["/api/images/models"] = {
+      data: { models: [{ id: "realistic", name: "Realistic", hintTag: "photorealistic", tier: "standard", priceMicroPerImage: 30_000, explicitCapable: true, promptFormat: "booru" }] },
+    };
+    const applied = { kind: "character", avatarUrl: "/api/avatars/new.png", cardId: "c2", changed: true, version: 3, image: { id: "img-9", hash: "f".repeat(64), url: "/img/f", explicit: false } };
+    apiSend.mockResolvedValueOnce(applied);
+    const onApplied = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <AvatarGenerationModal
+        open
+        onClose={onClose}
+        subject={SUBJECT}
+        portrait={{ url: "/avatars/imported.png", uploaded: true }}
+        create={{ characterRef: "lin2345abcdq", onApplied }}
+        onApply={vi.fn()}
+      />,
+    );
+    // No tabs, no studio, no textarea: the button names the price with a ~.
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("studio")).not.toBeInTheDocument();
+    expect(screen.getByText(/or pick one you made · 1/i)).toBeInTheDocument();
+    const btn = screen.getByRole("button", { name: /create a portrait — ~\$0\.03/i });
+    fireEvent.click(btn);
+    await waitFor(() => expect(onApplied).toHaveBeenCalledWith(applied));
+    expect(apiSend).toHaveBeenCalledWith("POST", "/api/characters/lin2345abcdq/portrait", undefined, expect.anything());
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("the publish-flow variant: a failed create says so in place and keeps the modal open", async () => {
+    responses[LIST_KEY] = { data: { images: [] } };
+    apiSend.mockRejectedValueOnce(new Error("Add credit to generate images."));
+    const onClose = vi.fn();
+    render(
+      <AvatarGenerationModal
+        open
+        onClose={onClose}
+        subject={SUBJECT}
+        create={{ characterRef: "lin2345abcdq", onApplied: vi.fn() }}
+        onApply={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /create a portrait/i }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/add credit/i));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText(/none yet — the button above makes the first one/i)).toBeInTheDocument();
   });
 
   it("the profile variant is PICK-ONLY — no Generate tab at all (§10.2)", () => {

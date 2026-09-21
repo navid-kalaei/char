@@ -75,6 +75,15 @@ export interface CharacterPublishFlowProps {
    * state.
    */
   allowImageGeneration: boolean;
+  /**
+   * §10.2 answered SERVER-SIDE by the mount (the same `avatarIsGenerated`
+   * predicate the publish route refuses on). `false` = the portrait is an
+   * upload/import, so the flow opens AT the avatar step — the prerequisite
+   * first, then the one consent, then the publish — instead of letting the
+   * user agree, post, and be bounced. Omitted = unknown: the confirm opens
+   * and the server's refusal still routes to the gate, exactly as before.
+   */
+  avatarGenerated?: boolean;
   /** Mounting with `active` starts at the confirm step with fresh state. */
   active: boolean;
   /**
@@ -127,9 +136,25 @@ function Flow({
   adminBypass = false,
   alsoPublishImage,
   entry,
+  avatarGenerated,
 }: CharacterPublishFlowProps) {
   const router = useRouter();
-  const [step, setStep] = React.useState<Step>(entry?.step ?? "confirm");
+  // §10.2 as the flow knows it: refused by the server (`entry`), answered up
+  // front by the mount (`avatarGenerated`), or unknown (treated as fine — the
+  // server's refusal still routes to the gate). Flips true on apply.
+  const [avatarOk, setAvatarOk] = React.useState(
+    entry?.step === "avatarGate" ? false : avatarGenerated !== false,
+  );
+  // Known-imported portrait → the picker is the FIRST screen (prerequisite,
+  // then the one consent, then publish). Admins get the intermediate gate
+  // screen because that is where the curation waiver lives.
+  const startedAtGate = !entry && avatarGenerated === false;
+  const [step, setStep] = React.useState<Step>(
+    entry?.step ?? (startedAtGate ? (adminBypass ? "avatarGate" : "generate") : "confirm"),
+  );
+  // Set by a successful apply so the picker's trailing onClose (it calls
+  // onApply THEN onClose) is told apart from a real cancel.
+  const appliedRef = React.useRef(false);
   // A combined publish that got the character through but not the image: the
   // character is public now (permanent), so a retry must not POST it again.
   const characterDone = React.useRef<CharacterPublished | null>(null);
@@ -399,15 +424,15 @@ function Flow({
       <Modal
         open={step === "avatarGate"}
         onClose={onClose}
-        title="This character needs a generated avatar"
+        title="This character needs a portrait made on Char"
         className="sm:max-w-md"
       >
         <div className="space-y-4">
           <p className="text-sm text-muted-foreground">
-            Public character art has to be generated on Char — uploaded or imported images
-            can’t be published. Generate one of{" "}
-            <span className="font-medium text-foreground">{character.name}</span>, or pick one you
-            already made.
+            <span className="font-medium text-foreground">{character.name}</span>’s portrait was
+            uploaded, and public art has to be generated here — it keeps other people’s photos
+            and other artists’ work off public pages, and every image made here is checked
+            first. One click creates one from the card, or pick one you already made.
           </p>
           {bypassError ? (
             <p role="alert" className="text-sm text-destructive">
@@ -426,7 +451,7 @@ function Flow({
                 setStep("generate");
               }}
             >
-              Generate or pick an avatar
+              Choose a portrait
             </Button>
           </div>
           {/* The curation waiver, offered HERE — at the wall — instead of as a
@@ -474,9 +499,33 @@ function Flow({
       <AvatarGenerationModal
         open={step === "generate"}
         // The modal calls onApply THEN onClose on success, so a successful apply
-        // has already moved us on — a plain setStep(avatarFrom) here would clobber
-        // it back. Only a real cancel returns to the gate that opened the picker.
-        onClose={() => setStep((prev) => (prev === "generate" ? avatarFrom : prev))}
+        // has already moved us on — `appliedRef` tells that trailing close from
+        // a real cancel. A cancel returns to the gate that opened the picker; when
+        // the picker WAS the first screen there is nothing behind it, so it
+        // closes the flow.
+        onClose={() => {
+          if (appliedRef.current) {
+            appliedRef.current = false;
+            return;
+          }
+          if (startedAtGate && !adminBypass) onClose();
+          else setStep((prev) => (prev === "generate" ? avatarFrom : prev));
+        }}
+        // The why-card + "start from the current portrait" belong to the §10.2
+        // entry only; the H2 entry's portrait may well be generated already.
+        portrait={{ url: avatarPath, uploaded: !avatarOk }}
+        // A publish flow has no free-text lever: one click, server-side.
+        create={{
+          characterRef: character.ref,
+          onApplied: (res) => {
+            appliedRef.current = true;
+            setAvatarPath(res.avatarUrl);
+            setAvatarOk(true);
+            router.refresh();
+            setStep(avatarFrom === "distinctness" ? "distinctness" : "confirm");
+          },
+        }}
+        title={`A portrait for ${name}`}
         subject={{
           kind: "character",
           ref: character.ref,
@@ -488,7 +537,7 @@ function Flow({
         reason={
           avatarFrom === "distinctness"
             ? "A remix needs its own name or its own portrait."
-            : "Publishing needs a generated avatar."
+            : "Publishing needs a generated portrait."
         }
         onApply={async (image) => {
           // The §10.3 crossover: this COPIES the bytes into the avatar store as a
@@ -498,7 +547,9 @@ function Flow({
           await apiSend("POST", imageAvatarApi(image.id), {
             characterRef: character.ref,
           });
+          appliedRef.current = true;
           setAvatarPath(image.url);
+          setAvatarOk(true);
           router.refresh();
           setStep(avatarFrom === "distinctness" ? "distinctness" : "confirm");
         }}

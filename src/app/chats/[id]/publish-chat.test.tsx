@@ -1,11 +1,14 @@
 // One modal, one button (2026-09-18). Pinned: no persona prerequisite exists
 // (a persona-less chat is publishable and its chip is an unlinked snapshot),
 // a still-private character is a consequence line + studio opt-in inside the
-// SAME confirm and rides the ONE request as `publishCharacter`, a resolvable
-// server refusal (avatar gate) opens the shared character flow AT the gate —
-// never at its own confirm — and flips the row ✓ on return, the anonymous
-// toggle swaps the no-persona speaker to the generic label and says what it
-// does NOT hide, and a "blocked" character renders its reason with a dark CTA.
+// SAME confirm and rides the ONE request as `publishCharacter`, the §10.2
+// gate is shown UP FRONT from the server's `avatarGenerated` (a row with the
+// fix beside it) and resolved by the shared avatar modal OVER this confirm —
+// never by the character flow's own confirm — re-submitting the chat by
+// itself when the user had already pressed Publish, the server's refusal
+// still routes to that same modal, the anonymous toggle swaps the no-persona
+// speaker to the generic label and says what it does NOT hide, and a
+// "blocked" character renders its reason with a dark CTA.
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -30,7 +33,53 @@ const { ApiError: MockApiError } = (await import("@/lib/api-client")) as unknown
   ApiError: new (message: string) => Error & { code: string; body: unknown };
 };
 
-afterEach(() => vi.clearAllMocks());
+// The avatar modal stands in: what matters here is WHEN it opens, what it is
+// told about the portrait, and what applying does to the flow around it.
+type Applied = { kind: "character"; avatarUrl: string; cardId: string; changed: boolean; version: number | null; image: { id: string; hash: string; url: string; explicit: boolean } };
+let modalProps:
+  | {
+      portrait?: { url: string; uploaded: boolean };
+      create?: { characterRef: string; onApplied: (res: Applied) => void | Promise<void> };
+      onApply: (image: { id: string; hash: string; url: string }) => void | Promise<void>;
+      onClose: () => void;
+    }
+  | undefined;
+vi.mock("@/components/images/avatar-generation-modal", () => ({
+  AvatarGenerationModal: (props: NonNullable<typeof modalProps>) => {
+    modalProps = props;
+    return (
+      <div data-testid="avatar-modal" data-uploaded={String(props.portrait?.uploaded ?? "")}>
+        <button
+          type="button"
+          onClick={() => {
+            void Promise.resolve(props.onApply({ id: "img-9", hash: "f".repeat(64), url: "/img/new" })).then(
+              () => props.onClose(),
+            );
+          }}
+        >
+          apply-stub
+        </button>
+        {props.create ? (
+          <button
+            type="button"
+            data-ref={props.create.characterRef}
+            onClick={() => {
+              const res: Applied = { kind: "character", avatarUrl: "/img/created", cardId: "c3", changed: true, version: 3, image: { id: "img-c", hash: "e".repeat(64), url: "/img/created", explicit: false } };
+              void Promise.resolve(props.create?.onApplied(res)).then(() => props.onClose());
+            }}
+          >
+            create-stub
+          </button>
+        ) : null}
+      </div>
+    );
+  },
+}));
+
+afterEach(() => {
+  vi.clearAllMocks();
+  modalProps = undefined;
+});
 
 const persona: NonNullable<ChatPublishInfo["persona"]> = {
   ref: "prs1",
@@ -60,6 +109,7 @@ const characterDoor: ChatPublishInfo["characterPublish"] = {
   ref: "mrl3kx9qte2f",
   nextSeq: 1,
   allowImageGeneration: false,
+  avatarGenerated: true,
   target: { name: "Suki", description: "desc", personality: "p", tags: [], avatarPath: "/a" },
 };
 
@@ -176,20 +226,89 @@ describe("ChatPublishModals — one modal, one button", () => {
     expect(body.publishCharacter).toEqual({ allowImageGeneration: false });
   });
 
-  it("the avatar gate refusal opens the character flow AT the gate, and flips ✓ on return", async () => {
+  it("the server's avatar refusal opens the avatar modal OVER the confirm; applying re-submits the chat by itself", async () => {
     const refusal = Object.assign(
       new MockApiError("Give this character a generated avatar before publishing it."),
       { code: "character_publish_failed", body: { inner: "avatar_not_generated" } },
     );
-    apiSend.mockRejectedValueOnce(refusal);
+    apiSend
+      .mockRejectedValueOnce(refusal) // the chat POST
+      .mockResolvedValueOnce({ kind: "character", avatarUrl: "/img/new", cardId: "c2", changed: true, version: 2 }) // the crossover
+      .mockResolvedValueOnce({ publicId: "s1", url: "/s/s1/a-story" }); // the re-submit
     mount({ characterPublic: false, characterPublish: characterDoor });
     agree();
     fireEvent.click(publishCta());
-    // The gate, not the character's own confirm.
-    await waitFor(() =>
-      expect(screen.getByText(/needs a generated avatar/i)).toBeInTheDocument(),
-    );
+    // The avatar modal, not the character's own confirm — and the confirm is
+    // still there underneath (consent kept).
+    await waitFor(() => expect(screen.getByTestId("avatar-modal")).toBeInTheDocument());
+    expect(screen.getByTestId("avatar-modal")).toHaveAttribute("data-uploaded", "true");
     expect(screen.queryByText(/publish this character — permanently/i)).toBeNull();
+    expect(screen.getByText(/publish this chat — permanently/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /apply-stub/i }));
+    await waitFor(() => expect(screen.getByText(/your story is live/i)).toBeInTheDocument());
+    // crossover → re-submit, with the character half still riding along.
+    expect(apiSend).toHaveBeenCalledTimes(3);
+    expect(apiSend.mock.calls[1]?.[1]).toBe("/api/images/img-9/avatar");
+    const resubmit = apiSend.mock.calls[2]?.[2] as Record<string, unknown>;
+    expect(resubmit.publishCharacter).toEqual({ allowImageGeneration: true });
+  });
+
+  it("a known-imported portrait is a STEP in the confirm: the row, the fix, and ✓ in place once applied — no request spent", async () => {
+    apiSend.mockResolvedValueOnce({ kind: "character", avatarUrl: "/img/new", cardId: "c2", changed: true, version: 2 });
+    mount({ characterPublic: false, characterPublish: { ...characterDoor, avatarGenerated: false } });
+    expect(screen.getByText(/needs a portrait made on char/i)).toBeInTheDocument();
+    expect(screen.getByText(/suki’s portrait was uploaded/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /choose a portrait/i }));
+    expect(screen.getByTestId("avatar-modal")).toHaveAttribute("data-uploaded", "true");
+    fireEvent.click(screen.getByRole("button", { name: /apply-stub/i }));
+    await waitFor(() => expect(screen.getByText(/portrait ready/i)).toBeInTheDocument());
+    expect(screen.queryByText(/needs a portrait made on char/i)).toBeNull();
+    // Only the crossover ran: the user hadn't pressed Publish, so nothing was published.
+    expect(apiSend).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/your story is live/i)).toBeNull();
+  });
+
+  it("pressing Publish on a known-imported portrait opens the modal WITHOUT a wasted request, then finishes on apply", async () => {
+    apiSend
+      .mockResolvedValueOnce({ kind: "character", avatarUrl: "/img/new", cardId: "c2", changed: true, version: 2 })
+      .mockResolvedValueOnce({ publicId: "s1", url: "/s/s1/a-story" });
+    mount({ characterPublic: false, characterPublish: { ...characterDoor, avatarGenerated: false } });
+    agree();
+    fireEvent.click(publishCta());
+    expect(screen.getByTestId("avatar-modal")).toBeInTheDocument();
+    expect(apiSend).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /apply-stub/i }));
+    await waitFor(() => expect(screen.getByText(/your story is live/i)).toBeInTheDocument());
+    expect(apiSend).toHaveBeenCalledTimes(2);
+    expect(apiSend.mock.calls[1]?.[1]).toBe("/api/community/chats");
+  });
+
+  it("the ONE-CLICK create (server-side) finishes the chat publish on its own — no crossover call from the client", async () => {
+    apiSend.mockResolvedValueOnce({ publicId: "s1", url: "/s/s1/a-story" });
+    mount({ characterPublic: false, characterPublish: { ...characterDoor, avatarGenerated: false } });
+    agree();
+    fireEvent.click(publishCta());
+    expect(screen.getByRole("button", { name: /create-stub/i })).toHaveAttribute("data-ref", "mrl3kx9qte2f");
+    fireEvent.click(screen.getByRole("button", { name: /create-stub/i }));
+    await waitFor(() => expect(screen.getByText(/your story is live/i)).toBeInTheDocument());
+    // The server applied the portrait inside the create call: the only request
+    // from here is the chat re-submit.
+    expect(apiSend).toHaveBeenCalledTimes(1);
+    expect(apiSend.mock.calls[0]?.[1]).toBe("/api/community/chats");
+  });
+
+  it("a re-submit that fails says so IN the confirm and leaves it open", async () => {
+    apiSend
+      .mockResolvedValueOnce({ kind: "character", avatarUrl: "/img/new", cardId: "c2", changed: true, version: 2 })
+      .mockRejectedValueOnce(new MockApiError("This character can't be published under the content rules."));
+    mount({ characterPublic: false, characterPublish: { ...characterDoor, avatarGenerated: false } });
+    agree();
+    fireEvent.click(publishCta());
+    fireEvent.click(screen.getByRole("button", { name: /apply-stub/i }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/content rules/i));
+    expect(screen.getByText(/publish this chat — permanently/i)).toBeInTheDocument();
+    expect(screen.queryByText(/your story is live/i)).toBeNull();
   });
 
   it("a blocked character says why and the CTA stays dark", () => {

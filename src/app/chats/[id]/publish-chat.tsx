@@ -10,13 +10,20 @@
 // speaker label; a published persona is linked when attributed), and a
 // still-private character is published IN THE SAME REQUEST — listed as a
 // consequence line with its own studio opt-in, never as a second
-// irreversibility modal. The only extra step is a real gate the server can
-// refuse on: the character needs a generated avatar (§10.2) or fails remix
-// distinctness (H2). That opens the shared character flow AT THE GATE (it
-// generates, publishes the character itself, and returns here with the row
-// flipped ✓), so the user never sees two "permanently" confirmations for one
-// intent. A chat that cannot be published at all (older snapshot, deleted
-// character) never gets this far: the ⋯ row is disabled with the reason.
+// irreversibility modal. The only extra steps are real gates the server can
+// refuse on:
+//   • §10.2 — the character's portrait must be generated here. The server
+//     answers this UP FRONT (`avatarGenerated`), so an imported portrait shows
+//     as an outstanding step in the "goes public too" block with the fix
+//     beside it, and the shared avatar modal opens OVER this confirm (never in
+//     place of it: this modal stays mounted, so the consent already given is
+//     kept). When the user pressed Publish first, the chat is re-submitted the
+//     moment the portrait is applied — one intent, one consent, no second
+//     "permanently". The route's refusal still routes here as the belt.
+//   • H2 remix distinctness — opens the shared character flow AT that gate,
+//     which publishes the character itself and returns here with the row ✓.
+// A chat that cannot be published at all (older snapshot, deleted character)
+// never gets this far: the ⋯ row is disabled with the reason.
 
 import * as React from "react";
 import Link from "next/link";
@@ -42,9 +49,10 @@ import {
   type CharacterPublishTarget,
 } from "@/components/community/character-publish-flow";
 import { SharePanel } from "@/components/community/share-sheet";
+import { AvatarGenerationModal } from "@/components/images/avatar-generation-modal";
 import type { EntityViewProps } from "@/lib/community/analytics";
 import { ogImageUrl } from "@/lib/community/urls";
-import { COMMUNITY_CHATS_API, communityChatApi } from "@/lib/api-urls";
+import { COMMUNITY_CHATS_API, communityChatApi, imageAvatarApi } from "@/lib/api-urls";
 import { cn } from "@/lib/utils";
 
 /** Server-derived publish state, computed in chat-room.tsx (RSC) and refreshed
@@ -75,6 +83,10 @@ export interface ChatPublishInfo {
         ref: string;
         nextSeq: number;
         allowImageGeneration: boolean;
+        /** §10.2 answered server-side (same predicate the publish route
+         *  refuses on): false = the portrait is uploaded/imported, so the
+         *  modal shows the avatar step up front instead of after a refusal. */
+        avatarGenerated: boolean;
         target: Omit<CharacterPublishTarget, "ref">;
       }
     | { kind: "blocked"; reason: string }
@@ -156,8 +168,25 @@ function Flows({
   // Publish the character in the same request (the consequence line + opt-in).
   const willPublishCharacter = !characterPublished && characterDoor?.kind === "flow";
   const [step, setStep] = React.useState<Step>(mode === "manage" ? "manage" : "confirm");
-  // The gate the server sent us to, when it refused the character half.
+  // The H2 gate the server sent us to, when it refused the character half.
   const [characterEntry, setCharacterEntry] = React.useState<CharacterPublishFlowProps["entry"]>();
+  // §10.2, answered by the server at render and flipped here when the avatar
+  // modal applies a generated portrait. A public character passed the gate by
+  // definition; a blocked one never reaches it.
+  const [avatarOk, setAvatarOk] = React.useState(
+    characterDoor?.kind === "flow" ? characterDoor.avatarGenerated : true,
+  );
+  // The portrait as the previews should show it — swapped in place on apply.
+  const [avatarPath, setAvatarPath] = React.useState(info.characterAvatar);
+  // The avatar modal, mounted OVER the confirm. `retry` = the user had already
+  // pressed Publish, so applying a portrait re-submits without another press.
+  const [gate, setGate] = React.useState<{ retry: boolean } | null>(null);
+  // The re-submit's own status + error: it runs outside the confirm's own
+  // onConfirm, so it needs a visible place to say "publishing…" / what failed.
+  const [resubmit, setResubmit] = React.useState<{ busy: boolean; error: string | null }>({
+    busy: false,
+    error: null,
+  });
   // The studio opt-in rides the character publish (its own consent checkbox,
   // same default rule as the character flow: first publish pre-checked, a
   // republish keeps the catalog's current value).
@@ -193,23 +222,124 @@ function Flows({
     info.persona.publishedSeq !== null &&
     !info.persona.publishedRemoved;
 
-  // ── The character gate sub-flow (only when the server refused the character
-  // half on a resolvable gate — avatar / distinctness). It opens AT the gate,
-  // publishes the character itself, and returns here with the row flipped ✓.
+  /**
+   * The ONE request. Throws to the caller (the confirm shows it in place; the
+   * post-gate re-submit shows it in the preview). The two resolvable refusals
+   * are forks, not errors: §10.2 opens the avatar modal over this confirm, H2
+   * opens the shared character flow at its gate — `false` = forked.
+   */
+  const submit = React.useCallback(async (): Promise<boolean> => {
+    if (!title.trim()) throw new Error("Give your story a title first.");
+    let res: ChatPublished;
+    try {
+      res = await apiSend(
+        "POST",
+        COMMUNITY_CHATS_API,
+        {
+          chatId: info.chatId,
+          title: title.trim(),
+          description: description.trim(),
+          anonymous,
+          ...(willPublishCharacter ? { publishCharacter: { allowImageGeneration: allowGen } } : {}),
+        },
+        ChatPublishedSchema,
+      );
+    } catch (err) {
+      // The body is safeParsed, never trusted by shape (rule 4). Anything else
+      // — screen refusal, outage — is shown by whoever called.
+      if (err instanceof ApiError && err.code === "character_publish_failed") {
+        const parsed = ChatPublishCharacterFailureSchema.safeParse(err.body);
+        if (parsed.success && parsed.data.inner === "avatar_not_generated") {
+          setAvatarOk(false);
+          setGate({ retry: true });
+          return false;
+        }
+        if (parsed.success && parsed.data.inner === "remix_not_distinct" && parsed.data.distinctness) {
+          setCharacterEntry({ step: "distinctness", hit: parsed.data.distinctness });
+          setStep("characterFlow");
+          return false;
+        }
+      }
+      throw err;
+    }
+    setDone(res);
+    setStep("done");
+    router.refresh();
+    return true;
+  }, [title, description, anonymous, willPublishCharacter, allowGen, info.chatId, router]);
+
+  // ── The H2 character gate sub-flow (only when the server refused the
+  // character half on remix distinctness). It opens AT the gate, publishes the
+  // character itself, and returns here with the row flipped ✓.
   const characterFlow =
     characterDoor?.kind === "flow" && characterEntry ? (
       <CharacterPublishFlow
         active={step === "characterFlow"}
         entry={characterEntry}
-        character={{ ...characterDoor.target, ref: characterDoor.ref }}
+        character={{ ...characterDoor.target, ref: characterDoor.ref, avatarPath }}
         publisher={info.publisher}
         nextSeq={characterDoor.nextSeq}
         allowImageGeneration={allowGen}
+        avatarGenerated={avatarOk}
         onClose={() => setStep("confirm")}
         onPublished={() => {
           // Back to the confirm with the check flipped ✓ — never a dead-end.
           setCharacterPublished(true);
           setStep("confirm");
+        }}
+      />
+    ) : null;
+
+  /** Either way a portrait arrived: show it, flip the gate, and — when the
+   *  user had already pressed Publish — finish what they started. */
+  const portraitReady = async (url: string) => {
+    setAvatarPath(url);
+    setAvatarOk(true);
+    router.refresh();
+    if (!gate?.retry) return;
+    // Its status and failure show in the preview, since the confirm's own
+    // onConfirm isn't the one running.
+    setResubmit({ busy: true, error: null });
+    try {
+      await submit();
+      setResubmit({ busy: false, error: null });
+    } catch (err) {
+      setResubmit({
+        busy: false,
+        error: err instanceof Error ? err.message : "Something went wrong. Try again.",
+      });
+    }
+  };
+
+  // ── The §10.2 avatar modal, OVER the confirm (which stays mounted, consent
+  // intact). Applying a portrait is the §10.3 crossover: the bytes are COPIED
+  // into the avatar store as a new card snapshot, which is what makes the
+  // provenance hash match on the (re)submit.
+  const avatarGate =
+    characterDoor?.kind === "flow" && gate ? (
+      <AvatarGenerationModal
+        open
+        onClose={() => setGate(null)}
+        subject={{
+          kind: "character",
+          ref: characterDoor.ref,
+          name: characterDoor.target.name,
+          description: characterDoor.target.description,
+          personality: characterDoor.target.personality,
+          tags: characterDoor.target.tags.join(", "),
+        }}
+        reason="Publishing needs a generated portrait."
+        title={`A portrait for ${info.characterName}`}
+        portrait={{ url: avatarPath, uploaded: !avatarOk }}
+        // One click, server-side: prompt from the card → render → screen →
+        // applied. The picked path below is the client-side crossover.
+        create={{
+          characterRef: characterDoor.ref,
+          onApplied: (res) => portraitReady(res.avatarUrl),
+        }}
+        onApply={async (image) => {
+          await apiSend("POST", imageAvatarApi(image.id), { characterRef: characterDoor.ref });
+          await portraitReady(image.url);
         }}
       />
     ) : null;
@@ -254,6 +384,16 @@ function Flows({
   const publishPreview = (
     <div className="space-y-3.5">
       {characterRow}
+      {resubmit.busy ? (
+        <p role="status" aria-live="polite" className="flex items-center gap-2 text-[11.5px] text-muted-foreground">
+          <span aria-hidden className="size-3 shrink-0 animate-spin rounded-full border-2 border-accent border-t-primary" />
+          Publishing…
+        </p>
+      ) : resubmit.error ? (
+        <p role="alert" className="text-[11.5px] text-destructive">
+          {resubmit.error}
+        </p>
+      ) : null}
       <div className="space-y-1.5">
         <label htmlFor="publish-title" className="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground/70">
           Title
@@ -394,7 +534,7 @@ function Flows({
         // the consequences list. Not a door to another modal.
         <div className="space-y-2.5 rounded-md border border-warning/35 bg-warning/8 p-3">
           <div className="flex items-center gap-2.5">
-            <PreviewAvatar src={info.characterAvatar} name={info.characterName} className="size-7" />
+            <PreviewAvatar src={avatarPath} name={info.characterName} className="size-7" />
             <div className="min-w-0 flex-1">
               <p className="text-[12.5px] font-semibold">{info.characterName} goes public too</p>
               <p className="text-[10.5px] text-muted-foreground">
@@ -403,6 +543,22 @@ function Flows({
               </p>
             </div>
           </div>
+          {/* §10.2 as a STEP, not a surprise: the server said the portrait was
+              uploaded, so the fix sits right here. Flips ✓ in place on apply. */}
+          {!avatarOk ? (
+            <GateRow
+              ok={false}
+              title="Needs a portrait made on Char"
+              detail={`${info.characterName}’s portrait was uploaded. Public art is made here — one click creates one from the card, or pick one you made.`}
+              action={
+                <Button type="button" size="sm" onClick={() => setGate({ retry: false })}>
+                  Choose a portrait
+                </Button>
+              }
+            />
+          ) : characterDoor.avatarGenerated ? null : (
+            <GateRow ok title="Portrait ready" detail="Generated on Char — it can go public." />
+          )}
           <label className="flex cursor-pointer items-start gap-2.5 text-[11px] leading-relaxed text-muted-foreground">
             <input
               type="checkbox"
@@ -456,7 +612,7 @@ function Flows({
       ]}
       agreeLabel="I understand publishing is permanent."
       confirmLabel={willPublishCharacter ? "Publish both" : "Publish"}
-      confirmDisabled={blocked}
+      confirmDisabled={blocked || resubmit.busy}
       options={
         // §01 draws the anonymous option as a switch, and its label goes from
         // muted to foreground when it's on — the state has to read at a glance
@@ -477,43 +633,13 @@ function Flows({
       }
       onConfirm={async () => {
         if (!title.trim()) throw new Error("Give your story a title first.");
-        let res: ChatPublished;
-        try {
-          res = await apiSend(
-            "POST",
-            COMMUNITY_CHATS_API,
-            {
-              chatId: info.chatId,
-              title: title.trim(),
-              description: description.trim(),
-              anonymous,
-              ...(willPublishCharacter ? { publishCharacter: { allowImageGeneration: allowGen } } : {}),
-            },
-            ChatPublishedSchema,
-          );
-        } catch (err) {
-          // The character half refused on a gate the user can RESOLVE: open the
-          // shared flow at that gate (a fork in the flow, not an error). The
-          // body is safeParsed, never trusted by shape (rule 4). Anything else
-          // — screen refusal, outage — is shown in place by the modal.
-          if (err instanceof ApiError && err.code === "character_publish_failed") {
-            const parsed = ChatPublishCharacterFailureSchema.safeParse(err.body);
-            if (parsed.success && parsed.data.inner === "avatar_not_generated") {
-              setCharacterEntry({ step: "avatarGate" });
-              setStep("characterFlow");
-              return;
-            }
-            if (parsed.success && parsed.data.inner === "remix_not_distinct" && parsed.data.distinctness) {
-              setCharacterEntry({ step: "distinctness", hit: parsed.data.distinctness });
-              setStep("characterFlow");
-              return;
-            }
-          }
-          throw err;
+        // The answer is already known: don't spend a request to be told. The
+        // portrait applies, then this same submit runs (`retry`).
+        if (willPublishCharacter && !avatarOk) {
+          setGate({ retry: true });
+          return;
         }
-        setDone(res);
-        setStep("done");
-        router.refresh();
+        await submit();
       }}
     />
   );
@@ -741,6 +867,7 @@ function Flows({
     <>
       {characterFlow}
       {confirm}
+      {avatarGate}
       {doneModal}
       {manage}
       {deleteConfirm}
@@ -763,11 +890,13 @@ function GateRow({
   action?: React.ReactNode;
 }) {
   return (
+    // `flex-wrap` + the action's `basis`: at phone width the button drops to
+    // its own row instead of squeezing the copy into a four-word column.
     <div
       className={
         ok
-          ? "flex items-center gap-3 rounded-md border border-success/40 bg-success/8 px-3 py-2.5"
-          : "flex items-center gap-3 rounded-md border border-warning/35 bg-warning/8 px-3 py-2.5"
+          ? "flex flex-wrap items-center gap-3 rounded-md border border-success/40 bg-success/8 px-3 py-2.5"
+          : "flex flex-wrap items-center gap-3 rounded-md border border-warning/35 bg-warning/8 px-3 py-2.5"
       }
     >
       <span
@@ -780,11 +909,11 @@ function GateRow({
       >
         {ok ? "✓" : "!"}
       </span>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 basis-48">
         <p className="text-[12.5px] font-semibold">{title}</p>
         <p className="text-[10.5px] text-muted-foreground">{detail}</p>
       </div>
-      {action}
+      {action ? <span className="basis-full sm:ml-auto sm:basis-auto">{action}</span> : null}
     </div>
   );
 }

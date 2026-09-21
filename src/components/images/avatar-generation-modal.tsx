@@ -18,11 +18,13 @@ import { useCallback, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
-import { apiSend } from "@/lib/api-client";
+import { ApiError, apiSend } from "@/lib/api-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import {
+  CardPortraitResponseSchema,
   ImageListResponseSchema,
   ImageRosterResponseSchema,
+  type CardPortraitResponse,
   type GeneratedImageView,
 } from "@/lib/validators";
 import { ImageStudio, type StudioSubject } from "@/components/images/image-studio";
@@ -30,7 +32,8 @@ import { ImagePickerGrid, imageListKey } from "@/components/images/image-library
 import { FIELD_LABEL } from "@/components/images/image-model-picker";
 import { cn } from "@/lib/utils";
 import { CHARACTERS_PATH } from "@/lib/app-urls";
-import { IMAGE_MODELS_API, imageAvatarApi } from "@/lib/api-urls";
+import { IMAGE_MODELS_API, characterPortraitApi, imageAvatarApi } from "@/lib/api-urls";
+import { usdFromMicro } from "@/components/images/price";
 
 export interface AvatarGenerationModalProps {
   open: boolean;
@@ -59,6 +62,25 @@ export interface AvatarGenerationModalProps {
   tileShape?: "square" | "round";
   /** Why the modal opened, e.g. "Publishing needs a generated avatar". */
   reason?: string;
+  /**
+   * The character's CURRENT portrait, for the why-card: `uploaded` is the
+   * §10.2 GATE variant — the portrait is an upload or an import, so it can't
+   * go public — and renders what the rule is and what it protects with that
+   * portrait beside it.
+   */
+  portrait?: { url: string; uploaded: boolean };
+  /**
+   * The PUBLISH-FLOW variant (2026-09-20): instead of the studio form (a free
+   * prompt, a model picker), ONE button — "Create a portrait" — that runs
+   * `POST /api/characters/[ref]/portrait`: a prompt written from the card,
+   * rendered on the default model, screened, and set as the portrait, all
+   * server-side. No prompt ever crosses the client, so a publish flow has no
+   * free-text lever; the studio (and its editable prompt) stays where private
+   * images are made. "Pick one you made" remains beside it. The server has
+   * already applied the portrait when `onApplied` fires — the caller only
+   * updates what it shows.
+   */
+  create?: { characterRef: string; onApplied: (res: CardPortraitResponse) => void | Promise<void> };
   title?: string;
   /** Seed the studio's prompt field. When set, the wand does NOT auto-run its
    *  metered derivation on open — the caller already has a free suggestion. */
@@ -76,16 +98,27 @@ export function AvatarGenerationModal({
   mode = "generate",
   tileShape = "square",
   reason,
+  portrait,
+  create,
   title,
   initialPrompt,
   onApply,
 }: AvatarGenerationModalProps) {
   // No subject → nothing to root a generation in: pick-only over everything.
   const pickOnly = mode === "pick" || !subject;
-  const [tab, setTab] = useState<"generate" | "pick">(pickOnly ? "pick" : "generate");
+  // Null = the user hasn't chosen: the opening tab is DERIVED from the list
+  // below (pick when there is something to pick, generate when there isn't),
+  // and nothing renders until the list has answered — the Generate tab's wand
+  // derives (and meters) on mount, so it must not flash up for a user who was
+  // about to be shown their existing images instead.
+  const [tab, setTab] = useState<"generate" | "pick" | null>(pickOnly ? "pick" : null);
   const [selected, setSelected] = useState<GeneratedImageView | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The one-click create: its own busy/error, since it runs beside the pick
+  // list rather than in a tab of its own.
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
 
   // Conditional fetch: nothing loads until the modal is actually open.
   const listKey = open
@@ -113,10 +146,24 @@ export function AvatarGenerationModal({
   // "empty grid falls back to the Generate tab" — DERIVED, not an effect, so it
   // costs no extra render. It only applies once the list has actually LOADED: an
   // errored load must not masquerade as an empty one (rule 13), so `listError`
-  // keeps the user on the pick tab where the retry lives.
+  // keeps the user on the pick tab where the retry lives. Before any choice,
+  // the list decides: images to pick from → pick (cheaper than a render, and
+  // "choose between them" is what a returning user expects); none → generate;
+  // still loading → neither (null).
   const emptyPick = listData !== undefined && existing.length === 0;
-  const activeTab: "generate" | "pick" =
-    pickOnly ? "pick" : tab === "pick" && emptyPick ? "generate" : tab;
+  const activeTab: "generate" | "pick" | null = pickOnly
+    ? "pick"
+    : tab === "pick" && emptyPick
+      ? "generate"
+      : tab !== null
+        ? tab
+        : listError
+          ? "pick"
+          : listData === undefined
+            ? null
+            : existing.length > 0
+              ? "pick"
+              : "generate";
 
   const apply = useCallback(
     async (image: { id: string; hash: string; url: string }) => {
@@ -134,7 +181,27 @@ export function AvatarGenerationModal({
     [onApply, onClose],
   );
 
+  const runCreate = useCallback(async () => {
+    if (!create) return;
+    setCreating(true);
+    setCreateError(null);
+    try {
+      const res = await apiSend("POST", characterPortraitApi(create.characterRef), undefined, CardPortraitResponseSchema);
+      await create.onApplied(res);
+      onClose();
+    } catch (err) {
+      setCreateError(
+        err instanceof ApiError || err instanceof Error ? err.message : "Couldn't create a portrait. Try again.",
+      );
+      setCreating(false);
+    }
+  }, [create, onClose]);
+
   if (!open) return null;
+
+  // The default model — catalog order, first enabled row — names the style and
+  // the price the one-click button promises. `~`: the wand run rides on top.
+  const defaultModel = roster?.models[0] ?? null;
 
   const heading = title ?? (subject ? `Create an avatar for ${subject.name}` : "Pick an image");
 
@@ -157,7 +224,7 @@ export function AvatarGenerationModal({
       onClose={onClose}
       className="sm:max-w-lg"
       footer={
-        activeTab === "generate" && subject ? (
+        !create && ((activeTab === "generate" && subject) || activeTab === null) ? (
           cancel
         ) : (
           <>
@@ -167,7 +234,7 @@ export function AvatarGenerationModal({
               // Muted, not translucent-blue, until something is picked — same
               // reading as the studio's Generate and step 1's publish CTA.
               className="min-h-11 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
-              disabled={!selected || busy}
+              disabled={!selected || busy || creating}
               onClick={() => selected && void apply(selected)}
             >
               {busy ? "Applying…" : pickOnly ? "Use" : "Use as avatar"}
@@ -182,7 +249,83 @@ export function AvatarGenerationModal({
             it lands as the first line of the body instead. */}
         {reason ? <p className={cn("-mt-1", FIELD_LABEL)}>{reason}</p> : null}
 
-        {pickOnly ? (
+        {portrait?.uploaded && subject ? (
+          // The why-card: the rule, what it protects, and the two ways through —
+          // said once, plainly, with the portrait it is about right there. This
+          // is the copy that used to be one sentence on a modal with a single
+          // "Generate or pick" button in front of THIS modal.
+          <div className="flex items-start gap-3 rounded-lg border border-warning/35 bg-warning/8 p-3">
+            <span className="relative shrink-0">
+              {/* eslint-disable-next-line @next/next/no-img-element -- the avatar route, previewed as-is */}
+              <img
+                src={portrait.url}
+                alt=""
+                width={44}
+                height={60}
+                className="h-[60px] w-11 rounded-md border border-border object-cover"
+              />
+              <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 rounded border border-border bg-background px-1 font-mono text-[9px] uppercase tracking-wide text-muted-foreground">
+                uploaded
+              </span>
+            </span>
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="text-[12.5px] font-semibold leading-snug">
+                {subject.name}’s portrait was uploaded, so it can’t go public yet.
+              </p>
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                Char only publishes art made here. That keeps other people’s photos and other
+                artists’ work off public pages, and every image made here is checked before
+                anyone sees it. Pick one of {subject.name}’s generated images, or create one
+                from the card.
+              </p>
+            </div>
+          </div>
+        ) : null}
+
+        {create && subject ? (
+          <div className="space-y-2.5 rounded-lg border bg-card/60 p-3">
+            <p className="text-[12.5px] font-semibold">Create a portrait</p>
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              A prompt is written from {subject.name}’s card
+              {defaultModel ? ` and rendered in the ${defaultModel.name} style` : ""}, then checked and
+              set as the portrait. Nothing to type.
+            </p>
+            {rosterError ? (
+              <p role="alert" className="text-[11px] text-destructive">
+                Couldn’t load the image models — the button still works; the server picks the style.
+              </p>
+            ) : null}
+            {createError ? (
+              <p role="alert" className="text-sm text-destructive">
+                {createError}
+              </p>
+            ) : null}
+            <Button
+              type="button"
+              className="min-h-11 w-full shadow-lg shadow-primary/25 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none"
+              disabled={creating || busy}
+              onClick={() => void runCreate()}
+            >
+              {creating ? (
+                <span className="flex items-center gap-2">
+                  <span aria-hidden className="size-3.5 shrink-0 animate-spin rounded-full border-2 border-primary-foreground/40 border-t-primary-foreground" />
+                  Creating… this can take up to a minute
+                </span>
+              ) : defaultModel ? (
+                `Create a portrait — ~${usdFromMicro(defaultModel.priceMicroPerImage)}`
+              ) : (
+                "Create a portrait"
+              )}
+            </Button>
+          </div>
+        ) : null}
+
+        {create ? (
+          <p className={FIELD_LABEL}>
+            Or pick one you made
+            {listData !== undefined ? ` · ${existing.length}` : ""}
+          </p>
+        ) : pickOnly ? (
           <p className="font-mono text-[10px] text-muted-foreground">
             from images you’ve generated
           </p>
@@ -203,6 +346,16 @@ export function AvatarGenerationModal({
                 )}
               >
                 {t === "generate" ? "Generate" : "Pick from existing"}
+                {t === "pick" && listData !== undefined ? (
+                  <span
+                    className={cn(
+                      "ml-1.5 rounded-full border px-1.5 py-px font-mono text-[10px] font-normal",
+                      activeTab === t ? "border-primary/40 text-foreground" : "border-border",
+                    )}
+                  >
+                    {existing.length}
+                  </span>
+                ) : null}
               </button>
             ))}
           </div>
@@ -214,7 +367,13 @@ export function AvatarGenerationModal({
           </p>
         ) : null}
 
-        {activeTab === "generate" && subject ? (
+        {!create && activeTab === null ? (
+          // Deciding which tab to open (rule 13: this is "not loaded", never
+          // "nothing to pick").
+          <p role="status" className="text-sm text-muted-foreground">
+            Loading…
+          </p>
+        ) : !create && activeTab === "generate" && subject ? (
           <ImageStudio
             subject={subject}
             models={roster?.models ?? []}
@@ -237,6 +396,10 @@ export function AvatarGenerationModal({
               // Not loaded is not empty (rule 13, audit AV-M1): the teaching card
               // below tells a user with 50 images they have none.
               <p className="text-sm text-muted-foreground">Loading…</p>
+            ) : existing.length === 0 && create ? (
+              <p className="font-mono text-[10px] text-muted-foreground">
+                none yet — the button above makes the first one
+              </p>
             ) : existing.length === 0 ? (
               // "empty state points at the studio" (§04) — one teaching card with
               // one action, not a dead sentence.
