@@ -998,9 +998,13 @@ async function run(pool) {
   // Row-scoped window: the page legitimately names the ATTRIBUTED story's
   // publisher elsewhere, so anonymity is asserted on the anonymous row's own
   // slice of the HTML (title → the by-line that follows it), never page-wide.
-  const rowAfter = (html, needle, span = 600) => {
+  // One card = one <li> (StoryCards, 2026-09-20), and the stat strip inside it
+  // is spans, not a nested list — so "the row" is title → the next </li>.
+  const rowAfter = (html, needle) => {
     const i = html.indexOf(needle);
-    return i === -1 ? "" : html.slice(i, i + span);
+    if (i === -1) return "";
+    const end = html.indexOf("</li>", i);
+    return html.slice(i, end === -1 ? undefined : end);
   };
   {
     const idx = await fetch(`${BASE}/s`, { redirect: "manual" });
@@ -1020,6 +1024,62 @@ async function run(pool) {
       attributedRow.includes(`@${PUBLISHER_HANDLE}`),
       "handle missing from the attributed row",
     );
+    // ── The card's doors (2026-09-20 redesign): every one a real anchor ──────
+    check(
+      "the attributed row links the publisher's profile",
+      attributedRow.includes(`href="/u/${PUBLISHER_HANDLE}"`),
+      "no /u/ link in the row",
+    );
+    check(
+      "🔒 the anonymous row links NO profile",
+      anonRow !== "" && !anonRow.includes('href="/u/'),
+      anonRow ? "a profile link leaked" : "row not found",
+    );
+    check(
+      "a row links the character sheet and a fresh chat with the character",
+      attributedRow.includes(`href="/c/${pubChar.catalogId}/`) &&
+        attributedRow.includes(`href="/start/${pubChar.catalogId}"`),
+      "character or start-chat door missing",
+    );
+    check(
+      "a row offers Continue (the fork confirm's trigger)",
+      /Continue this story with/.test(attributedRow),
+      "fork trigger missing",
+    );
+    // The ♥ on story A was placed above (targetMsg1); the index sums a story's
+    // message reactions, and a zero is dropped like every other zero.
+    check(
+      "the row shows the story's reaction total (summed over its messages)",
+      /\b1 reaction</.test(attributedRow) && !/\b0 reactions</.test(anonRow),
+      "reaction count wrong on the row",
+    );
+    // The blurb slot: the publisher's description when there is one, else the
+    // story's opening line — the character's first reply after the reader's
+    // first message, falling back to the greeting when the reader spoke last.
+    check(
+      "a row with a description shows it, not the transcript",
+      attributedRow.includes(DESC_A) && !attributedRow.includes("Hello "),
+      "description missing or transcript leaked into the blurb",
+    );
+    check(
+      "a row without a description shows the story's opening line, credited to the character",
+      new RegExp(`${CHAR_NAME}: </span>anon opener`).test(anonRow) && !anonRow.includes("anon reply"),
+      "opening line missing, uncredited, or the user's line was used",
+    );
+    check(
+      "a zero fork count is dropped under Trending",
+      !/\b0 forks</.test(anonRow),
+      "a bare zero rendered",
+    );
+    {
+      // …but the metric the list is SORTED by always renders, zero included.
+      const viewed = await fetch(`${BASE}/s?sort=viewed`).then((r) => r.text());
+      check(
+        "sort=viewed renders the view count on every row, zero included",
+        /\b\d+ views?</.test(rowAfter(viewed, ANON_TITLE)) && /\b\d+ views?</.test(rowAfter(viewed, TITLE_A)),
+        "an emphasized metric was dropped",
+      );
+    }
     const badSort = await fetch(`${BASE}/s?sort=garbage`, { redirect: "manual" });
     check("bad ?sort= falls back instead of erroring", badSort.status === 200, `status ${badSort.status}`);
   }
