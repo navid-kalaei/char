@@ -42,25 +42,27 @@ const STATS: { key: StoryMetric; Icon: typeof Heart; one: string; many: string }
  * wording everywhere. Zero-dropped, as everywhere in the app — EXCEPT the
  * metric that ordered the list (`emphasis`), which always shows, zero
  * included, in the foreground: a list sorted by views must show the views.
- * Messages always show (a published chat has at least one). Icons are the
- * shared lucide set with the words for assistive tech, not dingbats.
+ * Messages always show when given (a published chat has at least one); a
+ * surface whose message count lives elsewhere (the chats list's published
+ * line) simply omits it. Icons are the shared lucide set with the words for
+ * assistive tech, not dingbats.
  */
 export function StoryStats({
-  viewCount,
-  forkCount,
+  viewCount = 0,
+  forkCount = 0,
   messageCount,
   reactionCount = 0,
   emphasis = null,
   className,
 }: {
-  viewCount: number;
-  forkCount: number;
-  messageCount: number;
+  viewCount?: number;
+  forkCount?: number;
+  messageCount?: number;
   reactionCount?: number;
   emphasis?: StoryMetric | null;
   className?: string;
 }) {
-  const values: Record<StoryMetric, number> = {
+  const values: Record<StoryMetric, number | undefined> = {
     reactions: reactionCount,
     views: viewCount,
     forks: forkCount,
@@ -75,6 +77,7 @@ export function StoryStats({
     >
       {STATS.map(({ key, Icon, one, many }) => {
         const n = values[key];
+        if (n === undefined) return null;
         if (n === 0 && key !== "messages" && key !== emphasis) return null;
         const label = `${n} ${n === 1 ? one : many}`;
         return (
