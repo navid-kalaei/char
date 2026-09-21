@@ -27,6 +27,10 @@ interface CharacterPortraitProps {
    *  function receives the gallery index on screen, so the action can be about
    *  THAT image ("Use this portrait"). */
   lightboxAction?: React.ReactNode | ((index: number) => React.ReactNode);
+  /** Above-the-fold artwork (a page's hero): fetch it with the document rather
+   *  than lazily. The default suits a grid of cards; an LCP image that waits
+   *  for the lazy pass is a measurable regression on a public page. */
+  eager?: boolean;
   /** Controlled lightbox — lets a control OUTSIDE the artwork (the Ready card's
    *  candidate strip) open the same viewer. Pair it with a controlled
    *  `gallery.index` to open ON a chosen image: the viewer reads that index
@@ -47,6 +51,7 @@ export function CharacterPortrait({
   className,
   reserveActionSlot = false,
   gallery,
+  eager = false,
   lightboxAction,
   lightboxOpen,
   onLightboxOpenChange,
@@ -85,7 +90,8 @@ export function CharacterPortrait({
             // only reserves the ratio before the bytes land (no CLS).
             width={768}
             height={1024}
-            loading="lazy"
+            loading={eager ? "eager" : "lazy"}
+            fetchPriority={eager ? "high" : undefined}
             onError={() => setErrored(true)}
             className="h-full w-full object-cover object-top transition-transform duration-300 group-hover/portrait:scale-[1.03]"
           />
