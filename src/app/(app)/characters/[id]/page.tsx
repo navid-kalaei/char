@@ -14,6 +14,8 @@ import { CharacterImageLibrary } from "@/components/images/image-library";
 import { cheapestImageMicro } from "@/components/images/price";
 import { getPublicImageCatalog } from "@/lib/images/image-catalog";
 import { publicCharacterForLineage } from "@/lib/community/published-images";
+import { avatarIsGenerated } from "@/lib/community/published-characters";
+import { remixSourceForLineage } from "@/lib/community/remix";
 import { characterUrl } from "@/lib/community/urls";
 import { EditCharacterForm } from "../character-form";
 
@@ -45,7 +47,7 @@ export default async function EditCharacterPage(props: {
   // getCharacterById sets `id` to the lineageId — the key the lorebook junction and
   // the inference path both use. Derive the lore view + current version number on
   // the server (not a client effect).
-  const [loreView, history, landing, imageModels] = await Promise.all([
+  const [loreView, history, landing, imageModels, avatarGenerated] = await Promise.all([
     characterLoreView(userId, character.id),
     listCharacterHistory(userId, lineageId),
     // Slice 5c: the strip's Publish action needs to know whether this character
@@ -54,6 +56,11 @@ export default async function EditCharacterPage(props: {
     // §03's empty state names the price floor; it comes off the live roster so a
     // roster edit can't leave stale money in the copy.
     getPublicImageCatalog(),
+    // §10.2 for the portrait controls: the same predicate the publish route
+    // refuses on, so the editor's "uploaded" note and the gate never disagree.
+    remixSourceForLineage(userId, lineageId).then((source) =>
+      avatarIsGenerated(userId, character.avatarHash ?? null, source),
+    ),
   ]);
   const priceFloorMicro = cheapestImageMicro(imageModels);
   const cardInput = characterToCardInput(character);
@@ -82,6 +89,9 @@ export default async function EditCharacterPage(props: {
         initial={cardInput}
         initialAvatarUrl={character.avatarPath}
         initialAvatarFocalY={character.avatarFocalY ?? null}
+        // Uploads are locked on the creator's OWN live publication (the save
+        // route refuses them too); a holder's clone is still private-only.
+        portrait={{ uploadLocked: landing?.own === true, generated: avatarGenerated }}
         baseCardId={character.cardId}
         currentVersion={currentVersion}
         // Data, not JSX — the form renders the lore + library rows itself (see

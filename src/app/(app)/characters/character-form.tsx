@@ -23,8 +23,9 @@ import { ReviewFields } from "./character-review-fields";
 import { CharacterHistory } from "./character-history";
 import { CharacterImageLibrary } from "@/components/images/image-library";
 import { CHARACTERS_PATH } from "@/lib/app-urls";
-import { characterApi } from "@/lib/api-urls";
-import { CharacterSaveResponseSchema } from "@/lib/validators";
+import { characterApi, imageAvatarApi } from "@/lib/api-urls";
+import { CharacterAvatarAppliedSchema, CharacterSaveResponseSchema } from "@/lib/validators";
+import { AvatarGenerationModal } from "@/components/images/avatar-generation-modal";
 import {
   AvatarFocalResponseSchema,
   DEFAULT_AVATAR_FOCAL_Y,
@@ -37,6 +38,7 @@ export function EditCharacterForm({
   initial,
   initialAvatarUrl,
   initialAvatarFocalY,
+  portrait,
   baseCardId,
   currentVersion,
   lore,
@@ -50,6 +52,16 @@ export function EditCharacterForm({
   initialAvatarUrl: string | null;
   /** Saved focal point for the chat room's art crops (null = default). */
   initialAvatarFocalY: number | null;
+  /**
+   * The portrait controls' policy, server-derived. `uploadLocked`: the
+   * character has the creator's own live public page, so the portrait is
+   * generated on Char (§10.2) and the upload control is gone — the save route
+   * refuses an upload for it too. `generated`: whether the CURRENT portrait
+   * passes §10.2; false shows the "uploaded" note and lets the picker explain
+   * the rule (and seed from that portrait) instead of surprising the user at
+   * publish time.
+   */
+  portrait: { uploadLocked: boolean; generated: boolean };
   /** The snapshot this edit is based on (optimistic concurrency). */
   baseCardId: string;
   /** Current version number, for the "Saves as version {n+1}" note. Null → omit it. */
@@ -71,6 +83,11 @@ export function EditCharacterForm({
   // portrait is this screen's visual anchor, so degrade to the initials fallback
   // instead of rendering a broken image.
   const [avatarFailed, setAvatarFailed] = useState(false);
+  // The generate/pick picker (the same §10.2 modal the publish flows mount).
+  const [pickerOpen, setPickerOpen] = useState(false);
+  // §10.2 as the form knows it: server-derived at mount, true once a generated
+  // portrait is applied, false again the moment a fresh upload is staged.
+  const [avatarGenerated, setAvatarGenerated] = useState(portrait.generated);
   // Where the face sits (audit M1). Saved with the form but NOT a version: the
   // PATCH writes the lineage, so moving the crop never bumps chats' "v7 is
   // available" banner. `savedFocalY` is what the server holds.
@@ -127,6 +144,7 @@ export function EditCharacterForm({
   function replaceAvatar(file: File) {
     setAvatarFile(file);
     setAvatarFailed(false);
+    setAvatarGenerated(false);
     setDirty(true);
     setSuccess(null);
     const reader = new FileReader();
@@ -278,25 +296,104 @@ export function EditCharacterForm({
               {initials}
             </AvatarFallback>
           </Avatar>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            className="hidden"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) replaceAvatar(f);
-            }}
-          />
           <Button
             type="button"
             variant="outline"
             size="sm"
             className="sm:w-full"
-            onClick={() => fileInputRef.current?.click()}
+            onClick={() => setPickerOpen(true)}
           >
-            Replace image…
+            Generate or pick…
           </Button>
+          {portrait.uploadLocked ? (
+            // The upload control is gone, and the note says why in one line —
+            // the server refuses the upload too (`avatar_locked`).
+            <p className="text-[11px] leading-snug text-muted-foreground">
+              {form.name.trim() || "This character"} is public, so its portrait is made on Char.
+            </p>
+          ) : (
+            <>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) replaceAvatar(f);
+                }}
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="sm:w-full"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                Upload image…
+              </Button>
+              {!avatarGenerated && avatarPreview && !avatarFailed ? (
+                // Said here, where the upload happens, rather than at publish
+                // time: an uploaded portrait stays private.
+                <p className="text-[11px] leading-snug text-muted-foreground">
+                  Uploaded portrait — fine privately. Publishing needs one made on Char.
+                </p>
+              ) : null}
+            </>
+          )}
+          <AvatarGenerationModal
+            open={pickerOpen}
+            onClose={() => setPickerOpen(false)}
+            subject={{
+              kind: "character",
+              ref: lineageRef,
+              name: form.name.trim() || "this character",
+              description: form.description,
+              personality: form.personality,
+              tags: form.tags.join(", "),
+            }}
+            title={`A portrait for ${form.name.trim() || "this character"}`}
+            portrait={
+              avatarPreview && !avatarFailed ? { url: avatarPreview, uploaded: !avatarGenerated } : undefined
+            }
+            onApply={async (image) => {
+              // The §10.3 crossover: bytes copied into the avatar store as a NEW
+              // card snapshot — so the form's concurrency base advances to it,
+              // exactly as a save would, and a staged upload is superseded.
+              let applied;
+              try {
+                applied = await apiSend(
+                  "POST",
+                  imageAvatarApi(image.id),
+                  { characterRef: lineageRef },
+                  CharacterAvatarAppliedSchema,
+                );
+              } catch (err) {
+                if (err instanceof ApiError && err.status === 409) {
+                  setConflict(true);
+                  throw new Error("This character changed in another tab — review History, then try again.");
+                }
+                throw err;
+              }
+              setAvatarFile(null);
+              setAvatarPreview(applied.avatarUrl);
+              setAvatarFailed(false);
+              setAvatarGenerated(true);
+              setBase(applied.cardId);
+              if (applied.version != null) setShownVersion(applied.version);
+              setSavedAt((n) => n + 1);
+              setError(null);
+              const pending = dirty ? " Your other edits are still unsaved." : "";
+              setSuccess(
+                applied.changed
+                  ? applied.version != null
+                    ? `Portrait set — saved as version ${applied.version}.${pending}`
+                    : `Portrait set.${pending}`
+                  : "That image is already the portrait.",
+              );
+              router.refresh();
+            }}
+          />
           {avatarPreview && !avatarFailed ? (
             <div className="space-y-1.5 pt-1">
               <label htmlFor="edit-focal-y" className="text-xs font-medium">

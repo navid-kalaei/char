@@ -18,6 +18,7 @@ import { normalizeCharacterCard, CharacterCardInputSchema, cardBodyError } from 
 import { archiveCharacter, restoreCharacter } from "@/lib/characters/character-archive";
 import { LineageNotFoundError } from "@/lib/characters/character-store";
 import { readValidatedImage } from "@/lib/image-validation";
+import { publishedStateForLineage } from "@/lib/characters/published-catalog";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -108,6 +109,22 @@ export const PUT = withUser(async (req, { params }: Ctx, userId) => {
   const avatarField = form.get("avatar");
   let avatar: File | null = null;
   if (avatarField instanceof File && avatarField.size > 0) {
+    // A PUBLISHED character's portrait is generated on Char (§10.2): an upload
+    // here could never go public and would only surface as a refusal at the
+    // next republish, so it is refused at the door — the editor hides the
+    // upload control for the same reason; this is the server's half. Live
+    // publications only: a removed one can never republish, an archived one
+    // is an admin matter.
+    const published = await publishedStateForLineage(userId, lineageId);
+    if (published && !published.removed && !published.archived) {
+      return NextResponse.json(
+        {
+          error: "This character is public, so its portrait is generated on Char — pick or generate one instead of uploading.",
+          code: "avatar_locked",
+        },
+        { status: 422 },
+      );
+    }
     // Enforce the size cap (413) AND that it's really an image (415) — the bytes
     // are re-read from the File inside updateCharacterCard (a Blob re-reads fine).
     const valid = await readValidatedImage(avatarField, MAX_AVATAR_BYTES);

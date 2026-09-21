@@ -60,6 +60,11 @@ export type PublishImageResult =
 export interface PublicCharacterLanding {
   publicId: string;
   imagesAllowed: boolean;
+  /** The CREATOR's own live publication (vs. a holder's clone of someone
+   *  else's). The editor locks portrait uploads on an own publication: a
+   *  public character's portrait is generated here (§10.2), and an upload
+   *  would only be a surprise at the next republish. */
+  own: boolean;
 }
 
 /**
@@ -83,9 +88,9 @@ export async function publicCharacterForLineage(
   const lineage = await getLineage(userId, lineageId);
   if (!lineage) return null;
   const own = (await livePublishedByLineage(userId)).get(lineageId);
-  if (own) return { publicId: own.publicId, imagesAllowed: true };
+  if (own) return { publicId: own.publicId, imagesAllowed: true, own: true };
   const held = await publishedCharacterForCard(lineage.currentCardId);
-  return held ? { publicId: held.publicId, imagesAllowed: held.allowImageGeneration } : null;
+  return held ? { publicId: held.publicId, imagesAllowed: held.allowImageGeneration, own: false } : null;
 }
 
 export async function publishImage(userId: string, imageRef: string): Promise<PublishImageResult> {
