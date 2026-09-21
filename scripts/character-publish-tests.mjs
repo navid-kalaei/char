@@ -483,6 +483,39 @@ async function run(pool) {
     const ok = await publish(owner, lineageId);
     check("200 once the avatar is platform-generated", ok.status === 200, `got ${ok.status}`);
     check("the response carries seq 1", ok.body.seq === 1, JSON.stringify(ok.body));
+
+    // The editor's upload lock, server half: a PUBLISHED character refuses an
+    // uploaded portrait at the door (it could never go public — §10.2), while
+    // the same save without one still lands.
+    {
+      const ref = await shortIdOf(pool, "character_lineage", lineageId);
+      const baseCardId = (
+        await pool.query(`SELECT current_card_id FROM character_lineage WHERE id = $1`, [lineageId])
+      ).rows[0]?.current_card_id;
+      const withUpload = new FormData();
+      withUpload.set("payload", JSON.stringify({ name: `Imported ${RUN}`, description: "x" }));
+      withUpload.set("baseCardId", baseCardId);
+      withUpload.set("avatar", new Blob([Buffer.from("not-even-a-png")], { type: "image/png" }), "a.png");
+      const locked = await owner.fetch(`/api/characters/${ref}`, { method: "PUT", body: withUpload });
+      const lockedBody = await locked.json().catch(() => ({}));
+      check(
+        "🔒 422 avatar_locked — a published character refuses an UPLOADED portrait (before validation)",
+        locked.status === 422 && lockedBody.code === "avatar_locked" && /generated on Char/i.test(lockedBody.error ?? ""),
+        `got ${locked.status} ${JSON.stringify(lockedBody)}`,
+      );
+      const unchangedCard = (
+        await pool.query(`SELECT current_card_id FROM character_lineage WHERE id = $1`, [lineageId])
+      ).rows[0]?.current_card_id;
+      check("…and nothing was written", unchangedCard === baseCardId);
+      // The same request WITHOUT an upload gets PAST the lock: a stale base is
+      // the save path's own 409 — reached, and nothing written (this fixture's
+      // versions are asserted further down, so the proof must not mutate it).
+      const textOnly = new FormData();
+      textOnly.set("payload", JSON.stringify({ name: `Imported ${RUN}`, description: "edited, portrait untouched" }));
+      textOnly.set("baseCardId", `stale-${RUN}`);
+      const past = await owner.fetch(`/api/characters/${ref}`, { method: "PUT", body: textOnly });
+      check("…the lock is about the UPLOAD: without one the save path is reached (stale base → 409)", past.status === 409, `got ${past.status}`);
+    }
     check(
       "the response URL is the canonical slugged /c/ path",
       typeof ok.body.url === "string" && ok.body.url.startsWith(`/c/${ok.body.publicId}/seraphine-`),

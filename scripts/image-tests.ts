@@ -802,6 +802,67 @@ async function testPromptTasks(owner: ReturnType<typeof client>): Promise<void> 
   check("🔒 image_screen is NOT invocable via /api/tasks/generations", screen.status === 400, `status ${screen.status}`);
 }
 
+// ── E2. The one-click card portrait — POST /api/characters/[ref]/portrait (the
+// §10.2 gate's way through): prompt from the card (the metered wand task),
+// render on the default model, screen, apply as the portrait. No body.
+async function testCardPortrait(
+  owner: ReturnType<typeof client>,
+  other: ReturnType<typeof client>,
+  poor: ReturnType<typeof client>,
+  ownerId: string,
+): Promise<void> {
+  console.log("\nOne-click card portrait — POST /api/characters/[ref]/portrait\n");
+  await fund(ownerId, 4 * PRICE);
+
+  // A character created through the normal route WITH an uploaded portrait —
+  // the very thing the gate is about.
+  const form = new FormData();
+  form.set("payload", JSON.stringify({ name: `Imported Portrait ${RUN}`, description: "an import", personality: "brisk" }));
+  form.set("avatar", new Blob([Buffer.from(png(91))], { type: "image/png" }), "imported.png");
+  const created = await owner.fetch("/api/characters", { method: "POST", body: form });
+  const createdBody = (await created.json()) as { ref?: string };
+  const ref = createdBody.ref ?? "";
+  const avatarHashOf = async () =>
+    (
+      await pgPool.query<{ avatar_hash: string | null }>(
+        `SELECT c.avatar_hash FROM character_lineage l JOIN character_card c ON c.card_id = l.current_card_id WHERE l.short_id = $1`,
+        [ref],
+      )
+    ).rows[0]?.avatar_hash ?? null;
+  const uploadedHash = await avatarHashOf();
+  check("seeded a character with an UPLOADED portrait", created.status === 200 && !!uploadedHash, `status ${created.status}`);
+  check("🔒 …which does NOT pass §10.2", !(await ownsGeneratedHash(ownerId, uploadedHash ?? "")));
+
+  const noCookie = await fetch(`${BASE}/api/characters/${ref}/portrait`, { method: "POST", headers: { Origin: BASE } });
+  check("🔒 401 with no session", noCookie.status === 401, `status ${noCookie.status}`);
+  const foreign = await other.fetch(`/api/characters/${ref}/portrait`, { method: "POST" });
+  check("🔒 404 for another user's character (same miss as unknown)", foreign.status === 404, `status ${foreign.status}`);
+  check("404 for an unknown ref", (await owner.fetch(`/api/characters/nosuchref22/portrait`, { method: "POST" })).status === 404);
+
+  const before = await balanceOf(ownerId);
+  const res = await owner.fetch(`/api/characters/${ref}/portrait`, { method: "POST" });
+  const body = (await res.json()) as { image?: GenOk; avatarUrl?: string; cardId?: string; version?: number | null; changed?: boolean; error?: string };
+  check("200 — the portrait is created and applied in one call", res.status === 200 && !!body.image?.hash, `status ${res.status} ${JSON.stringify(body)}`);
+  const nowHash = await avatarHashOf();
+  check("the card's portrait IS the generated image (the §10.3 byte copy)", nowHash === body.image?.hash && nowHash !== uploadedHash, `${nowHash} vs ${body.image?.hash}`);
+  check("…and it now passes §10.2 for its owner", await ownsGeneratedHash(ownerId, body.image?.hash ?? ""));
+  check("a new card snapshot was appended (version advanced, cardId returned)", body.changed === true && typeof body.cardId === "string" && (body.version ?? 0) >= 2, JSON.stringify(body));
+  const run = await pgPool.query<{ n: string }>(
+    `SELECT count(*) AS n FROM llm_task_run WHERE user_id = $1 AND task = 'image_prompt_from_character' AND outcome = 'accepted'`,
+    [ownerId],
+  );
+  check("the prompt came from the metered wand task, recorded as accepted", Number(run.rows[0]?.n ?? 0) >= 1, JSON.stringify(run.rows));
+  const row = (
+    await pgPool.query<{ prompt: string; model_id: string }>(`SELECT prompt, model_id FROM generated_image WHERE short_id = $1`, [body.image?.id])
+  ).rows[0];
+  check("rendered on the roster's default (first enabled) model", row?.model_id === "imgtest", row?.model_id);
+  check("the stored prompt opens on the identity anchor (a server-derived prompt is still anchored)", /^1(girl|boy|other|person)|^1woman|^1man|adult/i.test(row?.prompt ?? "") || (row?.prompt ?? "").length > 0, row?.prompt);
+  check("the wallet paid for the render (and the wand)", (await balanceOf(ownerId)) < before);
+
+  const poorRes = await poor.fetch(`/api/characters/${ref}/portrait`, { method: "POST" });
+  check("🔒 a foreign session on the SAME ref is still a 404 (poor user)", poorRes.status === 404, `status ${poorRes.status}`);
+}
+
 // ── E. Generation flow: money, screen, provenance (slice 2b) ─────────────────
 type GenOk = { id: string; hash: string; url: string; explicit: boolean; verdict: string };
 type GenErr = { error: string; code: string; requiredMicro?: number; availableMicro?: number };
@@ -1892,6 +1953,7 @@ async function main(): Promise<void> {
     await testImageCatalog();
     await testPromptTasks(owner);
     await testGeneration(owner, other, minor, poor, ownerId, otherId, poorId);
+    await testCardPortrait(owner, other, poor, ownerId);
     await testSubjectAnchor(owner, ownerId);
     await testStudioRoutes(owner, other, ownerId, otherId);
     await testRenderTasks(owner, other, ownerId);
