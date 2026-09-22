@@ -171,6 +171,37 @@ defaults). Remaining operator config, none blocking the deploy:
   + G1–G3 changes. Run once before the next prod deploy.
 - **B3 — Restricted Stripe key (`rk_`) + API IP allowlist** — still open on the
   operator backlog.
+- **B4 — Unspent credit on account deletion (policy decided 2026-09-22, NOT
+  built — ⚠ careful).** Today nothing happens to the balance: the wallet
+  survives as a financial record (`account-cleanup.ts`), and the deletion
+  receipt (`deletionReceiptEmail`) tells the user to reply for a refund, which
+  the operator does by hand in Stripe — the `charge.refunded` webhook already
+  claws the wallet back, so a dashboard refund lands in the ledger correctly.
+  **The policy to build against:**
+  - *Purchased* credit (`payment_topup`) refunds to the **original payment
+    instrument only** — never another card, never a payout. A
+    top-up → delete → "refund me elsewhere" loop is card-testing laundry;
+    refund-to-source makes it pointless. *Promo/bonus* credit forfeits.
+    *NOWPayments crypto* top-ups have no trustworthy refund API → manual only.
+  - Limits, stated to the user BEFORE they confirm: Stripe's refund window
+    (~180 days from the charge), a floor of about **$1** (Stripe keeps its
+    processing fee on a refund, so refunding cents costs more than the cents),
+    and never more than purchased-net-of-spend (FIFO).
+  - The delete dialog (`settings/account/account-form.tsx`) must show the
+    split ("$4.20 — $4.20 purchased, $0 bonus") and a default-on *"Refund to my
+    original payment method"* checkbox; when nothing is refundable it says
+    which limit and why. A user who deletes with money on the table must
+    have been **told**.
+  - Ship order: (1) the dialog + `refundRequested`/amount on the
+    `deleted_account_audit` tombstone, refunds still manual; (2) automate
+    `refunds.create` at deletion (idempotent on the user id) only when volume
+    justifies it.
+  - **Blocker first:** `src/app/terms/page.tsx` has NO clause on prepaid
+    credit or refunds, while the top-up receipt and the deletion receipt both
+    promise "refund in full, no questions asked". A card-network dispute reads
+    the ToS, not the email — wrong way round for a payments business. Add a
+    "Prepaid credit" clause (refund-to-source, promos non-refundable, the
+    floor, the window) before the dialog makes the promise formal.
 
 ## Observability
 
