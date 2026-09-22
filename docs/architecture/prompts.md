@@ -91,6 +91,42 @@ Rules that follow:
 **Not retroactive.** Summaries and extracted entities written before this fix
 still contain "User"; only new writes carry the resolved name.
 
+### The card's desire block — Into / Not into (2026-09-21)
+
+A character's kinks, turn-ons and turn-offs are structured card data,
+`data.extensions.desire = { kinks, turnOns, turnOffs }` (`CharacterDesire` in
+`characters/character-card.ts`, the same "absent, not empty" extension rule as
+`identity`). They used to exist only in the creator's build blueprint
+(`creator_cast_member.blueprint.desire`), so no sheet could show them, an
+imported or hand-made character never had them, and a rerolled personality
+could quietly drop the one paragraph that carried them. Now:
+
+- **Born from the blueprint** at the identity write in `creator-build.ts`
+  (`kinks/turn_ons/turn_offs` → the card), editable in the character editor
+  (`Into / not into`, `PhraseChips`), round-tripped by `characterToCardInput`,
+  and validated by `CharacterCardInputSchema` at every card boundary (editor
+  PUT, the cast sheet's card PATCH, birth) — ≤ 12 phrases of ≤ 120 chars each.
+- **Shown** by ONE component, `components/characters/desire-chips.tsx`
+  (`Into` = kinks ∪ turn-ons, `Not into` = turn-offs), on the chat room's
+  character sheet and on the cast card (always visible, not behind "read more").
+  Whitelisted deliberately: on an adult platform this is sheet content.
+- **Stated to the model as data**: `prompt-composer.ts` emits a
+  `"<name>'s desires"` block after the personality, in the STABLE head (same
+  cache side as the other card blocks), `Into: …` / `Not into (limits, never
+  crossed): …`, templated. Not shrinkable — short and fixed-size. Measured with
+  `npm run prompt:ab -- --n 8` on a real turn (DeepSeek V4 Pro via BaseTen):
+  0/8 empties, 0/8 leaks, all `finish=stop`.
+- **Screened on publish**: `screenableCardText` adds `Into:` / `Not into:`
+  lines, so the publish screen judges them with the rest of the card.
+
+Not done here: the import sanitizer (`card-sanitizer.ts`) keeps only SCALAR
+extensions, so a re-imported export drops `desire` exactly as it drops
+`identity` today; and the public `/c/[id]` page does not render the block yet.
+Guards: `character-card.test.ts` (schema + normaliser),
+`prompt-composer.desire.test.ts`, `character-sheet.test.tsx`,
+`creator-cast.test.tsx`, and `test:creator-build` ("the blueprint's desire
+lists ride the desire extension").
+
 ### Placeholder repair on the card write path
 
 Creator templates ask the model to emit `{{user}}` / `{{char}}` *literally*, and
