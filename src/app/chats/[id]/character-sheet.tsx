@@ -10,6 +10,8 @@ import { FadeInImage } from "@/components/fade-in-image";
 import { useDialogChrome } from "@/lib/hooks/use-dialog-chrome";
 import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
 import { cn } from "@/lib/utils";
+import { DesireChips } from "@/components/characters/desire-chips";
+import type { CharacterDesire } from "@/lib/characters/character-card";
 
 /** The curated character sheet payload — deliberately a WHITELIST. Prompt-side
  * fields (first message, greetings, example dialogs, system prompt, post-history
@@ -24,6 +26,10 @@ export interface CharacterSheetData {
   /** Personality, templated for display ("" hides it). */
   personality: string;
   scenario: string;
+  /** Kinks / turn-ons / turn-offs (`data.extensions.desire`); undefined when
+   *  the card has none. Whitelisted on purpose: on an adult platform "what
+   *  are they into, what won't they do" is sheet content, not prompt-side. */
+  desire: CharacterDesire | undefined;
   /** Lorebooks actually active for this chat's character. */
   lorebooks: { id: string; name: string; enabledEntryCount: number }[];
   editHref: string;
@@ -156,6 +162,11 @@ export function CharacterSheet({
               <p className="whitespace-pre-wrap">{data.scenario}</p>
             </SheetSection>
           ) : null}
+
+          {/* Into / Not into — the component owns its two labels, so it is not
+              wrapped in a SheetSection (a third "Desire" heading over "Into"
+              would read as two titles for one block). */}
+          <DesireChips desire={data.desire} />
 
           <SheetSection title="World">
             {data.lorebooks.length === 0 ? (

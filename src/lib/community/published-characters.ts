@@ -201,6 +201,10 @@ function screenableCardText(character: Character): string {
     ["Example dialogue", character.messageExample],
     ["Creator notes", character.creatorNotes],
     ["Tags", character.tags.join(", ") || undefined],
+    // `data.extensions.desire` goes public on the sheet like any other field,
+    // so the screen reads it too.
+    ["Into", [...(character.desire?.kinks ?? []), ...(character.desire?.turnOns ?? [])].join(", ") || undefined],
+    ["Not into", character.desire?.turnOffs.join(", ") || undefined],
   ];
   return parts
     .filter((p): p is [string, string] => Boolean(p[1]))

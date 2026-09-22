@@ -59,6 +59,7 @@ const props: React.ComponentProps<typeof ChatPanel> = {
     description: "Keeps the light at Skerry Point.",
     personality: "",
     scenario: "Letter 848 arrived.",
+    desire: undefined,
     lorebooks: [],
     editHref: "/characters/k8u8tjrpe38j/edit",
   },

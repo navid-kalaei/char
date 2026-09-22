@@ -26,6 +26,7 @@ import {
 import { Field, GreetingsSection, SamplingSection } from "./character-form-sections";
 import { CreatorField } from "./creator-field";
 import { TagChipEditor } from "./tag-chips";
+import { PhraseChips } from "./phrase-chips";
 
 /** A shared `<details>` disclosure matching the design's `▸ Section` rows. */
 export function Disclosure({
@@ -107,6 +108,37 @@ export function ReviewFields({
           </span>
         </span>
         <TagChipEditor tags={form.tags} onChange={(t) => update("tags", t)} />
+      </div>
+
+      {/* Into / Not into (`data.extensions.desire`) — shown on the chat sheet
+          and the cast card, stated to the model as data. Three lists, one
+          field: the reader sees kinks + turn-ons as "Into". An all-empty block
+          normalises to absent on save. */}
+      <div className="space-y-3">
+        <span className="text-sm font-medium">
+          Into / not into{" "}
+          <span className="text-xs font-normal text-muted-foreground">
+            · optional · short phrases, shown on their sheet and told to the model
+          </span>
+        </span>
+        <PhraseChips
+          label="Kinks"
+          value={form.desire?.kinks ?? []}
+          onChange={(kinks) => update("desire", { kinks, turnOns: form.desire?.turnOns ?? [], turnOffs: form.desire?.turnOffs ?? [] })}
+          placeholder="Kinks — Enter to add"
+        />
+        <PhraseChips
+          label="Turn-ons"
+          value={form.desire?.turnOns ?? []}
+          onChange={(turnOns) => update("desire", { kinks: form.desire?.kinks ?? [], turnOns, turnOffs: form.desire?.turnOffs ?? [] })}
+          placeholder="Turn-ons — Enter to add"
+        />
+        <PhraseChips
+          label="Turn-offs"
+          value={form.desire?.turnOffs ?? []}
+          onChange={(turnOffs) => update("desire", { kinks: form.desire?.kinks ?? [], turnOns: form.desire?.turnOns ?? [], turnOffs })}
+          placeholder="Turn-offs / limits — Enter to add"
+        />
       </div>
 
       <Disclosure

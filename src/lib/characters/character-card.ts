@@ -78,6 +78,21 @@ export interface CharacterIdentity {
   hook: string;
 }
 
+/**
+ * What the character is into and what they will not do
+ * (`data.extensions.desire`). An EXTENSION like `identity`, for the same
+ * reason. Born from the build blueprint's `desire.kinks/turn_ons/turn_offs`
+ * (creator-build.ts) and editable afterwards; before this the lists lived only
+ * in the blueprint row, so the sheets could not show them and a reroll or an
+ * edit could silently lose them. Short phrases, never prose. `turnOffs` are
+ * the limits the prompt states as never crossed.
+ */
+export interface CharacterDesire {
+  kinks: string[];
+  turnOns: string[];
+  turnOffs: string[];
+}
+
 export interface CharacterCardInput {
   name: string;
   description: string;
@@ -103,7 +118,15 @@ export interface CharacterCardInput {
   /** Structured age/pronouns/hook; undefined = none recorded (pre-creator-v2
    *  cards, imports without the extension). */
   identity?: CharacterIdentity;
+  /** Kinks / turn-ons / turn-offs; undefined = none recorded. */
+  desire?: CharacterDesire;
 }
+
+/** One phrase of a desire list — "confined spaces", "being called by his
+ *  name" — and the list's ceiling. Mirrors the blueprint's own list shape. */
+export const DESIRE_PHRASE_MAX_CHARS = 120;
+export const DESIRE_LIST_MAX = 12;
+const desireList = z.array(z.string().max(DESIRE_PHRASE_MAX_CHARS, `each entry ≤ ${DESIRE_PHRASE_MAX_CHARS} characters`)).max(DESIRE_LIST_MAX, `at most ${DESIRE_LIST_MAX} entries`);
 
 const DEPTH_PROMPT_DEPTH_DEFAULT = 4;
 const TALKATIVENESS_DEFAULT = 0.5;
@@ -179,6 +202,13 @@ export const CharacterCardInputSchema = z.object({
       hook: cappedText("Hook").optional(),
     })
     .optional(),
+  desire: z
+    .object({
+      kinks: desireList.optional(),
+      turnOns: desireList.optional(),
+      turnOffs: desireList.optional(),
+    })
+    .optional(),
 });
 
 /** The validated, still-un-normalised card body (schema output). Every field
@@ -221,7 +251,38 @@ export function emptyCharacterCard(): CharacterCardInput {
     depthPrompt: emptyDepthPrompt(),
     sampling: undefined,
     identity: undefined,
+    desire: undefined,
   };
+}
+
+/** Trim, de-duplicate and cap one desire list. */
+function desirePhrases(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const v of raw) {
+    if (typeof v !== "string") continue;
+    const s = v.trim().slice(0, DESIRE_PHRASE_MAX_CHARS);
+    const key = s.toLowerCase();
+    if (!s || seen.has(key)) continue;
+    seen.add(key);
+    out.push(s);
+    if (out.length >= DESIRE_LIST_MAX) break;
+  }
+  return out;
+}
+
+/** Trim a desire block, dropping it entirely when every list is empty — the
+ *  same "absent, not empty" rule as `identity`, so a card that never had one
+ *  round-trips byte-identical through export. */
+export function normalizeCharacterDesire(
+  raw: { kinks?: unknown; turnOns?: unknown; turnOffs?: unknown } | undefined,
+): CharacterDesire | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const kinks = desirePhrases(raw.kinks);
+  const turnOns = desirePhrases(raw.turnOns);
+  const turnOffs = desirePhrases(raw.turnOffs);
+  return kinks.length || turnOns.length || turnOffs.length ? { kinks, turnOns, turnOffs } : undefined;
 }
 
 /** Trim an identity block, dropping it entirely when every field is blank —
@@ -292,5 +353,6 @@ export function normalizeCharacterCard(
     },
     sampling: clampCharacterSampling(raw.sampling),
     identity: normalizeCharacterIdentity(raw.identity),
+    desire: normalizeCharacterDesire(raw.desire),
   };
 }

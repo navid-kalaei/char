@@ -3,7 +3,7 @@
 // sheet on mobile. Its payload is a whitelist, its label carries the name, and
 // the footer keeps the editor as the full-page door.
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CharacterSheet, type CharacterSheetData } from "./character-sheet";
 
@@ -26,6 +26,7 @@ const data: CharacterSheetData = {
   description: "Keeps the light at Skerry Point.",
   personality: "Careful and unhurried.",
   scenario: "Letter 848 arrived today.",
+  desire: undefined,
   lorebooks: [],
   editHref: "/characters/k8u8tjrpe38j/edit",
 };
@@ -88,6 +89,28 @@ describe("CharacterSheet", () => {
     viewport(true);
     render(<CharacterSheet data={data} open onClose={vi.fn()} />);
     expect(screen.getByRole("link", { name: "Open in editor →" })).toHaveAttribute("href", data.editHref);
+  });
+
+  it("shows Into / Not into from the card's desire block, and nothing when the card has none", () => {
+    viewport(true);
+    const { unmount } = render(<CharacterSheet data={data} open onClose={vi.fn()} />);
+    expect(screen.queryByRole("list", { name: "Into" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Not into" })).not.toBeInTheDocument();
+    unmount();
+
+    render(
+      <CharacterSheet
+        data={{ ...data, desire: { kinks: ["confined spaces"], turnOns: ["whispered filth", "confined spaces"], turnOffs: ["cruelty"] } }}
+        open
+        onClose={vi.fn()}
+      />,
+    );
+    // Kinks + turn-ons read as ONE "Into" list, de-duplicated; limits are their own row.
+    const into = screen.getByRole("list", { name: "Into" });
+    expect(within(into).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["confined spaces", "whispered filth"]);
+    expect(within(screen.getByRole("list", { name: "Not into" })).getByText("cruelty")).toBeInTheDocument();
+    // Inside the sheet's masked container (18+ replay invariant).
+    expect(into.closest(".ph-no-capture")).not.toBeNull();
   });
 
   it("renders only whitelisted fields, even if a caller smuggles more in", () => {

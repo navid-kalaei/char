@@ -1836,12 +1836,22 @@ export async function runBuild(build: BuildRow): Promise<void> {
       }
       if (!idDone) {
         const id = blueprint.identity;
+        // The blueprint's sexual spine, promoted to the CARD so the sheets can
+        // show it and an edit/reroll cannot lose it (it used to live only on
+        // this build row). Wholesome builds carry empty kinks and warmth-shaped
+        // turn-ons — the same lists, no branch.
+        const desire = {
+          kinks: blueprint.desire.kinks,
+          turnOns: blueprint.desire.turn_ons,
+          turnOffs: blueprint.desire.turn_offs,
+        };
         const applied = await serialized(() =>
           applyCardStage(userId, lineageId, (i) => ({
             ...i,
             name: id.name,
             tags: id.tags,
             identity: { age: id.age, pronouns: id.pronouns, hook: id.hook },
+            desire,
           })),
         );
         if (!applied) {
@@ -3240,6 +3250,7 @@ export async function getMemberDetail(
       firstMessage: character.firstMessage ?? "",
       alternateGreetings: character.alternateGreetings,
       messageExample: character.messageExample ?? "",
+      desire: character.desire ?? { kinks: [], turnOns: [], turnOffs: [] },
       avatarUrl: character.avatarHash ? character.avatarPath : null,
       avatarHash: character.avatarHash ?? null,
     },

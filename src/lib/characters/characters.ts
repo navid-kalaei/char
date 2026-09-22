@@ -2,6 +2,7 @@ import { createHash } from "crypto";
 import { z } from "zod";
 import type {
   CharacterCardInput,
+  CharacterDesire,
   CharacterIdentity,
   CharacterSampling,
   DepthPrompt,
@@ -10,6 +11,7 @@ import {
   SamplingOverrideSchema,
   clampCharacterSampling,
   normalizeCharacterCard,
+  normalizeCharacterDesire,
   normalizeCharacterIdentity,
   toDepthPromptRole,
 } from "@/lib/characters/character-card";
@@ -96,6 +98,9 @@ export interface Character {
   /** Structured age/pronouns/hook (`data.extensions.identity`, Creator v2 §03);
    *  undefined = none recorded. */
   identity?: CharacterIdentity;
+  /** Kinks / turn-ons / turn-offs (`data.extensions.desire`); undefined = none
+   *  recorded. */
+  desire?: CharacterDesire;
   /** Group-chat eagerness (`data.extensions.talkativeness`, 0–1). Default 0.5. */
   talkativeness: number;
   avatarPath: string;
@@ -189,6 +194,14 @@ const StCharacterEntrySchema = z
                 age: z.string().optional(),
                 pronouns: z.string().optional(),
                 hook: z.string().optional(),
+              })
+              .loose()
+              .optional(),
+            desire: z
+              .object({
+                kinks: z.array(z.string()).optional(),
+                turnOns: z.array(z.string()).optional(),
+                turnOffs: z.array(z.string()).optional(),
               })
               .loose()
               .optional(),
@@ -390,6 +403,7 @@ function toCharacter(entry: StCharacterEntry, archived = false): Character {
       : undefined,
     sampling: clampCharacterSampling(d.extensions?.sampling),
     identity: normalizeCharacterIdentity(d.extensions?.identity),
+    desire: normalizeCharacterDesire(d.extensions?.desire),
     talkativeness: typeof d.extensions?.talkativeness === "number" ? d.extensions.talkativeness : 0.5,
     avatarPath: characterAvatarUrl(id),
     tags: pickTags(d.tags, entry.tags),
@@ -414,6 +428,7 @@ function buildCardJson(input: CharacterCardInput): cstore.CardRecord["card"] {
   // gets the same treatment: absent, not empty.
   const sampling = clampCharacterSampling(input.sampling);
   const identity = normalizeCharacterIdentity(input.identity);
+  const desire = normalizeCharacterDesire(input.desire);
   const data = {
     name: input.name,
     description: input.description,
@@ -439,6 +454,7 @@ function buildCardJson(input: CharacterCardInput): cstore.CardRecord["card"] {
       },
       ...(sampling ? { sampling } : {}),
       ...(identity ? { identity } : {}),
+      ...(desire ? { desire } : {}),
     },
   };
   return {
@@ -505,6 +521,7 @@ export function characterToCardInput(c: Character): CharacterCardInput {
       : undefined,
     sampling: c.sampling,
     identity: c.identity,
+    desire: c.desire,
   });
 }
 

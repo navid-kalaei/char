@@ -128,6 +128,7 @@ function detail(memberRef: string, over: Record<string, unknown> = {}) {
       firstMessage: "The radio crackles.",
       alternateGreetings: [],
       messageExample: "<START>",
+      desire: { kinks: [], turnOns: [], turnOffs: [] },
       avatarUrl: "/img/hash-1",
       avatarHash: "hash-1",
     },
@@ -808,6 +809,24 @@ describe("the Ready card — a character card, not a chat teaser", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "collapse" }));
     expect(screen.queryByText(/Second paragraph/)).not.toBeInTheDocument();
+  });
+
+  it("Into / Not into chips are on the card WITHOUT expanding, and absent when the card has none", () => {
+    wireReadyMaren(
+      withCharacter({ desire: { kinks: ["confined spaces"], turnOns: ["being cornered"], turnOffs: ["cruelty"] } }),
+    );
+    const { unmount } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    const into = screen.getByRole("list", { name: "Into" });
+    expect(within(into).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["confined spaces", "being cornered"]);
+    expect(within(screen.getByRole("list", { name: "Not into" })).getByText("cruelty")).toBeInTheDocument();
+    expect(into.closest(".ph-no-capture")).not.toBeNull();
+    // Not behind the disclosure: the sheet is still collapsed.
+    expect(screen.getByRole("button", { name: "read more" })).toHaveAttribute("aria-expanded", "false");
+    unmount();
+
+    wireReadyMaren();
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.queryByRole("list", { name: "Into" })).not.toBeInTheDocument();
   });
 
   it("offers no 'read more' when the paragraph IS the whole sheet", () => {

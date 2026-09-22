@@ -508,6 +508,16 @@ async function main() {
   const c1 = await chars.getCharacterById(USER_A, b1.lineageId);
   check("card: description landed", Boolean(c1?.description?.includes("fake description")));
   check("card: personality landed", Boolean(c1?.personality?.includes("fake personality")));
+  // The blueprint's desire lists are promoted to the CARD at birth
+  // (`data.extensions.desire`), so the sheets can show them and an edit or a
+  // reroll cannot lose them. The fake blueprint is the wholesome control:
+  // empty kinks, a warmth-shaped turn-on, one limit.
+  check(
+    "card: the blueprint's desire lists ride the desire extension",
+    JSON.stringify(c1?.desire) ===
+      JSON.stringify({ kinks: [], turnOns: ["someone who waits out a silence"], turnOffs: ["being pitied"] }),
+    JSON.stringify(c1?.desire),
+  );
   check("card: story landed in scenario", Boolean(c1?.scenario?.includes("fake story")));
   check("card: first message landed", Boolean(c1?.firstMessage?.includes("fake first message")));
   check("card: exactly the 2 fake alternate greetings", c1?.alternateGreetings.length === 2);

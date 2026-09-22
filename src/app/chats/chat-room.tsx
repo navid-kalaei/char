@@ -281,6 +281,7 @@ export async function ChatRoom({ lineageId, requestedChatId }: ChatRoomProps) {
     description: tmpl(character.description),
     personality: tmpl(character.personality),
     scenario: tmpl(character.scenario),
+    desire: character.desire,
     lorebooks: effectiveLorebooks.map((b) => ({
       id: b.id,
       name: b.name,

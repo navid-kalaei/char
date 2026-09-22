@@ -897,6 +897,12 @@ export const creatorBuildDetailWireSchema = z.object({
     firstMessage: z.string(),
     alternateGreetings: z.array(z.string()),
     messageExample: z.string(),
+    /** `data.extensions.desire` — empty lists when the card has none. */
+    desire: z.object({
+      kinks: z.array(z.string()),
+      turnOns: z.array(z.string()),
+      turnOffs: z.array(z.string()),
+    }),
     avatarUrl: z.string().nullable(),
     /** The chosen-candidate predicate: a rail image is the avatar iff its hash
      *  equals this (the §10.3 byte copy preserves the hash). */

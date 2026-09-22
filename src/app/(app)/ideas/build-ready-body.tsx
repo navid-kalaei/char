@@ -13,6 +13,7 @@
 import { useId, useState } from "react";
 import Link from "next/link";
 import { MessageContent } from "@/components/message-content";
+import { DesireChips } from "@/components/characters/desire-chips";
 import { applyTemplating } from "@/lib/prompts/templating";
 import { cn } from "@/lib/utils";
 import type { CreatorBuildDetailWire } from "@/lib/characters/creator-schema";
@@ -183,6 +184,10 @@ export function BuildReadyBody({
           ) : null}
         </div>
       ) : null}
+      {/* Into / Not into sit OUTSIDE the disclosure — always visible. On an
+          adult platform they are the first thing a reader wants, and chips are
+          short; burying them behind "read more" is the original bug again. */}
+      <DesireChips desire={c.desire} />
       <div className="flex flex-col gap-1.5">
         <span className="font-mono text-[9.5px] uppercase tracking-[0.08em] text-muted-foreground">
           {possessive(c.pronouns)} opening line
