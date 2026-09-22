@@ -1817,7 +1817,12 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     template: [
       BLUEPRINT_EXPANSION_RULE,
       "",
-      'Write TWO sections. (1) "description": the main definition at the top of the character\'s sheet — who they are, what they do, how they carry themselves, the world and situation they live in, what they are to the reader (the frame) and their physical presence (presence.body, in the blueprint\'s own words). Two to four short paragraphs, roughly 150-250 words, concrete and specific (habits, objects, contradictions — never adjective piles), working the canon facts in naturally. (2) "personality": one short paragraph (3 to 5 sentences) capturing temperament, humour, speech habits, what they hide, how the want shows (desire.dynamic, presence.flirt_style, the kinks and turn-ons as behaviour), what they will not do (turn_offs), and how they warm or bristle over time — specific behaviours over trait lists, and not a rewording of the description.',
+      // The description is the field a reader (and every chat turn) reads FIRST,
+      // so the sexual spine has to be IN it, named — not only shown as behaviour
+      // in the personality paragraph. Measured 2026-09-21: an idea asking for
+      // "sexual fetishes" produced five kinks in the blueprint, all of them
+      // carried by the personality, and a description that only hinted.
+      'Write TWO sections. (1) "description": the main definition at the top of the character\'s sheet — who they are, what they do, how they carry themselves, the world and situation they live in, what they are to the reader (the frame), their physical presence (presence.body, in the blueprint\'s own words) and, at any register above wholesome, their standing want and their kinks NAMED PLAINLY in the blueprint\'s own words (desire.want and desire.kinks — a reader of this section alone learns what they are into, never only that "something" is happening to them). Two to four short paragraphs, roughly 150-250 words, concrete and specific (habits, objects, contradictions — never adjective piles), working the canon facts in naturally. (2) "personality": one short paragraph (3 to 5 sentences) capturing temperament, humour, speech habits, what they hide, how the want shows (desire.dynamic, presence.flirt_style, the kinks and turn-ons as behaviour), what they will not do (turn_offs), and how they warm or bristle over time — specific behaviours over trait lists, and not a rewording of the description.',
       "",
       jsonOnly('"description", "personality"'),
       "",

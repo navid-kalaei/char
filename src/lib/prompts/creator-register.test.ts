@@ -38,6 +38,17 @@ describe("the content register reaches every creator template", () => {
       expect(TASK_DEFS[t].template, t).toContain(REGISTER_LEVELS);
   });
 
+  it("the profile names the kinks in the DESCRIPTION, not only as personality behaviour", () => {
+    // 2026-09-21: "some sexual fetishes" built five blueprint kinks that all
+    // landed in the personality paragraph; the description only hinted. The
+    // description is what a reader (and every chat turn) reads first.
+    const t = TASK_DEFS.creator_build_profile.template;
+    const description = t.slice(t.indexOf('(1) "description"'), t.indexOf('(2) "personality"'));
+    expect(description).toContain("desire.kinks");
+    expect(description).toContain("desire.want");
+    expect(description).toContain("NAMED PLAINLY");
+  });
+
   it("the deal's pitch must carry the named want", () => {
     expect(TASK_DEFS.creator_suggestion.template).toContain("dropped a locked element");
   });
