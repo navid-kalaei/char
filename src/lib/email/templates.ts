@@ -1,4 +1,8 @@
 import type { EmailMessage } from "@/lib/email/send";
+import { resolveAppUrl } from "@/lib/billing/app-url";
+import { publicAvatarApi } from "@/lib/api-urls";
+import { IDEA_NEW_PATH, studioUrl } from "@/lib/app-urls";
+import { characterUrl } from "@/lib/community/urls";
 import {
   REPORT_REASON_LABELS,
   type CommunityTargetKind,
@@ -6,11 +10,167 @@ import {
 } from "@/lib/community/types";
 
 /**
- * Plain, dependency-free email templates. Kept deliberately minimal: inline
- * styles only (email clients ignore <style>/external CSS), and every HTML mail
- * ships with a text/ fallback so it renders in any client and reads fine if the
- * markup is stripped.
+ * Dependency-free email templates in Char's own skin. Inline styles only (email
+ * clients ignore <style>/external CSS), every mail paints its OWN background
+ * (a dark-mode client repainting the body must never leave dark text on a dark
+ * surface), and every HTML mail ships with a text/ fallback that reads fine if
+ * the markup is stripped.
+ *
+ * The palette is the app's dark theme copied by token name, the same way
+ * `og/[kind]/[id]/route.tsx` does it — a mail inherits no stylesheet, so
+ * `globals.css` cannot reach here. Hex, not hsl(): Outlook (web and desktop)
+ * drops a colour it can't parse, and on a dark card "dropped" means black on
+ * black. Chat is dark-only; so is its mail.
  */
+const BG = "#0e1016"; // --background  hsl(222 24% 7%)
+const PANEL = "#14171f"; // --card  hsl(222 22% 10%)
+const CHIP = "#212630"; // --chat-user-bg  hsl(222 18% 16%) — a lifted neutral
+const BORDER = "#2a2f3c"; // --border, a touch lifted for mail
+const FG = "#e8eaed"; // --foreground  hsl(220 14% 92%)
+const MUTED = "#9ba0ab"; // --muted-foreground  hsl(220 9% 64%)
+const BRAND = "#3c83f6"; // --primary  hsl(217 91% 60%)
+const WARNING = "#f7aa45"; // --warning (also the dialogue amber)
+const SUCCESS = "#59cf8a"; // --success — "money in"
+const DANGER = "#e05252"; // --destructive
+const DISCORD = "#7288da"; // --discord
+
+const FONT = "-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
+const MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
+
+/** The name pieces a mail may greet by. Both optional: a webhook path may only
+ *  know the email. */
+export type Greetable = { name?: string | null; handle?: string | null };
+
+/**
+ * A character a mail can show: the name, and — only when the character is
+ * PUBLISHED — the public page and the portrait. `/api/public-avatars/<cardId>`
+ * is the one avatar URL a mail client can fetch with no session (proxy-public,
+ * cacheable); a private character's avatar is behind auth, so it gets no
+ * portrait, and the mail says its name only. Built by `emailCharacter()` so the
+ * "published ⇒ URLs" rule has one home.
+ */
+export type EmailCharacter = { name: string; url: string | null; avatarUrl: string | null };
+
+export function emailCharacter(name: string, cardId: string, publicId: string | null): EmailCharacter {
+  if (!publicId) return { name, url: null, avatarUrl: null };
+  const base = resolveAppUrl();
+  return {
+    name,
+    url: `${base}${characterUrl(publicId, name)}`,
+    avatarUrl: `${base}${publicAvatarApi(cardId)}`,
+  };
+}
+
+/**
+ * How a mail addresses the reader: the claimed @handle first (it's the name they
+ * chose for this place), else the account's first name, else nothing — never the
+ * prompt resolver's lowercase "you", which is the right fallback in dialogue and
+ * the wrong one in a greeting. Better Auth's `name` is whatever signup captured;
+ * an address-shaped one is dropped rather than greeted.
+ */
+export function greetingName(who: Greetable | undefined): string | null {
+  const handle = who?.handle?.trim();
+  if (handle) return `@${handle}`;
+  const first = who?.name?.trim().split(/\s+/)[0];
+  if (!first || first.includes("@")) return null;
+  return first;
+}
+
+/**
+ * Escape text that came from a USER before it goes into email HTML — a
+ * reporter's note, a character's name. Without this they choose markup that
+ * renders in someone's mail client (a spoofed "verified" badge, a link that
+ * isn't the one it claims to be). The closed-union / server-built values run
+ * through the same helper so nothing here depends on remembering which is which.
+ */
+function esc(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/**
+ * The frame every mail sits in: the app's dark page, one card, the blue mark +
+ * wordmark with a tracked-caps eyebrow naming the lane on the same row
+ * (ACCOUNT · WALLET · …), and the footer line the app shows on every page.
+ * `preheader` is the inbox preview text — hidden in the body, padded with
+ * zero-width joiners so Gmail doesn't append the first paragraph after it.
+ * Declared once — the six templates used to each carry their own wrapper,
+ * which is how they drifted to six max-widths and zero brand.
+ */
+function frame(preheader: string, eyebrow: string, eyebrowColor: string, body: string): string {
+  const termsUrl = `${resolveAppUrl()}/terms`;
+  return `
+  <div style="background: ${BG}; padding: 32px 16px; font-family: ${FONT}; color: ${FG};">
+    <div style="display: none; font-size: 1px; line-height: 1px; max-height: 0; max-width: 0; opacity: 0; overflow: hidden; mso-hide: all; color: ${BG};">${esc(preheader)}${"&nbsp;&zwnj;".repeat(40)}</div>
+    <div style="max-width: 480px; margin: 0 auto; background: ${PANEL}; border: 1px solid ${BORDER}; border-radius: 16px; padding: 28px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 0 0 22px;"><tr>
+        <td style="vertical-align: middle;">
+          <span style="display: inline-block; vertical-align: middle; width: 32px; height: 32px; line-height: 32px; text-align: center; border-radius: 10px; background: ${BRAND}; color: #fff; font-size: 18px; font-weight: 700;">C</span>
+          <span style="display: inline-block; vertical-align: middle; margin-left: 10px; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; color: ${FG};">Char</span>
+        </td>
+        <td align="right" style="vertical-align: middle; font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: ${eyebrowColor}; white-space: nowrap;">${eyebrow}</td>
+      </tr></table>
+      ${body}
+    </div>
+    <p style="max-width: 480px; margin: 20px auto 0; text-align: center; font-size: 12px; line-height: 1.6; color: ${MUTED};">
+      <span style="font-weight: 600;">18+</span> · AI-generated fiction ·
+      <a href="${termsUrl}" style="color: ${MUTED}; text-decoration: underline;">Terms</a> · © 2026 Char
+    </p>
+  </div>`.trim();
+}
+
+/** The text/ part's twin of the frame footer. */
+function textFooter(): string {
+  return `\n\n—\n18+ · AI-generated fiction · Terms: ${resolveAppUrl()}/terms · © 2026 Char`;
+}
+
+const h1 = (t: string) =>
+  `<h1 style="font-size: 22px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.25; color: ${FG}; margin: 0 0 14px;">${t}</h1>`;
+const p = (t: string, last = false) =>
+  `<p style="font-size: 15px; line-height: 1.55; color: ${FG}; margin: 0 0 ${last ? 0 : 18}px;">${t}</p>`;
+const fine = (t: string, last = false) =>
+  `<p style="font-size: 12px; line-height: 1.55; color: ${MUTED}; margin: 0 0 ${last ? 0 : 10}px;">${t}</p>`;
+const button = (href: string, label: string) =>
+  `<p style="margin: 0 0 24px;">
+        <a href="${href}" style="display: inline-block; background: ${BRAND}; color: #fff; text-decoration: none; padding: 12px 22px; border-radius: 10px; font-size: 14px; font-weight: 600;">${label}</a>
+      </p>`;
+/** The "button didn't work" fallback for a TOKEN link: the raw URL, wrapped so
+ *  it can't overflow the card. A plain page link doesn't need this — see the
+ *  low-balance mail. */
+const rawLink = (href: string) =>
+  fine("If the button doesn't work, paste this into your browser:") +
+  `<p style="font-size: 12px; line-height: 1.55; color: ${MUTED}; word-break: break-all; margin: 0 0 22px; font-family: ${MONO};">${href}</p>`;
+/** A hairline between the message and its fine print. */
+const rule = `<div style="border-top: 1px solid ${BORDER}; margin: 0 0 18px;"></div>`;
+
+/**
+ * A character tile: portrait (when public), name, an optional line under it,
+ * and the public page as the link when there is one. Layout is a table so the
+ * portrait and the text sit side by side in every client.
+ */
+function characterTile(c: EmailCharacter, caption: string): string {
+  const name = esc(c.name);
+  const title = c.url
+    ? `<a href="${esc(c.url)}" style="color: ${FG}; text-decoration: none; font-weight: 600;">${name}</a>`
+    : `<span style="color: ${FG}; font-weight: 600;">${name}</span>`;
+  const portrait = c.avatarUrl
+    ? `<td width="56" style="vertical-align: middle; padding-right: 14px;"><img src="${esc(c.avatarUrl)}" width="56" height="56" alt="" style="display: block; width: 56px; height: 56px; border-radius: 12px; object-fit: cover; background: ${BORDER};"></td>`
+    : "";
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width: 100%; background: ${CHIP}; border: 1px solid ${BORDER}; border-radius: 12px; margin: 0 0 20px;"><tr>
+        ${portrait}
+        <td style="vertical-align: middle; padding: 12px 14px 12px ${c.avatarUrl ? "0" : "14px"};">
+          <p style="font-size: 15px; line-height: 1.3; margin: 0 0 3px;">${title}</p>
+          <p style="font-size: 12px; line-height: 1.4; color: ${MUTED}; margin: 0;">${caption}</p>
+        </td>
+      </tr></table>`.replace(
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width: 100%;`,
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width: 100%; ${c.avatarUrl ? "padding-left: 12px;" : ""}`
+  );
+}
 
 /**
  * Discord funnel footer, appended only to the welcome/verification email — the
@@ -32,48 +192,43 @@ function discordFooter(): { text: string; html: string } {
   ].join("\n");
 
   const html = `
-    <div style="margin-top: 28px; padding-top: 20px; border-top: 1px solid #eee;">
-      <p style="font-size: 13px; line-height: 1.5; color: #666; margin: 0;">
-        Once you're in, <a href="${url}" style="color: #5865F2; text-decoration: none;">join the Char community on Discord</a> — new character drops land there first.
-      </p>
-    </div>`;
+      <div style="margin-top: 24px; padding-top: 18px; border-top: 1px solid ${BORDER};">
+        <p style="font-size: 13px; line-height: 1.55; color: ${MUTED}; margin: 0;">
+          Once you're in, <a href="${url}" style="color: ${DISCORD}; text-decoration: none; font-weight: 600;">join the Char community on Discord</a> — new character drops land there first.
+        </p>
+      </div>`;
 
   return { text, html };
 }
-export function resetPasswordEmail(to: string, url: string): EmailMessage {
+
+export function resetPasswordEmail(to: string, url: string, who?: Greetable): EmailMessage {
   const subject = "Reset your Char password";
+  const name = greetingName(who);
+  const hopefully = name ? `hopefully you, ${name}` : "hopefully you";
 
-  const text = [
-    "We received a request to reset your Char password.",
-    "",
-    "Reset it here (link expires in 1 hour):",
-    url,
-    "",
-    "If you didn't request this, you can safely ignore this email — your password won't change.",
-  ].join("\n");
+  const text =
+    [
+      `Someone — ${hopefully} — asked to reset the password on your Char account.`,
+      "",
+      "Pick a new one here (the link is good for the next hour):",
+      url,
+      "",
+      "Didn't ask for this? Ignore it and your password stays exactly as it is.",
+    ].join("\n") + textFooter();
 
-  const html = `
-  <div style="font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; color: #111;">
-    <h1 style="font-size: 20px; margin: 0 0 16px;">Reset your password</h1>
-    <p style="font-size: 14px; line-height: 1.5; margin: 0 0 20px;">
-      We received a request to reset your Char password. Click the button below to choose a new one.
-      This link expires in 1 hour.
-    </p>
-    <p style="margin: 0 0 24px;">
-      <a href="${url}" style="display: inline-block; background: #111; color: #fff; text-decoration: none; padding: 10px 18px; border-radius: 8px; font-size: 14px;">
-        Reset password
-      </a>
-    </p>
-    <p style="font-size: 12px; line-height: 1.5; color: #666; margin: 0 0 8px;">
-      If the button doesn't work, paste this URL into your browser:
-    </p>
-    <p style="font-size: 12px; line-height: 1.5; color: #666; word-break: break-all; margin: 0 0 24px;">
-      ${url}
-    </p>
-    <p style="font-size: 12px; line-height: 1.5; color: #666; margin: 0;">
-      If you didn't request this, you can safely ignore this email — your password won't change.
-    </p>
-  </div>`.trim();
+  const html = frame(
+    "Good for the next hour. Didn't ask? Ignore it and nothing changes.",
+    "Account",
+    MUTED,
+    h1("Pick a new password") +
+      p(
+        `Someone — ${esc(hopefully)} — asked to reset the password on your Char account. The link below is good for the next hour.`
+      ) +
+      button(url, "Reset password") +
+      rawLink(url) +
+      rule +
+      fine("Didn't ask for this? Ignore it and your password stays exactly as it is.", true)
+  );
 
   return { to, subject, html, text };
 }
@@ -92,41 +247,49 @@ export function topupReceiptEmail(
   to: string,
   amountUsd: number,
   balanceUsd: number,
-  ref: string
+  ref: string,
+  who?: Greetable
 ): EmailMessage {
   const subject = `Your Char top-up of ${usd(amountUsd)}`;
+  const name = greetingName(who);
+  const landed = name
+    ? `${usd(amountUsd)} just landed in your Char balance, ${name}.`
+    : `${usd(amountUsd)} just landed in your Char balance.`;
 
-  const text = [
-    `Thanks! We've added ${usd(amountUsd)} to your Char balance.`,
-    "",
-    `New balance: ${usd(balanceUsd)}`,
-    `Reference: ${ref}`,
-    "",
-    "Credit is used to run inference, metered per token.",
-    "",
-    "Questions about this charge, or changed your mind? Reply to this email and we'll refund you in full — no questions asked.",
-  ].join("\n");
+  const text =
+    [
+      landed,
+      "",
+      `New balance: ${usd(balanceUsd)}`,
+      `Reference: ${ref}`,
+      "",
+      "Credit is spent as you chat — metered per token, so it goes exactly as far as you take it.",
+      "",
+      "Changed your mind, or something looks off? Reply to this email and we'll refund you in full — no questions asked.",
+    ].join("\n") + textFooter();
 
-  const html = `
-  <div style="font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; color: #111;">
-    <h1 style="font-size: 20px; margin: 0 0 16px;">Top-up received</h1>
-    <p style="font-size: 14px; line-height: 1.5; margin: 0 0 12px;">
-      Thanks! We've added <strong>${usd(amountUsd)}</strong> to your Char balance.
-    </p>
-    <p style="font-size: 14px; line-height: 1.5; margin: 0 0 20px;">
-      New balance: <strong>${usd(balanceUsd)}</strong>
-    </p>
-    <p style="font-size: 12px; line-height: 1.5; color: #666; margin: 0 0 4px;">
-      Reference: ${ref}
-    </p>
-    <p style="font-size: 12px; line-height: 1.5; color: #666; margin: 0 0 12px;">
-      Credit is used to run inference, metered per token.
-    </p>
-    <p style="font-size: 12px; line-height: 1.5; color: #666; margin: 0;">
-      Questions about this charge, or changed your mind? Reply to this email and
-      we&rsquo;ll refund you in full &mdash; no questions asked.
-    </p>
-  </div>`.trim();
+  const html = frame(
+    `${usd(amountUsd)} added · new balance ${usd(balanceUsd)}`,
+    "Wallet",
+    SUCCESS,
+    h1("Funds added") +
+      p(
+        `<strong style="color: ${SUCCESS};">${usd(amountUsd)}</strong> just landed in your Char balance${name ? `, ${esc(name)}` : ""}.`
+      ) +
+      `<div style="background: ${CHIP}; border: 1px solid ${BORDER}; border-radius: 12px; padding: 14px 16px; margin: 0 0 20px;">
+        <p style="font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: ${MUTED}; margin: 0 0 4px;">New balance</p>
+        <p style="font-size: 26px; font-weight: 600; letter-spacing: -0.01em; color: ${FG}; margin: 0 0 8px;">${usd(balanceUsd)}</p>
+        <p style="font-size: 12px; color: ${MUTED}; margin: 0; font-family: ${MONO};">ref ${esc(ref)}</p>
+      </div>` +
+      fine(
+        "Credit is spent as you chat — metered per token, so it goes exactly as far as you take it."
+      ) +
+      rule +
+      fine(
+        "Changed your mind, or something looks off? Reply to this email and we'll refund you in full — no questions asked.",
+        true
+      )
+  );
 
   return { to, subject, html, text };
 }
@@ -134,38 +297,49 @@ export function topupReceiptEmail(
 /**
  * Low-balance notice, sent (debounced) when a debit drops the wallet below the
  * configured threshold. `balanceUsd` is the current balance; `topupUrl` deep-
- * links to the funding page.
+ * links to the funding page. `scene` is the character whose turn tripped it —
+ * the mail's reason to exist is that a conversation is about to stall, so it
+ * names who with.
  */
 export function lowBalanceNoticeEmail(
   to: string,
   balanceUsd: number,
-  topupUrl: string
+  topupUrl: string,
+  who?: Greetable,
+  scene?: EmailCharacter | null
 ): EmailMessage {
   const subject = "Your Char balance is running low";
+  const name = greetingName(who);
+  const opener = scene
+    ? `You're mid-scene with ${scene.name}${name ? `, ${name}` : ""}.`
+    : name
+      ? `${name}, your balance is running low.`
+      : null;
 
-  const text = [
-    `Your Char balance is down to ${usd(balanceUsd)}.`,
-    "",
-    "Top up to keep chatting without interruption:",
-    topupUrl,
-  ].join("\n");
+  const text =
+    [
+      ...(opener ? [opener, ""] : []),
+      `Your Char balance is down to ${usd(balanceUsd)} — enough for a few more lines, not a whole scene.`,
+      "",
+      "Top up to keep the conversation going:",
+      topupUrl,
+    ].join("\n") + textFooter();
 
-  const html = `
-  <div style="font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; color: #111;">
-    <h1 style="font-size: 20px; margin: 0 0 16px;">Balance running low</h1>
-    <p style="font-size: 14px; line-height: 1.5; margin: 0 0 20px;">
-      Your Char balance is down to <strong>${usd(balanceUsd)}</strong>. Top up to
-      keep chatting without interruption.
-    </p>
-    <p style="margin: 0 0 24px;">
-      <a href="${topupUrl}" style="display: inline-block; background: #111; color: #fff; text-decoration: none; padding: 10px 18px; border-radius: 8px; font-size: 14px;">
-        Add funds
-      </a>
-    </p>
-    <p style="font-size: 12px; line-height: 1.5; color: #666; word-break: break-all; margin: 0;">
-      ${topupUrl}
-    </p>
-  </div>`.trim();
+  const html = frame(
+    `${usd(balanceUsd)} left — top up to keep the scene going.`,
+    "Wallet",
+    WARNING,
+    h1(scene ? "Don't leave them hanging" : "Running low") +
+      (scene ? characterTile(scene, "You're mid-scene. This is who's waiting.") : "") +
+      p(
+        `Your balance is down to <strong style="color: ${WARNING};">${usd(balanceUsd)}</strong> — enough for a few more lines, not a whole scene. Top up to keep the conversation going${name ? `, ${esc(name)}` : ""}.`
+      ) +
+      button(topupUrl, "Add funds") +
+      fine(
+        `Or open <a href="${esc(topupUrl)}" style="color: ${MUTED}; text-decoration: underline;">Billing</a> in the app.`,
+        true
+      )
+  );
 
   return { to, subject, html, text };
 }
@@ -173,42 +347,41 @@ export function lowBalanceNoticeEmail(
 /**
  * Two-factor email code. Sent when a user with 2FA enabled chooses "email me a
  * code" on the /two-factor challenge page (the fallback to their authenticator
- * app). Purely transactional — no Discord footer — and deliberately spare so it
- * reads as a security message, not marketing. The code is short-lived (minutes;
- * see otpOptions.period in auth.ts). Never include a link: a 2FA code mailed
- * with a one-click action is a phishing foot-gun.
+ * app). Purely transactional — no Discord footer, no greeting — and deliberately
+ * spare so it reads as a security message, not marketing. The code is
+ * short-lived (minutes; see otpOptions.period in auth.ts). Never include a
+ * link: a 2FA code mailed with a one-click action is a phishing foot-gun. The
+ * code stays out of the subject and preheader too — a lock-screen preview
+ * would show it to whoever is holding the phone.
  */
 export function twoFactorOtpEmail(to: string, code: string): EmailMessage {
   const subject = "Your Char verification code";
 
-  const text = [
-    "Your Char two-factor verification code is:",
-    "",
-    code,
-    "",
-    "It expires in a few minutes. Enter it on the verification screen to finish signing in.",
-    "",
-    "If you didn't try to sign in, someone may have your password — change it as soon as you can.",
-  ].join("\n");
+  const text =
+    [
+      "Your Char sign-in code is:",
+      "",
+      code,
+      "",
+      "Type it on the verification screen to finish signing in. It's good for a few minutes.",
+      "",
+      "Didn't try to sign in? Someone may have your password — change it as soon as you can.",
+    ].join("\n") + textFooter();
 
-  const html = `
-  <div style="font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; color: #111;">
-    <h1 style="font-size: 20px; margin: 0 0 16px;">Your verification code</h1>
-    <p style="font-size: 14px; line-height: 1.5; margin: 0 0 16px;">
-      Enter this code on the verification screen to finish signing in:
-    </p>
-    <p style="margin: 0 0 16px;">
-      <span style="display: inline-block; font-size: 30px; font-weight: 700; letter-spacing: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: #f4f4f5; padding: 12px 18px; border-radius: 8px;">
-        ${code}
-      </span>
-    </p>
-    <p style="font-size: 13px; line-height: 1.5; color: #666; margin: 0 0 20px;">
-      It expires in a few minutes.
-    </p>
-    <p style="font-size: 12px; line-height: 1.5; color: #666; margin: 0;">
-      If you didn't try to sign in, someone may have your password — change it as soon as you can.
-    </p>
-  </div>`.trim();
+  const html = frame(
+    "Your code is inside. It's good for a few minutes.",
+    "Security",
+    MUTED,
+    h1("Your sign-in code") +
+      p("Type this on the verification screen to finish signing in.") +
+      `<p style="margin: 0 0 12px;">
+        <span style="display: inline-block; font-size: 32px; font-weight: 700; letter-spacing: 8px; font-family: ${MONO}; color: ${FG}; background: ${CHIP}; border: 1px solid ${BORDER}; padding: 14px 20px 14px 28px; border-radius: 12px;">${esc(code)}</span>
+      </p>` +
+      fine("Good for a few minutes.") +
+      `<p style="font-size: 12px; line-height: 1.55; color: ${MUTED}; margin: 8px 0 0; padding: 12px 14px; border-left: 3px solid ${WARNING}; background: ${CHIP}; border-radius: 0 10px 10px 0;">
+        Didn't try to sign in? Someone may have your password — change it as soon as you can.
+      </p>`
+  );
 
   return { to, subject, html, text };
 }
@@ -225,25 +398,9 @@ export function twoFactorOtpEmail(to: string, code: string): EmailMessage {
  * business at triage time) and no report body beyond the optional note — the
  * reported CONTENT lives behind the link, so an inbox never becomes a copy of
  * material we may be about to take down. `to` is filled per-recipient by the
- * caller.
+ * caller. Admin-facing, so the voice stays clinical — the skin is Char's, the
+ * words are the SLA's.
  */
-/**
- * Escape text that came from a USER before it goes into email HTML. The
- * reporter writes the note; without this they choose markup that renders in an
- * admin's mail client (a spoofed "verified" badge, a link that isn't the one it
- * claims to be) — i.e. they get to phish the person triaging their report.
- * The other interpolations are closed-union / server-built values, but they run
- * through the same helper so nothing here depends on remembering which is which.
- */
-function esc(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
 export function priorityReportEmail(report: {
   reason: ReportReason;
   targetKind: CommunityTargetKind;
@@ -255,87 +412,228 @@ export function priorityReportEmail(report: {
   const label = REPORT_REASON_LABELS[report.reason];
   const subject = `[Char · action within 24h] ${label} report on a ${report.targetKind}`;
 
-  const text = [
-    `A PRIORITY report was filed: ${label}.`,
-    "",
-    `Target: ${report.targetKind} · ${report.targetId}`,
-    report.url ? `Review: ${report.url}` : "Review: (no public page for this target kind yet)",
-    report.note ? `\nReporter note: ${report.note}` : "",
-    "",
-    "This category carries a 24-hour human-review SLA. On a confirmed underage hit:",
-    "remove first, investigate second.",
-  ].join("\n");
+  const text =
+    [
+      `A PRIORITY report was filed: ${label}.`,
+      "",
+      `Target: ${report.targetKind} · ${report.targetId}`,
+      report.url ? `Review: ${report.url}` : "Review: (no public page for this target kind yet)",
+      report.note ? `\nReporter note: ${report.note}` : "",
+      "",
+      "This category carries a 24-hour human-review SLA. On a confirmed underage hit:",
+      "remove first, investigate second.",
+    ].join("\n") + textFooter();
 
-  const html = `
-  <div style="font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; color: #111;">
-    <p style="font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #b91c1c; margin: 0 0 8px;">Priority report · 24h SLA</p>
-    <h1 style="font-size: 20px; margin: 0 0 16px;">${label}</h1>
-    <p style="font-size: 14px; line-height: 1.5; margin: 0 0 8px;">
-      Target: <strong>${esc(report.targetKind)}</strong>
-      <span style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; color: #555;">${esc(report.targetId)}</span>
-    </p>
-    ${
-      report.note
-        ? `<p style="font-size: 14px; line-height: 1.5; margin: 0 0 16px; padding: 10px 12px; background: #f4f4f5; border-radius: 6px;">Reporter note: ${esc(report.note)}</p>`
-        : ""
-    }
-    ${
-      report.url
-        ? `<p style="margin: 16px 0 24px;">
-      <a href="${esc(report.url)}" style="display: inline-block; background: #111; color: #fff; text-decoration: none; padding: 10px 18px; border-radius: 8px; font-size: 14px;">
-        Review the content
-      </a>
-    </p>`
-        : `<p style="font-size: 13px; color: #666; margin: 16px 0 24px;">No public page exists for this target kind yet — look it up by id.</p>`
-    }
-    <p style="font-size: 12px; line-height: 1.5; color: #666; margin: 0;">
-      This category carries a 24-hour human-review SLA. On a confirmed underage hit: remove first, investigate second.
-    </p>
-  </div>`.trim();
+  const html = frame(
+    `24h SLA · ${label} on a ${report.targetKind}`,
+    "Priority report · 24h SLA",
+    DANGER,
+    h1(esc(label)) +
+      p(
+        `Target: <strong>${esc(report.targetKind)}</strong>
+        <span style="font-family: ${MONO}; font-size: 13px; color: ${MUTED};">${esc(report.targetId)}</span>`
+      ) +
+      (report.note
+        ? `<p style="font-size: 14px; line-height: 1.55; color: ${FG}; margin: 0 0 20px; padding: 12px 14px; background: ${CHIP}; border: 1px solid ${BORDER}; border-radius: 10px;"><span style="color: ${MUTED};">Reporter note:</span> ${esc(report.note)}</p>`
+        : "") +
+      (report.url
+        ? button(esc(report.url), "Review the content")
+        : fine("No public page exists for this target kind yet — look it up by id.")) +
+      rule +
+      fine(
+        "This category carries a 24-hour human-review SLA. On a confirmed underage hit: remove first, investigate second.",
+        true
+      )
+  );
 
   return { subject, html, text };
 }
 
 /**
- * Email-verification message, mirroring the reset template's plain inline-style
- * approach. Sent on signup (and on a failed unverified login) when
- * REQUIRE_EMAIL_VERIFICATION is enabled.
+ * Email-verification message. Sent on signup (and on a failed unverified login);
+ * it is a hard gate only when REQUIRE_EMAIL_VERIFICATION is on, so the copy
+ * claims nothing about the account "going live" — it asks for one tap and says
+ * why the address matters. Single-purpose on purpose: the welcome (with the
+ * spotlight and the Discord nudge) is `welcomeEmail`, sent once onboarding is
+ * done — Discord signups never receive this mail at all, and a "welcome + please
+ * verify" hybrid dilutes the one click this mail exists for.
  */
-export function verificationEmail(to: string, url: string): EmailMessage {
-  const subject = "Verify your Char email";
+export function verificationEmail(to: string, url: string, who?: Greetable): EmailMessage {
+  const subject = "Confirm your email";
+  const name = greetingName(who);
+
+  const text =
+    [
+      `${name ? `${name}, c` : "C"}onfirm this address so we know it's yours — password resets and sign-in codes go here.`,
+      "",
+      "Confirm here (the link is good for the next hour):",
+      url,
+      "",
+      "Didn't create a Char account? Ignore this — nothing happens without the tap.",
+    ].join("\n") + textFooter();
+
+  const html = frame(
+    "One tap, so we know this address is yours.",
+    "Account",
+    MUTED,
+    h1("Confirm your email") +
+      p(
+        `${name ? `${esc(name)}, c` : "C"}onfirm this address so we know it's yours — password resets and sign-in codes go here. The link is good for the next hour.`
+      ) +
+      button(url, "Confirm email") +
+      rawLink(url) +
+      rule +
+      fine("Didn't create a Char account? Ignore this — nothing happens without the tap.", true)
+  );
+
+  return { to, subject, html, text };
+}
+
+/**
+ * The deletion receipt — sent from Better Auth's `afterDelete` hook, once the
+ * auth rows are gone. A receipt, not a confirmation (deletion is already
+ * password-gated) and not a farewell pitch: no button, no Discord, eyebrow in
+ * muted rather than red because it was their choice. It says what is TRUE,
+ * dated from `account-erasure.ts` — published content is off the site now,
+ * private content is erased after `retentionDays`, billing records stay — and
+ * it never promises a restore, because there is no undelete: the auth rows are
+ * gone and a re-signup is a new account. What it can promise is that for the
+ * window the content still exists, so a hijacked deletion can be looked into.
+ * `balanceUsd` > 0 adds the refund line; zero says nothing about money at all.
+ */
+export function deletionReceiptEmail(
+  to: string,
+  who: Greetable,
+  facts: { retentionDays: number; balanceUsd: number }
+): EmailMessage {
+  const subject = "Your Char account has been deleted";
+  const name = greetingName(who);
+  const days = `${facts.retentionDays} days`;
+  const refund =
+    facts.balanceUsd > 0
+      ? `Your remaining balance was ${usd(facts.balanceUsd)}. Reply to this email and we'll refund it — no questions asked.`
+      : null;
+
+  const text =
+    [
+      `Your account is gone${name ? `, ${name}` : ""}.`,
+      "",
+      "You deleted your Char account just now. Sign-in is off, and this address is free to sign up again — as a new account; nothing carries over.",
+      "",
+      "What happens now:",
+      "· Anything you published is off the site as of now.",
+      `· Your private chats, characters and images are erased after ${days}.`,
+      "· Billing records are kept, as financial records.",
+      ...(refund ? ["", refund] : []),
+      "",
+      `Wasn't you? Reply to this email right away. For ${days} the content still exists, so we can look into it.`,
+    ].join("\n") + textFooter();
+
+  const row = (t: string) =>
+    `<tr><td style="padding: 6px 0; font-size: 14px; line-height: 1.5; color: ${FG}; border-top: 1px solid ${BORDER};">${t}</td></tr>`;
+
+  const html = frame(
+    "Sign-in is off. Here's what happens to your data.",
+    "Account",
+    MUTED,
+    h1(`Your account is gone${name ? `, ${esc(name)}` : ""}.`) +
+      p(
+        "You deleted your Char account just now. Sign-in is off, and this address is free to sign up again — as a new account; nothing carries over."
+      ) +
+      `<p style="font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: ${MUTED}; margin: 0 0 4px;">What happens now</p>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 0 0 20px;">
+        ${row("Anything you published is <strong>off the site as of now</strong>.")}
+        ${row(`Your private chats, characters and images are <strong>erased after ${days}</strong>.`)}
+        ${row("Billing records are kept, as financial records.")}
+      </table>` +
+      (refund
+        ? `<div style="background: ${CHIP}; border: 1px solid ${BORDER}; border-radius: 12px; padding: 12px 14px; margin: 0 0 18px;">
+        <p style="font-size: 13px; line-height: 1.5; color: ${FG}; margin: 0;">Your remaining balance was <strong style="color: ${SUCCESS};">${usd(facts.balanceUsd)}</strong>. Reply to this email and we'll refund it — no questions asked.</p>
+      </div>`
+        : "") +
+      `<p style="font-size: 13px; line-height: 1.55; color: ${FG}; margin: 0; padding: 12px 14px; border-left: 3px solid ${WARNING}; background: ${CHIP}; border-radius: 0 10px 10px 0;">
+        <strong>Wasn't you?</strong> Reply to this email right away. For ${days} the content still exists, so we can look into it.
+      </p>`
+  );
+
+  return { to, subject, html, text };
+}
+
+/**
+ * The welcome — sent ONCE, the moment onboarding completes (18+ confirmed,
+ * @handle claimed), which is when the account is real on both signup rails
+ * and in both verification modes. It's the relationship mail, so it does the
+ * three things a welcome is for: what you can do here (three doors, one
+ * primary), what it costs (prepaid, no subscription — the first fear on an
+ * adult platform is surprise billing), and who to talk to (reply, or Discord —
+ * the "high-trust moment" the Discord footer was written for). It also says
+ * it's the only one: no series, no drip.
+ */
+export function welcomeEmail(
+  to: string,
+  who: Greetable,
+  spotlight: EmailCharacter | null
+): EmailMessage {
+  const subject = "Welcome to Char — you're in";
   const discord = discordFooter();
+  const name = greetingName(who);
+  const base = resolveAppUrl();
+  const discoverUrl = `${base}/`;
+  const createUrl = `${base}${IDEA_NEW_PATH}`;
+  const studio = `${base}${studioUrl()}`;
+  const startUrl = spotlight?.url ?? discoverUrl;
 
-  const text = [
-    "Welcome to Char! Confirm this email address to activate your account.",
-    "",
-    "Verify here (link expires in 1 hour):",
-    url,
-    "",
-    "If you didn't create a Char account, you can safely ignore this email.",
-  ].join("\n") + discord.text;
+  const text =
+    [
+      `You're in${name ? `, ${name}` : ""}.`,
+      "",
+      "Your account is set — 18+ confirmed, handle claimed, nothing left to fill in. From here it's just conversations.",
+      "",
+      ...(spotlight ? [`Today's spotlight — a good first conversation: ${spotlight.name}`, startUrl, ""] : []),
+      `Discover — browse every public character: ${discoverUrl}`,
+      `Create — one sentence in, a cast of characters out: ${createUrl}`,
+      `Studio — turn any character into images: ${studio}`,
+      "",
+      "How it works: prepaid credit, no subscription. You're metered per token as you chat and can top up any time. Something off? Reply to this email — refunds, no questions asked.",
+      "",
+      "This is the one welcome you'll get. No series, no drip — the next mail from us is one you asked for.",
+    ].join("\n") +
+    discord.text +
+    textFooter();
 
-  const html = `
-  <div style="font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; color: #111;">
-    <h1 style="font-size: 20px; margin: 0 0 16px;">Verify your email</h1>
-    <p style="font-size: 14px; line-height: 1.5; margin: 0 0 20px;">
-      Welcome to Char! Confirm this email address to activate your account.
-      This link expires in 1 hour.
-    </p>
-    <p style="margin: 0 0 24px;">
-      <a href="${url}" style="display: inline-block; background: #111; color: #fff; text-decoration: none; padding: 10px 18px; border-radius: 8px; font-size: 14px;">
-        Verify email
-      </a>
-    </p>
-    <p style="font-size: 12px; line-height: 1.5; color: #666; margin: 0 0 8px;">
-      If the button doesn't work, paste this URL into your browser:
-    </p>
-    <p style="font-size: 12px; line-height: 1.5; color: #666; word-break: break-all; margin: 0 0 24px;">
-      ${url}
-    </p>
-    <p style="font-size: 12px; line-height: 1.5; color: #666; margin: 0;">
-      If you didn't create a Char account, you can safely ignore this email.
-    </p>${discord.html}
-  </div>`.trim();
+  const door = (href: string, title: string, blurb: string) =>
+    `<tr>
+        <td style="padding: 10px 0; border-top: 1px solid ${BORDER};">
+          <a href="${href}" style="color: ${FG}; text-decoration: none; font-weight: 600; font-size: 15px;">${title} →</a>
+          <p style="font-size: 13px; line-height: 1.45; color: ${MUTED}; margin: 2px 0 0;">${blurb}</p>
+        </td>
+      </tr>`;
+
+  const html = frame(
+    "Your account is set. Here's where to start.",
+    "Welcome",
+    BRAND,
+    h1(`You're in${name ? `, ${esc(name)}` : ""}.`) +
+      p(
+        "Your account is set — 18+ confirmed, handle claimed, nothing left to fill in. From here it's just conversations."
+      ) +
+      (spotlight ? characterTile(spotlight, "Today's spotlight — a good first conversation.") : "") +
+      button(startUrl, "Start chatting") +
+      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 0 0 22px;">
+        ${door(discoverUrl, "Discover", "Browse every public character — new ones land daily.")}
+        ${door(createUrl, "Create", "One sentence in, a cast of characters out. Pick the one that's yours.")}
+        ${door(studio, "Studio", "Turn any character into images, in the same conversation.")}
+      </table>` +
+      `<div style="background: ${CHIP}; border: 1px solid ${BORDER}; border-radius: 12px; padding: 12px 14px; margin: 0 0 18px;">
+        <p style="font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: ${SUCCESS}; margin: 0 0 4px;">How it works</p>
+        <p style="font-size: 13px; line-height: 1.5; color: ${FG}; margin: 0;">Prepaid credit, no subscription. You're metered per token as you chat and can top up any time. Something off? Reply to this email — refunds, no questions asked.</p>
+      </div>` +
+      fine(
+        "This is the one welcome you'll get. No series, no drip — the next mail from us is one you asked for.",
+        true
+      ) +
+      discord.html
+  );
 
   return { to, subject, html, text };
 }
