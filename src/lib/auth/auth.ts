@@ -11,6 +11,7 @@ import { db } from "@/db/index";
 // typed handle here for the query builder.
 import { user } from "@/db/schema/auth";
 import { retireDeletedUser } from "@/lib/auth/account-cleanup";
+import { sendDeletionReceipt } from "@/lib/auth/deletion-email";
 import { truthyEnv } from "@/lib/env-flags";
 import { newPublicId } from "@/lib/short-id";
 import {
@@ -257,9 +258,15 @@ export const auth = betterAuth({
     deleteUser: {
       enabled: true,
       afterDelete: async (user) => {
-        await retireDeletedUser(user).catch((err) => {
-          console.error("[auth] post-delete retirement failed for", user.id, err);
-        });
+        // Retirement and the receipt are independent and both best-effort; the
+        // receipt reads the wallet by the old id (a financial record that
+        // survives deletion), so neither needs the other to have run.
+        await Promise.all([
+          retireDeletedUser(user).catch((err) => {
+            console.error("[auth] post-delete retirement failed for", user.id, err);
+          }),
+          sendDeletionReceipt(user),
+        ]);
       },
     },
   },

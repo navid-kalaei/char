@@ -681,6 +681,19 @@ async function run(pool) {
   }
   check("published persona tombstoned with kind `account`", tomb?.removed_kind === "account",
     JSON.stringify(tomb));
+
+  // The deletion RECEIPT rides the same afterDelete hook: exactly one, to the
+  // deleted address, and nobody else hears about it.
+  const RECEIPT_SUBJECT = "Your Char account has been deleted";
+  let receipts = [];
+  for (let i = 0; i < 40; i++) {
+    receipts = sentEmails().filter((m) => m.subject === RECEIPT_SUBJECT);
+    if (receipts.length) break;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  check("✉ deletion sends ONE receipt, to the deleted address",
+    receipts.length === 1 && receipts[0].to === DOOMED_EMAIL,
+    JSON.stringify(receipts));
   check("the row is NEVER deleted (chains keep their trail)", tomb !== undefined && tomb !== null,
     "row gone");
 
