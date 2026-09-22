@@ -606,6 +606,24 @@ export function buildSystemParts(
       source: "character.personality",
     });
   }
+  // `data.extensions.desire` — stated to the model as data, not left for the
+  // prose to carry (a rerolled personality can drop a kink; this block can't).
+  // Short fixed-size lists, so it is NOT shrinkable (see isShrinkable). Sits
+  // with the other card blocks in the stable head — same cache side.
+  if (character.desire) {
+    const into = [...character.desire.kinks, ...character.desire.turnOns];
+    const lines: string[] = [];
+    if (into.length) lines.push(`Into: ${into.join("; ")}.`);
+    if (character.desire.turnOffs.length)
+      lines.push(`Not into (limits, never crossed): ${character.desire.turnOffs.join("; ")}.`);
+    if (lines.length) {
+      systemParts.push({
+        label: `${charName}'s desires`,
+        body: tmpl(lines.join("\n")),
+        source: "character.desire",
+      });
+    }
+  }
   if (character.scenario) {
     systemParts.push({
       label: "Scenario",
