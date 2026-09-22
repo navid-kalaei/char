@@ -2,11 +2,16 @@
 
 // The Ready card's TEXT: who this is (name · age/pronouns · tags), ONE
 // description paragraph, then the opening line — clamped, with a disclosure.
-// Audit §3.1/§3.2/B8: everything shown is templated exactly as the chat room
-// does it ({{user}} → the resolved persona name, never a literal "User"); the
-// STORED text is never rewritten.
+// "read more" opens the REST OF THE SHEET in place (the full description, the
+// personality, the story) — the cast page is where you meet the cast, so the
+// character is readable here without the editor (audit §3.1 follow-up,
+// 2026-09-21: the kinks the builder writes live in the PERSONALITY paragraph,
+// which no card surfaced). Audit §3.1/§3.2/B8: everything shown is templated
+// exactly as the chat room does it ({{user}} → the resolved persona name, never
+// a literal "User"); the STORED text is never rewritten.
 
 import { useId, useState } from "react";
+import Link from "next/link";
 import { MessageContent } from "@/components/message-content";
 import { applyTemplating } from "@/lib/prompts/templating";
 import { cn } from "@/lib/utils";
@@ -18,10 +23,14 @@ type ReadyCharacter = CreatorBuildDetailWire["character"];
 
 export function BuildReadyHeader({
   character: c,
+  sheetHref,
   className,
   actions,
 }: {
   character: ReadyCharacter;
+  /** The member's own page (the sheet) — the NAME is its door. A reader's door,
+   *  not the editor's: Edit stays the one edit door. */
+  sheetHref: string;
   className?: string;
   /** The card's lifecycle doors (edit · publish), on the NAME's line — the tags
    *  and the prose below keep the column's full width. On a phone this column
@@ -37,7 +46,17 @@ export function BuildReadyHeader({
             name, so they ride its BASELINE (centring 12.5px text against a
             25px heading is what makes a subtitle read as a second title). */}
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-3.5 gap-y-0.5">
-          <h2 className={CAST_NAME}>{c.name}</h2>
+          <h2 className={CAST_NAME}>
+            {/* No aria-label: the heading's name must stay the character's
+                name (three surfaces query it), and a link named by its text
+                needs none. */}
+            <Link
+              href={sheetHref}
+              className="rounded-sm underline-offset-4 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {c.name}
+            </Link>
+          </h2>
           {facts ? <p className="text-[12.5px] text-muted-foreground">{facts}</p> : null}
         </div>
         {actions}
@@ -65,6 +84,20 @@ const OPENING_CLAMP_CHARS = 280;
 // The builder writes the description as ONE long paragraph, so "first
 // paragraph" alone is still a wall — it gets the same disclosure.
 const ABOUT_CLAMP_CHARS = 420;
+
+const PROSE = "whitespace-pre-wrap text-[13.5px] leading-[1.65] text-foreground/90";
+const SHEET_LABEL = "font-mono text-[9.5px] uppercase tracking-[0.08em] text-muted-foreground";
+
+/** One labelled block of the in-place sheet — the workbench's section names
+ *  ("Personality", "Story & scenario"), so the card and the sheet page agree. */
+function SheetText({ label, text }: { label: string; text: string }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <span className={SHEET_LABEL}>{label}</span>
+      <p className={PROSE}>{text}</p>
+    </div>
+  );
+}
 
 function ClampToggle({
   expanded,
@@ -102,10 +135,21 @@ export function BuildReadyBody({
   className?: string;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const [aboutExpanded, setAboutExpanded] = useState(false);
+  const [sheetExpanded, setSheetExpanded] = useState(false);
   const openingId = useId();
-  const aboutId = useId();
-  const about = applyTemplating(c.description.trim().split(/\n\s*\n/)[0] ?? "", c.name, userName);
+  const sheetId = useId();
+  const templated = (text: string) => applyTemplating(text.trim(), c.name, userName);
+  const description = templated(c.description);
+  const [about = ""] = description.split(/\n\s*\n/);
+  const personality = templated(c.personality);
+  const story = templated(c.scenario);
+  // Is there a sheet behind the paragraph? A description past its clamp or
+  // its first paragraph, a personality, a story — any one earns the door.
+  const hasSheet =
+    description.length > ABOUT_CLAMP_CHARS ||
+    description.length > about.length ||
+    personality.length > 0 ||
+    story.length > 0;
   const opening = c.firstMessage ? applyTemplating(c.firstMessage, c.name, userName) : "";
   const clampable = opening.length > OPENING_CLAMP_CHARS;
   const clamped = clampable && !expanded;
@@ -113,23 +157,28 @@ export function BuildReadyBody({
   return (
     // Character prose + the viewer's persona name: never captured (18+ masking).
     <div className={cn("ph-no-capture flex min-w-0 flex-col gap-4", className)}>
-      {about ? (
-        <div className="flex flex-col gap-1.5">
-          <p
-            id={aboutId}
-            className={cn(
-              "whitespace-pre-wrap text-[13.5px] leading-[1.65] text-foreground/90",
-              about.length > ABOUT_CLAMP_CHARS && !aboutExpanded && "line-clamp-5",
+      {about || hasSheet ? (
+        <div className="flex min-w-0 flex-col gap-1.5">
+          {/* Collapsed: the first paragraph, clamped. Expanded: the SAME
+              paragraph grows into the full description, then the personality
+              and the story under the sheet page's own section names. */}
+          <div id={sheetId} className="flex min-w-0 flex-col gap-3">
+            {sheetExpanded ? (
+              <>
+                {description ? <p className={PROSE}>{description}</p> : null}
+                {personality ? <SheetText label="Personality" text={personality} /> : null}
+                {story ? <SheetText label="Story & scenario" text={story} /> : null}
+              </>
+            ) : (
+              <p className={cn(PROSE, about.length > ABOUT_CLAMP_CHARS && "line-clamp-5")}>{about}</p>
             )}
-          >
-            {about}
-          </p>
-          {about.length > ABOUT_CLAMP_CHARS ? (
+          </div>
+          {hasSheet ? (
             <ClampToggle
-              expanded={aboutExpanded}
-              controls={aboutId}
+              expanded={sheetExpanded}
+              controls={sheetId}
               more="read more"
-              onToggle={() => setAboutExpanded((v) => !v)}
+              onToggle={() => setSheetExpanded((v) => !v)}
             />
           ) : null}
         </div>

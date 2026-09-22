@@ -18,7 +18,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CreatorCast, IDLE_POLL_MS } from "./creator-cast";
-import { creatorIdeaUrl, creatorIdeasUrl } from "@/lib/app-urls";
+import { castMemberUrl, creatorIdeaUrl, creatorIdeasUrl } from "@/lib/app-urls";
 import { ApiError } from "@/lib/api-client";
 import {
   CREATOR_BUILD_PRICE_MICRO,
@@ -776,6 +776,55 @@ describe("the Ready card — a character card, not a chat teaser", () => {
     expect(screen.queryByText(/\{\{user\}\}/)).not.toBeInTheDocument();
     // The resolved name, never the literal default (hygiene rule 3).
     expect(screen.queryByText(/toward User/)).not.toBeInTheDocument();
+  });
+
+  it("'read more' opens the rest of the sheet IN PLACE — full description, personality, story — templated, never a navigation", () => {
+    wireReadyMaren(
+      withCharacter({
+        description: "Keeper of the light.\n\nSecond paragraph, for {{user}}.",
+        personality: "Quiet; she hides a thing for confined spaces from {{user}}.",
+        scenario: "The light was decommissioned. {{char}} stayed.",
+      }),
+    );
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    const toggle = screen.getByRole("button", { name: "read more" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText(/Second paragraph/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Personality")).not.toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(screen.getByRole("button", { name: "collapse" })).toHaveAttribute("aria-expanded", "true");
+    const sheet = document.getElementById(toggle.getAttribute("aria-controls") ?? "");
+    expect(sheet).not.toBeNull();
+    expect(within(sheet as HTMLElement).getByText(/Second paragraph, for Nav\./)).toBeInTheDocument();
+    expect(within(sheet as HTMLElement).getByText("Personality")).toBeInTheDocument();
+    expect(within(sheet as HTMLElement).getByText(/confined spaces from Nav\./)).toBeInTheDocument();
+    expect(within(sheet as HTMLElement).getByText("Story & scenario")).toBeInTheDocument();
+    expect(within(sheet as HTMLElement).getByText(/Maren Voss stayed\./)).toBeInTheDocument();
+    // Masked from replay, and {{user}} never leaks in any block.
+    expect(sheet?.closest(".ph-no-capture")).not.toBeNull();
+    expect(screen.queryByText(/\{\{user\}\}/)).not.toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "collapse" }));
+    expect(screen.queryByText(/Second paragraph/)).not.toBeInTheDocument();
+  });
+
+  it("offers no 'read more' when the paragraph IS the whole sheet", () => {
+    wireReadyMaren(withCharacter({ description: "Keeper of the light.", personality: "", scenario: " " }));
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.getByText("Keeper of the light.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "read more" })).not.toBeInTheDocument();
+  });
+
+  it("the name is the door to the member's own sheet page — a link, not the editor", () => {
+    wireReadyMaren();
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    const name = screen.getByRole("link", { name: "Maren Voss" });
+    expect(name).toHaveAttribute("href", castMemberUrl(IDEA, "mbr-maren"));
+    expect(name.closest("h2")).not.toBeNull();
+    // The heading keeps the bare name as its accessible name.
+    expect(screen.getByRole("heading", { name: "Maren Voss" })).toBeInTheDocument();
   });
 
   it("drops the facts line and the tag list when the card has neither", () => {

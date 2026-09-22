@@ -9,15 +9,17 @@
 //   • The card says WHO this is before it sells the chat: name · age/pronouns ·
 //     tags · one description paragraph · the opening line in REAL chat
 //     treatment (`MessageContent`, templated as the chat room does it), clamped
-//     behind a disclosure so it no longer owns the card.
+//     behind a disclosure so it no longer owns the card. "read more" opens the
+//     rest of the sheet IN PLACE (full description · personality · story), so
+//     the character is readable here without the editor.
 //   • ONE blue action — Start chat, alone under the content, sticky on a phone
 //     (the sheet's bottom-bar idiom). Under it one quiet row: the ONE edit door
 //     (lore lives inside the editor; its count is a badge, never a door to
 //     nothing) and Publish — lifecycle, labelled at every width.
 //   • Everything about images lives ON the portrait (`BuildReadyPortrait`):
 //     the picker chip, "+2", and the only Studio door (in the lightbox).
-//   The workbench has NO door here — it stays the surface for builds in
-//   progress, reachable via the failed-portrait door.
+//   The workbench's one door is the NAME (a reader's link, in the header) —
+//   never a third tile beside Edit and Publish.
 
 import { useState } from "react";
 import Link from "next/link";
@@ -142,7 +144,7 @@ export function BuildReady({
         sheetHref={sheetHref}
         notice={notice}
       />
-      <BuildReadyHeader character={c} className={CAST_HEADER_CELL} actions={actions} />
+      <BuildReadyHeader character={c} sheetHref={sheetHref} className={CAST_HEADER_CELL} actions={actions} />
       <BuildReadyBody character={c} userName={viewer.personaName} className={CAST_BODY_CELL} />
 
       <div className={CAST_ACTION_CELL}>
