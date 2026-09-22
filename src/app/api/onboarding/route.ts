@@ -1,8 +1,12 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { headers } from "next/headers";
+import { eq } from "drizzle-orm";
+import { db } from "@/db/index";
+import { user } from "@/db/schema/auth";
 import { auth } from "@/lib/auth/auth";
 import { withUser } from "@/lib/auth/current-user";
+import { maybeSendWelcome } from "@/lib/auth/welcome-email";
 import { readJsonBody } from "@/lib/validation";
 import { isValidGender, validateBirthdate } from "@/lib/auth/demographics";
 import { publicErrorMessage } from "@/lib/inference/upstream-error";
@@ -24,7 +28,7 @@ export const dynamic = "force-dynamic";
  */
 const BodySchema = z.object({ birthdate: z.unknown(), gender: z.unknown() });
 
-export const POST = withUser(async (req, _ctx, _userId) => {
+export const POST = withUser(async (req, _ctx, userId) => {
   const parsed = await readJsonBody(req, BodySchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   const body = parsed.data;
@@ -37,11 +41,24 @@ export const POST = withUser(async (req, _ctx, _userId) => {
     return NextResponse.json({ error: "Select an option for gender." }, { status: 400 });
   }
 
+  // The welcome fires on the TRANSITION into "onboarded", so it needs to know
+  // whether this write is the first birthdate or a re-post of the same one
+  // (the immutability hook lets an identical value through). One indexed read
+  // off the session cookie's stale cache, not on it.
+  const before = await db
+    .select({ birthdate: user.birthdate })
+    .from(user)
+    .where(eq(user.id, userId));
+  const firstDemographics = !before[0]?.birthdate;
+
   try {
     await auth.api.updateUser({
       body: { birthdate: check.birthdate, gender: body.gender },
       headers: await headers(),
     });
+    // Sends only if the handle is already claimed (else the claim route will);
+    // fire-and-forget so the mail never delays the gate opening.
+    if (firstDemographics) void maybeSendWelcome(userId);
     return NextResponse.json({ ok: true });
   } catch (err) {
     const message = publicErrorMessage(err, "Couldn't save. Try again.");

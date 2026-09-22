@@ -21,6 +21,8 @@
 
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import pg from "pg";
 
 const PORT = Number(process.env.ONBOARD_PORT ?? 3196);
@@ -112,6 +114,35 @@ async function waitForServer(timeoutMs = 180_000) {
   return false;
 }
 
+// The welcome mail fires on onboarding completion. The booted server writes
+// every send to this sink ({to, subject} per line — never a body), which is the
+// only way to assert "sent exactly once" rather than "didn't throw". Against an
+// external server (CHAR_BASE) the sink isn't ours, so those checks are skipped.
+const EMAIL_LOG = path.join(os.tmpdir(), `char-onboard-mail-${RUN}.jsonl`);
+const WELCOME_SUBJECT = "Welcome to Char — you're in";
+function welcomesFor(email) {
+  let raw = "";
+  try {
+    raw = readFileSync(EMAIL_LOG, "utf8");
+  } catch {
+    return [];
+  }
+  return raw
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l))
+    .filter((m) => m.to === email && m.subject === WELCOME_SUBJECT);
+}
+// The send is fire-and-forget off the route, so give it a moment to land.
+async function welcomesForSettled(email, expected) {
+  for (let i = 0; i < 30; i++) {
+    const got = welcomesFor(email);
+    if (got.length >= expected) return got;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return welcomesFor(email);
+}
+
 function bootServer() {
   console.log(`Booting isolated next dev on :${PORT} (NEXT_DIST_DIR=.next-onboard)…`);
   const child = spawn("npx", ["next", "dev", "-p", String(PORT)], {
@@ -122,6 +153,7 @@ function bootServer() {
       TURNSTILE_SECRET_KEY: "",
       NEXT_PUBLIC_TURNSTILE_SITE_KEY: "",
       AUTH_DISABLE_RATELIMIT: "1",
+      CHAR_FAKE_EMAIL_LOG: EMAIL_LOG,
     },
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
@@ -254,9 +286,22 @@ async function run() {
   const freeBody = await freeCheck.json().catch(() => ({}));
   check("GET availability reports a free handle as available", freeCheck.status === 200 && freeBody.available === true, `status ${freeCheck.status} body ${JSON.stringify(freeBody)}`);
 
+  // WELCOME, PART 1: demographics are saved but the handle isn't — not
+  // onboarded yet, so no welcome may have gone out.
+  if (!EXTERNAL) {
+    check("✉ no welcome before the handle is claimed", welcomesFor(EMAIL).length === 0, `${welcomesFor(EMAIL).length} sent`);
+  }
+
   const claim = await u.fetch("/api/community/handle", json({ handle: HANDLE, displayName: "Onboard Tester" }));
   const claimBody = await claim.json().catch(() => ({}));
   check("POST claims the handle", claim.status === 200 && claimBody.handle === HANDLE, `status ${claim.status} body ${JSON.stringify(claimBody)}`);
+
+  // WELCOME, PART 2: the claim completed onboarding → exactly one welcome, to
+  // this user, and it's the completion that sends it, not signup.
+  if (!EXTERNAL) {
+    const welcomes = await welcomesForSettled(EMAIL, 1);
+    check("✉ onboarding completion sends the welcome — exactly once", welcomes.length === 1, `${welcomes.length} sent`);
+  }
 
   const takenCheck = await u.fetch(`/api/community/handle?handle=${HANDLE}`);
   const takenBody = await takenCheck.json().catch(() => ({}));
@@ -267,6 +312,14 @@ async function run() {
   const reclaim = await u.fetch("/api/community/handle", json({ handle: `${HANDLE}x` }));
   const reclaimBody = await reclaim.json().catch(() => ({}));
   check("🔒 a second claim by the same user → 409 (handle is permanent)", reclaim.status === 409 && reclaimBody.reason === "already_set", `status ${reclaim.status} body ${JSON.stringify(reclaimBody)}`);
+
+  // WELCOME, PART 3: neither a refused re-claim nor a re-post of the same
+  // demographics is a transition — still exactly one.
+  const repost = await u.fetch("/api/onboarding", json({ birthdate: "1995-06-15", gender: "male" }));
+  if (!EXTERNAL) {
+    await new Promise((r) => setTimeout(r, 400));
+    check(`✉ a re-post of demographics (${repost.status}) and a refused re-claim send no second welcome`, welcomesFor(EMAIL).length === 1, `${welcomesFor(EMAIL).length} sent`);
+  }
 
   // No Better-Auth write path can set or change a handle (`input: false`).
   const authWrite = await u.fetch("/api/auth/update-user", json({ handle: `${HANDLE}z` }));

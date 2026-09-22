@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { withUser } from "@/lib/auth/current-user";
 import { expireSessionCookieCache } from "@/lib/auth/session-cache";
+import { maybeSendWelcome } from "@/lib/auth/welcome-email";
 import { readJsonBody } from "@/lib/validation";
 import { reportError } from "@/lib/report-error";
 import { claimHandle, takenHandles } from "@/lib/community/handles";
@@ -118,6 +119,11 @@ export const POST = withUser(async (req, _ctx, userId) => {
         : "Your handle is already set and can't be changed.";
     return NextResponse.json({ error, reason: result.reason }, { status: 409 });
   }
+
+  // A successful claim is set-once, so this is the transition into "onboarded"
+  // whenever demographics were already saved; the mail is fire-and-forget and
+  // checks that itself.
+  void maybeSendWelcome(userId);
 
   const res = NextResponse.json({ handle: result.handle });
   // THE GOTCHA: session.cookieCache (auth.ts, 5 min) still holds the pre-claim

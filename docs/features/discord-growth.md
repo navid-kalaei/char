@@ -235,13 +235,16 @@ surface below inherits the server's conversion rate, so this is step zero:
 ## 4. Other funnel ideas (later)
 
 **Account lifecycle**
-- **Welcome email.** ⚠️ Scope honestly: there is **no welcome email today** —
-  `src/lib/email/templates.ts` has only password-reset and verification
-  templates, and email verification is **off by default**
-  (`NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION=0`). This is net-new work (build a
-  welcome/verify email with a Discord CTA via Resend) with reach that depends
-  on verification being enabled. Deferred until the in-app surfaces prove the
-  funnel.
+- **Welcome email.** ✅ Shipped 2026-09-22: `welcomeEmail` in
+  `src/lib/email/templates.ts`, sent exactly once by
+  `src/lib/auth/welcome-email.ts` when onboarding completes (18+ confirmed +
+  @handle claimed — both set-once writes, so the transition is the marker).
+  Tied to onboarding rather than verification on purpose: Discord signups never
+  receive the verification mail, and verification is off by default
+  (`NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION=0`). The Discord CTA lives HERE now
+  (the "high-trust moment"), not on the verification mail, which went back to
+  being single-purpose. Guard: `npm run test:onboarding` asserts exactly one
+  welcome per completion via the `CHAR_FAKE_EMAIL_LOG` sink.
 - **Re-engagement email.** For users inactive N days, a "here's what's new +
   join the community" email. Same dependency.
 
