@@ -14,19 +14,38 @@ import { getBalance } from "@/lib/billing/wallet";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { LOW_BALANCE_USD } from "@/lib/billing/timing";
 import { resolveAppUrl } from "@/lib/billing/app-url";
+import { getCard } from "@/lib/characters/character-store";
+import { publishedCharacterForCard } from "@/lib/characters/published-catalog";
 import { sendEmail } from "@/lib/email/send";
-import { lowBalanceNoticeEmail, topupReceiptEmail } from "@/lib/email/templates";
+import {
+  emailCharacter,
+  lowBalanceNoticeEmail,
+  topupReceiptEmail,
+  type EmailCharacter,
+  type Greetable,
+} from "@/lib/email/templates";
 import { sweepMap } from "@/lib/utils";
 
-/** The verified user's email, for receipts/notices. Read from the Better Auth
- * user table (webhook and settle paths have no session). Null if unknown. */
-export async function emailForUser(userId: string): Promise<string | null> {
+/** Who a receipt/notice goes to: the verified email plus the name pieces the
+ * mail greets by. Read from the Better Auth user table (webhook and settle paths
+ * have no session). Null if unknown. */
+export async function recipientForUser(
+  userId: string
+): Promise<({ email: string } & Greetable) | null> {
   try {
-    const rows = await db.select({ email: user.email }).from(user).where(eq(user.id, userId));
-    return rows[0]?.email ?? null;
+    const rows = await db
+      .select({ email: user.email, name: user.name, handle: user.handle })
+      .from(user)
+      .where(eq(user.id, userId));
+    return rows[0] ?? null;
   } catch {
     return null;
   }
+}
+
+/** The verified user's email only. */
+export async function emailForUser(userId: string): Promise<string | null> {
+  return (await recipientForUser(userId))?.email ?? null;
 }
 
 /** Top-up receipt, best-effort (failure is logged and swallowed — the credit
@@ -38,14 +57,15 @@ export async function sendReceipt(
   ref: string
 ): Promise<void> {
   try {
-    const email = await emailForUser(userId);
-    if (!email) return;
+    const who = await recipientForUser(userId);
+    if (!who) return;
     await sendEmail(
       topupReceiptEmail(
-        email,
+        who.email,
         amountMicro / MICRO_PER_USD,
         balanceMicro / MICRO_PER_USD,
-        ref
+        ref,
+        who
       )
     );
   } catch (err) {
@@ -65,7 +85,27 @@ function topupUrl(): string {
   return `${resolveAppUrl()}/settings/billing`;
 }
 
-export async function maybeNotifyLowBalance(userId: string, now = Date.now()): Promise<void> {
+/**
+ * The character whose turn tripped the notice. The name comes from the chat's
+ * pinned card (the user's own chat — the cardId arrives from their settle, and
+ * the mail goes to them); the portrait only when that card is PUBLISHED, since
+ * `/api/public-avatars` is the one avatar URL a mail client can fetch with no
+ * session. A private character is named, not pictured. Null on any miss — the
+ * notice then just has no scene.
+ */
+async function sceneForCard(cardId: string): Promise<EmailCharacter | null> {
+  const rec = await getCard(cardId);
+  const name = rec?.card.name?.trim();
+  if (!name) return null;
+  const published = await publishedCharacterForCard(cardId);
+  return emailCharacter(name, cardId, published?.publicId ?? null);
+}
+
+export async function maybeNotifyLowBalance(
+  userId: string,
+  opts: { cardId?: string; now?: number } = {}
+): Promise<void> {
+  const now = opts.now ?? Date.now();
   try {
     const { availableMicro } = await getBalance(userId);
     if (availableMicro >= LOW_BALANCE_MICRO) return;
@@ -75,9 +115,12 @@ export async function maybeNotifyLowBalance(userId: string, now = Date.now()): P
     // Bound the debounce map on a long-lived process; entries still inside the
     // window keep gating re-sends.
     sweepMap(lastNotified, 5000, (ts) => now - ts >= DEBOUNCE_MS);
-    const email = await emailForUser(userId);
-    if (!email) return;
-    await sendEmail(lowBalanceNoticeEmail(email, availableMicro / MICRO_PER_USD, topupUrl()));
+    const who = await recipientForUser(userId);
+    if (!who) return;
+    const scene = opts.cardId ? await sceneForCard(opts.cardId).catch(() => null) : null;
+    await sendEmail(
+      lowBalanceNoticeEmail(who.email, availableMicro / MICRO_PER_USD, topupUrl(), who, scene)
+    );
   } catch (err) {
     console.warn("[billing] low-balance notice failed (swallowed):", err);
   }

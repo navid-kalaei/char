@@ -34,6 +34,7 @@ import { assertNever } from "@/lib/utils";
 import { DISCOVER_REVALIDATE_SEC } from "@/lib/discover/discover-constants";
 import { PUBLIC_LIBRARY_TAG } from "@/lib/characters/public-library-tag";
 import { publicAvatarApi } from "@/lib/api-urls";
+import { MS_PER_DAY, nowMs } from "@/lib/now";
 
 /**
  * The PUBLIC library = the Discover catalog.
@@ -83,6 +84,31 @@ export const listPublicCharacters = unstable_cache(
   ["public-characters"],
   { revalidate: DISCOVER_REVALIDATE_SEC, tags: [PUBLIC_LIBRARY_TAG] },
 );
+
+/**
+ * Today's spotlight for the welcome email — the rule Discover's top tile uses
+ * (featured picks, else the whole catalog; a daily index over a stable order),
+ * so the mail and the homepage agree on who's "today". Null when the catalog
+ * is empty or the card can't be read; the mail then just has no portrait.
+ * NOT behind `unstable_cache`: it runs from an auth hook, outside any page's
+ * cache scope, and one catalog read per signup is nothing.
+ */
+export async function spotlightCharacterForEmail(): Promise<{
+  name: string;
+  cardId: string;
+  publicId: string;
+} | null> {
+  const entries = await listCatalog();
+  const featured = entries.filter((e) => e.featuredAt !== null);
+  const pool = (featured.length ? featured : entries)
+    .slice()
+    .sort((a, b) => a.publicId.localeCompare(b.publicId));
+  if (!pool.length) return null;
+  const entry = pool.at(Math.floor(nowMs() / MS_PER_DAY) % pool.length);
+  if (!entry) return null;
+  const name = (await getCard(entry.cardId))?.card.name?.trim();
+  return name ? { name, cardId: entry.cardId, publicId: entry.publicId } : null;
+}
 
 /**
  * The studio's community browse set (slice 4): live catalog entries whose

@@ -219,7 +219,9 @@ export async function settleMeteredTurn(args: SettleMeteredTurnArgs): Promise<vo
         cogs,
         meta: settleMeta,
       })
-        .then(() => maybeNotifyLowBalance(userId))
+        // The notice names the character whose turn tripped it — this chat's
+        // pinned card, already in the settle meta above.
+        .then(() => maybeNotifyLowBalance(userId, { cardId: args.characterId }))
         .catch((e) => console.warn("[billing] settle failed (swallowed):", e));
     }
   } else if (isManaged && reserveId) {

@@ -17,6 +17,7 @@ import {
   deliverEmailVerification,
   deliverPasswordReset,
   deliverTwoFactorOtp,
+  greetableFrom,
 } from "@/lib/auth/auth-emails";
 
 /**
@@ -102,7 +103,7 @@ export const auth = betterAuth({
     // response shape is identical whether or not the address exists. See
     // deliverPasswordReset in auth-emails.ts.
     sendResetPassword: async ({ user, url }) => {
-      await deliverPasswordReset(user.email, url);
+      await deliverPasswordReset(user.email, url, greetableFrom(user));
     },
   },
 
@@ -147,7 +148,7 @@ export const auth = betterAuth({
     // Same anti-enumeration handling as password reset (sendOnSignIn re-mails to
     // an existing address; a failure must not distinguish real from fake).
     sendVerificationEmail: async ({ user, url }) => {
-      await deliverEmailVerification(user.email, url);
+      await deliverEmailVerification(user.email, url, greetableFrom(user));
     },
   },
 

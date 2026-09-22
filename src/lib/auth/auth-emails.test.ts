@@ -33,7 +33,6 @@ vi.mock("resend", () => ({
     };
   },
 }));
-
 // send.ts captures RESEND_API_KEY + builds the client at module-eval, so each
 // scenario imports it fresh after the env is in place.
 async function freshEmails(withKey: boolean) {

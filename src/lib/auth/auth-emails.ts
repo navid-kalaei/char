@@ -1,6 +1,11 @@
 import { APIError } from "better-auth/api";
 import { sendEmail, sendEmailBestEffort } from "@/lib/email/send";
-import { resetPasswordEmail, twoFactorOtpEmail, verificationEmail } from "@/lib/email/templates";
+import {
+  resetPasswordEmail,
+  twoFactorOtpEmail,
+  verificationEmail,
+  type Greetable,
+} from "@/lib/email/templates";
 import { logUpstreamError } from "@/lib/inference/upstream-error";
 
 /**
@@ -22,15 +27,29 @@ import { logUpstreamError } from "@/lib/inference/upstream-error";
  *    no-leak guarantee upstream-error.ts exists to enforce).
  *
  * In every case the raw provider detail is logged server-side only and never
- * reaches the client.
+ * reaches the client. The welcome mail is NOT here: it isn't a Better Auth
+ * hook — it fires on onboarding completion (auth/welcome-email.ts).
  */
 
-export function deliverPasswordReset(email: string, url: string): Promise<void> {
-  return sendEmailBestEffort(resetPasswordEmail(email, url), "reset-password");
+/**
+ * The greeting pieces from a Better Auth `user`. `handle` is an additionalField
+ * (input:false) that the hook's `user` type doesn't always carry, so it's read
+ * by narrowing rather than assumed — a missing handle is "greet by first name",
+ * never a type error at the seam.
+ */
+export function greetableFrom(user: { name: string } & object): Greetable {
+  return {
+    name: user.name,
+    handle: "handle" in user && typeof user.handle === "string" ? user.handle : null,
+  };
 }
 
-export function deliverEmailVerification(email: string, url: string): Promise<void> {
-  return sendEmailBestEffort(verificationEmail(email, url), "email-verification");
+export function deliverPasswordReset(email: string, url: string, who?: Greetable): Promise<void> {
+  return sendEmailBestEffort(resetPasswordEmail(email, url, who), "reset-password");
+}
+
+export function deliverEmailVerification(email: string, url: string, who?: Greetable): Promise<void> {
+  return sendEmailBestEffort(verificationEmail(email, url, who), "email-verification");
 }
 
 export async function deliverTwoFactorOtp(email: string, otp: string): Promise<void> {
