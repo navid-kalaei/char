@@ -22,6 +22,7 @@ import {
   dealIdea,
   type CreatorNotice,
   requiredMicroOf,
+  IdeaSentence,
 } from "./creator-states";
 import { CastAvatars } from "@/components/creator/cast-avatars";
 
@@ -32,7 +33,13 @@ const POLL_MS = 3_000;
  *  after arrival: a live build moves within that, an abandoned one never will. */
 const BUILD_TAIL_MS = 3 * 60_000;
 
-export function IdeasIndex() {
+export function IdeasIndex({
+  userName,
+}: {
+  /** The resolved {{user}} (`resolveUserName`, on the server page) for each
+   *  row's sentence — REQUIRED so no surface prints the placeholder. */
+  userName: string;
+}) {
   const router = useRouter();
   const [busyRef, setBusyRef] = useState<string | null>(null);
   const [notice, setNotice] = useState<CreatorNotice | null>(null);
@@ -144,7 +151,7 @@ export function IdeasIndex() {
                   className="min-w-40 flex-1 text-[12.5px] text-foreground/85 hover:text-foreground"
                 >
                   {idea.text ? (
-                    <>“{idea.text}”</>
+                    <IdeaSentence text={idea.text} userName={userName} />
                   ) : (
                     <span className="italic text-muted-foreground">
                       pure inspiration — no words

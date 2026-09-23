@@ -55,6 +55,7 @@ import {
   dealIdea,
   type CreatorNotice,
   requiredMicroOf,
+  IdeaSentence,
 } from "./creator-states";
 import { SectionFailed } from "./build-section-card";
 import { BuildReady } from "./build-ready";
@@ -182,7 +183,7 @@ export function CreatorCast({
   return (
     <div className="flex flex-col gap-5">
       <header className="flex flex-col gap-2">
-        <CreatorCrumbs ideaRef={ideaRef} ideaText={data.idea.text} />
+        <CreatorCrumbs ideaRef={ideaRef} ideaText={data.idea.text} userName={viewer.personaName} />
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
           <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-1">
             <h1 className="text-[26px] font-bold leading-tight tracking-tight">
@@ -196,7 +197,7 @@ export function CreatorCast({
               className="ph-no-capture line-clamp-2 text-pretty text-sm leading-relaxed text-muted-foreground"
             >
               {data.idea.text ? (
-                <>from “{data.idea.text}”</>
+                <IdeaSentence text={data.idea.text} userName={viewer.personaName} from />
               ) : (
                 <em>from pure inspiration — no words</em>
               )}

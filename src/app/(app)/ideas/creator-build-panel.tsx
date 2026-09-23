@@ -116,6 +116,7 @@ export function CreatorBuildPanel({
         <CreatorCrumbs
           ideaRef={ideaRef}
           ideaText={detail.ideaText}
+          userName={userName}
           member={c.name || "New character"}
         />
       </div>

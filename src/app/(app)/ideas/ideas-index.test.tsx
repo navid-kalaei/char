@@ -39,8 +39,8 @@ vi.mock("@/lib/hooks/use-api-query", () => ({
 
 describe("the ideas index", () => {
   it("shows the Cast door only on an idea that HAS a cast (B10)", () => {
-    render(<IdeasIndex />);
-    const rows = screen.getAllByRole("link", { name: /^“idea / }).map((a) => a.parentElement as HTMLElement);
+    render(<IdeasIndex userName="Nav" />);
+    const rows = screen.getAllByRole("link", { name: /^idea / }).map((a) => a.parentElement as HTMLElement);
     const [withCast, without] = rows;
     expect(within(withCast as HTMLElement).getByRole("link", { name: "Cast" })).toHaveAttribute(
       "href",
@@ -54,7 +54,7 @@ describe("the ideas index", () => {
   });
 
   it("quotes the hand's estimate (price × cap) on every row", () => {
-    render(<IdeasIndex />);
+    render(<IdeasIndex userName="Nav" />);
     for (const b of screen.getAllByRole("button", { name: /4 more/ })) {
       expect(b).toHaveTextContent(usdRoughFromMicro(5_000 * 4));
     }

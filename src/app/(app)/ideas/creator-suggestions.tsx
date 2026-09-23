@@ -48,6 +48,7 @@ import {
   creatorNotice,
   type CreatorNotice,
   requiredMicroOf,
+  IdeaSentence,
 } from "./creator-states";
 
 /** Poll cadence while a hand is being dealt — the app's one live-update pattern.
@@ -90,7 +91,15 @@ function shortfallSentence(s: { missing: number; of: number }, failure: string |
   return `${lead} — a suggestion that fails mid-write is dropped and never charged. “More suggestions” tries again.`;
 }
 
-export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
+export function CreatorSuggestions({
+  ideaRef,
+  userName,
+}: {
+  ideaRef: string;
+  /** The resolved {{user}} (`resolveUserName`, on the server page) for the
+   *  idea's sentence — REQUIRED so no surface prints the placeholder. */
+  userName: string;
+}) {
   const router = useRouter();
   // Selection is stored INVERTED: every dealt card is picked by default (cards
   // that stream in later included, with no seeding effect), and this holds only
@@ -354,10 +363,10 @@ export function CreatorSuggestions({ ideaRef }: { ideaRef: string }) {
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-3">
-        <CreatorCrumbs ideaRef={ideaRef} ideaText={idea?.text ?? ""} ideaIsPage />
+        <CreatorCrumbs ideaRef={ideaRef} ideaText={idea?.text ?? ""} userName={userName} ideaIsPage />
         <h1 className="ph-no-capture text-pretty text-[26px] font-bold leading-tight tracking-tight sm:text-[30px]">
           {idea?.text ? (
-            <>“{idea.text}”</>
+            <IdeaSentence text={idea.text} userName={userName} />
           ) : (
             <em className="font-medium text-muted-foreground">Pure inspiration — no words</em>
           )}

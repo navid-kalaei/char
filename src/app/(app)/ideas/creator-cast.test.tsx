@@ -779,6 +779,32 @@ describe("the Ready card — a character card, not a chat teaser", () => {
     expect(screen.queryByText(/toward User/)).not.toBeInTheDocument();
   });
 
+  it("prints the idea's sentence templated and bare — the quotes and 'from' are CSS, never copyable text", () => {
+    wireReadyMaren();
+    responses[IDEA_READ] = {
+      data: {
+        ...(responses[IDEA_READ]?.data as Record<string, unknown>),
+        idea: {
+          ...((responses[IDEA_READ]?.data as { idea: Record<string, unknown> }).idea),
+          text: "a keeper stuck in an elevator with {{user}}",
+        },
+      },
+    };
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    // Subtitle + breadcrumb both resolve {{user}}; neither carries the literal.
+    const sentences = screen.getAllByText("a keeper stuck in an elevator with Nav");
+    expect(sentences.length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText(/\{\{user\}\}/)).not.toBeInTheDocument();
+    // The decoration lives in pseudo-elements (class), not in the text a
+    // selection would copy — the `from “from “…””` idea came from copying it.
+    for (const el of sentences) {
+      expect(el.textContent).toBe("a keeper stuck in an elevator with Nav");
+      expect(el.className).toMatch(/before:content-\['(from_)?“'\]/);
+      expect(el.className).toContain("after:content-['”']");
+    }
+    expect(sentences.some((el) => el.className.includes("from_“"))).toBe(true);
+  });
+
   it("'read more' opens the rest of the sheet IN PLACE — full description, personality, story — templated, never a navigation", () => {
     wireReadyMaren(
       withCharacter({

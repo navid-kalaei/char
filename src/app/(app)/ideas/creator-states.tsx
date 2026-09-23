@@ -12,6 +12,7 @@ import { z } from "zod";
 import Link from "next/link";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { assertNever, cn } from "@/lib/utils";
+import { applyTemplating } from "@/lib/prompts/templating";
 import { creatorIdeaCastUrl, creatorIdeaUrl, creatorIdeasUrl } from "@/lib/app-urls";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import {
@@ -123,14 +124,58 @@ export function CreatorPriceNote({ estimate }: { estimate: CreatorDealEstimateWi
  * one vocabulary on every surface (audit §3.6). The last crumb is the current
  * page; every crumb before it is a real link built from app-urls.
  */
+/** An idea's sentence, templated for display: `{{user}}` → the resolved name
+ *  (hygiene rule 3 — never the literal placeholder on a screen); `{{char}}`
+ *  stays literal because an idea has no character yet. */
+export function ideaSentence(text: string, userName: string): string {
+  return applyTemplating(text, "{{char}}", userName);
+}
+
+/**
+ * The ONE way an idea's sentence is printed — index rows, the idea page's
+ * title, every breadcrumb, the cast subtitle. The quotes (and the cast page's
+ * "from") are CSS-drawn pseudo-elements, not text: an idea is what the user
+ * typed, and people select this line to copy-and-edit it into a new idea. When
+ * the decoration was real text a copy carried it, and an idea was created
+ * whose sentence BEGAN with `from “` — which then rendered as `from “from “…””`.
+ * `userName` is REQUIRED so no surface can print `{{user}}` by default.
+ */
+export function IdeaSentence({
+  text,
+  userName,
+  from = false,
+  className,
+}: {
+  text: string;
+  userName: string;
+  /** Prefix the cast page's "from " inside the same uncopyable decoration. */
+  from?: boolean;
+  className?: string;
+}) {
+  return (
+    <span
+      className={cn(
+        from ? "before:content-['from_“']" : "before:content-['“']",
+        "after:content-['”']",
+        className,
+      )}
+    >
+      {ideaSentence(text, userName)}
+    </span>
+  );
+}
+
 export function CreatorCrumbs({
   ideaRef,
   ideaText,
+  userName,
   member,
   ideaIsPage = false,
 }: {
   ideaRef: string;
   ideaText: string;
+  /** The resolved {{user}} for the idea crumb (see `IdeaSentence`). */
+  userName: string;
   /** Set on the member sheet: Cast becomes a link and this is the page. */
   member?: string;
   /** Set on the idea page itself: the idea crumb is the current page and the
@@ -138,7 +183,7 @@ export function CreatorCrumbs({
   ideaIsPage?: boolean;
 }) {
   const link = "rounded-sm hover:text-foreground hover:underline underline-offset-[3px] pointer-coarse:py-2.5";
-  const ideaLabel = ideaText ? <>“{ideaText}”</> : <em>pure inspiration</em>;
+  const ideaLabel = ideaText ? <IdeaSentence text={ideaText} userName={userName} /> : <em>pure inspiration</em>;
   return (
     <nav aria-label="Breadcrumb" className="min-w-0 text-[12.5px] text-muted-foreground">
       <ol className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">

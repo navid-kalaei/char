@@ -1,5 +1,7 @@
 import { notFound } from "next/navigation";
-import { requireUserId } from "@/lib/auth/current-user";
+import { accountDisplayName, requireUserId } from "@/lib/auth/current-user";
+import { listPersonas } from "@/lib/personas/personas";
+import { resolveUserName } from "@/lib/prompts/speaker-names";
 import { resolveIdeaRef } from "@/lib/characters/creator-store";
 import { CreatorSuggestions } from "../creator-suggestions";
 import { CreatorChrome } from "@/app/(app)/characters/creator-chrome";
@@ -18,11 +20,21 @@ export const dynamic = "force-dynamic";
 export default async function IdeaPage(props: { params: Promise<{ ideaRef: string }> }) {
   const ideaRef = decodeURIComponent((await props.params).ideaRef);
   const userId = await requireUserId();
-  const resolved = await resolveIdeaRef(userId, ideaRef);
+  const [resolved, personas, accountName] = await Promise.all([
+    resolveIdeaRef(userId, ideaRef),
+    listPersonas(userId),
+    accountDisplayName(userId),
+  ]);
   if (!resolved) notFound();
+  // {{user}} for the idea's sentence — resolved HERE like every other creator
+  // page (persona → account name), never defaulted on the client.
+  const userName = resolveUserName(
+    personas.personas.find((p) => p.id === personas.activeId)?.name,
+    accountName,
+  );
   return (
     <CreatorChrome wide>
-      <CreatorSuggestions ideaRef={resolved.shortId} />
+      <CreatorSuggestions ideaRef={resolved.shortId} userName={userName} />
     </CreatorChrome>
   );
 }
