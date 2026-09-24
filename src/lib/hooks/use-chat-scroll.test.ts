@@ -113,6 +113,16 @@ describe("useChatScroll headerCollapsed (browser-chrome pattern)", () => {
     expect(r.result.current.headerCollapsed).toBe(false);
   });
 
+  it("pinToBottom scrolls even when messages did not change (an image card landed)", () => {
+    const r = setup();
+    scrollTo(r, 4500);
+    scrollTo(r, 2000); // reading history — the message effect would NOT follow
+    const before = vi.mocked(r.el.scrollTo).mock.calls.length;
+    act(() => r.result.current.pinToBottom());
+    expect(vi.mocked(r.el.scrollTo).mock.calls.length).toBe(before + 1);
+    expect(r.result.current.atBottom).toBe(true);
+  });
+
   it("resets on chat switch even when no scroll event fires", () => {
     const r = setup();
     scrollTo(r, 4500);

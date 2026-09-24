@@ -97,11 +97,19 @@ export function useChatScroll({
     setHeaderCollapsed(false);
   }
 
-  /** Re-pin to the bottom (e.g. when the user sends, to follow their own turn). */
+  // Each pin is also a scroll trigger: the thread can grow in the same commit
+  // for a reason `messages` can't see (an image result card is not a message),
+  // and without this the card landed below the fold with no scroll and no
+  // jump button — "nothing happened", so the user pressed Generate again.
+  const [pinSeq, setPinSeq] = useState(0);
+
+  /** Re-pin to the bottom and follow whatever this commit adds — the user's own
+   *  turn (a send, an image press), so it follows even from inside history. */
   function pinToBottom() {
     atBottomRef.current = true;
     setAtBottom(true);
     setHeaderCollapsed(false);
+    setPinSeq((n) => n + 1);
   }
 
   // Re-expanding the mobile art header shrinks this container by ~158px while
@@ -142,7 +150,7 @@ export function useChatScroll({
       behavior: hasScrolledOnce.current ? "smooth" : "auto",
     });
     hasScrolledOnce.current = true;
-  }, [messages, pending]);
+  }, [messages, pending, pinSeq]);
 
   return { scrollRef, atBottom, headerCollapsed, onScroll, jumpToLatest, pinToBottom };
 }
