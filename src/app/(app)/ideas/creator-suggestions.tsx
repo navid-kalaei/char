@@ -43,7 +43,7 @@ import {
   CreatorNoticeView,
   CreatorPriceNote,
   DealMoreLabel,
-  Price,
+  RoughPrice,
   creatorIdeaKey,
   creatorNotice,
   type CreatorNotice,
@@ -149,7 +149,10 @@ export function CreatorSuggestions({
   const dealing = idea?.dealing ?? false;
   // null until the read lands — a build price is never rendered as "$0.00",
   // which reads as free (rule 13). The bar quotes nothing until it knows.
+  // The ESTIMATE is what the buttons show (builds are cost-plus); the HOLD is
+  // what a 402 must quote, because that is the server's own `requiredMicro`.
   const buildMicro = estimate?.buildPriceMicro ?? null;
+  const buildMaxMicro = estimate?.buildMaxMicro ?? 0;
   // A picked suggestion is already a character (it lives in the cast); a skipped
   // one is out of the deck for now. The deck is what is still undecided.
   const deck = (data?.suggestions ?? []).filter((s) => s.status === "dealt");
@@ -266,7 +269,7 @@ export function CreatorSuggestions({
       router.push(creatorIdeaCastUrl(ideaRef));
     } catch (err) {
       // Building IS all-or-nothing across the selection — quote the whole press.
-      setNotice(creatorNotice(err, { count, priceMicro: buildMicro ?? 0, noun: "character" }));
+      setNotice(creatorNotice(err, { count, priceMicro: buildMaxMicro, noun: "character" }));
     } finally {
       setBusy(false);
     }
@@ -495,7 +498,7 @@ export function CreatorSuggestions({
                 {buildMicro == null ? null : (
                   <>
                     {" · "}
-                    <Price micro={buildMicro} />
+                    <RoughPrice micro={buildMicro} />
                   </>
                 )}{" "}
                 →
@@ -514,7 +517,7 @@ export function CreatorSuggestions({
                 {buildMicro != null && pickedCards.length > 0 ? (
                   <>
                     {" · "}
-                    <Price micro={buildMicro * pickedCards.length} /> →
+                    <RoughPrice micro={buildMicro * pickedCards.length} /> →
                   </>
                 ) : null}
               </span>
@@ -687,7 +690,7 @@ function EmptyDeck({
         {estimate ? (
           <>
             {" · "}
-            <Price micro={estimate.buildPriceMicro} />
+            <RoughPrice micro={estimate.buildPriceMicro} />
           </>
         ) : null}{" "}
         →

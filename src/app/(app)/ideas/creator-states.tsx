@@ -107,14 +107,17 @@ export function DealMoreLabel({ micro, count }: { micro: number | null; count?: 
  *  suggestion is a short pitch, a character is the whole thing plus its
  *  portrait. Without it a first-time user saw "under $0.01" and "$0.05" side by
  *  side with no reason given (owner report 2026-09-18). Figures come from the
- *  live estimate; nothing renders until it lands (rule 13). */
+ *  live estimate; nothing renders until it lands (rule 13). Both are cost-plus
+ *  since 2026-09-23, so both wear the `~` — and a build names its ceiling,
+ *  because that is what the wallet must cover to start one. */
 export function CreatorPriceNote({ estimate }: { estimate: CreatorDealEstimateWire | undefined }) {
   if (!estimate) return null;
   return (
     <p className="text-pretty text-xs leading-relaxed text-muted-foreground">
       Suggestions are short pitches, <RoughPrice micro={estimate.priceMicro} /> each. Creating a
       character writes the whole thing and paints its portrait:{" "}
-      <Price micro={estimate.buildPriceMicro} /> each.
+      <RoughPrice micro={estimate.buildPriceMicro} /> each — you pay what it costs, never more
+      than <Price micro={estimate.buildMaxMicro} />.
     </p>
   );
 }

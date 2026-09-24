@@ -199,7 +199,7 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
         view:
           press === "suggest"
             ? creatorNotice(err, DEAL_PRESS(requiredMicroOf(err, estimate?.priceMicro ?? 0)))
-            : creatorNotice(err, { count: 1, priceMicro: estimate?.buildPriceMicro ?? 0, noun: "character" }),
+            : creatorNotice(err, { count: 1, priceMicro: estimate?.buildMaxMicro ?? 0, noun: "character" }),
       });
     } finally {
       setPressing(null);
@@ -289,7 +289,7 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
                   <>
                     {" "}
                     <span className="ml-1 whitespace-nowrap rounded-md bg-black/30 px-1.5 py-0.5 text-[14px]">
-                      <Price micro={estimate.buildPriceMicro} />
+                      <RoughPrice micro={estimate.buildPriceMicro} />
                     </span>
                   </>
                 ) : null}{" "}

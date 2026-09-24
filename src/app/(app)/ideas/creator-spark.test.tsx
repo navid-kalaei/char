@@ -37,12 +37,13 @@ function shelfLoaded(cap: 4 | 6 | 8) {
   responses[IDEAS_API] = {
     data: {
       ideas: [],
-      estimate: { cap, priceMicro: 2_100, maxMicro: 2_100 * cap, buildPriceMicro: BUILD_PRICE },
+      estimate: { cap, priceMicro: 2_100, maxMicro: 2_100 * cap, buildPriceMicro: BUILD_PRICE, buildMaxMicro: BUILD_MAX },
     },
   };
 }
 
-const BUILD_PRICE = 34_000;
+const BUILD_PRICE = 34_000; // the ESTIMATE the button shows
+const BUILD_MAX = 120_000; // the hold — what a 402 quotes
 // The two paid buttons. Create's label follows the box ("this" / "a surprise").
 const create = () => screen.getByRole("button", { name: /^create /i });
 const suggest = () => screen.getByRole("button", { name: /suggestions first/i });
@@ -95,8 +96,9 @@ describe("the two doors and the one money line", () => {
   it("prices both buttons and explains the difference exactly once", () => {
     shelfLoaded(4);
     render(<CreatorSpark editRef={null} />);
-    // Flat ⇒ exact, no `~`. Cost-plus ⇒ an ESTIMATE: the rough figure.
-    expect(create()).toHaveTextContent(`Create a surprise character ${usdFromMicro(BUILD_PRICE)} →`);
+    // Both doors are cost-plus (builds since 2026-09-23) ⇒ both quote an
+    // ESTIMATE: the rough figure, and only that marker.
+    expect(create()).toHaveTextContent(`Create a surprise character ${usdRoughFromMicro(BUILD_PRICE)} →`);
     expect(suggest()).toHaveTextContent(`4 suggestions first · ${usdRoughFromMicro(2_100 * 4)}`);
     for (const button of [create(), suggest()]) expect(button).not.toHaveTextContent(/✦|est\./);
     expect(screen.getAllByText(/suggestions are short pitches/i)).toHaveLength(1);

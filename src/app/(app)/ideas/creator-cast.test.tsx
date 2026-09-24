@@ -21,7 +21,7 @@ import { CreatorCast, IDLE_POLL_MS } from "./creator-cast";
 import { castMemberUrl, creatorIdeaUrl, creatorIdeasUrl } from "@/lib/app-urls";
 import { ApiError } from "@/lib/api-client";
 import {
-  CREATOR_BUILD_PRICE_MICRO,
+  CREATOR_BUILD_HOLD_MICRO,
   buildHasWorkPending,
   buildIsWriting,
   buildSectionsSchema,
@@ -495,7 +495,7 @@ describe("one failure block in one slot (audit B4/B6/B7)", () => {
     wireBothFailures("refunded");
     render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
     expect(
-      screen.getAllByText(`Retry re-reserves the build price (${usdFromMicro(CREATOR_BUILD_PRICE_MICRO)}).`),
+      screen.getAllByText(`Retry holds up to ${usdFromMicro(CREATOR_BUILD_HOLD_MICRO)} again and charges what the build costs.`),
     ).toHaveLength(2);
     expect(screen.queryByText(/is free/)).not.toBeInTheDocument();
   });

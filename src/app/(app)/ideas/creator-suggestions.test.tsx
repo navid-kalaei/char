@@ -17,6 +17,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CreatorSuggestions, buildBarLead } from "./creator-suggestions";
 import { BILLING_BALANCE_API, SETTINGS_API } from "@/lib/api-urls";
+import { usdFromMicro, usdRoughFromMicro } from "@/components/images/price";
 
 const apiSend = vi.fn();
 const push = vi.fn();
@@ -44,7 +45,8 @@ const KEY = `/api/ideas/${IDEA_REF}`;
 /** The live constants, not copies — the point is that the screen prices from
  *  the server's estimate, whatever it currently is. */
 const PRICE = 1_400;
-const BUILD_PRICE = 34_000;
+const BUILD_PRICE = 34_000; // the ESTIMATE the bar shows
+const BUILD_MAX = 120_000; // the hold — what a 402 quotes
 
 function card(id: string, name: string, status: "dealt" | "picked" = "dealt") {
   return {
@@ -79,7 +81,7 @@ function wire(
       },
       suggestions,
       cast: [],
-      estimate: { cap: 6, priceMicro: PRICE, maxMicro: PRICE * 6, buildPriceMicro: BUILD_PRICE },
+      estimate: { cap: 6, priceMicro: PRICE, maxMicro: PRICE * 6, buildPriceMicro: BUILD_PRICE, buildMaxMicro: BUILD_MAX },
       lastDealFailure: opts.lastDealFailure ?? null,
     },
   };
@@ -109,15 +111,18 @@ describe("the bar counts your picks, honestly", () => {
     expect(bar()).not.toHaveTextContent("$");
   });
 
-  // Owner-reported: the page's two prices read as two kinds of number. Only a
-  // cost-plus estimate wears `~`; a flat build price is exact — no "est.", no
-  // ✦ — and the deal button says how many cards its figure buys.
+  // Owner-reported: the page's two prices read as two kinds of number. Every
+  // cost-plus estimate wears `~` and ONLY that marker — no "est.", no ✦ — and
+  // the deal button says how many cards its figure buys. (Builds joined the
+  // cost-plus side on 2026-09-23; before that the build figure was flat and
+  // exact, and this test pinned the absence of `~` on it.)
   it("quotes both prices in one money format", () => {
     wire([card("s1", "Maren"), card("s2", "Ilya")]);
     render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
     const hatch = screen.getByRole("button", { name: /create from my sentence/i });
     for (const el of [bar(), hatch]) {
-      expect(el).not.toHaveTextContent(/est\.|✦|~/);
+      expect(el).not.toHaveTextContent(/est\.|✦/);
+      expect(el).toHaveTextContent(/~\$/);
     }
     expect(more()).toHaveTextContent(/^6 more suggestions · (~|under )\$/); // sub-cent reads `under $0.01`
   });
@@ -128,14 +133,14 @@ describe("the bar counts your picks, honestly", () => {
     fireEvent.click(screen.getByText("Ilya")); // unpick one of the two
     expect(bar()).toBeEnabled();
     expect(bar()).toHaveTextContent(/Create Maren/);
-    expect(bar()).toHaveTextContent("$0.034");
+    expect(bar()).toHaveTextContent(usdRoughFromMicro(BUILD_PRICE));
   });
 
   it("counts every dealt card by default and multiplies the price", () => {
     wire([card("s1", "Maren"), card("s2", "Ilya")]);
     render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
     expect(bar()).toHaveTextContent(/Create 2 characters/);
-    expect(bar()).toHaveTextContent("$0.068");
+    expect(bar()).toHaveTextContent(usdRoughFromMicro(BUILD_PRICE * 2));
   });
 
   // Rule 13's client half: an estimate that hasn't loaded is its own state. It
@@ -305,7 +310,7 @@ describe("cards stream in", () => {
     wire([card("s1", "Maren"), card("s2", "Ilya")], { dealing: false });
     rerender(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
     expect(bar()).toHaveTextContent(/Create Ilya/);
-    expect(bar()).toHaveTextContent("$0.034");
+    expect(bar()).toHaveTextContent(usdRoughFromMicro(BUILD_PRICE));
   });
 });
 
@@ -345,7 +350,7 @@ describe("committing to a build", () => {
     const hatch = screen.getByRole("button", { name: /create from my sentence/i });
     expect(hatch).toHaveTextContent(/^Create from my sentence/);
     expect(hatch).not.toHaveTextContent("←");
-    expect(hatch).toHaveTextContent("$0.034"); // priced before the tap
+    expect(hatch).toHaveTextContent(usdRoughFromMicro(BUILD_PRICE)); // priced before the tap
     fireEvent.click(hatch);
 
     // The 4-vs-5 fork is gone: the escape hatch lands on the cast page too.
@@ -365,7 +370,9 @@ describe("committing to a build", () => {
     fireEvent.click(bar());
 
     const notice = await screen.findByText(/nothing was charged/i);
-    expect(notice).toHaveTextContent("$0.034"); // the whole press, priced
+    // The whole press, priced at what the SERVER gates on: the hold, not the
+    // estimate — a top-up sized to "~$0.03" would be refused again.
+    expect(notice).toHaveTextContent(usdFromMicro(BUILD_MAX));
     expect(screen.getByRole("link", { name: /top up/i })).toHaveAttribute(
       "href",
       "/settings/billing",

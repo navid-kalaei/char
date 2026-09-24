@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 import { applyTemplating } from "@/lib/prompts/templating";
 import { usdFromMicro } from "@/components/images/price";
 import {
-  CREATOR_BUILD_PRICE_MICRO,
+  CREATOR_BUILD_HOLD_MICRO,
   CREATOR_STAGE_LABEL,
   type CreatorBuildSection,
   type CreatorChargeState,
@@ -165,12 +165,13 @@ export function SectionChrome({
 /**
  * What a section retry costs, DERIVED from the charge (audit B6) — the ONE
  * sentence every failure surface says. Mirrors `retryBuildSection`: a held or
- * settled build retries free; a null/refunded one re-reserves the flat price.
+ * settled build retries free; a null/refunded one re-holds the cap and is
+ * charged cost-plus for what lands (never more than the hold).
  */
 export function retryCostSentence(charge: CreatorChargeState | null): string {
   return charge === "held" || charge === "settled"
     ? "Retry is free — the build price covers it."
-    : `Retry re-reserves the build price (${usdFromMicro(CREATOR_BUILD_PRICE_MICRO)}).`;
+    : `Retry holds up to ${usdFromMicro(CREATOR_BUILD_HOLD_MICRO)} again and charges what the build costs.`;
 }
 
 function failureHeadline(section: CreatorBuildSection, error: string | null | undefined): string {
