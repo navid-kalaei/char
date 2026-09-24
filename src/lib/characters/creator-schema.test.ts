@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { MARGIN_TARGET, MARGIN_WARN } from "@/lib/billing/margin-policy";
 import {
   CREATOR_BUILD_COST_MICRO,
-  CREATOR_BUILD_PRICE_MICRO,
+  CREATOR_BUILD_ESTIMATE_MICRO,
+  CREATOR_BUILD_HOLD_MICRO,
   buildHasWorkPending,
   buildSectionsSchema,
   creatorDealEstimate,
@@ -10,45 +11,40 @@ import {
   creatorIdentityResultSchema,
 } from "@/lib/characters/creator-schema";
 
-// The drift guard fragility rule 3 prescribes, for the flat build price that
-// `catalog:reprice` CANNOT see. (Dealt suggestions left this guard on
-// 2026-09-17: they are cost-plus now — creator-deal-price.test.ts.)
+// The drift guard fragility rule 3 prescribes, for the build's hand-measured
+// money constants that `catalog:reprice` CANNOT see. (Dealt suggestions left
+// this guard on 2026-09-17, builds followed on 2026-09-23: both are cost-plus
+// now, so the CHARGE tracks the provider by construction and what is left to
+// guard is the quote — the estimate the button shows, and the hold that caps
+// the settle.)
 //
 // The regression it exists to catch actually happened: the house margin was
-// raised 2× → 3× on 2026-08-16 and every catalog was repriced, but these two
+// raised 2× → 3× on 2026-08-16 and every catalog was repriced, but these
 // constants are hand-measured code, not catalog rows, so the tool walked past
 // them. They shipped a full pass at the old multiple while their own doc
 // comments claimed to follow the house rule. Nothing was red.
-//
-// So the relationship is asserted, not the number: raise MARGIN_TARGET again
-// and this fails until the prices follow.
 
-describe("flat per-action prices honour the house margin", () => {
-  it("prices a build at ≥ MARGIN_TARGET × its WORST-CASE measured cost", () => {
-    // Worst case, not the common one: the portrait tier is a per-user setting a
-    // flat price cannot see, and pricing off the standard tier is precisely what
-    // left ultra-tier users at 1.67× under the old rule (owner decision
-    // 2026-08-16 — price off the ultra measurement).
-    expect(CREATOR_BUILD_PRICE_MICRO).toBeGreaterThanOrEqual(
-      CREATOR_BUILD_COST_MICRO * MARGIN_TARGET,
-    );
+describe("the build's quote honours the house margin", () => {
+  it("the estimate IS the measured median cost × MARGIN_TARGET — a derived number, never a typed one", () => {
+    expect(CREATOR_BUILD_ESTIMATE_MICRO).toBe(Math.ceil(CREATOR_BUILD_COST_MICRO * MARGIN_TARGET));
   });
 
-  it("does not overshoot the target far enough to be an accident", () => {
-    // The other direction: a fat-fingered extra digit is a user-facing
-    // overcharge, and nothing else in the codebase would notice. One warn band
-    // of headroom above target is generous and still catches a 10× typo.
-    const ceiling = MARGIN_TARGET + MARGIN_WARN;
-    expect(CREATOR_BUILD_PRICE_MICRO).toBeLessThanOrEqual(CREATOR_BUILD_COST_MICRO * ceiling);
+  it("the hold covers the estimate with room for an expensive build, and is not a typo", () => {
+    // Below the estimate the cap would bind on the MEDIAN build, i.e. the
+    // clamp would be the price. Above one warn band over 2× the estimate a
+    // fat-fingered digit is a wallet gate nobody meant.
+    expect(CREATOR_BUILD_HOLD_MICRO).toBeGreaterThanOrEqual(CREATOR_BUILD_ESTIMATE_MICRO);
+    expect(CREATOR_BUILD_HOLD_MICRO).toBeLessThanOrEqual(CREATOR_BUILD_ESTIMATE_MICRO * (2 + MARGIN_WARN));
   });
 
-  it("quotes the same prices it charges", () => {
+  it("quotes the same figures it holds and charges against", () => {
     // `maxMicro` is what the Spark button renders as "est. ✦ X" and the ONLY
     // thing standing between the quote and the debit is this multiplication.
     const est = creatorDealEstimate(6, 10_110);
     expect(est.priceMicro).toBe(10_110);
     expect(est.maxMicro).toBe(10_110 * 6);
-    expect(est.buildPriceMicro).toBe(CREATOR_BUILD_PRICE_MICRO);
+    expect(est.buildPriceMicro).toBe(CREATOR_BUILD_ESTIMATE_MICRO);
+    expect(est.buildMaxMicro).toBe(CREATOR_BUILD_HOLD_MICRO);
   });
 });
 

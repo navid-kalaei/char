@@ -260,11 +260,13 @@ export const creatorCastMember = pgTable(
     /** CreatorChargeState — NULL until reserved, then held → settled|refunded.
      *  `refunded` is the design's "failed = refunded and the API says so". */
     charge: text().$type<CreatorChargeState>(),
-    /** Flat build price FROZEN at enqueue (µUSD) — doc item C11: the quote the
-     *  user tapped is what the runner reserves AND settles, so a constant/tier
-     *  change mid-queue can't move a queued build's bill. Re-frozen on a
-     *  re-charging retry (economically a fresh build). NULL (legacy rows) =
-     *  CREATOR_BUILD_PRICE_MICRO. */
+    /** The build's HOLD, frozen at enqueue (µUSD) — doc item C11: the ceiling
+     *  the user was quoted is what the runner reserves AND caps the cost-plus
+     *  settle at, so a constant change mid-queue can't move a queued build's
+     *  ceiling. Re-frozen on a re-charging retry (economically a fresh build).
+     *  NULL (legacy rows) = CREATOR_BUILD_HOLD_MICRO. Named `price_micro`
+     *  from its flat-price days (2026-08-18 → 2026-09-23); the column is the
+     *  same, its meaning is "up to". */
     priceMicro: integer("price_micro"),
     /** The one-line appearance ("look line") the description stage lands —
      *  editable while queued; every portrait batch reads it at render time. */

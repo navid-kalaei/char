@@ -4,15 +4,15 @@ import { LLM_TASKS, TASK_DEFS, type LlmTask } from "@/lib/prompts/tasks";
 // Repin → re-measure drift guard (margin-integrity-plan.md §4 P7 / price-drift.md
 // G4 residual).
 //
-// `CREATOR_BUILD_PRICE_MICRO` is a FLAT price, derived from ONE dated
-// measurement run against ONE pinned model. (Dealt suggestions were too, until
-// B13 moved them to cost-plus on 2026-09-17 — a repin there now only needs an
-// outputTokenCap/reserve look.) They are not
-// per-token quotes, so nothing at run time re-derives them: repinning a task's
-// model silently invalidates the measurement and the price keeps billing the old
-// number against the new cost. Realized margin (P1) catches that eventually, but
-// only after it bleeds — and for these low-volume internal tasks the bleed is a
-// rounding error that never crosses an alert threshold.
+// A FLAT price is derived from ONE dated measurement run against ONE pinned
+// model; nothing at run time re-derives it, so repinning a task's model
+// silently invalidates the measurement and the price keeps billing the old
+// number against the new cost. Realized margin (P1) catches that eventually,
+// but only after it bleeds. Dealt suggestions were flat until B13 moved them to
+// cost-plus (2026-09-17); the character build followed on 2026-09-23. No task
+// bills a flat price today — what a repin now invalidates is the build's
+// QUOTE (`CREATOR_BUILD_COST_MICRO`, the measured median the "~$X" estimate
+// and the hold are sized from) and each task's outputTokenCap/reserve.
 //
 // So: a committed snapshot of task → pinned model. Changing a pin fails here,
 // with the runbook and the constant to look at. UNBLOCKING IT IS DELIBERATE —
@@ -58,33 +58,34 @@ const PINNED: Record<LlmTask, string> = {
   creator_suggestion: "char-concept",
 };
 
-/** Which flat price a task's measurement backs — the number that goes stale when
- *  its model moves. A task absent here is metered per token, so its price tracks
- *  the model automatically and only its output cap/reserve is worth a look. */
-const FLAT_PRICE_BY_TASK: Partial<Record<LlmTask, string>> = {
-  creator_build_identity: "CREATOR_BUILD_PRICE_MICRO (src/lib/characters/creator-schema.ts)",
-  creator_build_description: "CREATOR_BUILD_PRICE_MICRO (src/lib/characters/creator-schema.ts)",
-  creator_build_personality: "CREATOR_BUILD_PRICE_MICRO (src/lib/characters/creator-schema.ts)",
-  creator_build_story: "CREATOR_BUILD_PRICE_MICRO (src/lib/characters/creator-schema.ts)",
-  creator_build_lore: "CREATOR_BUILD_PRICE_MICRO (src/lib/characters/creator-schema.ts)",
-  creator_build_voice: "CREATOR_BUILD_PRICE_MICRO (src/lib/characters/creator-schema.ts)",
-  creator_build_blueprint: "CREATOR_BUILD_PRICE_MICRO (src/lib/characters/creator-schema.ts)",
-  creator_build_profile: "CREATOR_BUILD_PRICE_MICRO (src/lib/characters/creator-schema.ts)",
-  creator_build_opening: "CREATOR_BUILD_PRICE_MICRO (src/lib/characters/creator-schema.ts)",
-  creator_build_greetings: "CREATOR_BUILD_PRICE_MICRO (src/lib/characters/creator-schema.ts)",
-  creator_build_dialogue: "CREATOR_BUILD_PRICE_MICRO (src/lib/characters/creator-schema.ts)",
-  creator_build_lore_entries: "CREATOR_BUILD_PRICE_MICRO (src/lib/characters/creator-schema.ts)",
+/** Which hand-measured QUOTE a task's measurement backs — the number that goes
+ *  stale when its model moves. A task absent here has nothing measured against
+ *  its model: its charge is cost-plus and only its output cap/reserve is worth
+ *  a look. */
+const MEASURED_QUOTE_BY_TASK: Partial<Record<LlmTask, string>> = {
+  creator_build_identity: "CREATOR_BUILD_COST_MICRO (src/lib/characters/creator-schema.ts)",
+  creator_build_description: "CREATOR_BUILD_COST_MICRO (src/lib/characters/creator-schema.ts)",
+  creator_build_personality: "CREATOR_BUILD_COST_MICRO (src/lib/characters/creator-schema.ts)",
+  creator_build_story: "CREATOR_BUILD_COST_MICRO (src/lib/characters/creator-schema.ts)",
+  creator_build_lore: "CREATOR_BUILD_COST_MICRO (src/lib/characters/creator-schema.ts)",
+  creator_build_voice: "CREATOR_BUILD_COST_MICRO (src/lib/characters/creator-schema.ts)",
+  creator_build_blueprint: "CREATOR_BUILD_COST_MICRO (src/lib/characters/creator-schema.ts)",
+  creator_build_profile: "CREATOR_BUILD_COST_MICRO (src/lib/characters/creator-schema.ts)",
+  creator_build_opening: "CREATOR_BUILD_COST_MICRO (src/lib/characters/creator-schema.ts)",
+  creator_build_greetings: "CREATOR_BUILD_COST_MICRO (src/lib/characters/creator-schema.ts)",
+  creator_build_dialogue: "CREATOR_BUILD_COST_MICRO (src/lib/characters/creator-schema.ts)",
+  creator_build_lore_entries: "CREATOR_BUILD_COST_MICRO (src/lib/characters/creator-schema.ts)",
   // The build's measured cost includes one image screen, so repinning the screen
-  // moves CREATOR_BUILD_PRICE_MICRO too even though no user pays per screen.
-  image_screen: "CREATOR_BUILD_PRICE_MICRO (src/lib/characters/creator-schema.ts)",
+  // moves CREATOR_BUILD_COST_MICRO too even though no user pays per screen.
+  image_screen: "CREATOR_BUILD_COST_MICRO (src/lib/characters/creator-schema.ts)",
 };
 
 function repinMessage(task: LlmTask, was: string, now: string): string {
-  const flat = FLAT_PRICE_BY_TASK[task];
+  const quote = MEASURED_QUOTE_BY_TASK[task];
   return [
     `Task "${task}" was repinned: ${was} → ${now}.`,
-    flat
-      ? `That INVALIDATES a flat price measured against ${was}: ${flat}.`
+    quote
+      ? `That INVALIDATES a quote measured against ${was}: ${quote} (the charge is cost-plus and follows the model; the "~$X" estimate and the hold sized from it do not).`
       : `This task is metered per token, so its price follows the model — but re-check its outputTokenCap and reasoning reserve against ${now}.`,
     `Re-measure the way docs/operations/image-model-pricing.md §"Re-measure runbook" prescribes (one real non-fake run, provider-reported cost, sell = 2× measured), update the constant, then update PINNED in this file IN THE SAME COMMIT.`,
     `If you are only renaming/reorganising and the measured cost genuinely cannot have moved, say so in the commit message and update PINNED.`,

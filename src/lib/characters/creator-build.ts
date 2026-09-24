@@ -25,16 +25,21 @@
 //     crash — resume is just "recompute remaining work from `sections`". A
 //     failed section waits for a HUMAN retry (next_attempt_at goes NULL); only
 //     crashes spend `attempts`.
-//  4. MONEY: flat `CREATOR_BUILD_PRICE_MICRO` per character, first portrait
-//     included. The stages + first portrait are PLATFORM-paid; the runner takes
-//     ONE reserve before its first spend, anchors the settle the moment the
-//     first section lands (so the wallet reconciler finishes a crashed-but-
-//     delivering build instead of refunding it), settles at pass end when
-//     anything landed, and releases when NOTHING did — `charge='refunded'` is
-//     the API "saying so". A retry of a refunded build re-reserves: it is
-//     economically a fresh build.
-//  5. REROLL ≠ RETRY. Retry re-runs a FAILED stage inside the flat price (free,
-//     platform-paid, resumes the pipeline through its dependents). Reroll
+//  4. MONEY: COST-PLUS under ONE hold (`CREATOR_BUILD_HOLD_MICRO`) per
+//     character, first portrait included (2026-09-23; flat-priced before). The
+//     stages + first portrait are PLATFORM-paid; the runner holds the cap before
+//     its first spend, sums the provider cost of every leg that LANDS, and
+//     settles that × MARGIN_TARGET through `managedCappedChargeMicro` — never
+//     above the hold. It re-anchors the settle inputs on every landed section
+//     (so the wallet reconciler finishes a crashed-but-delivering build at
+//     cost-so-far, not first-section), settles at pass end when anything
+//     landed, and releases when NOTHING did — `charge='refunded'` is the API
+//     "saying so". A retry of a refunded build re-holds: it is economically a
+//     fresh build. A failed attempt's cost never reaches the sum (platform
+//     risk, as before); the portrait's cost enters at KICK, from the catalog,
+//     so a render the sweeper finishes after the pass settled is still paid for.
+//  5. REROLL ≠ RETRY. Retry re-runs a FAILED stage inside the settled build
+//     (free, platform-paid, resumes the pipeline through its dependents). Reroll
 //     re-runs a DONE stage through `runTask` — the per-field wand machinery and
 //     its per-token pricing, verbatim — parented from idea + identity, never
 //     touching siblings; prose sections stay restorable via card history, lore
@@ -62,6 +67,8 @@ import {
   type DebitCogs,
 } from "@/lib/billing/wallet";
 import { quoteBaseCostMicro, MICRO_PER_USD } from "@/lib/billing/usage-pricing";
+import { costPlusCappedMicro, managedCappedChargeMicro, type Charge } from "@/lib/billing/cost-plus";
+import { CHARGE_BASIS_KEY } from "@/lib/billing/margin-sql";
 import {
   loadCharConfig,
   resolveCatalogModel,
@@ -113,7 +120,7 @@ import {
 import {
   buildReadyGateMet,
   buildSectionsSchema,
-  CREATOR_BUILD_PRICE_MICRO,
+  CREATOR_BUILD_HOLD_MICRO,
   CREATOR_BUILD_SECTIONS,
   CREATOR_TEXT_SECTIONS,
   type CreatorTextSection,
@@ -1346,7 +1353,7 @@ export async function enqueueBuilds(
   if (rate) return rate;
 
   const { availableMicro } = await getBalance(userId);
-  const requiredMicro = n * CREATOR_BUILD_PRICE_MICRO;
+  const requiredMicro = n * CREATOR_BUILD_HOLD_MICRO;
   if (availableMicro < requiredMicro) {
     return {
       ok: false,
@@ -1458,10 +1465,10 @@ export async function enqueueBuilds(
       .update(creatorCastMember)
       .set({
         sections: initialSections(),
-        // C11: freeze the flat price the user was just quoted — the runner
-        // reserves AND settles from the ROW, so a constant/tier change
-        // mid-queue can't move this build's bill.
-        priceMicro: CREATOR_BUILD_PRICE_MICRO,
+        // C11: freeze the hold the user was just quoted ("up to $X") — the
+        // runner reserves AND caps the settle from the ROW, so a constant
+        // change mid-queue can't move this build's ceiling.
+        priceMicro: CREATOR_BUILD_HOLD_MICRO,
         attempts: 0,
         nextAttemptAt: now,
         updatedAt: now,
@@ -1530,22 +1537,13 @@ interface PassMoney {
   reserveId: string | null;
   costMicro: number;
   costKnown: boolean;
-  anchored: boolean;
 }
 
-/** The FROZEN flat price of this build (C11); legacy rows (pre-freeze NULL)
- *  read as the classic constant. The ONE accessor every money site uses. */
-function buildPriceMicro(build: BuildRow): number {
-  return build.priceMicro ?? CREATOR_BUILD_PRICE_MICRO;
-}
-
-function settleMeta(build: BuildRow) {
-  return {
-    kind: CREATOR_BUILD_LEDGER_META_KIND,
-    memberId: build.id,
-    lineageId: build.lineageId,
-    ideaId: build.ideaId,
-  };
+/** The FROZEN hold of this build (C11) — what was reserved and what the settle
+ *  is capped at; legacy rows (pre-freeze NULL) read as the constant. The ONE
+ *  accessor every money site uses. */
+function buildHoldMicro(build: BuildRow): number {
+  return build.priceMicro ?? CREATOR_BUILD_HOLD_MICRO;
 }
 
 /** The pass's accumulated provider spend, as the debit seam's required
@@ -1553,6 +1551,28 @@ function settleMeta(build: BuildRow) {
  *  price table. */
 function settleCogs(money: PassMoney): DebitCogs {
   return cogsFromQuote(money.costMicro, money.costKnown);
+}
+
+/** What `recordSettleInputs` and `settleTurn` are both handed — ONE derivation
+ *  of the charge from the summed cost, so the durable anchor and the debit can
+ *  never disagree. `charge` is the seam's verdict: the pure twin on every
+ *  landed section (silent), the managed twin once, at settle (alerts). */
+function settleInputs(build: BuildRow, money: PassMoney, charge: Charge) {
+  return {
+    actualCostMicro: charge.costMicro,
+    cogs: settleCogs(money),
+    meta: {
+      kind: CREATOR_BUILD_LEDGER_META_KIND,
+      memberId: build.id,
+      lineageId: build.lineageId,
+      ideaId: build.ideaId,
+      [CHARGE_BASIS_KEY]: charge.basis,
+    },
+  };
+}
+
+function cappedChargeInput(build: BuildRow, money: PassMoney) {
+  return { providerCostMicro: money.costMicro, known: money.costKnown, capMicro: buildHoldMicro(build) };
 }
 
 /**
@@ -1579,7 +1599,6 @@ export async function runBuild(build: BuildRow): Promise<void> {
     reserveId: build.reserveId,
     costMicro: 0,
     costKnown: true,
-    anchored: false,
   };
   const sections: CreatorBuildSections = { ...buildSectionsSchema.parse(build.sections) };
   // The §2 serializer: card writes (voice ∥ the portrait's avatar apply) queue
@@ -1607,19 +1626,18 @@ export async function runBuild(build: BuildRow): Promise<void> {
   ): Promise<void> => {
     sections[section] = { state, error: error ?? null, at: nowMs() };
     await mergeSection(userId, memberId, section, { state, error });
-    // Anchor the settle the MOMENT the first section lands (still `held`):
-    // from here on, a crashed pass is finished by the wallet reconciler at the
-    // recorded flat price instead of being abandoned-released at 60 min — the
-    // "delivered work gets charged, undelivered work gets refunded" boundary,
-    // enforced by infrastructure rather than by this process surviving.
-    if (state === "done" && money.charge === "held" && money.reserveId && !money.anchored) {
-      money.anchored = true;
+    // Re-anchor the settle EVERY time a section lands (still `held`): from the
+    // first landing on, a crashed pass is finished by the wallet reconciler at
+    // the cost of what had landed × target instead of being abandoned-released
+    // at 60 min — the "delivered work gets charged, undelivered work gets
+    // refunded" boundary, enforced by infrastructure rather than by this
+    // process surviving. Every landing, not just the first: under cost-plus a
+    // first-section anchor would bill a crashed six-section build for one.
+    if (state === "done" && money.charge === "held" && money.reserveId) {
       await recordSettleInputs({
         userId,
         reserveId: money.reserveId,
-        actualCostMicro: buildPriceMicro(build),
-        cogs: settleCogs(money),
-        meta: settleMeta(build),
+        ...settleInputs(build, money, costPlusCappedMicro(cappedChargeInput(build, money))),
       }).catch((e) => console.warn("[creator-build] settle-anchor failed (swallowed):", e));
     }
   };
@@ -1682,14 +1700,14 @@ export async function runBuild(build: BuildRow): Promise<void> {
       if (st?.state === "running" && now - st.at > RUNNING_STALE_MS) await mark(s, "pending");
     }
 
-    // Money: one flat reserve per build, taken right before the first spend.
-    // `refunded` re-reserves — a totally-failed build was refunded, so its
+    // Money: one hold (the cap) per build, taken right before the first spend.
+    // `refunded` re-holds — a totally-failed build was refunded, so its
     // retry is economically a fresh build (402 honored via the retry route's
     // soft check; a race lands here and fails the pass cleanly).
     if (money.charge === null || money.charge === "refunded") {
       const reservation = await reserveForTurn({
         userId,
-        maxCostMicro: buildPriceMicro(build),
+        maxCostMicro: buildHoldMicro(build),
         priceKnown: true,
         model: CREATOR_BUILD_RESERVE_MODEL,
       });
@@ -2125,22 +2143,19 @@ async function settleOrRelease(
   // and zero words. Text is what the user bought.
   const landed = TEXT_SECTIONS.some((s) => sections[s]?.state === "done");
   if (landed) {
-    const meta = settleMeta(build);
-    const cogs = settleCogs(money);
-    await recordSettleInputs({
-      userId,
-      reserveId: money.reserveId,
-      actualCostMicro: buildPriceMicro(build),
-      cogs,
-      meta,
-    }).catch((e) => console.warn("[creator-build] settle-anchor refresh failed (swallowed):", e));
-    await settleTurn({
-      userId,
-      reserveId: money.reserveId,
-      actualCostMicro: buildPriceMicro(build),
-      cogs,
-      meta,
-    }).catch((e) => reportError("creator.build/settle", e, { userId }));
+    // The ONE alerting derivation of this build's charge: summed cost × target,
+    // capped at the hold (cost-plus.ts). Anchor and debit take the same object.
+    const inputs = settleInputs(
+      build,
+      money,
+      managedCappedChargeMicro({ ...cappedChargeInput(build, money), model: CREATOR_BUILD_RESERVE_MODEL, scope: "creator.build" }),
+    );
+    await recordSettleInputs({ userId, reserveId: money.reserveId, ...inputs }).catch((e) =>
+      console.warn("[creator-build] settle-anchor refresh failed (swallowed):", e),
+    );
+    await settleTurn({ userId, reserveId: money.reserveId, ...inputs }).catch((e) =>
+      reportError("creator.build/settle", e, { userId }),
+    );
     money.charge = "settled";
     await setCharge(userId, build.id, "settled", money.reserveId);
   } else {
@@ -2271,6 +2286,17 @@ async function runFirstPortrait(
       .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.id, build.id)));
   }
   const character = await getCharacterById(userId, build.lineageId);
+  // The portrait's COGS enters the sum at KICK, from the catalog — a render is
+  // priced per image, not per token, so the number is known before the call.
+  // Taken here rather than off the result because a render that outlives the
+  // wall clock is handed to the sweeper and the pass SETTLES without it; the
+  // catalog figure is exactly what `deliver.ts` would have reported. An
+  // in-process failure hands it back below.
+  // ponytail: a sweeper-side failure after settle keeps this ×3 (~$0.015) —
+  // its free retry re-renders; refund it via `adjust` if that ever shows up.
+  const portraitCostMicro = portraitModel.costMicroPerImage ?? null;
+  if (portraitCostMicro === null) money.costKnown = false;
+  else money.costMicro += portraitCostMicro;
   const render = () =>
     generateImage(userId, {
       modelId: portraitModel.id,
@@ -2317,12 +2343,11 @@ async function runFirstPortrait(
     return;
   }
   if (!result.ok) {
+    money.costMicro -= portraitCostMicro ?? 0; // nothing rendered, nothing owed
     await mark("portrait", "failed", result.code);
     if (result.code === "screen_refused") await remintPortraitSeed(userId, build.id);
     return;
   }
-  if (result.costMicro !== null) money.costMicro += result.costMicro;
-  else money.costKnown = false;
   // The avatar apply takes the humane ref (§10 A2); `image_ids` keep the uuid.
   await serialized(() => applyPortraitAvatar(userId, result.ref, build.lineageId));
   await mark("portrait", "done");
@@ -2505,12 +2530,12 @@ export async function retryBuildSection(
   if (rate) return rate;
   if (build.charge === null || build.charge === "refunded") {
     const { availableMicro } = await getBalance(userId);
-    if (availableMicro < CREATOR_BUILD_PRICE_MICRO) {
+    if (availableMicro < CREATOR_BUILD_HOLD_MICRO) {
       return {
         ok: false,
         code: "insufficient_balance",
         message: "Add credit to finish this build.",
-        requiredMicro: CREATOR_BUILD_PRICE_MICRO,
+        requiredMicro: CREATOR_BUILD_HOLD_MICRO,
         availableMicro,
       };
     }
@@ -2523,10 +2548,10 @@ export async function retryBuildSection(
       nextAttemptAt: nowMs(),
       updatedAt: nowMs(),
       // A retry that will RE-charge is economically a fresh build — re-freeze
-      // at the price quoted NOW (C11). A post-settle retry keeps its frozen
-      // price: nothing new is charged.
+      // at the hold quoted NOW (C11). A post-settle retry keeps its frozen
+      // hold: nothing new is charged.
       ...(build.charge === null || build.charge === "refunded"
-        ? { priceMicro: CREATOR_BUILD_PRICE_MICRO }
+        ? { priceMicro: CREATOR_BUILD_HOLD_MICRO }
         : {}),
     })
     .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.id, memberId)));

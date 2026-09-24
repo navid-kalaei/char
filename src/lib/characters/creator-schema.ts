@@ -7,6 +7,7 @@
 // 01 (Spark), 02 (Suggestions), 05b (Cast).
 
 import { z } from "zod";
+import { MARGIN_TARGET } from "@/lib/billing/margin-policy";
 import { visualIdentitySchema } from "@/lib/images/visual-identity";
 import { ADULT_ONLY, CharacterCardInputSchema, adultAge } from "@/lib/characters/character-card";
 
@@ -96,7 +97,9 @@ export const SUGGESTION_MODEL_IDS: readonly string[] = ["char-concept"];
  *  `maxMicro` is the full hand's ESTIMATE (est. × cap), not a ceiling: fewer
  *  dealt means less charged, and a cost-plus card can land above its est.
  *  `priceMicro` is the per-card ESTIMATE (`dealCardQuote`) — cards are charged
- *  cost-plus, so the rendered figure is an estimate, never a price. */
+ *  cost-plus, so the rendered figure is an estimate, never a price. A build is
+ *  the same shape with a real ceiling: `buildPriceMicro` is the ESTIMATE the
+ *  button shows, `buildMaxMicro` the hold it can never exceed. */
 export function creatorDealEstimate(
   cap: CreatorSuggestionCap,
   priceMicro: number,
@@ -105,12 +108,14 @@ export function creatorDealEstimate(
   priceMicro: number;
   maxMicro: number;
   buildPriceMicro: number;
+  buildMaxMicro: number;
 } {
   return {
     cap,
     priceMicro,
     maxMicro: priceMicro * cap,
-    buildPriceMicro: CREATOR_BUILD_PRICE_MICRO,
+    buildPriceMicro: CREATOR_BUILD_ESTIMATE_MICRO,
+    buildMaxMicro: CREATOR_BUILD_HOLD_MICRO,
   };
 }
 
@@ -122,47 +127,42 @@ export const CREATOR_BUILD_STATUSES = ["draft", "ready"] as const;
 export type CreatorBuildStatus = (typeof CREATOR_BUILD_STATUSES)[number];
 
 /**
- * What one CHARACTER BUILD costs the user, in µUSD — flat and all-in, first
- * portrait INCLUDED (design: "✦ 2 per character, first portrait included"; every
- * ✦ figure in the mocks is a placeholder bound to this constant). The
- * generation itself is platform-paid
- * (creator-build.ts), the user pays this flat price exactly once per character,
- * and a build that lands NOTHING releases its reserve — "refund on total
- * failure" with no refund path to get wrong.
+ * What one CHARACTER BUILD can cost the user AT MOST, in µUSD — the hold taken
+ * before the first stage and the ceiling the settle is clamped to. A build is
+ * COST-PLUS since 2026-09-23: the user pays the summed provider cost of what
+ * landed (six stages + the first portrait) × `MARGIN_TARGET`, through
+ * `costPlusCappedMicro` (`src/lib/billing/cost-plus.ts`), never more than this.
+ * The generation itself is platform-paid (creator-build.ts), and a build that
+ * lands NOTHING releases its reserve — "refund on total failure" with no refund
+ * path to get wrong.
  *
- * PRICE POLICY (docs/operations/image-model-pricing.md house rule):
- * sell = **`MARGIN_TARGET` × the MEASURED platform cost** of one full build —
- * 3× since 2026-08-16 (`src/lib/billing/margin-policy.ts`).
+ * Why it stopped being a flat price: `CREATOR_BUILD_PRICE_MICRO = 50_000` was
+ * 3× a build measured 2026-08-18 at ~16,500 µUSD. By 2026-09-23 a build cost
+ * 26,000 µUSD at the median (prompts grew 1.8×; OpenRouter's latency-first
+ * routing put 60 % of GLM-5.2 calls on the priciest host) and the realized
+ * ratio sat at 1.8× — the same shape of miss that took dealt suggestions to
+ * cost-plus on 2026-09-17 (B13). A flat number cannot follow a host.
  *
- * Measured 2026-08-18 on real (non-fake) builds after the six `creator_build_*`
- * stages were repinned char-prime → char-concept (GLM-5.2, fallback char-prime):
- * provider-reported LLM spend of $0.0091/build (5-batch) to $0.01135/build
- * (2-batch, one build served its voice via the char-prime fallback) — worst
- * observed rounded up to 11,500 µUSD. Full run data:
- * docs/archive/benchmarks/creator-build-benchmark-2026-08-18.md.
- *
- * Priced off the WORST-CASE portrait tier, not the common one (owner decision
- * 2026-08-16). A build's portrait COGS is 1,250 µUSD on standard (`quick`) but
- * ~5,000 on ultra, so the same build costs ~12,750 or 16,500 depending on a
- * per-user setting this flat price cannot see. 3 × 16,500 = 49,500 is therefore
- * the only flat number that clears 3× for EVERY user (3.88× standard, 3.00×
- * ultra); 3× the standard case would leave ultra users at 2.32× — the same
- * shape of miss that once left this constant at 1.67× for them.
- * Pricing by tier is the better answer and stays open: it needs the price frozen
- * on the build row at reserve time (as `portraitModelId` already is), or a user
- * flipping `studioQuality` mid-build reserves at one price and settles at
- * another. Re-measure whenever a stage is repinned at /admin/prompts.
- *
- * Rounded UP from 49,500 to 50,000 (owner decision 2026-09-18): "$0.0495"
- * beside a "~$0.03" estimate read as a bug to a first-time user; "$0.05" reads
- * as a price. 3.03× ultra, 3.92× standard — still inside the margin guards.
+ * Sized so the cap binds only on an outlier: 3 × the most expensive build in
+ * the 2026-09-23 sweep (39,632 µUSD → 118,896), rounded to a figure that reads
+ * as a price. The cap binding is the informational `cost-plus-margin-clamped`
+ * alert, not a loss. Trade-off owned 2026-09-23: a wallet under this cannot
+ * start a build (the flat price gated at $0.05); the unused part of the hold
+ * returns at settle like any managed turn's.
  */
-export const CREATOR_BUILD_PRICE_MICRO = 50_000;
+export const CREATOR_BUILD_HOLD_MICRO = 120_000;
 
-/** Measured platform COGS of one full build, in µUSD (2026-08-18) — the
- *  WORST-CASE (ultra portrait) figure the price above is derived from. Standard
- *  tier measures ~12,750; this is the number the flat price must clear. */
-export const CREATOR_BUILD_COST_MICRO = 16_500;
+/** Measured platform COGS of one full build, in µUSD — the MEDIAN of the 226
+ *  real builds in the 7 days to 2026-09-23 (text stages on char-concept /
+ *  GLM-5.2, unpinned host, plus the first portrait). Drives the ESTIMATE the
+ *  Create button shows; the hold above must cover the worst case, not this.
+ *  Re-measure whenever a stage is repinned at /admin/prompts. */
+export const CREATOR_BUILD_COST_MICRO = 26_000;
+
+/** The ESTIMATE the Create bar renders ("~$0.08 each, never more than $0.12"),
+ *  DERIVED from the measured cost and the house margin (rule 3) — what a
+ *  median build settles at. Never a price: the debit is cost-plus. */
+export const CREATOR_BUILD_ESTIMATE_MICRO = Math.ceil(CREATOR_BUILD_COST_MICRO * MARGIN_TARGET);
 
 /** "↻ 2 more" always renders exactly this many candidates per priced tap —
  *  the design removes the batch-size picker entirely (wireframe §04). */
@@ -506,13 +506,15 @@ export type CreatorIdeaWire = z.infer<typeof creatorIdeaWireSchema>;
 /** What the deal buttons need to price themselves. Server-computed (the cap is
  *  read from settings server-side, which is what makes it a spend ceiling rather
  *  than a client hint) and shipped on every creator read, so there is no separate
- *  estimate endpoint to keep in sync. `buildPriceMicro` prices the Create bar
- *  ("Create N characters · $0.10") the same way. */
+ *  estimate endpoint to keep in sync. `buildPriceMicro` is the Create bar's
+ *  ESTIMATE ("~$0.08") and `buildMaxMicro` its ceiling — the hold, and what
+ *  the 402 quotes as required. */
 export const creatorDealEstimateWireSchema = z.object({
   cap: z.union([z.literal(4), z.literal(6), z.literal(8)]),
   priceMicro: z.number(),
   maxMicro: z.number(),
   buildPriceMicro: z.number(),
+  buildMaxMicro: z.number(),
 });
 export type CreatorDealEstimateWire = z.infer<typeof creatorDealEstimateWireSchema>;
 
