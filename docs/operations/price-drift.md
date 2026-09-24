@@ -83,10 +83,12 @@ Auto-repricing off live provider costs is the tempting fix and the wrong one:
 
 - What users are charged would change silently whenever a provider moves, which
   is a billing-trust problem, not an engineering win.
-- The flat per-action prices (`CREATOR_BUILD_PRICE_MICRO`,
-  `priceMicroPerImage`; dealt suggestions were one until they went
-  cost-plus on 2026-09-17, B13) are product prices, quoted
-  in the UI before the user commits. They cannot float mid-flow.
+- The flat per-action prices (`priceMicroPerImage`; dealt suggestions and
+  character builds were flat until they went cost-plus on 2026-09-17 (B13)
+  and 2026-09-23) are product prices, quoted in the UI before the user
+  commits. They cannot float mid-flow. (A cost-plus job quotes an ESTIMATE
+  and, for a build, a hold it can never exceed — the charge follows the
+  provider, the quote is what goes stale.)
 - Drift is the *signal we want*. A provider doubling its price is information
   about whether that backend is still the right pick — automation would hide it.
 
@@ -113,7 +115,7 @@ accept thinner margin) to a human.
 | Branded token rates per catalog model | `data/char-models.{example,prod,staging}.enc.yaml` → imported into `char_catalog` (Postgres, source of truth) | hand-edited, or `/admin/prompts`-adjacent catalog admin |
 | Backend `cost:` block (optional, per backend) | same catalog files | hand-declared; omitted → live OpenRouter pricing is used instead |
 | Suggestion card charge | `src/lib/characters/creator-deal-price.ts` (`dealCardQuote`) + `managedChargeMicro` | cost-plus since 2026-09-17 (B13); was the flat `SUGGESTION_PRICE_MICRO = 2_100`, which undercharged once the prompt grew 4.35× |
-| Flat build price | `src/lib/characters/creator-schema.ts` (`CREATOR_BUILD_PRICE_MICRO = 61_200`) | same method, priced off the WORST-CASE (ultra) portrait tier — see the constant's comment |
+| Build charge | `src/lib/characters/creator-build.ts` (`settleOrRelease`) + `managedCappedChargeMicro` (`cost-plus.ts`); quote `CREATOR_BUILD_ESTIMATE_MICRO` and hold/cap `CREATOR_BUILD_HOLD_MICRO` in `creator-schema.ts` | cost-plus since 2026-09-23: summed COGS of what landed × `MARGIN_TARGET`, capped at the hold. Was the flat `CREATOR_BUILD_PRICE_MICRO = 50_000`, which sat at 1.8× once prompts grew 1.8× and latency-first routing put 60 % of GLM-5.2 calls on the priciest host |
 | Image price per render | `priceMicroPerImage` in the image catalog | measured Novita cost × `MARGIN_TARGET` — see `image-model-pricing.md` |
 
 **Note the asymmetry.** For OpenRouter-backed text models the *cost* is
@@ -263,11 +265,14 @@ Then:
    - **Declare an explicit `cost:` block** for that backend if you want the
      deterministic layer-1 guard instead of live lookup (trade-off: a declared
      cost goes stale silently — it is a pin, not a truth).
-4. **Re-measure the flat price if the model feeds one.**
+4. **Re-measure the build QUOTE if the model feeds it.**
    `creator-schema.ts` says to re-measure whenever the task is repinned; an
    upstream reprice is the same event by a different route. A ~20% cost move does
-   not move `CREATOR_BUILD_PRICE_MICRO`, but three of them do. (Suggestion cards
-   are cost-plus since 2026-09-17 and follow the provider automatically.)
+   not move `CREATOR_BUILD_COST_MICRO` (the measured median that sizes the
+   "~$X" estimate and the hold), but three of them do. The CHARGE itself is
+   cost-plus (suggestions since 2026-09-17, builds since 2026-09-23) and
+   follows the provider automatically — a stale quote under-promises or
+   over-holds, it never under-charges.
 5. **Apply to every environment.** The example template, `prod` and `staging`
    catalogs are separate encrypted files — fixing one does not fix the others
    (`npm run catalog:edit -- data/char-models.<env>.enc.yaml`).
@@ -333,7 +338,7 @@ Per surface:
 | Surface | Formula input | Note |
 |---|---|---|
 | Token catalog models | `MARGIN_TARGET` × pinned backend's list rate, per leg | Internal (`showToUsers: false`): apply mechanically — the price is bookkeeping. User-facing: the formula is the default AND the floor; competition may argue higher, never below the fees floor. A large user-visible raise deserves a notice. |
-| Flat prices (`CREATOR_BUILD_PRICE_MICRO`; suggestions left 2026-09-17, B13) | `MARGIN_TARGET` × re-measured per-action cost at a HIGH percentile of token usage | Not the mean — token counts vary per action; the runbook measurement is the input. Pinned against `MARGIN_TARGET` by `creator-schema.test.ts`, which is what catches the prices being left behind by a repricing pass (they were, 2026-08-16) |
+| Cost-plus job QUOTES (`CREATOR_BUILD_COST_MICRO` → `CREATOR_BUILD_ESTIMATE_MICRO` + `CREATOR_BUILD_HOLD_MICRO`; suggestions' `dealCardQuote`) | estimate = `MARGIN_TARGET` × the re-measured MEDIAN per-action cost; hold = `MARGIN_TARGET` × the WORST observed, rounded to a figure that reads as a price | The charge follows the provider; only the quote goes stale. `creator-schema.test.ts` pins the estimate as DERIVED from the cost and the hold ≥ the estimate — the guard that caught flat prices being left behind by a repricing pass (2026-08-16) |
 | Images (`priceMicroPerImage`) | `MARGIN_TARGET` × (measured render + screen) cost | The screen is part of all-in COGS (plan N4) — "the markup covers the screen" stays true only if it is in the multiplicand |
 
 **Because the number is mechanical, the alert should carry it** — the sweep

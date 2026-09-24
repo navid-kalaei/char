@@ -416,7 +416,7 @@ Zero-balance queue (`studio/queue.ts`): the turn row IS the queue. Runner every 
 
 ### 4.5 Creator build (`creator_build` flow)
 
-`POST /api/ideas/[ideaRef]/cast {suggestionRefs[1..16]} | {asWritten:true}` → `enqueueBuilds`: rate `creator_build` 6/min 150/day → balance ≥ `n × CREATOR_BUILD_PRICE_MICRO 49 500` all-or-nothing (402) → one-statement atomic pick (`status dealt→picked`, short claim → 400) → per pick: placeholder card (`"New character"` or the suggestion name/tags/hook, `creatorNotes` = idea stamp) → `creator_cast_member` (`sections` all `pending`, `price_micro` frozen). Worker (`startCreatorBuildLoop` 5 s + route kick; `BUILD_MAX_CONCURRENT 3` per user; lease 15 min; `MAX_BUILD_ATTEMPTS 3`):
+`POST /api/ideas/[ideaRef]/cast {suggestionRefs[1..16]} | {asWritten:true}` → `enqueueBuilds`: rate `creator_build` 6/min 150/day → balance ≥ `n × CREATOR_BUILD_HOLD_MICRO 120 000` all-or-nothing (402) → one-statement atomic pick (`status dealt→picked`, short claim → 400) → per pick: placeholder card (`"New character"` or the suggestion name/tags/hook, `creatorNotes` = idea stamp) → `creator_cast_member` (`sections` all `pending`, `price_micro` = the hold, frozen). Money is cost-plus (2026-09-23): the runner holds the cap, sums the COGS of every stage + the portrait that lands (portrait at KICK, from the catalog), re-anchors `recordSettleInputs` on every landed section, and settles `managedCappedChargeMicro` (summed COGS × 3, never above the hold) — nothing landed → release, `charge='refunded'`. Worker (`startCreatorBuildLoop` 5 s + route kick; `BUILD_MAX_CONCURRENT 3` per user; lease 15 min; `MAX_BUILD_ATTEMPTS 3`):
 
 ```
 reserve (once; re-taken after a refund) ──► blueprint ──► identity applied
@@ -573,7 +573,7 @@ Hard invariants the map encodes:
 | | queue `LEASE_MS`, `RECHECK_MS`, `MAX_ATTEMPTS`, `STALE_MS`, `IMAGE_RETRIES`, `CHAR_STUDIO_QUEUE_INTERVAL_MS` | 15 min, 2 min, 3, 24 h, 2, 5000 | queue.ts |
 | | `FREE_GRANT_TASK_HEADROOM_MICRO` | 5 000 | studio-free-grant.ts |
 | Creator | suggestion card: cost-plus (`dealCardQuote` est. + `managedChargeMicro`) | provider cost × 3 | creator-deal-price.ts |
-| | `CREATOR_BUILD_PRICE_MICRO` / cost, `PORTRAIT_BATCH_SIZE` | 49 500 / 16 500, 2 | creator-schema.ts:205-214 |
+| | build: cost-plus (summed landed COGS × 3 via `managedCappedChargeMicro`, capped at the hold); `CREATOR_BUILD_COST_MICRO` (measured median) / `CREATOR_BUILD_ESTIMATE_MICRO` (derived) / `CREATOR_BUILD_HOLD_MICRO`, `PORTRAIT_BATCH_SIZE` | 26 000 / 78 000 / 120 000, 2 | creator-schema.ts, creator-build.ts `settleOrRelease` |
 | | `CREATOR_SUGGESTION_CAPS` (default), `MAX_IDEA_CHARS`, `CREATOR_LIST_LIMIT` | [4,6,8] (6), 500, 60 | creator-schema.ts |
 | | deal: `GENERATE_TIMEOUT_MS`, `AVOID_PROMPT_LIMIT`, `NEAR_TWIN_DROP_ENABLED`, lease/stale | 45 000, 40, false, 5 min / 30 min | creator-deal.ts |
 | | build: `STAGE_ATTEMPTS`, `STAGE_TIMEOUT_MS`, `MAX_BUILD_ATTEMPTS`, `BUILD_LEASE_MS`, `RUNNING_STALE_MS`, `CHAR_CREATOR_BUILD_MAX_CONCURRENT` | 3, 60 000, 3, 15 min, 5 min, 3 | creator-build.ts |

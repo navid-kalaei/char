@@ -102,7 +102,7 @@ when the multiplier and the constant disagree.
 | Product | Price | Where |
 |---|---|---|
 | Creator suggestion | cost-plus per dealt card (provider cost × 3, `managedChargeMicro`); est. ≈ $0.005/card — B13, 2026-09-17 | `src/lib/characters/creator-deal-price.ts` |
-| Creator build | `CREATOR_BUILD_PRICE_MICRO` = $0.05 (3 × $0.0165 worst-case COGS = $0.0495, rounded up so the label reads as a price — 2026-09-18) | same |
+| Creator build | cost-plus per build (summed provider cost of every stage + portrait that LANDED × 3, `managedCappedChargeMicro`), capped at the hold `CREATOR_BUILD_HOLD_MICRO` = $0.12; the button quotes `CREATOR_BUILD_ESTIMATE_MICRO` ≈ $0.078 (3 × the 26,000 µ measured median) — 2026-09-23. Was the flat `CREATOR_BUILD_PRICE_MICRO` = $0.05, which had drifted to 1.8× once prompts grew and latency-first routing landed builds on the pricier GLM hosts | `src/lib/characters/creator-schema.ts` (quote + hold), `creator-build.ts` (settle) |
 | Generated image | `priceMicroPerImage` per image model (e.g. $0.015 = 3 × measured render + screen) | image catalog (`data/image-models.<env>.enc.yaml`) |
 | Studio turns | ride `runTask` → cost-plus (§2) | `src/lib/studio/` |
 | Studio free grant | a gift sized on the plain estimate (`reserveMicro`), not a hold | `src/lib/billing/promo/studio-free-grant.ts` |

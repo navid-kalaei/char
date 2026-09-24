@@ -21,7 +21,7 @@ as dated sections).
 | You changed… | Run |
 |---|---|
 | an expansion prompt / the blueprint template / the flow's call topology | §2 generate + §3 timing + §4 fidelity audit |
-| the model pin or fallback of any `creator_build_*` task | everything, incl. the §5 pairwise gate + re-derive `CREATOR_BUILD_PRICE_MICRO` (its comment mandates it; update `task-model-pins.test.ts` PINNED in the same commit) |
+| the model pin or fallback of any `creator_build_*` task | everything, incl. the §5 pairwise gate + re-measure `CREATOR_BUILD_COST_MICRO` (the median that sizes the build's "~$X" estimate and its hold — the charge itself is cost-plus since 2026-09-23 and follows the model; update `task-model-pins.test.ts` PINNED in the same commit) |
 | the serving-host lock (`providerPrefs`) | §2 generate + §3 timing only (quality is host-independent; verify `host=` in the output) |
 | the DEAL — `ANGLES` (`creator-deal.ts`) or the `creator_suggestion` template | §1a below only. §2–§5 are BUILD-stage gates and prove nothing about a dealt hand. |
 
@@ -253,8 +253,9 @@ consistent-in-both-orders wins count.
   with the §3 distribution, the §4 tally (including the violation lists —
   the *kind* of defect matters more than the count), and the verdict.
 - Model changed → update `PINNED` in
-  `src/lib/prompts/task-model-pins.test.ts` and re-derive
-  `CREATOR_BUILD_PRICE_MICRO` (same commit — the drift guard enforces it).
+  `src/lib/prompts/task-model-pins.test.ts` and re-measure
+  `CREATOR_BUILD_COST_MICRO` (same commit — the drift guard enforces it; the
+  charge is cost-plus, this is the quote).
 - Known judge-noise scale: on identical cards, 1-10 scores wobble ±1 and
   lore_usefulness wobbled ±2 across batches; contradiction COUNTS are far
   more stable. Trust counts over scores.
