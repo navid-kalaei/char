@@ -597,6 +597,8 @@ export function ChatPanel({
     userName,
     messages,
     onGenerated: () => void retryImages(),
+    // A press lands a card at the end of the thread — follow it like a send.
+    onBatch: pinToBottom,
   });
   // Esc leaves zen from anywhere in the room — but not while something that
   // owns Escape is on top: a dialog (modals, the character sheet, the gallery,

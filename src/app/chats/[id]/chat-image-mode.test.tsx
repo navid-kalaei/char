@@ -128,6 +128,8 @@ vi.mock("@/components/generate-wand", () => ({
   useGenerateWand: () => ({ trigger: null, panel: null, recordOutcome: vi.fn() }),
 }));
 
+const onBatch = vi.fn();
+
 const THREAD: Message[] = [
   turn("character", "She leans on the window, rain streaking the glass."),
   turn("user", "I sit down."),
@@ -144,6 +146,7 @@ function Harness() {
     typing: false,
     messages: THREAD,
     onGenerated: () => {},
+    onBatch,
   });
   return (
     <div>
@@ -226,7 +229,27 @@ async function failOne(reject: (err: unknown) => void, message = "Something went
 describe("result-card batches", () => {
   beforeEach(() => {
     apiSend.mockReset();
+    onBatch.mockReset();
     window.localStorage.clear();
+  });
+
+  // Generate is Send: the bar flips back to chat and the press is reported so
+  // the thread can follow the card. Leaving the prompt sitting in an open bar
+  // read as "nothing was sent", and the card below the fold as "nothing
+  // happened" — a second press for the same picture.
+  it("leaves image mode on Generate and reports the new card, keeping the prompt for re-entry", () => {
+    apiSend.mockImplementation(() => new Promise(() => {}));
+    render(<Harness />);
+    openBar();
+    act(() => {
+      generateButton().click();
+    });
+    expect(screen.queryByLabelText(/image prompt/i)).toBeNull();
+    expect(onBatch).toHaveBeenCalledTimes(1);
+    expect(thread().cards).toBe(1);
+    // Re-entering shows the same prompt — no second metered derive.
+    fireEvent.click(screen.getByRole("button", { name: /generate an image/i }));
+    expect(screen.getByLabelText(/image prompt/i)).toHaveValue("a lighthouse");
   });
 
   it("gives each press its own card, and each delivery lands in exactly one of them", async () => {

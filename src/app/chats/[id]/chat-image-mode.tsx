@@ -187,6 +187,9 @@ export interface ChatImageModeOptions {
   messages: Message[];
   /** A delivered image joins the character's gallery — refresh its count/strip. */
   onGenerated: () => void;
+  /** Generate was pressed: a new card just landed at the END of the thread.
+   *  The panel follows it the way it follows a sent message. */
+  onBatch: () => void;
 }
 
 export interface ChatImageMode {
@@ -224,6 +227,7 @@ export function useChatImageMode({
   typing,
   messages,
   onGenerated,
+  onBatch,
 }: ChatImageModeOptions): ChatImageMode {
   const [active, setActive] = useState(false);
   // Lifted out of the bar so escaping and re-entering doesn't spend another
@@ -344,8 +348,14 @@ export function useChatImageMode({
         },
       ]);
       fire(text, key);
+      // Generate is Send: the prompt leaves the field and lands in the thread
+      // (the card carries it — "Edit prompt" brings it back, "Another" repeats
+      // it). Leaving the bar open with the prompt still in it read as "nothing
+      // was sent". `prompt` itself is kept, so re-entering spends no derive.
+      setActive(false);
+      onBatch();
     },
-    [idPrefix, messages.length, fire],
+    [idPrefix, messages.length, fire, onBatch],
   );
 
   const exit = useCallback(() => setActive(false), []);
