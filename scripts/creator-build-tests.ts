@@ -47,8 +47,9 @@ type SpiedReport = { err: unknown; tags?: { scope?: string }; extra?: Record<str
 const spied = (scope: string): SpiedReport[] =>
   ((globalThis as { __sentrySpy?: SpiedReport[] }).__sentrySpy ?? []).filter((r) => r.tags?.scope === scope);
 // Must be set before the modules that read them are imported. The tiny fake
-// cost keeps 6 stages + a portrait under the flat price, so the negative-margin
-// anomaly (real plumbing, fake economics) stays quiet.
+// cost keeps 6 stages + a portrait × MARGIN_TARGET well under the build's hold,
+// so the cost-plus clamp alarm (real plumbing, fake economics) stays quiet —
+// the one cap-hit case below raises the cost on purpose.
 const FAKE_BASE = "cost=0.0005";
 process.env.CHAR_FAKE_INFERENCE = FAKE_BASE;
 // Mandatory moderation config for an in-process suite. This one runs with the
@@ -165,7 +166,11 @@ process.env.CHAR_MODELS_CONFIG = CHAR_YAML;
 // which no human does — leaving the default 6/min on would trip the brake in
 // §1-§10 instead of in the case that means to. (The dealer suite's reasoning.)
 process.env.CHAR_CREATOR_BUILD_RATE_PER_MIN = "0";
-process.env.CHAR_CREATOR_BUILD_RATE_PER_DAY = "24";
+// Sized to USER_A's build taps in this file (the §5a cap-hit build made it 25,
+// 2026-09-23); §9b spends exactly this budget on USER_C and expects the next
+// tap refused — ONE number for both, or a new build case breaks the far end.
+const BUILD_DAY_BUDGET = 25;
+process.env.CHAR_CREATOR_BUILD_RATE_PER_DAY = String(BUILD_DAY_BUDGET);
 // Same reasoning for the IMAGE bucket: one user's batches back-to-back exceed
 // the default 5/min, and a rate-limited candidate is RESCHEDULED (still
 // queued), which is not the short-delivery case §8 means to assert.
@@ -208,6 +213,7 @@ async function main() {
   const cstore = await import("../src/lib/characters/character-store.ts");
   const published = await import("../src/lib/community/published-characters.ts");
   const wallet = await import("../src/lib/billing/wallet.ts");
+  const costPlus = await import("../src/lib/billing/cost-plus.ts");
   const prompts = await import("../src/lib/prompts/prompt-store.ts");
   const lorebooks = await import("../src/lib/lorebooks/lorebooks.ts");
   const imageLib = await import("../src/lib/images/library.ts");
@@ -261,7 +267,12 @@ async function main() {
   }
   try {
 
-  const PRICE = schema.CREATOR_BUILD_PRICE_MICRO;
+  // A build is COST-PLUS under one hold (2026-09-23): the wallet gates on HOLD,
+  // the debit is the summed provider COGS × MARGIN_TARGET, capped at HOLD. The
+  // expected figure comes from the seam itself, never a re-typed multiplier.
+  const HOLD = schema.CREATOR_BUILD_HOLD_MICRO;
+  const chargeOf = (baseCostMicro: number): number =>
+    costPlus.costPlusCappedMicro({ providerCostMicro: baseCostMicro, known: true, capMicro: HOLD }).costMicro;
   let creditSeq = 0;
   const fund = (userId: string, micro: number) =>
     wallet.credit({
@@ -316,7 +327,7 @@ async function main() {
       ).rows[0]?.n ?? 0,
     );
 
-  await fund(USER_A, PRICE * 20 + IMG_PRICE * 20);
+  await fund(USER_A, HOLD * 20 + IMG_PRICE * 20);
   // Rerolls run through runTask, whose entitlement gate wants the MANAGED
   // connection (BYOK users get wands 403'd — the accepted asymmetry).
   await settings.writeSettings(USER_A, { connection: { source: "char", model: "char-prime" } });
@@ -617,25 +628,35 @@ async function main() {
     params1.rows[0]?.params.checkpoint === "build-test.safetensors",
   );
 
-  // Money: ONE flat debit, first portrait included, nothing held.
+  // Money: ONE cost-plus debit, first portrait included, nothing held.
   const after1 = await wallet.getBalance(USER_A);
-  check(
-    "money: charged the flat price exactly once",
-    before1.balanceMicro - after1.balanceMicro === PRICE,
-    `moved ${before1.balanceMicro - after1.balanceMicro}, expected ${PRICE}`,
-  );
-  check("money: no reserve left holding funds", after1.heldMicro === 0);
   const debits1 = await debitsOf(USER_A);
   check("money: exactly one debit (no separate image debit)", debits1.length === 1);
+  const base1 = debits1[0]?.meta?.baseCostMicro;
   check(
     "money: the debit is a creator build with real COGS, traceable to the member",
     debits1[0]?.meta?.kind === builder.CREATOR_BUILD_LEDGER_META_KIND &&
       debits1[0]?.meta?.memberId === b1.id &&
       debits1[0]?.meta?.lineageId === b1.lineageId &&
-      typeof debits1[0]?.meta?.baseCostMicro === "number" &&
-      (debits1[0].meta.baseCostMicro) >= IMG_COST,
+      typeof base1 === "number" &&
+      base1 >= IMG_COST,
     JSON.stringify(debits1[0]?.meta),
   );
+  // Six fake stages at 500 µ each + the portrait at IMG_COST: the COGS is the
+  // SUM of what landed, portrait included (it enters at kick, from the catalog).
+  check(
+    "money: COGS = the portrait's catalog cost + every landed stage",
+    typeof base1 === "number" && base1 > IMG_COST && (base1 - IMG_COST) % 500 === 0,
+    String(base1),
+  );
+  const moved1 = before1.balanceMicro - after1.balanceMicro;
+  check(
+    "money: charged COGS × MARGIN_TARGET through the seam — exactly, once",
+    typeof base1 === "number" && moved1 === chargeOf(base1) && moved1 === Math.round(base1 * MARGIN_TARGET),
+    `moved ${moved1}, base ${base1}, expected ${typeof base1 === "number" ? chargeOf(base1) : "?"}`,
+  );
+  check("money: under the hold, so the debit is provider_cost-based (not clamped)", moved1 < HOLD && debits1[0]?.meta?.chargeBasis === "provider_cost");
+  check("money: no reserve left holding funds", after1.heldMicro === 0);
   check("money: charge state reads settled", (await builder.getMemberDetail(USER_A, b1.id))?.charge === "settled");
 
   // Notification: nobody was watching → a durable inbox row. `target_id` is
@@ -649,7 +670,14 @@ async function main() {
   const detail1 = await builder.getMemberDetail(USER_A, b1.id);
   check("wire: detail carries the idea + look + card", Boolean(detail1 && detail1.ideaText === IDEA && detail1.look && detail1.character.name === "Maren Voss"));
   check("wire: portrait batch estimate is size × price", detail1?.estimate.portraitBatchMicro === IMG_PRICE * schema.PORTRAIT_BATCH_SIZE);
-  check("wire: build estimate rides the deal estimate", (await store.readDealEstimate(USER_A)).buildPriceMicro === PRICE);
+  {
+    const est = await store.readDealEstimate(USER_A);
+    check(
+      "wire: build estimate + hold ride the deal estimate",
+      est.buildPriceMicro === schema.CREATOR_BUILD_ESTIMATE_MICRO && est.buildMaxMicro === HOLD,
+      JSON.stringify(est),
+    );
+  }
   // Slice 5 wire extensions: the ✎ edit path needs lineageId + the CAS base,
   // and the whole card must ride along (PUT replaces the card, so a one-field
   // commit round-trips this). The rail needs the avatar hash; the Lore card
@@ -790,9 +818,15 @@ async function main() {
     JSON.stringify({ lore: sF.lore, voice: sF.voice }),
   );
   check("failure: the portrait still rendered (never blocks)", sF.portrait?.state === "done");
+  const movedF = beforeF.balanceMicro - (await wallet.getBalance(USER_A)).balanceMicro;
+  const debitF = (await debitsOf(USER_A)).find((d) => d.meta?.memberId === bF.id);
   check(
-    "failure: partial delivery still charges the flat price once",
-    beforeF.balanceMicro - (await wallet.getBalance(USER_A)).balanceMicro === PRICE,
+    "failure: partial delivery charges cost-plus for what LANDED — once, and less than a full build",
+    typeof debitF?.meta?.baseCostMicro === "number" &&
+      movedF === chargeOf(debitF.meta.baseCostMicro) &&
+      movedF > 0 &&
+      movedF < moved1,
+    `moved ${movedF} (full build moved ${moved1}), meta ${JSON.stringify(debitF?.meta)}`,
   );
   check(
     "failure: not READY with a failed section (full-card gate)",
@@ -827,8 +861,8 @@ async function main() {
   );
   check("retry: build is ready now", (await store.getMember(USER_A, bF.id))?.status === "ready");
   check(
-    "retry: free — no second debit",
-    beforeF.balanceMicro - (await wallet.getBalance(USER_A)).balanceMicro === PRICE,
+    "retry: free — no second debit (the settled build covers it; the retried stage's COGS is platform risk)",
+    beforeF.balanceMicro - (await wallet.getBalance(USER_A)).balanceMicro === movedF,
   );
   check("retry: the blueprint was NOT re-bought (stored one reused)", (await bpCalls()) === bpCallsBefore);
 
@@ -1352,11 +1386,44 @@ async function main() {
   const retriedT = await builder.retryBuildSection(USER_A, bT.id, "identity");
   check("refund-retry: accepted", retriedT.ok === true);
   await drain();
-  check(
-    "refund-retry: a refunded build re-charges on retry",
-    beforeT.balanceMicro - (await wallet.getBalance(USER_A)).balanceMicro === PRICE,
-  );
+  {
+    const movedT = beforeT.balanceMicro - (await wallet.getBalance(USER_A)).balanceMicro;
+    const debitT = (await debitsOf(USER_A)).find((d) => d.meta?.memberId === bT.id);
+    check(
+      "refund-retry: a refunded build re-holds and is charged cost-plus on retry",
+      typeof debitT?.meta?.baseCostMicro === "number" && movedT === chargeOf(debitT.meta.baseCostMicro) && movedT > 0,
+      `moved ${movedT}, meta ${JSON.stringify(debitT?.meta)}`,
+    );
+  }
   check("refund-retry: completes", (await store.getMember(USER_A, bT.id))?.status === "ready");
+
+  // --- 5a. the cap binds: an expensive build settles at the hold, never above --
+  // settleTurn does NOT clamp to the reserve (it debits and alerts), so the
+  // ceiling has to be the seam's — this is the case that proves a runaway host
+  // can never overdraw a wallet through a build.
+  {
+    process.env.CHAR_FAKE_INFERENCE = "cost=0.05"; // 50,000 µ a stage × 6 ≫ HOLD / MARGIN_TARGET
+    const ideaCap = (await store.createOrReopenIdea(USER_A, "a build whose stages cost a fortune")).idea;
+    const beforeCap = await wallet.getBalance(USER_A);
+    const kickedCap = await builder.enqueueBuilds(USER_A, ideaCap.id, { asWritten: true });
+    const bCap = await memberOf(USER_A, kickedCap.ok ? kickedCap.members[0]?.memberRef : undefined);
+    if (!bCap) throw new Error("cap build failed to enqueue");
+    await drain();
+    process.env.CHAR_FAKE_INFERENCE = FAKE_BASE;
+    const afterCap = await wallet.getBalance(USER_A);
+    const debitCap = (await debitsOf(USER_A)).find((d) => d.meta?.memberId === bCap.id);
+    check(
+      "cap: charged EXACTLY the frozen hold, recorded as a ceiling charge",
+      beforeCap.balanceMicro - afterCap.balanceMicro === HOLD && debitCap?.meta?.chargeBasis === "ceiling",
+      `moved ${beforeCap.balanceMicro - afterCap.balanceMicro}, meta ${JSON.stringify(debitCap?.meta)}`,
+    );
+    check(
+      "cap: the real COGS is still on the row (the clamp is a signal, not a lie)",
+      typeof debitCap?.meta?.baseCostMicro === "number" && debitCap.meta.baseCostMicro * MARGIN_TARGET > HOLD,
+    );
+    check("cap: nothing held, nothing overdrawn", afterCap.heldMicro === 0 && afterCap.balanceMicro >= 0);
+    check("cap: the build still completed", (await store.getMember(USER_A, bCap.id))?.status === "ready");
+  }
 
   // --- 5b. a total failure hands the PICKED CARD back --------------------------
   // The pick is claimed when the build starts, and nothing used to hand it back:
@@ -1434,16 +1501,16 @@ async function main() {
     "402: a zero wallet is refused with both figures",
     broke.ok === false &&
       broke.code === "insufficient_balance" &&
-      broke.requiredMicro === PRICE &&
+      broke.requiredMicro === HOLD &&
       broke.availableMicro === 0,
   );
-  await fund(USER_B, PRICE); // covers ONE build, not two
+  await fund(USER_B, HOLD); // covers ONE build's hold, not two
   const half = await builder.enqueueBuilds(USER_B, ideaB.id, {
     suggestionRefs: [sb1 ?? "", sb2 ?? ""],
   });
   check(
     "402: N picks with balance for N-1 refuses ALL (never silently fewer)",
-    half.ok === false && half.code === "insufficient_balance" && half.requiredMicro === PRICE * 2,
+    half.ok === false && half.code === "insufficient_balance" && half.requiredMicro === HOLD * 2,
   );
   check(
     "402: the refused picks stay dealt (claim rolled back)",
@@ -1462,7 +1529,7 @@ async function main() {
   // that one only shows after a process death mid-pass, which this harness has
   // no seam to inject.
   {
-    await fund(USER_E, PRICE);
+    await fund(USER_E, HOLD);
     const ideaE = (await store.createOrReopenIdea(USER_E, "drained idea")).idea;
     const kickedE = await builder.enqueueBuilds(USER_E, ideaE.id, { asWritten: true });
     check("drained: enqueued while funded", kickedE.ok === true, JSON.stringify(kickedE));
@@ -1497,7 +1564,7 @@ async function main() {
   // no build and can never satisfy the `status = 'dealt'` claim predicate
   // again — unrecoverable without manual SQL, which is why the claim is ONE
   // statement in ONE transaction rather than a loop with a JS unwind.
-  await fund(USER_B, PRICE); // 2 × PRICE total — covers the two picks below
+  await fund(USER_B, HOLD); // 2 × HOLD total — covers the two picks below
   const mixed = await builder.enqueueBuilds(USER_B, ideaB.id, {
     suggestionRefs: [sb1 ?? "", "nope"],
   });
@@ -1540,6 +1607,7 @@ async function main() {
 
   // --- 7. reroll: one section, wand-priced, restorable -------------------------
   const beforeR = await wallet.getBalance(USER_A);
+  const buildDebitsBeforeR = (await debitsOf(USER_A)).filter((d) => d.meta?.kind === builder.CREATOR_BUILD_LEDGER_META_KIND).length;
   const beforeCard = await chars.getCharacterById(USER_A, b1.lineageId);
   process.env.CHAR_FAKE_INFERENCE = `reply={"personality":"rerolled personality (fake)"};${FAKE_BASE}`;
   const rerolled = await builder.rerollSection(USER_A, b1.id, "personality");
@@ -1558,11 +1626,12 @@ async function main() {
       afterCard?.name === beforeCard?.name,
   );
   const afterR = await wallet.getBalance(USER_A);
+  const buildDebits = (await debitsOf(USER_A)).filter((d) => d.meta?.kind === builder.CREATOR_BUILD_LEDGER_META_KIND);
   check(
-    "reroll: charged separately (per-token, not the flat price)",
+    "reroll: charged separately (the wand's per-token debit, not a build debit)",
     beforeR.balanceMicro > afterR.balanceMicro &&
-      beforeR.balanceMicro - afterR.balanceMicro !== PRICE,
-    `moved ${beforeR.balanceMicro - afterR.balanceMicro}`,
+      buildDebits.length === buildDebitsBeforeR,
+    `moved ${beforeR.balanceMicro - afterR.balanceMicro}, build debits ${buildDebitsBeforeR} → ${buildDebits.length}`,
   );
   const rerollRun = await pgPool.query<{ n: string }>(
     `SELECT count(*) AS n FROM llm_task_run WHERE user_id = $1 AND task = 'creator_build_personality'`,
@@ -2004,16 +2073,16 @@ async function main() {
   // ordering: the brake runs before the money gate.
   const ideaC = (await store.createOrReopenIdea(USER_C, "a build farm")).idea;
   const brakeCodes: string[] = [];
-  for (let i = 0; i < 25; i++) {
+  for (let i = 0; i <= BUILD_DAY_BUDGET; i++) {
     const attempt = await builder.enqueueBuilds(USER_C, ideaC.id, { asWritten: true });
     brakeCodes.push(attempt.ok ? "ok" : attempt.code);
   }
   check(
     "brake: a normal session is never refused (the money gate is what stops C)",
-    brakeCodes.slice(0, 24).every((c) => c !== "rate_limited"),
+    brakeCodes.slice(0, BUILD_DAY_BUDGET).every((c) => c !== "rate_limited"),
     brakeCodes.join(","),
   );
-  check("brake: past the day's budget it refuses", brakeCodes[24] === "rate_limited", brakeCodes[24]);
+  check("brake: past the day's budget it refuses", brakeCodes[BUILD_DAY_BUDGET] === "rate_limited", brakeCodes[BUILD_DAY_BUDGET]);
   const brakeRefusal = await builder.enqueueBuilds(USER_C, ideaC.id, { asWritten: true });
   check(
     "brake: the refusal says when to come back",
@@ -2057,8 +2126,8 @@ async function main() {
   // --- 10. per-user concurrency cap (picks past 3 stay queued, none is lost) ---
   {
     await drain(); // clear any earlier section's due rows — the leases below must be D's
-    await fund(USER_D, PRICE * 10 + IMG_PRICE * 10);
-    await fund(USER_E, PRICE * 5 + IMG_PRICE * 5);
+    await fund(USER_D, HOLD * 10 + IMG_PRICE * 10);
+    await fund(USER_E, HOLD * 5 + IMG_PRICE * 5);
     const ideaD = (await store.createOrReopenIdea(USER_D, "a five-pick cast under the cap")).idea;
     const ids: string[] = [];
     for (const n of ["One", "Two", "Three", "Four", "Five"]) {
@@ -2153,8 +2222,8 @@ async function main() {
     await pgPool.query(`DELETE FROM chat_rate_hit WHERE bucket = 'creator_build' AND user_id = ANY($1::text[])`, [
       [USER_F, USER_B],
     ]);
-    await fund(USER_F, PRICE * 6 + IMG_PRICE * 6);
-    await fund(USER_B, PRICE * 2);
+    await fund(USER_F, HOLD * 6 + IMG_PRICE * 6);
+    await fund(USER_B, HOLD * 2);
 
     const built = async (userId: string, idea: string) => {
       const i = (await store.createOrReopenIdea(userId, idea)).idea;
