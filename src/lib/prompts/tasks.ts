@@ -363,6 +363,31 @@ const QUOTE_RULE = `Write spoken dialogue in "double quotes" — never 'single q
  * comment).
  */
 
+/**
+ * The SHAPE of an opener (first message + alternate greetings) — one string for
+ * both writers (fragility rule 3), placed INSIDE each field's definition for the
+ * reason the comment above gives.
+ *
+ * The opener is the chat's strongest anchor for how the character writes. It is
+ * seeded into the thread as the character's own first turn, so the chat model
+ * reads it as its own prior output and copies its length AND its format — over
+ * the style guard (one sentence at the top of an 8k prompt) and over
+ * `mes_example` (a labelled block in the same system message). Measured
+ * 2026-09-23 on a built card (character meta6qtiwx64, 29 turns on
+ * char-deep-0813, reply cap Max): the template asked for "3 to 6 sentences" and
+ * no asterisks, the opener came out 96 words of prose with quoted speech, and
+ * every reply after it was 95–201 words in that exact format, 1/29 with an
+ * asterisk — while the style guard asked for *asterisks* on every turn and
+ * every reply finished `stop` with thousands of tokens of headroom.
+ *
+ * So the opener is written the way a reply is supposed to look: actions in
+ * *asterisks*, speech in "double quotes", and 200–350 words — the p25–p75 band
+ * of the real reply corpus (composer.ts REPLY_LENGTH_CHOICES calibration:
+ * p25 203 · p50 260 · p75 331), where "3 to 6 sentences" sat below p10.
+ */
+const OPENER_SHAPE =
+  `3 to 5 short paragraphs, roughly 200 to 350 words, of PRESENT-TENSE in-scene narration written the way every chat reply will be written: the character's actions, movement and body language in *asterisks*, spoken lines wrapped in "double quotes" in the character's exact voice`;
+
 /** The fixed user turn for EVERY task call. The rendered template (instructions +
  *  fenced data) is sent as the SYSTEM message and this as the user message — the
  *  card-moderation classifier's live-proven structure. The authority differential
@@ -1860,7 +1885,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     template: [
       BLUEPRINT_EXPANSION_RULE,
       "",
-      `Write TWO sections that must fit each other exactly WITHOUT overlapping. (1) "story": the character's STORY & SCENARIO, grown from the blueprint's scenario_seed — where they are, what has just happened or hangs unresolved, where the reader ("you") fits, and, stated plainly because the chat re-reads this every turn, what the character IS to the reader (frame.relationship) and what they want from them (desire.want); one or two short paragraphs ending on the open tension a first conversation walks into. (2) "firstMessage": the opening message of a fresh chat, set INSIDE that story at the opening angle below — 3 to 6 sentences of present-moment scene, one concrete detail of their body taken from presence.body (in the blueprint's own words, as it shows in this moment — worn, moving, or noticed), and at least one line of spoken dialogue, wrapped in "double quotes", in the character's exact voice; at any register above wholesome it opens on a charged moment where the want is already in the room. The firstMessage must NEVER restate or paraphrase the story text — the story explains the situation, the firstMessage lives one concrete moment of it. Write {{user}} literally wherever the reader's name belongs. ${QUOTE_RULE}`,
+      `Write TWO sections that must fit each other exactly WITHOUT overlapping. (1) "story": the character's STORY & SCENARIO, grown from the blueprint's scenario_seed — where they are, what has just happened or hangs unresolved, where the reader ("you") fits, and, stated plainly because the chat re-reads this every turn, what the character IS to the reader (frame.relationship) and what they want from them (desire.want); one or two short paragraphs ending on the open tension a first conversation walks into. (2) "firstMessage": the opening message of a fresh chat, set INSIDE that story at the opening angle below — ${OPENER_SHAPE}, one concrete detail of their body taken from presence.body (in the blueprint's own words, as it shows in this moment — worn, moving, or noticed), and at least one line of spoken dialogue; at any register above wholesome it opens on a charged moment where the want is already in the room. The firstMessage must NEVER restate or paraphrase the story text — the story explains the situation, the firstMessage lives one concrete moment of it. Write {{user}} literally wherever the reader's name belongs. ${QUOTE_RULE}`,
       "",
       jsonOnly('"story", "firstMessage"'),
       "",
@@ -1890,7 +1915,9 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
       }, "not a valid opening JSON"),
     failurePolicy: "fail_loud",
     outcomeMode: "silent",
-    outputTokenCap: 1400,
+    // story (~350t) + a 200–350-word firstMessage (~500t) + JSON framing; a
+    // truncated object here is a fail_loud retry, so the cap carries slack.
+    outputTokenCap: 1800,
     temperature: 0.8,
     disableReasoning: true,
     internal: true,
@@ -1901,7 +1928,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     template: [
       BLUEPRINT_EXPANSION_RULE,
       "",
-      `Write "alternateGreetings": exactly 2 alternate opening messages for a fresh chat — the first at ANGLE ONE below, the second at ANGLE TWO. Each is a DIFFERENT beat from the main opening angle (also below) and from each other — never rewordings — and, at any register above wholesome, each carries the character's standing want and escalates the heat rather than restating the same charge. Same rules as any opener: 3-6 sentences, PRESENT-TENSE in-scene narration, one concrete detail of their body taken from presence.body (in the blueprint's own words, as it shows in this moment), plus quoted dialogue in the character's voice (never past-tense storytelling ABOUT the character), {{user}} for the reader. ${QUOTE_RULE}`,
+      `Write "alternateGreetings": exactly 2 alternate opening messages for a fresh chat — the first at ANGLE ONE below, the second at ANGLE TWO. Each is a DIFFERENT beat from the main opening angle (also below) and from each other — never rewordings — and, at any register above wholesome, each carries the character's standing want and escalates the heat rather than restating the same charge. Same rules as any opener: ${OPENER_SHAPE} (never past-tense storytelling ABOUT the character), one concrete detail of their body taken from presence.body (in the blueprint's own words, as it shows in this moment), {{user}} for the reader. ${QUOTE_RULE}`,
       "",
       jsonOnly('"alternateGreetings"'),
       "",
@@ -1942,7 +1969,9 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
       }, "not a valid greetings JSON"),
     failurePolicy: "fail_loud",
     outcomeMode: "silent",
-    outputTokenCap: 1000,
+    // two 200–350-word greetings (~1000t) + JSON framing — 1000 could not hold
+    // the shape OPENER_SHAPE asks for.
+    outputTokenCap: 1800,
     temperature: 0.8,
     disableReasoning: true,
     internal: true,
