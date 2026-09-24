@@ -1,7 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { COST_PLUS_COMMISSION_PERCENT, MARGIN_TARGET, PRICE_CEILING_FACTOR } from "@/lib/billing/margin-policy";
 import { maxPriceFor } from "@/lib/inference/routing-policy";
-import { costPlusChargeMicro, managedChargeMicro, managedReserveMicro, reserveCeilingMicro } from "@/lib/billing/cost-plus";
+import {
+  costPlusCappedMicro,
+  costPlusChargeMicro,
+  managedCappedChargeMicro,
+  managedChargeMicro,
+  managedReserveMicro,
+  reserveCeilingMicro,
+} from "@/lib/billing/cost-plus";
 import { MICRO_PER_USD, quoteFromTokensPriceMicro, quoteMaxFromPriceMicro, reserveMicro } from "@/lib/billing/usage-pricing";
 
 // Mocked so the anomaly path is observable without Sentry/Discord — the seam
@@ -91,5 +98,39 @@ describe("managedChargeMicro / managedReserveMicro", () => {
       "cost-plus-margin-clamped",
       expect.objectContaining({ model: "char-x", chargedMicro: c.costMicro, uncappedMicro: Math.round(1 * MARGIN_TARGET * MICRO_PER_USD) })
     );
+  });
+});
+
+describe("costPlusCappedMicro / managedCappedChargeMicro (the flat-hold job: character build)", () => {
+  beforeEach(() => alert.mockClear());
+  const job = { model: "creator:build", scope: "creator.build" };
+
+  it("summed provider cost × target when under the cap — the same multiplier as the per-token seam, no alert", () => {
+    const c = managedCappedChargeMicro({ providerCostMicro: 26_000, known: true, capMicro: 120_000, ...job });
+    expect(c).toEqual({ costMicro: Math.round(26_000 * MARGIN_TARGET), basis: "provider_cost" });
+    expect(c.costMicro).toBe(costPlusChargeMicro({ providerCostUsd: 26_000 / MICRO_PER_USD, price, promptTokens: 1e6, completionTokens: 1e6 }).costMicro);
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it("never exceeds the cap — settleTurn does not clamp, so the seam must — and the settle twin alerts", () => {
+    const pure = costPlusCappedMicro({ providerCostMicro: 50_000, known: true, capMicro: 120_000 });
+    expect(pure).toEqual({ costMicro: 120_000, basis: "ceiling" });
+    expect(alert).not.toHaveBeenCalled(); // the per-section anchor path is silent
+    const c = managedCappedChargeMicro({ providerCostMicro: 50_000, known: true, capMicro: 120_000, ...job });
+    expect(c).toEqual(pure);
+    expect(alert).toHaveBeenCalledWith(
+      "cost-plus-margin-clamped",
+      expect.objectContaining({ ...job, chargedMicro: 120_000, uncappedMicro: Math.round(50_000 * MARGIN_TARGET) })
+    );
+  });
+
+  it("a price-table fallback in the sum is charged but recorded as an estimate", () => {
+    const c = managedCappedChargeMicro({ providerCostMicro: 10_000, known: false, capMicro: 120_000, ...job });
+    expect(c).toEqual({ costMicro: Math.round(10_000 * MARGIN_TARGET), basis: "estimate" });
+    expect(alert).toHaveBeenCalledWith("cost-plus-margin-no-provider-cost", expect.objectContaining(job));
+  });
+
+  it("nothing landed → nothing charged", () => {
+    expect(costPlusCappedMicro({ providerCostMicro: 0, known: true, capMicro: 120_000 }).costMicro).toBe(0);
   });
 });
