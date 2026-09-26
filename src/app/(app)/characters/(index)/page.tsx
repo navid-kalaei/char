@@ -109,7 +109,7 @@ function CastShelf({ shelf }: { shelf: ShelfPreview }) {
               <Card className="flex h-full flex-row items-start gap-3 p-3 transition-[translate,box-shadow,border-color] group-hover:-translate-y-0.5 group-hover:border-ring group-hover:shadow-lg group-focus-visible:ring-2 group-focus-visible:ring-ring group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-background">
                 <CastAvatars paths={idea.castAvatars} />
                 <div className="min-w-0 flex-1">
-                  <p className="line-clamp-2 break-words text-[12.5px] text-foreground/85">
+                  <p className="line-clamp-2 break-words text-sm font-medium text-foreground/90">
                     {idea.text ? (
                       <>“{idea.text}”</>
                     ) : (
@@ -118,15 +118,16 @@ function CastShelf({ shelf }: { shelf: ShelfPreview }) {
                       </span>
                     )}
                   </p>
-                  <p className="mt-1.5 font-mono text-[10px] text-muted-foreground">
+                  {/* Same meta line as the /ideas row it previews. */}
+                  <p className="mt-1 text-xs tabular-nums text-muted-foreground">
+                    Cast of {idea.castCount} ·{" "}
                     {idea.stalledCount > 0 ? (
-                      <span className="text-destructive">⚠ {idea.stalledCount} stalled</span>
+                      <span className="text-destructive">{idea.stalledCount} stalled</span>
                     ) : idea.buildingCount > 0 ? (
-                      <span className="text-warning">⏳ {idea.buildingCount} building</span>
+                      <span className="text-warning">{idea.buildingCount} building</span>
                     ) : (
-                      <>✓ {idea.readyCount} ready</>
-                    )}{" "}
-                    · {idea.castCount} in cast
+                      <>{idea.readyCount} ready</>
+                    )}
                   </p>
                 </div>
               </Card>
