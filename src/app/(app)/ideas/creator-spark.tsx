@@ -270,7 +270,10 @@ export function CreatorSpark({
             key={example}
             type="button"
             onClick={() => setTyped(example)}
-            className="rounded-full border bg-card px-3 py-1.5 text-xs text-foreground/85 transition-colors hover:bg-accent pointer-coarse:min-h-11"
+            title={ideaSentence(example, userName)}
+            // A chip is a nudge, not a reader: a long sentence is cropped with
+            // an ellipsis (CSS, so the accessible name stays the full text).
+            className="max-w-[32ch] truncate rounded-full border bg-card px-3 py-1.5 text-xs text-foreground/85 transition-colors hover:bg-accent pointer-coarse:min-h-11"
           >
             {ideaSentence(example, userName)}
           </button>
