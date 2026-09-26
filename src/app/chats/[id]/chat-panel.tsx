@@ -590,8 +590,6 @@ export function ChatPanel({
   // joins the gallery, so it refreshes the same SWR list the ▤ chip counts.
   const image = useChatImageMode({
     characterRef,
-    // Ladder rung 2: typing collapses the label to the icon.
-    typing: draft.trim().length > 0,
     characterName,
     description: sheet.description,
     userName,
@@ -1406,9 +1404,8 @@ export function ChatPanel({
             </>
           ) : (
           <div className="flex items-end gap-2">
-            {/* The permanent ✨, left of the field — labeled while the field is
-                empty, icon-only once typing starts (or past the 3rd generation).
-                It is the ONE generate button on this screen. */}
+            {/* The permanent ✨, left of the field — a ghost icon in Send's
+                geometry. It is the ONE generate button on this screen. */}
             {/* Generating for a deleted character would refuse at the image
                 screen, so the door is closed rather than left to fail. */}
             {characterDeleted ? null : image.button}

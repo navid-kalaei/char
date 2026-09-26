@@ -143,7 +143,6 @@ function Harness() {
     characterName: "Mirelle",
     description: "an alchemist",
     userName: "You",
-    typing: false,
     messages: THREAD,
     onGenerated: () => {},
     onBatch,
@@ -543,16 +542,20 @@ describe("regenerate(prompt)", () => {
   });
 });
 
-// Audit K2: the ✨ label's collapse (typing / third generation) is a space saver
-// for narrow screens only; lg+ keeps "Image". jsdom has no CSS, so the classes
-// are the contract.
-describe("ImageModeButton label (audit K2)", () => {
-  it("collapses below lg only; the in-bar active state is icon-only", () => {
-    const { rerender } = render(<ImageModeButton collapsed={false} active={false} onClick={() => {}} />);
-    expect(screen.getByText("Image")).not.toHaveClass("hidden");
-    rerender(<ImageModeButton collapsed active={false} onClick={() => {}} />);
-    expect(screen.getByText("Image")).toHaveClass("hidden", "lg:inline");
-    rerender(<ImageModeButton collapsed active onClick={() => {}} />);
-    expect(screen.queryByText("Image")).toBeNull();
+// The ✨ is a quiet ghost icon in Send's seat: no label at any width, and the
+// only visual escalation is the pressed (image-mode) state. jsdom has no CSS,
+// so the classes are the contract.
+describe("ImageModeButton", () => {
+  it("is icon-only and never styled as a primary until pressed", () => {
+    const { rerender } = render(<ImageModeButton active={false} onClick={() => {}} />);
+    const btn = screen.getByRole("button", { name: /generate an image/i });
+    expect(btn).toHaveTextContent("");
+    expect(btn).toHaveAttribute("aria-pressed", "false");
+    expect(btn).not.toHaveClass("bg-remix");
+    expect(btn.className).not.toMatch(/border|shadow/);
+    rerender(<ImageModeButton active onClick={() => {}} />);
+    expect(btn).toHaveAttribute("aria-pressed", "true");
+    expect(btn).toHaveClass("bg-remix");
+    expect(btn.className).not.toMatch(/shadow/);
   });
 });

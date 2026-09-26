@@ -205,6 +205,11 @@ Each item: the owner's observation, what the code does today, the recommendation
   per browser or on focus only; use the line for the H3 context readout.
 - [x] **K2** (✅ `097ae274f` — the typing/third-generation collapse is below `lg` only) The ✨ Image label collapses after three generations even at `lg+`,
   where space is not scarce. Keep the label at `lg+` always.
+  *Superseded 2026-09-26:* the label is gone at every width. The ✨ is now a
+  ghost icon in Send's geometry (no border/fill/label; violet only on hover and
+  in the pressed image-mode state) so the row reads tool · field · primary Send
+  and the button no longer competes with Send. Discoverability is the tooltip,
+  the one-time mobile coach mark and the rail's labeled "Make image" tile.
 - [x] **K3** (✅ `5f557bdcd` — a non-empty draft is shown greyed above the image bar; Esc returns to the untouched draft) In image mode the chat draft disappears from view. Keep it visible
   (greyed) above the bar so users trust it survived.
 

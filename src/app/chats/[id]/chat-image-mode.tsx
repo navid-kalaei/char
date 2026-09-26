@@ -57,18 +57,16 @@ import { IMAGE_MODELS_API } from "@/lib/api-urls";
 const TOOLTIP = "Generate an image";
 
 /**
- * How many generations the user has fired, ever. Rung 2 of the ladder: after the
- * third one the ✨ label collapses for good, because the icon has been taught.
- * A teaching counter, not a gate — localStorage is exactly the right amount of
- * durability for it (and a wiped one just re-teaches).
+ * How many generations the user has fired, ever. Once it is non-zero the mobile
+ * coach mark never returns — the icon has been used, not just seen. A teaching
+ * counter, not a gate — localStorage is exactly the right amount of durability
+ * for it (and a wiped one just re-teaches).
  */
 const GEN_COUNT_KEY = "char.image.generations";
-const LABEL_COLLAPSES_AFTER = 3;
 
 /**
- * Rung 4 of the ladder (4c): touch has no hover, and there is no room for the
- * label beside a 44px button, so the phone gets a ONE-TIME coach mark on first
- * chat-open instead. It dismisses on a tap anywhere and never returns once the
+ * Touch has no hover (so no tooltip), so the phone gets a ONE-TIME coach mark on
+ * first chat-open instead. It dismisses on a tap anywhere and never returns once the
  * user has generated even once — at that point the icon has been used, not just
  * seen, which is a stronger teach than any label.
  */
@@ -182,8 +180,6 @@ export interface ChatImageModeOptions {
   description: string;
   /** The person the user is speaking as, for the excerpt's speaker labels. */
   userName: string;
-  /** The chat draft is non-empty — ladder rung 2, the ✨ label collapses. */
-  typing: boolean;
   messages: Message[];
   /** A delivered image joins the character's gallery — refresh its count/strip. */
   onGenerated: () => void;
@@ -224,7 +220,6 @@ export function useChatImageMode({
   characterName,
   description,
   userName,
-  typing,
   messages,
   onGenerated,
   onBatch,
@@ -238,7 +233,7 @@ export function useChatImageMode({
   const [modelOpen, setModelOpen] = useState(false);
   // `initializeWithValue: false` everywhere localStorage feeds SSR-ed markup:
   // server + first client render see the default, the stored value lands after
-  // hydration. Without it the ✨ label's width mismatches on hydration.
+  // hydration. Without it the coach mark flashes on hydration.
   const [generations, setGenerations] = useLocalStorage<number>(GEN_COUNT_KEY, 0, {
     initializeWithValue: false,
   });
@@ -248,7 +243,7 @@ export function useChatImageMode({
   const [count, bumpCount] = useImageCount();
   const coarse = useCoarsePointer();
   // Shown on the first chat-open only, and never once anything has been
-  // generated — the ladder teaches, then gets out of the way.
+  // generated — it teaches, then gets out of the way.
   const showCoachMark = coarse && !coachSeen && generations === 0 && !active;
   const dismissCoachMark = useCallback(() => setCoachSeen(true), [setCoachSeen]);
   // "Dismisses on tap-anywhere": the whole document, once.
@@ -426,14 +421,8 @@ export function useChatImageMode({
     return () => document.removeEventListener("keydown", onKey);
   }, [active, modelOpen, exit]);
 
-  // The discoverability ladder, rungs 1–2: the label teaches the icon while the
-  // field is empty and the user is new; typing or a third generation earns the
-  // space back. The tooltip (rung 3) never goes away.
-  const collapsed = typing || generations >= LABEL_COLLAPSES_AFTER;
-
   const button = (
     <ImageModeButton
-      collapsed={collapsed}
       active={false}
       coachMark={showCoachMark}
       onClick={() => {
@@ -473,7 +462,6 @@ export function useChatImageMode({
       onOpenModel={() => setModelOpen(true)}
       onGenerate={() => startBatch(prompt)}
       onExit={exit}
-      collapsed={collapsed}
     />
   ) : null;
 
@@ -539,22 +527,21 @@ export function useChatImageMode({
 }
 
 /**
- * The permanent ✨ left of the field. The discoverability ladder, in order:
- * labeled "✨ Image" pill while the field is empty and the user is new →
- * icon-only once typing starts or after the third generation (below lg only —
- * audit K2) → the tooltip, always. 44px on touch either way.
+ * The permanent ✨ left of the field. A quiet ghost circle in Send's geometry —
+ * icon-only, muted until hover, so the row reads tool · field · primary Send
+ * the way every mainstream composer does. It never competes with Send for
+ * "primary": violet arrives only on hover and in the pressed (image-mode)
+ * state. Discoverability is the tooltip, the one-time mobile coach mark, and
+ * the portrait rail's labeled "Make image" tile — not a label in this seat.
  */
 export function ImageModeButton({
-  collapsed,
   active,
   coachMark = false,
   onClick,
 }: {
-  /** Typing, or past the third generation — the label has done its teaching. */
-  collapsed: boolean;
   /** In image mode: the button is the filled state, and tapping it flips back. */
   active: boolean;
-  /** Rung 4 (4c): the one-time mobile coach mark sits above this button. */
+  /** The one-time mobile coach mark sits above this button. */
   coachMark?: boolean;
   onClick: () => void;
 }) {
@@ -572,24 +559,21 @@ export function ImageModeButton({
           />
         </span>
       ) : null}
-    <button
-      type="button"
-      onClick={onClick}
-      title={TOOLTIP}
-      aria-label={TOOLTIP}
-      aria-pressed={active}
-      className={cn(
-        "flex h-11 flex-none items-center justify-center gap-1.5 rounded-11 text-xs font-semibold transition-colors",
-        // K2: the collapse is a phone/tablet space saver; lg+ keeps the label.
-        active ? "w-11 px-0" : collapsed ? "w-11 px-0 lg:w-auto lg:px-3" : "px-3",
-        active
-          ? "bg-remix text-white shadow-lg shadow-remix/30"
-          : "border border-remix/40 bg-remix/10 text-remix hover:bg-remix/20",
-      )}
-    >
-      <Sparkles className="size-4" aria-hidden />
-      {active ? null : <span className={cn(collapsed && "hidden lg:inline")}>Image</span>}
-    </button>
+      <button
+        type="button"
+        onClick={onClick}
+        title={TOOLTIP}
+        aria-label={TOOLTIP}
+        aria-pressed={active}
+        className={cn(
+          "flex size-11 flex-none items-center justify-center rounded-full transition-colors",
+          active
+            ? "bg-remix text-white"
+            : "text-muted-foreground hover:bg-remix/10 hover:text-remix",
+        )}
+      >
+        <Sparkles className="size-[18px]" aria-hidden />
+      </button>
     </span>
   );
 }
@@ -618,7 +602,6 @@ function ImageModeBar({
   onOpenModel,
   onGenerate,
   onExit,
-  collapsed,
 }: {
   characterName: string;
   description: string;
@@ -644,7 +627,6 @@ function ImageModeBar({
   onOpenModel: () => void;
   onGenerate: () => void;
   onExit: () => void;
-  collapsed: boolean;
 }) {
   const edited = suggestion !== null && prompt.trim() !== suggestion.trim();
   const [deriving, setDeriving] = useState(false);
@@ -723,7 +705,7 @@ function ImageModeBar({
 
       {/* Row 1 — ✨ · field · Generate, in Send's exact seat. */}
       <div className="flex items-end gap-2">
-        <ImageModeButton collapsed={collapsed} active onClick={onExit} />
+        <ImageModeButton active onClick={onExit} />
         <div
           className={cn(
             // py-[9px]: 9 + min-h-6 content (24) + 9 + 2px border = 44px — the
