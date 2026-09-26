@@ -38,16 +38,18 @@ export const dynamic = "force-dynamic";
 
 // Grid sorts, as plain `?sort=` LINKS (the FilterChip pattern from /i):
 // server state, so a sort survives reloads and shared URLs, nothing hydrates.
-// The default (A–Z) stays sort-less so /characters remains the canonical URL.
+// Ordered by engagement, newest first. The default (Newest) stays sort-less so
+// /characters remains the canonical URL.
 const LIBRARY_SORTS = [
-  { key: "az", label: "A–Z" },
   { key: "newest", label: "Newest" },
   { key: "chatted", label: "Last chatted" },
+  { key: "az", label: "A–Z" },
 ] as const;
 type LibrarySort = (typeof LIBRARY_SORTS)[number]["key"];
+const DEFAULT_LIBRARY_SORT: LibrarySort = "newest";
 
 function parseLibrarySort(raw: string | undefined): LibrarySort {
-  return LIBRARY_SORTS.find((s) => s.key === raw)?.key ?? "az";
+  return LIBRARY_SORTS.find((s) => s.key === raw)?.key ?? DEFAULT_LIBRARY_SORT;
 }
 
 /**
@@ -333,7 +335,7 @@ export default async function CharactersPage(props: {
               {LIBRARY_SORTS.map((s) => (
                 <FilterChip
                   key={s.key}
-                  href={withParam(CHARACTERS_PATH, "sort", s.key === "az" ? null : s.key)}
+                  href={withParam(CHARACTERS_PATH, "sort", s.key === DEFAULT_LIBRARY_SORT ? null : s.key)}
                   active={s.key === sort}
                 >
                   {s.label}

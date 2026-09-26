@@ -109,7 +109,7 @@ invisible to the server render (§11.10's one-shot handoffs, all self-stripping)
 
 | URL | page | accepts |
 |---|---|---|
-| `/characters` | Your characters | `?sort=az\|newest\|chatted` `?status=active\|archived` |
+| `/characters` | Your characters | `?sort=chatted\|az` (default newest) `?status=active\|archived` |
 | `/characters/new` | Manual creator (blank-card form) | — |
 | `/characters/<short>` | Character editor (the bare member URL) | — |
 | `/characters/<short>/lore` | Lorebook binding editor | — |
@@ -604,7 +604,7 @@ shell, the rooms keep the rail variant. `studio/layout.tsx` unchanged.
 
 | URL | page | accepts |
 |---|---|---|
-| `/characters` | Your characters (was `/library`; archived is a filter) | `?sort=az\|newest\|chatted` `?status=active\|archived` |
+| `/characters` | Your characters (was `/library`; archived is a filter) | `?sort=chatted\|az` (default newest) `?status=active\|archived` |
 | `/characters/new` | Manual creator (the blank-card form) | — |
 | `/characters/<short>` | Character editor (bare member URL, no `/edit`) | — |
 | `/characters/<short>/lore` | Lorebook binding editor | — |
