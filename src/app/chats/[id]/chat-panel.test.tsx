@@ -7,7 +7,6 @@ import * as React from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatPanel } from "./chat-panel";
-import { STARTER_PROMPTS } from "./empty-chat-starters";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn(), back: vi.fn(), prefetch: vi.fn() }),
@@ -234,7 +233,7 @@ describe("first turn and composer (audit T5/K1/K3)", () => {
   });
   const composer = () => screen.getByPlaceholderText(`Message ${NAME}…`);
 
-  it("before the first turn: the opening picker swaps the greeting, a starter fills the composer without sending", async () => {
+  it("before the first turn: the opening picker swaps the greeting without sending", async () => {
     renderRoom({ alternateGreetings: ["The fog rolls in."] });
     const starters = await waitFor(() => screen.getByTestId("empty-chat-starters"));
     const second = within(starters).getByRole("button", { name: "Opening 2 of 2" });
@@ -242,10 +241,7 @@ describe("first turn and composer (audit T5/K1/K3)", () => {
     fireEvent.click(second);
     await waitFor(() => expect(second).toHaveAttribute("aria-pressed", "true"));
     expect(screen.getAllByText("The fog rolls in.").length).toBeGreaterThan(0);
-
-    fireEvent.click(within(starters).getByRole("button", { name: STARTER_PROMPTS[1] }));
-    expect(composer()).toHaveValue(STARTER_PROMPTS[1]);
-    // Filled, not sent: still no user turn, so the starters are still offered.
+    // Not sent: still no user turn, so the picker is still offered.
     expect(screen.getByTestId("empty-chat-starters")).toBeInTheDocument();
   });
 
@@ -276,8 +272,8 @@ describe("first turn and composer (audit T5/K1/K3)", () => {
 
   it("no opening picker without alternate greetings", async () => {
     renderRoom();
-    const starters = await waitFor(() => screen.getByTestId("empty-chat-starters"));
-    expect(within(starters).queryByRole("group", { name: "Choose an opening" })).toBeNull();
+    await waitFor(() => first(/^Memory/));
+    expect(screen.queryByTestId("empty-chat-starters")).toBeNull();
   });
 
   it("is absent when the chat already has a user turn", async () => {

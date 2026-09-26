@@ -985,7 +985,7 @@ export function ChatPanel({
   // one generates a fresh reply. Computed once, because the zen strip (Z5)
   // carries the SAME pill as the last row — the reader regenerates without
   // leaving zen or scrolling down.
-  // T5: before the user's first turn — the opening picker and starters show.
+  // T5: before the user's first turn — the opening picker shows.
   const showStarters =
     !characterDeleted && !pending && messages.length <= 1 && messages.every((m) => m.role === "character");
   const lastSwipe: SwipeControl | undefined = (() => {
@@ -1286,17 +1286,12 @@ export function ChatPanel({
             {/* The moment nudge (2b) — in the thread's flow, above the
                 composer, never a toast. It sits after the last turn because
                 that IS the moment it is offering to visualise. */}
-            {/* T5: until the user's first turn, the opening picker and starters
-                that fill the composer (never send). */}
+            {/* T5: until the user's first turn, the opening picker (never sends). */}
             {showStarters ? (
               <EmptyChatStarters
                 greetingCount={messages.length === 1 ? allGreetings.length : 0}
                 greetingIdx={lastSwipe?.idx ?? 0}
                 onPickGreeting={(i) => void swipeTo(i)}
-                onStarter={(text) => {
-                  setDraft(text);
-                  inputRef.current?.focus();
-                }}
                 disabled={pending}
               />
             ) : null}
