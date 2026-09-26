@@ -57,7 +57,7 @@ beforeEach(() => {
 
 describe("the cap pills never guess the setting", () => {
   it("checks NO pill while the shelf read is still in flight", () => {
-    render(<CreatorSpark editRef={null} userName="Nav" />);
+    render(<CreatorSpark editRef={null} />);
     for (const pill of screen.getAllByRole("radio")) {
       expect(pill).toHaveAttribute("aria-checked", "false");
     }
@@ -70,7 +70,7 @@ describe("the cap pills never guess the setting", () => {
 
   it("checks the SERVER's cap once the estimate lands, not the default", () => {
     shelfLoaded(4);
-    render(<CreatorSpark editRef={null} userName="Nav" />);
+    render(<CreatorSpark editRef={null} />);
     expect(screen.getByRole("radio", { name: "4" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByRole("radio", { name: "6" })).toHaveAttribute("aria-checked", "false");
   });
@@ -107,20 +107,32 @@ describe("Try: shows real ideas, the static pool only as padding", () => {
       ideas: [ideaRow("my own lighthouse keeper"), ideaRow("")],
       examples: ["{{user}}'s flower-shop villain", "my own lighthouse keeper"],
     });
-    render(<CreatorSpark editRef={null} userName="Nav" />);
+    render(<CreatorSpark editRef={null} />);
     // Own first, the blank shelf row skipped, the duplicate collapsed, nothing
-    // static — and {{user}} printed as the resolved name (hygiene rule 3).
-    expect(chips()).toEqual(["my own lighthouse keeper", "Nav's flower-shop villain"]);
+    // static — and {{user}} shown LITERALLY, as stored (owner decision 2026-09-26).
+    expect(chips()).toEqual(["my own lighthouse keeper", "{{user}}'s flower-shop villain"]);
     fireEvent.click(screen.getByRole("button", { name: /shuffle/i }));
-    expect(chips()).toEqual(["my own lighthouse keeper", "Nav's flower-shop villain"]);
+    expect(chips()).toEqual(["my own lighthouse keeper", "{{user}}'s flower-shop villain"]);
     // The box gets the sentence as STORED, so the idea keeps its placeholder.
-    fireEvent.click(screen.getByRole("button", { name: "Nav's flower-shop villain" }));
+    fireEvent.click(screen.getByRole("button", { name: "{{user}}'s flower-shop villain" }));
     expect(screen.getByRole("textbox", { name: /your idea/i })).toHaveValue("{{user}}'s flower-shop villain");
+  });
+
+  it("ghosts the box with a REAL sentence the chips are not showing", () => {
+    shelfLoaded(4, {
+      ideas: [ideaRow("my own lighthouse keeper")],
+      examples: ["{{user}}'s flower-shop villain", "the ship's AI that lies for {{user}}"],
+    });
+    render(<CreatorSpark editRef={null} />);
+    expect(screen.getByRole("textbox", { name: /your idea/i })).toHaveAttribute(
+      "placeholder",
+      "the ship's AI that lies for {{user}} — or leave it blank and we'll surprise you",
+    );
   });
 
   it("pads from the static pool while fewer than two real sentences exist", () => {
     shelfLoaded(4, { ideas: [ideaRow("my only idea")], examples: [] });
-    render(<CreatorSpark editRef={null} userName="Nav" />);
+    render(<CreatorSpark editRef={null} />);
     const shown = chips();
     expect(shown).toHaveLength(2);
     expect(shown[0]).toBe("my only idea");
@@ -131,7 +143,7 @@ describe("Try: shows real ideas, the static pool only as padding", () => {
 describe("the two doors and the one money line", () => {
   it("offers the blank editor as a button-styled peer link, not a footnote", () => {
     shelfLoaded(4);
-    render(<CreatorSpark editRef={null} userName="Nav" />);
+    render(<CreatorSpark editRef={null} />);
     const door = screen.getByRole("link", { name: /write it yourself/i });
     expect(door).toHaveAttribute("href", "/characters/new");
     // A real outline button (not an underlined text link), but NOT a third
@@ -145,7 +157,7 @@ describe("the two doors and the one money line", () => {
   // button says what it buys, and ONE sentence says why they differ.
   it("prices both buttons and explains the difference exactly once", () => {
     shelfLoaded(4);
-    render(<CreatorSpark editRef={null} userName="Nav" />);
+    render(<CreatorSpark editRef={null} />);
     // Both doors are cost-plus (builds since 2026-09-23) ⇒ both quote an
     // ESTIMATE: the rough figure, and only that marker.
     expect(create()).toHaveTextContent(`Or create a surprise character ${usdRoughFromMicro(BUILD_PRICE)} →`);
@@ -157,7 +169,7 @@ describe("the two doors and the one money line", () => {
 
   it("names the character once a sentence is typed", () => {
     shelfLoaded(4);
-    render(<CreatorSpark editRef={null} userName="Nav" />);
+    render(<CreatorSpark editRef={null} />);
     fireEvent.change(screen.getByRole("textbox", { name: /your idea/i }), {
       target: { value: "a knight who lost her god" },
     });
@@ -166,7 +178,7 @@ describe("the two doors and the one money line", () => {
 
   it("keeps the manual door open when the shelf read fails (rule 13)", () => {
     responses[IDEAS_API] = { error: new Error("boom") };
-    render(<CreatorSpark editRef={null} userName="Nav" />);
+    render(<CreatorSpark editRef={null} />);
     expect(screen.getByRole("status")).toHaveTextContent(/couldn.t load your creator settings/i);
     expect(create()).toBeDisabled();
     expect(suggest()).toBeDisabled();
@@ -180,7 +192,7 @@ describe("create this character — straight from the sentence", () => {
     apiSend
       .mockResolvedValueOnce({ idea: { ref: "idea-1", dealing: false } })
       .mockResolvedValueOnce({ members: [{ memberRef: "m-1" }] });
-    render(<CreatorSpark editRef={null} userName="Nav" />);
+    render(<CreatorSpark editRef={null} />);
     fireEvent.change(screen.getByRole("textbox", { name: /your idea/i }), {
       target: { value: "a knight who lost her god" },
     });
@@ -200,7 +212,7 @@ describe("create this character — straight from the sentence", () => {
     apiSend
       .mockResolvedValueOnce({ idea: { ref: "idea-1", dealing: false } })
       .mockRejectedValueOnce(new ApiError(503, "The writer is unavailable right now."));
-    render(<CreatorSpark editRef={null} userName="Nav" />);
+    render(<CreatorSpark editRef={null} />);
     fireEvent.click(create());
     await screen.findByText(/the writer is unavailable/i);
     expect(push).not.toHaveBeenCalled();

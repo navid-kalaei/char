@@ -1,8 +1,6 @@
 import { CreatorSpark } from "../../creator-spark";
 import { CreatorCard, CreatorChrome } from "@/app/(app)/characters/creator-chrome";
-import { accountDisplayName, requireUserId } from "@/lib/auth/current-user";
-import { listPersonas } from "@/lib/personas/personas";
-import { resolveUserName } from "@/lib/prompts/speaker-names";
+import { requireUserId } from "@/lib/auth/current-user";
 
 export const dynamic = "force-dynamic";
 
@@ -19,18 +17,11 @@ export default async function EditIdeaSparkPage(props: {
   params: Promise<{ ideaRef: string }>;
 }) {
   const { ideaRef } = await props.params;
-  // {{user}} for the "Try:" chips (other accounts' sentences carry it) —
-  // resolved like every other creator page.
-  const userId = await requireUserId();
-  const [personas, accountName] = await Promise.all([listPersonas(userId), accountDisplayName(userId)]);
-  const userName = resolveUserName(
-    personas.personas.find((p) => p.id === personas.activeId)?.name,
-    accountName,
-  );
+  await requireUserId();
   return (
     <CreatorChrome>
       <CreatorCard>
-        <CreatorSpark editRef={decodeURIComponent(ideaRef)} userName={userName} />
+        <CreatorSpark editRef={decodeURIComponent(ideaRef)} />
       </CreatorCard>
     </CreatorChrome>
   );

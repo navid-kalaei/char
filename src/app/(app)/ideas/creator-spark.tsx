@@ -50,7 +50,6 @@ import {
   RoughPrice,
   creatorNotice,
   dealIdea,
-  ideaSentence,
   type CreatorNotice,
   requiredMicroOf,
 } from "./creator-states";
@@ -88,14 +87,7 @@ const DEAL_PRESS = (priceMicro: number) => ({ count: 1, priceMicro, noun: "sugge
 /** The two paid buttons on this screen. */
 type Press = "create" | "suggest";
 
-export function CreatorSpark({
-  editRef,
-  userName,
-}: {
-  editRef: string | null;
-  /** The resolved {{user}} for the "Try:" chips (see `IdeaSentence`). */
-  userName: string;
-}) {
+export function CreatorSpark({ editRef }: { editRef: string | null }) {
   const router = useRouter();
   // What the user has typed, or null while the box still shows what it was
   // seeded with. Derived rather than copied into state by an effect: "edit idea"
@@ -162,6 +154,10 @@ export function CreatorSpark({
       ),
     [pool, exampleOffset],
   );
+  // The box's ghost text is a real sentence too — the one AFTER the chips in
+  // the rotation, so it never repeats a chip (the two wrap onto each other only
+  // while the pool is that small).
+  const placeholderExample = pool[(exampleOffset + EXAMPLES_SHOWN) % pool.length] ?? FALLBACK_EXAMPLES[0];
 
   const withAbort = useCallback(async <T,>(run: (signal: AbortSignal) => Promise<T>) => {
     const controller = new AbortController();
@@ -258,7 +254,7 @@ export function CreatorSpark({
         maxLength={MAX_IDEA_CHARS}
         rows={3}
         aria-label="Your idea"
-        placeholder="a melancholy lighthouse keeper who talks to storms — or leave it blank and we'll surprise you"
+        placeholder={`${placeholderExample} — or leave it blank and we'll surprise you`}
         className="min-h-24 rounded-[13px] border-[1.5px] bg-background p-[18px] text-[15.5px] shadow-[inset_0_2px_8px_rgba(0,0,0,0.3)]"
       />
 
@@ -270,12 +266,15 @@ export function CreatorSpark({
             key={example}
             type="button"
             onClick={() => setTyped(example)}
-            title={ideaSentence(example, userName)}
+            title={example}
             // A chip is a nudge, not a reader: a long sentence is cropped with
             // an ellipsis (CSS, so the accessible name stays the full text).
+            // Shown AS STORED — `{{user}}` stays literal here (owner decision
+            // 2026-09-26): the chip is a sentence to copy and edit, and the
+            // template is what a tap puts in the box.
             className="max-w-[32ch] truncate rounded-full border bg-card px-3 py-1.5 text-xs text-foreground/85 transition-colors hover:bg-accent pointer-coarse:min-h-11"
           >
-            {ideaSentence(example, userName)}
+            {example}
           </button>
         ))}
         <button
