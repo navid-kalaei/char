@@ -791,6 +791,34 @@ This asymmetry is intentional; don't "fix" it.
   confirmed underage hit: remove first, investigate second; retain removed
   content per the §11 retention window.
 
+### 10.5 The origin idea goes public with the character (owner call 2026-09-26)
+
+A character built by the creator pipeline carries the sentence it was built
+under (`creator_idea.text`, via its `creator_cast_member`). **Publishing the
+character publishes that sentence too.** It is COPIED onto
+`published_character.origin_idea_text` at publish time (migration 0092) —
+never joined: the publication outlives the publisher's account while the idea
+row is erased with it, and the idea is verbatim + permanent so the copy cannot
+drift. The copy is written on every publish call, unchanged-card republishes
+included, so a publication that predates the column picks it up the next time
+its owner taps Publish; there was no backfill, because those publishers were
+never told the sentence would go public. The §10.1 screen reads it as part of
+the card text. The confirm step of the publish modal states it ("The idea it
+was built from goes public too: “…”", fed by the mounts that know it — the
+library card and the chat-room ⋯; the Ready card sits directly under the idea's
+own header). On `/c/[id]` it renders in About as an "Original idea" block with
+**Start from this idea**: a one-shot `sessionStorage` handoff
+(`lib/start-from-idea.ts`, the clone-to-edit shape) into Spark (`/ideas/new`),
+where the RAW sentence (`{{user}}` intact) lands prefilled and editable — no
+row is written on the viewer's account until they press, and the page never
+carries the publisher's idea ref, so a stranger can never reach the
+publisher's cast or idea page (those 404 for anyone but their owner); the
+owner simply gets their own sentence back, which reopens their idea on press.
+A guest is sent to sign in and back. The private surfaces
+(library peek, chat sheet, editor header) keep their owner-only "Make more" /
+"Edit idea" doors, which are links into the owner's own creator tree.
+Suite: `test:character-publish` §13.
+
 ## 11. Open items (decided by owner before their slice starts)
 
 1. **Image generator design doc** (before slice 2 — generation is integrated

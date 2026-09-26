@@ -222,3 +222,17 @@ A lineage with no member row is born by construction — blank-editor and
 imported characters are visible immediately. This keeps one card store and one
 `generated_image` subject model while making a half-written character
 unaddressable product-wide.
+
+**Origin idea on the character's own surfaces (2026-09-26).** The same member
+row is also the character's provenance: `originIdeasByLineage` /
+`originIdeaForLineage` (creator-store.ts) join member → idea, scoped by userId
+on BOTH tables, and hand a surface `{ ideaRef, text }`. The library peek
+dialog, the chat character sheet and the editor header show it under an
+"Original idea" heading through ONE component
+(`components/creator/origin-idea.tsx`), whose doors are the idea page (the
+priced "more suggestions" picker) and Spark (edit the sentence). Owner-only by
+construction — public surfaces (`/c/[id]`, Discover) do NOT carry it: the
+sentence is private and `published_character` outlives its publisher, so
+exposing it is a deliberate copy at publish time, not a join — and since the
+same day it IS copied: `published_character.origin_idea_text` (0092), see
+community.md §10.5.
