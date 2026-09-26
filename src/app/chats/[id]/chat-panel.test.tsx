@@ -206,6 +206,16 @@ describe("zen reading surface (audit Z5/Z6/A4)", () => {
     expect(document.documentElement.hasAttribute("data-zen")).toBe(false);
   });
 
+  it("the strip's name opens the character sheet — zen hides the header, so it is the only door", async () => {
+    renderRoom();
+    fireEvent.click(await waitFor(() => first("Zen mode")));
+    const name = await waitFor(() => screen.getByTestId("zen-name"));
+    expect(name).toHaveAccessibleName(`${NAME} — view character sheet`);
+    expect(sheet()).not.toBeInTheDocument();
+    fireEvent.click(name);
+    await waitFor(() => expect(sheet()).toBeInTheDocument());
+  });
+
   it("the cinematic toggle is off by default, persists, and mounts the backdrop only inside zen", async () => {
     renderRoom();
     fireEvent.click(await waitFor(() => first("Zen mode")));

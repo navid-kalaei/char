@@ -136,6 +136,7 @@ function ZenStrip({
   revealed,
   cinematic,
   onCinematic,
+  onOpenSheet,
   onExit,
 }: {
   name: string;
@@ -144,6 +145,7 @@ function ZenStrip({
   revealed: boolean;
   cinematic: boolean;
   onCinematic: () => void;
+  onOpenSheet: () => void;
   onExit: () => void;
 }) {
   return (
@@ -156,7 +158,17 @@ function ZenStrip({
       )}
     >
       <div className={cn("flex h-10 w-full items-center gap-2", ZEN_MEASURE)}>
-        <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground/80">{name}</span>
+        {/* Zen hides the header, so this is the sheet's only door in zen — the
+            same `openSheet` the header name and About pill call. */}
+        <button
+          type="button"
+          onClick={onOpenSheet}
+          aria-label={`${name} — view character sheet`}
+          data-testid="zen-name"
+          className="min-w-0 flex-1 truncate text-left text-xs font-medium text-foreground/80 transition-colors hover:text-foreground"
+        >
+          {name}
+        </button>
         {swipe ? <SwipePill {...swipe} disabled={disabled} nextTitle="Next version (past the newest generates a new reply)" /> : null}
         <IconButton
           variant="header"
@@ -1333,6 +1345,7 @@ export function ChatPanel({
               revealed={!atBottom && !headerCollapsed}
               cinematic={cinematic}
               onCinematic={() => setCinematic(!cinematic)}
+              onOpenSheet={openSheet}
               onExit={() => setZen(false)}
             />
           ) : null}
