@@ -1,5 +1,8 @@
 import { CreatorSpark } from "../creator-spark";
 import { CreatorCard, CreatorChrome } from "@/app/(app)/characters/creator-chrome";
+import { accountDisplayName, requireUserId } from "@/lib/auth/current-user";
+import { listPersonas } from "@/lib/personas/personas";
+import { resolveUserName } from "@/lib/prompts/speaker-names";
 
 export const dynamic = "force-dynamic";
 
@@ -14,11 +17,19 @@ export const dynamic = "force-dynamic";
 // route /ideas/<ideaRef>/spark — it used to be `?from=<ideaRef>` here, which put
 // identity in a query (§11.1). The blank full editor lives at /characters/new;
 // the shelf lives at /ideas.
-export default function NewIdeaPage() {
+export default async function NewIdeaPage() {
+  // {{user}} for the "Try:" chips (other accounts' sentences carry it) —
+  // resolved like every other creator page.
+  const userId = await requireUserId();
+  const [personas, accountName] = await Promise.all([listPersonas(userId), accountDisplayName(userId)]);
+  const userName = resolveUserName(
+    personas.personas.find((p) => p.id === personas.activeId)?.name,
+    accountName,
+  );
   return (
     <CreatorChrome>
       <CreatorCard>
-        <CreatorSpark editRef={null} />
+        <CreatorSpark editRef={null} userName={userName} />
       </CreatorCard>
     </CreatorChrome>
   );

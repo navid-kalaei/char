@@ -33,11 +33,12 @@ vi.mock("@/lib/hooks/use-api-query", () => ({
   },
 }));
 
-function shelfLoaded(cap: 4 | 6 | 8) {
+function shelfLoaded(cap: 4 | 6 | 8, rest: Record<string, unknown> = {}) {
   responses[IDEAS_API] = {
     data: {
       ideas: [],
       estimate: { cap, priceMicro: 2_100, maxMicro: 2_100 * cap, buildPriceMicro: BUILD_PRICE, buildMaxMicro: BUILD_MAX },
+      ...rest,
     },
   };
 }
@@ -56,7 +57,7 @@ beforeEach(() => {
 
 describe("the cap pills never guess the setting", () => {
   it("checks NO pill while the shelf read is still in flight", () => {
-    render(<CreatorSpark editRef={null} />);
+    render(<CreatorSpark editRef={null} userName="Nav" />);
     for (const pill of screen.getAllByRole("radio")) {
       expect(pill).toHaveAttribute("aria-checked", "false");
     }
@@ -69,7 +70,7 @@ describe("the cap pills never guess the setting", () => {
 
   it("checks the SERVER's cap once the estimate lands, not the default", () => {
     shelfLoaded(4);
-    render(<CreatorSpark editRef={null} />);
+    render(<CreatorSpark editRef={null} userName="Nav" />);
     expect(screen.getByRole("radio", { name: "4" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByRole("radio", { name: "6" })).toHaveAttribute("aria-checked", "false");
   });
@@ -78,10 +79,59 @@ describe("the cap pills never guess the setting", () => {
 // 2026-09-16: the manual path is a PEER of the AI one, and the money rule is
 // said once. A regression back to the footnote link (or a second disclaimer)
 // is what made the blank form unfindable.
+// 2026-09-25 (owner): "Try:" is REAL sentences — the user's own shelf, then
+// other accounts' ideas that became a live published character — not a
+// hardcoded pool. The curated pool only pads the row when those run short.
+describe("Try: shows real ideas, the static pool only as padding", () => {
+  const ideaRow = (text: string) => ({
+    ref: text.slice(0, 12).padEnd(12, "x"),
+    text,
+    createdAt: 1,
+    lastOpenedAt: 1,
+    suggestionCounts: {},
+    readyCount: 0,
+    buildingCount: 0,
+    stalledCount: 0,
+    castCount: 0,
+    castAvatars: [],
+    dealing: false,
+  });
+  const chips = () =>
+    screen
+      .getAllByRole("button")
+      .filter((b) => b.closest("div")?.textContent?.startsWith("Try:") && !/shuffle/i.test(b.textContent ?? ""))
+      .map((b) => b.textContent);
+
+  it("leads with the user's own sentences, then the community pool, and pads only when short", () => {
+    shelfLoaded(4, {
+      ideas: [ideaRow("my own lighthouse keeper"), ideaRow("")],
+      examples: ["{{user}}'s flower-shop villain", "my own lighthouse keeper"],
+    });
+    render(<CreatorSpark editRef={null} userName="Nav" />);
+    // Own first, the blank shelf row skipped, the duplicate collapsed, nothing
+    // static — and {{user}} printed as the resolved name (hygiene rule 3).
+    expect(chips()).toEqual(["my own lighthouse keeper", "Nav's flower-shop villain"]);
+    fireEvent.click(screen.getByRole("button", { name: /shuffle/i }));
+    expect(chips()).toEqual(["my own lighthouse keeper", "Nav's flower-shop villain"]);
+    // The box gets the sentence as STORED, so the idea keeps its placeholder.
+    fireEvent.click(screen.getByRole("button", { name: "Nav's flower-shop villain" }));
+    expect(screen.getByRole("textbox", { name: /your idea/i })).toHaveValue("{{user}}'s flower-shop villain");
+  });
+
+  it("pads from the static pool while fewer than two real sentences exist", () => {
+    shelfLoaded(4, { ideas: [ideaRow("my only idea")], examples: [] });
+    render(<CreatorSpark editRef={null} userName="Nav" />);
+    const shown = chips();
+    expect(shown).toHaveLength(2);
+    expect(shown[0]).toBe("my only idea");
+    expect(shown[1]).toMatch(/rival ace pilot/);
+  });
+});
+
 describe("the two doors and the one money line", () => {
   it("offers the blank editor as a button-styled peer link, not a footnote", () => {
     shelfLoaded(4);
-    render(<CreatorSpark editRef={null} />);
+    render(<CreatorSpark editRef={null} userName="Nav" />);
     const door = screen.getByRole("link", { name: /write it yourself/i });
     expect(door).toHaveAttribute("href", "/characters/new");
     // A real outline button (not an underlined text link), but NOT a third
@@ -95,7 +145,7 @@ describe("the two doors and the one money line", () => {
   // button says what it buys, and ONE sentence says why they differ.
   it("prices both buttons and explains the difference exactly once", () => {
     shelfLoaded(4);
-    render(<CreatorSpark editRef={null} />);
+    render(<CreatorSpark editRef={null} userName="Nav" />);
     // Both doors are cost-plus (builds since 2026-09-23) ⇒ both quote an
     // ESTIMATE: the rough figure, and only that marker.
     expect(create()).toHaveTextContent(`Or create a surprise character ${usdRoughFromMicro(BUILD_PRICE)} →`);
@@ -107,7 +157,7 @@ describe("the two doors and the one money line", () => {
 
   it("names the character once a sentence is typed", () => {
     shelfLoaded(4);
-    render(<CreatorSpark editRef={null} />);
+    render(<CreatorSpark editRef={null} userName="Nav" />);
     fireEvent.change(screen.getByRole("textbox", { name: /your idea/i }), {
       target: { value: "a knight who lost her god" },
     });
@@ -116,7 +166,7 @@ describe("the two doors and the one money line", () => {
 
   it("keeps the manual door open when the shelf read fails (rule 13)", () => {
     responses[IDEAS_API] = { error: new Error("boom") };
-    render(<CreatorSpark editRef={null} />);
+    render(<CreatorSpark editRef={null} userName="Nav" />);
     expect(screen.getByRole("status")).toHaveTextContent(/couldn.t load your creator settings/i);
     expect(create()).toBeDisabled();
     expect(suggest()).toBeDisabled();
@@ -130,7 +180,7 @@ describe("create this character — straight from the sentence", () => {
     apiSend
       .mockResolvedValueOnce({ idea: { ref: "idea-1", dealing: false } })
       .mockResolvedValueOnce({ members: [{ memberRef: "m-1" }] });
-    render(<CreatorSpark editRef={null} />);
+    render(<CreatorSpark editRef={null} userName="Nav" />);
     fireEvent.change(screen.getByRole("textbox", { name: /your idea/i }), {
       target: { value: "a knight who lost her god" },
     });
@@ -150,7 +200,7 @@ describe("create this character — straight from the sentence", () => {
     apiSend
       .mockResolvedValueOnce({ idea: { ref: "idea-1", dealing: false } })
       .mockRejectedValueOnce(new ApiError(503, "The writer is unavailable right now."));
-    render(<CreatorSpark editRef={null} />);
+    render(<CreatorSpark editRef={null} userName="Nav" />);
     fireEvent.click(create());
     await screen.findByText(/the writer is unavailable/i);
     expect(push).not.toHaveBeenCalled();

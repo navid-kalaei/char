@@ -23,8 +23,9 @@
 // doesn't exist.
 
 import { randomUUID } from "crypto";
+import { unstable_cache } from "next/cache";
 import { visualIdentitySchema, type VisualIdentity } from "@/lib/images/visual-identity";
-import { and, asc, count, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, lt, max, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import {
   creatorCastMember,
@@ -33,10 +34,12 @@ import {
   creatorPortraitBatch,
   creatorSuggestion,
 } from "@/db/schema/creator";
-import { characterCard, characterLineage } from "@/db/schema/character";
+import { characterCard, characterLineage, publishedCharacter } from "@/db/schema/character";
+import { liveOnly as publishedLiveOnly } from "@/lib/characters/published-catalog";
 import { characterAvatarUrl } from "@/lib/api-urls";
 import { newPublicId, type ResolvedRef } from "@/lib/short-id";
 import { nowMs } from "@/lib/now";
+import { DISCOVER_REVALIDATE_SEC } from "@/lib/discover/discover-constants";
 import { readSettings } from "@/lib/settings/settings";
 import { resolveTaskExecution } from "@/lib/prompts/task-binding";
 import { TASK_DEFS } from "@/lib/prompts/tasks";
@@ -293,6 +296,39 @@ export async function listIdeas(
       dealing: dealing.has(idea.id),
     };
   });
+}
+
+/** How many community sentences Spark's "Try:" row can shuffle through. */
+const EXAMPLE_POOL = 24;
+
+/**
+ * Spark's "Try:" pool — sentences that went on to become a LIVE published
+ * character, with who typed each. "Published" is the privacy line: an idea is
+ * private text until its character is public, and by then the publish screen
+ * has read the card built from it. Newest-published first, one row per
+ * distinct (author, sentence). Uncached: `listExampleIdeas` is the door.
+ */
+export async function queryExampleIdeas(): Promise<{ userId: string; text: string }[]> {
+  return db
+    .select({ userId: creatorIdea.userId, text: creatorIdea.text })
+    .from(publishedCharacter)
+    .innerJoin(creatorCastMember, eq(creatorCastMember.lineageId, publishedCharacter.sourceLineageId))
+    .innerJoin(creatorIdea, eq(creatorIdea.id, creatorCastMember.ideaId))
+    .where(and(publishedLiveOnly(), ne(creatorIdea.text, "")))
+    .groupBy(creatorIdea.userId, creatorIdea.text)
+    .orderBy(desc(max(publishedCharacter.publishedAt)))
+    .limit(EXAMPLE_POOL);
+}
+
+/** The pool for one account: everyone else's sentences. Cached on the Discover
+ *  window because the shelf read polls every few seconds while a deal is live
+ *  and this join walks every published creator character. The caller's own
+ *  sentences come from their shelf (`listIdeas`), so they are dropped here. */
+export async function listExampleIdeas(userId: string): Promise<string[]> {
+  const rows = await unstable_cache(queryExampleIdeas, ["creator-example-ideas"], {
+    revalidate: DISCOVER_REVALIDATE_SEC,
+  })();
+  return rows.filter((r) => r.userId !== userId).map((r) => r.text);
 }
 
 // ── Suggestions ──────────────────────────────────────────────────────────────

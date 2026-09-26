@@ -549,6 +549,10 @@ export const createIdeaBodySchema = z.object({
 export const creatorIdeaListWireSchema = z.object({
   ideas: z.array(creatorIdeaWireSchema),
   estimate: creatorDealEstimateWireSchema,
+  /** Spark's "Try:" pool — other accounts' sentences that became a live
+   *  published character (`listExampleIdeas`). Default so a cached pre-field
+   *  payload still parses. */
+  examples: z.array(z.string()).default([]),
 });
 export type CreatorIdeaListWire = z.infer<typeof creatorIdeaListWireSchema>;
 

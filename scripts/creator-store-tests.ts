@@ -374,6 +374,28 @@ async function main() {
   check("shelf: an untouched idea rolls up to zero", shelf.find((i) => i.ref === other.idea.shortId)?.castCount === 0);
   check("isolation: B's shelf holds only B's idea", (await store.listIdeas(USER_B)).length === 1);
 
+  // --- "Try:" pool: other accounts' ideas, only once published & live --------
+  // Relative checks: the dev DB already holds other accounts' published ideas.
+  const poolFor = async (user: string) =>
+    (await store.queryExampleIdeas()).filter((r) => r.userId !== user).map((r) => r.text);
+  // A's cast member linMaren is not published yet → A's sentence is nobody's example.
+  check("examples: an unpublished idea is nobody's example", !(await poolFor(USER_B)).includes(IDEA));
+  // Fixture: publish Maren's lineage directly (the real door runs the LLM screen).
+  await pgPool.query(
+    `INSERT INTO published_character (public_id, card_id, source_user_id, source_lineage_id, published_at)
+     SELECT $1, current_card_id, $2, $3, $4 FROM character_lineage WHERE id = $3`,
+    [newPublicId(), USER_A, linMaren, Date.now()]
+  );
+  const bPool = await poolFor(USER_B);
+  check("examples: B sees A's PUBLISHED idea, verbatim, newest first", bPool[0] === IDEA);
+  check("examples: …once, though the idea has three cast members", bPool.filter((t) => t === IDEA).length === 1);
+  check("examples: the author's own sentence is not in their pool", !(await poolFor(USER_A)).includes(IDEA));
+  await pgPool.query("UPDATE published_character SET removed_at = $1, removed_kind = 'author' WHERE source_lineage_id = $2", [
+    Date.now(),
+    linMaren,
+  ]);
+  check("examples: a removed character takes its idea out of the pool", !(await poolFor(USER_B)).includes(IDEA));
+
   // --- birth: unborn lineages (the library/chat/publish exclusion set) --------
   // A DRAFT member's lineage is UNBORN and invisible product-wide — the cast
   // page is where an in-flight build shows. `unbornLineageIds` is the ONE

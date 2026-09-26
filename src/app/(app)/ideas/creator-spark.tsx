@@ -50,14 +50,18 @@ import {
   RoughPrice,
   creatorNotice,
   dealIdea,
+  ideaSentence,
   type CreatorNotice,
   requiredMicroOf,
 } from "./creator-states";
 import { SETTINGS_API, ideaCastApi } from "@/lib/api-urls";
 
-/** "Try:" — a STATIC curated pool. Deliberately not generated: this is a
- *  nudge, and no tap on this screen may cost money before the priced one. */
-const EXAMPLES = [
+/** "Try:" — REAL sentences: the user's own shelf first, then other accounts'
+ *  ideas that became a live published character (`examples` on the shelf
+ *  read). This static pool only pads the row while those are too few to fill
+ *  it. Deliberately not generated: this is a nudge, and no tap on this screen
+ *  may cost money before the priced one. */
+const FALLBACK_EXAMPLES = [
   "rival ace pilot who hates losing to you",
   "retired villain running a flower shop",
   "a melancholy lighthouse keeper who talks to storms",
@@ -84,7 +88,14 @@ const DEAL_PRESS = (priceMicro: number) => ({ count: 1, priceMicro, noun: "sugge
 /** The two paid buttons on this screen. */
 type Press = "create" | "suggest";
 
-export function CreatorSpark({ editRef }: { editRef: string | null }) {
+export function CreatorSpark({
+  editRef,
+  userName,
+}: {
+  editRef: string | null;
+  /** The resolved {{user}} for the "Try:" chips (see `IdeaSentence`). */
+  userName: string;
+}) {
   const router = useRouter();
   // What the user has typed, or null while the box still shows what it was
   // seeded with. Derived rather than copied into state by an effect: "edit idea"
@@ -136,13 +147,20 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
   // we haven't read yet must never render as a free "$0.00" (fragility rule 7).
   const dealMicro = estimate && cap != null ? estimate.priceMicro * cap : null;
 
+  const pool = useMemo(() => {
+    const real = [...(data?.ideas.map((i) => i.text) ?? []), ...(data?.examples ?? [])];
+    const seen = new Set<string>();
+    return [...real, ...(real.length < EXAMPLES_SHOWN ? FALLBACK_EXAMPLES : [])].filter(
+      (t) => t !== "" && !seen.has(t) && seen.add(t),
+    );
+  }, [data]);
   const examples = useMemo(
     () =>
       Array.from(
-        { length: EXAMPLES_SHOWN },
-        (_, i) => EXAMPLES[(exampleOffset + i) % EXAMPLES.length] ?? "",
+        { length: Math.min(EXAMPLES_SHOWN, pool.length) },
+        (_, i) => pool[(exampleOffset + i) % pool.length] ?? "",
       ),
-    [exampleOffset],
+    [pool, exampleOffset],
   );
 
   const withAbort = useCallback(async <T,>(run: (signal: AbortSignal) => Promise<T>) => {
@@ -244,7 +262,8 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
         className="min-h-24 rounded-[13px] border-[1.5px] bg-background p-[18px] text-[15.5px] shadow-[inset_0_2px_8px_rgba(0,0,0,0.3)]"
       />
 
-      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+      {/* ph-no-capture: other accounts' idea sentences are prompt text. */}
+      <div className="ph-no-capture flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span>Try:</span>
         {examples.map((example) => (
           <button
@@ -253,7 +272,7 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
             onClick={() => setTyped(example)}
             className="rounded-full border bg-card px-3 py-1.5 text-xs text-foreground/85 transition-colors hover:bg-accent pointer-coarse:min-h-11"
           >
-            {example}
+            {ideaSentence(example, userName)}
           </button>
         ))}
         <button

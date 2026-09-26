@@ -8,6 +8,7 @@ import { readJsonBody } from "@/lib/validation";
 import { createIdeaBodySchema } from "@/lib/characters/creator-schema";
 import {
   createOrReopenIdea,
+  listExampleIdeas,
   listIdeas,
   getIdeaDetail,
   readDealEstimate,
@@ -37,6 +38,10 @@ export const POST = withUser(async (req, _ctx, userId) => {
  *  separate estimate endpoint (the studio's `models` precedent) so the number on
  *  the button and the ceiling the dealer enforces are read the same way. */
 export const GET = withUser(async (_req, _ctx, userId) => {
-  const [ideas, estimate] = await Promise.all([listIdeas(userId), readDealEstimate(userId)]);
-  return NextResponse.json({ ideas, estimate });
+  const [ideas, estimate, examples] = await Promise.all([
+    listIdeas(userId),
+    readDealEstimate(userId),
+    listExampleIdeas(userId),
+  ]);
+  return NextResponse.json({ ideas, estimate, examples });
 });
