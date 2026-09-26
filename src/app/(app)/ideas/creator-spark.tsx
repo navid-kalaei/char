@@ -1,12 +1,14 @@
 "use client";
 
-// SPARK (design §01) — "the only mandatory input". One box, one blue primary
-// ("Create this character" — straight from the sentence), one violet secondary
-// ("Suggest N variations first"), one outline peer ("Write it yourself" → the
-// blank editor), the money rule said ONCE at the bottom, and the idea shelf
-// linked beside the title. Everything else on this screen is a nudge, never a
-// step. Create is primary because most people who type a sentence want THAT
-// character (owner decision 2026-09-18); suggestions are the browse path.
+// SPARK (design §01) — "the only mandatory input". One box, one violet
+// secondary FIRST ("See N suggestions first" — the browse path), one blue
+// primary under it ("Create this character" — straight from the sentence), one
+// outline peer ("Write it yourself" → the blank editor), the money rule said
+// ONCE at the bottom, and the idea shelf linked beside the title. Everything
+// else on this screen is a nudge, never a step. Create keeps the primary WEIGHT
+// because most people who type a sentence want THAT character (owner decision
+// 2026-09-18); suggestions lead the READING ORDER so the cheaper look-first
+// path is met before the commit (owner decision 2026-09-25).
 //
 // The three contracts the annotations make load-bearing here:
 //   • the idea is stored VERBATIM and an exact re-type REOPENS it (the server's
@@ -265,42 +267,14 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
       </div>
 
       {/* Three paths, three weights — never three equal slabs (owner report
-          2026-09-18): a FILLED primary, a TONAL secondary half its visual mass,
-          and the manual door as an outline below a labelled divider. The price
-          note sits with the two paid actions it explains. */}
+          2026-09-18): a TONAL secondary on top, a FILLED primary half again its
+          visual mass under it, and the manual door as an outline below a
+          labelled divider. Order ≠ weight: suggestions read first, Create
+          still looks like the main act. The price note sits with the two paid
+          actions it explains. */}
       <div className="flex flex-col gap-3">
-        <Button
-          type="button"
-          onClick={() => void submit("create")}
-          disabled={busy || !estimate}
-          className="h-auto min-h-13 w-full whitespace-normal rounded-xl px-5 py-3 text-[15.5px] font-semibold shadow-[0_10px_30px_hsl(var(--primary)/0.3)]"
-        >
-          {/* ONE inline child: the Button is a flex container. The label follows
-              the box — an empty sentence is valid and means "surprise me". The
-              green price sits on a dark chip: green on the blue fill failed
-              contrast. */}
-          <span>
-            {pressing === "create" ? (
-              "Creating…"
-            ) : (
-              <>
-                {text.trim() ? "Create this character" : "Create a surprise character"}
-                {estimate ? (
-                  <>
-                    {" "}
-                    <span className="ml-1 whitespace-nowrap rounded-md bg-black/30 px-1.5 py-0.5 text-[14px]">
-                      <RoughPrice micro={estimate.buildPriceMicro} />
-                    </span>
-                  </>
-                ) : null}{" "}
-                →
-              </>
-            )}
-          </span>
-        </Button>
-
-        {/* The browse path: violet (AI generation), the blue is Create's. ONE
-            split control, so the count visibly belongs to the button it prices.
+        {/* The browse path leads: violet (AI generation), the blue is Create's.
+            ONE split control, so the count visibly belongs to the button it prices.
             The pills are the user's sticky CAP — the server re-reads it on
             every deal, so the button's count and price can never disagree. */}
         <div className="flex flex-col overflow-hidden rounded-xl border border-remix/40 bg-remix/10 focus-within:border-remix/70 sm:flex-row sm:items-stretch">
@@ -319,10 +293,7 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
               "Writing suggestions…"
             ) : (
               <span>
-                {/* "Or" costs the phone its one-line label; the split box
-                    already says "alternative" there. */}
-                <span className="hidden sm:inline">Or see</span>
-                <span className="sm:hidden">See</span> {cap == null ? "" : `${cap} `}suggestions first
+                See {cap == null ? "" : `${cap} `}suggestions first
                 {dealMicro == null ? null : (
                   <>
                     {" · "}
@@ -362,6 +333,36 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
             ))}
           </span>
         </div>
+
+        <Button
+          type="button"
+          onClick={() => void submit("create")}
+          disabled={busy || !estimate}
+          className="h-auto min-h-13 w-full whitespace-normal rounded-xl px-5 py-3 text-[15.5px] font-semibold shadow-[0_10px_30px_hsl(var(--primary)/0.3)]"
+        >
+          {/* ONE inline child: the Button is a flex container. The label follows
+              the box — an empty sentence is valid and means "surprise me". The
+              green price sits on a dark chip: green on the blue fill failed
+              contrast. */}
+          <span>
+            {pressing === "create" ? (
+              "Creating…"
+            ) : (
+              <>
+                {text.trim() ? "Or create this character" : "Or create a surprise character"}
+                {estimate ? (
+                  <>
+                    {" "}
+                    <span className="ml-1 whitespace-nowrap rounded-md bg-black/30 px-1.5 py-0.5 text-[14px]">
+                      <RoughPrice micro={estimate.buildPriceMicro} />
+                    </span>
+                  </>
+                ) : null}{" "}
+                →
+              </>
+            )}
+          </span>
+        </Button>
 
         <CreatorPriceNote estimate={estimate} />
         {!data && error ? (

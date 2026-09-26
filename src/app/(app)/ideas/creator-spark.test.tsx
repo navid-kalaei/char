@@ -45,7 +45,7 @@ function shelfLoaded(cap: 4 | 6 | 8) {
 const BUILD_PRICE = 34_000; // the ESTIMATE the button shows
 const BUILD_MAX = 120_000; // the hold — what a 402 quotes
 // The two paid buttons. Create's label follows the box ("this" / "a surprise").
-const create = () => screen.getByRole("button", { name: /^create /i });
+const create = () => screen.getByRole("button", { name: /^or create /i });
 const suggest = () => screen.getByRole("button", { name: /suggestions first/i });
 
 beforeEach(() => {
@@ -98,7 +98,7 @@ describe("the two doors and the one money line", () => {
     render(<CreatorSpark editRef={null} />);
     // Both doors are cost-plus (builds since 2026-09-23) ⇒ both quote an
     // ESTIMATE: the rough figure, and only that marker.
-    expect(create()).toHaveTextContent(`Create a surprise character ${usdRoughFromMicro(BUILD_PRICE)} →`);
+    expect(create()).toHaveTextContent(`Or create a surprise character ${usdRoughFromMicro(BUILD_PRICE)} →`);
     expect(suggest()).toHaveTextContent(`4 suggestions first · ${usdRoughFromMicro(2_100 * 4)}`);
     for (const button of [create(), suggest()]) expect(button).not.toHaveTextContent(/✦|est\./);
     expect(screen.getAllByText(/suggestions are short pitches/i)).toHaveLength(1);
@@ -111,7 +111,7 @@ describe("the two doors and the one money line", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /your idea/i }), {
       target: { value: "a knight who lost her god" },
     });
-    expect(create()).toHaveTextContent(/^Create this character/);
+    expect(create()).toHaveTextContent(/^Or create this character/);
   });
 
   it("keeps the manual door open when the shelf read fails (rule 13)", () => {
