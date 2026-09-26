@@ -1,6 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { requireUserId } from "@/lib/auth/current-user";
+import { accountDisplayName, requireUserId } from "@/lib/auth/current-user";
+import { listPersonas } from "@/lib/personas/personas";
+import { resolveUserName } from "@/lib/prompts/speaker-names";
+import { applyTemplating } from "@/lib/prompts/templating";
+import { originIdeaForLineage } from "@/lib/characters/creator-store";
+import { OriginIdeaBlock } from "@/components/creator/origin-idea";
 import { resolveLineageRef } from "@/lib/characters/character-store";
 import { characterEditorUrl, studioUrl } from "@/lib/app-urls";
 import {
@@ -47,7 +52,7 @@ export default async function EditCharacterPage(props: {
   // getCharacterById sets `id` to the lineageId — the key the lorebook junction and
   // the inference path both use. Derive the lore view + current version number on
   // the server (not a client effect).
-  const [loreView, history, landing, imageModels, avatarGenerated] = await Promise.all([
+  const [loreView, history, landing, imageModels, avatarGenerated, origin, personas, accountName] = await Promise.all([
     characterLoreView(userId, character.id),
     listCharacterHistory(userId, lineageId),
     // Slice 5c: the strip's Publish action needs to know whether this character
@@ -61,7 +66,17 @@ export default async function EditCharacterPage(props: {
     remixSourceForLineage(userId, lineageId).then((source) =>
       avatarIsGenerated(userId, character.avatarHash ?? null, source),
     ),
+    // The idea this character was built under (null for blank/import/clone).
+    originIdeaForLineage(userId, lineageId),
+    // {{user}} for the origin sentence — resolved on the server like every
+    // other display of it (persona → account name), never defaulted.
+    listPersonas(userId),
+    accountDisplayName(userId),
   ]);
+  const userName = resolveUserName(
+    personas.personas.find((p) => p.id === personas.activeId)?.name,
+    accountName,
+  );
   const priceFloorMicro = cheapestImageMicro(imageModels);
   const cardInput = characterToCardInput(character);
   const currentVersion = history.find((v) => v.isCurrent)?.version ?? null;
@@ -82,6 +97,17 @@ export default async function EditCharacterPage(props: {
         <p className="text-muted-foreground">
           Saving stores a new version. Your existing chats keep the version they started with.
         </p>
+        {origin ? (
+          <div className="pt-3">
+            <h2 className="text-[10px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
+              Original idea
+            </h2>
+            <OriginIdeaBlock
+              origin={{ ideaRef: origin.ideaRef, text: applyTemplating(origin.text, character.name, userName) }}
+              className="mt-1"
+            />
+          </div>
+        ) : null}
       </header>
       <EditCharacterForm
         lineageId={lineageId}

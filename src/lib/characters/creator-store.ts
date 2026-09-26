@@ -610,6 +610,52 @@ export async function lineageForSuggestion(
   return rows[0]?.lineageId ?? null;
 }
 
+/** Where a character came from: the idea it was built under, as the two things
+ *  a surface needs to SHOW it and REUSE it — the verbatim sentence and the
+ *  humane ref every creator URL carries. */
+export interface OriginIdea {
+  ideaRef: string;
+  text: string;
+}
+
+/**
+ * The origin idea of each lineage that has one, keyed by lineage id. A character
+ * with no member row (blank editor, import, clone) is simply absent — a missing
+ * key is "not built from an idea", never an error. Scoped by userId on BOTH
+ * tables (rule 6): the member's owner and the idea's owner are the caller, so a
+ * foreign lineage id resolves to nothing even if it were guessed.
+ */
+export async function originIdeasByLineage(
+  userId: string,
+  lineageIds: string[],
+): Promise<Map<string, OriginIdea>> {
+  if (lineageIds.length === 0) return new Map();
+  const rows = await db
+    .select({
+      lineageId: creatorCastMember.lineageId,
+      ideaRef: creatorIdea.shortId,
+      text: creatorIdea.text,
+    })
+    .from(creatorCastMember)
+    .innerJoin(creatorIdea, eq(creatorIdea.id, creatorCastMember.ideaId))
+    .where(
+      and(
+        eq(creatorCastMember.userId, userId),
+        eq(creatorIdea.userId, userId),
+        inArray(creatorCastMember.lineageId, lineageIds),
+      ),
+    );
+  return new Map(rows.map((r) => [r.lineageId, { ideaRef: r.ideaRef, text: r.text }] as const));
+}
+
+/** One lineage's origin idea, or null when it was not built from one. */
+export async function originIdeaForLineage(
+  userId: string,
+  lineageId: string,
+): Promise<OriginIdea | null> {
+  return (await originIdeasByLineage(userId, [lineageId])).get(lineageId) ?? null;
+}
+
 /** Resolve a member URL ref (the humane short id — the only form URLs carry) to
  *  the caller's OWN cast member. Scoped by userId: someone else's ref resolves
  *  to null, exactly like an unknown one. */

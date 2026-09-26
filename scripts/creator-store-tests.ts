@@ -246,6 +246,22 @@ async function main() {
   );
   check("isolation: B cannot read A's member", (await store.getMemberByLineage(USER_B, linMaren)) === null);
 
+  // --- origin idea: the provenance a character's own surfaces show ----------
+  const origin = await store.originIdeaForLineage(USER_A, linMaren);
+  check(
+    "origin: a built character resolves to its idea's ref + verbatim sentence",
+    origin !== null && origin.ideaRef === first.idea.shortId && origin.text === IDEA,
+  );
+  check("isolation: B cannot read the origin of A's character", (await store.originIdeaForLineage(USER_B, linMaren)) === null);
+  check("origin: an unknown lineage is null, not an error", (await store.originIdeaForLineage(USER_A, "no-such-lineage")) === null);
+  const originMap = await store.originIdeasByLineage(USER_A, [linMaren, "no-such-lineage"]);
+  check(
+    "origin (batch): only lineages built from an idea are present",
+    originMap.size === 1 && originMap.get(linMaren)?.ideaRef === first.idea.shortId,
+  );
+  check("origin (batch): empty input is an empty map, no query", (await store.originIdeasByLineage(USER_A, [])).size === 0);
+  check("isolation (batch): B's map for A's lineages is empty", (await store.originIdeasByLineage(USER_B, [linMaren])).size === 0);
+
   const failedAt = Date.now();
   check(
     "build: section state + failure recorded",

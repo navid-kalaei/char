@@ -5,6 +5,7 @@ import type { Character } from "@/lib/characters/characters";
 import { displayTags } from "@/lib/community/tags";
 import { applyTemplating } from "@/lib/prompts/templating";
 import type { CharacterPeekData } from "./character-peek";
+import type { OriginIdea } from "@/lib/characters/creator-store";
 
 /**
  * Shape a full Character into the peek dialog's payload: prose fields templated
@@ -19,7 +20,7 @@ import type { CharacterPeekData } from "./character-peek";
 export function buildCharacterPeek(
   c: Character,
   userName: string,
-  opts: { saved: boolean; href: string }
+  opts: { saved: boolean; href: string; origin?: OriginIdea | null }
 ): CharacterPeekData {
   const tmpl = (s: string | undefined) => applyTemplating(s, c.name, userName);
   return {
@@ -33,5 +34,9 @@ export function buildCharacterPeek(
     scenario: tmpl(c.scenario),
     saved: opts.saved,
     href: opts.href,
+    // The sentence is templated like the prose above it: a born character
+    // resolves {{char}} too (the creator pages keep it literal only because
+    // there is no character yet).
+    ...(opts.origin ? { origin: { ideaRef: opts.origin.ideaRef, text: tmpl(opts.origin.text) } } : {}),
   };
 }

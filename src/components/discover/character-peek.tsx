@@ -17,6 +17,8 @@ import { useDialogChrome } from "@/lib/hooks/use-dialog-chrome";
 import { cn } from "@/lib/utils";
 import { characterCloneApi } from "@/lib/api-urls";
 import { CharacterCloneResponseSchema } from "@/lib/validators";
+import { OriginIdeaBlock } from "@/components/creator/origin-idea";
+import type { OriginIdea } from "@/lib/characters/creator-store";
 
 // Everything the peek dialog shows, pre-templated on the server. Built by
 // buildCharacterPeek (peek-data.ts) and carried on card/hero data so any
@@ -43,6 +45,10 @@ export interface CharacterPeekData {
   scenario: string;
   saved: boolean;
   href: string;
+  /** The idea this character was built under — OWNED characters only (the
+   *  library page sets it; a Discover card never carries another user's
+   *  sentence). Absent = not built from an idea. */
+  origin?: OriginIdea;
 }
 
 interface Props {
@@ -149,7 +155,9 @@ export function CharacterPeekButton({ peek, label, className }: Props) {
                 ref={cardRef}
                 tabIndex={-1}
                 onClick={(e) => e.stopPropagation()}
-                className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border bg-card shadow-2xl animate-in zoom-in-95 duration-150"
+                // ph-no-capture: a portal escapes the card's masked block, and
+                // this body is the character's prose (18+ replay invariant).
+                className="ph-no-capture flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border bg-card shadow-2xl animate-in zoom-in-95 duration-150"
               >
                 <header className="flex items-start gap-4 border-b p-5">
                   <span className="relative block h-20 w-16 shrink-0 overflow-hidden rounded-lg ring-1 ring-border">
@@ -203,6 +211,14 @@ export function CharacterPeekButton({ peek, label, className }: Props) {
                     <p className="text-sm text-muted-foreground">
                       No description provided.
                     </p>
+                  ) : null}
+                  {peek.origin ? (
+                    <section>
+                      <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Original idea
+                      </h3>
+                      <OriginIdeaBlock origin={peek.origin} className="mt-1.5" />
+                    </section>
                   ) : null}
                 </div>
 

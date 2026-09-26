@@ -9,7 +9,7 @@ import { livePublishedByLineage } from "@/lib/characters/published-catalog";
 import { avatarProvenanceByLineage } from "@/lib/community/published-characters";
 import { listPersonas } from "@/lib/personas/personas";
 import { getResumeChatMap, lastActivityAt, listChats } from "@/lib/chat/chats";
-import { listIdeas } from "@/lib/characters/creator-store";
+import { listIdeas, originIdeasByLineage } from "@/lib/characters/creator-store";
 import { pickShelfIdeas, type ShelfPreview } from "@/lib/characters/idea-shelf";
 import {
   CHARACTERS_PATH,
@@ -216,6 +216,9 @@ export default async function CharactersPage(props: {
       return lineageId ? [{ lineageId, avatarHash: c.avatarHash ?? null }] : [];
     }),
   );
+  // The idea each character was built under (keyed by lineage uuid, read
+  // through the ref map like `provenance`) — the peek dialog's "Original idea".
+  const origins = await originIdeasByLineage(userId, [...lineageOfRef.values()]);
   const publishedByRef = new Map(
     [...communityPublished].flatMap(([lineageId, live]) => {
       const ref = refOf.get(lineageId);
@@ -387,6 +390,11 @@ export default async function CharactersPage(props: {
                       personality: c.personality ?? "",
                       tags: c.tags,
                       avatarPath: c.avatarPath,
+                      originIdea: applyTemplating(
+                        origins.get(lineageOfRef.get(c.id) ?? "")?.text,
+                        c.name,
+                        userName,
+                      ),
                     },
                   }}
                   editTags={isAdmin ? { tags: c.tags } : undefined}
@@ -395,7 +403,11 @@ export default async function CharactersPage(props: {
                     card itself stays a one-click doorway into chat. */}
                 <div className="absolute left-2 top-2 z-10">
                   <CharacterPeekButton
-                    peek={buildCharacterPeek(c, userName, { saved: true, href })}
+                    peek={buildCharacterPeek(c, userName, {
+                      saved: true,
+                      href,
+                      origin: origins.get(lineageOfRef.get(c.id) ?? "") ?? null,
+                    })}
                   />
                 </div>
                 <Link href={href} className="group block h-full focus-visible:outline-hidden">

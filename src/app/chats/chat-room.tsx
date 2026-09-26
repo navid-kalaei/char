@@ -31,6 +31,7 @@ import { getProvider } from "@/lib/connection/providers";
 import { getPublicCatalog } from "@/lib/billing/char-catalog";
 import { resolveChatCreditGate } from "@/lib/billing/chat-billing";
 import { applyTemplating } from "@/lib/prompts/templating";
+import { originIdeaForLineage } from "@/lib/characters/creator-store";
 import { resolveUserName } from "@/lib/prompts/speaker-names";
 import { avatarIsGenerated, upstreamCharacterUpdate } from "@/lib/community/published-characters";
 import { remixSourceForLineage } from "@/lib/community/remix";
@@ -123,12 +124,14 @@ export async function ChatRoom({ lineageId, requestedChatId }: ChatRoomProps) {
       : upstreamCharacterUpdate(userId, lineageId, chat.characterId),
   ]);
 
-  const [{ personas, activeId }, allSiblingChats, lorebooks, settings] =
+  const [{ personas, activeId }, allSiblingChats, lorebooks, settings, origin] =
     await Promise.all([
       listPersonas(userId),
       listChatsForCharacter(userId, lineageId),
       lorebooksForCharacter(userId, lineageId),
       readEffectiveSettings(userId),
+      // The idea this character was built under — the sheet's "Original idea".
+      originIdeaForLineage(userId, lineageId),
     ]);
   // Archived chats are hidden from the history dropdown; they're managed
   // (restored/deleted) from the chat history page.
@@ -210,6 +213,7 @@ export async function ChatRoom({ lineageId, requestedChatId }: ChatRoomProps) {
               personality: current.personality ?? "",
               tags: current.tags,
               avatarPath: current.avatarPath,
+              originIdea: origin ? tmpl(origin.text) : null,
             },
           };
   const publishInfo = {
@@ -288,6 +292,7 @@ export async function ChatRoom({ lineageId, requestedChatId }: ChatRoomProps) {
       enabledEntryCount: b.entries.filter((e) => e.enabled).length,
     })),
     editHref: characterEditorUrl(characterRef),
+    origin: origin ? { ideaRef: origin.ideaRef, text: tmpl(origin.text) } : undefined,
   };
 
   return (

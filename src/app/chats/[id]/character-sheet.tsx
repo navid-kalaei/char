@@ -12,6 +12,8 @@ import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
 import { cn } from "@/lib/utils";
 import { DesireChips } from "@/components/characters/desire-chips";
 import type { CharacterDesire } from "@/lib/characters/character-card";
+import type { OriginIdea } from "@/lib/characters/creator-store";
+import { OriginIdeaBlock } from "@/components/creator/origin-idea";
 
 /** The curated character sheet payload — deliberately a WHITELIST. Prompt-side
  * fields (first message, greetings, example dialogs, system prompt, post-history
@@ -33,6 +35,10 @@ export interface CharacterSheetData {
   /** Lorebooks actually active for this chat's character. */
   lorebooks: { id: string; name: string; enabledEntryCount: number }[];
   editHref: string;
+  /** The idea this character was built under (the viewer's own — the room is
+   *  owner-only); undefined for a blank, imported or cloned character. A
+   *  required key, like `desire`, so the whitelist stays explicit. */
+  origin: OriginIdea | undefined;
 }
 
 /** Tailwind's `lg` — where the sheet stops being a modal and joins the slot. */
@@ -183,6 +189,12 @@ export function CharacterSheet({
               </ul>
             )}
           </SheetSection>
+
+          {data.origin ? (
+            <SheetSection title="Original idea">
+              <OriginIdeaBlock origin={data.origin} />
+            </SheetSection>
+          ) : null}
         </div>
 
         {/* S3: the sheet is the curated view; the editor is the full page. */}

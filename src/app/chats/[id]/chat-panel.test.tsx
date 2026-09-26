@@ -60,6 +60,7 @@ const props: React.ComponentProps<typeof ChatPanel> = {
     scenario: "Letter 848 arrived.",
     desire: undefined,
     lorebooks: [],
+    origin: undefined,
     editHref: "/characters/k8u8tjrpe38j/edit",
   },
   firstMessage: "The lamp turns.",

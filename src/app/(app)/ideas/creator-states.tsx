@@ -248,6 +248,25 @@ export function IdeaSentence({
   className?: string;
 }) {
   return (
+    <IdeaQuote from={from} className={className}>
+      {ideaSentence(text, userName)}
+    </IdeaQuote>
+  );
+}
+
+/** The decoration alone — for a sentence a server already templated for its
+ *  surface (a born character's sheet resolves `{{char}}` too, so it does not
+ *  go through `ideaSentence`). Same CSS quotes, same copy-safety. */
+export function IdeaQuote({
+  children,
+  from = false,
+  className,
+}: {
+  children: React.ReactNode;
+  from?: boolean;
+  className?: string;
+}) {
+  return (
     <span
       className={cn(
         from ? "before:content-['from_“']" : "before:content-['“']",
@@ -255,7 +274,7 @@ export function IdeaSentence({
         className,
       )}
     >
-      {ideaSentence(text, userName)}
+      {children}
     </span>
   );
 }

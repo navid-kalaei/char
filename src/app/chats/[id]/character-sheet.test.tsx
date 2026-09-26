@@ -29,6 +29,7 @@ const data: CharacterSheetData = {
   desire: undefined,
   lorebooks: [],
   editHref: "/characters/k8u8tjrpe38j/edit",
+  origin: undefined,
 };
 
 function viewport(desktop: boolean) {
@@ -111,6 +112,32 @@ describe("CharacterSheet", () => {
     expect(within(screen.getByRole("list", { name: "Not into" })).getByText("cruelty")).toBeInTheDocument();
     // Inside the sheet's masked container (18+ replay invariant).
     expect(into.closest(".ph-no-capture")).not.toBeNull();
+  });
+
+  it("shows the origin idea with the doors to make more and edit it, and no section without one", () => {
+    viewport(true);
+    const { unmount } = render(<CharacterSheet data={data} open onClose={vi.fn()} />);
+    expect(screen.queryByText("Original idea")).not.toBeInTheDocument();
+    unmount();
+
+    render(
+      <CharacterSheet
+        data={{ ...data, origin: { ideaRef: "abc123def456", text: "a lighthouse keeper who talks to storms" } }}
+        open
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Original idea")).toBeInTheDocument();
+    const sentence = screen.getByText("a lighthouse keeper who talks to storms");
+    // The quotes are CSS, never copyable text (creator-states IdeaSentence rule).
+    expect(sentence.textContent).toBe("a lighthouse keeper who talks to storms");
+    expect(screen.getByRole("link", { name: "Make more from this idea" })).toHaveAttribute(
+      "href",
+      "/ideas/abc123def456",
+    );
+    expect(screen.getByRole("link", { name: "Edit idea" })).toHaveAttribute("href", "/ideas/abc123def456/spark");
+    // Inside the masked container (18+ replay invariant).
+    expect(sentence.closest(".ph-no-capture")).not.toBeNull();
   });
 
   it("renders only whitelisted fields, even if a caller smuggles more in", () => {
