@@ -4,7 +4,7 @@
 // `.filter()`/`.sort()` over rows the page has — no round-trip while typing.
 // Same shape as `chat/chat-list-arrange.ts`, same `search-terms` vocabulary.
 //
-// The filter/sort STATE lives in the URL (`?show=`/`?sort=`, defaults omitted)
+// The sort STATE lives in the URL (`?sort=`, defaults omitted)
 // via `history.replaceState` — the my-images convention. The search text does
 // NOT: it is the user's own sentence fragments, and a private shelf is exactly
 // where they should not be written into browser history.
@@ -24,26 +24,16 @@ export const IDEA_SORT_LABELS: Record<IdeaSort, string> = {
   cast: "Biggest cast",
 };
 
-/** The `?show=` values — the one split a user ACTS on differently: a cast you
- *  open, a bare idea you deal suggestions on. Stalled/building are pills, not
- *  filters (rare, and already loud on the row). */
-export const IDEA_FILTERS = ["all", "cast", "none"] as const;
-export type IdeaFilter = (typeof IDEA_FILTERS)[number];
-export const DEFAULT_IDEA_FILTER: IdeaFilter = "all";
-export const IDEA_FILTER_PARAM = "show";
-export const IDEA_FILTER_LABELS: Record<IdeaFilter, string> = {
-  all: "All ideas",
-  cast: "With a cast",
-  none: "No cast yet",
-};
+// No filter, on purpose (owner call 2026-09-26): a "has a cast" split read as a
+// draft state that does not exist — an idea is saved when typed, a cast is born
+// on Create — and building/stalled are already pills on the row and are rare
+// enough that a filter over them would mostly show an empty list. "Biggest
+// cast" is the sort that separates built ideas from bare ones.
 
 /** A query param is user input: unknown → the default, never an empty list the
  *  viewer cannot explain. */
 export function parseIdeaSort(raw: string | null | undefined): IdeaSort {
   return IDEA_SORTS.find((s) => s === raw) ?? DEFAULT_IDEA_SORT;
-}
-export function parseIdeaFilter(raw: string | null | undefined): IdeaFilter {
-  return IDEA_FILTERS.find((f) => f === raw) ?? DEFAULT_IDEA_FILTER;
 }
 
 /** The fields the arrangement reads — `CreatorIdeaWire` satisfies it
@@ -58,7 +48,6 @@ export interface IdeaListItem {
 export interface IdeaListView {
   q: string;
   sort: IdeaSort;
-  filter: IdeaFilter;
 }
 
 /** Newest first — the tie-break under every other sort. */
@@ -77,21 +66,8 @@ function comparator(sort: IdeaSort): (a: IdeaListItem, b: IdeaListItem) => numbe
   }
 }
 
-function passesFilter(row: IdeaListItem, filter: IdeaFilter): boolean {
-  switch (filter) {
-    case "all":
-      return true;
-    case "cast":
-      return row.castCount > 0;
-    case "none":
-      return row.castCount === 0;
-    default:
-      return assertNever(filter);
-  }
-}
-
 /**
- * The rows to render: filter → search → sort. The search runs over the
+ * The rows to render: search → sort. The search runs over the
  * sentence AS DISPLAYED (`{{user}}` resolved to `userName`, hygiene rule 3),
  * so typing the name you see on the row finds the row.
  */
@@ -102,7 +78,6 @@ export function arrangeIdeas<T extends IdeaListItem>(
 ): T[] {
   const terms = searchTerms(view.q);
   return rows
-    .filter((r) => passesFilter(r, view.filter))
     .filter(
       (r) =>
         terms.length === 0 ||

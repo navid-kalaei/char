@@ -31,18 +31,12 @@ import {
   searchClearClass,
 } from "@/components/list-toolbar";
 import {
-  DEFAULT_IDEA_FILTER,
   DEFAULT_IDEA_SORT,
-  IDEA_FILTERS,
-  IDEA_FILTER_LABELS,
-  IDEA_FILTER_PARAM,
   IDEA_SORTS,
   IDEA_SORT_LABELS,
   IDEA_SORT_PARAM,
   arrangeIdeas,
-  parseIdeaFilter,
   parseIdeaSort,
-  type IdeaFilter,
   type IdeaSort,
 } from "@/lib/characters/idea-list-arrange";
 import { withParam } from "@/lib/url-params";
@@ -79,7 +73,7 @@ export function IdeasIndex({
   const [busyRef, setBusyRef] = useState<string | null>(null);
   const [notice, setNotice] = useState<CreatorNotice | null>(null);
 
-  // Filter and sort live in the URL (`?show=`/`?sort=`, defaults omitted) so a
+  // The sort lives in the URL (`?sort=`, defaults omitted) so a
   // view survives a reload — the /chats convention: the params SEED state and
   // `replaceState` writes them, no server re-render for a list the browser
   // already holds. The search text stays OUT of the URL (it is the user's own
@@ -87,9 +81,6 @@ export function IdeasIndex({
   const params = useSearchParams();
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<IdeaSort>(() => parseIdeaSort(params.get(IDEA_SORT_PARAM)));
-  const [filter, setFilter] = useState<IdeaFilter>(() =>
-    parseIdeaFilter(params.get(IDEA_FILTER_PARAM)),
-  );
   const writeParam = (key: string, value: string | null) => {
     const here = `${window.location.pathname}${window.location.search}`;
     window.history.replaceState(null, "", withParam(here, key, value));
@@ -97,10 +88,6 @@ export function IdeasIndex({
   const pickSort = (next: IdeaSort) => {
     setSort(next);
     writeParam(IDEA_SORT_PARAM, next === DEFAULT_IDEA_SORT ? null : next);
-  };
-  const pickFilter = (next: IdeaFilter) => {
-    setFilter(next);
-    writeParam(IDEA_FILTER_PARAM, next === DEFAULT_IDEA_FILTER ? null : next);
   };
 
   const mountedAt = useRef(0);
@@ -161,16 +148,12 @@ export function IdeasIndex({
   // Derived during render — arithmetic over rows we hold, no effect to sync.
   const ideas = data?.ideas;
   const shown = useMemo(
-    () => (ideas ? arrangeIdeas(ideas, { q, sort, filter }, userName) : []),
-    [ideas, q, sort, filter, userName],
+    () => (ideas ? arrangeIdeas(ideas, { q, sort }, userName) : []),
+    [ideas, q, sort, userName],
   );
   const total = ideas?.length;
   const query = q.trim();
-  const narrowed = query !== "" || filter !== DEFAULT_IDEA_FILTER;
-  const clearNarrowing = () => {
-    setQ("");
-    pickFilter(DEFAULT_IDEA_FILTER);
-  };
+  const narrowed = query !== "";
   const noun = (n: number) => (n === 1 ? "idea" : "ideas");
 
   return (
@@ -186,11 +169,11 @@ export function IdeasIndex({
               {" · "}
               <button
                 type="button"
-                onClick={clearNarrowing}
-                data-attr="ideas:clear-filters"
+                onClick={() => setQ("")}
+                data-attr="ideas:clear-search-summary"
                 className="text-foreground/80 underline-offset-4 hover:underline"
               >
-                Clear filters
+                Clear search
               </button>
             </>
           ) : (
@@ -242,14 +225,6 @@ export function IdeasIndex({
               }
             />
             <ToolbarSelect
-              label="Show"
-              values={IDEA_FILTERS}
-              labels={IDEA_FILTER_LABELS}
-              value={filter}
-              onChange={(e) => pickFilter(parseIdeaFilter(e.target.value))}
-              data-attr="ideas:filter"
-            />
-            <ToolbarSelect
               label="Sort"
               values={IDEA_SORTS}
               labels={IDEA_SORT_LABELS}
@@ -262,11 +237,7 @@ export function IdeasIndex({
           {/* "Your search found none" is never the same sentence as "you have none". */}
           {shown.length === 0 ? (
             <div className="rounded-xl border border-dashed bg-card/40 p-10 text-center text-sm text-muted-foreground">
-              {query
-                ? `No ideas match “${query}”${filter !== DEFAULT_IDEA_FILTER ? ` under “${IDEA_FILTER_LABELS[filter]}”` : ""}.`
-                : filter === "cast"
-                  ? "None of your ideas has a cast yet."
-                  : "Every idea has a cast."}
+              No ideas match “{query}”.
             </div>
           ) : (
             <ul className="ph-no-capture divide-y divide-border overflow-hidden rounded-xl border bg-card">

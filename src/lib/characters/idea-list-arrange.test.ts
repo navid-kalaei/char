@@ -1,11 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  IDEA_FILTERS,
-  IDEA_FILTER_LABELS,
   IDEA_SORTS,
   IDEA_SORT_LABELS,
   arrangeIdeas,
-  parseIdeaFilter,
   parseIdeaSort,
   type IdeaListItem,
   type IdeaListView,
@@ -21,7 +18,6 @@ const row = (over: Partial<IdeaListItem> & { id: string }): IdeaListItem & { id:
 const view = (over: Partial<IdeaListView> = {}): IdeaListView => ({
   q: "",
   sort: "newest",
-  filter: "all",
   ...over,
 });
 const ids = (rows: { id: string }[]) => rows.map((r) => r.id);
@@ -44,11 +40,6 @@ describe("arrangeIdeas", () => {
     expect(ids(arrangeIdeas(tied, view({ sort: "cast" }), "Nav"))).toEqual(["y", "x"]);
   });
 
-  it("filters on whether the idea has a cast", () => {
-    expect(ids(arrangeIdeas(rows, view({ filter: "cast" }), "Nav"))).toEqual(["b", "c"]);
-    expect(ids(arrangeIdeas(rows, view({ filter: "none" }), "Nav"))).toEqual(["a"]);
-  });
-
   it("searches the sentence as displayed — words ANDed, {{user}} resolved", () => {
     expect(ids(arrangeIdeas(rows, view({ q: "RANGER" }), "Nav"))).toEqual(["c"]);
     expect(ids(arrangeIdeas(rows, view({ q: "canal ranger" }), "Nav"))).toEqual([]);
@@ -59,12 +50,9 @@ describe("arrangeIdeas", () => {
   it("parses a URL param to a member of the union, unknown → default", () => {
     expect(parseIdeaSort("cast")).toBe("cast");
     expect(parseIdeaSort("bogus")).toBe("newest");
-    expect(parseIdeaFilter("none")).toBe("none");
-    expect(parseIdeaFilter(null)).toBe("all");
   });
 
-  it("labels every member of both unions", () => {
+  it("labels every sort", () => {
     for (const s of IDEA_SORTS) expect(IDEA_SORT_LABELS[s]).toBeTruthy();
-    for (const f of IDEA_FILTERS) expect(IDEA_FILTER_LABELS[f]).toBeTruthy();
   });
 });
