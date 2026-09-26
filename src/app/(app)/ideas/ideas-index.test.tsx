@@ -10,7 +10,10 @@ import { IdeasIndex } from "./ideas-index";
 import { creatorIdeaCastUrl, creatorIdeaUrl } from "@/lib/app-urls";
 import { usdRoughFromMicro } from "@/components/images/price";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}));
 
 const idea = (ref: string, castCount: number) => ({
   ref,

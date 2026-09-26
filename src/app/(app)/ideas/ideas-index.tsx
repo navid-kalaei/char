@@ -10,9 +10,9 @@
 // card: a shelf boxed inside a card inside a card, set in 10px mono, read as
 // a debug panel next to its siblings (owner report 2026-09-26).
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2, Plus, Sparkles } from "lucide-react";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { IDEA_NEW_PATH, creatorIdeaCastUrl, creatorIdeaUrl } from "@/lib/app-urls";
@@ -23,6 +23,29 @@ import {
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
 import { ListPageHeader } from "@/components/list-page-header";
+import {
+  SearchClearIcon,
+  SearchField,
+  ToolbarRow,
+  ToolbarSelect,
+  searchClearClass,
+} from "@/components/list-toolbar";
+import {
+  DEFAULT_IDEA_FILTER,
+  DEFAULT_IDEA_SORT,
+  IDEA_FILTERS,
+  IDEA_FILTER_LABELS,
+  IDEA_FILTER_PARAM,
+  IDEA_SORTS,
+  IDEA_SORT_LABELS,
+  IDEA_SORT_PARAM,
+  arrangeIdeas,
+  parseIdeaFilter,
+  parseIdeaSort,
+  type IdeaFilter,
+  type IdeaSort,
+} from "@/lib/characters/idea-list-arrange";
+import { withParam } from "@/lib/url-params";
 import {
   CREATOR_IDEAS_KEY,
   CreatorNoticeView,
@@ -55,6 +78,30 @@ export function IdeasIndex({
   const router = useRouter();
   const [busyRef, setBusyRef] = useState<string | null>(null);
   const [notice, setNotice] = useState<CreatorNotice | null>(null);
+
+  // Filter and sort live in the URL (`?show=`/`?sort=`, defaults omitted) so a
+  // view survives a reload — the /chats convention: the params SEED state and
+  // `replaceState` writes them, no server re-render for a list the browser
+  // already holds. The search text stays OUT of the URL (it is the user's own
+  // sentence fragments; see idea-list-arrange.ts).
+  const params = useSearchParams();
+  const [q, setQ] = useState("");
+  const [sort, setSort] = useState<IdeaSort>(() => parseIdeaSort(params.get(IDEA_SORT_PARAM)));
+  const [filter, setFilter] = useState<IdeaFilter>(() =>
+    parseIdeaFilter(params.get(IDEA_FILTER_PARAM)),
+  );
+  const writeParam = (key: string, value: string | null) => {
+    const here = `${window.location.pathname}${window.location.search}`;
+    window.history.replaceState(null, "", withParam(here, key, value));
+  };
+  const pickSort = (next: IdeaSort) => {
+    setSort(next);
+    writeParam(IDEA_SORT_PARAM, next === DEFAULT_IDEA_SORT ? null : next);
+  };
+  const pickFilter = (next: IdeaFilter) => {
+    setFilter(next);
+    writeParam(IDEA_FILTER_PARAM, next === DEFAULT_IDEA_FILTER ? null : next);
+  };
 
   const mountedAt = useRef(0);
   useEffect(() => {
@@ -111,16 +158,44 @@ export function IdeasIndex({
     [busyRef, data?.estimate.priceMicro, mutate, router],
   );
 
-  const count = data?.ideas.length;
+  // Derived during render — arithmetic over rows we hold, no effect to sync.
+  const ideas = data?.ideas;
+  const shown = useMemo(
+    () => (ideas ? arrangeIdeas(ideas, { q, sort, filter }, userName) : []),
+    [ideas, q, sort, filter, userName],
+  );
+  const total = ideas?.length;
+  const query = q.trim();
+  const narrowed = query !== "" || filter !== DEFAULT_IDEA_FILTER;
+  const clearNarrowing = () => {
+    setQ("");
+    pickFilter(DEFAULT_IDEA_FILTER);
+  };
+  const noun = (n: number) => (n === 1 ? "idea" : "ideas");
 
   return (
     <>
       <ListPageHeader
         title="Your ideas"
         summary={
-          count == null
-            ? "Every sentence you’ve typed, newest first."
-            : `${count.toLocaleString("en-US")} ${count === 1 ? "idea" : "ideas"} · newest first. An idea is a shelf you can keep growing.`
+          total == null ? (
+            "Every sentence you’ve typed."
+          ) : narrowed ? (
+            <>
+              {shown.length} of {total} {noun(total)}
+              {" · "}
+              <button
+                type="button"
+                onClick={clearNarrowing}
+                data-attr="ideas:clear-filters"
+                className="text-foreground/80 underline-offset-4 hover:underline"
+              >
+                Clear filters
+              </button>
+            </>
+          ) : (
+            `${total} ${noun(total)} · an idea is a shelf you can keep growing.`
+          )
         }
         action={
           <Link href={IDEA_NEW_PATH} className={cn(buttonVariants({ size: "sm" }), "gap-1.5 pointer-coarse:h-11")}>
@@ -144,101 +219,153 @@ export function IdeasIndex({
           .
         </div>
       ) : (
-        <ul className="ph-no-capture divide-y divide-border overflow-hidden rounded-xl border bg-card">
-          {data.ideas.map((idea) => {
-            const { buildingCount: building, stalledCount: stalled, readyCount: ready } = idea;
-            const busy = busyRef === idea.ref;
-            return (
-              <li
-                key={idea.ref}
-                className="flex flex-col gap-3 px-4 py-3 transition-colors hover:bg-accent/40 focus-within:bg-accent/40 sm:flex-row sm:items-center sm:gap-4"
-              >
-                <div className="flex min-w-0 flex-1 items-start gap-3">
-                  <CastAvatars paths={idea.castAvatars} />
-                  <div className="min-w-0 flex-1">
-                    <Link
-                      href={creatorIdeaUrl(idea.ref)}
-                      className="line-clamp-2 rounded-sm text-sm font-medium text-foreground/90 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      {idea.text ? (
-                        <IdeaSentence text={idea.text} userName={userName} />
-                      ) : (
-                        <span className="italic text-muted-foreground">pure inspiration — no words</span>
-                      )}
-                    </Link>
-                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                      {idea.castCount > 0 ? (
-                        <span className="tabular-nums">
-                          Cast of {idea.castCount} · {ready} ready
-                        </span>
-                      ) : (
-                        /* No cast, no cast door (audit B10): the way to a cast is
-                           the idea page, where suggestions are dealt and built. */
-                        <Link
-                          href={creatorIdeaUrl(idea.ref)}
-                          className="rounded-sm underline decoration-border underline-offset-[3px] hover:text-foreground"
-                        >
-                          No cast yet — see suggestions
-                        </Link>
-                      )}
-                      {idea.dealing ? (
-                        <span className={cn(pill, "bg-warning/15 text-warning")}>
-                          <Loader2 className="size-3 animate-spin" aria-hidden />
-                          Writing suggestions
-                        </span>
-                      ) : null}
-                      {building > 0 ? (
-                        <span className={cn(pill, "bg-warning/15 text-warning")}>
-                          <Loader2 className="size-3 animate-spin" aria-hidden />
-                          {building} building
-                        </span>
-                      ) : null}
-                      {stalled > 0 ? (
-                        <Link
-                          href={creatorIdeaCastUrl(idea.ref)}
-                          className={cn(pill, "bg-destructive/15 text-destructive hover:bg-destructive/25")}
-                        >
-                          {stalled} stalled · retry
-                        </Link>
-                      ) : null}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex shrink-0 items-center gap-2 sm:justify-end">
-                  {idea.castCount > 0 ? (
-                    <Link
-                      href={creatorIdeaCastUrl(idea.ref)}
-                      className={cn(buttonVariants({ variant: "outline", size: "sm" }), "pointer-coarse:h-11")}
-                    >
-                      Cast
-                    </Link>
-                  ) : null}
-                  {/* Violet = AI generation, the same colour law as the deal
-                      control on the idea page. */}
+        <div className="space-y-4">
+          <ToolbarRow>
+            <SearchField
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search your ideas…"
+              aria-label="Search ideas"
+              data-attr="ideas:search"
+              clear={
+                q ? (
                   <button
                     type="button"
-                    disabled={busyRef !== null}
-                    onClick={() => void dealMore(idea)}
-                    className={cn(
-                      buttonVariants({ variant: "outline", size: "sm" }),
-                      "flex-1 gap-1.5 border-remix/40 bg-remix/10 text-remix hover:bg-remix/15 hover:text-remix pointer-coarse:h-11 sm:flex-none",
-                    )}
+                    onClick={() => setQ("")}
+                    aria-label="Clear search"
+                    data-attr="ideas:clear-search"
+                    className={searchClearClass}
                   >
-                    {busy ? (
-                      <Loader2 className="size-4 animate-spin" aria-hidden />
-                    ) : (
-                      <Sparkles className="size-4" aria-hidden />
-                    )}
-                    <span>
-                      {busy ? "Writing…" : <DealMoreLabel micro={dealMicro} count={data.estimate.cap} />}
-                    </span>
+                    <SearchClearIcon />
                   </button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+                ) : null
+              }
+            />
+            <ToolbarSelect
+              label="Show"
+              values={IDEA_FILTERS}
+              labels={IDEA_FILTER_LABELS}
+              value={filter}
+              onChange={(e) => pickFilter(parseIdeaFilter(e.target.value))}
+              data-attr="ideas:filter"
+            />
+            <ToolbarSelect
+              label="Sort"
+              values={IDEA_SORTS}
+              labels={IDEA_SORT_LABELS}
+              value={sort}
+              onChange={(e) => pickSort(parseIdeaSort(e.target.value))}
+              data-attr="ideas:sort"
+            />
+          </ToolbarRow>
+
+          {/* "Your search found none" is never the same sentence as "you have none". */}
+          {shown.length === 0 ? (
+            <div className="rounded-xl border border-dashed bg-card/40 p-10 text-center text-sm text-muted-foreground">
+              {query
+                ? `No ideas match “${query}”${filter !== DEFAULT_IDEA_FILTER ? ` under “${IDEA_FILTER_LABELS[filter]}”` : ""}.`
+                : filter === "cast"
+                  ? "None of your ideas has a cast yet."
+                  : "Every idea has a cast."}
+            </div>
+          ) : (
+            <ul className="ph-no-capture divide-y divide-border overflow-hidden rounded-xl border bg-card">
+              {shown.map((idea) => {
+                const { buildingCount: building, stalledCount: stalled, readyCount: ready } = idea;
+                const busy = busyRef === idea.ref;
+                return (
+                  <li
+                    key={idea.ref}
+                    className="flex flex-col gap-3 px-4 py-3 transition-colors hover:bg-accent/40 focus-within:bg-accent/40 sm:flex-row sm:items-center sm:gap-4"
+                  >
+                    <div className="flex min-w-0 flex-1 items-start gap-3">
+                      <CastAvatars paths={idea.castAvatars} />
+                      <div className="min-w-0 flex-1">
+                        <Link
+                          href={creatorIdeaUrl(idea.ref)}
+                          className="line-clamp-2 rounded-sm text-sm font-medium text-foreground/90 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          {idea.text ? (
+                            <IdeaSentence text={idea.text} userName={userName} />
+                          ) : (
+                            <span className="italic text-muted-foreground">pure inspiration — no words</span>
+                          )}
+                        </Link>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                          {idea.castCount > 0 ? (
+                            <span className="tabular-nums">
+                              Cast of {idea.castCount} · {ready} ready
+                            </span>
+                          ) : (
+                            /* No cast, no cast door (audit B10): the way to a cast is
+                               the idea page, where suggestions are dealt and built. */
+                            <Link
+                              href={creatorIdeaUrl(idea.ref)}
+                              className="rounded-sm underline decoration-border underline-offset-[3px] hover:text-foreground"
+                            >
+                              No cast yet — see suggestions
+                            </Link>
+                          )}
+                          {idea.dealing ? (
+                            <span className={cn(pill, "bg-warning/15 text-warning")}>
+                              <Loader2 className="size-3 animate-spin" aria-hidden />
+                              Writing suggestions
+                            </span>
+                          ) : null}
+                          {building > 0 ? (
+                            <span className={cn(pill, "bg-warning/15 text-warning")}>
+                              <Loader2 className="size-3 animate-spin" aria-hidden />
+                              {building} building
+                            </span>
+                          ) : null}
+                          {stalled > 0 ? (
+                            <Link
+                              href={creatorIdeaCastUrl(idea.ref)}
+                              className={cn(pill, "bg-destructive/15 text-destructive hover:bg-destructive/25")}
+                            >
+                              {stalled} stalled · retry
+                            </Link>
+                          ) : null}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2 sm:justify-end">
+                      {idea.castCount > 0 ? (
+                        <Link
+                          href={creatorIdeaCastUrl(idea.ref)}
+                          className={cn(buttonVariants({ variant: "outline", size: "sm" }), "pointer-coarse:h-11")}
+                        >
+                          Cast
+                        </Link>
+                      ) : null}
+                      {/* Violet = AI generation, the same colour law as the deal
+                          control on the idea page. */}
+                      <button
+                        type="button"
+                        disabled={busyRef !== null}
+                        onClick={() => void dealMore(idea)}
+                        className={cn(
+                          buttonVariants({ variant: "outline", size: "sm" }),
+                          "flex-1 gap-1.5 border-remix/40 bg-remix/10 text-remix hover:bg-remix/15 hover:text-remix pointer-coarse:h-11 sm:flex-none",
+                        )}
+                      >
+                        {busy ? (
+                          <Loader2 className="size-4 animate-spin" aria-hidden />
+                        ) : (
+                          <Sparkles className="size-4" aria-hidden />
+                        )}
+                        <span>
+                          {busy ? "Writing…" : <DealMoreLabel micro={dealMicro} count={data.estimate.cap} />}
+                        </span>
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
       )}
 
       {notice ? (
