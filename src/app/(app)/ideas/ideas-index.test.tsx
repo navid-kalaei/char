@@ -40,7 +40,7 @@ vi.mock("@/lib/hooks/use-api-query", () => ({
 describe("the ideas index", () => {
   it("shows the Cast door only on an idea that HAS a cast (B10)", () => {
     render(<IdeasIndex userName="Nav" />);
-    const rows = screen.getAllByRole("link", { name: /^idea / }).map((a) => a.parentElement as HTMLElement);
+    const rows = screen.getAllByRole("link", { name: /^idea / }).map((a) => a.closest("li") as HTMLElement);
     const [withCast, without] = rows;
     expect(within(withCast as HTMLElement).getByRole("link", { name: "Cast" })).toHaveAttribute(
       "href",

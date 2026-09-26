@@ -1,5 +1,4 @@
 import { IdeasIndex } from "./ideas-index";
-import { CreatorCard, CreatorChrome } from "@/app/(app)/characters/creator-chrome";
 import { accountDisplayName, requireUserId } from "@/lib/auth/current-user";
 import { listPersonas } from "@/lib/personas/personas";
 import { resolveUserName } from "@/lib/prompts/speaker-names";
@@ -19,11 +18,11 @@ export default async function IdeasIndexPage() {
     personas.personas.find((p) => p.id === personas.activeId)?.name,
     accountName,
   );
+  // A LIST page (like /chats and /characters), not a creator screen: it wears
+  // the list container, not the 760px creator card.
   return (
-    <CreatorChrome>
-      <CreatorCard>
-        <IdeasIndex userName={userName} />
-      </CreatorCard>
-    </CreatorChrome>
+    <main className="container mx-auto max-w-list py-8">
+      <IdeasIndex userName={userName} />
+    </main>
   );
 }

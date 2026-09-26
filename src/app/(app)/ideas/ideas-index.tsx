@@ -4,16 +4,25 @@
 // idea the user has typed, newest first, each with its rollups and two doors —
 // the idea (nominees) and its cast. Moved here from Spark so the URL tree is
 // hackable top to bottom; Spark keeps a link.
+//
+// It is a LIST page and wears the list-page chrome (`ListPageHeader` + the
+// bordered, divided `<ul>` that /chats and /s use), not the creator's 760px
+// card: a shelf boxed inside a card inside a card, set in 10px mono, read as
+// a debug panel next to its siblings (owner report 2026-09-26).
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Loader2, Plus, Sparkles } from "lucide-react";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { IDEA_NEW_PATH, creatorIdeaCastUrl, creatorIdeaUrl } from "@/lib/app-urls";
 import {
   creatorIdeaListWireSchema,
   type CreatorIdeaWire,
 } from "@/lib/characters/creator-schema";
+import { cn } from "@/lib/utils";
+import { buttonVariants } from "@/components/ui/button";
+import { ListPageHeader } from "@/components/list-page-header";
 import {
   CREATOR_IDEAS_KEY,
   CreatorNoticeView,
@@ -32,6 +41,9 @@ const POLL_MS = 3_000;
  *  keyed on it alone would spin forever on a dead build. Bound it to a window
  *  after arrival: a live build moves within that, an abandoned one never will. */
 const BUILD_TAIL_MS = 3 * 60_000;
+
+/** The chat row's status pill, in the ideas row's three colours. */
+const pill = "inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide";
 
 export function IdeasIndex({
   userName,
@@ -99,130 +111,145 @@ export function IdeasIndex({
     [busyRef, data?.estimate.priceMicro, mutate, router],
   );
 
-  // "Couldn't load" is its own state, never "you have no ideas" (rule 13).
-  if (!data) {
-    return error ? (
-      <p role="status" className="font-mono text-[10.5px] text-muted-foreground">
-        Couldn’t load your ideas — they’re still there. Reload to try again.
-      </p>
-    ) : (
-      <p className="text-sm text-muted-foreground">Loading…</p>
-    );
-  }
+  const count = data?.ideas.length;
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-xl font-bold tracking-tight">Your ideas</h1>
-          <span className="font-mono text-[11px] text-muted-foreground">
-            every sentence you’ve typed, newest first — an idea is a shelf you can grow
-            forever
-          </span>
-        </div>
-        <Link
-          href={IDEA_NEW_PATH}
-          className="shrink-0 rounded-lg border bg-card px-3 py-1.5 text-[11.5px] transition-colors hover:bg-accent pointer-coarse:min-h-11"
-        >
-          ＋ new idea
-        </Link>
-      </div>
+    <>
+      <ListPageHeader
+        title="Your ideas"
+        summary={
+          count == null
+            ? "Every sentence you’ve typed, newest first."
+            : `${count.toLocaleString("en-US")} ${count === 1 ? "idea" : "ideas"} · newest first. An idea is a shelf you can keep growing.`
+        }
+        action={
+          <Link href={IDEA_NEW_PATH} className={cn(buttonVariants({ size: "sm" }), "gap-1.5 pointer-coarse:h-11")}>
+            <Plus className="size-4" aria-hidden />
+            New idea
+          </Link>
+        }
+      />
 
-      {data.ideas.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          No ideas yet —{" "}
-          <Link href={IDEA_NEW_PATH} className="text-primary hover:underline">
-            type your first one
+      {/* "Couldn't load" is its own state, never "you have no ideas" (rule 13). */}
+      {!data ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          {error ? "Couldn’t load your ideas — they’re still there. Reload to try again." : "Loading…"}
+        </p>
+      ) : data.ideas.length === 0 ? (
+        <div className="rounded-xl border border-dashed bg-card/40 p-10 text-center text-sm text-muted-foreground">
+          No ideas yet.{" "}
+          <Link href={IDEA_NEW_PATH} className="font-medium text-primary hover:underline">
+            Type your first one
           </Link>
           .
-        </p>
+        </div>
       ) : (
-        <div className="flex flex-col gap-2.5">
+        <ul className="ph-no-capture divide-y divide-border overflow-hidden rounded-xl border bg-card">
           {data.ideas.map((idea) => {
             const { buildingCount: building, stalledCount: stalled, readyCount: ready } = idea;
+            const busy = busyRef === idea.ref;
             return (
-              <div
+              <li
                 key={idea.ref}
-                className="flex flex-wrap items-center gap-3 rounded-xl border bg-card px-3.5 py-2.5"
+                className="flex flex-col gap-3 px-4 py-3 transition-colors hover:bg-accent/40 focus-within:bg-accent/40 sm:flex-row sm:items-center sm:gap-4"
               >
-                <CastAvatars paths={idea.castAvatars} />
-                <Link
-                  href={creatorIdeaUrl(idea.ref)}
-                  className="min-w-40 flex-1 text-[12.5px] text-foreground/85 hover:text-foreground"
-                >
-                  {idea.text ? (
-                    <IdeaSentence text={idea.text} userName={userName} />
-                  ) : (
-                    <span className="italic text-muted-foreground">
-                      pure inspiration — no words
-                    </span>
-                  )}
-                </Link>
-                {idea.dealing ? (
-                  <span className="shrink-0 whitespace-nowrap font-mono text-[10px] text-warning">
-                    ⏳ writing suggestions
-                  </span>
-                ) : null}
-                {building > 0 ? (
-                  <span className="shrink-0 whitespace-nowrap font-mono text-[10px] text-warning">
-                    ⏳ {building} building
-                  </span>
-                ) : null}
-                {stalled > 0 ? (
-                  <Link
-                    href={creatorIdeaCastUrl(idea.ref)}
-                    className="shrink-0 whitespace-nowrap font-mono text-[10px] text-destructive underline decoration-border underline-offset-[3px]"
-                  >
-                    ⚠ {stalled} stalled · retry
-                  </Link>
-                ) : null}
-                {/* No cast, no cast door (audit B10): the way to a cast is the
-                    idea page, where suggestions are dealt and built. */}
-                {idea.castCount > 0 ? (
-                  <>
-                    <span className="shrink-0 whitespace-nowrap font-mono text-[10px] text-muted-foreground">
-                      {ready} ready · cast of {idea.castCount}
-                    </span>
+                <div className="flex min-w-0 flex-1 items-start gap-3">
+                  <CastAvatars paths={idea.castAvatars} />
+                  <div className="min-w-0 flex-1">
+                    <Link
+                      href={creatorIdeaUrl(idea.ref)}
+                      className="line-clamp-2 rounded-sm text-sm font-medium text-foreground/90 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {idea.text ? (
+                        <IdeaSentence text={idea.text} userName={userName} />
+                      ) : (
+                        <span className="italic text-muted-foreground">pure inspiration — no words</span>
+                      )}
+                    </Link>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                      {idea.castCount > 0 ? (
+                        <span className="tabular-nums">
+                          Cast of {idea.castCount} · {ready} ready
+                        </span>
+                      ) : (
+                        /* No cast, no cast door (audit B10): the way to a cast is
+                           the idea page, where suggestions are dealt and built. */
+                        <Link
+                          href={creatorIdeaUrl(idea.ref)}
+                          className="rounded-sm underline decoration-border underline-offset-[3px] hover:text-foreground"
+                        >
+                          No cast yet — see suggestions
+                        </Link>
+                      )}
+                      {idea.dealing ? (
+                        <span className={cn(pill, "bg-warning/15 text-warning")}>
+                          <Loader2 className="size-3 animate-spin" aria-hidden />
+                          Writing suggestions
+                        </span>
+                      ) : null}
+                      {building > 0 ? (
+                        <span className={cn(pill, "bg-warning/15 text-warning")}>
+                          <Loader2 className="size-3 animate-spin" aria-hidden />
+                          {building} building
+                        </span>
+                      ) : null}
+                      {stalled > 0 ? (
+                        <Link
+                          href={creatorIdeaCastUrl(idea.ref)}
+                          className={cn(pill, "bg-destructive/15 text-destructive hover:bg-destructive/25")}
+                        >
+                          {stalled} stalled · retry
+                        </Link>
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-2 sm:justify-end">
+                  {idea.castCount > 0 ? (
                     <Link
                       href={creatorIdeaCastUrl(idea.ref)}
-                      className="shrink-0 rounded-lg border bg-card px-3 py-1.5 text-[11.5px] transition-colors hover:bg-accent pointer-coarse:min-h-11"
+                      className={cn(buttonVariants({ variant: "outline", size: "sm" }), "pointer-coarse:h-11")}
                     >
                       Cast
                     </Link>
-                  </>
-                ) : (
-                  <Link
-                    href={creatorIdeaUrl(idea.ref)}
-                    className="shrink-0 whitespace-nowrap font-mono text-[10px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
+                  ) : null}
+                  {/* Violet = AI generation, the same colour law as the deal
+                      control on the idea page. */}
+                  <button
+                    type="button"
+                    disabled={busyRef !== null}
+                    onClick={() => void dealMore(idea)}
+                    className={cn(
+                      buttonVariants({ variant: "outline", size: "sm" }),
+                      "flex-1 gap-1.5 border-remix/40 bg-remix/10 text-remix hover:bg-remix/15 hover:text-remix pointer-coarse:h-11 sm:flex-none",
+                    )}
                   >
-                    no cast yet — see suggestions
-                  </Link>
-                )}
-                <button
-                  type="button"
-                  disabled={busyRef !== null}
-                  onClick={() => void dealMore(idea)}
-                  className="shrink-0 whitespace-nowrap rounded-lg border bg-card px-3 py-1.5 text-[11.5px] transition-colors hover:bg-accent disabled:opacity-50 pointer-coarse:min-h-11"
-                >
-                  {busyRef === idea.ref ? (
-                    "writing…"
-                  ) : (
-                    <DealMoreLabel micro={dealMicro} count={data?.estimate?.cap} />
-                  )}
-                </button>
-              </div>
+                    {busy ? (
+                      <Loader2 className="size-4 animate-spin" aria-hidden />
+                    ) : (
+                      <Sparkles className="size-4" aria-hidden />
+                    )}
+                    <span>
+                      {busy ? "Writing…" : <DealMoreLabel micro={dealMicro} count={data.estimate.cap} />}
+                    </span>
+                  </button>
+                </div>
+              </li>
             );
           })}
-        </div>
+        </ul>
       )}
 
       {notice ? (
-        <CreatorNoticeView
-          notice={notice}
-          onRetry={() => setNotice(null)}
-          onDismiss={() => setNotice(null)}
-        />
+        <div className="mt-4">
+          <CreatorNoticeView
+            notice={notice}
+            onRetry={() => setNotice(null)}
+            onDismiss={() => setNotice(null)}
+          />
+        </div>
       ) : null}
-    </div>
+    </>
   );
 }
