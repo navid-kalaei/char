@@ -241,6 +241,12 @@ export async function upsertPublished(args: {
    *  admin door and backfills, which pass nothing, never reset a creator's
    *  opt-in. Only an explicit boolean writes the column. */
   allowImageGeneration?: boolean;
+  /** The origin idea's sentence, copied onto the publication (2026-09-26:
+   *  publishing a character publishes its idea). `undefined` = leave the
+   *  column alone (backfills); `null` = the character has no idea. Written on
+   *  EVERY publish call, unchanged-card ones included, so a pre-column
+   *  publication picks it up the first time its owner taps Publish again. */
+  originIdeaText?: string | null;
 }): Promise<UpsertPublishedResult> {
   const { sourceUserId, sourceLineageId, cardId } = args;
   assertIds(sourceUserId, sourceLineageId, cardId);
@@ -254,6 +260,7 @@ export async function upsertPublished(args: {
     args.allowImageGeneration === undefined
       ? {}
       : { allowImageGeneration: args.allowImageGeneration };
+  const origin = args.originIdeaText === undefined ? {} : { originIdeaText: args.originIdeaText };
 
   return db.transaction(async (tx) => {
     const existing = await tx
@@ -285,6 +292,7 @@ export async function upsertPublished(args: {
         archivedAt: null,
         publishedAt: now,
         ...allowGen,
+        ...origin,
       });
       await tx.insert(publishedCharacterVersion).values({
         publicId: newId,
@@ -308,7 +316,7 @@ export async function upsertPublished(args: {
     if (row.cardId === cardId) {
       await tx
         .update(publishedCharacter)
-        .set({ tagsOverride, archivedAt: null, ...allowGen })
+        .set({ tagsOverride, archivedAt: null, ...allowGen, ...origin })
         .where(eq(publishedCharacter.publicId, row.publicId));
       return { publicId: row.publicId, seq: row.currentSeq, appended: false };
     }
@@ -322,6 +330,7 @@ export async function upsertPublished(args: {
         publishedAt: now,
         currentSeq: sql`${publishedCharacter.currentSeq} + 1`,
         ...allowGen,
+        ...origin,
       })
       .where(and(eq(publishedCharacter.publicId, row.publicId), isNull(publishedCharacter.removedAt)))
       .returning({ seq: publishedCharacter.currentSeq });
@@ -411,6 +420,10 @@ export interface PublishedCharacterRow {
    *  tombstone contract and was never announced to anyone. */
   removedKind: RemovalKind | null;
   archived: boolean;
+  /** The idea the character was built under, copied at publish time — public
+   *  content like the card (2026-09-26). Null: not built from an idea, or
+   *  published before the column existed. */
+  originIdeaText: string | null;
 }
 
 /** By public id, INCLUDING tombstoned rows (the page renders their stub). */
@@ -439,6 +452,7 @@ export async function getPublishedCharacterRow(
     // The CHECK pins the column to the union; narrow, don't cast wide.
     removedKind: (r.removedKind as RemovalKind | null) ?? null,
     archived: r.archivedAt !== null,
+    originIdeaText: r.originIdeaText,
   };
 }
 

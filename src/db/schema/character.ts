@@ -348,6 +348,14 @@ export const publishedCharacter = pgTable(
     // character" (via their own silent clone). Catalog-row metadata, not
     // content: it survives republish and is never part of a version row.
     allowImageGeneration: boolean("allow_image_generation").notNull().default(false),
+    // The idea the character was built under, COPIED at publish time (2026-09-26:
+    // publishing a character publishes its idea). A copy, not a join: the
+    // publication outlives the publisher's account while creator_idea is erased
+    // with it, and the idea is verbatim + permanent so the copy never drifts.
+    // NULL = not built from an idea, or published before this column existed
+    // (no backfill — those publishers were never told the sentence would go
+    // public; the next republish copies it).
+    originIdeaText: text("origin_idea_text"),
   },
   (table) => [
     // One catalog entry per source lineage — republish UPDATES it, never duplicates.

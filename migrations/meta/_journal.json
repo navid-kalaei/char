@@ -645,6 +645,13 @@
       "when": 1789799287856,
       "tag": "0091_chat_publish_optional_persona",
       "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1790450412273,
+      "tag": "0092_published_character_origin_idea",
+      "breakpoints": true
     }
   ]
 }

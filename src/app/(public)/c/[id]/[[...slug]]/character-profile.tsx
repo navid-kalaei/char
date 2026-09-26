@@ -62,6 +62,8 @@ import { AttributionChip, type Attribution } from "@/components/community/attrib
 import { Tombstone, tombstoneLabel } from "@/components/community/tombstone";
 import { ReactionBar } from "@/components/community/reaction-bar";
 import { GuestStrip } from "@/components/community/guest-strip";
+import { StartFromIdea } from "@/components/community/start-from-idea";
+import { IdeaQuote } from "@/app/(app)/ideas/creator-states";
 import { RemixBadge } from "@/components/community/remix-badge";
 import { CharacterCtaDock, CharacterHeroCtas } from "@/components/community/character-hero-ctas";
 import { ReportMenu } from "@/components/community/report-modal";
@@ -672,6 +674,20 @@ export async function CharacterProfile({
                   text={openingLine}
                   className="line-clamp-4 text-[13px] leading-relaxed"
                 />
+              </div>
+            ) : null}
+            {/* The idea the character was built under — public since 2026-09-26
+                (copied onto the row at publish time). Shown like the opening
+                line, with the door that makes it the VIEWER'S idea. */}
+            {row.originIdeaText ? (
+              <div className="mt-4 flex flex-col gap-2 rounded-xl border border-border bg-card/60 px-4 py-3">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+                  Original idea
+                </span>
+                <IdeaQuote className="text-pretty text-[13px] leading-relaxed text-foreground/90">
+                  {applyTemplating(row.originIdeaText, character.name, "you")}
+                </IdeaQuote>
+                <StartFromIdea text={row.originIdeaText} signedIn={!!viewerId} returnTo={canonicalPath} />
               </div>
             ) : null}
             {restAbout.length > 1 ? (

@@ -26,6 +26,7 @@ import { RotateCw } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { apiSend } from "@/lib/api-client";
+import { takeStartFromIdea } from "@/lib/start-from-idea";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import {
   CHARACTER_NEW_PATH,
@@ -104,6 +105,16 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
   const mountedAt = useRef(0);
   useEffect(() => {
     mountedAt.current = Date.now();
+  }, []);
+  // "Start from this idea" (a public character page) hands its sentence over
+  // through a one-shot sessionStorage key (lib/start-from-idea) — read ONCE on
+  // mount, into `typed`, so it behaves exactly like something the user pasted.
+  // In an effect, not the initializer: sessionStorage is unavailable during SSR
+  // and reading it in render would hydrate-mismatch (the clone-to-edit shape).
+  useEffect(() => {
+    const stashed = takeStartFromIdea();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot external-store read, see above
+    if (stashed !== null) setTyped(stashed);
   }, []);
   // Rule 12: every request this screen starts dies with it.
   const aborts = useRef(new Set<AbortController>());

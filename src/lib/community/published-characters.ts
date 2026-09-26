@@ -48,7 +48,7 @@ import {
 } from "@/lib/characters/published-catalog";
 import { getCharacterById, type Character } from "@/lib/characters/characters";
 import { getAvatar, getCard, getLineage } from "@/lib/characters/character-store";
-import { unbornSheetRefs } from "@/lib/characters/creator-store";
+import { originIdeaForLineage, unbornSheetRefs } from "@/lib/characters/creator-store";
 import { PUBLIC_LIBRARY_TAG } from "@/lib/characters/public-library-tag";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { ownedGeneratedHashes, ownsGeneratedHash } from "@/lib/images/provenance";
@@ -189,9 +189,11 @@ export async function avatarProvenanceByLineage(
 /** Everything about the card that becomes public, as one screenable document.
  *  Server-assembled from the card the user is publishing; the screen treats it
  *  as untrusted content (fenced by the task template). */
-function screenableCardText(character: Character): string {
+function screenableCardText(character: Character, originIdea: string | undefined): string {
   const parts: Array<[string, string | undefined]> = [
     ["Name", character.name],
+    // Goes public with the card since 2026-09-26, so the screen reads it too.
+    ["Original idea", originIdea],
     ["Tagline", character.shortDescription],
     ["Description", character.description],
     ["Personality", character.personality],
@@ -310,6 +312,9 @@ export async function publishCharacter(
   // this read serves both steps. The hash lives on the CARD record (the
   // Character view carries a serving path, not the content hash).
   const avatarHash = (await getCard(cardId))?.avatarHash ?? null;
+  // The idea the character was built under goes public WITH it (owner call
+  // 2026-09-26): screened as part of the card, then copied onto the row.
+  const origin = await originIdeaForLineage(userId, lineageId);
   let avatarBytes: Buffer | null = null;
   if (avatarHash) avatarBytes = await getAvatar(avatarHash);
   if (opts.avatarGate) {
@@ -340,7 +345,7 @@ export async function publishCharacter(
     screen = await screenPublishText({
       kind: "character",
       userId,
-      content: screenableCardText(character),
+      content: screenableCardText(character, origin?.text),
       image: avatarBytes ? { bytes: avatarBytes, mediaType: "image/png" } : undefined,
     });
   } catch {
@@ -373,6 +378,7 @@ export async function publishCharacter(
         tagsOverride: character.tags,
         screenVerdict: screen.verdict,
         allowImageGeneration: opts.allowImageGeneration,
+        originIdeaText: origin?.text ?? null,
         // New publications get the §7.1 humane id (~12 unambiguous chars). The
         // pre-5a catalog's UUIDs stay valid — `/c/[id]` resolves by id, never by
         // shape — so nothing has to be rewritten.

@@ -1188,6 +1188,88 @@ async function run(pool) {
     );
   }
 
+  // ── 13. The origin idea goes public WITH the character (2026-09-26) ────────
+  console.log("\n13. Origin idea");
+  {
+    const IDEA = `a taciturn tidal-marsh ranger who bands {{user}}'s birds ${RUN}`;
+    const now = Date.now();
+    // The creator's provenance rows: an idea, and a READY cast member writing
+    // into a fresh lineage — what an AI-built character looks like in storage.
+    const ideaId = `charpub-${RUN}-idea`;
+    await pool.query(
+      `INSERT INTO creator_idea (id, short_id, user_id, text, created_at, last_opened_at)
+       VALUES ($1, ${shortIdSql()}, $2, $3, $4, $4)`,
+      [ideaId, ownerId, IDEA, now],
+    );
+    const h = avatarHash("origin");
+    const born = await seedCharacter(pool, ownerId, {
+      tag: "origin",
+      name: `Delph ${RUN}`,
+      card: { description: "Bands the knots at first light.", tags: ["marsh"] },
+      avatar: h,
+    });
+    await seedGeneratedImage(pool, ownerId, born.lineageId, h);
+    await pool.query(
+      `INSERT INTO creator_cast_member (id, short_id, user_id, idea_id, lineage_id, status, created_at, updated_at)
+       VALUES ($1, ${shortIdSql()}, $2, $3, $4, 'ready', $5, $5)`,
+      [`charpub-${RUN}-member`, ownerId, ideaId, born.lineageId, now],
+    );
+
+    const pub = await publish(owner, born.lineageId);
+    check("an idea-born character publishes", pub.status === 200, `got ${pub.status} ${JSON.stringify(pub.body)}`);
+    const row = (
+      await pool.query(`SELECT origin_idea_text FROM published_character WHERE public_id = $1`, [pub.body.publicId])
+    ).rows[0];
+    check("…and the row carries a COPY of the verbatim sentence", row?.origin_idea_text === IDEA, JSON.stringify(row));
+
+    // The canonical (slugged) URL — the bare id answers with a 308 to it.
+    const bornPath = `/c/${pub.body.publicId}/delph-${RUN}`;
+    const page = await anon.fetch(bornPath);
+    const html = page.status === 200 ? await page.text() : "";
+    check("the public page shows the Original idea section", /Original idea/.test(html), `status ${page.status}`);
+    // The RENDERED text is templated; the raw sentence appears only as the
+    // Start button's prop in the RSC payload (a JSON string, never HTML text).
+    check(
+      "…templated for a visitor ({{user}} → you), never the raw macro as page text",
+      html.includes(`bands you&#x27;s birds ${RUN}`) && !html.includes("bands {{user}}&#x27;s birds"),
+    );
+    check("a guest sees the sign-in door back to this page", /Sign in to start from this idea/.test(html));
+    const signedIn = await other.fetch(bornPath);
+    const html2 = signedIn.status === 200 ? await signedIn.text() : "";
+    check("a signed-in stranger gets the Start from this idea button", /Start from this idea/.test(html2));
+
+    // The hero from §1 was built by hand (no member row): nothing to show.
+    const heroPage = await anon.fetch(canonical);
+    const heroHtml = heroPage.status === 200 ? await heroPage.text() : "";
+    check("a hand-made character has no Original idea section", !/Original idea/.test(heroHtml));
+    const heroRow = (
+      await pool.query(`SELECT origin_idea_text FROM published_character WHERE public_id = $1`, [hero.publicId])
+    ).rows[0];
+    check("…and its row stays NULL", heroRow?.origin_idea_text === null, JSON.stringify(heroRow));
+
+    // "Start from this idea" is the ordinary ideas door: the stranger gets THEIR
+    // OWN idea with the same sentence, and the publisher's rows are untouched.
+    const started = await other.fetch("/api/ideas", json({ text: IDEA }));
+    const startedBody = await started.json().catch(() => ({}));
+    check("a stranger can start their own idea from the sentence", started.status === 200, `got ${started.status}`);
+    const ideas = (
+      await pool.query(`SELECT user_id FROM creator_idea WHERE text = $1 ORDER BY created_at`, [IDEA])
+    ).rows.map((r) => r.user_id);
+    check(
+      "🔒 that creates a SECOND idea under the stranger, not a link to the publisher's",
+      ideas.length === 2 && ideas.includes(ownerId) && ideas.includes(otherId) && startedBody.idea?.ref,
+      JSON.stringify(ideas),
+    );
+    check(
+      "🔒 the publisher's idea and cast member are untouched",
+      (await pool.query(`SELECT COUNT(*)::int AS n FROM creator_cast_member WHERE idea_id = $1`, [ideaId])).rows[0].n === 1,
+    );
+    check(
+      "🔒 the stranger's idea does not leak the publisher's id",
+      !JSON.stringify(startedBody).includes(ownerId) && !JSON.stringify(startedBody).includes(born.lineageId),
+    );
+  }
+
   console.log(`\n${pass} passed, ${fail} failed\n`);
 }
 

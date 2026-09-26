@@ -26,6 +26,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ApiError, apiSend } from "@/lib/api-client";
+import { IdeaQuote } from "@/app/(app)/ideas/creator-states";
 import {
   CharacterPublishedSchema,
   DistinctnessRefusalSchema,
@@ -59,6 +60,10 @@ export interface CharacterPublishTarget {
   personality: string;
   tags: string[];
   avatarPath: string;
+  /** The idea the character was built under — it goes public WITH the card
+   *  (2026-09-26), so the confirm step says so. Templated for display by the
+   *  caller. Absent/null: not built from an idea (or the mount can't know). */
+  originIdea?: string | null;
 }
 
 export interface CharacterPublishFlowProps {
@@ -292,6 +297,12 @@ function Flow({
           </p>
         </div>
       </div>
+      {character.originIdea ? (
+        <p className="ph-no-capture mt-2 text-xs leading-relaxed text-muted-foreground">
+          The idea it was built from goes public too:{" "}
+          <IdeaQuote className="text-foreground/90">{character.originIdea}</IdeaQuote>
+        </p>
+      ) : null}
       {/* The studio opt-in (slice 4) — an ordinary setting, not a consequence:
           it's reversible (any later publish can flip it), so it lives with the
           preview rather than in the irreversible-consequences list. This

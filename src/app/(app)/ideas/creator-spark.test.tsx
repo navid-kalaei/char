@@ -11,6 +11,7 @@ import { usdFromMicro, usdRoughFromMicro } from "@/components/images/price";
 import { ApiError } from "@/lib/api-client";
 import { IDEAS_API, ideaCastApi } from "@/lib/api-urls";
 import { creatorIdeaCastUrl } from "@/lib/app-urls";
+import { START_FROM_IDEA_KEY } from "@/lib/start-from-idea";
 
 let responses: Record<string, { data?: unknown; error?: Error }> = {};
 const apiSend = vi.fn();
@@ -53,6 +54,23 @@ beforeEach(() => {
   responses = {};
   apiSend.mockReset();
   push.mockReset();
+});
+
+describe("Start from this idea: the one-shot handoff seeds the box", () => {
+  it("prefills the stashed sentence ONCE (cleared on read) and a keystroke still wins", () => {
+    shelfLoaded(4);
+    sessionStorage.setItem(START_FROM_IDEA_KEY, "a ranger who bands {{user}}'s birds");
+    const { unmount } = render(<CreatorSpark editRef={null} />);
+    const box = screen.getByRole("textbox");
+    expect(box).toHaveValue("a ranger who bands {{user}}'s birds");
+    expect(sessionStorage.getItem(START_FROM_IDEA_KEY)).toBeNull();
+    fireEvent.change(box, { target: { value: "a ranger who bands gulls" } });
+    expect(box).toHaveValue("a ranger who bands gulls");
+    unmount();
+    // A later visit starts blank — the handoff was about the arrival.
+    render(<CreatorSpark editRef={null} />);
+    expect(screen.getByRole("textbox")).toHaveValue("");
+  });
 });
 
 describe("the cap pills never guess the setting", () => {
