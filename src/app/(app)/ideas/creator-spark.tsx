@@ -22,7 +22,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { RotateCw, Sparkles } from "lucide-react";
+import { RotateCw } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { apiSend } from "@/lib/api-client";
@@ -48,6 +48,7 @@ import {
   CreatorPriceNote,
   Price,
   RoughPrice,
+  SuggestionDeal,
   creatorNotice,
   dealIdea,
   type CreatorNotice,
@@ -298,22 +299,20 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
             ONE split control, so the count visibly belongs to the button it prices.
             The pills are the user's sticky CAP — the server re-reads it on
             every deal, so the button's count and price can never disagree. */}
-        <div className="flex flex-col overflow-hidden rounded-xl border border-remix/40 bg-remix/10 focus-within:border-remix/70 sm:flex-row sm:items-stretch">
-          <button
-            type="button"
-            onClick={() => void submit("suggest")}
-            disabled={busy || !estimate}
-            className={cn(
-              "inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-remix transition-colors sm:justify-start sm:text-left",
-              "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-remix/60 disabled:opacity-60",
-              !busy && "hover:bg-remix/15",
-            )}
-          >
-            <Sparkles className="size-4 shrink-0" aria-hidden />
-            {pressing === "suggest" ? (
+        <SuggestionDeal
+          block
+          counts={CREATOR_SUGGESTION_CAPS}
+          value={cap}
+          onChange={setCap}
+          onPress={() => void submit("suggest")}
+          busy={busy}
+          disabled={!estimate}
+          pickerLabel="How many suggestions"
+          label={
+            pressing === "suggest" ? (
               "Writing suggestions…"
             ) : (
-              <span>
+              <>
                 See {cap == null ? "" : `${cap} `}suggestions first
                 {dealMicro == null ? null : (
                   <>
@@ -321,39 +320,10 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
                     <RoughPrice micro={dealMicro} />
                   </>
                 )}
-              </span>
-            )}
-          </button>
-          {/* Phone: its own labelled row under the button (side by side it
-              squeezed the label onto three lines). Desktop: the split's right. */}
-          <span
-            role="radiogroup"
-            aria-label="How many suggestions"
-            className="flex shrink-0 items-center justify-center gap-0.5 border-t border-remix/30 px-1.5 py-1 sm:border-l sm:border-t-0 sm:py-0"
-          >
-            <span className="mr-1.5 text-xs text-muted-foreground sm:hidden" aria-hidden>
-              How many
-            </span>
-            {CREATOR_SUGGESTION_CAPS.map((n) => (
-              <button
-                key={n}
-                type="button"
-                role="radio"
-                aria-checked={cap === n}
-                onClick={() => setCap(n)}
-                className={cn(
-                  "min-w-8 rounded-md px-2 py-1 text-xs tabular-nums transition-colors pointer-coarse:min-h-11",
-                  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-remix/60",
-                  cap === n
-                    ? "bg-remix/30 font-semibold text-foreground"
-                    : "text-muted-foreground hover:bg-remix/15 hover:text-foreground",
-                )}
-              >
-                {n}
-              </button>
-            ))}
-          </span>
-        </div>
+              </>
+            )
+          }
+        />
 
         <Button
           type="button"

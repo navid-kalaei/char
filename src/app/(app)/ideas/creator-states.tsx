@@ -10,6 +10,7 @@
 
 import { z } from "zod";
 import Link from "next/link";
+import { Loader2, Sparkles } from "lucide-react";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { assertNever, cn } from "@/lib/utils";
 import { applyTemplating } from "@/lib/prompts/templating";
@@ -100,6 +101,97 @@ export function DealMoreLabel({ micro, count }: { micro: number | null; count?: 
         </>
       )}
     </>
+  );
+}
+
+/**
+ * The ONE deal control — Spark's "See N suggestions first" and the idea page's
+ * "N more suggestions" are the same spend, so they wear the same costume: a
+ * violet split button (colour law: violet = AI generation) whose count picker
+ * SHARES its border, so the number visibly belongs to the button it prices.
+ * Two hand-rolled copies had drifted into two pill styles (owner report
+ * 2026-09-26). On a phone the picker drops under the button with its own
+ * label; from `sm` up it sits beside. `block` is Spark's full-width row; the
+ * idea page's inline one hugs its content.
+ */
+export function SuggestionDeal<N extends number>({
+  counts,
+  value,
+  onChange,
+  onPress,
+  label,
+  pickerLabel,
+  busy = false,
+  disabled = false,
+  block = false,
+}: {
+  counts: readonly N[];
+  value: number | null;
+  onChange: (n: N) => void;
+  onPress: () => void;
+  /** The button's words — the caller owns the count/price sentence. */
+  label: React.ReactNode;
+  /** The radiogroup's accessible name. */
+  pickerLabel: string;
+  busy?: boolean;
+  disabled?: boolean;
+  block?: boolean;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex max-w-full flex-col overflow-hidden rounded-xl border border-remix/40 bg-remix/10 focus-within:border-remix/70 sm:flex-row sm:items-stretch",
+        block ? "" : "sm:inline-flex",
+      )}
+    >
+      <button
+        type="button"
+        onClick={onPress}
+        disabled={busy || disabled}
+        className={cn(
+          "inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-remix transition-colors touch-manipulation sm:justify-start sm:whitespace-nowrap sm:text-left",
+          "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-remix/60 disabled:opacity-60",
+          !busy && !disabled && "hover:bg-remix/15",
+        )}
+      >
+        {busy ? (
+          <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden />
+        ) : (
+          <Sparkles className="size-4 shrink-0" aria-hidden />
+        )}
+        <span>{label}</span>
+      </button>
+      <span
+        role="radiogroup"
+        aria-label={pickerLabel}
+        className={cn(
+          "flex shrink-0 items-center justify-center gap-0.5 border-t border-remix/30 px-1.5 py-1 sm:border-l sm:border-t-0 sm:py-0",
+        )}
+      >
+        <span className="mr-1.5 text-xs text-muted-foreground sm:hidden" aria-hidden>
+          How many
+        </span>
+        {counts.map((n) => (
+          <button
+            key={n}
+            type="button"
+            role="radio"
+            aria-checked={value === n}
+            disabled={busy}
+            onClick={() => onChange(n)}
+            className={cn(
+              "min-w-8 rounded-md px-2 py-1 text-xs tabular-nums transition-colors touch-manipulation pointer-coarse:min-h-11 disabled:opacity-50",
+              "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-remix/60",
+              value === n
+                ? "bg-remix/30 font-semibold text-foreground"
+                : "text-muted-foreground hover:bg-remix/15 hover:text-foreground",
+            )}
+          >
+            {n}
+          </button>
+        ))}
+      </span>
+    </div>
   );
 }
 
