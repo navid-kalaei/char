@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { MESSAGE_BODY_TEXT, MESSAGE_META_TEXT, MESSAGE_SPEAKER_TEXT } from "@/components/message-type";
 import { createPortal } from "react-dom";
 import { useIsClient } from "usehooks-ts";
 import {
@@ -41,10 +42,6 @@ export interface SwipeControl {
   onPrev: () => void;
   onNext: () => void;
 }
-
-/** The message body's type (audit Z2): one step larger and looser in zen. */
-const BODY_TEXT =
-  "text-[12.5px] leading-[1.6] lg:text-[13.5px] lg:leading-[1.7] zen:text-[14px] zen:leading-[1.7] zen:lg:text-[15px] zen:2xl:text-[16px]";
 
 /** Zen fades the speaker label, timestamp and avatar (Z2) until the row is
  *  hovered or holds focus — the text is the surface, the attribution is not. */
@@ -116,7 +113,7 @@ function HoverActionBar({
   actions: RowActions;
   disabled: boolean;
 }) {
-  const label = "flex items-center gap-1 rounded-md px-2 py-1 text-[11.5px] transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40";
+  const label = "flex items-center gap-1 rounded-md px-2 py-1 text-[12px] transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40";
   return (
     // delay-300 / group-hover:delay-0: appears instantly, lingers on exit — the
     // bar sits flush with the row's bottom edge, so an instant fade made it
@@ -361,7 +358,7 @@ export function MessageRow({
 
   const hiddenMarker = message.hidden ? (
     <span
-      className="flex items-center gap-1 text-[11px] italic text-muted-foreground"
+      className={cn("flex items-center gap-1 italic text-muted-foreground", MESSAGE_META_TEXT)}
       data-testid="hidden-indicator"
     >
       <CircleDashed className="h-3 w-3" /> hidden from story
@@ -383,7 +380,7 @@ export function MessageRow({
               message.hidden && "opacity-50"
             )}
           >
-            <MessageContent text={message.content} className={BODY_TEXT} />
+            <MessageContent text={message.content} className={MESSAGE_BODY_TEXT} />
           </div>
         )}
         {!editing ? (
@@ -451,12 +448,12 @@ export function MessageRow({
         {...swipeGesture}
       >
         <div className={cn("flex items-baseline gap-2", ZEN_FADE_LABEL)}>
-          <span className="text-[11.5px] font-semibold text-foreground lg:text-[13px]">
+          <span className={MESSAGE_SPEAKER_TEXT}>
             {characterName}
           </span>
           {/* suppressHydrationWarning: relative time drifts between SSR and hydration */}
           {message.at ? (
-            <span suppressHydrationWarning className="text-[10.5px] text-muted-foreground">
+            <span suppressHydrationWarning className={cn("text-muted-foreground", MESSAGE_META_TEXT)}>
               {formatRelativeTime(message.at, { suffix: false })}
             </span>
           ) : null}
@@ -464,7 +461,7 @@ export function MessageRow({
         {editing ? (
           <div className="mt-1">{editBlock}</div>
         ) : (
-          <MessageContent text={message.content} className={BODY_TEXT} />
+          <MessageContent text={message.content} className={MESSAGE_BODY_TEXT} />
         )}
         {!editing ? (
           <div className="mt-1.5 flex min-h-7 flex-wrap items-center gap-2">

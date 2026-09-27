@@ -34,7 +34,7 @@ import { ShareSheet } from "@/components/community/share-sheet";
 import { chatMessageTargetId } from "@/lib/community/types";
 import { parseCommentSort } from "@/lib/community/validators";
 import { getActivePersona } from "@/lib/personas/personas";
-import { assertNever } from "@/lib/utils";
+import { assertNever, cn } from "@/lib/utils";
 import { PublicShell } from "@/components/public-shell";
 import { TrackEntityView } from "@/components/community/track-entity-view";
 import { AttributionChip, type Attribution } from "@/components/community/attribution-chip";
@@ -46,6 +46,7 @@ import { BranchFromHere, ForkCta } from "@/components/community/fork-chat";
 import { StoryRows } from "@/components/community/story-rows";
 import { Comments } from "@/components/community/comments";
 import { MessageContent } from "@/components/message-content";
+import { MESSAGE_BODY_TEXT, MESSAGE_META_TEXT, MESSAGE_SPEAKER_TEXT } from "@/components/message-type";
 import { publicAvatarApi, publicPersonaAvatarApi } from "@/lib/api-urls";
 
 /**
@@ -466,7 +467,7 @@ export default async function PublishedChatPage(props: PageProps) {
                   <div className="rounded-2xl rounded-br-4 bg-chat-user-bg px-3.5 py-2 text-chat-user-fg">
                     <MessageContent
                       text={m.content}
-                      className="text-[12.5px] leading-[1.6] lg:text-[13.5px] lg:leading-[1.7]"
+                      className={MESSAGE_BODY_TEXT}
                     />
                   </div>
                   <div className="flex flex-row-reverse items-center gap-1">{footer}</div>
@@ -495,14 +496,14 @@ export default async function PublishedChatPage(props: PageProps) {
                 </span>
                 <div className="min-w-0 flex-1 border-l-2 border-border/60 pl-3 lg:pl-3.5">
                   <div className="flex items-baseline gap-2">
-                    <span className="text-[11.5px] font-semibold text-foreground lg:text-[13px]">
+                    <span className={MESSAGE_SPEAKER_TEXT}>
                       {chat.characterName}
                     </span>
-                    <span className="text-[10.5px] text-muted-foreground/70">{`msg ${m.seq}`}</span>
+                    <span className={cn("text-muted-foreground/70", MESSAGE_META_TEXT)}>{`msg ${m.seq}`}</span>
                   </div>
                   <MessageContent
                     text={m.content}
-                    className="text-[12.5px] leading-[1.6] lg:text-[13.5px] lg:leading-[1.7]"
+                    className={MESSAGE_BODY_TEXT}
                   />
                   <div className="mt-1.5 flex flex-wrap items-center gap-1">{footer}</div>
                 </div>
