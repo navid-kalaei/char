@@ -425,6 +425,7 @@ export function useChatImageMode({
     <ImageModeButton
       active={false}
       coachMark={showCoachMark}
+      className="pointer-fine:size-9"
       onClick={() => {
         setCoachSeen(true);
         setActive(true);
@@ -538,12 +539,15 @@ export function ImageModeButton({
   active,
   coachMark = false,
   onClick,
+  className,
 }: {
   /** In image mode: the button is the filled state, and tapping it flips back. */
   active: boolean;
   /** The one-time mobile coach mark sits above this button. */
   coachMark?: boolean;
   onClick: () => void;
+  /** Seat overrides — the chat composer shrinks it to 36px with a mouse. */
+  className?: string;
 }) {
   return (
     <span className="relative flex-none">
@@ -567,6 +571,7 @@ export function ImageModeButton({
         aria-pressed={active}
         className={cn(
           "flex size-11 flex-none items-center justify-center rounded-full transition-colors",
+          className,
           active
             ? "bg-remix text-white"
             : "text-muted-foreground hover:bg-remix/10 hover:text-remix",

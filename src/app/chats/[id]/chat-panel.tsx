@@ -1426,7 +1426,11 @@ export function ChatPanel({
               {image.bar}
             </>
           ) : (
-          <div className="flex items-end gap-2">
+          // One composer box holding ✨ · field · send, not three loose pieces:
+          // the field is borderless inside it and focus lifts the box's border
+          // (no 2px ring + offset — it read as a form input, not a composer).
+          // Zen (Z4): the box blends into the page until focus.
+          <div className="flex items-end gap-1 rounded-3xl border border-input bg-card p-1.5 shadow-sm transition-colors focus-within:border-ring/60 zen:border-transparent zen:bg-transparent zen:shadow-none zen:focus-within:border-input">
             {/* The permanent ✨, left of the field — a ghost icon in Send's
                 geometry. It is the ONE generate button on this screen. */}
             {/* Generating for a deleted character would refuse at the image
@@ -1446,11 +1450,11 @@ export function ChatPanel({
               rows={1}
               disabled={characterDeleted}
               // Auto-grow handles height (see effect above); start at one row,
-              // cap at ~6 then scroll. min-h matches the send button height.
-              // Mobile: pill-shaped per the art-led layout.
-              // Zen (Z4): borderless, blends into the page; the border (and a
-              // flush 1px ring — focus stays visible) returns on focus.
-              className="max-h-[160px] min-h-[44px] resize-none overflow-y-auto max-lg:rounded-22 max-lg:px-4 zen:border-transparent zen:bg-transparent zen:shadow-none zen:focus-visible:border-input zen:focus-visible:ring-1 zen:focus-visible:ring-offset-0"
+              // cap at ~6 then scroll. min-h matches the buttons beside it and
+              // the padding centres one line in it: 44px on touch (a 24px line
+              // on phones, 20px from sm), 36px with a mouse. Focus is shown by
+              // the box's border (above).
+              className="max-h-[160px] min-h-[44px] resize-none overflow-y-auto rounded-none border-0 bg-transparent px-2 py-2.5 focus-visible:ring-0 focus-visible:ring-offset-0 sm:py-3 pointer-fine:min-h-9 pointer-fine:py-2"
               autoFocus={!coarse && !characterDeleted}
             />
             {/* Mobile: 44px circular primary send (Enter inserts a newline on
@@ -1461,13 +1465,13 @@ export function ChatPanel({
               disabled={characterDeleted || !draft.trim() || pending}
               aria-label="Send message"
               title="Send"
-              // h-11 on BOTH breakpoints: the textarea's min-h-[44px] is meant to
-              // match this button, and the old sm:h-10 quietly broke that — the
-              // row is items-end, so desktop showed a button 4px short of the input.
+              // 44px touch target on touch screens, 36px with a mouse; the
+              // textarea's min-h follows the same split so the row stays level
+              // (the row is items-end — a size mismatch shows as a step).
               // Icon-only on every breakpoint (owner call 2026-08-13: the
               // standard paper-plane glyph, never the word "Send") — the studio
               // composer mirrors this exactly.
-              className="h-11 w-11 shrink-0 rounded-full p-0"
+              className="h-11 w-11 shrink-0 rounded-full p-0 pointer-fine:h-9 pointer-fine:w-9"
             >
               {pending ? (
                 <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
