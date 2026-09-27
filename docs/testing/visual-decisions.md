@@ -1,0 +1,95 @@
+# Visual-testing program — decisions
+
+The user's answers to the questions the visual-testing program raises. Every session reads this file first.
+
+- It **overrides** any "ask the user" or "only if the user asks" in `visual-testing-prompts.md`.
+- A session that hits a question not covered here makes one of two moves:
+  - It decides a sensible default and records it under "Assumptions" in its Session log entry.
+  - If the question is genuinely the user's to decide (see D12), it stops and reports the question as blocked.
+- The user answers blocked questions at the bottom of this file.
+
+Decided 2026-09-27.
+
+## Standing decisions
+
+- **D1 · Branch.** All program work happens on the branch `visual-regression`, never on `main`.
+
+- **D2 · Commits.** Each session is authorised to commit its own work at the end.
+  - Use the git-committer agent (small atomic Conventional Commits).
+  - The tracker tick and the Session log entry are part of the commit.
+  - Never amend or rewrite commits from earlier sessions.
+
+- **D3 · Pushing.** Pushing is **not** authorised: no `git push`, no PR, no workflow dispatch.
+  - Session 9b defines the CI job, validates it as far as it can locally, and reports it as "defined, untested".
+  - The user pushes later. To authorise it, change this line to "authorised for the `visual-regression` branch only".
+
+- **D4 · Display clock (session 3b).** The recommended `CHAR_FAKE_NOW` design is **approved**.
+  - It moves display reads only, is non-production only, default off, and rejected by `check-env` in prod env files.
+  - The pinned display instant is `2026-09-15T12:00:00Z`.
+  - The fallback (a pinned epoch plus masks) is used only if the seam proves unsafe during implementation. Record why if it is.
+
+- **D5 · Fifth viewport (session 4b).** **Add it:** `laptop` at 1180×820, `hasTouch: true`, `isMobile: false`.
+  - It samples the lg-but-not-xl band, where the chat character sheet sits in a slot instead of reflowing, and where side panels overlay.
+  - It applies to the full matrix.
+
+- **D6 · Money.**
+  - Real provider spend happens only in session 6b, with a hard cap of $5.
+  - Stripe runs in test mode only, with up to $100 of test-mode top-ups per session.
+  - Never live keys, never a raw card number.
+  - The persistent fixture accounts are never spent from or topped up.
+
+- **D7 · Product code that may change.**
+  - **Allowed:**
+    - test seams: the display clock, the fake-image shape, the dev-indicator gate, the hydration marker, `data-visual` attributes;
+    - deterministic sampling where a render uses randomness;
+    - fixes to seed and fixture code;
+    - layout and CSS fixes in the fix rounds.
+  - **Needs escalation:**
+    - anything that changes what a real user sees or can do (copy, features, flows, pricing, limits);
+    - auth, billing or moderation logic;
+    - deleting a feature.
+
+- **D8 · Crawl browser state.** The canonical localStorage is **empty**, i.e. first-visit UI. Every context carries `char_consent=1`. Flows set any other flag explicitly.
+
+- **D9 · Fix rounds (session 7).**
+  - The batch size is 5 findings per round, with at most 8 rounds.
+  - Cosmetic findings are optional.
+  - "won't fix — <reason>" is allowed for by-design or wrong findings.
+
+- **D10 · Masks.** Follow the §5 proof bar in `visual-regression.md`. The session decides; no escalation is needed.
+
+- **D11 · Infrastructure a session may use or create.**
+  - `colima start`, and `docker pull` of the pinned Playwright image.
+  - A local database `char_visual` on the existing local Postgres container.
+  - Ports in the 3200–3299 range.
+  - `stripe listen` and `stripe trigger` with the test key from `.env.local`.
+  - Installing `@playwright/test`, pinned exact, as a devDependency.
+  - Never stop or modify the user's running `next dev`, the dev database's other data, Langfuse, or any other project's containers.
+  - Stop every server you start.
+
+- **D12 · What escalates** (the only reasons to return "blocked"):
+  - scope changes;
+  - money beyond D6;
+  - security posture;
+  - user-visible product behaviour beyond D7;
+  - anything outward-facing: pushing, emails to real people, external services beyond Stripe test mode;
+  - a destructive action outside this program's own files, database or branch.
+  Everything else gets a default plus an assumption.
+
+- **D13 · CI details (session 9b).**
+  - A new `ubuntu-latest` job: nightly, plus PRs that touch `src/app`, `src/components` or `src/app/globals.css` (path filter). Never the self-hosted runner.
+  - No new repository secrets. For image storage in CI, prefer a local or filesystem fake. If a secret is unavoidable, escalate.
+
+- **D14 · Baselines in git.** Store them as plain PNGs. Propose Git LFS only if the baselines add more than 200 MB to the repo.
+
+- **D15 · Screenshot tolerance.** The session measures the noise and sets the tolerance; no escalation is needed.
+
+- **D16 · Plan reviews.** When the orchestrator runs a plan-mode session, a separate reviewer session approves the plan.
+  - The reviewer may answer questions that fall inside the prompt's scope and these decisions.
+  - It escalates only D12 questions.
+
+## Answers to escalated questions
+
+When the orchestrator stops with a blocked session, it prints the questions. Answer them under a heading with that session's id, e.g. `### 4b`, then start the orchestrator again. It resumes the same session with your answer.
+
+<!-- answers go below this line -->

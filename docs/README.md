@@ -158,7 +158,8 @@ docs/
 
 ## testing/ — testing programs *(current truth)*
 - [visual-regression.md](testing/visual-regression.md) — the visual-regression program's **decision record**: the four viewports (derived from the breakpoint prefixes actually used), the auth-state × page-group matrix, the determinism recipe (own server, `CHAR_FAKE_*`, seeded-old timestamps), the short mask list, the Linux-container baseline rule, and the triage rubric
-- [visual-testing-prompts.md](testing/visual-testing-prompts.md) — the eight session prompts that build the program, in order, with the progress tracker
+- [visual-testing-prompts.md](testing/visual-testing-prompts.md) — the 13 session prompts that build the program, with the progress tracker and dependency table. `scripts/visual-program.mjs` (`npm run visual:program`) runs them unattended.
+- [visual-decisions.md](testing/visual-decisions.md) — the user's standing answers to the questions the program's sessions raise (branch, commits, pushing, money, the clock design, what escalates), plus answers to escalated questions
 
 ## product/ — plain-language tours & pricing research *(current truth)*
 - [platform-overview.md](product/platform-overview.md) — a complete plain-language tour of everything char does (user + admin + infra), for onboarding a contributor or partner. For engineering detail see `architecture/`
