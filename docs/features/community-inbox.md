@@ -147,8 +147,11 @@ exactly like Discord's online dot. Mobile: an icon top-right of the header, sinc
 the bottom bar's four slots are destinations and this is chrome.
 
 `/inbox` itself is a plain reverse-chronological list — no tabs, no filters, no
-settings screen (wireframe §3b). Unread rows carry a left dot and a tinted
-background; each row states its event type and relative time; the whole row is
+settings screen (wireframe §3b), split into "This week" / "Earlier" card lists
+(by age, never by read state — the post-read refresh would empty a "New"
+section under the reader). Unread rows carry a dot and a tinted background;
+each row badges its event glyph on the lead image and states its relative time;
+a lead image that fails to load falls back to the bare glyph; the whole row is
 the link; an entry whose target has no page (a removed comment) renders unlinked
 rather than as a dead link. Targets resolve in **one query per kind present**,
 never one per row, and deliberately without a liveness filter — a
