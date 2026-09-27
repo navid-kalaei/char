@@ -1254,6 +1254,7 @@ export function ChatPanel({
                     }}
                     avatarPath={avatarPath}
                     characterName={characterName}
+                    onOpenSheet={openSheet}
                     editing={edit.editingIndex === i}
                     editDraft={edit.editDraft}
                     onEditDraftChange={edit.setEditDraft}

@@ -294,6 +294,7 @@ export function MessageRow({
   onVisualize,
   onToggleHidden,
   onRemember,
+  onOpenSheet,
   swipe,
   disabled,
 }: {
@@ -316,6 +317,8 @@ export function MessageRow({
   onToggleHidden: () => void;
   /** Capture this message's text into the chat's Memory store. */
   onRemember?: () => void;
+  /** Open the character sheet — the reply avatar is a door to it. */
+  onOpenSheet?: () => void;
   /** ‹ n / N › controls for cycling the reply's alternatives (last character
    * message only). onNext past the newest alternative generates a fresh one. */
   swipe?: SwipeControl;
@@ -427,10 +430,19 @@ export function MessageRow({
     >
       {/* T3: at lg+ the portrait column already shows this face; name only.
           Zen hides that column, so the face returns to the row there. */}
-      <Avatar className={cn("mt-0.5 h-6 w-6 lg:hidden zen:lg:flex", ZEN_FADE_LABEL)}>
-        <AvatarImage src={avatarPath} alt={characterName} />
-        <AvatarFallback>{characterName.slice(0, 2).toUpperCase()}</AvatarFallback>
-      </Avatar>
+      <button
+        type="button"
+        onClick={onOpenSheet}
+        disabled={!onOpenSheet}
+        aria-label={`${characterName} — view character sheet`}
+        data-testid="row-avatar"
+        className={cn("mt-0.5 shrink-0 rounded-full lg:hidden zen:lg:flex", ZEN_FADE_LABEL)}
+      >
+        <Avatar className="h-6 w-6">
+          <AvatarImage src={avatarPath} alt={characterName} />
+          <AvatarFallback>{characterName.slice(0, 2).toUpperCase()}</AvatarFallback>
+        </Avatar>
+      </button>
       <div
         className={cn(
           "min-w-0 flex-1 touch-pan-y border-l-2 border-border/60 pl-3 lg:pl-3.5",
