@@ -807,12 +807,12 @@ async function run(pool) {
   const targetMsg1 = `${publicIdA}:1`;
   const react = await other.fetch(
     "/api/community/reactions",
-    json({ targetKind: "chat_message", targetId: targetMsg1, emoji: "♥" }),
+    json({ targetKind: "chat_message", targetId: targetMsg1, emoji: "❤️" }),
   );
   const reactBody = await react.json().catch(() => ({}));
   check(
     "reaction on a chat_message target sticks",
-    react.status === 200 && reactBody.counts?.["♥"] === 1 && reactBody.mine?.includes("♥"),
+    react.status === 200 && reactBody.counts?.["❤️"] === 1 && reactBody.mine?.includes("❤️"),
     `status ${react.status} body ${JSON.stringify(reactBody)}`,
   );
   // Logged-out visitors get counts via SSR (the page read below); the API GET
@@ -825,26 +825,44 @@ async function run(pool) {
   const reactReadBody = await reactRead.json().catch(() => ({}));
   check(
     "non-reactor's read sees counts, never who (mine empty)",
-    reactRead.status === 200 && reactReadBody.counts?.["♥"] === 1 && (reactReadBody.mine ?? []).length === 0,
+    reactRead.status === 200 && reactReadBody.counts?.["❤️"] === 1 && (reactReadBody.mine ?? []).length === 0,
     JSON.stringify(reactReadBody),
   );
   const reactGone = await other.fetch(
     "/api/community/reactions",
-    json({ targetKind: "chat_message", targetId: `${publicIdA}:999`, emoji: "♥" }),
+    json({ targetKind: "chat_message", targetId: `${publicIdA}:999`, emoji: "❤️" }),
   );
   check("🔒 reaction on a nonexistent seq → 404", reactGone.status === 404, `status ${reactGone.status}`);
   const reactChatKind = await other.fetch(
     "/api/community/reactions",
-    json({ targetKind: "chat", targetId: publicIdA, emoji: "♥" }),
+    json({ targetKind: "chat", targetId: publicIdA, emoji: "❤️" }),
   );
   check(
     "🔒 kind `chat` is NOT reactable (reactions are per-message) → 400",
     reactChatKind.status === 400,
     `status ${reactChatKind.status}`,
   );
+  // Story messages also offer the negatives. A 😡 counts on its own pill, but
+  // the story's public total is the LOVED total: the header here and the /s
+  // index row below must both still say "1 reaction".
+  const reactAngry = await other.fetch(
+    "/api/community/reactions",
+    json({ targetKind: "chat_message", targetId: targetMsg1, emoji: "😡" }),
+  );
+  const angryBody = await reactAngry.json().catch(() => ({}));
+  check(
+    "a negative on a story message is accepted and counted on its own pill",
+    reactAngry.status === 200 && angryBody.counts?.["😡"] === 1 && angryBody.counts?.["❤️"] === 1,
+    `status ${reactAngry.status} body ${JSON.stringify(angryBody)}`,
+  );
   {
     const afterReact = await fetch(`${BASE}${canonical}`).then((r) => r.text());
-    check("page renders the reacted emoji on the message bar", afterReact.includes("♥"), "emoji missing");
+    check("page renders the reacted emoji on the message bar", afterReact.includes("❤️"), "emoji missing");
+    check(
+      "the story header total excludes the negative (1 reaction, not 2)",
+      />1 reaction</.test(afterReact) && !/>2 reactions</.test(afterReact),
+      "header total wrong",
+    );
   }
 
   // ── Reports: kinds chat + chat_message ─────────────────────────────────────
@@ -1046,10 +1064,11 @@ async function run(pool) {
       /Continue this story with/.test(attributedRow),
       "fork trigger missing",
     );
-    // The ♥ on story A was placed above (targetMsg1); the index sums a story's
-    // message reactions, and a zero is dropped like every other zero.
+    // The ❤️ AND a 😡 on story A were placed above (targetMsg1); the index sums
+    // a story's LOVED message reactions — the negative is not in it — and a
+    // zero is dropped like every other zero.
     check(
-      "the row shows the story's reaction total (summed over its messages)",
+      "the row shows the story's loved total (summed over its messages, 😡 excluded)",
       /\b1 reaction</.test(attributedRow) && !/\b0 reactions</.test(anonRow),
       "reaction count wrong on the row",
     );
@@ -1285,7 +1304,7 @@ async function run(pool) {
   }
   const tombReact = await other.fetch(
     "/api/community/reactions",
-    json({ targetKind: "chat_message", targetId: `${anonId}:1`, emoji: "✦" }),
+    json({ targetKind: "chat_message", targetId: `${anonId}:1`, emoji: "😂" }),
   );
   check("🔒 reactions on a tombstoned chat's messages → 404", tombReact.status === 404, `status ${tombReact.status}`);
   const tombReport = await other.fetch(

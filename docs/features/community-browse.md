@@ -140,7 +140,7 @@ concern — a react tap confusable with the navigate tap — is answered
 structurally: the `<Link>` wraps only the art and the bar is a sibling element,
 so there are no pointer-events tricks and no button-inside-anchor. The bar is
 opt-in per mount (`ImageTile`'s `quickReact` prop): the tag page and the profile
-tab keep the passive ♥-total pill. A signed-out visitor sees SSR'd counts; a tap
+tab keep the passive reaction-total pill (`ReactionCount`). A signed-out visitor sees SSR'd counts; a tap
 gets ReactionBar's own inline "Sign in to react" prompt, whose `returnTo` is the
 CURRENT sort's URL — after login the visitor lands back on the exact view they
 left. The private ☆ still never appears on any grid; it lives in the lightbox.

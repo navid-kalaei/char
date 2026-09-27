@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ReactionBar, type ReactionBarProps } from "@/components/community/reaction-bar";
-import { REACTION_EMOJI } from "@/lib/community/types";
+import { GENERAL_REACTIONS, REACTION_EMOJI } from "@/lib/community/types";
 import { useDialogChrome } from "@/lib/hooks/use-dialog-chrome";
 
 // ── Coarse-pointer picker (closes step 1's "unverifiable headlessly" item) ───
@@ -59,7 +59,7 @@ describe("ReactionBar picker by pointer type", () => {
     expect(screen.queryByRole("menu")).toBeNull();
 
     const glyphs = within(sheet).getAllByRole("button");
-    expect(glyphs).toHaveLength(REACTION_EMOJI.length);
+    expect(glyphs).toHaveLength(GENERAL_REACTIONS.length);
     for (const g of glyphs) {
       // `size-11` = 44px. Asserted as the class because jsdom has no layout;
       // the token → pixel mapping is Tailwind's, not ours.
@@ -75,8 +75,41 @@ describe("ReactionBar picker by pointer type", () => {
     expect(screen.queryByRole("dialog", { name: "React" })).toBeNull();
     const menu = screen.getByRole("menu");
     const glyphs = within(menu).getAllByRole("menuitem");
-    expect(glyphs).toHaveLength(REACTION_EMOJI.length);
-    for (const g of glyphs) expect(g.className).toContain("h-8 w-8");
+    expect(glyphs).toHaveLength(GENERAL_REACTIONS.length);
+    for (const g of glyphs) expect(g.className).toContain("h-9 w-9");
+  });
+});
+
+// ── The palette is per target kind ──────────────────────────────────────────
+//
+// Negatives (😡 🤬) are story-message only: a character, persona or image bar
+// must never offer them, and a message bar offers the whole set.
+
+describe("ReactionBar palette by target kind", () => {
+  it("character: only the general reactions, no angry faces", () => {
+    stubPointer(false);
+    render(<ReactionBar {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Add a reaction" }));
+    const menu = screen.getByRole("menu");
+    expect(within(menu).getAllByRole("menuitem")).toHaveLength(GENERAL_REACTIONS.length);
+    expect(within(menu).queryByRole("menuitem", { name: "React with angry" })).toBeNull();
+    expect(within(menu).queryByRole("menuitem", { name: "React with furious" })).toBeNull();
+  });
+
+  it("chat_message: the full set, negatives included", () => {
+    stubPointer(true);
+    render(<ReactionBar {...props} targetKind="chat_message" targetId="s1:2" />);
+    fireEvent.click(screen.getByRole("button", { name: "Add a reaction" }));
+    const sheet = screen.getByRole("dialog", { name: "React" });
+    expect(within(sheet).getAllByRole("button")).toHaveLength(REACTION_EMOJI.length);
+    expect(within(sheet).getByRole("button", { name: "React with angry" })).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "React with furious" })).toBeInTheDocument();
+  });
+
+  it("a reaction count shows as a labelled pill", () => {
+    stubPointer(false);
+    render(<ReactionBar {...props} targetKind="chat_message" counts={{ "😡": 2 }} />);
+    expect(screen.getByRole("button", { name: /^angry — 2 reactions/ })).toBeInTheDocument();
   });
 });
 
@@ -95,8 +128,8 @@ describe("ReactionBar emptyHint (character mount)", () => {
 
   it("any counted reaction: no hint", () => {
     stubPointer(false);
-    render(<ReactionBar {...props} counts={{ "♥": 1 }} emptyHint="React" />);
-    expect(screen.getByRole("button", { name: /^like — 1 reactions/ })).toBeInTheDocument();
+    render(<ReactionBar {...props} counts={{ "❤️": 1 }} emptyHint="React" />);
+    expect(screen.getByRole("button", { name: /^love — 1 reactions/ })).toBeInTheDocument();
     expect(screen.queryByText("React")).toBeNull();
   });
 
@@ -104,7 +137,7 @@ describe("ReactionBar emptyHint (character mount)", () => {
     stubPointer(false);
     render(<ReactionBar {...props} signedIn={false} returnTo="/c/abc/name" emptyHint="React" />);
     fireEvent.click(screen.getByRole("button", { name: "Add a reaction" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "React with like" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "React with love" }));
     const status = screen.getByRole("status");
     expect(status).toHaveTextContent("Sign in to react.");
     expect(within(status).getByRole("link", { name: "Sign in" })).toHaveAttribute(
@@ -112,7 +145,7 @@ describe("ReactionBar emptyHint (character mount)", () => {
       "/login?next=%2Fc%2Fabc%2Fname",
     );
     // Nothing was optimistically counted for a guest.
-    expect(screen.queryByRole("button", { name: /^like — / })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^love — / })).toBeNull();
   });
 });
 

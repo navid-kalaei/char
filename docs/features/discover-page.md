@@ -74,9 +74,9 @@ Jump back in                          See all →     ← signed-in + has chats 
    depth are all inferred from usage; a reaction is somebody choosing to say so.
    It is also version-stable for free (a reaction targets the character's public
    id, not a card). The chip floors at `DISCOVER_PRIVACY_MIN_USERS` reactions —
-   two hearts is not "most loved", it's two friends — and the count renders on
-   the card **only when non-zero**, so the ordering is visible without stamping
-   "♥ 0" on every new character.
+   two hearts is not "most loved", it's two friends. (No Discover card renders
+   the count today; the sort and chip are the only surface. A character can only
+   receive the general reactions, so "loved" is every reaction it has.)
 11. **"Staff picks" reads `featured_at`, not the card's `favorite` flag.**
    Decision 10's editorial layer, toggled by an admin through
    `PATCH /api/admin/community/characters/[id]`. The old `favorite` flag arrived inside

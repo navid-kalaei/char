@@ -69,8 +69,8 @@ const LIMITED_HANDLE = `so${RUN}l`;
 const DOOMED_HANDLE = `so${RUN}d`;
 const ADMIN_HANDLE = `so${RUN}a`;
 
-const HEART = "♥";
-const FIRE = "✦";
+const HEART = "❤️";
+const LAUGH = "😂";
 
 let pass = 0;
 let fail = 0;
@@ -312,6 +312,34 @@ async function run(pool) {
   const badEmoji = await react(viewer, publicId, "🍕");
   check("🔒 emoji outside the closed union → 400", badEmoji.status === 400, `status ${badEmoji.status}`);
 
+  for (const emoji of ["♥", "\u2764"]) {
+    const retired = await react(viewer, publicId, emoji);
+    check(`🔒 retired glyph / bare heart ${JSON.stringify(emoji)} → 400`, retired.status === 400, `status ${retired.status}`);
+  }
+
+  const negative = await react(viewer, publicId, "😡");
+  check(
+    "🔒 a story-only negative on a persona → 400, naming the emoji field",
+    negative.status === 400 && /emoji/.test(negative.body.error ?? ""),
+    `status ${negative.status} ${JSON.stringify(negative.body)}`,
+  );
+
+  // The DB CHECK is the backstop under zod: a negative can't be written onto a
+  // non-message target even by code that skips the API.
+  {
+    let violated = null;
+    const { rows: [viewerRow] } = await pool.query(`SELECT id FROM "user" WHERE email = $1`, [VIEWER_EMAIL]);
+    try {
+      await pool.query(
+        `INSERT INTO reaction (target_kind, target_id, emoji, user_id, at) VALUES ('image', $1, '😡', $2, 0)`,
+        [`social-${RUN}-img`, viewerRow.id],
+      );
+    } catch (err) {
+      violated = err.constraint ?? err.message;
+    }
+    check("🔒 DB refuses a 😡 on an image (reaction_emoji CHECK)", violated === "reaction_emoji", String(violated));
+  }
+
   const badKind = await react(viewer, publicId, HEART, "bio");
   check("🔒 target kind outside the reaction subset → 400", badKind.status === 400, `status ${badKind.status}`);
 
@@ -344,22 +372,22 @@ async function run(pool) {
   check("a re-tap DELETES the row (never a duplicate)", afterToggle.rows[0].n === 0,
     `${afterToggle.rows[0].n} rows`);
 
-  await react(viewer, publicId, FIRE);
+  await react(viewer, publicId, LAUGH);
   const viewerState = await viewer.fetch(
     `/api/community/reactions/persona/${encodeURIComponent(publicId)}`,
   );
   const viewerBody = await viewerState.json().catch(() => ({}));
   check("read returns all counts but only the viewer's own picks in `mine`",
-    viewerBody.counts?.[HEART] === 1 && viewerBody.counts?.[FIRE] === 1 &&
-      viewerBody.mine?.includes(FIRE) && !viewerBody.mine?.includes(HEART),
+    viewerBody.counts?.[HEART] === 1 && viewerBody.counts?.[LAUGH] === 1 &&
+      viewerBody.mine?.includes(LAUGH) && !viewerBody.mine?.includes(HEART),
     JSON.stringify(viewerBody));
 
   const otherState = await viewer2.fetch(
     `/api/community/reactions/persona/${encodeURIComponent(publicId)}`,
   );
   const otherBody = await otherState.json().catch(() => ({}));
-  check("`mine` is VIEWER-scoped: viewer2 sees only their own ♥",
-    otherBody.mine?.includes(HEART) && !otherBody.mine?.includes(FIRE),
+  check("`mine` is VIEWER-scoped: viewer2 sees only their own ❤️",
+    otherBody.mine?.includes(HEART) && !otherBody.mine?.includes(LAUGH),
     JSON.stringify(otherBody));
 
   const payload = JSON.stringify(viewerBody);
@@ -371,7 +399,7 @@ async function run(pool) {
   const pageHtml = pageWithReactions.status === 308
     ? await (await fetch(`${BASE}${pageWithReactions.headers.get("location")}`)).text()
     : await pageWithReactions.text();
-  check("logged-out persona page server-renders the counts", pageHtml.includes(HEART), "no ♥ in HTML");
+  check("logged-out persona page server-renders the counts", pageHtml.includes(HEART), "no ❤️ in HTML");
 
   // ═══ Reports + the §10.4 priority email ════════════════════════════════════
   console.log("\n— Reports & the priority email —");

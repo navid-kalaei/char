@@ -62,9 +62,11 @@ nothing to a spammer who can't be found.
 | `content_report` | `id`, target pair, `reporter_user_id`, `reason`, `note`, `created_at`, + the slice-7 `resolved_*` columns | Index on `(target_kind, target_id)` — the queue groups per item (J2). **No unique constraint on (reporter, target)**: deduping would silently swallow a re-report under a *priority* reason after a first report as spam. Rate limits bound abuse instead. |
 
 Every CHECK is generated from the unions in `src/lib/community/types.ts`
-(`REACTION_TARGET_KINDS`, `REACTION_EMOJI`, `REPORT_TARGET_KINDS`,
-`REPORT_REASONS`), so the database cannot accept a value the union doesn't have,
-and adding one is a compile error before it is a migration.
+(`REACTION_TARGET_KINDS`, `GENERAL_REACTIONS` + `NEGATIVE_REACTIONS`,
+`REPORT_TARGET_KINDS`, `REPORT_REASONS`), so the database cannot accept a value
+the union doesn't have, and adding one is a compile error before it is a
+migration. The reaction CHECK also carries the target rule: the negatives
+(`😡 🤬`) are valid on `chat_message` only (`reactionsFor` in `types.ts`).
 
 `persona.based_on_public_id/seq` (dormant since 3a) went live. **`based_on_seq`
 means "the source version this copy is RECONCILED with", not "the version whose

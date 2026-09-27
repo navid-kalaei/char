@@ -195,7 +195,7 @@ async function main() {
     // no join — assert that too, since it is what "Most loved" sorts on.
     await pgPool.query(
       `INSERT INTO reaction (target_kind, target_id, emoji, user_id, at)
-       VALUES ('character', $1, '♥', $2, $3), ('character', $1, '✦', $4, $3)`,
+       VALUES ('character', $1, '❤️', $2, $3), ('character', $1, '😂', $4, $3)`,
       [publicId, USER_A, Date.now(), USER_B],
     );
     const reactions = (await getCharacterReactionMap())[publicId!] ?? 0;

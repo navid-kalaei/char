@@ -1104,12 +1104,12 @@ async function seedRich(richId: string, adminId: string, emptyId: string): Promi
   //    rich's /inbox has rows and the public pages show non-zero counts.
   const charTarget = { kind: "character", id: pubChar.publicId } as const;
   const storyTarget = { kind: "chat", id: pubStory.publicId } as const;
-  await toggleReaction(adminId, charTarget, "♥");
-  await toggleReaction(emptyId, charTarget, "★");
+  await toggleReaction(adminId, charTarget, "❤️");
+  await toggleReaction(emptyId, charTarget, "😢");
   // A story reacts per MESSAGE (`chat` is deliberately not a reaction kind) —
   // the id is `<publicId>:<seq>`, and seq 2 is the first reply in the frozen
   // transcript.
-  await toggleReaction(adminId, { kind: "chat_message", id: `${pubStory.publicId}:2` }, "✧");
+  await toggleReaction(adminId, { kind: "chat_message", id: `${pubStory.publicId}:2` }, "😮");
   await toggleFavorite(richId, charTarget);
   await toggleFavorite(richId, storyTarget);
   await createComment(adminId, {

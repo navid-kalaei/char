@@ -591,7 +591,7 @@ async function run(pool) {
   console.log("\n— image-page social paths —");
   const imageTarget = { targetKind: "image", targetId: imageAPublicId };
   {
-    const res = await third.fetch("/api/community/reactions", json({ ...imageTarget, emoji: "♥" }));
+    const res = await third.fetch("/api/community/reactions", json({ ...imageTarget, emoji: "❤️" }));
     check("a reader can react to a published image", res.status === 200, `got ${res.status}`);
     const n = (
       await pool.query(
@@ -615,7 +615,7 @@ async function run(pool) {
   {
     const res = await third.fetch(
       "/api/community/reactions",
-      json({ targetKind: "image", targetId: `charimg-${RUN}-ghost`, emoji: "♥" }),
+      json({ targetKind: "image", targetId: `charimg-${RUN}-ghost`, emoji: "❤️" }),
     );
     check("🔒 reacting to an unpublished image id is refused", res.status === 404, `got ${res.status}`);
   }
@@ -640,7 +640,7 @@ async function run(pool) {
       rowA?.published?.url,
     );
     check(
-      "…and the LIVE social tallies (the ♥ and the comment above)",
+      "…and the LIVE social tallies (the ❤️ and the comment above)",
       rowA?.published?.reactions === 1 && rowA?.published?.comments === 1,
       JSON.stringify(rowA?.published ?? null),
     );
@@ -669,7 +669,7 @@ async function run(pool) {
       "…mounting the REAL comment thread (the comment posted on the public page renders here)",
       html.includes('id="comments"') && html.includes(`lightbox comment ${RUN}`),
     );
-    check("…and the live reaction state (the ♥ from the public page)", html.includes("♥"));
+    check("…and the live reaction state (the ❤️ from the public page)", html.includes("❤️"));
     const foreign = await holder.fetch(`/images/${encodeURIComponent(imgA.ref)}`);
     check("🔒 the holder cannot open the creator's private image page", foreign.status === 404, `got ${foreign.status}`);
   }
@@ -721,23 +721,27 @@ async function run(pool) {
         [publicId, seqText],
       );
     }
-    // Story B's message gets two reactions, story A's one.
+    // Story B's message gets two loved reactions; story A's gets one loved plus
+    // two NEGATIVES — three raw rows, but negatives never make a highlight, so
+    // B must still rank first.
     const react = (target, uid, emoji) =>
       pool.query(
         `INSERT INTO reaction (target_kind, target_id, emoji, user_id, at)
          VALUES ('chat_message', $1, $2, $3, $4) ON CONFLICT DO NOTHING`,
         [target, emoji, uid, Date.now()],
       );
-    await react(`${chatA}:2`, thirdId, "♥");
-    await react(`${chatB}:2`, thirdId, "♥");
-    await react(`${chatB}:2`, holderId, "✦");
+    await react(`${chatA}:2`, thirdId, "❤️");
+    await react(`${chatB}:2`, thirdId, "❤️");
+    await react(`${chatB}:2`, holderId, "😂");
+    await react(`${chatA}:2`, thirdId, "😡");
+    await react(`${chatA}:2`, holderId, "🤬");
 
     const html = await text(await anon.page(`/c/${heroPublicId}`));
     check("the highlights section renders", html.includes("Message highlights"));
     const loud = html.indexOf("the loud line");
     const quiet = html.indexOf("the quiet line");
     check("both moments appear", loud >= 0 && quiet >= 0);
-    check("🏆 the most-reacted message ranks first", loud >= 0 && loud < quiet, `${loud} vs ${quiet}`);
+    check("🏆 the most-LOVED message ranks first (negatives don't count)", loud >= 0 && loud < quiet, `${loud} vs ${quiet}`);
     check("…and Branch-from-here is offered on them", html.includes("Branch from message"));
 
     // Tombstoning the story removes its highlight BY QUERY (§5: no cascade row).

@@ -401,7 +401,7 @@ async function run(pool) {
 
   // ── reacted: aggregation + decision 17 ─────────────────────────────────────
   console.log("\n— reacted (aggregation, no actor ids) —");
-  for (const emoji of ["♥", "✦", "♪"]) {
+  for (const emoji of ["❤️", "😂", "😮"]) {
     const res = await actor.fetch(
       "/api/community/reactions",
       json({ targetKind: "character", targetId: charId, emoji }),
@@ -426,7 +426,7 @@ async function run(pool) {
     // Un-reacting is not an event: no new row, and the count never decrements.
     await actor.fetch(
       "/api/community/reactions",
-      json({ targetKind: "character", targetId: charId, emoji: "♪" }),
+      json({ targetKind: "character", targetId: charId, emoji: "😮" }),
     );
     const rows = await rowsFor(pool, authorId, "reacted");
     check(
@@ -439,7 +439,7 @@ async function run(pool) {
     const before = await countFor(pool, authorId);
     await author.fetch(
       "/api/community/reactions",
-      json({ targetKind: "character", targetId: charId, emoji: "✿" }),
+      json({ targetKind: "character", targetId: charId, emoji: "😢" }),
     );
     check(
       "reacting to your OWN character notifies nobody",
@@ -450,7 +450,7 @@ async function run(pool) {
     // The composite `publishedChatId:seq` target resolves to the STORY's author.
     const res = await actor.fetch(
       "/api/community/reactions",
-      json({ targetKind: "chat_message", targetId: `${storyId}:1`, emoji: "☾" }),
+      json({ targetKind: "chat_message", targetId: `${storyId}:1`, emoji: "😶" }),
     );
     check("reacting to a published message is accepted", res.status === 200, `got ${res.status}`);
     const rows = await rowsFor(pool, authorId, "reacted");
@@ -461,9 +461,27 @@ async function run(pool) {
     );
   }
   {
+    // A negative (story-only) is a reaction to the STORY, not a message to its
+    // author: it is accepted and counted, but never reaches the inbox.
+    const target = `${storyId}:1`;
+    const before = (await rowsFor(pool, authorId, "reacted")).find((r) => r.target_id === target)?.count;
     const res = await actor.fetch(
       "/api/community/reactions",
-      json({ targetKind: "image", targetId: imageId, emoji: "✦" }),
+      json({ targetKind: "chat_message", targetId: target, emoji: "🤬" }),
+    );
+    const body = await res.json().catch(() => ({}));
+    check(
+      "a negative on a published message is accepted AND kept",
+      res.status === 200 && body.counts?.["🤬"] === 1 && body.mine?.includes("🤬"),
+      `got ${res.status} ${JSON.stringify(body)}`,
+    );
+    const after = (await rowsFor(pool, authorId, "reacted")).find((r) => r.target_id === target)?.count;
+    check("…but a negative never notifies (no new event on the row)", after === before, `${before} → ${after}`);
+  }
+  {
+    const res = await actor.fetch(
+      "/api/community/reactions",
+      json({ targetKind: "image", targetId: imageId, emoji: "😂" }),
     );
     check("reacting to a published image is accepted", res.status === 200, `got ${res.status}`);
     const rows = await rowsFor(pool, authorId, "reacted");
@@ -835,7 +853,7 @@ async function run(pool) {
     // a FRESH row rather than bumping the closed one to count 4.
     await actor.fetch(
       "/api/community/reactions",
-      json({ targetKind: "character", targetId: charId, emoji: "✧" }),
+      json({ targetKind: "character", targetId: charId, emoji: "😢" }),
     );
     const rows = (await rowsFor(pool, authorId, "reacted")).filter((r) => r.target_id === charId);
     check(

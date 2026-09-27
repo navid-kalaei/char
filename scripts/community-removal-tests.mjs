@@ -412,7 +412,7 @@ async function publishImage(c, imageRef) {
   return body; // { publicId, characterPublicId, url }
 }
 
-async function react(c, targetKind, targetId, emoji = "♥") {
+async function react(c, targetKind, targetId, emoji = "❤️") {
   const res = await c.fetch("/api/community/reactions", json({ targetKind, targetId, emoji }));
   return res.status;
 }
@@ -692,7 +692,7 @@ async function run(pool, removal) {
     );
     check("I1's reaction row RETAINED", reactions.rows[0].n === 1);
     check("I1's comment row RETAINED (not tombstoned)", comments.rows[0].n === 1 && comments.rows[0].live === true);
-    check("…but a new reaction on I1 is refused (unreachable)", (await react(reader, "image", I1, "✦")) === 404);
+    check("…but a new reaction on I1 is refused (unreachable)", (await react(reader, "image", I1, "😂")) === 404);
     check(
       "…and a new report on I1 is refused",
       (await reader.fetch("/api/community/reports", json({ targetKind: "image", targetId: I1, reason: "spam" }))).status === 404,

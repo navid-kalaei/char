@@ -982,26 +982,26 @@ async function run(pool) {
       );
       return { status: res.status, body: await res.json().catch(() => ({})) };
     };
-    const a = await react(other, "♥");
+    const a = await react(other, "❤️");
     check("a signed-in user can react to a character", a.status === 200, `got ${a.status}`);
-    const b = await react(raw, "♥");
+    const b = await react(raw, "❤️");
     check("a second user's reaction is counted", b.status === 200, `got ${b.status}`);
     // POST is a TOGGLE (§4): the same call reacts and un-reacts, which is what
     // keeps the one-per-emoji-per-user rule in the PRIMARY KEY instead of in two
     // endpoints that could disagree.
-    const off = await react(other, "♥");
+    const off = await react(other, "❤️");
     check("tapping again REMOVES the reaction (it's a toggle)", off.status === 200);
     const afterToggle = (
       await pool.query(
-        `SELECT COUNT(*)::int AS n FROM reaction WHERE target_kind = 'character' AND target_id = $1 AND emoji = '♥'`,
+        `SELECT COUNT(*)::int AS n FROM reaction WHERE target_kind = 'character' AND target_id = $1 AND emoji = '❤️'`,
         [hero.publicId],
       )
     ).rows[0].n;
     check("…leaving one row (the other user's)", afterToggle === 1, `n ${afterToggle}`);
-    await react(other, "♥");
+    await react(other, "❤️");
     const rows = (
       await pool.query(
-        `SELECT COUNT(*)::int AS n FROM reaction WHERE target_kind = 'character' AND target_id = $1 AND emoji = '♥'`,
+        `SELECT COUNT(*)::int AS n FROM reaction WHERE target_kind = 'character' AND target_id = $1 AND emoji = '❤️'`,
         [hero.publicId],
       )
     ).rows[0].n;
@@ -1018,7 +1018,7 @@ async function run(pool) {
 
     const bogus = await other.fetch(
       "/api/community/reactions",
-      json({ targetKind: "character", targetId: `cpnope${RUN}`, emoji: "♥", on: true }),
+      json({ targetKind: "character", targetId: `cpnope${RUN}`, emoji: "❤️", on: true }),
     );
     check(
       "reacting to a non-existent character is rejected by the resolver",
@@ -1029,7 +1029,7 @@ async function run(pool) {
     const anonReact = await fetch(`${BASE}/api/community/reactions`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: BASE },
-      body: JSON.stringify({ targetKind: "character", targetId: hero.publicId, emoji: "✦", on: true }),
+      body: JSON.stringify({ targetKind: "character", targetId: hero.publicId, emoji: "😂", on: true }),
       redirect: "manual",
     });
     check("a logged-out reaction is a 401 (the client prompts sign-in)", anonReact.status === 401, `got ${anonReact.status}`);
@@ -1106,7 +1106,7 @@ async function run(pool) {
     check("…including its old versions", tombVersion.status === 404, `got ${tombVersion.status}`);
     const tombReact = await other.fetch(
       "/api/community/reactions",
-      json({ targetKind: "character", targetId: hero.publicId, emoji: "✦", on: true }),
+      json({ targetKind: "character", targetId: hero.publicId, emoji: "😂", on: true }),
     );
     check(
       "a tombstoned character is no longer a valid reaction target",

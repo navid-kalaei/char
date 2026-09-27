@@ -446,7 +446,7 @@ async function run(pool) {
     // One reaction on the OLDEST image is enough to flip Top.
     const react = await reader.fetch(
       "/api/community/reactions",
-      json({ targetKind: "image", targetId: imgVisible, emoji: "♥", on: true }),
+      json({ targetKind: "image", targetId: imgVisible, emoji: "❤️", on: true }),
     );
     check("reader reacts to the oldest image (setup)", react.status === 200, `got ${react.status}`);
     const top = await html(await anon.fetch("/i?sort=top"));
@@ -458,8 +458,8 @@ async function run(pool) {
       `visible@${posTopVisible} other@${posTopOther}`,
     );
     check(
-      "the tile shows the reaction count (the bar's ♥ pill)",
-      top.includes('aria-label="like — 1 reactions'),
+      "the tile shows the reaction count (the bar's ❤️ pill)",
+      top.includes('aria-label="love — 1 reactions'),
     );
     const bogus = await anon.fetch("/i?sort=sideways");
     check(
@@ -507,7 +507,7 @@ async function run(pool) {
     // reactions (both pushed outside the 7-day window), imgOther with 1 recent.
     const kira = await reader.fetch(
       "/api/community/reactions",
-      json({ targetKind: "image", targetId: imgVisible, emoji: "✧", on: true }),
+      json({ targetKind: "image", targetId: imgVisible, emoji: "😮", on: true }),
     );
     check("reader adds a second reaction (setup)", kira.status === 200, `got ${kira.status}`);
     await pool.query(`UPDATE reaction SET at = $1 WHERE target_kind = 'image' AND target_id = $2`, [
@@ -516,7 +516,7 @@ async function run(pool) {
     ]);
     const recent = await reader.fetch(
       "/api/community/reactions",
-      json({ targetKind: "image", targetId: imgOther, emoji: "♥", on: true }),
+      json({ targetKind: "image", targetId: imgOther, emoji: "❤️", on: true }),
     );
     check("reader reacts to the newer image (setup)", recent.status === 200, `got ${recent.status}`);
 
