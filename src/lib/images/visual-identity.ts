@@ -59,7 +59,7 @@ export function detectMinorMarker(text: string, opts: { digits: boolean } = { di
 
 const ADULT_ONLY = "must describe an adult";
 const adultAge = phrase(40).refine((s) => detectMinorMarker(s, { digits: true }) === null, ADULT_ONLY);
-const adultForm = z.string().trim().max(60).refine((s) => detectMinorMarker(s) === null, ADULT_ONLY);
+const adultForm = z.string().trim().max(80).refine((s) => detectMinorMarker(s) === null, ADULT_ONLY);
 
 /** The fields WITHOUT the adult floor — the studio patch's shape (see
  *  visualIdentityPatchSchema for why). */
@@ -73,29 +73,30 @@ const identityShape = {
   // (the writers only ever see the blueprint, so a drop here is permanent).
   /** Species / non-baseline anatomy / non-human features ("futanari",
    *  "winged angel", "anthro fox"). Absent for an ordinary human. */
-  form: z.string().trim().max(60).optional(),
+  form: z.string().trim().max(80).optional(),
   /** Apparent age in words, ALWAYS an adult ("late twenties") — enforced by
    *  the code-side floor in visualIdentitySchema, not only by the template. */
-  age_look: phrase(40),
+  age_look: phrase(60),
+  // These are DB safety ceilings, not copy limits — the template asks for the
+  // real length. Every one below was measured too tight at least once: a cap
+  // the model overran by a few characters failed the WHOLE blueprint and sent a
+  // good object to the (slower) fallback model. `eyes` went 40→60 on
+  // 2026-09-06 ("pale, wind-chapped, freckled across the nose"), `build` 100→160
+  // on 2026-09-07 (a 116-char figure clause), and on 2026-09-26 `skin` at 60
+  // failed 4 blueprints in a week at 61–71 chars ("fair, flushed pink from
+  // heat, light freckles across shoulders"). Widened as a set, ~2× the longest
+  // phrase seen, so the next field doesn't have to fail first.
   /** Colour + length + texture in one phrase ("long wavy auburn hair"). */
-  hair: phrase(80),
-  // 60, not 40: the model writes "pale, wind-chapped, freckled across the nose"
-  // and a tight maxLength made it cut the phrase mid-word (live 2026-09-06).
-  eyes: phrase(60),
-  skin: phrase(60),
+  hair: phrase(120),
+  eyes: phrase(120),
+  skin: phrase(120),
   /** Body type/height; the figure in plain words at sensual/explicit register,
-   *  neutral at wholesome (the register rule lives in the blueprint template).
-   *  160, not 100, for the same reason `eyes`/`skin` were widened a day earlier:
-   *  the model writes the whole figure as one clause ("tall, broad-shouldered,
-   *  strong hands, soft waist, heavy breasts, thick hips, futa — has both a cock
-   *  and a vulva" — 116 chars, live 2026-09-07) and the tight cap failed the
-   *  WHOLE blueprint, sending a good object to the fallback model. These are DB
-   *  safety ceilings, not copy limits; the template asks for the real length. */
-  build: phrase(160),
+   *  neutral at wholesome (the register rule lives in the blueprint template). */
+  build: phrase(240),
   /** 0–3 distinguishing marks or FIXED accessories ("scar over left eyebrow"). */
-  marks: z.array(phrase(80)).max(3),
+  marks: z.array(phrase(120)).max(3),
   /** DEFAULT wardrobe — the one field the studio varies freely per image. */
-  outfit: phrase(120),
+  outfit: phrase(200),
 };
 
 /** The pinned record — every stored/blueprinted identity parses through THIS,

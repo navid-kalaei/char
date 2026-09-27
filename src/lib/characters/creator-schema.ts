@@ -745,10 +745,13 @@ export const creatorBlueprintResultSchema = z.object({
   }),
   /** Sexual/physical presence — how the want shows in body, ordinary moments
    *  and speech. `heat_voice` is null on a wholesome card. */
+  // 500, not 300: the template asks `body` for ≤30 words and the model writes
+  // 302–311 chars when it spells out a non-baseline anatomy (2 blueprints
+  // failed on it, 2026-09-24/26). Safety ceilings, not copy limits.
   presence: z.object({
-    body: z.string().trim().min(1).max(300),
-    flirt_style: z.string().trim().min(1).max(300),
-    heat_voice: z.string().trim().max(300).nullable(),
+    body: z.string().trim().min(1).max(500),
+    flirt_style: z.string().trim().min(1).max(500),
+    heat_voice: z.string().trim().max(500).nullable(),
   }),
 });
 export type CreatorBlueprintResult = z.infer<typeof creatorBlueprintResultSchema>;
