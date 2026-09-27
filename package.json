@@ -66,6 +66,7 @@
     "check:venice": "node scripts/venice-preflight.mjs",
     "check:langfuse": "node scripts/langfuse-preflight.mjs",
     "staging:smoke-user": "node scripts/staging-smoke-user.mjs",
+    "visual:program": "node scripts/visual-program.mjs",
     "seed:visual": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/seed-visual-fixtures.ts",
     "check:nextpublic": "node scripts/check-nextpublic-wiring.mjs",
     "check:design-tokens": "node scripts/check-design-tokens.mjs",
