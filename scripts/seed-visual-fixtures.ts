@@ -43,13 +43,15 @@
 // that make a row renderable — lineage history, publish version rows, screen
 // verdicts, the wallet ledger — are produced by the code that owns them.
 //
-// The running dev server is never touched (own port + own NEXT_DIST_DIR, per
-// CLAUDE.md's dev-server etiquette). Set CHAR_BASE=<url> to reuse a server
-// instead of booting one (it needs AUTH_DISABLE_RATELIMIT=1 and no Turnstile
-// keys).
+// Everything — the booted server AND this process's in-process writes — runs
+// against the program's OWN database (`char_visual`) with the ONE pinned
+// environment from scripts/lib/visual-server.ts: same DB, same fakes, same
+// moderation posture, same image dir (.visual/blobs). The dev database and the
+// running dev server are never touched. Set CHAR_BASE=<url> to reuse a server
+// instead of booting one — it must itself have been started through
+// startVisualServer(), or its env and database will not match.
 
-import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { z } from "zod";
@@ -58,17 +60,25 @@ import type { CreatorBuildSections } from "../src/lib/characters/creator-schema.
 
 import { ensureDatabaseUrl, loadEnvFile } from "./test-support.ts";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import {
+  VISUAL_BLOB_DIR,
+  VISUAL_PORT,
+  ensureVisualDatabase,
+  startVisualServer,
+  visualEnv,
+  type VisualServer,
+} from "./lib/visual-server.ts";
 
+// The visual env goes in FIRST: loadEnvFile never clobbers a key that is
+// already set, so the pinned values (DATABASE_URL → char_visual, the fakes,
+// the moderation posture, CHAR_BLOB_DIR) win over .env.local for the in-process
+// half exactly as they do for the booted server. All of it has to be in place
+// before the dynamic imports below construct pgPool and read their flags.
+// NODE_ENV stays unset: every fake's guard tests `!== "production"`.
+await ensureVisualDatabase();
+Object.assign(process.env, visualEnv());
 loadEnvFile(".env.local");
 ensureDatabaseUrl();
-
-// Dev-only seams, set BEFORE the dynamic imports below so a module that reads
-// them at load time sees them. Both are triple-contained (NODE_ENV guard +
-// default-off + check:env refuses them in a prod env file). NODE_ENV is left
-// unset on purpose: node never sets it, and every guard tests
-// `!== "production"`, so the dev branch is already the one taken.
-process.env.CHAR_FAKE_INFERENCE ??= "1";
-process.env.CHAR_FAKE_IMAGE ??= "1";
 
 if (!process.env.DATABASE_URL) {
   console.error("✗ DATABASE_URL is required (put it in .env.local)");
@@ -265,9 +275,8 @@ const log = (msg: string): void => console.log(`  ${msg}`);
 // same enroll call. Only Better Auth may write a password hash or the encrypted
 // `twoFactor` row, so this is the one part that needs a live server.
 
-const PORT = Number(process.env.VISUAL_SEED_PORT ?? 3186);
 const EXTERNAL = process.env.CHAR_BASE ?? null;
-const BASE = EXTERNAL ?? `http://localhost:${PORT}`;
+const BASE = EXTERNAL ?? `http://localhost:${VISUAL_PORT}`;
 
 function base32Decode(s: string): Buffer {
   const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -341,40 +350,6 @@ const json = (body: unknown): RequestInit => ({
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(body),
 });
-
-async function waitForServer(timeoutMs = 240_000): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      const r = await fetch(`${BASE}/api/auth/get-session`);
-      if (r.status < 500) return true;
-    } catch {
-      /* not up yet */
-    }
-    await new Promise((r) => setTimeout(r, 1000));
-  }
-  return false;
-}
-
-function bootServer(): ReturnType<typeof spawn> {
-  console.log(`Booting isolated next dev on :${PORT} (NEXT_DIST_DIR=.next-visualseed)…`);
-  const child = spawn("npx", ["next", "dev", "-p", String(PORT)], {
-    env: {
-      ...process.env,
-      NEXT_DIST_DIR: ".next-visualseed",
-      PORT: String(PORT),
-      TURNSTILE_SECRET_KEY: "",
-      NEXT_PUBLIC_TURNSTILE_SITE_KEY: "",
-      AUTH_DISABLE_RATELIMIT: "1",
-      CHAR_ALLOW_NO_OBSERVABILITY: process.env.SENTRY_DSN ? "" : "1",
-    },
-    detached: true,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  child.stdout?.on("data", () => {});
-  child.stderr?.on("data", () => {});
-  return child;
-}
 
 async function userIdFor(email: string): Promise<string | null> {
   const rows = await db
@@ -618,8 +593,9 @@ const LONG_MESSAGE = [
 ].join("\n\n");
 
 // ── The manifest the crawler reads ──────────────────────────────────────────
+// No wall-clock field: a re-run must rewrite it byte-identically (the anchor
+// already names the seed day).
 interface Manifest {
-  seededAt: string;
   /** The absolute instant every seeded row is stamped at (determinism rule a). */
   anchor: { iso: string; epochMs: number; daysAgoAtSeed: number };
   password: string;
@@ -792,7 +768,6 @@ async function buildManifest(
   }
 
   return {
-    seededAt: new Date().toISOString(),
     anchor: { iso: ts(ANCHOR), epochMs: ANCHOR, daysAgoAtSeed: ANCHOR_DAYS_AGO },
     password: PASSWORD,
     accounts,
@@ -1574,12 +1549,9 @@ async function alreadySeeded(richId: string): Promise<boolean> {
 
 // ── Run ─────────────────────────────────────────────────────────────────────
 async function main(): Promise<void> {
-  let server: ReturnType<typeof spawn> | null = null;
+  let server: VisualServer | null = null;
   try {
-    if (!EXTERNAL) {
-      server = bootServer();
-      if (!(await waitForServer())) throw new Error(`server never came up on :${PORT}`);
-    }
+    if (!EXTERNAL) server = await startVisualServer();
     console.log(`\nProvisioning accounts against ${BASE}`);
     const rich = await provision(fixture("rich"));
     const empty = await provision(fixture("empty"));
@@ -1593,6 +1565,12 @@ async function main(): Promise<void> {
       console.log("\n--reset: wiping fixture content (accounts and 2FA are kept)");
       const { failures } = await wipeTestFootprint(pgPool, { ids, keepUsers: true });
       if (failures.length) throw new Error(`cleanup failed for: ${failures.join(", ")}`);
+      // wipeTestFootprint deletes ROWS, never image bytes (for any suite). The
+      // program owns this dir outright and the seed rewrites every blob it
+      // needs, so the whole dir goes.
+      // ponytail: assumes nothing else in char_visual needs these bytes; a later
+      // session keeping non-fixture images across a --reset must purge by hash instead.
+      rmSync(VISUAL_BLOB_DIR, { recursive: true, force: true });
     }
 
     if (await alreadySeeded(rich.userId)) {
@@ -1625,13 +1603,7 @@ async function main(): Promise<void> {
     console.log(`  gallery images      ${manifest.publicUrls.images.length}`);
     console.log(`  profile             ${profileUrl(fixture("rich").handle)}`);
   } finally {
-    if (server?.pid) {
-      try {
-        process.kill(-server.pid, "SIGTERM");
-      } catch {
-        /* already gone */
-      }
-    }
+    await server?.stop();
     await pgPool.end().catch(() => {});
   }
 }
