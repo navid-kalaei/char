@@ -27,7 +27,9 @@ Money rules:
 - A spend meter aborts the run past $25 and warns at $10; typical full-flow
   runs are well under $1 (per-call costs ~$0.001).
 - Side-writes (usage, test runs, analytics, traces) key on user id
-  `eval-harness`.
+  `eval-harness`, and are wiped when the run ends — on success, on error, and
+  on Ctrl-C: the first signal stops the run after the in-flight call, then
+  wipes; a second signal wipes and exits at once.
 
 ## Flows and metrics
 

@@ -127,7 +127,14 @@ const BASELINES_PATH = path.join(process.cwd(), "scripts", "evals", "baselines.j
 // ── spend meter (the ONE cap, shared with the image harness — scoring.ts) ────
 
 const meter = spendMeter();
-const addSpend = (usd: number | null | undefined): void => meter.add(usd);
+/** Set by the first Ctrl-C (see the signal handler at the bottom). Every model
+ *  call reports its spend here, so this is the one checkpoint that stops the
+ *  sequential loops between calls — after the call's own side-writes landed. */
+let interrupted = false;
+const addSpend = (usd: number | null | undefined): void => {
+  meter.add(usd);
+  if (interrupted) throw new Error("interrupted — stopping after the in-flight call");
+};
 
 // ── platform plumbing ────────────────────────────────────────────────────────
 
@@ -900,6 +907,24 @@ async function wipeFootprint(): Promise<void> {
     console.error("footprint wipe failed:", err instanceof Error ? err.message : err);
     process.exitCode = 1;
   }
+}
+
+// A paid run is often stopped by hand (Ctrl-C when the spend meter warns), and
+// a signal used to kill it before either branch below could wipe — which is
+// how a killed run left usage rows for test:db-residue. The first signal only
+// flags the run: the next `addSpend` throws, main() rejects once the in-flight
+// call has settled, and the `.catch` wipe runs with no work left to write
+// behind it. (Wiping from the handler itself raced the loop — measured: rows
+// landed after the DELETE.) A second signal is the escape hatch: wipe, exit.
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.on(signal, () => {
+    if (!interrupted) {
+      interrupted = true;
+      console.error(`\n${signal} — stopping after the in-flight call, then wiping the eval footprint… (again to force)`);
+      return;
+    }
+    void wipeFootprint().finally(() => process.exit(130));
+  });
 }
 
 main()
