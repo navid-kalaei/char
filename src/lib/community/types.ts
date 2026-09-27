@@ -168,17 +168,27 @@ export const IMAGE_SCREEN_VERDICTS = ["allow", "flag", "refuse"] as const;
 export type ImageScreenVerdict = (typeof IMAGE_SCREEN_VERDICTS)[number];
 
 /**
- * The reaction palette — deliberately small and closed. Re-pinned 2026-07-29 to
- * the hi-fi design pack's 7-glyph set (like · kira · fav · uwu · vibe · comfy ·
- * glow); the labels and per-glyph hues live with the ONE renderer,
- * `REACTION_META` in components/community/reaction-bar.tsx.
+ * The reaction palette: familiar emotion emoji, closed and small. Re-pinned
+ * 2026-09-27 (migration 0093) from the hi-fi placeholder glyphs, which users
+ * didn't recognise. Two groups, ONE derived union:
  *
- * These glyphs are PLACEHOLDER art per the design ("final art TBD"). The set is
- * the source of the DB CHECK, so changing it again means another migration that
- * maps existing rows — see migrations/0039_community_reaction_glyphs.sql for the
- * shape of that change (the previous emoji set is mapped there 1:1).
+ *   • GENERAL — offered on every reaction target and the only ones that count
+ *     as "loved" (Discover "Most loved", gallery Most loved, every public total
+ *     via `lovedTotal`, story totals, message highlights).
+ *   • NEGATIVE — offered ONLY on story messages (`NEGATIVE_REACTION_TARGET`):
+ *     a reader reacts to what happens in the story, while a creator's portrait
+ *     or character never collects an angry face. They never count as loved and
+ *     never notify (`toggleReaction`).
+ *
+ * The strings are stored verbatim, so the heart keeps its U+FE0F variation
+ * selector — import these constants, never retype a glyph. The DB CHECK
+ * `reaction_emoji` is GENERATED from both lists plus the target rule, so
+ * changing any of this means a migration (see 0093 for the shape). Labels live
+ * with the ONE renderer, `REACTION_META` in components/community/reaction-bar.tsx.
  */
-export const REACTION_EMOJI = ["♥", "✧", "★", "✿", "♪", "☾", "✦"] as const;
+export const GENERAL_REACTIONS = ["❤️", "😂", "😮", "😢", "😶"] as const;
+export const NEGATIVE_REACTIONS = ["😡", "🤬"] as const;
+export const REACTION_EMOJI = [...GENERAL_REACTIONS, ...NEGATIVE_REACTIONS] as const;
 export type ReactionEmoji = (typeof REACTION_EMOJI)[number];
 
 // ── Per-feature target subsets (§4). DERIVED from the master list, never a
@@ -194,6 +204,24 @@ export const REACTION_TARGET_KINDS = [
   "chat_message",
 ] as const satisfies readonly CommunityTargetKind[];
 export type ReactionTargetKind = (typeof REACTION_TARGET_KINDS)[number];
+
+/** The one target kind that also offers `NEGATIVE_REACTIONS` (see above). */
+export const NEGATIVE_REACTION_TARGET = "chat_message" satisfies ReactionTargetKind;
+
+/** The palette a target kind offers — the picker, the API refinement and the
+ *  DB CHECK all agree on this rule. */
+export function reactionsFor(kind: ReactionTargetKind): readonly ReactionEmoji[] {
+  return kind === NEGATIVE_REACTION_TARGET ? REACTION_EMOJI : GENERAL_REACTIONS;
+}
+
+export function isNegativeReaction(emoji: ReactionEmoji): boolean {
+  return (NEGATIVE_REACTIONS as readonly string[]).includes(emoji);
+}
+
+/** The public "loved" total of a per-emoji count map: general reactions only. */
+export function lovedTotal(counts: Partial<Record<ReactionEmoji, number>>): number {
+  return GENERAL_REACTIONS.reduce((sum, e) => sum + (counts[e] ?? 0), 0);
+}
 
 /** Reports accept ALL seven kinds (cross-validation pass 2026-07-26) — every
  *  piece of UGC on the platform must be reportable, including a profile bio. */

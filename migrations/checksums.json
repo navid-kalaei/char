@@ -91,5 +91,6 @@
   "0089_character_card_body_hash.sql": "9ae5c7650b11d8ee35582a477ab5c4867ed2828ed60459f657e48a688a148c69",
   "0090_portrait_batch_waiting.sql": "643affeb468857fd161befca8ce5e8ebf21d902a4f166ab59592ac154f3520b1",
   "0091_chat_publish_optional_persona.sql": "f0e9e346d00a9bef66cfa3533dfab0c13e5818a0a82a97160dddb580b569ee98",
-  "0092_published_character_origin_idea.sql": "6d7992593364e42d8958e42854a8ea8edec3ec476ec5ef2392aa1d411ebb79b2"
+  "0092_published_character_origin_idea.sql": "6d7992593364e42d8958e42854a8ea8edec3ec476ec5ef2392aa1d411ebb79b2",
+  "0093_reaction_emotion_emoji.sql": "c65216d6feef37af7d88e44238554ca3d47c230579ac600436d745d12c7a46cf"
 }

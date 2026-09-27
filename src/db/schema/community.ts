@@ -21,7 +21,9 @@ import {
   MODERATION_ACTIONS,
   MODERATION_TARGET_KINDS,
   NOTIFICATION_KINDS,
-  REACTION_EMOJI,
+  GENERAL_REACTIONS,
+  NEGATIVE_REACTION_TARGET,
+  NEGATIVE_REACTIONS,
   REACTION_TARGET_KINDS,
   REPORT_REASONS,
   REPORT_TARGET_KINDS,
@@ -272,7 +274,15 @@ export const reaction = pgTable(
     // serves. No extra index (the §4 `(target_kind, target_id)` index would be a
     // strict prefix duplicate); EXPLAIN'd at 200k rows, index-only scan.
     check("reaction_target_kind", sql.raw(`target_kind IN (${sqlList(REACTION_TARGET_KINDS)})`)),
-    check("reaction_emoji", sql.raw(`emoji IN (${sqlList(REACTION_EMOJI)})`)),
+    // General reactions on any target; negatives only on the one kind that
+    // offers them (types.ts `reactionsFor`) — a 😡 on a portrait is refused
+    // here, not just at the API.
+    check(
+      "reaction_emoji",
+      sql.raw(
+        `emoji IN (${sqlList(GENERAL_REACTIONS)}) OR (target_kind = '${NEGATIVE_REACTION_TARGET}' AND emoji IN (${sqlList(NEGATIVE_REACTIONS)}))`,
+      ),
+    ),
   ],
 );
 
