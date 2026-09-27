@@ -28,6 +28,7 @@ import { ImageFilmstrip, imageListKey } from "@/components/images/image-library"
 import { ImageLightbox } from "@/components/ui/image-lightbox";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
+import { useTopupReturnPoll } from "@/lib/hooks/use-topup-return-poll";
 import {
   BalanceResponseSchema,
   ImageListResponseSchema,
@@ -63,13 +64,15 @@ export function StudioRoom(props: StudioRoomData) {
   const [composerSeed, setComposerSeed] = useState<string | undefined>(
     () => params.get("prompt") ?? undefined,
   );
-  // Strip the consumed `?prompt=` from the URL (the top-up pattern below):
-  // prompts can be explicit, so they must not linger in the address bar or
-  // history — and a stripped URL can't re-seed the composer on reload.
+  // Strip the consumed `?prompt=` and `?topup=` from the URL: prompts can be
+  // explicit, so they must not linger in the address bar or history — and a
+  // stripped URL can't re-seed the composer or re-poll the top-up on reload.
+  // ONE replace, so two strips can't race and restore each other's param.
   useEffect(() => {
-    if (!params.get("prompt")) return;
+    if (!params.get("prompt") && !params.get("topup")) return;
     const rest = new URLSearchParams(params);
     rest.delete("prompt");
+    rest.delete("topup");
     const qs = rest.toString();
     router.replace(window.location.pathname + (qs ? `?${qs}` : ""), { scroll: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot on mount
@@ -87,7 +90,7 @@ export function StudioRoom(props: StudioRoomData) {
   } = useApiQuery(libraryKey, ImageListResponseSchema, { revalidateOnFocus: false });
   const images: GeneratedImageView[] = libraryData?.images ?? [];
 
-  const { data: balance, mutate: mutateBalance } = useApiQuery(
+  const { data: balance } = useApiQuery(
     BILLING_BALANCE_API,
     BalanceResponseSchema,
     { revalidateOnFocus: false },
@@ -129,29 +132,9 @@ export function StudioRoom(props: StudioRoomData) {
     tierPrice != null && availableMicro != null ? availableMicro < tierPrice : false;
   const hasQueuedTurn = thread.turns.some((t) => t.status === "queued");
 
-  // ── top-up return poll (the billing-form pattern) ─────────────────────────
-  const polledRef = useRef(false);
-  useEffect(() => {
-    if (polledRef.current) return;
-    if (params.get("topup") !== "success") return;
-    polledRef.current = true;
-    let cancelled = false;
-    let tries = 0;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const tick = async () => {
-      if (cancelled) return;
-      await Promise.all([mutateBalance(), thread.refresh(), mutateLibrary()]);
-      if (!cancelled && ++tries < 5) timer = setTimeout(() => void tick(), 1500);
-    };
-    void tick();
-    // Drop the query param so a reload doesn't re-poll.
-    router.replace(window.location.pathname, { scroll: false });
-    return () => {
-      cancelled = true;
-      if (timer) clearTimeout(timer);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot on mount/param
-  }, [params]);
+  // Back from checkout: poll until the webhook credit lands (shared hook;
+  // the `?topup=` param is stripped with `?prompt=` above).
+  useTopupReturnPoll(() => Promise.all([thread.refresh(), mutateLibrary()]));
 
   // Best-image session thumb (slice 5): fire-and-forget — a dropped write just
   // leaves the thumbnail on its "latest image" fallback, never user-visible.
