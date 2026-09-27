@@ -38,6 +38,11 @@ import { testModerationEnv } from "../test-support.ts";
 export const VISUAL_PORT = numEnv(process.env.VISUAL_PORT, 3210);
 export const VISUAL_DIST_DIR = ".next-visual";
 export const VISUAL_DB = "char_visual";
+/** The ONE display instant (decision D4, §4.4). The server renders every
+ *  "3d ago", window and chart against it (CHAR_FAKE_NOW → src/lib/now.ts
+ *  displayNowMs), the seed anchors its rows to it, and the crawl pins the
+ *  browser to it with page.clock.setFixedTime (the manifest's `displayNow`). */
+export const VISUAL_DISPLAY_NOW = "2026-09-15T12:00:00Z";
 /** Program-owned image bytes (CHAR_BLOB_DIR → src/lib/images/blobs.ts). The dev
  *  DB's `data/blobs` is content-addressed and SHARED by hash, so a purge decided
  *  against char_visual could delete bytes the dev DB still serves. */
@@ -201,9 +206,15 @@ export function visualEnv(
     ...(pk ? { NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: pk } : {}),
     ...(opts.stripeWebhookSecret ? { STRIPE_WEBHOOK_SECRET: opts.stripeWebhookSecret } : {}),
 
-    // Test seams (dev-only; check-env refuses both in a prod env file).
+    // Test seams (dev-only; check-env refuses all three in a prod env file).
     CHAR_VISUAL_SERVER: "1", // next.config.mjs → devIndicators: false (no "N" badge)
     CHAR_BLOB_DIR: VISUAL_BLOB_DIR,
+    CHAR_FAKE_NOW: VISUAL_DISPLAY_NOW, // display clock only; business logic stays real
+    // The SERVER's zone, pinned: a server-rendered `toLocaleDateString` /
+    // `Intl.DateTimeFormat` without a timeZone formats in the process zone, so an
+    // unpinned host renders the 00:00Z anchor as "Sep 4" west of UTC. The
+    // browser half is pinned by the Playwright context (`timezoneId: 'UTC'`).
+    TZ: "UTC",
   };
 }
 
@@ -226,8 +237,8 @@ async function answers(base: string): Promise<boolean> {
 
 /**
  * Boot an isolated `next dev` with the pinned env. `extraEnv` wins over it —
- * that is how later sessions add CHAR_FAKE_NOW, or run a second instance with
- * the fakes off. To switch a flag OFF pass "" (never omit it: an absent key
+ * that is how a later session runs a second instance with the fakes (or the
+ * display clock: `CHAR_FAKE_NOW: ""`) off. To switch a flag OFF pass "" (never omit it: an absent key
  * falls back to .env.local). Refuses a port something already answers on, so
  * a capture never silently hits a server booted with other env.
  */

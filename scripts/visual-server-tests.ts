@@ -1,12 +1,20 @@
-// Pins the one guard in scripts/lib/visual-server.ts that protects the user's
-// data: visualDatabaseUrl() must REFUSE the dev database, however it is spelled.
-// Pure — no database, no .env.local, no server.
+// Pins the guards around scripts/lib/visual-server.ts:
+//  1. visualDatabaseUrl() must REFUSE the dev database, however it is spelled —
+//     the one guard that protects the user's data.
+//  2. check:env refuses every visual-program seam in a prod env file
+//     (CHAR_FAKE_NOW, CHAR_VISUAL_SERVER, CHAR_BLOB_DIR), and passes without them.
+//  3. The helper pins the display clock to the program's one instant.
+// No database, no server; check-env runs on a temp file.
 //
 //   npm run test:visual-server
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
-import { visualDatabaseUrl } from "./lib/visual-server.ts";
+import { VISUAL_DISPLAY_NOW, visualDatabaseUrl, visualEnv } from "./lib/visual-server.ts";
 
 const DEV = "postgresql://char:pw@127.0.0.1:55432/char";
 let n = 0;
@@ -39,4 +47,35 @@ refuses("postgresql://x@localhost/char", "postgresql://y@127.0.0.1:5432/char", "
 assert.throws(() => visualDatabaseUrl({ visualUrl: undefined, devUrl: undefined }), /set VISUAL_DATABASE_URL/);
 n++;
 
-console.log(`✓ visual-server: ${n} database-URL checks pass`);
+// ── check:env refuses the seams in a prod env file ───────────────────────────
+const dir = mkdtempSync(path.join(tmpdir(), "visual-check-env-"));
+const checkEnv = (body: string): string => {
+  const file = path.join(dir, ".env.production");
+  writeFileSync(file, body);
+  const r = spawnSync(process.execPath, ["scripts/check-env.mjs", file], { encoding: "utf8" });
+  return `${r.stdout}${r.stderr}`;
+};
+try {
+  const SEAMS = { CHAR_FAKE_NOW: VISUAL_DISPLAY_NOW, CHAR_VISUAL_SERVER: "1", CHAR_BLOB_DIR: "/tmp/blobs" };
+  for (const [name, value] of Object.entries(SEAMS)) {
+    const out = checkEnv(`${name}=${value}\n`);
+    assert.match(out, new RegExp(`✗ ${name} is set — dev/test-only .*NEVER be set in production`), `${name} refused`);
+    n++;
+  }
+  const clean = checkEnv("CHAR_ENV=production\n");
+  for (const name of Object.keys(SEAMS)) {
+    assert.match(clean, new RegExp(`✓ ${name} not set \\(correct for prod\\)`), `${name} absent → OK`);
+    n++;
+  }
+} finally {
+  rmSync(dir, { recursive: true, force: true });
+}
+
+// ── The helper pins the display clock to the one instant (D4) ────────────────
+assert.equal(VISUAL_DISPLAY_NOW, "2026-09-15T12:00:00Z");
+// CI has no .env.local to derive the DB URL from; any non-dev URL will do here.
+process.env.VISUAL_DATABASE_URL ||= "postgresql://ci@localhost:5432/char_visual";
+assert.equal(visualEnv().CHAR_FAKE_NOW, VISUAL_DISPLAY_NOW);
+n += 2;
+
+console.log(`✓ visual-server: ${n} database-URL, check-env and display-clock checks pass`);
