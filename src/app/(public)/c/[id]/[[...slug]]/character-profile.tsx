@@ -51,7 +51,7 @@ import {
 import type { EntityViewProps } from "@/lib/community/analytics";
 import { CharacterHeroArt, type GenerateDoor } from "@/components/community/character-hero-art";
 import { ShareSheet } from "@/components/community/share-sheet";
-import { PUBLISHED_CHAT_SORTS, PUBLISHED_CHAT_SORT_LABELS } from "@/lib/community/types";
+import { PUBLISHED_CHAT_SORTS, PUBLISHED_CHAT_SORT_LABELS, lovedTotal } from "@/lib/community/types";
 import { parseCommentSort, parsePublishedChatSort } from "@/lib/community/validators";
 import { BranchFromHere } from "@/components/community/fork-chat";
 import { ImageHideToggle } from "@/components/community/image-controls";
@@ -61,6 +61,7 @@ import { FavoriteStar } from "@/components/community/favorite-star";
 import { AttributionChip, type Attribution } from "@/components/community/attribution-chip";
 import { Tombstone, tombstoneLabel } from "@/components/community/tombstone";
 import { ReactionBar } from "@/components/community/reaction-bar";
+import { ReactionCount } from "@/components/community/reaction-count";
 import { GuestStrip } from "@/components/community/guest-strip";
 import { StartFromIdea } from "@/components/community/start-from-idea";
 import { IdeaQuote } from "@/app/(app)/ideas/creator-states";
@@ -282,7 +283,7 @@ export async function CharacterProfile({
         ? { kind: "legacy", name: creator.name }
         : { kind: "user", name: creator.name, handle: creator.handle, avatarUrl: creator.avatarUrl };
 
-  const reactionTotal = Object.values(reactions.counts).reduce((a, b) => a + b, 0);
+  const reactionTotal = lovedTotal(reactions.counts);
   const stats = (
     [
       // Slice 6a: views are counted now (§4), so the stat is real and joins the
@@ -764,7 +765,7 @@ export async function CharacterProfile({
               <ul className="grid grid-cols-3 gap-2 sm:gap-2.5 lg:grid-cols-5">
                 {gallery.map((img) => {
                   const state = imageReactions.get(img.publicId) ?? EMPTY_REACTIONS;
-                  const total = Object.values(state.counts).reduce((a, b) => a + b, 0);
+                  const total = lovedTotal(state.counts);
                   return (
                     <li key={img.publicId} className="relative">
                       <Link
@@ -802,9 +803,10 @@ export async function CharacterProfile({
                       </Link>
                       <div className="pointer-events-none absolute inset-x-1.5 bottom-1.5 flex items-end justify-between gap-1">
                         {total > 0 && !img.hidden ? (
-                          <span className="rounded-full border border-border/60 bg-background/85 px-1.5 py-0.5 text-[11px] font-medium tabular-nums backdrop-blur">
-                            ♥ {total}
-                          </span>
+                          <ReactionCount
+                            count={total}
+                            className="rounded-full border border-border/60 bg-background/85 px-1.5 py-0.5 text-[11px] font-medium backdrop-blur"
+                          />
                         ) : (
                           <span />
                         )}
@@ -964,9 +966,10 @@ export async function CharacterProfile({
                     from <span className="text-primary">{h.chatTitle}</span>
                   </p>
                   <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-border/60 pt-2.5 text-xs text-muted-foreground">
-                    <span className="rounded-full border border-border bg-background/85 px-2 py-0.5 tabular-nums">
-                      {`♥ ${h.reactionCount}`}
-                    </span>
+                    <ReactionCount
+                      count={h.reactionCount}
+                      className="rounded-full border border-border bg-background/85 px-2 py-0.5"
+                    />
                     <Link
                       href={h.url}
                       className="ml-auto font-medium text-primary hover:underline"

@@ -10,7 +10,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ChevronRight, CornerUpLeft } from "lucide-react";
+import { ChevronRight, CornerUpLeft, MessageCircle } from "lucide-react";
+import { ReactionCount } from "@/components/community/reaction-count";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { apiSend } from "@/lib/api-client";
@@ -358,10 +359,17 @@ export function ImageViewer({
                 // ‹ ›, filmstrip and ✕ page YOUR published images and land back
                 // here — not on the character's gallery.
                 href={publishedImageUrl(image.published.id, { kind: "mine" })}
-                className="inline-flex min-h-11 items-center rounded-md border px-3 text-sm font-medium transition-colors hover:bg-secondary"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-md border px-3 text-sm font-medium transition-colors hover:bg-secondary"
               >
-                Published ✓ · {image.published.reactions} ♥ · {image.published.comments} 💬
-                {" — view it"}
+                Published ✓ ·
+                <ReactionCount count={image.published.reactions} />
+                ·
+                <span className="inline-flex items-center gap-1 tabular-nums">
+                  <MessageCircle aria-hidden className="size-3 shrink-0" strokeWidth={2.25} />
+                  <span aria-hidden>{image.published.comments}</span>
+                  <span className="sr-only">{`${image.published.comments} comments`}</span>
+                </span>
+                — view it
               </Link>
             ) : (
               <PublishImageButton

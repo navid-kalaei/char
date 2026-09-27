@@ -23,6 +23,7 @@ import {
   tombstoneOwnPublishedImage,
 } from "@/lib/community/published-images";
 import { readReactionsForTargets } from "@/lib/community/reactions";
+import { lovedTotal } from "@/lib/community/types";
 import { countCommentsForTargets } from "@/lib/community/comments";
 import { publishedImageUrl } from "@/lib/community/urls";
 import { imagePath, imageTilePath } from "@/lib/images/urls";
@@ -165,7 +166,7 @@ export async function listUserImages(
         ? {
             id: publication.publicId,
             url: publishedImageUrl(publication.publicId),
-            reactions: Object.values(reactionState?.counts ?? {}).reduce((a, b) => a + b, 0),
+            reactions: lovedTotal(reactionState?.counts ?? {}),
             comments: commentsByTarget.get(publication.publicId) ?? 0,
           }
         : null,

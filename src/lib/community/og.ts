@@ -40,7 +40,7 @@ import {
 import { getPublishedImage } from "@/lib/community/published-images";
 import { galleryEnabled, listGallery, listGalleryForCharacters } from "@/lib/community/gallery";
 import { hasTagKey, tagLabel } from "@/lib/community/tags";
-import { tagKey, type GallerySort, type StoryIndexSort } from "@/lib/community/types";
+import { lovedTotal, tagKey, type GallerySort, type StoryIndexSort } from "@/lib/community/types";
 import { parseGallerySort, parseStoryIndexSort } from "@/lib/community/validators";
 import {
   getPublishedPersona,
@@ -259,7 +259,7 @@ async function imageCard(publicId: string): Promise<OgCard | null> {
   const character =
     characterRow && !characterRow.archived ? await displayCharacter(characterRow) : null;
   const name = character?.name ?? "";
-  const hearts = Object.values(reactions.counts).reduce((sum, n) => sum + n, 0);
+  const hearts = lovedTotal(reactions.counts);
   const bytes = await getBlob(image.hash);
   return {
     eyebrow: "CHAR",

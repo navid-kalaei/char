@@ -48,7 +48,7 @@ import { IMAGE_LIST_LIMIT } from "@/lib/images/library";
 import { withParam } from "@/lib/url-params";
 import { reportError } from "@/lib/report-error";
 import { assertNever } from "@/lib/utils";
-import { CHARACTER_ORIGIN, type ImageOrigin } from "@/lib/community/types";
+import { CHARACTER_ORIGIN, lovedTotal, type ImageOrigin } from "@/lib/community/types";
 
 /** The tag page's own caps, single-sourced HERE because `listTagImages` below is
  *  what both it and this module call (rule 3 — the page used to own them). */
@@ -208,7 +208,7 @@ async function rankProfileImages<T extends { publicId: string }>(
     null,
   );
   const total = (publicId: string): number =>
-    Object.values(state.get(publicId)?.counts ?? {}).reduce((a, b) => a + b, 0);
+    lovedTotal(state.get(publicId)?.counts ?? {});
   return [...images].sort((a, b) => total(b.publicId) - total(a.publicId));
 }
 

@@ -10,6 +10,7 @@ import { listPublishedImagesForUser } from "@/lib/community/published-images";
 import { familyStats } from "@/lib/community/remix";
 import { countReactionsForTargets, readReactionsForTargets } from "@/lib/community/reactions";
 import { ogImageUrl, profileUrl } from "@/lib/community/urls";
+import { lovedTotal } from "@/lib/community/types";
 import { ogMetadata } from "@/lib/community/og";
 import type { EntityViewProps } from "@/lib/community/analytics";
 import { ShareSheet } from "@/components/community/share-sheet";
@@ -88,7 +89,7 @@ const JOINED_FORMAT = new Intl.DateTimeFormat("en-US", { month: "long", year: "n
 
 /**
  * One headline stat — number over label, per §02's counts row. `tone` paints the
- * two aggregate stats their semantic colour (blue = the ♥ reactions total the
+ * two aggregate stats their semantic colour (blue = the reactions total the
  * design highlights; violet = everything remix); the content counts stay neutral.
  */
 function Stat({
@@ -165,17 +166,14 @@ export default async function ProfilePage(props: PageProps) {
     // started" instead of "I got robbed". Character reactions join the
     // reactions stat with slice 6's counting infrastructure.
     familyStats(publishedCharacters.map((c) => c.publicId)),
-    // §03's image tiles carry the public ♥ count. One grouped query over the ids
+    // §03's image tiles carry the public reaction count. One grouped query over the ids
     // already in hand — the same read the gallery does, not a per-tile fan-out.
     readReactionsForTargets("image", publishedImages.map((i) => i.publicId), null),
   ]);
   const imageReactions = Object.fromEntries(
     [...imageReactionStates].map(([id, state]) => [
       id,
-      Object.values(state.counts).reduce<number>(
-        (n, c) => n + (typeof c === "number" ? c : 0),
-        0,
-      ),
+      lovedTotal(state.counts),
     ]),
   );
   const counts = {
@@ -288,7 +286,7 @@ export default async function ProfilePage(props: PageProps) {
                   end of a line instead of separating anything (§02 mobile draws
                   a single uninterrupted count row). */}
               <span aria-hidden className="hidden w-px self-stretch bg-border sm:block" />
-              <Stat value={counts.reactions} label="♥ reactions received" tone="primary" />
+              <Stat value={counts.reactions} label="Reactions received" tone="primary" />
               {/* H5 — the downstream aggregate joins the headline, and ONLY when
                   there is one: this number exists to make "someone remixed my
                   character" read as reach, not theft. */}

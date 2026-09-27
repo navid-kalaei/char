@@ -31,7 +31,7 @@ import {
 import { ogMetadata } from "@/lib/community/og";
 import type { EntityViewProps } from "@/lib/community/analytics";
 import { ShareSheet } from "@/components/community/share-sheet";
-import { chatMessageTargetId } from "@/lib/community/types";
+import { chatMessageTargetId, lovedTotal } from "@/lib/community/types";
 import { parseCommentSort } from "@/lib/community/validators";
 import { getActivePersona } from "@/lib/personas/personas";
 import { assertNever, cn } from "@/lib/utils";
@@ -40,6 +40,7 @@ import { TrackEntityView } from "@/components/community/track-entity-view";
 import { AttributionChip, type Attribution } from "@/components/community/attribution-chip";
 import { Tombstone } from "@/components/community/tombstone";
 import { ReactionBar } from "@/components/community/reaction-bar";
+import { ReactionCount } from "@/components/community/reaction-count";
 import { FavoriteStar } from "@/components/community/favorite-star";
 import { ReportMenu } from "@/components/community/report-modal";
 import { BranchFromHere, ForkCta } from "@/components/community/fork-chat";
@@ -226,8 +227,10 @@ export default async function PublishedChatPage(props: PageProps) {
   // One query for every message's reaction state (never N round trips).
   const targetIds = messages.map((m) => chatMessageTargetId(chat.publicId, m.seq));
   const reactionsByTarget = await readReactionsForTargets("chat_message", targetIds, viewerId);
+  // The LOVED total — the story-only negatives (😡 🤬) are reactions, not
+  // love, and the /s index row this header mirrors excludes them too.
   const reactionTotal = [...reactionsByTarget.values()].reduce(
-    (sum, state) => sum + Object.values(state.counts).reduce((a, b) => a + b, 0),
+    (sum, state) => sum + lovedTotal(state.counts),
     0,
   );
 
@@ -398,7 +401,7 @@ export default async function PublishedChatPage(props: PageProps) {
               <span>{`◔ ${chat.viewCount} ${chat.viewCount === 1 ? "view" : "views"}`}</span>
             ) : null}
             {reactionTotal > 0 ? (
-              <span>{`♥ ${reactionTotal} ${reactionTotal === 1 ? "reaction" : "reactions"}`}</span>
+              <ReactionCount count={reactionTotal} labelled />
             ) : null}
             {/* Forks counts BOTH public and private continuations (4b) — no fake
                 "0 forks" before anyone has taken it anywhere. */}

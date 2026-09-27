@@ -10,9 +10,9 @@
 //   • your pill is filled + ringed, and tapping it again removes the reaction;
 //   • counts only, never who — this component is never handed an identity to
 //     render, because the server never sends one (decision 17);
-//   • the hue lives on the GLYPH in the picker only ("each glyph keeps one hue");
-//     inside a pill the glyph takes the pill's colour, so a "yours" pill reads as
-//     one blue object rather than a blue box with a stray coloured mark.
+//   • the palette is PER TARGET KIND (`reactionsFor`): story messages also offer
+//     the negatives (😡 🤬), set apart by a divider in the picker; every other
+//     target offers only the general five.
 //
 // Failure posture (fragility rule 13): a failed toggle rolls the optimistic
 // state back and says so; it never leaves a wrong count on screen and never
@@ -27,7 +27,8 @@ import { useIsClient } from "usehooks-ts";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { ReactionStateSchema } from "@/lib/community/validators";
 import {
-  REACTION_EMOJI,
+  isNegativeReaction,
+  reactionsFor,
   type ReactionEmoji,
   type ReactionTargetKind,
 } from "@/lib/community/types";
@@ -39,21 +40,18 @@ import { COMMUNITY_REACTIONS_API } from "@/lib/api-urls";
 
 /**
  * The closed set's presentation, in ONE place: the word a screen reader (and a
- * tooltip) says, and the glyph's fixed hue as a token class. An exhaustive
- * `Record` over the union — adding a glyph to REACTION_EMOJI without giving it a
- * name and a colour is a compile error, not an unlabelled button.
- *
- * Glyphs + hues are placeholder art per the design ("final art TBD"); the hues
- * are the `--rx-*` tokens in globals.css.
+ * tooltip) says. An exhaustive `Record` over the union — adding an emoji to
+ * types.ts without naming it here is a compile error, not an unlabelled button.
+ * Colour emoji carry their own colour, so there is no per-glyph hue.
  */
-const REACTION_META: Record<ReactionEmoji, { label: string; color: string }> = {
-  "♥": { label: "like", color: "text-rx-like" },
-  "✧": { label: "kira", color: "text-rx-kira" },
-  "★": { label: "fav", color: "text-rx-fav" },
-  "✿": { label: "uwu", color: "text-rx-uwu" },
-  "♪": { label: "vibe", color: "text-rx-vibe" },
-  "☾": { label: "comfy", color: "text-rx-comfy" },
-  "✦": { label: "glow", color: "text-rx-glow" },
+const REACTION_META: Record<ReactionEmoji, { label: string }> = {
+  "❤️": { label: "love" },
+  "😂": { label: "funny" },
+  "😮": { label: "wow" },
+  "😢": { label: "sad" },
+  "😶": { label: "speechless" },
+  "😡": { label: "angry" },
+  "🤬": { label: "furious" },
 };
 
 export interface ReactionBarProps {
@@ -166,7 +164,8 @@ export function ReactionBar({
   // Compact (tile) mode shows ONLY the pinned glyphs so the row has a known
   // width and never crowds the name; a non-pinned reaction is still toggled
   // (and shown as yours) through "+", and counted on the image page.
-  const shown = pinned ?? REACTION_EMOJI.filter((e) => (counts[e] ?? 0) > 0);
+  const palette = reactionsFor(targetKind);
+  const shown = pinned ?? palette.filter((e) => (counts[e] ?? 0) > 0);
   const compact = pinned !== undefined;
 
   return (
@@ -194,8 +193,9 @@ export function ReactionBar({
                 onClick={() => void toggle(emoji)}
                 aria-pressed={isMine}
                 aria-label={`${meta.label} — ${counts[emoji] ?? 0} reactions${isMine ? ", you reacted" : ""}`}
+                title={meta.label}
                 className={cn(
-                  "flex shrink-0 items-center gap-1 rounded-full border text-[13px]",
+                  "flex shrink-0 items-center gap-1 rounded-full border text-sm",
                   compact
                     ? "h-7 min-w-7 justify-center px-1.5 transition-transform hover:scale-110 active:scale-95"
                     : "gap-1.5 px-2.5 py-1",
@@ -209,12 +209,7 @@ export function ReactionBar({
                   busy === emoji && "opacity-60",
                 )}
               >
-                <span
-                  aria-hidden
-                  className={cn(compact && !isMine && meta.color)}
-                >
-                  {emoji}
-                </span>
+                <span aria-hidden>{emoji}</span>
                 {compact && !(counts[emoji] ?? 0) ? null : (
                   <span className="font-mono text-xs tabular-nums">
                     {counts[emoji] ?? 0}
@@ -226,7 +221,7 @@ export function ReactionBar({
         </div>
 
         {/* Nothing left behind "+" once every glyph is already a pill. */}
-        {shown.length < REACTION_EMOJI.length ? (
+        {shown.length < palette.length ? (
           <div ref={pickerRef} className="relative shrink-0">
             <button
               type="button"
@@ -252,15 +247,17 @@ export function ReactionBar({
                 role="menu"
                 className="absolute bottom-full left-0 z-30 mb-2 flex gap-1.5 rounded-xl border border-accent bg-card p-2 text-card-foreground shadow-lg"
               >
-                {REACTION_EMOJI.map((emoji) => (
-                  <PickerGlyph
-                    key={emoji}
-                    emoji={emoji}
-                    mine={mine.includes(emoji)}
-                    onPick={() => void toggle(emoji)}
-                    role="menuitem"
-                    className="h-8 w-8"
-                  />
+                {palette.map((emoji) => (
+                  <React.Fragment key={emoji}>
+                    {startsNegativeGroup(palette, emoji) ? <GroupDivider /> : null}
+                    <PickerGlyph
+                      emoji={emoji}
+                      mine={mine.includes(emoji)}
+                      onPick={() => void toggle(emoji)}
+                      role="menuitem"
+                      className="h-9 w-9"
+                    />
+                  </React.Fragment>
                 ))}
               </div>
             ) : null}
@@ -276,6 +273,7 @@ export function ReactionBar({
 
       {picking && coarse ? (
         <PickerSheet
+          palette={palette}
           mine={mine}
           onClose={closePicker}
           onPick={(e) => void toggle(e)}
@@ -303,7 +301,17 @@ export function ReactionBar({
   );
 }
 
-/** One glyph in the picker — the only place the per-glyph hue shows. */
+/** True for the first negative in a palette — where the picker draws its
+ *  divider, so 😡 🤬 read as their own group rather than more of the same. */
+function startsNegativeGroup(palette: readonly ReactionEmoji[], emoji: ReactionEmoji): boolean {
+  return isNegativeReaction(emoji) && palette.find(isNegativeReaction) === emoji;
+}
+
+function GroupDivider() {
+  return <span aria-hidden className="mx-0.5 w-px self-stretch bg-border" />;
+}
+
+/** One emoji in the picker. */
 function PickerGlyph({
   emoji,
   mine,
@@ -328,8 +336,7 @@ function PickerGlyph({
       title={meta.label}
       aria-label={`React with ${meta.label}`}
       className={cn(
-        "flex items-center justify-center rounded-lg text-lg transition-colors hover:bg-secondary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
-        meta.color,
+        "flex items-center justify-center rounded-lg text-xl transition-colors hover:bg-secondary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
         mine && "bg-primary/15 ring-1 ring-primary/40",
         className,
       )}
@@ -346,10 +353,12 @@ function PickerGlyph({
  * scroll lock and focus come from the shared dialog chrome.
  */
 function PickerSheet({
+  palette,
   mine,
   onClose,
   onPick,
 }: {
+  palette: readonly ReactionEmoji[];
   mine: ReactionEmoji[];
   onClose: () => void;
   onPick: (emoji: ReactionEmoji) => void;
@@ -383,16 +392,18 @@ function PickerSheet({
         <p className="pb-2.5 pt-1 text-center font-mono text-[10px] uppercase tracking-wide text-muted-foreground">
           React
         </p>
-        <div className="flex justify-between gap-1 px-3.5">
-          {REACTION_EMOJI.map((emoji) => (
-            <PickerGlyph
-              key={emoji}
-              emoji={emoji}
-              mine={mine.includes(emoji)}
-              onPick={() => onPick(emoji)}
-              // ≥44px touch target (the design's own note on this sheet).
-              className="size-11"
-            />
+        <div className="flex flex-wrap justify-evenly gap-y-1 px-3.5">
+          {palette.map((emoji) => (
+            <React.Fragment key={emoji}>
+              {startsNegativeGroup(palette, emoji) ? <GroupDivider /> : null}
+              <PickerGlyph
+                emoji={emoji}
+                mine={mine.includes(emoji)}
+                onPick={() => onPick(emoji)}
+                // ≥44px touch target (the design's own note on this sheet).
+                className="size-11"
+              />
+            </React.Fragment>
           ))}
         </div>
       </div>

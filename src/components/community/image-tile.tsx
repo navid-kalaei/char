@@ -5,7 +5,8 @@ import {
   type ReactionBarProps,
 } from "@/components/community/reaction-bar";
 import { publishedImageUrl } from "@/lib/community/urls";
-import type { ImageOrigin, ReactionEmoji } from "@/lib/community/types";
+import { GENERAL_REACTIONS, type ImageOrigin, type ReactionEmoji } from "@/lib/community/types";
+import { ReactionCount } from "@/components/community/reaction-count";
 import type { GalleryTile } from "@/lib/community/gallery";
 
 /**
@@ -18,12 +19,12 @@ import type { GalleryTile } from "@/lib/community/gallery";
  * Two modes:
  *
  *  - **Passive** (no `quickReact` — the tag page, the profile tab): today's
- *    original cell, the whole tile one `<Link>` with a read-only ♥-total pill.
+ *    original cell, the whole tile one `<Link>` with a read-only reaction-total pill.
  *  - **Quick-react** (`/i`): the wireframe-§2a concern — a react tap must
  *    never be confusable with the navigate tap — is answered STRUCTURALLY: the
  *    `<Link>` wraps only the art, and the `ReactionBar` is a *sibling* footer
  *    below it (name left, three pinned pills + "+" right — always visible).
- *    No button-inside-anchor. The passive ♥ pill is dropped
+ *    No button-inside-anchor. The passive total pill is dropped
  *    here because the bar's per-glyph pills ARE the counts. The private ☆ still
  *    never appears on any grid.
  *
@@ -34,9 +35,11 @@ import type { GalleryTile } from "@/lib/community/gallery";
  * No `"use client"` — the tile holds no state (ReactionBar is its own client
  * island), so the client masonry and the server tag page can each render it.
  */
-/** The three glyphs a gallery tile always offers; the rest live behind "+".
- *  Three fits beside a truncated name even in a 2-column mobile grid. */
-const PINNED_REACTIONS: readonly ReactionEmoji[] = ["♥", "✧", "★"];
+/** The three emoji a gallery tile always offers (❤️ 😂 😮 — the palette's lead);
+ *  the rest live behind "+". Three fits beside a truncated name even in a
+ *  2-column mobile grid. Derived, never retyped: the heart's variation selector
+ *  must match the stored string exactly. */
+const PINNED_REACTIONS: readonly ReactionEmoji[] = GENERAL_REACTIONS.slice(0, 3);
 
 export function ImageTile({
   tile,
@@ -51,7 +54,7 @@ export function ImageTile({
    *  where the character page IS the shelf. */
   origin?: ImageOrigin;
   /** Opt-in (gallery only): renders art-link + ReactionBar footer and drops the
-   *  passive ♥ pill. Absent = the original passive tile (tag page, profile). */
+   *  passive total pill. Absent = the original passive tile (tag page, profile). */
   quickReact?: {
     counts: ReactionBarProps["counts"];
     mine: ReactionBarProps["mine"];
@@ -80,7 +83,7 @@ export function ImageTile({
       />
       {/* Attribution: the character's name, revealed on hover AND keyboard focus
           (touch has neither — the image page names the character there). Right-
-          padded so it never collides with the passive ♥ pill bottom-right. */}
+          padded so it never collides with the passive total pill bottom-right. */}
       {name ? (
         <span
           className={`pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent pl-2 pr-16 pt-6 text-[11px] font-medium text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 pb-1.5`}
@@ -88,15 +91,14 @@ export function ImageTile({
           <span className="block truncate">{name}</span>
         </span>
       ) : null}
-      {/* §1a: the ♥ count is a passive overlay pinned bottom-RIGHT. On quick-
-          react tiles the bar's own pills replace the ♥ total. No 18+ badge: the
+      {/* §1a: the reaction total is a passive overlay pinned bottom-RIGHT. On
+          quick-react tiles the bar's own pills replace it. No 18+ badge: the
           platform is 18+ by construction. */}
       {!quickReact && tile.reactionCount > 0 ? (
-        // One text node, not "♥ " + {count}: React splits an interpolation with
-        // comment markers, which a screen reader reads as two fragments.
-        <span className="pointer-events-none absolute bottom-1.5 right-1.5 rounded-full border border-border/60 bg-background/80 px-2.5 py-[3px] text-[10.5px] tabular-nums text-foreground/90 backdrop-blur">
-          {`♥ ${tile.reactionCount}`}
-        </span>
+        <ReactionCount
+          count={tile.reactionCount}
+          className="pointer-events-none absolute bottom-1.5 right-1.5 rounded-full border border-border/60 bg-background/80 px-2.5 py-[3px] text-[10.5px] text-foreground/90 backdrop-blur"
+        />
       ) : null}
     </Link>
   );
