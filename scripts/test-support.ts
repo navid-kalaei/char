@@ -61,20 +61,28 @@ export function ensureDatabaseUrl(): void {
  * overrides for a suite that exercises the off path — and pass a VALUE, never
  * `delete process.env.X`, which is now a throw rather than "the default".
  */
-export function setTestModerationConfig(
-  overrides: {
-    publishScreen?: "on" | "off";
-    imageScreen?: "on" | "off";
-    cardScreen?: "on" | "off";
-    policy?: string;
-    chatChunks?: number;
-  } = {},
-): void {
-  process.env.CHAR_PUBLISH_SCREEN = overrides.publishScreen ?? "on";
-  process.env.CHAR_IMAGE_SCREEN = overrides.imageScreen ?? "on";
-  process.env.CHAR_CARD_SCREEN = overrides.cardScreen ?? "on";
-  process.env.CHAR_MODERATION_POLICY = overrides.policy ?? "config/moderation-policy.yaml";
-  process.env.CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS = String(overrides.chatChunks ?? 12);
+export function setTestModerationConfig(overrides: ModerationOverrides = {}): void {
+  Object.assign(process.env, testModerationEnv(overrides));
+}
+
+type ModerationOverrides = {
+  publishScreen?: "on" | "off";
+  imageScreen?: "on" | "off";
+  cardScreen?: "on" | "off";
+  policy?: string;
+  chatChunks?: number;
+};
+
+/** The same posture as a plain env map — for a BOOTED server's child env
+ *  (scripts/lib/visual-server.ts), where mutating process.env is the wrong tool. */
+export function testModerationEnv(overrides: ModerationOverrides = {}): Record<string, string> {
+  return {
+    CHAR_PUBLISH_SCREEN: overrides.publishScreen ?? "on",
+    CHAR_IMAGE_SCREEN: overrides.imageScreen ?? "on",
+    CHAR_CARD_SCREEN: overrides.cardScreen ?? "on",
+    CHAR_MODERATION_POLICY: overrides.policy ?? "config/moderation-policy.yaml",
+    CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS: String(overrides.chatChunks ?? 12),
+  };
 }
 
 function readFileOr(fallback: string, path: string): string {
