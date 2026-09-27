@@ -206,13 +206,13 @@ describe("zen reading surface (audit Z5/Z6/A4)", () => {
     expect(document.documentElement.hasAttribute("data-zen")).toBe(false);
   });
 
-  it("a reply's avatar opens the character sheet", async () => {
+  it.each(["row-avatar", "row-name"])("a reply's %s opens the character sheet", async (testId) => {
     renderRoom();
-    const [avatar] = await waitFor(() => screen.getAllByTestId("row-avatar"));
-    if (!avatar) throw new Error("no reply avatar");
-    expect(avatar).toHaveAccessibleName(`${NAME} — view character sheet`);
+    const [door] = await waitFor(() => screen.getAllByTestId(testId));
+    if (!door) throw new Error(`no ${testId}`);
+    expect(door).toHaveAccessibleName(`${NAME} — view character sheet`);
     expect(sheet()).not.toBeInTheDocument();
-    fireEvent.click(avatar);
+    fireEvent.click(door);
     await waitFor(() => expect(sheet()).toBeInTheDocument());
   });
 

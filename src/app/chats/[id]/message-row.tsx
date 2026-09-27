@@ -448,9 +448,16 @@ export function MessageRow({
         {...swipeGesture}
       >
         <div className={cn("flex items-baseline gap-2", ZEN_FADE_LABEL)}>
-          <span className={MESSAGE_SPEAKER_TEXT}>
+          <button
+            type="button"
+            onClick={onOpenSheet}
+            disabled={!onOpenSheet}
+            aria-label={`${characterName} — view character sheet`}
+            data-testid="row-name"
+            className={cn(MESSAGE_SPEAKER_TEXT, "text-left enabled:hover:underline")}
+          >
             {characterName}
-          </span>
+          </button>
           {/* suppressHydrationWarning: relative time drifts between SSR and hydration */}
           {message.at ? (
             <span suppressHydrationWarning className={cn("text-muted-foreground", MESSAGE_META_TEXT)}>
