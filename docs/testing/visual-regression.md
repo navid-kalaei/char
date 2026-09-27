@@ -239,8 +239,8 @@ await server.stop();                          // SIGTERM the process group, SIGK
   reaps the process group. Ctrl-C, SIGTERM or a crash in the caller also kills the
   group, so nothing is left on the port.
 - **Log:** `.visual/logs/server-<port>.log` (gitignored with `.visual/`).
-- **`extraEnv` wins over the pinned map.** It is how 3b adds `CHAR_FAKE_NOW` and
-  how 6b boots a second instance with the fakes off. To switch a flag OFF, pass
+- **`extraEnv` wins over the pinned map.** It is how 6b boots a second instance
+  with the fakes off (and the display clock too: `CHAR_FAKE_NOW: ""`). To switch a flag OFF, pass
   `""`; never omit it, because an absent key falls back to `.env.local`.
   `stripeWebhookSecret` sets `STRIPE_WEBHOOK_SECRET` for a `stripe listen` session.
 - `CHAR_BASE=<url>` makes the seed reuse an existing server instead of booting
@@ -282,15 +282,18 @@ effect.
 | `STRIPE_WEBHOOK_SECRET` | the caller's, else inherited | pinned when passed | for `stripe listen` |
 | `CHAR_VISUAL_SERVER` | `1` | pinned, **proved** | `next.config.mjs` → `devIndicators: false`, so no "N" badge. Positive control: the same server with `""` shows the 36×36 badge. |
 | `CHAR_BLOB_DIR` | `.visual/blobs` | pinned, **proved** | §4.3 image storage |
+| `CHAR_FAKE_NOW` | `VISUAL_DISPLAY_NOW` = `2026-09-15T12:00:00Z` | pinned, **proved** | the display clock (§4.4). Positive control: the same pages with `""` render "Sep 12" where the pin renders "3d ago" |
+| `TZ` | `UTC` | pinned, **proved** | server-rendered dates format in the PROCESS zone: unpinned, this Mac rendered the `00:00Z` anchor as "Sep 4". Pinned: "Sep 5" |
 | `BETTER_AUTH_SECRET`, `CHAR_SECRETS_KEY` | from `.env.local` | inherited, harmless | needed to boot; CI generates throwaway ones |
 | `SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_DSN`, `GLITCHTIP_API_TOKEN` | from `.env.local` | inherited, harmless | errors go to local GlitchTip; nothing rendered |
 | `OPENROUTER_MANAGED_KEY`, `ANTHROPIC_API_KEY` | from `.env.local` | inherited, harmless | unused under the fakes; 6b's real instance needs them |
 | `EMAIL_FROM`, `POSTGRES_PASSWORD`, `PUBLIC_LIBRARY_USER_ID`, `CHAR_NATIVE_*`, `CHAR_ADMIN_*`, `CHAR_TEST_CHARACTER_ID`, `CF_ACCESS_*`, `NEXT_PUBLIC_POSTHOG_HOST`, `CHAR_CREATOR_BUILD_MAX_CONCURRENT` | from `.env.local` | inherited, harmless | no effect on render or outbound traffic (unread by `src/`, compose-only, script-only, or inert without their pair) |
 
-The two test seams are dev-only. `CHAR_BLOB_DIR` only re-roots the local
-fallback, which already refuses to run under `NODE_ENV=production`, and the
-dev indicator never renders in a production build. `check:env` refuses both
-variables in a prod env file. `next.config.mjs` imports
+The three test seams are dev-only. `CHAR_BLOB_DIR` only re-roots the local
+fallback, which already refuses to run under `NODE_ENV=production`; the
+dev indicator never renders in a production build; `displayNowMs()` ignores
+`CHAR_FAKE_NOW` under `NODE_ENV=production`. `check:env` refuses all three
+variables in a prod env file (pinned by `npm run test:visual-server`). `next.config.mjs` imports
 `src/lib/env-flags.ts` only when `CHAR_VISUAL_SERVER` is present, so no other
 boot pays for the `.ts` import. (Node prints a `MODULE_TYPELESS_PACKAGE_JSON`
 warning for it; it appears in the visual server's log only.)
@@ -301,12 +304,13 @@ warning for it; it appears in the visual server's log only.)
 | --- | --- | --- |
 | `CHAR_FAKE_INFERENCE` | `1` | `src/lib/billing/fake-inference.ts` — fakes **only** the provider HTTP response. Its `DEFAULTS.reply` is a fixed string ("*(fake-inference reply)* This is a synthetic response…"), so chat transcripts are byte-identical run to run. Billing, ledger and token math stay real. |
 | `CHAR_FAKE_IMAGE` | `1` | `src/lib/images/render.ts:80`. **The seam already exists — no `page.route()` interception is needed.** It returns a 1×1 PNG with unique trailing bytes per call (`fakeRender`, line 98): the *hash* differs so R2 keys don't alias, but the *rendered pixels* are identical, so a generated image is visually deterministic. |
+| `CHAR_FAKE_NOW` | `2026-09-15T12:00:00Z` (pinned by the helper, §4.1) | The **display clock** — `displayNowMs()` in `src/lib/now.ts`. It moves only what a page RENDERS against "now": relative labels, render-time windows, trending, "member for N days" (§4.4 lists every site). Business logic stays on `nowMs()`, the real clock. Blank = unset; a non-blank value that is not a full ISO instant with a zone **throws**, so a typo cannot silently unpin a baseline. |
 | `CHAR_FAKE_EXTRACTION` | unset | Leave real-shaped; the memory panel's contents come from seed data, not from a live extraction. |
 | `DISCORD_GUILD_ID` | **`""`** (pinned by the helper, §4.1) | `getDiscordOnlineCount()` (`lib/discord/discord-widget.ts:23`) does a **live fetch to discord.com on every page render** and its count appears in the footer (`app-footer.tsx:244`) and the sidebar (`app-nav.tsx:1152`) of *every* page. Blank → returns `null` → both render nothing. This is a config fix, not a mask. |
 | `STRIPE_SECRET_KEY` / `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | **test-mode keys** (`sk_test_…` / `pk_test_…`) | `/settings/billing` mounts the real Payment Element. Test mode only; per CLAUDE.md, never post a raw card number — the flow specs use named test tokens. |
 | `SENTRY_DSN` or `CHAR_ALLOW_NO_OBSERVABILITY` | one of the two | `src/lib/observability-gate.ts` **refuses to boot** without a reachable DSN. The visual server always sets `CHAR_ALLOW_NO_OBSERVABILITY=1` (§4.1). That skips only the boot probe; an inherited DSN still reports. |
 
-All three `CHAR_FAKE_*` flags are triple-contained (`NODE_ENV !== "production"`
+Every `CHAR_FAKE_*` flag here is triple-contained (`NODE_ENV !== "production"`
 + default-off + `scripts/check-env.mjs` errors if they appear in a prod env
 file), so setting them here cannot leak.
 
@@ -326,8 +330,9 @@ running dev server or the dev database. Its in-process writes get the same
 pinned env as the server: `visualEnv()` is applied before `.env.local` loads. It
 writes **`.visual/fixtures.json`**, the manifest the crawler reads.
 `CHAR_BASE=<url>` reuses an existing visual server instead;
-`VISUAL_FIXTURE_PASSWORD` overrides the default dev password;
-`VISUAL_SEED_EPOCH=YYYY-MM-DD` pins the anchor (below).
+`VISUAL_FIXTURE_PASSWORD` overrides the default dev password. There is no
+epoch knob any more: the anchor derives from the pinned display instant, so a
+seed on any day writes the same timestamps (below).
 
 The three accounts, and what each is for:
 
@@ -344,7 +349,8 @@ from there rather than hard-coding it).
 
 ```jsonc
 {
-  "anchor":      { "iso": "…", "epochMs": 0, "daysAgoAtSeed": 10 },
+  "displayNow":  { "iso": "2026-09-15T12:00:00.000Z", "epochMs": 1789473600000 },
+  "anchor":      { "iso": "2026-09-05T00:00:00.000Z", "epochMs": 1788566400000, "daysBeforeDisplay": 10 },
   "password":    "…",
   "accounts":    { "rich": { "email", "handle", "userRef", "profileUrl" },
                    "admin": { …, "totpSecret", "backupCodes" } },
@@ -383,14 +389,32 @@ constraint dropped. Those live in the manifest instead.
 
 **How each determinism rule is met, and what it cost:**
 
-- **≥8-day-old rows.** Everything is stamped at `ANCHOR` — UTC midnight, 10 days
-  back. `formatRelativeTime` falls through to a fixed `toLocaleDateString` past 7
-  days, so the fixtures render an absolute date with zero masking. The app's own
-  stores stamp `Date.now()`, so `backdate()` is one sweep at the end that
-  rewrites them — including rows written as a side effect of a publish, which is
-  exactly why it is a sweep and not a parameter. **Verified:** the newest
-  timestamp across every fixture-owned table is the anchor, to the millisecond,
-  and no page renders a relative string (checked across 29 rendered pages).
+- **Anchored to the display instant, not to today (session 3b).** `ANCHOR` is
+  UTC midnight 10 days before `VISUAL_DISPLAY_NOW`: `2026-09-05T00:00Z`, on
+  every run, whatever the date. `formatRelativeTime` falls through to a fixed
+  `toLocaleDateString` past 7 days, so most rows render an absolute date. The
+  app's own stores stamp `Date.now()`, so `backdate()` is one sweep at the end
+  that rewrites them — including rows written as a side effect of a publish,
+  which is exactly why it is a sweep and not a parameter.
+- **A few rows inside each window, on purpose (`spreadRecent()`).** Measured
+  from the display instant, so every window-relative view renders POPULATED and
+  stable:
+
+  | view | rows | renders |
+  | --- | --- | --- |
+  | `/inbox` | the two `commented` notifications + their comments at −2d | "This week" (2) and "Earlier" (the reactions) |
+  | `/chats` | the "Dockside" thread's messages at −3d | "3d ago" |
+  | `/settings/billing` | debits by `ref_id` at −1d, −3d, −9d, −20d (+ two at the anchor) | 5 points on the 30-day chart |
+  | `/i?sort=trending` | 3 image reactions (admin ×2, empty ×1) at −2d | plate 1 (2), plate 2 (1), then the rest |
+  | `/s?time=week` | the story published −2d | the story, "2d ago" |
+  | `/admin/analytics` | 3 analytics events + 1 usage row per day, −1d … −40d | 7d ⊂ 30d ⊂ 90d, all populated and different (13k / 55k / 80k tokens) |
+  | `/i`, `/i?sort=new` | gallery `published_at` one minute apart after the anchor, plate 1 newest | a TOTAL order — see below |
+
+  The gallery row is a determinism fix, not a window: `backdate()` put all 26
+  images at one instant, so every `published_at DESC` sort fell to heap order,
+  and a reseed's UPDATEs reshuffled it (measured: two reseeded renders of
+  `/i?sort=trending` swapped tiles 4 and 5). Keyed on the source image's fixed
+  short id, so it survives `--reset`.
 - **One-member spotlight pool.** `(discover)/page.tsx` prefers the FEATURED pool
   over the whole catalog, so the seed sets `featured_at` on exactly one live SFW
   published character and **clears it on every other catalog row** (it reports how
@@ -443,9 +467,9 @@ uses `wipeTestFootprint()` (the ONE delete list) for its own `--reset`, with
    database, not just the fixtures. **Closed by session 3a:** the program has its
    own database (below), so those pages render only the fixtures, plus whatever
    throwaway flow users a later session creates in it.
-2. Re-seeding on a LATER day moves the anchor, so the absolute dates the pages
-   render move with it. A reseed and a baseline refresh go together. Pin
-   `VISUAL_SEED_EPOCH` to reproduce an exact past seed.
+2. ~~Re-seeding on a LATER day moves the anchor.~~ **Closed by session 3b:** the
+   anchor derives from the pinned display instant, so a reseed on any day writes
+   the same timestamps.
 
 ### Database and image storage (session 3a)
 
@@ -535,6 +559,30 @@ Applied to every context, in both the crawl and the assertion suite — they mus
   on the page being captured, then `document.fonts.ready`.
 - `fullPage: true` for page-level captures. These are layout regressions; the
   fold is not the interesting part.
+- **The display clock, both halves (session 3b).**
+  - *Server:* the helper pins `CHAR_FAKE_NOW` (§4.2) and `TZ=UTC` (§4.1).
+  - *Browser:* every context calls
+    `await page.clock.setFixedTime(manifest.displayNow.iso)` **before the first
+    navigation** (Playwright `page.clock`: `Date` is frozen, timers keep
+    running). The client-only reads the server pin cannot reach — the spend
+    chart's day axis (`spend-overview.tsx`), `admin-billing.tsx`'s chart,
+    `usage-filters.ts` presets, the redeem-card countdown (frozen at
+    `retrySec`), the admin users table's "x ago", `char-models-view.tsx`,
+    promo `codes-panel.tsx`, and every client `formatRelativeTime`
+    (message rows, history dropdown, sidebar images, studio pill + home) —
+    render against the same instant, and SSR matches hydration.
+    (`studio-home.tsx:163` has no `suppressHydrationWarning`; it only matches
+    because both halves are pinned.)
+  - Pin `timezoneId: 'UTC'` in the Playwright config too (§6), so the browser
+    agrees with the server's `TZ`.
+- **Capture global aggregates on a freshly reseeded database.** Every migrated
+  window is `>= instant − N` with no upper bound, and a row written LATER on the
+  real clock (a flow user's debit, a reaction, a view, an analytics event, a
+  moderation action) is after the instant, so it lands inside every window.
+  `/admin/analytics`, `/admin/billing`, `/s` and `/i` trending stay stable only
+  when captured after `npm run seed:visual` and before any flow writes. 5a
+  crawls first; 8's flow specs run after the crawl, or reseed before one. Such
+  rows render "just now" (a negative delta), which is stable.
 
 ### 4.5 What is *not* faked
 
@@ -555,7 +603,8 @@ Where a fix was available, it is a fix, not a mask.
 
 | hazard | fix |
 | --- | --- |
-| **Relative timestamps** — `formatRelativeTime` (`src/lib/relative-time.ts:13`) calls `Date.now()` directly, from **22 call sites** (`inbox`, `chats/(index)`, `chats/[id]/{message-row,history-dropdown}`, `characters/(index)/continue-strip`, `images/[ref]`, `(public)/{i,c}/…`, `components/{nav-images,studio/studio-home,studio/session-pill,community/comments}`, and 8 admin surfaces). There is **no shared component** to hook. | **Seed everything ≥8 days old.** Past 7 days the function falls through to `new Date(ts).toLocaleDateString(…, {month:"short", day:"numeric"})` — an absolute date that never changes. Zero masks, zero new code. (Playwright's `page.clock` does **not** help: most of these are *server*-rendered.) |
+| **Relative timestamps and render windows** — `formatRelativeTime` and every render-path "now" (§4.4). | **The display clock (session 3b).** Server reads go through `displayNowMs()`, pinned by `CHAR_FAKE_NOW`; browser reads through `page.clock.setFixedTime`. The seed anchors to the same instant. Zero masks. |
+| **"Member for N days"** (`admin/users/[userId]/user-activity.tsx`) and the **range-relative analytics bodies** (`admin/analytics/**`, 7/30/90d). | **Unmasked by session 3b** — both measure from the display instant, and the seed spreads analytics rows across 40 days before it. Measured: "On platform 70d", and the 7d/30d/90d bodies identical across a server restart and across reseeds. |
 | **Discover spotlight** rotates daily (`(discover)/page.tsx:314`). | Seed a one-member spotlight pool — §4.3. |
 | **Discord "N online"** in footer + sidebar, live network fetch. | Leave `DISCORD_GUILD_ID` unset — §4.2. |
 | **Online dots** in `/admin/users` (`page.tsx:203`, `ONLINE_WINDOW_MS`). | ~~Seed `lastActiveAt` in the far past~~ — **seeding is not enough, see the masked table below.** The seed still sets it to the anchor, which is the correct starting state; the crawl then overwrites it. |
@@ -573,13 +622,11 @@ convention for "this element is special to a tool".)
 | what | where | why it can't be seeded away |
 | --- | --- | --- |
 | Unread notification badge | `components/app-nav.tsx:295` (sidebar bell) and `:992` (mobile chrome) | `/inbox` calls `markAllRead()` in its own render (`(app)/inbox/page.tsx:69`), so the badge's value depends on **crawl order**. Crawling `/inbox` last (§2) fixes the ordering; the mask covers a re-run against an already-read inbox. |
-| "Member for N days" | `(app)/admin/users/[userId]/user-activity.tsx:77` — `Math.floor((nowMs() - createdAt) / MS_PER_DAY)` | Increments every calendar day against a fixed seed. Unfixable without a clock seam that doesn't exist. |
-| Range-relative analytics bodies | `(app)/admin/analytics/**` — `page.tsx:719` builds `{ from: new Date(nowMs() - days * MS_PER_DAY) }` | A `7d`/`30d`/`90d` window slides over fixed data, so the numbers and SVG chart geometry change daily. Mask the **chart/table body**, never the page chrome — the cards, tabs, axes and legends are exactly what must stay diffable. |
-| The **online dot + "last active"** cell, in `/admin/users` (`admin-users-table.tsx:332`, `:427`) and `/admin/users/[userId]` (`page.tsx:202`, `:228`) | `touchUser()` (`lib/auth/presence.ts:26`) is called from the session resolver on **every authenticated request** and writes `lastActiveAt = now()`, throttled to one write per user per minute. | **Seeding provably cannot fix it — measured, not argued.** The seed sets `lastActiveAt` to the anchor; after one signed-in crawl pass the fixture rows read `now()` again (confirmed by querying the column before and after a pass: `2026-08-16T00:00:00Z` → `2026-08-26T22:19:18Z`). The dot then flips green and the cell renders "Just now"/"3m ago", which drifts within a single crawl. There is no seam to disable presence, and the admin viewing the page is online *by definition* — it just made the request. Mask the dot and the cell; the rest of the row (name, email, ref, role, counts) stays diffable. |
+| The **online dot + "last active"** cell, in `/admin/users` (`admin-users-table.tsx:332`, `:427`) and `/admin/users/[userId]` (`page.tsx:202`, `:228`) | `touchUser()` (`lib/auth/presence.ts:26`) is called from the session resolver on **every authenticated request** and writes `lastActiveAt = now()`, throttled to one write per user per minute. | **Seeding provably cannot fix it — measured, not argued.** The seed sets `lastActiveAt` to the anchor; after one signed-in crawl pass the fixture rows read `now()` again (confirmed by querying the column before and after a pass: `2026-08-16T00:00:00Z` → `2026-08-26T22:19:18Z`). The dot then flips green and the cell renders "Just now"/"3m ago", which drifts within a single crawl. There is no seam to disable presence, and the admin viewing the page is online *by definition* — it just made the request. Mask the dot and the cell; the rest of the row (name, email, ref, role, counts) stays diffable. **Widened by session 3b** to the session-derived count: the "device · N active" text (`admin-users-table.tsx:434`) and the detail page's "Active sessions" field. It stays on the REAL clock (it compares real-clock `session.expiresAt` and drives the revoke control), and it grows with every crawl sign-in, because a reseed never resets `session` rows. Measured: 13 → 14 across two passes with no reseed. |
 
-That is the whole list. If a fifth entry is proposed later, the bar is what the
-fourth one had to clear: **prove** seeding can't fix it — with a query or a
-render, not an argument.
+That is the whole list: two entries, down from four. If a new entry is proposed
+later, the bar is what the presence one had to clear: **prove** seeding can't
+fix it — with a query or a render, not an argument.
 
 ---
 
@@ -613,7 +660,9 @@ The rules:
 Locale and timezone are pinned in the Playwright config (`locale: 'en-US'`,
 `timezoneId: 'UTC'`) — `formatRelativeTime`'s fallback calls
 `toLocaleDateString(undefined, …)` with the **runtime's** locale, so an
-unpinned locale would reformat every seeded date.
+unpinned locale would reformat every seeded date. The SERVER's zone is pinned
+separately (`TZ=UTC` in the visual-server helper, §4.1): server-rendered
+dates format in the process zone, not the browser's.
 
 ---
 
@@ -704,13 +753,17 @@ depends on someone remembering this list.
 | --- | --- | --- | --- |
 | 1 | ~~Seed satisfies §4.3~~ — **done** (`npm run seed:visual`). ≥8-day-old timestamps ✓, one-member spotlight pool ✓, `test:db-residue` green with the fixtures present ✓. `lastActiveAt` needed a mask instead — §5's fourth entry. | prompt 2, "DETERMINISM" | §4.3 |
 | 2 | Pin `@playwright/test` exact (no caret) and fill in both literals in §6 rule 1 | prompt 3, step 1 | §6 |
-| 3 | Add `data-visual="volatile"` to §5's **four** masked elements (the fourth — the online dot + last-active cell — landed with the seed script) | prompt 3, step 5 | §5 |
+| 3 | Add `data-visual="volatile"` to §5's masked elements: the unread badge, and the online dot + last-active cell + session count. (Session 3b removed the member-for and analytics-body masks, and widened the presence one to the "N active" count.) | 4a / 5a | §5 |
 | 4 | Wire `tests/**/*.ts` into typecheck + lint. (The `.gitignore` line for `.visual/` is already in — the seed writes its manifest there.) | prompt 3, step 9 | §7 |
 | 5 | Record the repo size before/after the first baseline commit, here in §7 | prompt 7, step 3 | §7 |
 | 6 | ~~One server helper + dedicated DB~~ — **done** (session 3a): `scripts/lib/visual-server.ts`, `char_visual`, `.visual/blobs`. | 3a | §4.1, §4.3 |
 | 7 | Billing surfaces render differently with and without Stripe test keys (§4.3 "Stripe in CI"). Choose one: blank the keys for every baseline run, or keep `/settings/billing` and the top-up sheet out of the CI gate. | 9a / 9b | §4.3, §6 |
 | 8 | The session-2 copies of `visual-rich` / `visual-empty` / `visual-admin` (and their content) still sit in the **dev** database, unused. Remove them only if the user wants to; the program never touches the dev DB. | user | §4.3 |
 | 9 | Generated images are the 1×1 fake PNG, so every avatar/thumb renders as a flat colour block. | 4a (real-shaped fake images) | §4.2 |
+| 10 | The crawl pins the browser clock: `page.clock.setFixedTime(manifest.displayNow.iso)` before the first navigation, plus `timezoneId: 'UTC'`, on every context. Capture global aggregates (`/admin/analytics`, `/admin/billing`, `/s` + `/i` trending) on a freshly reseeded DB, before any flow writes (§4.4). | 5a (and 8 for flow ordering) | §4.4 |
+| 11 | Presence may become deterministic: under the display clock, a user touched after the instant reads "online". Purge the fixtures' `session` rows and sign every account in before capture; if the dot, the last-active cell and the "N active" count then hold across two crawls, retire §5's presence mask. | 5a | §5 |
+| 12 | Discover's "Trending now" shelf renders its stable EMPTY state: it needs chat usage on a published card by ≥2 users within 3 days of the instant, and the fixtures have none. Seed it if a populated baseline is wanted. | 4a / 6a | §4.3 |
+| 13 | Still on the real clock with no fixture rows behind them, so they cannot drift today: the flow-playground "stale" label (`flow-playground.ts:541`, shared with the poll route), and the promo outstanding/active columns (`promo.ts`, `promo-admin.ts`, `wallet-analytics.ts:340`). A session that seeds flow runs moves the playground label behind a `now` parameter first. Promo is billing logic (D7): `promo.ts`'s offer/grant reads share the predicate the money path applies, so moving them is an escalation, not a default. | whoever seeds them | §4.4 |
 
 Cross-cutting reminders that live in the prompts rather than here: the capture
 must wait for **hydration** (§1) and pass `animations: 'disabled'` explicitly
@@ -797,3 +850,110 @@ needed for the boot (§4.2); the container runs with `--ipc=host` (§6).
 
 **Money.** $0: no provider spend, no Stripe API call.
 
+
+### 2026-09-27 · session 3b — display clock
+
+**Landed.**
+- `displayNowMs()` in `src/lib/now.ts`, the ONE display clock. `CHAR_FAKE_NOW=<ISO instant>` pins it.
+  - It is ignored under `NODE_ENV=production`.
+  - A blank value means unset.
+  - A non-blank value that is not a full ISO instant with a zone throws.
+  - `nowMs()` stays the real clock.
+- Containment:
+  - `check:env` refuses `CHAR_FAKE_NOW` in a prod env file;
+  - `.env.production.example` lists it among the dev-only flags;
+  - `npm run test:visual-server` (in `test:guards`) now pins the check:env refusal of all three visual seams, plus the helper's pin.
+- `scripts/lib/visual-server.ts` exports `VISUAL_DISPLAY_NOW = "2026-09-15T12:00:00Z"` (D4) and pins `CHAR_FAKE_NOW` to it, **and `TZ=UTC`** (see Discrepancies).
+- The seed anchors to the instant (`ANCHOR = 2026-09-05T00:00Z`), whatever the date. `VISUAL_SEED_EPOCH` is gone.
+  - `spreadRecent()` places a few keyed rows inside each window (§4.3 table).
+  - The gallery gets a total publish order.
+  - Admin analytics rows now span 40 days before the instant.
+  - The manifest gains `displayNow`; `anchor.daysAgoAtSeed` became `daysBeforeDisplay`.
+- Unit tests in `src/lib/now.test.ts` cover:
+  - pinned, empty/whitespace, garbage and production;
+  - `formatRelativeTime` giving "3d ago", an absolute date past 7 days, and "just now"/"now" for a row after the instant.
+- §5 masks: "member for N days" and the analytics bodies are **removed**. The presence mask is **widened** to the session count.
+
+**Migrated call sites** (each one only shapes what a page renders):
+- `lib/relative-time.ts` `formatRelativeTime`: its labels, from every call site.
+- `(app)/inbox/page.tsx` `weekAgo`: the "This week" / "Earlier" split. The rows are unfiltered and split in memory.
+- `chats/(index)/page.tsx` `now` prop: the client list's time filter (`arrangeChats` → `timeframeCutoff`).
+- `admin/users/[userId]/user-activity.tsx`: "On platform N d", a label.
+- `admin/users/page.tsx` `onlineSince`, and `[userId]/page.tsx` `fmtRelative` + the online badge: presence labels and the `?online=` list filter. The presence WRITE (`touchUser`) stays real.
+- `admin/analytics/page.tsx:833`, `ui.tsx` `rangeFromKey`, `charts.tsx` `fmtAgo`: the report range and its labels.
+- `(public)/s/page.tsx` `timeframeCutoff`, and `community/published-chats.ts` `storyIndexOrder`: the `/s` filter and trending order. The latter also feeds the OG card.
+- `community/gallery.ts` trending window: the `/i` ranking, plus `image-neighbourhood` and OG, which call the same function.
+- `community/moderation-queue.ts` `listAuditLog` window: the admin audit filter.
+- `(public)/(discover)/page.tsx` spotlight rotation: which hero renders.
+- `discover/discover-trending.ts`: SQL `now()` becomes a bound instant, read inside `unstable_cache` and never in the key. It is the shelf's ranking only.
+- `billing/spend-summary.ts` `getSpendSummary` + the `getPaymentsHistory` attempts window: SQL, bound. The only callers are the spend/payments API routes, user and admin.
+- `billing/wallet-analytics.ts` `getRiskCounts`, `getUserBreakdown`, `getPlatformStats` windows: SQL, bound. The only callers are the admin billing API routes; no money decision reads them.
+- `analytics/admin-analytics.ts` `AGE_CASE` → `ageCase()`: single-arg `age()` read `CURRENT_DATE`, so it now uses `age(<instant>::date, birthdate)`. It is a report bucket; the 18+ gate (`ageFromBirthdate`) is untouched.
+
+**Kept on the real clock, on purpose:**
+- `activeSessions`: it compares real-clock `session.expiresAt` and drives the revoke control. It was renamed from a `nowMs` local that shadowed the import.
+- `promo.ts` offers and grants: they share the money path's predicate, and D7 makes billing logic an escalation item. The planner's choice is also the only one allowed.
+- `promo-admin.ts` outstanding columns and `wallet-analytics.ts:340`: promo-adjacent, and no fixture has promos.
+- `provider-snapshots`: shared with a cron alert.
+- Host quarantine: routing state.
+- `flow-playground.ts:541` stale label: shared with the poll route; no fixture flow runs (open item 13).
+- `public-library.ts:107`: the welcome email, not a page.
+- `ageFromBirthdate`: the 18+ gate.
+- Every write stamp, reserve, TTL, rate limit, lease, queue, sweep, `recordView` and `markAllRead`.
+- The dead `analytics-events.ts` `topSearchTerms` (it has no caller).
+- **Client-only reads**, left for `page.clock` (§4.4): the spend chart, admin billing chart, usage presets, redeem countdown, admin users table, admin models, promo codes panel, and every client `formatRelativeTime`.
+
+**Measured.**
+- **Convergence.** After `--reset`, a second seed:
+  - leaves every fixture table identical as a row multiset: 906 data lines, zero diff;
+  - rewrites a byte-identical manifest.
+
+  The raw `pg_dump` differs only in physical row order, because `spreadRecent()`'s UPDATEs relocate tuples.
+- **Restart, no reseed** (pass A vs B). The pages were `/settings/billing`, the spend API, `/chats`, `/s?sort=trending`, `/s?time=week`, `/i?sort=trending`, `/admin/analytics` at 7d, 30d and 90d, `/admin/users/<ref>`, `/admin/users` and the admin stats API.
+  - The visible text of all 12 is identical, except `/admin/users`, where the session count went "13 active" → "14 active" (the widened mask).
+  - The two JSON APIs are byte-identical.
+  - Raw HTML differs only in framework noise, none of it clock-derived: per-request `sentry-trace`/`baggage` ids, the RSC build id, dev-compiled RSC row ids, and chunk `<script>` order.
+  - No epoch later than the instant, and no ISO date after it, appears in any render, except the masked `lastActiveAt` values `/admin/users` passes to its client table.
+- **Reseed between renders, `/inbox` included** (pass C vs D): the visible text is identical on all 13 pages except the same session count (23 → 25). Before the gallery total-order fix, `/i?sort=trending` also differed: tied tiles swapped after a reseed. It is fixed now.
+- **Populated.**
+  - `/inbox`: "This week" (2) plus "Earlier".
+  - `/chats`: "3d ago".
+  - Spend API: 5 days of points inside 30 days.
+  - `/i` trending: the two reacted plates lead.
+  - `/s?time=week`: the story, "2d ago".
+  - Analytics tokens: 13k / 55k / 80k for 7d / 30d / 90d, with the 7d axis starting 09-08.
+  - "On platform": 70d. The real clock would say 82d.
+- **Positive control** (the helper with `CHAR_FAKE_NOW: ""`): `/chats` renders "Sep 12" where the pin renders "3d ago", `/s?time=week` loses the story, and the spend API drops its 08-26 point.
+- **SQL rewrites, executed** (rule 15):
+  - `getSpendSummary`, `getPaymentsHistory` (`test:billing:spend`, 46 ✓);
+  - `getRiskCounts` (`test:billing:wallet`, 95 ✓);
+  - `getPlatformStats` / `getUserBreakdown` (`test:analytics`, 68 ✓, plus the stats API render);
+  - `ageCase()` (`test:analytics-demographics`, 24 ✓, every boundary);
+  - the trending shelf SQL: prepared and executed in psql with the bound instant, because `queryTrending` swallows errors, so a render could not prove it.
+
+  No EXPLAIN was needed: the predicate shape is unchanged, the same column against a bound value instead of `now()`.
+- **Gates.** `npm run typecheck`, `npm run lint`, `npm test` (168 files, 1594 ✓) and `npm run test:guards` are green, and `test:db-residue` is green against both databases. `check:env` on the local `.env.production` still shows only the 5 pre-existing moderation errors, with `CHAR_FAKE_NOW` OK.
+- **What the restart diff does NOT prove.** Two renders on the same day would also match with an unmigrated `Date.now()`. The claim that renders don't depend on the calendar date rests on the grep sweep behind the call-site list above (JS `Date.now()`/`nowMs()`/`new Date()` plus SQL `now()`/`CURRENT_DATE`/`age()`, over every page and loader) and on the positive control. No run happened on a second calendar day.
+
+**Assumptions (decided, not asked).**
+- The presence online window moved to the display clock (the presence write did not). Under the pin, every user touched after the instant reads "online", which could make the dot deterministic once 5a signs every account in (open item 11). It stays masked until then.
+- The gallery total order (a determinism fix the reseed diff exposed) is in scope as "seed spreads rows on purpose".
+- `TZ=UTC` is pinned on the server, not only in Playwright.
+- `docs/operations/deployment.md` was not edited. Like `CHAR_BLOB_DIR`/`CHAR_VISUAL_SERVER` in 3a, the dev-only flag is documented in `.env.production.example`'s dev list and refused by `check:env`, and the deployment doc has no general dev-flag list to extend.
+- The verification script is scratch (`.visual/verify-clock.ts`, gitignored). 5a's crawl replaces it.
+
+**Discrepancies found (code beats docs).**
+- **Server-rendered dates used the process zone.** §6 pinned only the browser's `timezoneId`. On this Mac the 00:00Z anchor rendered "Sep 4" in `/chats`. Fixed by `TZ=UTC` in the helper.
+- **Gallery sort ties.** All 26 gallery images shared one `published_at`, so `new` and trending's tiebreak fell to heap order.
+- **`env-contract.test.ts` was red on arrival.** `CHAR_BLOB_DIR` (3a) was undocumented and unforwarded. Fixed: documented in the dev list, and allowlisted as `NOT_FORWARDED`, dev-only.
+- **`test:analytics-demographics` was red on arrival.** Its user insert lacked the now-required `short_id`. Fixed with `newPublicId()`.
+- The prompt counted ~143 raw `Date.now()` calls in 72 files. Most are business logic; the display-relevant set is the list above.
+- The prompt listed "member for N days" under `/admin/users/<ref>`. It renders as "On platform N d" on the Activity tab, in the RSC payload.
+
+**Next session must know.**
+- 5a pins `page.clock.setFixedTime(manifest.displayNow.iso)` plus `timezoneId: 'UTC'` on every context, before navigation. It captures global aggregates on a freshly reseeded DB (open item 10).
+- Boot with the helper and never override `CHAR_FAKE_NOW`, except with `""` for 6b's real-content instance.
+- Rows a flow writes land "just now" and inside every window, so reseed before any baseline capture.
+- `session` rows are never reset by the seed (the widened presence mask; open item 11).
+
+**Money.** $0: no provider spend, no Stripe API call.
