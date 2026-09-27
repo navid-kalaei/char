@@ -18,12 +18,16 @@
 //                   what populate /admin/moderation.
 //
 // ── The four determinism rules (§4.3) and how each is met ────────────────────
-//  a. Every seeded row is stamped at an ABSOLUTE time ≥ 8 days before the run
-//     (`ANCHOR`). `formatRelativeTime` falls through to a fixed
-//     `toLocaleDateString` past 7 days, so an old row renders a date that never
-//     changes — no clock seam, no mask. Rows written through the app's stores
-//     stamp `Date.now()` themselves; `backdate()` is the ONE sweep that rewrites
-//     them afterwards, and it is also what makes a re-run converge.
+//  a. Every seeded row is stamped at an ABSOLUTE time relative to the program's
+//     ONE display instant (`VISUAL_DISPLAY_NOW`, which the visual server pins as
+//     CHAR_FAKE_NOW — src/lib/now.ts displayNowMs). Most rows sit at `ANCHOR`,
+//     10+ days before it, so `formatRelativeTime` renders a fixed date; a FEW are
+//     spread inside each render window on purpose (`spreadRecent()`), so "This
+//     week", "3d ago", the spend chart, trending and the 7/30/90-day analytics
+//     render populated. Neither depends on the day the seed runs. Rows written
+//     through the app's stores stamp `Date.now()` themselves; `backdate()` +
+//     `spreadRecent()` are the sweeps that rewrite them afterwards, and they are
+//     also what makes a re-run converge.
 //  b. Exactly ONE published character carries `featured_at`. Discover's
 //     spotlight prefers the featured pool ((discover)/page.tsx), so a one-member
 //     pool makes `floor(now / MS_PER_DAY) % len` always 0 and the `/` hero stops
@@ -62,6 +66,7 @@ import { ensureDatabaseUrl, loadEnvFile } from "./test-support.ts";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 import {
   VISUAL_BLOB_DIR,
+  VISUAL_DISPLAY_NOW,
   VISUAL_PORT,
   ensureVisualDatabase,
   startVisualServer,
@@ -238,30 +243,23 @@ const fixedId = (kind: string, i: number): string => {
 };
 
 // ── The clock anchor (determinism rule a) ────────────────────────────────────
-// UTC midnight, ANCHOR_DAYS_AGO days back — an absolute instant, stable for the
-// whole run and for any re-run on the same day. 10 days clears
-// formatRelativeTime's 7-day relative window with margin, and keeps the
-// analytics rows (spread further back) inside /admin/analytics' default 30-day
-// range so its cards and tables render populated rather than empty.
-//
-// Pin it with VISUAL_SEED_EPOCH=YYYY-MM-DD to reproduce an exact past seed.
-// Re-seeding on a LATER day shifts the rendered dates, so a reseed and a
-// baseline refresh go together — see visual-regression.md §4.3.
-const ANCHOR_DAYS_AGO = 10;
+// Derived from the display instant, never from today, so a reseed on any day
+// writes the same timestamps and every rendered date stays put
+// (visual-regression.md §4.3). UTC midnight, ANCHOR_DAYS_BEFORE days before the
+// instant: 10 clears formatRelativeTime's 7-day relative window with margin and
+// stays inside the 30-day spend and analytics windows.
+const DISPLAY_NOW_MS = Date.parse(VISUAL_DISPLAY_NOW);
+const ANCHOR_DAYS_BEFORE = 10;
 const ANCHOR = (() => {
-  const pin = process.env.VISUAL_SEED_EPOCH;
-  if (pin) {
-    const t = Date.parse(`${pin}T00:00:00Z`);
-    if (Number.isNaN(t)) throw new Error(`VISUAL_SEED_EPOCH must be YYYY-MM-DD, got ${pin}`);
-    return t;
-  }
-  const now = new Date();
-  const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  return midnight - ANCHOR_DAYS_AGO * MS_PER_DAY;
+  const d = new Date(DISPLAY_NOW_MS);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - ANCHOR_DAYS_BEFORE * MS_PER_DAY;
 })();
 
-/** `daysBack(3)` = three days before the anchor, i.e. 13 days ago. */
+/** `daysBack(3)` = three days before the anchor. */
 const daysBack = (n: number): number => ANCHOR - n * MS_PER_DAY;
+/** `beforeNow(2)` = two days before the DISPLAY instant — for the few rows
+ *  placed inside a render window on purpose (`spreadRecent()`). */
+const beforeNow = (n: number): number => DISPLAY_NOW_MS - n * MS_PER_DAY;
 /** The same instant as a Postgres timestamptz literal. */
 const ts = (ms: number): string => new Date(ms).toISOString();
 
@@ -593,11 +591,13 @@ const LONG_MESSAGE = [
 ].join("\n\n");
 
 // ── The manifest the crawler reads ──────────────────────────────────────────
-// No wall-clock field: a re-run must rewrite it byte-identically (the anchor
-// already names the seed day).
+// No wall-clock field: a re-run must rewrite it byte-identically.
 interface Manifest {
-  /** The absolute instant every seeded row is stamped at (determinism rule a). */
-  anchor: { iso: string; epochMs: number; daysAgoAtSeed: number };
+  /** The pinned display instant: the server renders against it (CHAR_FAKE_NOW),
+   *  and the crawl must pin the browser to it too (page.clock.setFixedTime). */
+  displayNow: { iso: string; epochMs: number };
+  /** The absolute instant most seeded rows are stamped at (determinism rule a). */
+  anchor: { iso: string; epochMs: number; daysBeforeDisplay: number };
   password: string;
   accounts: Record<
     string,
@@ -768,7 +768,8 @@ async function buildManifest(
   }
 
   return {
-    anchor: { iso: ts(ANCHOR), epochMs: ANCHOR, daysAgoAtSeed: ANCHOR_DAYS_AGO },
+    displayNow: { iso: ts(DISPLAY_NOW_MS), epochMs: DISPLAY_NOW_MS },
+    anchor: { iso: ts(ANCHOR), epochMs: ANCHOR, daysBeforeDisplay: ANCHOR_DAYS_BEFORE },
     password: PASSWORD,
     accounts,
     privateUrls: {
@@ -1049,6 +1050,7 @@ async function seedRich(richId: string, adminId: string, emptyId: string): Promi
   // real instance would show.
   const GALLERY_COUNT = 26;
   const galleryImageIds: string[] = [];
+  const galleryPublicIds: string[] = [];
   for (let i = 0; i < GALLERY_COUNT; i++) {
     const img = await seedImage({
       userId: richId,
@@ -1060,9 +1062,8 @@ async function seedRich(richId: string, adminId: string, emptyId: string): Promi
     });
     galleryImageIds.push(img.id);
     const res = await publishImage(richId, img.shortId);
-    if (!res.ok && res.code !== "already_published") {
-      throw new Error(`publishImage(${img.shortId}) failed: ${res.code}`);
-    }
+    if (!res.ok) throw new Error(`publishImage(${img.shortId}) failed: ${res.code}`);
+    galleryPublicIds.push(res.publicId);
   }
   log(`published: character, persona, story, ${GALLERY_COUNT} gallery images`);
 
@@ -1085,6 +1086,13 @@ async function seedRich(richId: string, adminId: string, emptyId: string): Promi
   // the id is `<publicId>:<seq>`, and seq 2 is the first reply in the frozen
   // transcript.
   await toggleReaction(adminId, { kind: "chat_message", id: `${pubStory.publicId}:2` }, "😮");
+  // Image reactions, so /i?sort=trending ranks by something: plate 1 gets two,
+  // plate 2 one. spreadRecent() moves them inside the 7-day trending window.
+  const [plate1, plate2] = galleryPublicIds;
+  if (!plate1 || !plate2) throw new Error("gallery images did not publish");
+  await toggleReaction(adminId, { kind: "image", id: plate1 }, "❤️");
+  await toggleReaction(emptyId, { kind: "image", id: plate1 }, "😮");
+  await toggleReaction(adminId, { kind: "image", id: plate2 }, "❤️");
   await toggleFavorite(richId, charTarget);
   await toggleFavorite(richId, storyTarget);
   await createComment(adminId, {
@@ -1385,20 +1393,21 @@ async function seedIdeas(richId: string): Promise<void> {
 
 // ── Admin-visible data ──────────────────────────────────────────────────────
 // /admin/analytics reads usage_event (spend/tokens) and analytics_event
-// (behaviour) through a range window that defaults to 30 days. The chart BODIES
-// are masked (§5 — the window slides over fixed data), but the cards, tabs and
-// axes around them are diffed, so they need real rows behind them.
+// (behaviour) through a 7/30/90-day range window measured from the DISPLAY
+// instant. One row set per day for ANALYTICS_DAYS days before it, so each range
+// renders populated AND different (7 days ⊂ 30 ⊂ 90), and nothing slides.
 async function seedAdminData(userIds: string[]): Promise<void> {
   const EVENTS = ["page_view", "message_sent", "composer_focused", "discover_searched"];
   const PATHS = ["/", "/chats", "/studio", "/c"];
   const analyticsRows = [];
   const usageRows = [];
-  for (let d = 0; d < 14; d++) {
+  const ANALYTICS_DAYS = 40;
+  for (let d = 1; d <= ANALYTICS_DAYS; d++) {
     for (const [i, userId] of userIds.entries()) {
       analyticsRows.push({
         id: crypto.randomUUID(),
         userId,
-        ts: ts(daysBack(d) + i * 3_600_000),
+        ts: ts(beforeNow(d) + i * 3_600_000),
         name: EVENTS[(d + i) % EVENTS.length] ?? "page_view",
         path: PATHS[(d + i) % PATHS.length] ?? "/",
         props: { seeded: "visual-fixture" },
@@ -1407,7 +1416,7 @@ async function seedAdminData(userIds: string[]): Promise<void> {
     usageRows.push({
       id: crypto.randomUUID(),
       userId: userIds[0] ?? "",
-      createdAt: ts(daysBack(d) + 7_200_000),
+      createdAt: ts(beforeNow(d) + 7_200_000),
       kind: "chat" as const,
       provider: "visual-fixture",
       model: "visual-fixture-model",
@@ -1423,7 +1432,7 @@ async function seedAdminData(userIds: string[]): Promise<void> {
   }
   await db.insert(analyticsEvent).values(analyticsRows).onConflictDoNothing();
   await db.insert(usageEvent).values(usageRows).onConflictDoNothing();
-  log(`admin: ${analyticsRows.length} analytics + ${usageRows.length} usage rows over 14 days`);
+  log(`admin: ${analyticsRows.length} analytics + ${usageRows.length} usage rows over ${ANALYTICS_DAYS} days`);
 }
 
 // ── Determinism sweeps ──────────────────────────────────────────────────────
@@ -1496,6 +1505,56 @@ async function backdate(ids: string[]): Promise<void> {
   ];
   for (const stmt of stmts) await db.execute(stmt);
   log(`backdated every fixture row to ${at}`);
+}
+
+/**
+ * Rule (a), second half: a FEW rows placed inside each render window, measured
+ * from the display instant, so the window-relative views render populated —
+ * and stable, because the instant is pinned. Runs after backdate(), which put
+ * everything at the anchor; every statement is keyed, so a re-run converges.
+ *
+ *   /inbox          the two `commented` notifications (and their comments) at
+ *                   −2d → "This week"; the two `reacted` stay at the anchor →
+ *                   "Earlier"
+ *   /chats          the "Dockside" thread's messages at −3d → "3d ago"
+ *   /settings/billing  debits spread −1d / −3d / −9d / −20d → several points
+ *                   on the 30-day spend chart
+ *   /i trending     the image reactions at −2d → inside the 7-day window
+ *   /s ?time=week   the story published −2d
+ *   /i              gallery images a minute apart (a total order, not a tie)
+ */
+async function spreadRecent(ids: string[]): Promise<void> {
+  const idList = sql`${sql.param(ids)}::text[]`;
+  const owned = sql`user_id = ANY(${idList})`;
+  const at = (d: number): string => ts(beforeNow(d));
+  const ms = beforeNow;
+  const debits: Array<[string, number]> = [
+    ["visual-fixture-chat-0", 1],
+    ["visual-fixture-chat-1", 3],
+    ["visual-fixture-image-0", 9],
+    ["visual-fixture-image-1", 20],
+  ];
+  const stmts = [
+    sql`UPDATE notification SET created_at = ${ms(2)}, last_actor_at = ${ms(2)}
+          WHERE ${owned} AND kind = 'commented'`,
+    sql`UPDATE comment SET created_at = ${ms(2)} WHERE ${owned}`,
+    sql`UPDATE chat_message SET at = ${ms(3)}
+          WHERE chat_id IN (SELECT id FROM chat WHERE ${owned} AND short_id = ${fixedId("chat", 1)})`,
+    sql`UPDATE chat SET updated_at = ${ms(3)} WHERE ${owned} AND short_id = ${fixedId("chat", 1)}`,
+    ...debits.map(([ref, d]) => sql`UPDATE wallet_ledger SET created_at = ${at(d)} WHERE ${owned} AND ref_id = ${ref}`),
+    sql`UPDATE reaction SET at = ${ms(2)} WHERE ${owned} AND target_kind = 'image'`,
+    sql`UPDATE published_chat SET published_at = ${ms(2)} WHERE publisher_user_id = ANY(${idList})`,
+    // A total order for the gallery: backdate() put all 26 at the same instant,
+    // so every `published_at DESC` sort (new, and trending's tiebreak) fell to
+    // heap order, which a reseed's UPDATEs reshuffle. One minute apart after
+    // the anchor, plate 1 newest, keyed on the source image's FIXED short id.
+    sql`UPDATE published_image pi SET published_at = ${ANCHOR} + o.rank * 60000
+          FROM (SELECT g.id, count(*) OVER () - row_number() OVER (ORDER BY g.short_id) AS rank
+                  FROM generated_image g WHERE ${owned} AND g.short_id LIKE 'visgimg%') o
+         WHERE pi.source_image_id = o.id`,
+  ];
+  for (const stmt of stmts) await db.execute(stmt);
+  log(`spread a few rows inside the render windows of ${VISUAL_DISPLAY_NOW}`);
 }
 
 /**
@@ -1591,6 +1650,7 @@ async function main(): Promise<void> {
 
     console.log("\nApplying the determinism sweeps");
     await backdate(ids);
+    await spreadRecent(ids);
     await pinSpotlight(rich.userId);
 
     const manifest = await buildManifest(rich.userId, twoFactor);
