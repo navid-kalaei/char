@@ -539,6 +539,9 @@ else OK(`CHAR_FAKE_EMAIL_LOG not set (correct for prod)`);
 if (set("CHAR_VISUAL_SERVER"))
   E(`CHAR_VISUAL_SERVER is set — dev/test-only visual-regression seam, must NEVER be set in production`);
 else OK(`CHAR_VISUAL_SERVER not set (correct for prod)`);
+if (set("CHAR_FAKE_NOW"))
+  E(`CHAR_FAKE_NOW is set — dev/test-only display-clock seam, must NEVER be set in production (it would pin every "3d ago", window and chart to a fixed instant)`);
+else OK(`CHAR_FAKE_NOW not set (correct for prod)`);
 if (set("CHAR_BLOB_DIR"))
   E(`CHAR_BLOB_DIR is set — dev/test-only local image-store seam, must NEVER be set in production (prod stores images in R2)`);
 else OK(`CHAR_BLOB_DIR not set (correct for prod)`);

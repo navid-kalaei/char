@@ -94,6 +94,7 @@ const NOT_FORWARDED = new Set([
   "CHAR_ALLOW_UNRESERVED_REASONING",
   "CHAR_PROMPT_INSPECTOR",
   "CHAR_ALLOW_NO_OBSERVABILITY", // observability boot gate opt-out — CI/emergency only
+  "CHAR_BLOB_DIR", // dev-only local image-store root (visual-regression); check:env refuses it in prod
 ]);
 
 // Reads that are legitimately undocumented in .env.production.example.
