@@ -44,7 +44,7 @@ export interface SwipeControl {
 
 /** The message body's type (audit Z2): one step larger and looser in zen. */
 const BODY_TEXT =
-  "text-[12.5px] leading-[1.6] lg:text-[13.5px] lg:leading-[1.7] zen:text-[14px] zen:leading-[1.7] zen:lg:text-[15px]";
+  "text-[12.5px] leading-[1.6] lg:text-[13.5px] lg:leading-[1.7] zen:text-[14px] zen:leading-[1.7] zen:lg:text-[15px] zen:2xl:text-[16px]";
 
 /** Zen fades the speaker label, timestamp and avatar (Z2) until the row is
  *  hovered or holds focus — the text is the surface, the attribution is not. */
@@ -425,8 +425,9 @@ export function MessageRow({
       className="group flex max-w-[92%] items-start gap-2.5 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none] lg:max-w-[88%] lg:gap-3 zen:max-w-full"
       {...longPress}
     >
-      {/* T3: at lg+ the portrait column already shows this face; name only. */}
-      <Avatar className={cn("mt-0.5 h-6 w-6 lg:hidden", ZEN_FADE_LABEL)}>
+      {/* T3: at lg+ the portrait column already shows this face; name only.
+          Zen hides that column, so the face returns to the row there. */}
+      <Avatar className={cn("mt-0.5 h-6 w-6 lg:hidden zen:lg:flex", ZEN_FADE_LABEL)}>
         <AvatarImage src={avatarPath} alt={characterName} />
         <AvatarFallback>{characterName.slice(0, 2).toUpperCase()}</AvatarFallback>
       </Avatar>

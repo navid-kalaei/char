@@ -216,6 +216,12 @@ describe("zen reading surface (audit Z5/Z6/A4)", () => {
     await waitFor(() => expect(sheet()).toBeInTheDocument());
   });
 
+  it("the strip names the persona — zen hides the 'Speaking as' hint row", async () => {
+    renderRoom({ personaName: "Mara" });
+    fireEvent.click(await waitFor(() => first("Zen mode")));
+    expect(await waitFor(() => screen.getByTestId("zen-name"))).toHaveTextContent(`${NAME} · as Mara`);
+  });
+
   it("the cinematic toggle is off by default, persists, and mounts the backdrop only inside zen", async () => {
     renderRoom();
     fireEvent.click(await waitFor(() => first("Zen mode")));

@@ -115,11 +115,13 @@ import {
  *  three stay one column. In rem, not ch: `ch` is the column's OWN font's
  *  "0" (the system font's is ~10px), and the text is 15px inside a row that
  *  also carries the avatar and gutter — measured at 1440, 36rem is ~70
- *  characters of body text per line. */
+ *  characters of body text per line. At 2xl the body steps to 16px
+ *  (message-row.tsx BODY_TEXT) and the measure widens with it, so the
+ *  character count holds: 36 × 16/15 ≈ 38rem. */
 /** K1: set by the first composer send; retires the keyboard hint in this browser. */
 const SENT_ONCE_KEY = "char.chat.sentOnce";
 
-const ZEN_MEASURE = "zen:max-w-[36rem]";
+const ZEN_MEASURE = "zen:max-w-[36rem] zen:2xl:max-w-[38rem]";
 
 /**
  * Zen's one strip of chrome (Z5, A4): name · the last reply's swipe pill ·
@@ -131,6 +133,7 @@ const ZEN_MEASURE = "zen:max-w-[36rem]";
  */
 function ZenStrip({
   name,
+  personaName,
   swipe,
   disabled,
   revealed,
@@ -140,6 +143,7 @@ function ZenStrip({
   onExit,
 }: {
   name: string;
+  personaName: string | null;
   swipe: SwipeControl | undefined;
   disabled: boolean;
   revealed: boolean;
@@ -168,6 +172,8 @@ function ZenStrip({
           className="min-w-0 flex-1 truncate text-left text-xs font-medium text-foreground/80 transition-colors hover:text-foreground"
         >
           {name}
+          {/* Zen hides the "Speaking as" hint row, so the persona rides here. */}
+          {personaName ? <span className="text-muted-foreground"> · as {personaName}</span> : null}
         </button>
         {swipe ? <SwipePill {...swipe} disabled={disabled} nextTitle="Next version (past the newest generates a new reply)" /> : null}
         <IconButton
@@ -1068,7 +1074,7 @@ export function ChatPanel({
             alt=""
             aria-hidden
             data-testid="zen-cinematic-backdrop"
-            className="pointer-events-none absolute inset-0 -z-10 h-full w-full scale-110 object-cover opacity-20 blur-2xl"
+            className="pointer-events-none absolute inset-0 -z-10 h-full w-full scale-110 object-cover opacity-30 blur-2xl"
           />
         ) : null}
         {/* Mobile art header: back + persona/memory/menu on the top scrim; the
@@ -1198,7 +1204,10 @@ export function ChatPanel({
           data-testid="slot-wrapper"
           className={cn(
             "relative flex min-h-0 flex-1 flex-col overflow-hidden",
-            openPanel !== null && "xl:pr-[340px]",
+            // Zen reflows from lg: its column is a fixed 36rem centred in
+            // empty space, so 1024−340 still fits — the normal room's lg
+            // column would not (L2), hence the two breakpoints.
+            openPanel !== null && "xl:pr-[340px] zen:lg:pr-[340px]",
           )}
         >
 
@@ -1340,6 +1349,7 @@ export function ChatPanel({
           {zen ? (
             <ZenStrip
               name={characterName}
+              personaName={personaName}
               swipe={swipePill}
               disabled={pending}
               revealed={!atBottom && !headerCollapsed}
