@@ -110,18 +110,19 @@ import {
 } from "@/lib/api-urls";
 
 /** "v3" or "v3 · Spicier rewrite" for the update banner. */
-/** Zen's reading measure (audit Z1): ~65–72 characters at the zen type size,
- *  centred. Shared by the transcript, its notices and the composer so the
- *  three stay one column. In rem, not ch: `ch` is the column's OWN font's
- *  "0" (the system font's is ~10px), and the text is 15px inside a row that
- *  also carries the avatar and gutter — measured at 1440, 36rem is ~70
- *  characters of body text per line. At 2xl the body steps to 16px
- *  (message-row.tsx BODY_TEXT) and the measure widens with it, so the
- *  character count holds: 36 × 16/15 ≈ 38rem. */
 /** K1: set by the first composer send; retires the keyboard hint in this browser. */
 const SENT_ONCE_KEY = "char.chat.sentOnce";
 
-const ZEN_MEASURE = "zen:max-w-[36rem] zen:2xl:max-w-[38rem]";
+/** The room's one reading column: transcript, notices and composer share it,
+ *  and it IS the line length — the message text itself is uncapped, so the
+ *  reply rail, user bubbles and composer all end where the text does.
+ *  42rem: the chat-app convention (ChatGPT/Claude sit at ~48rem with 16px
+ *  text; this is the same proportion at our 14px), ~85 characters a line.
+ *  Zen is a book, not a chat: 15px type with the avatar back in the row, at
+ *  a tighter ~70-character measure (audit Z1); its 2xl step to 16px widens
+ *  with it (36 × 16/15 ≈ 38rem). In rem, not ch: `ch` is the column's OWN
+ *  font's "0", not the body text's. */
+const MEASURE = "max-w-[42rem] zen:max-w-[36rem] zen:2xl:max-w-[38rem]";
 
 /**
  * Zen's one strip of chrome (Z5, A4): name · the last reply's swipe pill ·
@@ -161,7 +162,7 @@ function ZenStrip({
         revealed && "opacity-100",
       )}
     >
-      <div className={cn("flex h-10 w-full items-center gap-2", ZEN_MEASURE)}>
+      <div className={cn("flex h-10 w-full items-center gap-2", MEASURE)}>
         {/* Zen hides the header, so this is the sheet's only door in zen — the
             same `openSheet` the header name and About pill call. */}
         <button
@@ -1226,11 +1227,9 @@ export function ChatPanel({
             // zen:pt clears the strip at scroll 0 (plus the notch on phones).
             className="ph-no-capture flex-1 overflow-y-auto px-4 py-5 lg:px-6 zen:pt-[calc(3rem+env(safe-area-inset-top))]"
           >
-            {/* Line-length cap: full-width text on a wide monitor is unreadable.
-                Invisible at the mock's width (the column is narrower than the
-                cap there); centers the thread on big screens. Zen narrows it to
-                a book measure (Z1) and opens the row spacing (Z2). */}
-            <div className={cn("mx-auto w-full max-w-3xl space-y-4 lg:max-w-4xl", ZEN_MEASURE, "zen:space-y-6")}>
+            {/* The reading column (MEASURE): centred, and the line length.
+                Zen opens the row spacing (Z2). */}
+            <div className={cn("mx-auto w-full space-y-4", MEASURE, "zen:space-y-6")}>
             {messages.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 Say hi to {characterName} to start the conversation.
@@ -1375,7 +1374,7 @@ export function ChatPanel({
         </div>
 
         {/* Same width cap as the thread so the notices align with it. */}
-        <div className={cn("mx-auto w-full lg:max-w-4xl", ZEN_MEASURE)}>
+        <div className={cn("mx-auto w-full", MEASURE)}>
           {error ? (
             <ChatErrorBanner error={error} onRetry={canRetry ? retryReply : undefined} />
           ) : showCreditNotice ? (
@@ -1400,7 +1399,7 @@ export function ChatPanel({
           ) : null}
         </div>
 
-        {/* No border-t: a full-bleed hairline above a max-w-4xl composer reads as
+        {/* No border-t: a full-bleed hairline above a column-width composer reads as
             two stacked panels, and looked worse the wider the screen got. The
             transcript now fades into this strip instead (the gradient above), so
             the room stays one surface — the convention every mainstream chat UI
@@ -1410,7 +1409,7 @@ export function ChatPanel({
           {/* The border-t strip spans the column; the input itself stays at a
               comfortable width, aligned with the thread, on big screens. */}
           {/* relative: the context popover opens upward from this box. */}
-          <div className={cn("relative mx-auto w-full lg:max-w-4xl", ZEN_MEASURE)}>
+          <div className={cn("relative mx-auto w-full", MEASURE)}>
           <ContextPopover ctx={ctx} open={contextOpen} onClose={() => setContextOpen(false)} />
           {image.active ? (
             <>

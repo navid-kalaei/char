@@ -421,8 +421,9 @@ export function MessageRow({
 
   return (
     <div
-      // zen:max-w-full: the 70ch column IS the measure there (Z1).
-      className="group flex max-w-[92%] items-start gap-2.5 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none] lg:max-w-[88%] lg:gap-3 zen:max-w-full"
+      // No width cap: the room's column IS the measure (chat-panel MEASURE),
+      // so the reply fills it and ends where the user bubbles and composer do.
+      className="group flex items-start gap-2.5 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none] lg:gap-3"
       {...longPress}
     >
       {/* T3: at lg+ the portrait column already shows this face; name only.
