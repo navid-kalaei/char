@@ -42,7 +42,7 @@ Progress tracker — each session ticks its own box:
 
 - [x] 1. Program doc & decisions (2026-08-27)
 - [x] 2. Fixture accounts & seed script (2026-08-27)
-- [ ] 3a. Server helper & dedicated database
+- [x] 3a. Server helper & dedicated database (2026-09-27)
 - [ ] 3b. Display clock
 - [ ] 4a. Nondeterminism sweep & real-shaped fake images
 - [ ] 4b. Flow users, funding & contract update

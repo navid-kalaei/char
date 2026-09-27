@@ -209,31 +209,91 @@ is required for a comparable run.
 
 ### 4.1 The server
 
-**Never the running dev server.** Per CLAUDE.md's dev-server etiquette, the
-suite boots its own, copying the pattern in `scripts/e2e-smoke.mjs:118-142`:
+**One helper, every session:** `scripts/lib/visual-server.ts` (session 3a). The
+seed boots through it today; the crawl, the flow specs and the real-content pass
+boot through it later. **Never the running dev server**, and never a production
+build: `next start` sets `NODE_ENV=production`, which disables every
+`CHAR_FAKE_*` seam by design.
 
-```js
-spawn("npx", ["next", "dev", "-p", String(PORT)], {
-  env: {
-    ...process.env,
-    NEXT_DIST_DIR: ".next-visual",   // isolated build dir; /.next-*/ is gitignored
-    PORT: String(PORT),
-    TURNSTILE_SECRET_KEY: "",        // captcha off for headless sign-in
-    NEXT_PUBLIC_TURNSTILE_SITE_KEY: "",
-    AUTH_DISABLE_RATELIMIT: "1",     // 5 sign-ups/hour/IP would trip the crawl
-    …the flags below
-  },
-  detached: true, stdio: ["ignore", "pipe", "pipe"],
-});
+```ts
+import { ensureVisualDatabase, startVisualServer } from "../scripts/lib/visual-server.ts";
+
+await ensureVisualDatabase();                 // create char_visual if absent + npm run db:setup
+const server = await startVisualServer();     // → { base, port, logFile, stop() }
+// … capture against server.base …
+await server.stop();                          // SIGTERM the process group, SIGKILL after 10 s
 ```
 
-Port **3198** (`e2e-smoke` owns 3199), overridable via `VISUAL_PORT`.
-`NEXT_DIST_DIR=.next-visual` is already covered by the `/.next-*/` glob in
-`.gitignore`. Boot-wait: poll `/api/auth/get-session` until `status < 500`,
-exactly as `waitForServer()` does.
+- **Port 3210**, overridable with `VISUAL_PORT`. It sits in D11's 3200–3299 range,
+  which no other suite uses. (The 3198 this section used to name is shared by
+  `test:images`, `test:2fa` and the message-cap probe; 3186 is shared by
+  `test:community-notifications` and the studio live-fire.)
+- **`NEXT_DIST_DIR=.next-visual`, wiped before every boot.** It holds
+  `unstable_cache` data: Discover and story reaction totals are cached for 300 s,
+  so a stale dir renders pre-seed numbers. `/.next-*/` in `.gitignore` covers it.
+- **It refuses a busy port.** If anything already answers there, it throws rather
+  than capture against a server that was booted with other env.
+- **Boot-wait:** it polls `/api/auth/get-session` until `status < 500`, for up to
+  240 s. If the child exits first (for example, the moderation boot gate refusing
+  a bad value), it fails in seconds with the child's last output. Either way it
+  reaps the process group. Ctrl-C, SIGTERM or a crash in the caller also kills the
+  group, so nothing is left on the port.
+- **Log:** `.visual/logs/server-<port>.log` (gitignored with `.visual/`).
+- **`extraEnv` wins over the pinned map.** It is how 3b adds `CHAR_FAKE_NOW` and
+  how 6b boots a second instance with the fakes off. To switch a flag OFF, pass
+  `""`; never omit it, because an absent key falls back to `.env.local`.
+  `stripeWebhookSecret` sets `STRIPE_WEBHOOK_SECRET` for a `stripe listen` session.
+- `CHAR_BASE=<url>` makes the seed reuse an existing server instead of booting
+  one. It must itself have been started through `startVisualServer()`.
 
-`CHAR_BASE=<url>` skips the boot and runs against an existing server — inherited
-from `e2e-smoke.mjs`, useful for iterating, **never** for writing baselines.
+**Why an explicit `""` works:** `@next/env` only fills a key that is `undefined`
+in `process.env`, so a value the helper passes beats `.env.local`, empty string
+included. Each row below marked *proved* was verified by rendering, not by
+reading config (Session log, 2026-09-27).
+
+**The env table.** "Pinned" means the helper sets it. "Inherited, harmless" means
+it comes from `.env.local` (or is absent in CI) and has no rendered or outbound
+effect.
+
+| key | value | status | why |
+| --- | --- | --- | --- |
+| `DATABASE_URL` | `char_visual` (§4.3) | pinned, **proved** | the program's own DB; the dev DB is refused |
+| `NEXT_DIST_DIR`, `PORT` | `.next-visual`, 3210 | pinned | above |
+| `APP_URL`, `BETTER_AUTH_URL` | the visual base URL | pinned | Stripe return URLs and Better Auth's `baseURL` land on this server, not :3000 |
+| `CHAR_FAKE_INFERENCE`, `CHAR_FAKE_IMAGE` | `1` | pinned | §4.2 |
+| `TURNSTILE_SECRET_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | `""` | pinned, **proved** | no widget on `/login`; headless sign-in |
+| `AUTH_DISABLE_RATELIMIT` | `1` | pinned, **proved** | the seed's repeated sign-ins succeed |
+| `REQUIRE_EMAIL_VERIFICATION`, `NEXT_PUBLIC_REQUIRE_EMAIL_VERIFICATION` | `0` | pinned | flow users sign up and act immediately. Production sets `1`, so the signup form's verify-your-email copy is not what a visual baseline shows. |
+| `DISCORD_GUILD_ID` | `""` | pinned, **proved** | no live discord.com fetch, no "N online" in footer or sidebar |
+| `NEXT_PUBLIC_DISCORD_INVITE_URL` | `""` | pinned, **proved** | no `DiscordInviteModal`, and every Discord link, showcase and nudge is hidden too |
+| `NEXT_PUBLIC_DISCORD_AUTH_ENABLED`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | `0`, `""`, `""` | pinned, **proved** | no "Continue with Discord" button (production's example file ships it off too) |
+| `CHAR_GALLERY`, `CHAR_GALLERY_NAV_MIN` | `on`, `24` | pinned, **proved** | gallery on at the product threshold; the seed publishes 26 images, so the nav item shows |
+| `CHAR_STORIES_NAV_MIN` | `1` | pinned, **proved** | the seed publishes one story, so the Stories nav item shows |
+| `CHAR_PUBLISH_SCREEN`, `CHAR_IMAGE_SCREEN`, `CHAR_CARD_SCREEN` | `on` | pinned, **proved** | stated, not inherited (`.env.local` has publish `off`). The same posture as CI's DB job, imported from `testModerationEnv()` in `scripts/test-support.ts`. Faked under `CHAR_FAKE_INFERENCE`; `FAKE_SCREEN_*` markers choose verdicts. |
+| `CHAR_MODERATION_POLICY`, `CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS` | `config/moderation-policy.yaml`, `12` | pinned | same |
+| `NEXT_PUBLIC_POSTHOG_KEY` | `""` | pinned, **proved** | no analytics or replay traffic (the posthog-js chunk still loads from localhost; `window.posthog` is never set) |
+| `RESEND_API_KEY`, `CHAR_FAKE_EMAIL_LOG` | `""`, `.visual/mail.log` | pinned | no email leaves the box; the sink records recipient + subject |
+| `DISCORD_BILLING_WEBHOOK_URL` | `""` | pinned | a test-mode top-up must not post to a real Discord channel |
+| `NOWPAYMENTS_API_KEY`, `NOWPAYMENTS_IPN_SECRET` | `""` | pinned | no crypto rail button, no NOWPayments calls |
+| `CHAR_PROMPT_PLATFORM`, `LANGFUSE_*`, `CHAR_PROMPT_TEST_API_KEY` | `fake`, `""` | pinned | no trace traffic and no dependency on local Langfuse (D11; CI has none) |
+| `CHAR_HOST_HEALTH_INTERVAL_MS`, `CHAR_SNAPSHOT_INTERVAL_MS`, `CHAR_REALIZED_MARGIN_INTERVAL_MS`, `CHAR_PAYMENT_WATCH_INTERVAL_MS`, `CHAR_OBS_HEARTBEAT_INTERVAL_MS` | `0` | pinned | background sweeps that call providers, or rewrite catalog prices (cost-auto), 5–10 min after boot, which would be mid-crawl drift. The job workers the flows need (image, studio, creator, memory) stay on. |
+| `CHAR_ALLOW_NO_OBSERVABILITY` | `1` | pinned, always | a GlitchTip outage must not block a capture boot. It skips only the boot probe (`observability-gate.ts`), so an inherited `SENTRY_DSN` still reports. The gate's log line says "reporting is OFF"; that wording is generic. |
+| `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | passed through | pinned when set | throws if a key is set and is not `sk_test_…`/`pk_test_…`; absent is allowed (CI, D13). See §4.3 for what billing renders without them. |
+| `STRIPE_WEBHOOK_SECRET` | the caller's, else inherited | pinned when passed | for `stripe listen` |
+| `CHAR_VISUAL_SERVER` | `1` | pinned, **proved** | `next.config.mjs` → `devIndicators: false`, so no "N" badge. Positive control: the same server with `""` shows the 36×36 badge. |
+| `CHAR_BLOB_DIR` | `.visual/blobs` | pinned, **proved** | §4.3 image storage |
+| `BETTER_AUTH_SECRET`, `CHAR_SECRETS_KEY` | from `.env.local` | inherited, harmless | needed to boot; CI generates throwaway ones |
+| `SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_DSN`, `GLITCHTIP_API_TOKEN` | from `.env.local` | inherited, harmless | errors go to local GlitchTip; nothing rendered |
+| `OPENROUTER_MANAGED_KEY`, `ANTHROPIC_API_KEY` | from `.env.local` | inherited, harmless | unused under the fakes; 6b's real instance needs them |
+| `EMAIL_FROM`, `POSTGRES_PASSWORD`, `PUBLIC_LIBRARY_USER_ID`, `CHAR_NATIVE_*`, `CHAR_ADMIN_*`, `CHAR_TEST_CHARACTER_ID`, `CF_ACCESS_*`, `NEXT_PUBLIC_POSTHOG_HOST`, `CHAR_CREATOR_BUILD_MAX_CONCURRENT` | from `.env.local` | inherited, harmless | no effect on render or outbound traffic (unread by `src/`, compose-only, script-only, or inert without their pair) |
+
+The two test seams are dev-only. `CHAR_BLOB_DIR` only re-roots the local
+fallback, which already refuses to run under `NODE_ENV=production`, and the
+dev indicator never renders in a production build. `check:env` refuses both
+variables in a prod env file. `next.config.mjs` imports
+`src/lib/env-flags.ts` only when `CHAR_VISUAL_SERVER` is present, so no other
+boot pays for the `.ts` import. (Node prints a `MODULE_TYPELESS_PACKAGE_JSON`
+warning for it; it appears in the visual server's log only.)
 
 ### 4.2 Fakes and flags
 
@@ -242,9 +302,9 @@ from `e2e-smoke.mjs`, useful for iterating, **never** for writing baselines.
 | `CHAR_FAKE_INFERENCE` | `1` | `src/lib/billing/fake-inference.ts` — fakes **only** the provider HTTP response. Its `DEFAULTS.reply` is a fixed string ("*(fake-inference reply)* This is a synthetic response…"), so chat transcripts are byte-identical run to run. Billing, ledger and token math stay real. |
 | `CHAR_FAKE_IMAGE` | `1` | `src/lib/images/render.ts:80`. **The seam already exists — no `page.route()` interception is needed.** It returns a 1×1 PNG with unique trailing bytes per call (`fakeRender`, line 98): the *hash* differs so R2 keys don't alias, but the *rendered pixels* are identical, so a generated image is visually deterministic. |
 | `CHAR_FAKE_EXTRACTION` | unset | Leave real-shaped; the memory panel's contents come from seed data, not from a live extraction. |
-| `DISCORD_GUILD_ID` | **unset** | `getDiscordOnlineCount()` (`lib/discord/discord-widget.ts:23`) does a **live fetch to discord.com on every page render** and its count appears in the footer (`app-footer.tsx:244`) and the sidebar (`app-nav.tsx:1152`) of *every* page. Unset → returns `null` → both render nothing. This is a config fix, not a mask. |
+| `DISCORD_GUILD_ID` | **`""`** (pinned by the helper, §4.1) | `getDiscordOnlineCount()` (`lib/discord/discord-widget.ts:23`) does a **live fetch to discord.com on every page render** and its count appears in the footer (`app-footer.tsx:244`) and the sidebar (`app-nav.tsx:1152`) of *every* page. Blank → returns `null` → both render nothing. This is a config fix, not a mask. |
 | `STRIPE_SECRET_KEY` / `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | **test-mode keys** (`sk_test_…` / `pk_test_…`) | `/settings/billing` mounts the real Payment Element. Test mode only; per CLAUDE.md, never post a raw card number — the flow specs use named test tokens. |
-| `SENTRY_DSN` or `CHAR_ALLOW_NO_OBSERVABILITY` | one of the two | `src/lib/observability-gate.ts` **refuses to boot** without a reachable DSN. The visual server sets `CHAR_ALLOW_NO_OBSERVABILITY=1` unless `.env.local` already carries a working DSN. |
+| `SENTRY_DSN` or `CHAR_ALLOW_NO_OBSERVABILITY` | one of the two | `src/lib/observability-gate.ts` **refuses to boot** without a reachable DSN. The visual server always sets `CHAR_ALLOW_NO_OBSERVABILITY=1` (§4.1). That skips only the boot probe; an inherited DSN still reports. |
 
 All three `CHAR_FAKE_*` flags are triple-contained (`NODE_ENV !== "production"`
 + default-off + `scripts/check-env.mjs` errors if they appear in a prod env
@@ -260,9 +320,12 @@ npm run seed:visual              # create what's missing; a re-run is a no-op
 npm run seed:visual -- --reset   # wipe the fixtures' content and rebuild it
 ```
 
-It boots its OWN `next dev` (port 3186, `NEXT_DIST_DIR=.next-visualseed`) — never
-the running dev server — and writes **`.visual/fixtures.json`**, the manifest the
-crawler reads. `CHAR_BASE=<url>` reuses an existing server instead;
+It boots through the ONE visual server (§4.1: port 3210, `.next-visual`)
+against the program's OWN database, `char_visual` (below), and never touches the
+running dev server or the dev database. Its in-process writes get the same
+pinned env as the server: `visualEnv()` is applied before `.env.local` loads. It
+writes **`.visual/fixtures.json`**, the manifest the crawler reads.
+`CHAR_BASE=<url>` reuses an existing visual server instead;
 `VISUAL_FIXTURE_PASSWORD` overrides the default dev password;
 `VISUAL_SEED_EPOCH=YYYY-MM-DD` pins the anchor (below).
 
@@ -377,13 +440,76 @@ uses `wipeTestFootprint()` (the ONE delete list) for its own `--reset`, with
 **Two honest limits, recorded rather than papered over:**
 
 1. `/admin/users`, `/admin/analytics` and `/admin/moderation` render the WHOLE
-   database, not just the fixtures. On a developer's box they are dominated by
-   pre-existing dev accounts, and those drift. The fixtures guarantee those pages
-   render *populated*; a fully stable admin baseline wants a dedicated database,
-   which is a Phase-3/CI concern (session 7), not a seeding one.
+   database, not just the fixtures. **Closed by session 3a:** the program has its
+   own database (below), so those pages render only the fixtures, plus whatever
+   throwaway flow users a later session creates in it.
 2. Re-seeding on a LATER day moves the anchor, so the absolute dates the pages
    render move with it. A reseed and a baseline refresh go together. Pin
    `VISUAL_SEED_EPOCH` to reproduce an exact past seed.
+
+### Database and image storage (session 3a)
+
+**The database.** `char_visual`, on the same local Postgres as the dev database
+(`char-postgres`, D11). `visualDatabaseUrl()` derives it from `.env.local`'s
+`DATABASE_URL` by swapping only the database name. `VISUAL_DATABASE_URL`
+overrides that; it is CI's seam. The helper **throws** if the result names the
+dev database: host, port and name are compared, with loopback aliases folded.
+`npm run test:visual-server` pins that refusal, and it runs in `test:guards`.
+
+`ensureVisualDatabase()` creates the database if it is absent, then runs
+`npm run db:setup` against it on every call. It is idempotent: Better Auth's
+tables first, then Drizzle. A new migration or auth plugin therefore lands
+before any capture. The server's boot also runs Drizzle and seeds the managed
+catalog, image catalog and prompt store from the repo's YAML. So `char_visual`
+carries the repo's catalog, not whatever a developer edited into the dev DB.
+
+**Image bytes.** `src/lib/images/blobs.ts` writes to R2 when the four
+`CHAR_R2_*` vars are set, and to a local directory otherwise. `.env.local` has no
+R2 vars, so dev writes to `data/blobs/`, a directory **shared by hash** with the
+dev DB. Content addressing plus a shared directory means a purge decided against
+`char_visual` ("nothing references this hash any more") could delete bytes the
+dev DB still serves. The seed's fixture bytes are deterministic, so the same
+hashes do exist in both. So the helper sets `CHAR_BLOB_DIR=.visual/blobs`, a
+dev-only override of the local fallback's root. Verified:
+
+- a fresh seed writes all 32 fixture images there, and `data/blobs` is unchanged
+  (count before = after);
+- the server reads from there: `/img/<hash>` returns 200, and 404 when only the
+  `.visual/blobs` copy is moved aside, even though `data/blobs` still holds that
+  hash.
+
+**Who purges what.**
+- `npm run seed:visual -- --reset` deletes `.visual/blobs` wholesale, then
+  rebuilds it (verified with a sentinel file).
+- `wipeTestFootprint()` deletes **rows only**. It has never purged image bytes,
+  for any suite. That is a discrepancy with the 3a prompt, which assumed it did.
+- So throwaway flow users that later sessions create leave orphan files in
+  `.visual/blobs` until the next `--reset`. That is acceptable: the directory
+  belongs to the program.
+- The pre-3a fixture bytes the old seed wrote into `data/blobs` stay there; the
+  dev DB may reference the same hashes.
+
+**What CI will need (session 9b), with no new secrets (D13):**
+- a `pgvector/pgvector:pg18` service container, and
+  `VISUAL_DATABASE_URL=postgresql://…/char_visual`;
+- throwaway `BETTER_AUTH_SECRET` and `CHAR_SECRETS_KEY`, generated in the job;
+- the moderation keys are already pinned by the helper;
+- filesystem blobs via `CHAR_BLOB_DIR`, the default. No R2 and no bucket.
+
+**Stripe in CI.** With no Stripe keys, and NOWPayments blanked by the helper, no
+payment rail is configured. `anyProviderConfigured()` is false, so
+`/api/billing/balance` returns `topupEnabled: false`.
+- `/settings/billing` then renders without top-up rail buttons, and the studio
+  top-up sheet falls back to the Checkout path.
+- A local run with test keys renders those surfaces differently.
+- 9a/9b must choose one: take baselines with Stripe keys blanked everywhere (pass
+  `""` through `extraEnv`), or keep billing-surface baselines out of the CI gate.
+  This is recorded in the open items.
+
+**Old fixtures in the dev DB.** Session 2 seeded the three accounts into the dev
+database, and they are still there. Nothing reads them any more. They are left
+untouched, because the dev DB is not this program's to change (D11). The user can
+remove them; see the open items.
 
 ### 4.4 Capture settings
 
@@ -581,8 +707,93 @@ depends on someone remembering this list.
 | 3 | Add `data-visual="volatile"` to §5's **four** masked elements (the fourth — the online dot + last-active cell — landed with the seed script) | prompt 3, step 5 | §5 |
 | 4 | Wire `tests/**/*.ts` into typecheck + lint. (The `.gitignore` line for `.visual/` is already in — the seed writes its manifest there.) | prompt 3, step 9 | §7 |
 | 5 | Record the repo size before/after the first baseline commit, here in §7 | prompt 7, step 3 | §7 |
+| 6 | ~~One server helper + dedicated DB~~ — **done** (session 3a): `scripts/lib/visual-server.ts`, `char_visual`, `.visual/blobs`. | 3a | §4.1, §4.3 |
+| 7 | Billing surfaces render differently with and without Stripe test keys (§4.3 "Stripe in CI"). Choose one: blank the keys for every baseline run, or keep `/settings/billing` and the top-up sheet out of the CI gate. | 9a / 9b | §4.3, §6 |
+| 8 | The session-2 copies of `visual-rich` / `visual-empty` / `visual-admin` (and their content) still sit in the **dev** database, unused. Remove them only if the user wants to; the program never touches the dev DB. | user | §4.3 |
+| 9 | Generated images are the 1×1 fake PNG, so every avatar/thumb renders as a flat colour block. | 4a (real-shaped fake images) | §4.2 |
 
 Cross-cutting reminders that live in the prompts rather than here: the capture
 must wait for **hydration** (§1) and pass `animations: 'disabled'` explicitly
 (§4.4); `/inbox` is crawled **last** (§2); `CHAR_ALLOW_NO_OBSERVABILITY=1` is
 needed for the boot (§4.2); the container runs with `--ipc=host` (§6).
+
+---
+
+## Session log
+
+### 2026-09-27 · session 3a — server helper & dedicated database
+
+**Landed.**
+- `scripts/lib/visual-server.ts`, the ONE boot helper:
+  - `startVisualServer()` / `stop()`: port 3210 (`VISUAL_PORT`), `.next-visual` wiped each boot, busy-port refusal, reaps its process group on stop, Ctrl-C or failed boot;
+  - `visualEnv()`: the pinned env table in §4.1;
+  - `ensureVisualDatabase()`: create + `db:setup`;
+  - `visualDatabaseUrl()`: refuses the dev DB.
+- `npm run test:visual-server` pins the dev-DB refusal and is wired into `test:guards`.
+- Two dev-only seams:
+  - `CHAR_VISUAL_SERVER` → `devIndicators: false` (`next.config.mjs`, env-flags semantics, imported only when the var is present);
+  - `CHAR_BLOB_DIR` (`blobs.ts`).
+  - `check:env` refuses both in a prod env file.
+- `testModerationEnv()` in `scripts/test-support.ts`: the posture as a map; `setTestModerationConfig()` now wraps it.
+- The seed boots through the helper, runs its in-process half under the same env, and targets `char_visual`. `--reset` purges `.visual/blobs`. The manifest's wall-clock `seededAt` is gone, so a re-run rewrites it byte-identically.
+
+**Measured.**
+- **Precondition.** The unmodified seed ran clean against today's schema, pointed at a fresh `char_visual`, not the dev DB: `pinSpotlight` would have cleared `featured_at` on the dev catalog. No repair was needed.
+- **Idempotency.** Across two seeds on `char_visual`, a `pg_dump --data-only` of every table except `session`, `verification` and `rateLimit` was identical: 357 rows, zero diff. The manifest was byte-identical once `seededAt` was removed; that field was the only difference. Re-checked after a `--reset` and a browse session: identical again. Fresh seed with DB creation: 11 s wall.
+- **Dev DB untouched.** Snapshots before and after all of the above were identical:
+  - migration count 94, user count 128, session count 455;
+  - `featured_at` count 1;
+  - the Better Auth table set;
+  - the visual users' timestamps and session count;
+  - column count.
+
+  `test:db-residue` is green against both databases. `data/blobs` gained 26 files during the precondition run (the old seed code, before `CHAR_BLOB_DIR`), and none since.
+- **Env proofs by render**, on a helper-booted server with a headless browser and a signed-in `visual-rich` session:
+  - `/`, `/s` and `/i`: no "online" count;
+  - `/login`: no Turnstile element or script, and no Discord button;
+  - `/chats`: no dialog after 12 s, no Discord text;
+  - no PostHog host request and `window.posthog` undefined;
+  - zero non-localhost requests;
+  - `#devtools-indicator` is 0×0, and no badge in the screenshot. Positive control: the same helper with `CHAR_VISUAL_SERVER=""` on :3211 shows the 36×36 "N" badge;
+  - the Gallery and Stories nav items are present;
+  - the server log shows `publish_screen ON · image_screen ON · card_screen ON` while `.env.local` says publish off, and the seed's publishes print the fake-screen banner;
+  - the `.env.local` values of the three `NEXT_PUBLIC_*` keys appear in none of the 903 compiled `.next-visual` files;
+  - `/img/<hash>` serves from `.visual/blobs` (404 when only that copy is moved aside).
+- **Helper failure paths.**
+  - Busy port: refused with a clear message.
+  - `CHAR_PUBLISH_SCREEN=bogus`: the moderation boot gate refused, the helper threw after 4 s, and nothing was left on the port or in the process table.
+- **Gates.** `npm run typecheck`, `npm run lint` and `npm run test:guards` are green.
+  - `npm run check:env` exits 1 on the local `.env.production` with the same 5 moderation-key errors before and after this session. That failure predates 3a.
+  - The two new rules report OK.
+
+**Assumptions (decided, not asked).**
+- Port **3210**, `VISUAL_PORT` override.
+- The helper pins more than the brief listed. Every `.env.local` key that affects rendering or makes outbound calls gets an explicit value; §4.1's table says which, and why. These pins are:
+  - `REQUIRE_EMAIL_VERIFICATION=0` (production is 1);
+  - Discord OAuth off;
+  - `CHAR_GALLERY=on` / `NAV_MIN=24` / `CHAR_STORIES_NAV_MIN=1`;
+  - NOWPayments, Resend, the Discord billing webhook, Langfuse and the prompt-test key blanked;
+  - `CHAR_PROMPT_PLATFORM=fake`;
+  - five background provider or catalog sweeps off;
+  - `APP_URL` / `BETTER_AUTH_URL` pointed at the visual server.
+- `CHAR_ALLOW_NO_OBSERVABILITY=1` **always**, a deliberate deviation from the brief ("only when no reachable DSN"). It skips only the boot probe; errors still report through an inherited `SENTRY_DSN`.
+- Stripe: throw only when a key is set and not test-mode; absent keys are fine (CI). `STRIPE_WEBHOOK_SECRET` is the caller's value when passed, otherwise inherited.
+- `--reset` deletes `.visual/blobs` wholesale. That is safe while only fixtures own bytes there (see the `ponytail:` note in the seed).
+- The session-2 fixtures in the dev DB are left alone (open item 8).
+
+**Discrepancies found (code beats docs).**
+- §4.1 named port 3198 as free. It is shared by `test:images`, `test:2fa` and the message-cap probe. Now 3210.
+- `wipeTestFootprint()` never purges image bytes, for any suite. The prompt assumed it did (§4.3).
+- §4.3 claimed a re-run "rewrites an identical manifest". It didn't, because of `seededAt`. Fixed.
+- `next dev` appends a concrete `.next-<dir>` include to `tsconfig.json` for each new dist dir. The throwaway control dirs' entries were reverted, and `.next-visual` was already listed.
+
+**Next session must know.**
+- Boot ONLY through `startVisualServer()`.
+- Pass `""` to switch a pinned flag off; an omitted key falls back to `.env.local`.
+- Re-seed with `npm run seed:visual`. It creates and migrates `char_visual` itself.
+- A crawl signs fixture accounts in, which writes `session` rows and bumps `lastActiveAt`. A re-seed restores everything except `session`, `verification` and `rateLimit`, which are excluded from the idempotency dump by design.
+- Fake images are 1×1 (open item 9, owned by 4a).
+- Billing parity between local and CI is open item 7.
+
+**Money.** $0: no provider spend, no Stripe API call.
+
