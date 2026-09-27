@@ -2,7 +2,7 @@
 // Epic J3 — `src/lib/community/removal.ts`), one test block per matrix row:
 //
 //   - image:   removed alone; its reactions/comments RETAINED but unreachable;
-//              CDN purge receipt for exactly its /img/[hash] URL;
+//              CDN purge receipt for exactly its /img/[hash] URL + tile;
 //   - chat:    removed alone; message highlights vanish BY QUERY from the
 //              character page; published forks auto-flagged "parent removed"
 //              into content_report (never removed); private forks untouched;
@@ -431,6 +431,17 @@ async function removedKindOf(pool, table, idCol, id) {
 }
 
 /** Compare a cascade section against an expected set (order-insensitive). */
+/** A purge receipt for exactly ONE image: the edge caches by full URL, so the
+ *  PNG and its `?tile=1` WebP derivative are two entries (src/lib/images/purge.ts). */
+function purgesExactlyImage(urls, hash) {
+  return (
+    Array.isArray(urls) &&
+    urls.length === 2 &&
+    urls.some((u) => u.endsWith(`/img/${hash}`)) &&
+    urls.some((u) => u.endsWith(`/img/${hash}?tile=1`))
+  );
+}
+
 function sameSet(items, expected) {
   const a = new Set(items.map((i) => `${i.kind}:${i.id}`));
   const b = new Set(expected.map((i) => `${i.kind}:${i.id}`));
@@ -619,8 +630,8 @@ async function run(pool, removal) {
   );
   check("cascade flags nothing, scrubs nothing", imgRes.ok && imgRes.cascade.flagged.length === 0 && imgRes.cascade.scrubbed.length === 0);
   check(
-    "purge receipt is exactly I1's /img URL",
-    imgRes.ok && imgRes.cascade.purgedUrls.length === 1 && imgRes.cascade.purgedUrls[0].endsWith(`/img/${i1.hash}`),
+    "purge receipt is exactly I1's /img URL and its tile",
+    imgRes.ok && purgesExactlyImage(imgRes.cascade.purgedUrls, i1.hash),
     JSON.stringify(imgRes.ok ? imgRes.cascade.purgedUrls : null),
   );
   {
@@ -793,7 +804,7 @@ async function run(pool, removal) {
   );
   check(
     "purge receipt covers exactly I2's bytes",
-    charRes.ok && charRes.cascade.purgedUrls.length === 1 && charRes.cascade.purgedUrls[0].endsWith(`/img/${i2.hash}`),
+    charRes.ok && purgesExactlyImage(charRes.cascade.purgedUrls, i2.hash),
   );
   {
     const flag = await pool.query(
@@ -1155,7 +1166,7 @@ async function run(pool, removal) {
     );
     check(
       "ban cascade purge receipt covers I4",
-      cascade && cascade.purgedUrls.length === 1 && cascade.purgedUrls[0].endsWith(`/img/${i4.hash}`),
+      cascade && purgesExactlyImage(cascade.purgedUrls, i4.hash),
     );
     const rep = await pool.query(
       `SELECT id, resolution FROM content_report WHERE target_kind = 'image' AND target_id = $1`,
