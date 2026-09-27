@@ -14,6 +14,7 @@
 import { unstable_cache } from "next/cache";
 import { sql } from "drizzle-orm";
 import { db } from "@/db/index";
+import { displayNowMs } from "@/lib/now";
 import { USAGE_KIND_CHAT } from "@/lib/billing/usage-log";
 import { DISCOVER_REVALIDATE_SEC, DISCOVER_SHELF_SIZE } from "@/lib/discover/discover-constants";
 import {
@@ -47,25 +48,29 @@ type TrendRow = CharacterUsageRow & {
  *  table (fresh DB, no inference yet) — the shelf is a nice-to-have, never a
  *  reason to 500 the home page. */
 async function queryTrending(): Promise<string[]> {
+  // The DISPLAY clock, bound (lib/now.ts): the shelf only ranks what renders.
+  // Read INSIDE the cached function, never in the cache key, so the key stays
+  // stable; a pinned CHAR_FAKE_NOW makes the cached value stable too.
+  const now = sql`${new Date(displayNowMs()).toISOString()}::timestamptz`;
   try {
     const { rows } = await db.execute<TrendRow>(
       sql`SELECT c.public_id AS public_id,
                  count(DISTINCT ue.user_id) FILTER (
-                   WHERE ue.created_at >= now() - make_interval(days => ${RECENT_DAYS}::int)
+                   WHERE ue.created_at >= ${now} - make_interval(days => ${RECENT_DAYS}::int)
                  ) AS recent_users,
                  count(DISTINCT ue.user_id) FILTER (
-                   WHERE ue.created_at <  now() - make_interval(days => ${RECENT_DAYS}::int)
-                     AND ue.created_at >= now() - make_interval(days => (${RECENT_DAYS} + ${BASELINE_DAYS})::int)
+                   WHERE ue.created_at <  ${now} - make_interval(days => ${RECENT_DAYS}::int)
+                     AND ue.created_at >= ${now} - make_interval(days => (${RECENT_DAYS} + ${BASELINE_DAYS})::int)
                  ) AS prior_users
           ${USAGE_BY_CHARACTER}
            WHERE ue.kind = ${USAGE_KIND_CHAT}
              AND ue.completion_tokens > 0
              AND ue.card_id IS NOT NULL
              AND ue.card_id <> ''
-             AND ue.created_at >= now() - make_interval(days => (${RECENT_DAYS} + ${BASELINE_DAYS})::int)
+             AND ue.created_at >= ${now} - make_interval(days => (${RECENT_DAYS} + ${BASELINE_DAYS})::int)
           ${GROUP_BY_CHARACTER}
           HAVING count(DISTINCT ue.user_id) FILTER (
-                   WHERE ue.created_at >= now() - make_interval(days => ${RECENT_DAYS}::int)
+                   WHERE ue.created_at >= ${now} - make_interval(days => ${RECENT_DAYS}::int)
                  ) >= ${MIN_RECENT_USERS}`
     );
 

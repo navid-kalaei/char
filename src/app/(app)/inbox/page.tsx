@@ -18,7 +18,7 @@ import type { NotificationKind } from "@/lib/community/types";
 import type { InboxEntry } from "@/lib/community/notifications";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
-import { MS_PER_DAY, nowMs } from "@/lib/now";
+import { MS_PER_DAY, displayNowMs } from "@/lib/now";
 import { NotificationArt } from "./notification-art";
 
 /**
@@ -79,7 +79,7 @@ export default async function InboxPage() {
   // Sectioned by AGE, not by read state: `RefreshBadge` re-renders this page a
   // beat after paint with every row read, so a "New" section would empty itself
   // under the reader's eyes. The unread dot carries "new" instead.
-  const weekAgo = nowMs() - WEEK_MS;
+  const weekAgo = displayNowMs() - WEEK_MS;
   const sections = [
     { title: "This week", rows: entries.filter((e) => e.at >= weekAgo) },
     { title: "Earlier", rows: entries.filter((e) => e.at < weekAgo) },

@@ -67,7 +67,7 @@ import {
   type ReportReason,
 } from "@/lib/community/types";
 import { CascadeAuditSchema, type CascadeAudit } from "@/lib/community/validators";
-import { nowMs } from "@/lib/now";
+import { displayNowMs } from "@/lib/now";
 import { assertNever } from "@/lib/utils";
 
 /** How many grouped items one queue render shows. Capped and DISCLOSED rather
@@ -670,7 +670,7 @@ export async function listAuditLog(filters: {
       and(
         filters.action ? eq(moderationAction.action, filters.action) : undefined,
         filters.adminUserId ? eq(moderationAction.adminUserId, filters.adminUserId) : undefined,
-        days === null ? undefined : sql`${moderationAction.at} >= ${nowMs() - days * 86_400_000}`,
+        days === null ? undefined : sql`${moderationAction.at} >= ${displayNowMs() - days * 86_400_000}`,
       ),
       AUDIT_LIMIT,
     ),

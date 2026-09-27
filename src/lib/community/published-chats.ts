@@ -69,7 +69,7 @@ import type {
   StoryIndexSort,
 } from "@/lib/community/types";
 import type { StoredRole } from "@/lib/inference/message-roles";
-import { nowMs } from "@/lib/now";
+import { displayNowMs, nowMs } from "@/lib/now";
 import { SEARCH_MAX_TERMS, escapeLike } from "@/lib/search-terms";
 
 /** allow|flag — what a `published_chat` row may store (refuse never lands). */
@@ -1044,7 +1044,7 @@ export async function listPublishedChats(
         ...termClauses,
       ),
     )
-    .orderBy(...storyIndexOrder(sort, nowMs()))
+    .orderBy(...storyIndexOrder(sort, displayNowMs()))
     .limit(limit);
 }
 

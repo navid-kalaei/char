@@ -7,7 +7,7 @@ import { listCharacters } from "@/lib/characters/characters";
 import { previewFor } from "@/lib/chat/chat-preview";
 import { resolveUserName } from "@/lib/prompts/speaker-names";
 import { formatRelativeTime } from "@/lib/relative-time";
-import { nowMs } from "@/lib/now";
+import { displayNowMs } from "@/lib/now";
 import { listPersonas } from "@/lib/personas/personas";
 import { plainExcerpt } from "@/lib/community/excerpt";
 import { livePublishedChatsBySource } from "@/lib/community/published-chats";
@@ -108,7 +108,7 @@ export default async function ChatsPage() {
           <EmptyState />
         </>
       ) : (
-        <ChatsView rows={rows} now={nowMs()} />
+        <ChatsView rows={rows} now={displayNowMs()} />
       )}
     </main>
   );

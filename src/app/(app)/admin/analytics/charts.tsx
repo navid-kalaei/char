@@ -6,6 +6,7 @@ import { fmtNum } from "@/components/charts/charts";
 import Link from "next/link";
 import type { UserSlice } from "@/lib/analytics/admin-analytics";
 import { adminUserUrl } from "@/lib/app-urls";
+import { displayNowMs } from "@/lib/now";
 
 // Dependency-free, server-rendered charts for the admin analytics dashboard.
 // No chart library — just CSS bars and inline SVG. Themed via Tailwind tokens.
@@ -22,7 +23,7 @@ export function fmtDuration(ms: number): string {
 /** Coarse "x ago" for a ms timestamp (0/absent → "—"). */
 function fmtAgo(ms: number): string {
   if (!ms) return "—";
-  const diff = Date.now() - ms;
+  const diff = displayNowMs() - ms;
   if (diff < 60_000) return "just now";
   const m = Math.floor(diff / 60_000);
   if (m < 60) return `${m}m ago`;

@@ -6,6 +6,7 @@
 // parameters — no query-builder table handles needed. Admin-only (callers gate).
 
 import { sql } from "drizzle-orm";
+import { displayNowMs } from "@/lib/now";
 // Relative + explicit /index (not "@/db"): also loaded by the strip-only script
 // loader (scripts/ts-register.mjs), which honours neither alias nor dir import.
 import { db } from "@/db/index";
@@ -153,6 +154,9 @@ export interface RiskCounts {
 
 /** Headline risk numbers for the admin dashboard. */
 export async function getRiskCounts(): Promise<RiskCounts> {
+  // Display windows for the admin dashboard only — the DISPLAY clock, bound
+  // (lib/now.ts). No money decision reads these counts.
+  const now = new Date(displayNowMs()).toISOString();
   const [wallets, claw] = await Promise.all([
     db.execute<{ n: string; debt: string }>(
       sql`SELECT COUNT(*) AS n, COALESCE(-SUM(balance_micro), 0) AS debt
@@ -160,10 +164,10 @@ export async function getRiskCounts(): Promise<RiskCounts> {
     ),
     db.execute<{ cb_amt: string; rf_amt: string; cb_n: string; rf_n: string; unreviewed: string }>(
       sql`SELECT
-            COALESCE(-SUM(l.amount_micro) FILTER (WHERE l.kind='chargeback' AND l.created_at > now() - make_interval(days => ${CHARGEBACK_WINDOW_DAYS}::int)), 0) AS cb_amt,
-            COALESCE(-SUM(l.amount_micro) FILTER (WHERE l.kind='refund' AND l.created_at > now() - make_interval(days => ${CHARGEBACK_WINDOW_DAYS}::int)), 0) AS rf_amt,
-            COUNT(*) FILTER (WHERE l.kind='chargeback' AND l.created_at > now() - make_interval(days => ${CHARGEBACK_WINDOW_DAYS}::int)) AS cb_n,
-            COUNT(*) FILTER (WHERE l.kind='refund' AND l.created_at > now() - make_interval(days => ${CHARGEBACK_WINDOW_DAYS}::int)) AS rf_n,
+            COALESCE(-SUM(l.amount_micro) FILTER (WHERE l.kind='chargeback' AND l.created_at > ${now}::timestamptz - make_interval(days => ${CHARGEBACK_WINDOW_DAYS}::int)), 0) AS cb_amt,
+            COALESCE(-SUM(l.amount_micro) FILTER (WHERE l.kind='refund' AND l.created_at > ${now}::timestamptz - make_interval(days => ${CHARGEBACK_WINDOW_DAYS}::int)), 0) AS rf_amt,
+            COUNT(*) FILTER (WHERE l.kind='chargeback' AND l.created_at > ${now}::timestamptz - make_interval(days => ${CHARGEBACK_WINDOW_DAYS}::int)) AS cb_n,
+            COUNT(*) FILTER (WHERE l.kind='refund' AND l.created_at > ${now}::timestamptz - make_interval(days => ${CHARGEBACK_WINDOW_DAYS}::int)) AS rf_n,
             COUNT(*) FILTER (WHERE l.kind IN ('refund','chargeback') AND r.ref_id IS NULL) AS unreviewed
           FROM wallet_ledger l
           LEFT JOIN clawback_review r ON r.source = l.source AND r.ref_id = l.ref_id`
@@ -254,7 +258,8 @@ export interface UserSpendRow {
  * surface; the client can re-sort among them. Emails are resolved by the caller
  * (this layer only knows user ids). */
 export async function getUserBreakdown(sinceDays = 30): Promise<UserSpendRow[]> {
-  const win = sinceDays > 0 ? sql` AND l.created_at >= now() - make_interval(days => ${sinceDays})` : sql``;
+  const now = new Date(displayNowMs()).toISOString(); // display window (lib/now.ts)
+  const win = sinceDays > 0 ? sql` AND l.created_at >= ${now}::timestamptz - make_interval(days => ${sinceDays})` : sql``;
   const { rows } = await db.execute<{
     user_id: string;
     topups: string;
@@ -302,8 +307,10 @@ export async function getUserBreakdown(sinceDays = 30): Promise<UserSpendRow[]> 
 export async function getPlatformStats(sinceDays = 30): Promise<PlatformStats> {
 
   // Windowed rows share one predicate. make_interval keeps the bound parameterised.
-  const win = sinceDays > 0 ? sql` AND created_at >= now() - make_interval(days => ${sinceDays})` : sql``;
-  const winOnly = sinceDays > 0 ? sql` WHERE created_at >= now() - make_interval(days => ${sinceDays})` : sql``;
+  // The DISPLAY clock (lib/now.ts): these windows only shape the dashboard.
+  const now = new Date(displayNowMs()).toISOString();
+  const win = sinceDays > 0 ? sql` AND created_at >= ${now}::timestamptz - make_interval(days => ${sinceDays})` : sql``;
+  const winOnly = sinceDays > 0 ? sql` WHERE created_at >= ${now}::timestamptz - make_interval(days => ${sinceDays})` : sql``;
 
   const totalsQ = db.execute<{
     topups: string;

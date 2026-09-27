@@ -14,6 +14,7 @@ import {
   type CreatorBuildSection,
 } from "@/lib/characters/creator-schema";
 import { USAGE_KIND_CHAT } from "@/lib/billing/usage-log";
+import { displayNowMs } from "@/lib/now";
 import { PLAYGROUND_USAGE_TASK } from "@/lib/prompts/playground";
 import {
   IMAGE_LEDGER_META_KIND,
@@ -43,15 +44,22 @@ const CHAR_KEY = sql`coalesce(nullif(character_name, ''), character_id)`;
  * `test:analytics-demographics` pins that). Every call site joins the "user"
  * table aliased `u`, so the fragment can reference `u.birthdate` unparameterized.
  * A malformed / NULL birthdate is 'unknown', never a silent 0-year age. */
-const AGE_CASE = sql`
+/* Ages are measured at the DISPLAY instant (lib/now.ts), bound — single-arg
+ * `age()` reads CURRENT_DATE, which a pinned CHAR_FAKE_NOW can't reach. A
+ * function, not a const, so the instant is read per query. This is a report,
+ * never the 18+ gate (that is `ageFromBirthdate`, on the real clock). */
+const ageCase = (): SQL => {
+  const on = sql`${new Date(displayNowMs()).toISOString()}::timestamptz::date`;
+  return sql`
   CASE WHEN u.birthdate ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN
     CASE
-      WHEN date_part('year', age((u.birthdate)::date)) < 18 THEN '<18'
-      WHEN date_part('year', age((u.birthdate)::date)) < 25 THEN '18-24'
-      WHEN date_part('year', age((u.birthdate)::date)) < 35 THEN '25-34'
-      WHEN date_part('year', age((u.birthdate)::date)) < 45 THEN '35-44'
+      WHEN date_part('year', age(${on}, (u.birthdate)::date)) < 18 THEN '<18'
+      WHEN date_part('year', age(${on}, (u.birthdate)::date)) < 25 THEN '18-24'
+      WHEN date_part('year', age(${on}, (u.birthdate)::date)) < 35 THEN '25-34'
+      WHEN date_part('year', age(${on}, (u.birthdate)::date)) < 45 THEN '35-44'
       ELSE '45+' END
   ELSE 'unknown' END`;
+};
 
 // ── Overview ────────────────────────────────────────────────────────────────
 export interface Overview {
@@ -333,7 +341,7 @@ export async function demographicsPerCharacter(r: Range): Promise<DemographicCel
   const { rows } = await db.execute(
     sql`SELECT ${CHAR_KEY} AS character,
                coalesce(nullif(u.gender, ''), 'unknown') AS gender,
-               ${AGE_CASE} AS age_bucket,
+               ${ageCase()} AS age_bucket,
                count(DISTINCT ue.user_id) AS users
           FROM usage_event ue
           JOIN "user" u ON u.id = ue.user_id
@@ -733,7 +741,7 @@ export async function characterDetail(r: Range, key: string): Promise<CharacterD
     // gender/birthdate/email only in "user", so bare names stay unambiguous
     // after the join — the shared `where` works as-is.
     db.execute(
-      sql`SELECT coalesce(nullif(u.gender,''),'unknown') AS gender, ${AGE_CASE} AS age_bucket,
+      sql`SELECT coalesce(nullif(u.gender,''),'unknown') AS gender, ${ageCase()} AS age_bucket,
                  count(DISTINCT user_id) AS users
             FROM usage_event JOIN "user" u ON u.id = user_id
            WHERE ${where} GROUP BY 1, 2`

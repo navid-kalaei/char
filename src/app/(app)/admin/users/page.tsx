@@ -1,5 +1,5 @@
 import { count, gt, inArray, sql, type SQL } from "drizzle-orm";
-import { nowMs } from "@/lib/now";
+import { displayNowMs, nowMs } from "@/lib/now";
 import { db } from "@/db/index";
 import { user, session } from "@/db/schema/auth";
 import { requireAdmin } from "@/lib/auth/current-user";
@@ -118,7 +118,9 @@ async function fetchSessionInfo(
   // Fetch this page's sessions and reduce in JS: per user, the latest session's
   // device info + a count of their still-active sessions. (Replaces a DISTINCT ON
   // + windowed FILTER, neither of which the query builder expresses.)
-  const nowMs = Date.now();
+  // The REAL clock, not the display one: `expiresAt` is a real-clock session
+  // TTL, and this count drives the revoke-sessions control.
+  const now = nowMs();
   const rows = await db
     .select({
       userId: session.userId,
@@ -135,7 +137,7 @@ async function fetchSessionInfo(
   >();
   for (const r of rows) {
     const updatedMs = new Date(r.updatedAt).getTime();
-    const active = new Date(r.expiresAt).getTime() > nowMs;
+    const active = new Date(r.expiresAt).getTime() > now;
     const cur = acc.get(r.userId);
     if (!cur) {
       acc.set(r.userId, {
@@ -200,7 +202,7 @@ export default async function AdminPage(
 
   // Single "now" reference for this render so the count, the row badges, and the
   // online filter all agree on the same cutoff.
-  const onlineSince = new Date(nowMs() - ONLINE_WINDOW_MS);
+  const onlineSince = new Date(displayNowMs() - ONLINE_WINDOW_MS);
 
   const [{ rows, total }, onlineCount] = await Promise.all([
     fetchUsersPage({

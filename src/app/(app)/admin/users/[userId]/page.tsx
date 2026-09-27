@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { nowMs } from "@/lib/now";
+import { displayNowMs, nowMs } from "@/lib/now";
 import { eq } from "drizzle-orm";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { db } from "@/db/index";
@@ -76,7 +76,7 @@ function fmtDate(d: string | Date | null): string {
 /** Coarse "x ago" for last-active; falls back to a date past a day. */
 function fmtRelative(d: Date | null): string {
   if (!d) return "Never";
-  const ms = Date.now() - new Date(d).getTime();
+  const ms = displayNowMs() - new Date(d).getTime();
   if (ms < 60_000) return "just now";
   const min = Math.floor(ms / 60_000);
   if (min < 60) return `${min}m ago`;
@@ -142,7 +142,9 @@ async function fetchUser(ref: string): Promise<{ row: UserRow; uuid: string } | 
 async function fetchSession(id: string): Promise<SessionRow> {
   // Latest session's device info + a count of still-active sessions, reduced in
   // JS (replaces a DISTINCT ON + windowed FILTER the query builder can't express).
-  const nowMs = Date.now();
+  // The REAL clock, not the display one: `expiresAt` is a real-clock session
+  // TTL, and this count drives the revoke-sessions control.
+  const now = nowMs();
   const rows = await db
     .select({
       ipAddress: session.ipAddress,
@@ -159,7 +161,7 @@ async function fetchSession(id: string): Promise<SessionRow> {
   let latest = first;
   let activeSessions = 0;
   for (const r of rows) {
-    if (new Date(r.expiresAt).getTime() > nowMs) activeSessions += 1;
+    if (new Date(r.expiresAt).getTime() > now) activeSessions += 1;
     if (new Date(r.updatedAt).getTime() > new Date(latest.updatedAt).getTime()) latest = r;
   }
   return {
@@ -199,7 +201,7 @@ export default async function AdminUserPage(props: { params: Promise<{ userId: s
   const isSelf = uuid === adminId;
   const age = ageFromBirthdate(user.birthdate);
   const gender = genderLabel(user.gender);
-  const online = user.lastActiveAt != null && nowMs() - new Date(user.lastActiveAt).getTime() < ONLINE_WINDOW_MS;
+  const online = user.lastActiveAt != null && displayNowMs() - new Date(user.lastActiveAt).getTime() < ONLINE_WINDOW_MS;
 
   const accountTab = (
     <div className="space-y-6">

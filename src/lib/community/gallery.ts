@@ -30,7 +30,7 @@ import { db, publishedImage } from "@/db/index";
 import { numEnv, truthyEnv } from "@/lib/env-flags";
 import { liveOnly as imageLive } from "@/lib/community/published-images";
 import { imagePath, imageTilePath } from "@/lib/images/urls";
-import { MS_PER_DAY, nowMs } from "@/lib/now";
+import { MS_PER_DAY, displayNowMs } from "@/lib/now";
 import type { GallerySort } from "@/lib/community/types";
 
 /**
@@ -201,7 +201,7 @@ async function queryGallery(
   // always sorts `top`, so it always gets the all-time total).
   const needsReactions = sort === "top" || sort === "trending";
   const reactionWindow =
-    sort === "trending" ? sql` AND at >= ${nowMs() - TRENDING_WINDOW_MS}` : sql``;
+    sort === "trending" ? sql` AND at >= ${displayNowMs() - TRENDING_WINDOW_MS}` : sql``;
   const reactionJoin = needsReactions
     ? sql`
       LEFT JOIN (

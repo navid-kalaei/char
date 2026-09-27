@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { MS_PER_DAY, nowMs } from "@/lib/now";
+import { MS_PER_DAY, displayNowMs } from "@/lib/now";
 import { Plus } from "lucide-react";
 import { getSession } from "@/lib/auth/current-user";
 import { resolveUserName } from "@/lib/prompts/speaker-names";
@@ -290,7 +290,7 @@ export default async function Home(
     .slice()
     .sort((a, b) => a.character.id.localeCompare(b.character.id));
   const spotlightItem = spotlightPool.length
-    ? spotlightPool[Math.floor(nowMs() / MS_PER_DAY) % spotlightPool.length]
+    ? spotlightPool[Math.floor(displayNowMs() / MS_PER_DAY) % spotlightPool.length]
     : null;
   if (spotlightItem && !spotlightItem.card.blurb) {
     // The spotlight tile is the page's editorial moment — a bare name on a big

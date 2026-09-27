@@ -21,6 +21,7 @@ import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { SPEND_CATEGORIES, type SpendCategory } from "@/lib/billing/spend-categories";
 import type { LedgerEntry } from "@/lib/billing/wallet";
 import type { NowpaymentsStatus } from "@/lib/billing/nowpayments-ipn";
+import { displayNowMs } from "@/lib/now";
 // Type-only: the wire mappers below are pinned to the shared response schemas.
 import type { PaymentsResponse, SpendSummaryResponse } from "@/lib/validators";
 
@@ -39,7 +40,10 @@ function dayKey(d: Date | string): string {
 }
 
 export async function getSpendSummary(userId: string, sinceDays = 30): Promise<SpendSummary> {
-  const win = sql` AND created_at >= now() - make_interval(days => ${sinceDays})`;
+  // A display window (every caller renders it), so the DISPLAY clock — bound,
+  // not SQL now(), so a pinned CHAR_FAKE_NOW reaches it (lib/now.ts).
+  const now = new Date(displayNowMs()).toISOString();
+  const win = sql` AND created_at >= ${now}::timestamptz - make_interval(days => ${sinceDays})`;
   const dailyQ = db.execute<{ day: Date | string; spent: string; added: string }>(
     sql`SELECT date_trunc('day', created_at) AS day,
           COALESCE(-SUM(amount_micro) FILTER (WHERE kind = 'debit'), 0) AS spent,
@@ -251,7 +255,7 @@ export async function getPaymentsHistory(
       and(
         eq(paymentTopup.userId, userId),
         notInArray(paymentTopup.status, SETTLED_TOPUP_STATUSES),
-        sql`created_at >= now() - make_interval(days => ${ATTEMPT_WINDOW_DAYS})`
+        sql`created_at >= ${new Date(displayNowMs()).toISOString()}::timestamptz - make_interval(days => ${ATTEMPT_WINDOW_DAYS})`
       )
     )
     .orderBy(desc(paymentTopup.createdAt))

@@ -15,7 +15,7 @@ import {
 import { parseStoryIndexSort } from "@/lib/community/validators";
 import { STORIES_PATH, storiesIndexUrl } from "@/lib/community/urls";
 import { ogMetadata } from "@/lib/community/og";
-import { nowMs } from "@/lib/now";
+import { displayNowMs } from "@/lib/now";
 import { normalizeQuery, searchTerms } from "@/lib/search-terms";
 import {
   DEFAULT_TIMEFRAME,
@@ -122,7 +122,7 @@ export default async function StoriesPage(props: PageProps) {
   const filtered = q !== "" || time !== DEFAULT_TIMEFRAME;
 
   const [rows, session, reactions] = await Promise.all([
-    listPublishedChats(sort, { terms: searchTerms(q), since: timeframeCutoff(time, nowMs()) }),
+    listPublishedChats(sort, { terms: searchTerms(q), since: timeframeCutoff(time, displayNowMs()) }),
     sessionPending,
     getStoryReactionCountMap(),
   ]);

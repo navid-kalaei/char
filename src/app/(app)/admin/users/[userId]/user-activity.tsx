@@ -8,7 +8,7 @@ import {
   type Range,
 } from "@/lib/analytics/admin-analytics";
 import { userBehavior, sessionize } from "@/lib/analytics/analytics-events";
-import { MS_PER_DAY, nowMs } from "@/lib/now";
+import { MS_PER_DAY, displayNowMs } from "@/lib/now";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { adminUserChatsUrl } from "@/lib/app-urls";
 import {
@@ -74,7 +74,7 @@ export async function UserActivitySection({
     userChatModels(userId),
   ]);
 
-  const memberDays = Math.max(0, Math.floor((nowMs() - new Date(createdAt).getTime()) / MS_PER_DAY));
+  const memberDays = Math.max(0, Math.floor((displayNowMs() - new Date(createdAt).getTime()) / MS_PER_DAY));
   const resumePct =
     behavior.resumeCount + behavior.newCount > 0
       ? Math.round((behavior.resumeCount / (behavior.resumeCount + behavior.newCount)) * 100)
