@@ -59,7 +59,6 @@ import {
   useZenShortcut,
   ZEN_SHORTCUT_LABEL,
 } from "@/lib/hooks/use-zen-mode";
-import { SwipePill } from "@/components/ui/swipe-pill";
 import { ChatMenu, type ReplyTokensInfo } from "./chat-menu";
 import { ChatPublishModals, type ChatPublishInfo } from "./publish-chat";
 import { MessageRow, type SwipeControl } from "./message-row";
@@ -125,8 +124,8 @@ const SENT_ONCE_KEY = "char.chat.sentOnce";
 const MEASURE = "max-w-[42rem] zen:max-w-[36rem] zen:2xl:max-w-[38rem]";
 
 /**
- * Zen's one strip of chrome (Z5, A4): name · the last reply's swipe pill ·
- * cinematic toggle · exit. On a pointer it is invisible until the top edge
+ * Zen's one strip of chrome (Z5, A4): name · cinematic toggle · exit. The
+ * last reply's swipe pill stays on its row only — one control per choice. On a pointer it is invisible until the top edge
  * is hovered, a control in it holds focus, or the reader has scrolled UP
  * into history (`revealed`, from the same signal that re-shows the header);
  * on touch it is always there, compact; under reduced motion, always there
@@ -135,8 +134,6 @@ const MEASURE = "max-w-[42rem] zen:max-w-[36rem] zen:2xl:max-w-[38rem]";
 function ZenStrip({
   name,
   personaName,
-  swipe,
-  disabled,
   revealed,
   cinematic,
   onCinematic,
@@ -145,8 +142,6 @@ function ZenStrip({
 }: {
   name: string;
   personaName: string | null;
-  swipe: SwipeControl | undefined;
-  disabled: boolean;
   revealed: boolean;
   cinematic: boolean;
   onCinematic: () => void;
@@ -176,7 +171,6 @@ function ZenStrip({
           {/* Zen hides the "Speaking as" hint row, so the persona rides here. */}
           {personaName ? <span className="text-muted-foreground"> · as {personaName}</span> : null}
         </button>
-        {swipe ? <SwipePill {...swipe} disabled={disabled} nextTitle="Next version (past the newest generates a new reply)" /> : null}
         <IconButton
           variant="header"
           onClick={onCinematic}
@@ -999,9 +993,7 @@ export function ChatPanel({
 
   // Swipe controls live on the last character reply: arrows cycle alternatives
   // (greeting set included via the fallback), and swiping right past the newest
-  // one generates a fresh reply. Computed once, because the zen strip (Z5)
-  // carries the SAME pill as the last row — the reader regenerates without
-  // leaving zen or scrolling down.
+  // one generates a fresh reply.
   // T5: before the user's first turn — the opening picker shows.
   const showStarters =
     !characterDeleted && !pending && messages.length <= 1 && messages.every((m) => m.role === "character");
@@ -1022,8 +1014,8 @@ export function ChatPanel({
       onNext: () => swipeTo(idx + 1),
     };
   })();
-  // L3: while the opening picker pages the greetings, neither the greeting row
-  // nor the zen strip carries the pill — one control per choice.
+  // L3: while the opening picker pages the greetings, the greeting row drops
+  // the pill — one control per choice.
   const swipePill = showStarters ? undefined : lastSwipe;
 
   return (
@@ -1350,8 +1342,6 @@ export function ChatPanel({
             <ZenStrip
               name={characterName}
               personaName={personaName}
-              swipe={swipePill}
-              disabled={pending}
               revealed={!atBottom && !headerCollapsed}
               cinematic={cinematic}
               onCinematic={() => setCinematic(!cinematic)}

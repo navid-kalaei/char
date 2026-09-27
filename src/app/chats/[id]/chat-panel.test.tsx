@@ -188,16 +188,15 @@ describe("zen reading surface (audit Z5/Z6/A4)", () => {
     document.documentElement.removeAttribute("data-zen");
   });
 
-  it("entering zen shows the strip with the name, the swipe pill and a labelled exit that names the shortcut", async () => {
+  it("entering zen shows the strip with the name and a labelled exit that names the shortcut", async () => {
     // A user turn: before it the greeting row hands its pill to the opening picker (L3).
     renderRoom({ initialMessages: [...(props.initialMessages ?? []), { role: "user", content: "Hi." }, { role: "character", content: "Evening." }] });
     expect(screen.queryByTestId("zen-strip")).toBeNull();
     fireEvent.click(await waitFor(() => first("Zen mode")));
     const strip = await waitFor(() => screen.getByTestId("zen-strip"));
     expect(strip).toHaveTextContent(NAME);
-    // The last message is a character reply, so the pill rides the strip too
-    // (the transcript's own copy makes two).
-    expect(screen.getAllByTestId("swipe-controls")).toHaveLength(2);
+    // The swipe pill stays on the last row only — the strip doesn't copy it.
+    expect(screen.getAllByTestId("swipe-controls")).toHaveLength(1);
     const exit = screen.getByTestId("zen-exit");
     expect(exit).toHaveAccessibleName("Exit zen mode");
     expect(exit).toHaveAttribute("title", expect.stringMatching(/Esc or Ctrl\/⌘ \./));
@@ -276,12 +275,6 @@ describe("first turn and composer (audit T5/K1/K3)", () => {
     renderRoom({ alternateGreetings: ["The fog rolls in."] });
     await waitFor(() => screen.getByTestId("empty-chat-starters"));
     expect(screen.queryByTestId("swipe-controls")).toBeNull();
-    // The zen strip carries the same pill as the last row, so it yields too (S10 leftover).
-    fireEvent.click(await waitFor(() => first("Zen mode")));
-    await waitFor(() => screen.getByTestId("zen-strip"));
-    expect(screen.queryByTestId("swipe-controls")).toBeNull();
-    fireEvent.click(screen.getByTestId("zen-exit"));
-    await waitFor(() => expect(screen.queryByTestId("zen-strip")).toBeNull());
     cleanup();
 
     renderRoom({

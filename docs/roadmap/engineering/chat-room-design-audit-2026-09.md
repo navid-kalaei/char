@@ -141,8 +141,9 @@ Each item: the owner's observation, what the code does today, the recommendation
     hover).
   - **Z4** Composer: borderless, blends into the background, expands on focus;
     no "Enter to send" hint.
-  - **Z5** A hover-revealed thin top strip: name · swipe pill · exit, so the
-    reader never leaves zen to regenerate and is never trapped.
+  - **Z5** A hover-revealed thin top strip: name · exit, so the reader is never
+    trapped. (The strip's copy of the swipe pill was dropped 2026-09-27 —
+    redundant with the last row's own pill.)
   - **Z6** Optional "cinematic" variant: the portrait as a blurred full-bleed
     background at low opacity.
   - **Z7** Persist per browser (already done via `useZenMode`); honour
