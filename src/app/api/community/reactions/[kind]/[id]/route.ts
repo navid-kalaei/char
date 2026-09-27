@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
-import { ReactionToggleSchema } from "@/lib/community/validators";
+import { ReactionTargetSchema } from "@/lib/community/validators";
 import { readReactions } from "@/lib/community/reactions";
 
 export const runtime = "nodejs";
@@ -21,13 +21,13 @@ export const dynamic = "force-dynamic";
  * because the only caller is a signed-in viewer; logged-out visitors read counts
  * from the server-rendered page.
  *
- * `[kind]` is validated against the same `COMMUNITY_TARGET_KINDS` union the body
- * schema uses — one list, reused, not a second parallel one.
+ * `[kind]` is validated by `ReactionTargetSchema` — the same `REACTION_TARGET_KINDS`
+ * union the POST body schema extends, one list reused, not a second parallel one.
  */
 export const GET = withUser(
   async (_req, { params }: { params: Promise<{ kind: string; id: string }> }, userId) => {
     const { kind, id } = await params;
-    const parsed = ReactionToggleSchema.omit({ emoji: true }).safeParse({
+    const parsed = ReactionTargetSchema.safeParse({
       targetKind: decodeURIComponent(kind),
       targetId: decodeURIComponent(id),
     });

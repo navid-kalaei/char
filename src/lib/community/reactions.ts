@@ -18,10 +18,16 @@
  */
 
 import { revalidateTag, unstable_cache } from "next/cache";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, reaction } from "@/db/index";
 import { notifyTargetOwner } from "@/lib/community/notifications";
-import { REACTION_EMOJI, type ReactionEmoji, type ReactionTargetKind } from "@/lib/community/types";
+import {
+  GENERAL_REACTIONS,
+  REACTION_EMOJI,
+  isNegativeReaction,
+  type ReactionEmoji,
+  type ReactionTargetKind,
+} from "@/lib/community/types";
 import { DISCOVER_REVALIDATE_SEC } from "@/lib/discover/discover-constants";
 import { nowMs } from "@/lib/now";
 
@@ -101,12 +107,17 @@ export async function toggleReaction(
     // on the floor for this kind, so decision 17 holds no matter what we pass.
     // Only an ADD notifies: an un-react is not news, and the count never
     // decrements (it means "how much happened since you last looked").
-    await notifyTargetOwner({
-      kind: "reacted",
-      targetKind: target.kind,
-      targetId: target.id,
-      actorUserId: userId,
-    });
+    // A negative (😡 🤬, story messages only) never reaches the author's inbox:
+    // the reader is reacting to the story, and an inbox badge for 🤬 would turn
+    // the reaction into a message aimed at the person.
+    if (!isNegativeReaction(emoji)) {
+      await notifyTargetOwner({
+        kind: "reacted",
+        targetKind: target.kind,
+        targetId: target.id,
+        actorUserId: userId,
+      });
+    }
   } else {
     await db
       .delete(reaction)
@@ -232,7 +243,14 @@ async function queryStoryReactionCounts(): Promise<Record<string, number>> {
     const rows = await db
       .select({ story, n: sql<number>`COUNT(*)::int` })
       .from(reaction)
-      .where(eq(reaction.targetKind, "chat_message" satisfies ReactionTargetKind))
+      .where(
+        and(
+          eq(reaction.targetKind, "chat_message" satisfies ReactionTargetKind),
+          // The public total is the LOVED total (types.ts `lovedTotal`): the
+          // story-only negatives are reactions, not love.
+          inArray(reaction.emoji, [...GENERAL_REACTIONS]),
+        ),
+      )
       .groupBy(story);
     const map: Record<string, number> = {};
     for (const r of rows) map[r.story] = r.n;

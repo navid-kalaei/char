@@ -23,6 +23,7 @@ import {
   DEFAULT_STORY_INDEX_SORT,
   REACTION_EMOJI,
   REACTION_TARGET_KINDS,
+  reactionsFor,
   REPORT_REASONS,
   REPORT_TARGET_KINDS,
   TAG_SEGMENTS,
@@ -240,12 +241,28 @@ export type BioUpdate = z.infer<typeof BioUpdateSchema>;
 
 // ── reactions & reports (slice 3b — the shared social tables, §4) ────────────
 
-/** POST /api/community/reactions. Every field is a closed union derived from
- *  `types.ts`, so a client can't invent a kind, an emoji, or a target shape. */
-export const ReactionToggleSchema = z.object({
+/** A reaction target — the GET re-read's path, and the half of the toggle body
+ *  that says WHAT is reacted to. Kept unrefined so both can build on it (zod 4
+ *  cannot `.omit` a refined schema). */
+export const ReactionTargetSchema = z.object({
   targetKind: z.enum(REACTION_TARGET_KINDS),
   targetId: z.string().min(1).max(128),
+});
+
+/** POST /api/community/reactions. Every field is a closed union derived from
+ *  `types.ts`, so a client can't invent a kind, an emoji, or a target shape —
+ *  and the emoji must be one this KIND offers (`reactionsFor`: the negatives
+ *  are story-message only). The DB CHECK enforces the same rule underneath. */
+export const ReactionToggleSchema = ReactionTargetSchema.extend({
   emoji: z.enum(REACTION_EMOJI),
+}).superRefine((body, ctx) => {
+  if (!reactionsFor(body.targetKind).includes(body.emoji)) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["emoji"],
+      message: "That reaction isn't available here.",
+    });
+  }
 });
 
 /** The reaction-bar response — counts only, plus the VIEWER's own picks (§4

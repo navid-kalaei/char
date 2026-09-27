@@ -22,7 +22,7 @@
 
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { db, publishedChat, publishedChatMessage, reaction } from "@/db/index";
-import { parseChatMessageTargetId } from "@/lib/community/types";
+import { GENERAL_REACTIONS, parseChatMessageTargetId } from "@/lib/community/types";
 import { publishedChatUrl } from "@/lib/community/urls";
 
 /** How many moments the section shows (the wireframe's stack of quotes). */
@@ -104,6 +104,8 @@ export async function listHighlights(
     .where(
       and(
         eq(reaction.targetKind, "chat_message"),
+        // Loved reactions only: a message buried in 😡 is not a highlight.
+        inArray(reaction.emoji, [...GENERAL_REACTIONS]),
         // The §4 composite id's left half. `inArray` over a raw expression, not a
         // string-built `= ANY(...)`: drizzle expands a JS array in a `sql`
         // template into n placeholders, which is invalid inside ANY (rule 15).
