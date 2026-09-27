@@ -1,5 +1,13 @@
 import { withSentryConfig } from "@sentry/nextjs";
 
+// The visual-regression server's switch (scripts/lib/visual-server.ts), parsed
+// with env-flags semantics. Imported ONLY when the var is present: Node prints a
+// MODULE_TYPELESS_PACKAGE_JSON warning for a .ts import from this .mjs, and no
+// other boot (the user's dev server, the prod build) should pay for it.
+const visualServer = process.env.CHAR_VISUAL_SERVER
+  ? (await import("./src/lib/env-flags.ts")).truthyEnv(process.env.CHAR_VISUAL_SERVER)
+  : false;
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // The instrumentation hook (src/instrumentation.ts) loads the Sentry/GlitchTip
@@ -26,6 +34,12 @@ const nextConfig = {
   // shared .next dir: `NEXT_DIST_DIR=.next-verify next build`. Defaults to the
   // standard .next when unset, so dev and normal prod builds are unaffected.
   ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
+
+  // The visual-regression server (scripts/lib/visual-server.ts) hides the
+  // `next dev` "N" badge, which would otherwise sit in every screenshot. Dev-only:
+  // the indicator never renders in a production build, and check:env refuses
+  // CHAR_VISUAL_SERVER in a prod env file.
+  ...(visualServer ? { devIndicators: false } : {}),
 
   // Because this app has middleware (src/proxy.ts), Next buffers each request body
   // before the route handler runs, capped here. The DEFAULT IS 10MB and it TRUNCATES

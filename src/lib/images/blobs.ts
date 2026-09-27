@@ -27,7 +27,14 @@ import { isImageHash } from "@/lib/images/urls";
  * guarantees are deliberately independent.
  */
 
-const LOCAL_DIR = path.join(process.cwd(), "data", "blobs");
+// CHAR_BLOB_DIR re-roots the dev fallback — the visual-regression server
+// (scripts/lib/visual-server.ts) points it at `.visual/blobs`, because its
+// database is separate and a content-addressed dir shared with the dev DB lets
+// one database's purge delete bytes the other still serves. Dev-only like the
+// fallback itself; check:env refuses it in a prod env file.
+const LOCAL_DIR = process.env.CHAR_BLOB_DIR?.trim()
+  ? path.resolve(process.env.CHAR_BLOB_DIR.trim())
+  : path.join(process.cwd(), "data", "blobs");
 
 type R2Config = {
   endpoint: string;

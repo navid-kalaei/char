@@ -534,6 +534,14 @@ else OK(`CHAR_FAKE_NOWPAYMENTS not set (correct for prod)`);
 if (set("CHAR_FAKE_EMAIL_LOG"))
   E(`CHAR_FAKE_EMAIL_LOG is set — dev/test-only email sink, must NEVER be set in production (it would swallow every outbound email)`);
 else OK(`CHAR_FAKE_EMAIL_LOG not set (correct for prod)`);
+// Visual-regression test seams (scripts/lib/visual-server.ts): the dev-indicator
+// gate and the re-rooted local blob dir. Neither belongs anywhere near prod.
+if (set("CHAR_VISUAL_SERVER"))
+  E(`CHAR_VISUAL_SERVER is set — dev/test-only visual-regression seam, must NEVER be set in production`);
+else OK(`CHAR_VISUAL_SERVER not set (correct for prod)`);
+if (set("CHAR_BLOB_DIR"))
+  E(`CHAR_BLOB_DIR is set — dev/test-only local image-store seam, must NEVER be set in production (prod stores images in R2)`);
+else OK(`CHAR_BLOB_DIR not set (correct for prod)`);
 if (set("CHAR_FAKE_EXTRACTION"))
   E(`CHAR_FAKE_EXTRACTION is set — dev/test-only memory-extraction seam, must NEVER be set in production`);
 else OK(`CHAR_FAKE_EXTRACTION not set (correct for prod)`);
