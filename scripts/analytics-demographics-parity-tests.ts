@@ -5,7 +5,7 @@
 // SEPARATE copies of the CASE expression — so one could silently drift (a moved
 // boundary, a renamed label) and put the SAME user in two different buckets
 // across two admin views, with nothing failing. They now share the single
-// AGE_CASE constant; this test is what keeps them sharing it.
+// ageCase() fragment; this test is what keeps them sharing it.
 //
 // It seeds one user per interesting age (both sides of every boundary, plus a
 // malformed and a NULL birthdate) with one usage_event row each on a private
@@ -75,6 +75,7 @@ async function main() {
   }
   const { pgPool } = await import("../src/lib/auth/db.ts");
   const A = await import("../src/lib/analytics/admin-analytics.ts");
+  const { newPublicId } = await import("../src/lib/short-id.ts");
 
   const ids = CASES.map((c) => c.id);
   const cleanup = async () => {
@@ -85,9 +86,9 @@ async function main() {
 
   for (const c of CASES) {
     await pgPool.query(
-      `INSERT INTO "user" (id, name, email, "emailVerified", birthdate, gender)
-       VALUES ($1, $1, $2, true, $3, $4)`,
-      [c.id, `${c.id}@parity.test`, c.birthdate, c.gender]
+      `INSERT INTO "user" (id, name, email, "emailVerified", birthdate, gender, short_id)
+       VALUES ($1, $1, $2, true, $3, $4, $5)`,
+      [c.id, `${c.id}@parity.test`, c.birthdate, c.gender, newPublicId()]
     );
     // One inference on the private character — enough for both surfaces to see
     // this user as part of that character's audience.
