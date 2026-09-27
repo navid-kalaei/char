@@ -16,6 +16,7 @@
  *   --max-cost <usd>      token-cost cap per session run (default 200; 0 = none)
  *   --timeout-hours <h>   kill a session that runs longer (default 8)
  *   --max-fix-rounds <n>  cap for repeatable steps without a checklist (default 8)
+ *   --max-plan-reviews <n> review rounds per plan before stopping (default 3 = 2 revisions)
  *   --reviewer-model <id> plan reviewer model (default claude-opus-5-5; effort via --reviewer-effort)
  *   --no-notify           no macOS notifications
  *
@@ -27,7 +28,9 @@
  *
  * Plan-mode prompts: plan session (--permission-mode plan) → reviewer session
  * (fresh, plan mode, read-only) → execute by RESUMING the plan session with
- * permissions bypassed. One revision is allowed; a second rejection stops.
+ * permissions bypassed. Up to --max-plan-reviews review rounds; if the last one
+ * still says "revise", the driver stops and a re-run resumes that same plan
+ * session with the last review's feedback (no fresh, paid re-plan).
  *
  * Exit codes: 0 all done · 1 failure · 3 blocked on the user (answer in the
  * decisions file under "### <id>", then re-run) · 4 bad setup.
@@ -56,6 +59,7 @@ const BRANCH = opt("branch", "visual-regression");
 const MAX_COST = num("max-cost", 200);
 const TIMEOUT_MS = num("timeout-hours", 8) * 3600_000;
 const MAX_ROUNDS = num("max-fix-rounds", 8);
+const MAX_REVIEWS = num("max-plan-reviews", 3);
 const NOTIFY = !flag("no-notify");
 const STATE_DIR = join(ROOT, ".visual/program");
 const LOG_DIR = join(STATE_DIR, "logs");
@@ -283,7 +287,7 @@ function claude(label, prompt, { model, effort, mode, schema, resume }) {
 }
 
 // ── one session run of one step ────────────────────────────────────────────
-async function runStep(p, round, resumeWith) {
+async function runStep(p, round, resumeWith, carry) {
   const label = `${p.id}-r${round}`;
   const exec = { model: p.model, effort: p.effort, mode: "bypassPermissions", schema: STATUS_SCHEMA };
 
@@ -299,10 +303,19 @@ async function runStep(p, round, resumeWith) {
 PLAN PHASE: you are in plan mode. Investigate as much as you need (read code,
 run read-only commands), then return the complete implementation plan for
 this session. List every open question with the default you propose.`;
-  let plan = await claude(`${label}-plan`, planPrompt, { model: p.model, effort: p.effort, mode: "plan", schema: PLAN_SCHEMA });
+  const replan = (sessionId, feedback, tag) => claude(`${label}-${tag}`, `An independent reviewer asked for a revision:
+
+${feedback}
+
+Revise the plan to address every point, and return the complete revised plan.`, { model: p.model, effort: p.effort, mode: "plan", schema: PLAN_SCHEMA, resume: sessionId });
+
+  let plan = carry
+    ? await replan(carry.sessionId, carry.feedback, "replan-resumed")
+    : await claude(`${label}-plan`, planPrompt, { model: p.model, effort: p.effort, mode: "plan", schema: PLAN_SCHEMA });
   if (!plan.ok || !plan.out) return { ...plan, ok: false };
 
-  for (let attempt = 1; attempt <= 2; attempt++) {
+  let lastFeedback = "";
+  for (let attempt = 1; attempt <= MAX_REVIEWS; attempt++) {
     const review = await claude(`${label}-review${attempt}`, reviewPrompt(p, plan.out), { ...REVIEWER, mode: "plan", schema: REVIEW_SCHEMA });
     if (!review.ok || !review.out) return { ...review, ok: false };
     const r = review.out;
@@ -313,22 +326,21 @@ this session. List every open question with the default you propose.`;
       const answers = r.answers.map((a) => `- Q: ${a.question}\n  A: ${a.answer}`).join("\n") || "- (none)";
       return claude(`${label}-execute`, `The plan was APPROVED by an independent reviewer.
 
-Reviewer notes: ${r.feedback}
+Reviewer notes — any "required" adjustment in them is MANDATORY, fold it in as you execute:
+${r.feedback}
 
 Answers to your open questions (use these; any question not listed takes your proposed default):
 ${answers}
 
 Execute the approved plan now, completely, following the original prompt.${UNATTENDED}`, { ...exec, resume: plan.sessionId });
     }
-    if (attempt === 2) break;
-    plan = await claude(`${label}-replan`, `An independent reviewer asked for a revision:
-
-${r.feedback}
-
-Revise the plan to address every point, and return the complete revised plan.`, { model: p.model, effort: p.effort, mode: "plan", schema: PLAN_SCHEMA, resume: plan.sessionId });
+    lastFeedback = r.feedback;
+    if (attempt === MAX_REVIEWS) break;
+    plan = await replan(plan.sessionId, r.feedback, `replan${attempt}`);
     if (!plan.ok || !plan.out) return { ...plan, ok: false };
   }
-  return { ok: false, sessionId: plan.sessionId, reason: "plan rejected twice by the reviewer", out: null };
+  return { ok: false, sessionId: plan.sessionId, reason: `plan still needs revision after ${MAX_REVIEWS} reviews`, out: null,
+    planRejected: { sessionId: plan.sessionId, feedback: lastFeedback } };
 }
 
 function reviewPrompt(p, planOut) {
@@ -357,9 +369,13 @@ don't trust it. Look for: missing required steps, violated constraints, unsafe
 actions, and verification steps that wouldn't actually prove anything.
 
 Verdict:
-- "approve": the plan is complete and safe. Minor gaps can go in feedback for
-  the executor.
-- "revise": concrete, fixable problems. Say exactly what to change.
+- "approve": the plan is sound and safe. If it needs adjustments the executor
+  can apply from your notes alone (a missed edge case, a stricter check, a
+  correction to one step), APPROVE and list them in feedback as "Required:"
+  items. The executor must apply them.
+- "revise": only when the plan is wrong at its core (a wrong design, a
+  violated decision, an unsafe action), so executing it with notes would
+  still produce wrong work. Say exactly what to change.
 - "escalate": ONLY when a decision the user must make (the decisions file's D12
   list) is unresolved. Put those questions in user_questions.
 Answer every open question you can, from the prompt, the decisions and the
@@ -445,9 +461,11 @@ async function main() {
         if (!answers) { notify("visual-program waiting", `${id} is blocked — answer under "### ${id}" in the decisions file`); process.exit(3); }
         resumeWith = { sessionId: st.blocked.sessionId, answers };
       }
+      const carry = st.planRejected?.id === id ? st.planRejected : null;
+      if (carry) { const s3 = readState(); delete s3.planRejected; writeState(s3); }
       const before = { head: head(), done: p.checklist?.done ?? 0 };
-      say(`STEP ${id} · round ${round}${resumeWith ? " · resuming with your answers" : ""}`);
-      const res = await runStep(p, round, resumeWith);
+      say(`STEP ${id} · round ${round}${resumeWith ? " · resuming with your answers" : ""}${carry ? " · resuming the rejected plan" : ""}`);
+      const res = await runStep(p, round, resumeWith, carry);
       if (resumeWith) { const s2 = readState(); delete s2.blocked; writeState(s2); }
 
       if (res.out?.status === "blocked") {
@@ -457,6 +475,13 @@ async function main() {
         notify("visual-program needs you", `${id} blocked: ${res.out.questions[0] ?? res.out.summary}`);
         console.log(`\nBLOCKED on ${id}:\n- ${res.out.questions.join("\n- ")}\n\nAnswer under "### ${id}" at the end of ${rel(DECISIONS)}, then re-run.`);
         process.exit(3);
+      }
+      if (res.planRejected) {
+        const s2 = readState();
+        s2.planRejected = { id, ...res.planRejected, at: stamp() };
+        writeState(s2);
+        notify("visual-program stopped", `${id}: plan still needs revision after ${MAX_REVIEWS} reviews — re-run to resume it, or read the review log`);
+        process.exit(1);
       }
       if (!res.ok || res.out?.status !== "done") {
         notify("visual-program failed", `${id}: ${res.out?.summary ?? res.reason ?? "no status"}`);
