@@ -6,7 +6,7 @@
 //
 //   npm run test:character-edit
 
-import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
+import { ensureDatabaseUrl, setTestModerationConfig, wipeUsers } from "./test-support.ts";
 import { emptyCharacterCard } from "../src/lib/characters/character-card.ts";
 ensureDatabaseUrl();
 // Slice 5a routed the admin publish through the one publish core, so it now runs
@@ -15,6 +15,14 @@ ensureDatabaseUrl();
 // non-production, which is what keeps `isFakeInferenceEnabled` honest) — the
 // screen's own behaviour is covered by test:character-publish.
 process.env.CHAR_FAKE_INFERENCE ??= "prompt=1;completion=1;cost=0;reply=test";
+// An in-process suite inherits no moderation posture and every moderation
+// setting is mandatory: without this the publish screen threw on the unset
+// CHAR_PUBLISH_SCREEN and publish came back 503 locally (CI sets the env for
+// the whole job, which hid it). Shipping posture; the fake seam allows.
+setTestModerationConfig();
+
+/** Set once main() has its pool — the crash handler still cleans up. */
+let cleanup: (() => Promise<void>) | null = null;
 
 let pass = 0;
 let fail = 0;
@@ -73,6 +81,10 @@ async function main() {
   // Absent-only + advisory-locked, so it never clobbers an existing row.
   const { seedPromptsIfAbsent } = await import("../src/lib/prompts/prompt-store.ts");
   await seedPromptsIfAbsent();
+  cleanup = async () => {
+    await wipeUsers(pgPool, USERS);
+    await pgPool.end().catch(() => {});
+  };
   await wipeUsers(pgPool, USERS);
 
   const base = emptyCharacterCard();
@@ -256,13 +268,15 @@ async function main() {
   check("clone-to-edit: editing the copy moves only the copy", (await getCharacterById(USER, clone!.lineageId))?.name === "My Aria");
   check("clone-to-edit: the public original is untouched", (await getCharacterById(ADMIN, pub.lineageId))?.cardId === pub.cardId);
 
-  await wipeUsers(pgPool, USERS);
-  await pgPool.end().catch(() => {});
+  const done = cleanup;
+  cleanup = null;
+  await done();
   console.log(`\n=== ${pass} passed, ${fail} failed ===`);
   if (fail > 0) process.exit(1);
 }
 
-main().catch((err) => {
+main().catch(async (err) => {
   console.error(err);
+  await cleanup?.().catch((e: unknown) => console.error("cleanup failed:", e));
   process.exit(1);
 });

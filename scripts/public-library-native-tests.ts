@@ -6,7 +6,7 @@
 //
 //   npm run test:public-library-native
 
-import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
+import { ensureDatabaseUrl, setTestModerationConfig, wipeUsers } from "./test-support.ts";
 import { isPublicId } from "../src/lib/short-id.ts";
 import { emptyCharacterCard } from "../src/lib/characters/character-card.ts";
 ensureDatabaseUrl();
@@ -47,6 +47,16 @@ async function tolerant<T>(p: Promise<T>): Promise<T | null> {
 // mechanics, not moderation, so it takes the fake seam (NODE_ENV stays
 // non-production); the screen's own behaviour is covered by test:character-publish.
 process.env.CHAR_FAKE_INFERENCE ??= "prompt=1;completion=1;cost=0;reply=test";
+// An in-process suite inherits no moderation posture (ensureDatabaseUrl is
+// deliberately narrow), and every moderation setting is mandatory — without
+// this the publish screen threw on the unset CHAR_PUBLISH_SCREEN and every
+// publish below came back 503 "temporarily unavailable". Shipping posture
+// (screens on); the fake seam above makes the screen an instant `allow`.
+setTestModerationConfig();
+
+/** Set once main() has its pool — lets the crash handler still clean up, so a
+ *  thrown check never strands rows for test:db-residue to find. */
+let cleanup: (() => Promise<void>) | null = null;
 
 async function main() {
   if (!process.env.DATABASE_URL) {
@@ -70,6 +80,11 @@ async function main() {
     );
     await pgPool.query(`DELETE FROM published_character WHERE source_user_id = ANY($1)`, [USERS]);
   }
+  cleanup = async () => {
+    await wipeUsers(pgPool, USERS);
+    await clearCatalog();
+    await pgPool.end().catch(() => {});
+  };
   await wipeUsers(pgPool, USERS);
   await clearCatalog();
 
@@ -235,14 +250,15 @@ async function main() {
   );
   check("resilience: a user can STILL clone it after the publisher is gone", isPublicId((await clonePublicCharacter(USER_B, publicId!))?.ref ?? ""));
 
-  await wipeUsers(pgPool, USERS);
-  await clearCatalog();
-  await pgPool.end().catch(() => {});
+  const done = cleanup;
+  cleanup = null;
+  await done();
   console.log(`\n=== ${pass} passed, ${fail} failed ===`);
   if (fail > 0) process.exit(1);
 }
 
-main().catch((err) => {
+main().catch(async (err) => {
   console.error(err);
+  await cleanup?.().catch((e: unknown) => console.error("cleanup failed:", e));
   process.exit(1);
 });
