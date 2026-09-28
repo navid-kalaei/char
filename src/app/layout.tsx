@@ -5,6 +5,7 @@ import { PostHogProvider } from "@/components/posthog-provider";
 import { AnalyticsTracker } from "@/components/analytics-tracker";
 import { AppFooter } from "@/components/app-footer";
 import { ConsentGate } from "@/components/consent-gate";
+import { HydrationMarker } from "@/components/hydration-marker";
 import { CONSENT_COOKIE } from "@/lib/auth/consent";
 import { getDiscordOnlineCount } from "@/lib/discord/discord-widget";
 import { readAdminSettings } from "@/lib/settings/settings";
@@ -90,6 +91,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             safeExitUrl={adminSettings.safeExitUrl}
           />
         </PostHogProvider>
+        {/* Last, so its effect runs after the rest of the tree has hydrated. */}
+        <HydrationMarker />
       </body>
     </html>
   );
