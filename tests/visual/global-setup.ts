@@ -8,6 +8,8 @@
 //      side effects a first visit has, so no capture depends on crawl order;
 //   5. snapshot the rows a crawl must NOT write; the teardown re-reads them and
 //      fails the run if any moved (analytics beacons, view counts, the wallet).
+// The teardown also compiles the captures' machine-check rows into
+// .visual/crawl/report.json (checks.ts).
 // Playwright runs this BEFORE it loads the spec files (1.63: global-setup
 // tasks precede the load task), so the specs read the manifest this run wrote.
 
@@ -19,6 +21,7 @@ import pg from "pg";
 import { totp } from "../../scripts/totp.mjs";
 import { readManifest } from "../../scripts/lib/visual-manifest.ts";
 import { ensureVisualDatabase, startVisualServer, visualDatabaseUrl } from "../../scripts/lib/visual-server.ts";
+import { compileReport } from "./checks.ts";
 import { AUTH_DIR, CRAWL_DIR, CRAWL_PREV_DIR, authFile } from "./paths.ts";
 
 const TOTP_PERIOD_MS = 30_000;
@@ -213,6 +216,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     const before = await sideEffectSnapshot();
     return async () => {
       try {
+        console.log(`Machine checks: ${compileReport()} rows → .visual/crawl/report.json`);
         const after = await sideEffectSnapshot();
         const moved = Object.keys(before).filter((k) => before[k] !== after[k]);
         if (moved.length) {
