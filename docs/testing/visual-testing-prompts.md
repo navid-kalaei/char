@@ -44,7 +44,7 @@ Progress tracker — each session ticks its own box:
 - [x] 2. Fixture accounts & seed script (2026-08-27)
 - [x] 3a. Server helper & dedicated database (2026-09-27)
 - [x] 3b. Display clock (2026-09-27)
-- [ ] 4a. Nondeterminism sweep & real-shaped fake images
+- [x] 4a. Nondeterminism sweep & real-shaped fake images (2026-09-27)
 - [ ] 4b. Flow users, funding & contract update
 - [ ] 5a. Playwright, crawl capture & determinism proof
 - [ ] 5b. Machine checks, contact sheet, drift guard & hook wiring

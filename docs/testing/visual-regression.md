@@ -303,7 +303,7 @@ warning for it; it appears in the visual server's log only.)
 | flag | value | what it pins |
 | --- | --- | --- |
 | `CHAR_FAKE_INFERENCE` | `1` | `src/lib/billing/fake-inference.ts` — fakes **only** the provider HTTP response. Its `DEFAULTS.reply` is a fixed string ("*(fake-inference reply)* This is a synthetic response…"), so chat transcripts are byte-identical run to run. Billing, ledger and token math stay real. |
-| `CHAR_FAKE_IMAGE` | `1` | `src/lib/images/render.ts:80`. **The seam already exists — no `page.route()` interception is needed.** It returns a 1×1 PNG with unique trailing bytes per call (`fakeRender`, line 98): the *hash* differs so R2 keys don't alias, but the *rendered pixels* are identical, so a generated image is visually deterministic. |
+| `CHAR_FAKE_IMAGE` | `1` | `fakeRender` in `src/lib/images/providers/dispatch.ts` (the ONE provider switch; `render.ts` and the bench harness both call it). **Real shapes since session 4a:** it returns a PNG at the requested `width`×`height`, one flat colour derived from the prompt (`fakeImagePng`, sharp, fixed encoder options), plus unique trailing bytes per call after `IEND`, so the *hash* differs (R2 keys don't alias) while the pixels are the same for the same prompt. `withDecodedDims()` then records the real dims in `generated_image.params`, exactly as it does for a real provider. Before 4a it was a 1×1 PNG, which every thumb, tile and lightbox stretched to fill, so no aspect-ratio bug could show. Unchanged: the `FAKE_IMAGE_FAIL` / `FAKE_IMAGE_TIMEOUT_ONCE` / `FAKE_IMAGE_PENDING[_FAIL\|_SLOW]` markers, `CHAR_FAKE_IMAGE_BYTES` (pads after the PNG) and `CHAR_FAKE_IMAGE_DELAY_MS`. The durable (pending) path's fake poll renders the catalog's portrait default, 832×1216, since it serves portrait batches. Pinned by `providers/dispatch.test.ts`. **Limit:** a flat colour shows intrinsic-ratio bugs (a box that assumes a shape), not crop or focal bugs inside an `object-cover` box. The chat filmstrip and `/images` grid are fixed 3:4 cells by design, so there the shape is visible only in the image's natural size. |
 | `CHAR_FAKE_NOW` | `2026-09-15T12:00:00Z` (pinned by the helper, §4.1) | The **display clock** — `displayNowMs()` in `src/lib/now.ts`. It moves only what a page RENDERS against "now": relative labels, render-time windows, trending, "member for N days" (§4.4 lists every site). Business logic stays on `nowMs()`, the real clock. Blank = unset; a non-blank value that is not a full ISO instant with a zone **throws**, so a typo cannot silently unpin a baseline. |
 | `CHAR_FAKE_EXTRACTION` | unset | Leave real-shaped; the memory panel's contents come from seed data, not from a live extraction. |
 | `DISCORD_GUILD_ID` | **`""`** (pinned by the helper, §4.1) | `getDiscordOnlineCount()` (`lib/discord/discord-widget.ts:23`) does a **live fetch to discord.com on every page render** and its count appears in the footer (`app-footer.tsx:244`) and the sidebar (`app-nav.tsx:1152`) of *every* page. Blank → returns `null` → both render nothing. This is a config fix, not a mask. |
@@ -338,7 +338,7 @@ The three accounts, and what each is for:
 
 | account | email / handle | what it holds |
 | --- | --- | --- |
-| `visual-rich` | `visual-rich@local.dev` / `@visualrich` | 6 characters (one maximum-length name + wall-of-text description, one minimal, two ordinary, two from the creator), 3 chats (long messages, one-liners, and an opener-only thread), 3 personas, a lorebook with 2 entries, 32 generated images, a wallet with a balance and 7 ledger rows across two spend categories. **Studio:** 2 sessions, 4 turns, 7 images on the canvas, an active-session pointer. **Creator (`/ideas`):** 1 idea, 4 dealt suggestions, 2 cast members — one `ready`, one abandoned `draft`. **Published:** 1 character (also the spotlight), 1 persona, 1 story, 26 gallery images. |
+| `visual-rich` | `visual-rich@local.dev` / `@visualrich` | 6 characters (one maximum-length name + wall-of-text description, one minimal, two ordinary, two from the creator), 3 chats (long messages, one-liners, and an opener-only thread), 3 personas, a lorebook with 2 entries, 32 generated images, a wallet at $21.97 with 7 ledger rows across two spend categories (six fixture rows plus the studio free-first-image grant, claimed and spent). The 32 images are real-shaped: 18 portrait, 8 landscape, 6 square (below). **Studio:** 2 sessions, 4 turns, 7 images on the canvas, an active-session pointer. **Creator (`/ideas`):** 1 idea, 4 dealt suggestions, 3 cast members — one `ready`, one abandoned `draft`, and the hero (`ready`), which is how the published character gets its origin idea. **Published:** 1 character (also the spotlight), 1 persona, 1 story, 26 gallery images. |
 | `visual-empty` | `visual-empty@local.dev` / `@visualempty` | Onboarded, handle claimed, a `wallet` row at **$0** — and nothing else. Every empty state has a subject. |
 | `visual-admin` | `visual-admin@local.dev` / `@visualadmin` | `role = admin` **and** TOTP-enrolled. Also the second actor: its reactions and comments are what put unread rows in `visual-rich`'s inbox, and the report it and `visual-empty` filed is what populates `/admin/moderation`. |
 
@@ -423,13 +423,56 @@ constraint dropped. Those live in the manifest instead.
   forever. **Verified:** one row platform-wide has `featured_at`.
 - **Past `lastActiveAt`.** Seeded at the anchor — but see §5, this one does not
   survive the crawl and needed a mask after all.
-- **Re-run convergence.** The second run leaves the database byte-identical
+- **Re-run convergence** (widened by session 4a to the wallet, usage, analytics and views; see below). The second run leaves the database byte-identical
   (verified by dumping every fixture-owned table before and after) and rewrites
   an identical manifest. It also *undoes what a crawl did*: `backdate()` clears
   `notification.read_at` (`/inbox` calls `markAllRead()` inside its own render)
   and resets `creator_idea.last_opened_at` (a `GET /api/ideas/<ref>` touches it)
   and `user.lastActiveAt`. Re-seed after a crawl and the fixtures are back where
   the baseline found them.
+
+**Session 4a: shapes, the origin idea, ties and convergence.**
+
+- **First run after 4a needs `--reset`.** The fixture image bytes changed, so every hash changed. A plain run on a database seeded earlier refuses with "run `npm run seed:visual -- --reset`", instead of silently keeping 1×1 images and no origin idea. `seedState()` keys on the hero's cast member (`viscastaczzz`), which only 4a creates. The `--reset` also purges the old 1×1 blobs from `.visual/blobs`.
+- **Image shapes.** `seedImage({ shape })` writes the same bytes `fakeRender` would: `fakeImagePng` at `renderDims(832×1216, shape)` (the product's own orientation function), plus a fixed `char-visual-fixture-<tag>` suffix. It records the real dims in `params` and writes the tile derivative (`putTile`), as `deliver.ts` does.
+  - Gallery 0–6 are the studio canvas' images, so they follow its turns: portrait ×3, landscape ×3, square ×1.
+  - Gallery 7+ cycle by `i % 5`.
+  - Avatars, the persona portrait and the cast portrait stay portrait.
+  - The chat filmstrip shows the hero's two newest images, a landscape and a portrait.
+  - Measured in a browser:
+    - `/i` masonry tiles render 263×385 (portrait), 263×180 (landscape) and 263×263 (square);
+    - `/images` and the filmstrip load 400×585 / 832×1216 portraits and 400×274 / 1216×832 landscapes into their fixed 3:4 cells;
+    - the private viewer renders a landscape at 948×649.
+- **Hashes are stable per sharp/libvips/zlib version**, not guaranteed across platforms. The 9b ubuntu runner may compute different hashes. That is harmless: every run seeds its own database, and URLs come from the manifest. Byte-identical manifests are claimed on one machine.
+- **Origin idea.** The hero joins the fixture idea's cast (`createCastMember` + `setBuildState(ready)`) before `publishCharacter`. The real publish path then copies `origin_idea_text`, and `/c` renders "Original idea / Start from this idea".
+- **The studio free-first-image grant is claimed by the seed.** `ensureStudioFreeGrant()` runs inside `loadStudioRoom`. Left unclaimed, the crawl's first visit to a studio room claimed it and credited visual-rich mid-crawl: the sidebar read $21.90 before `/studio/<ref>/<ref>` and $21.97 after. The seed claims it through the product's own function before the fixture debits. The debits then spend it (promo credit goes before cash), so `eligible` is false and a room visit writes nothing. Measured: the ledger count and sum were identical before and after a pass that renders both studio rooms.
+- **No ties in any list.** `backdate()` stamps nearly everything at the anchor, and most list loaders sort by a timestamp alone, so a tie falls to heap order, which a reseed reshuffles.
+  - `spreadTies()` sets each tied row to `ANCHOR + rank` minutes. The value is absolute, never `col + …`, so a re-run converges.
+  - The rank is keyed on values stable across a `--reset` and a fresh database: the fixed `short_id`, the entry title, the card's content id. Never a uuid.
+  - It covers lineages, pointers, personas, lorebooks and entries, `chat.created_at` (the chats list's tiebreak), studio sessions, suggestions and cast members.
+  - Notifications are ranked inside `spreadRecent()`, within each window group (−2 days vs the anchor), by kind, target kind and, for image targets, the source image's fixed short id.
+  - Generated images get `+ i` minutes at insert, because `4 + i % 12` days alone collided for images i and i+12. The persona image gets +30 min, off the avatar at the same day.
+  - Measured: a query over every such sort key found no duplicates after a fresh seed.
+  - **No product query was changed.** Every tie closed in the seed, so no `, id` tiebreak was added. A uuid tiebreak would have been stable within one database but not across a `--reset` or a fresh DB.
+- **Convergence (`converge()`, every run, before the sweeps).** It covers what a crawl or a flow can mutate on a fixture account, scoped to the three fixture users:
+  - **Wallet:**
+    - every reserve, top-up and task run is deleted;
+    - so is every promo redemption except visual-rich's studio grant;
+    - so is every ledger row except the six in `FIXTURE_LEDGER` (the one constant `seedRich` also writes from) and the grant's promo credit;
+    - the balance cache is recomputed from the rows that remain;
+    - visual-admin's wallet row, if one appeared, is deleted, since a fresh seed has none.
+
+    It asserts that the balance equals the ledger sum, the last canonical row's `balance_after_micro`, and $21.904 plus the grant, with the grant fully spent. Canonical rows are never rewritten.
+  - **The grant's campaign singleton:** `granted_micro` is recomputed from its redemptions (a `--reset` re-claims, which would double it), and its clock is pinned to the anchor.
+  - **Usage and analytics:** only the seeded series and the seed's own publish-screen rows survive. A browser pass writes `page_view`, `app_heartbeat` and `character_opened` rows, and `/admin/analytics` aggregates them.
+  - **Views:** `recordView()` bumps `view_count` once per viewer per 24 h of the real clock, and `/c`, `/s`, `/i` and `/chats` render it. The seed writes none, so `entity_view` rows on fixture targets or by fixture viewers are deleted and the counts reset to 0.
+  - No foreign key references any of these tables (checked in `migrations/`). The one logical reference, promo redemption → ledger by `ref_id`, is handled by deleting redemptions first, the same order `wipeTestFootprint` uses.
+- **What the convergence proof excludes, and why.** The dump is `pg_dump --data-only` of `char_visual`, one row per line, sorted as a multiset. Four things are left out:
+  - `session`, because every sign-in writes one;
+  - `verification` and `rateLimit`, which Better Auth writes per request;
+  - the `drizzle` schema, which holds migration bookkeeping, not data.
+
+  `user` (with `updatedAt`) and `twoFactor` are **included**, and they held.
 
 **Sign-in from the crawl** reuses the cookie-jar + `signIn()` helpers from
 `e2e-smoke.mjs:57-95`; storage state is saved once per account and reused by
@@ -575,6 +618,27 @@ Applied to every context, in both the crawl and the assertion suite — they mus
     because both halves are pinned.)
   - Pin `timezoneId: 'UTC'` in the Playwright config too (§6), so the browser
     agrees with the server's `TZ`.
+  - One more client-only reader, found by 4a's sweep: `ideas/portrait-painting.tsx:17`.
+- **Canonical browser storage (D8, session 4a): EMPTY.** Every context starts
+  with no localStorage and no sessionStorage, i.e. the first-visit UI. Flows set
+  a flag explicitly. The keys a first render reads, found by 4a's sweep:
+  - chat: `char.chat.sentOnce` (the "Enter to send" hint), `char.chat.zen`, `char.chat.zen.cinematic`;
+  - images: `char.image.generations` and `char.image.coachmark` (the coach mark), `char.image.nudge-snoozed` (session), `char.image.count`, `char.image.model`;
+  - `char:chat-gallery-seg:<characterRef>`, read in a `useState` initializer;
+  - `char:sidebar-collapsed` (the server renders the sidebar expanded);
+  - unseen state: `char:images-seen-at`, `char:chat-images-seen-at:<lineageId>` and `char:images-new-followed` (the unseen dot and the filmstrip's NEW tags: with empty storage every image reads NEW), `char:condensed-seen:<chatRef>`;
+  - session: `char:discover-feed-count`, `char:lightbox-sheet`;
+  - `char.admin.themeOverride`, `char:discord-funnel:v1` (with Discord blanked, §4.1, no modal);
+  - one-shots (session): `char:start-from-idea`, `char:copied-to-edit`.
+- **Consent cookie on every context: `char_consent=1`.** `app/layout.tsx:71`
+  renders `ConsentGate` open unless the cookie's value is exactly `"1"`
+  (`CONSENT_COOKIE` in `src/lib/auth/consent.ts`). The modal itself is a flow
+  state. `/terms` and the 18+ page are exempt either way.
+- **Wait for the `/ideas` spark's fetch.** The "Try:" chips on `/ideas/new` and
+  `/ideas/<ref>/spark` first paint the static `FALLBACK_EXAMPLES`, then swap to
+  the pool fetched through `CREATOR_IDEAS_KEY` (`/api/ideas`), which now holds
+  the fixture idea. The pool is ordered, not random (an offset from 0). Capture
+  after that request settles; otherwise it is a timing flake, not a mask.
 - **Capture global aggregates on a freshly reseeded database.** Every migrated
   window is `>= instant − N` with no upper bound, and a row written LATER on the
   real clock (a flow user's debit, a reaction, a view, an analytics event, a
@@ -583,6 +647,11 @@ Applied to every context, in both the crawl and the assertion suite — they mus
   when captured after `npm run seed:visual` and before any flow writes. 5a
   crawls first; 8's flow specs run after the crawl, or reseed before one. Such
   rows render "just now" (a negative delta), which is stable.
+  **The crawl writes some itself (session 4a):** a signed-in browser posts
+  `page_view`, `app_heartbeat` and `character_opened` rows to `analytics_event`
+  as it goes, and `/admin/analytics` aggregates them. Capture `/admin/analytics`
+  before any signed-in browser page, or accept that it counts the crawl's own
+  events so far. A reseed deletes them (`converge()`).
 
 ### 4.5 What is *not* faked
 
@@ -608,7 +677,12 @@ Where a fix was available, it is a fix, not a mask.
 | **Discover spotlight** rotates daily (`(discover)/page.tsx:314`). | Seed a one-member spotlight pool — §4.3. |
 | **Discord "N online"** in footer + sidebar, live network fetch. | Leave `DISCORD_GUILD_ID` unset — §4.2. |
 | **Online dots** in `/admin/users` (`page.tsx:203`, `ONLINE_WINDOW_MS`). | ~~Seed `lastActiveAt` in the far past~~ — **seeding is not enough, see the masked table below.** The seed still sets it to the anchor, which is the correct starting state; the crawl then overwrites it. |
-| **Generated images** under `CHAR_FAKE_IMAGE`. | Visually identical every call (§4.2). Not masked — masking them would blind the program to broken image layout, which is exactly what it exists to catch. |
+| **Generated images** under `CHAR_FAKE_IMAGE`. | Real-shaped flat-colour PNGs since session 4a (§4.2): same prompt, same pixels. The fixtures are a portrait/landscape/square mix with matching `params`. Not masked — masking them would blind the program to broken image layout, which is exactly what it exists to catch. |
+| **Studio "Try with" starters and the room's fallback chips** were `Math.random`-sampled on every request (`suggestion-chips.ts`). | **Seeded (session 4a).** `seededRandom(key)` (FNV-1a → mulberry32), keyed on `studio-home:<display day>` for the home and `<sessionRef>:<display day>` for a room: the same page shows the same chips all day, from the same weighted pool. The key never uses a uuid, so it holds on a fresh database. Measured: identical across a restart, a `--reset` and a fresh database. |
+| **List order among tied timestamps.** | **Seeded away (session 4a):** `spreadTies()` + the insert-time image offsets (§4.3). No product query changed. |
+| **View counts** (`/c`, `/s`, `/i`, `/chats`), bumped by `recordView()` on the real clock. | **Converged (session 4a):** every seed run resets them to 0 (§4.3). |
+| **The wallet balance moving mid-crawl** (the studio free grant claimed on the first room visit). | **Seeded (session 4a):** the seed claims and spends the grant (§4.3). |
+| **Wallet, ledger, reserves after a spend.** | **Converged (session 4a):** a plain reseed restores them (§4.3). Measured with a deliberate $1 debit, a held reserve and a counted view: the dump after the reseed equals the pre-spend dump. |
 | **Avatars** (`/api/avatars/<cardId>`, `/api/public-avatars/…`). | Byte-stable blobs read from Postgres. Seeded once → identical forever. Not masked. |
 
 ### Actually masked
@@ -759,11 +833,12 @@ depends on someone remembering this list.
 | 6 | ~~One server helper + dedicated DB~~ — **done** (session 3a): `scripts/lib/visual-server.ts`, `char_visual`, `.visual/blobs`. | 3a | §4.1, §4.3 |
 | 7 | Billing surfaces render differently with and without Stripe test keys (§4.3 "Stripe in CI"). Choose one: blank the keys for every baseline run, or keep `/settings/billing` and the top-up sheet out of the CI gate. | 9a / 9b | §4.3, §6 |
 | 8 | The session-2 copies of `visual-rich` / `visual-empty` / `visual-admin` (and their content) still sit in the **dev** database, unused. Remove them only if the user wants to; the program never touches the dev DB. | user | §4.3 |
-| 9 | Generated images are the 1×1 fake PNG, so every avatar/thumb renders as a flat colour block. | 4a (real-shaped fake images) | §4.2 |
+| 9 | ~~Generated images are the 1×1 fake PNG~~ — **done** (session 4a): real-shaped flat-colour PNGs, a shape mix in the seed. | 4a | §4.2 |
 | 10 | The crawl pins the browser clock: `page.clock.setFixedTime(manifest.displayNow.iso)` before the first navigation, plus `timezoneId: 'UTC'`, on every context. Capture global aggregates (`/admin/analytics`, `/admin/billing`, `/s` + `/i` trending) on a freshly reseeded DB, before any flow writes (§4.4). | 5a (and 8 for flow ordering) | §4.4 |
 | 11 | Presence may become deterministic: under the display clock, a user touched after the instant reads "online". Purge the fixtures' `session` rows and sign every account in before capture; if the dot, the last-active cell and the "N active" count then hold across two crawls, retire §5's presence mask. | 5a | §5 |
-| 12 | Discover's "Trending now" shelf renders its stable EMPTY state: it needs chat usage on a published card by ≥2 users within 3 days of the instant, and the fixtures have none. Seed it if a populated baseline is wanted. | 4a / 6a | §4.3 |
-| 13 | Still on the real clock with no fixture rows behind them, so they cannot drift today: the flow-playground "stale" label (`flow-playground.ts:541`, shared with the poll route), and the promo outstanding/active columns (`promo.ts`, `promo-admin.ts`, `wallet-analytics.ts:340`). A session that seeds flow runs moves the playground label behind a `now` parameter first. Promo is billing logic (D7): `promo.ts`'s offer/grant reads share the predicate the money path applies, so moving them is an escalation, not a default. | whoever seeds them | §4.4 |
+| 12 | Discover's "Trending now" shelf renders its stable EMPTY state: it needs chat usage on a published card by ≥2 users within 3 days of the instant, and the fixtures have none. **4a left it empty:** the empty state is deterministic, and populating it means seeding a second user's chats on the published card. Seed it only if 6a wants a populated baseline. | 6a | §4.3 |
+| 13 | Still on the real clock with no fixture rows behind them, so they cannot drift today: the flow-playground "stale" label (`flow-playground.ts:541`, shared with the poll route), and the promo outstanding/active columns (`promo.ts`, `promo-admin.ts`, `wallet-analytics.ts:340`). Since 4a the fixtures do hold one promo row, visual-rich's studio grant, but with no expiry and nothing remaining, so these reads still cannot drift. A session that seeds flow runs moves the playground label behind a `now` parameter first. Promo is billing logic (D7): `promo.ts`'s offer/grant reads share the predicate the money path applies, so moving them is an escalation, not a default. | whoever seeds them | §4.4 |
+| 14 | A signed-in browser writes `analytics_event` rows as it crawls (§4.4), so `/admin/analytics` counts the crawl's own events. Capture it before any signed-in browser page, or after a fixed prefix of pages. | 5a | §4.4 |
 
 Cross-cutting reminders that live in the prompts rather than here: the capture
 must wait for **hydration** (§1) and pass `animations: 'disabled'` explicitly
@@ -957,3 +1032,86 @@ needed for the boot (§4.2); the container runs with `--ipc=host` (§6).
 - `session` rows are never reset by the seed (the widened presence mask; open item 11).
 
 **Money.** $0: no provider spend, no Stripe API call.
+
+
+### 2026-09-27 · session 4a — nondeterminism sweep & real-shaped fake images
+
+**Landed.**
+- **Real-shaped fake images.** `fakeRender` (`providers/dispatch.ts`) now emits a PNG at the requested width×height, in one flat colour derived from the prompt (`fakeImagePng`: sharp, fixed encoder options).
+  - The per-call unique suffix after `IEND` stays, so hashes never alias.
+  - Unchanged: every marker, `CHAR_FAKE_IMAGE_BYTES` and `_DELAY_MS`.
+  - The durable fake poll renders 832×1216.
+  - `providers/dispatch.test.ts` pins shape, uniqueness, colour, the FAIL marker and the BYTES knob.
+- **Seeded chip sampling.** `seededRandom()` in `suggestion-chips.ts`. The studio home keys on the display-clock day; a room keys on its session ref plus the day. Tests were appended to the existing `suggestion-chips.test.ts`.
+- **Seed** (§4.3 "Session 4a"):
+  - real-shaped fixture images with matching `params` and tiles, as a portrait/landscape/square mix;
+  - the hero's origin idea, through a real cast member;
+  - the studio free grant, claimed and spent;
+  - `spreadTies()`;
+  - `converge()` on every run;
+  - `seedState()`, which refuses a pre-4a database with "run --reset".
+- No product query changed, and no new mask: §5's masked table is still the unread badge and presence.
+
+**Measured** (all on `char_visual`; the dev DB kept 128 users and `data/blobs` 7015 files throughout).
+- **Plain double run.** The sorted row-multiset dump (376 rows, excluding `session`, `verification`, `rateLimit` and the `drizzle` schema) diffed to 0 lines, and the manifest was byte-identical.
+- **Deliberate spend.** A $1 `debit()`, a held reserve and a counted view changed 7 dump lines. A plain reseed then diffed to 0 lines against the pre-spend dump.
+- **Render passes.** 19 pages plus JSON APIs were captured as visible text:
+  - studio home and both rooms (with their chip sets);
+  - `/images`, `/characters`, `/personas`, a lorebook, `/lorebooks`, `/ideas` + `/api/ideas`, `/favorites`;
+  - `/i` and `/i?sort=trending`, `/chats`, the hero chat, `/settings/billing` + the spend API;
+  - `/s?time=week`, and `/inbox` last.
+
+  Results:
+  - A ↔ C (after `--reset`) ↔ D (fresh DB): identical. So are the later G ↔ H, on the final code, after a `--reset` and a fresh DB.
+  - A ↔ B (restart, no reseed) differs only by the unread badge "6", because A's `/inbox` visit marks everything read. That is §5's existing mask.
+  - A `--reset` keeps the users; only a fresh DB changes their ids (`gvRW…` → `zJj4…`). That is why pass D exists.
+- **Placements held on the fresh DB:**
+  - `/chats` shows "3d ago";
+  - the story shows "2d ago" on `/s?time=week`;
+  - the inbox has "This week" and "Earlier";
+  - the spend API has 5 daily points;
+  - the starters are "a close-up portrait…" and "a full-body shot…".
+- **Ties.** A query over every list sort key found no duplicate after a fresh seed.
+- **Shapes, in a headless browser** (gstack browse, signed in as visual-rich):
+  - `/i` masonry tiles: portrait 263×385, landscape 263×180, square 263×263;
+  - `/images` and the chat filmstrip load natural 400×585 / 832×1216 portraits and 400×274 / 1216×832 landscapes into their fixed 3:4 cells;
+  - the viewer renders a landscape at 948×649;
+  - `/c` shows "Original idea".
+- **Studio grant.** Before the fix, the sidebar read $21.90 before a room visit and $21.97 after, with one `promo` credit row of 68376 µ. After the fix, the ledger count and sum were unchanged across a pass rendering both rooms.
+- **Gates:**
+  - `test:images` 316 ✓, `test:studio` 199 ✓, `test:creator-build` 323 ✓, `test:image-concurrency` 12 ✓, `test:flow-playground` 28 ✓, `test:community-images` 95 ✓;
+  - `npm test` 169 files / 1602 ✓ (after the chip-test merge);
+  - `npm run typecheck`, `npm run lint` and `npm run test:guards` green;
+  - `test:db-residue` green on both DBs.
+
+**Assumptions (decided, not asked).**
+- Seeded chip sampling applies in production too (D7). The home keys on the day alone, as the plan reviewer suggested: per-user variation was never a requirement.
+- The origin idea comes through a real cast member on the hero, so the `/ideas` cast shows 3 members.
+- The studio free grant is seeded as claimed and spent. The alternative, a crawl-order rule ("visit a room first"), is fragile. The grant amount is read back from the redemption row, because it is catalog-derived.
+- The canonical `view_count` is 0. Crawl-written `analytics_event` rows are deleted on reseed.
+- No product tiebreaks were added. Every tie closed in the seed, and a uuid tiebreak would not survive a fresh DB.
+- The fake durable poll renders a fixed 832×1216 instead of threading dims through the task id; the reviewer's optional simplification.
+- The flat colour is as the brief asks. The crop/focal limit is recorded in §4.2 and in a `ponytail:` note.
+- Open item 12 (trending shelf) stays empty; 6a can seed it.
+- The scratch verifiers stay gitignored under `.visual/` (`verify-4a.ts`, `dump.sh`, `probe-4a.ts`, `fresh-db-4a.ts`, `serve.ts`). 5a's crawl replaces them.
+
+**Discrepancies found (code beats docs and brief).**
+- **The studio free grant credited the fixture wallet mid-crawl.** The brief did not know. Fixed in the seed.
+- **View counts drift on the real clock** (`recordView`). Not in the brief. Converged.
+- **Most list loaders sort by one timestamp**, and the seed put nearly everything at one instant. So order among ties was heap order: the brief's "check they are stable" had a real failure behind it. The gallery's `4 + i % 12` days also collided.
+- **A signed-in browser writes `analytics_event` rows** as it crawls (open item 14).
+- **`/ideas` spark "Try:" chips are not random.** They are fetched on the client, with the first paint = `FALLBACK_EXAMPLES`. Recorded as a 5a wait (§4.4).
+- **§4.2 named `render.ts:80`** for the fake. It lives in `providers/dispatch.ts`.
+- **This session briefly overwrote the existing `suggestion-chips.test.ts`.** It was restored and the new tests appended.
+
+**Next session must know.**
+- An existing `char_visual` seeded before 4a refuses a plain run. Run `npm run seed:visual -- --reset` once; it also purges the old 1×1 blobs.
+- visual-rich's balance is now **$21.97**, not $21.90.
+- 5a:
+  - waits for the `/api/ideas` fetch on the spark pages;
+  - captures `/admin/analytics` before any signed-in browser page (open item 14);
+  - starts every context with empty storage plus `char_consent=1` (§4.4). Every image reads NEW under empty storage.
+- The filmstrip and `/images` cells are fixed 3:4 by design. Aspect bugs show on the masonry, the lightbox and the viewer.
+- Flows must not act on fixture accounts. If one does, reseed; `converge()` covers wallet, ledger, reserves, grants, analytics, usage and views, not content.
+
+**Money.** $0: no provider spend and no Stripe call. The $1 probe was a ledger debit on `char_visual`, reverted by the reseed.
