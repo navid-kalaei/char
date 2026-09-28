@@ -17,9 +17,10 @@ every rule there is the reason a rule here reads the way it does.
 > (2026-08-21), pre-launch, as a hard cutover in five commits: param vocabulary
 > + serializer collapse → the `/i` image namespace → the private trees →
 > admin → the `/studio` redirect removal. There are **no legacy redirects**; a
-> retired URL 404s. The one deliberate exception is §15.10's `user.short_id`
-> mint, deferred with its reasoning recorded there — which is why
-> `/admin/users/<uuid>` is still the platform's last uuid page segment.
+> retired URL 404s. The one deliberate exception was §15.10's `user.short_id`
+> mint, deferred with its reasoning recorded there. It has since landed:
+> `/admin/users/<short>` and every admin `?user=`/`?admin=` param take
+> `user.short_id` (re-verified 2026-09-27), so no page segment is a uuid.
 >
 > **What the cutover did NOT do lives in
 > [`url-redesign-backlog.md`](url-redesign-backlog.md)** — the deferred mint,
@@ -37,7 +38,6 @@ every rule there is the reason a rule here reads the way it does.
 | **slug** | decorative, NFKD → `[a-z0-9-]` ≤60 (`slugify`) | never resolved; a wrong slug 308s to canonical |
 | **tagKey** | lowercase alphanumerics only (`tagKey()`) | tags have no table — the key IS the id |
 | **kind** | a `COMMUNITY_TARGET_KIND` verbatim, `chat_message` included | `/admin/moderation/<kind>/<id>` (§15.11) |
-| **uuid** | raw internal PK | **only** on `/admin/users/[userId]` (better-auth id — §15.10, deferred) |
 | **enum** | a fixed code-side key | `/admin/prompts/[task]` |
 | **free text** | URI-encoded arbitrary string | analytics drilldowns (`[character]`, `[model]` — the §11.4 carve-out) |
 
@@ -53,10 +53,16 @@ row where it matters.
 
 ## 2. At a glance — every page URL and what it accepts
 
-All 70 pages, one line each. Path params are shown inline as `<format>`
-(§1 for the formats); the third column is every query param the page reads.
+Every `page.tsx` under `src/app`, one line each: **76 files, 75 URL rows**,
+plus the one intercepting overlay, which has no URL of its own (Public, below).
+Re-diffed against the page tree on 2026-09-27 (visual-regression session 4b).
+The visual crawler reads this table, so a new page gets a row here in the
+same change. Path params are shown inline as `<format>` (§1 for the formats);
+the third column is every query param the page reads.
 `—` = accepts nothing. **ᶜ** = read client-side after hydration, so it is
-invisible to the server render (§11.10's one-shot handoffs, all self-stripping).
+invisible to the server render. Two kinds: §11.10's one-shot handoffs, all
+self-stripping, and list view state that seeds from the URL and writes back
+with `replaceState` (`/chats`, `/ideas`, `/images`).
 
 **Public** — `(public)` group: 18+/onboarding gates + `PublicShell`
 
@@ -75,6 +81,7 @@ invisible to the server render (§11.10's one-shot handoffs, all self-stripping)
 | `/u/<handle>` | Public profile | `?tab=characters\|stories\|images\|personas` `?sort=top\|new` |
 | `/terms` | Terms of Service | — |
 | `/eighteen-plus` | 18+ lockout exit | — |
+| *(overlay)* `/c/<short>[/<slug>]` | `(public)/@modal/(.)c/[id]/[[...slug]]`: the character page as a `RouteModal` over the grid. It is an intercepting route that renders only on a SOFT navigation from inside `(public)`. A hard load of the same URL is the page row above. So it is a flow state, not a crawl target. | same as `/c/<short>` |
 
 **Auth / entry** — bare top-level routes, self-gating
 
@@ -92,7 +99,7 @@ invisible to the server render (§11.10's one-shot handoffs, all self-stripping)
 
 | URL | page | accepts |
 |---|---|---|
-| `/chats` | All conversations | — |
+| `/chats` | All conversations | `?view=conversations\|drafts\|archived`ᶜ (def `conversations`) `?sort=recent\|oldest\|messages\|character`ᶜ (def `recent`) `?time=any\|day\|week\|month\|year`ᶜ (def `any`) |
 | `/chats/import` | Chat import (ST file/URL) | — |
 | `/chats/<short>` | Chat room, latest thread | — |
 | `/chats/<short>/<short>` | Chat room, specific thread | — |
@@ -113,14 +120,14 @@ invisible to the server render (§11.10's one-shot handoffs, all self-stripping)
 | `/characters/new` | Manual creator (blank-card form) | — |
 | `/characters/<short>` | Character editor (the bare member URL) | — |
 | `/characters/<short>/lore` | Lorebook binding editor | — |
-| `/ideas` | Ideas index (creator projects) | — |
+| `/ideas` | Ideas index (creator projects) | `?sort=newest\|opened\|cast`ᶜ (def `newest`) |
 | `/ideas/new` | Spark — the one-sentence idea | — |
 | `/ideas/<short>` | Idea workspace | — |
 | `/ideas/<short>/spark` | Re-edit the idea's sentence | — |
 | `/ideas/<short>/cast` | Cast list | — |
 | `/ideas/<short>/cast/<short>` | Build / Ready screen | — |
-| `/images` | My images | `?sort=newest\|oldest\|az` · `?subject=<ref>` · `?status=all\|published\|unpublished` |
-| `/images/<short>` | One of your images — the private viewer (owner-only) | — |
+| `/images` | My images | `?sort=newest\|oldest\|az`ᶜ (def `newest`) · `?subject=<ref>`ᶜ · `?status=all\|published\|unpublished`ᶜ (def `all`) |
+| `/images/<short>` | One of your images — the private viewer (owner-only) | `?comments=top\|new` (def `top`) |
 | `/favorites` | Saved content | `?tab=characters\|chats\|images` |
 | `/inbox` | Notifications (marks read on visit) | — |
 | `/personas` | Persona list | — |
@@ -135,7 +142,7 @@ invisible to the server render (§11.10's one-shot handoffs, all self-stripping)
 | `/settings/billing/payments` | Payments record (money in + receipts) | — (client-side paging) |
 | `/settings/billing/usage` | Spending record (day×category) | `?days=30\|90` |
 | `/settings/connection` | Provider connection / BYOK | `?code=<oauth>`ᶜ |
-| `/settings/usage` | Your usage log | `?q` `?provider` `?model` `?range` `?since` `?until` `?page` |
+| `/settings/usage` | Your usage log | `?q` `?provider` `?model` `?character=<ref>` `?chat=<short>` `?range=all\|24h\|7d\|30d\|custom` (def `all`) `?since` `?until` (only with `custom`) `?page` |
 
 **Admin** — `(app)` group **+** `requireAdmin()` (admin + 2FA) per page
 
@@ -143,22 +150,23 @@ invisible to the server render (§11.10's one-shot handoffs, all self-stripping)
 |---|---|---|
 | `/admin` | 308 → `/admin/users` (gated first) | — |
 | `/admin/users` | User table | `?q=<text>` `?has=chats` `?online=1` `?page=<int>` `?size=10\|25\|50\|100` `?sort=joined\|name\|chats\|messages\|tokens\|active` `?dir=asc` |
-| `/admin/users/<uuid>` | User detail / actions | — |
-| `/admin/users/<uuid>/chats` | Chat viewer | — |
-| `/admin/users/<uuid>/chats/<chatId>` | Chat viewer, one chat open | — |
-| `/admin/usage` | Cross-user usage log | `/settings/usage`'s set + `?user=<uuid>` |
-| `/admin/billing` | Billing ops | `?user=<uuid>` (server-read) |
-| `/admin/analytics` | Analytics dashboard | `?tab=overview\|engagement\|characters\|models\|prompts\|images` `?range=7d\|30d\|90d\|all` |
+| `/admin/users/<short>` | User detail / actions (`user.short_id`) | — |
+| `/admin/users/<short>/chats` | Chat viewer | — |
+| `/admin/users/<short>/chats/<short>` | Chat viewer, one chat open | — |
+| `/admin/usage` | Cross-user usage log | `?q` `?provider` `?model` `?user=<short>` `?range` `?since` `?until` `?page` (`/settings/usage`'s `?character`/`?chat` are dropped in admin mode) |
+| `/admin/billing` | Billing ops | `?user=<short>` (server-read) |
+| `/admin/analytics` | Analytics dashboard | `?tab=overview\|engagement\|characters\|models\|prompts\|images\|builds` `?range=7d\|30d\|90d\|all` (def `30d`) |
 | `/admin/analytics/characters` | Character rankings | `?range=` `?q=<text>` `?sort=requests\|sessions\|users\|tokens\|name` `?dir=asc` `?page=<int>` |
 | `/admin/analytics/characters/<key>` | Character drilldown | `?range=` |
-| `/admin/analytics/models` | Model rankings | same set as characters |
+| `/admin/analytics/models` | Model rankings | `?range=` `?q=<text>` `?sort=requests\|tokens\|cost\|users\|name` `?dir=asc` `?page=<int>` |
 | `/admin/analytics/models/<slug>` | Model drilldown | `?range=` |
 | `/admin/moderation` | Report queue | `?status=open\|resolved` `?sort=priority\|reports` `?kind=<targetKind>` `?reason=<reason>` |
 | `/admin/moderation/<kind>/<id>` | Reported-target detail | — |
-| `/admin/moderation/audit` | Moderation action log | `?action=dismiss\|remove\|ban` `?admin=<uuid>` `?range=7d\|30d\|all` |
+| `/admin/moderation/audit` | Moderation action log | `?action=dismiss\|remove\|ban` `?admin=<short>` (unknown ref ignored) `?range=7d\|30d\|all` (def `7d`) |
 | `/admin/models` | Managed model catalog | — |
 | `/admin/prompts` | LLM task list | — |
 | `/admin/prompts/<taskKey>` | Prompt editor | — |
+| `/admin/prompts/flows` | Flow playground (multi-stage runs, active vs latest prompts) | — |
 | `/admin/promo` | Promo campaigns | — |
 | `/admin/promo/<short>` | Campaign detail | — |
 
@@ -242,7 +250,7 @@ Path refs are **short** ids.
 |---|---|---|---|---|
 | `/characters` | **Your characters** — grid + chat/edit/publish/archive actions, plus a capped (3) "Your casts" preview — building/stalled first — whose "See all" links to `/ideas` | — | `sort` = `az\|newest\|chatted` (def `az`) · `status` = `active\|archived` (def `active`) | `status=archived` renders the same collection filtered to its archived members, with restore/delete row actions — a filter, not a sibling page (§15.4) |
 | `/images` | **My images** — full-page library of your generated images; every tile is a link to `/images/<ref>` | — | `sort` = `newest\|oldest\|az` (def `newest`) · `subject` = a subject ref · `status` = `all\|published\|unpublished` (def `all`) | the arranging is CLIENT-side (`lib/images/arrange.ts`) — the whole library arrives in one payload (`IMAGE_LIST_LIMIT`, no pagination) — but the state is still URL state, written with **`history.replaceState`**, so a view survives a reload and can be linked into without a `force-dynamic` round-trip per chip. Back therefore leaves the page rather than unwinding chip clicks. `subject` is the subject's **ref**, never its name (a name would put the viewer's own content in browser history) and covers personas as well as characters. Unknown/stale values fall back to the default instead of rendering an empty grid |
-| `/images/[ref]` | **Private image viewer** — the `/i/[id]` stage + rail with the OWNER's content: the subject + CTA pair (Open in Studio · Chat, straight to the owned lineage), the "made with" prompt/model/price + Reuse-in-Studio, then the publication zone — a PUBLISHED image mounts the real reactions + comments (one thread with the public page), Share (of the public URL) and "View public page" → `/i/<id>?from=m`; an unpublished one gets the Publish door. ‹ › + filmstrip over ALL your images in My-images order, ✕ → `/images` | `[ref]` = generated_image short | none | owner-scoped: foreign / unknown / refused ref → **404** (never a redirect) · an image past the 200-row library cap renders as a shelf of one · rail shell, no footer |
+| `/images/[ref]` | **Private image viewer** — the `/i/[id]` stage + rail with the OWNER's content: the subject + CTA pair (Open in Studio · Chat, straight to the owned lineage), the "made with" prompt/model/price + Reuse-in-Studio, then the publication zone — a PUBLISHED image mounts the real reactions + comments (one thread with the public page), Share (of the public URL) and "View public page" → `/i/<id>?from=m`; an unpublished one gets the Publish door. ‹ › + filmstrip over ALL your images in My-images order, ✕ → `/images` | `[ref]` = generated_image short | `comments` = `top\|new` (def `top`), the published image's thread sort (`parseCommentSort`) | owner-scoped: foreign / unknown / refused ref → **404** (never a redirect) · an image past the 200-row library cap renders as a shelf of one · rail shell, no footer |
 | `/favorites` | **Saved content** | — | `tab` = `characters\|chats\|images` (def `characters`) | all three lists always load so the tab counts are real; the URL value is the PLURAL noun, derived from the kind union |
 | `/inbox` | **Notifications** | — | none | **side effect: visiting marks the inbox read** |
 
@@ -282,7 +290,7 @@ page renders a `<section>` under it.
 | `/settings/billing` | **Wallet & top-ups** (balance, spend overview, ledger, promo redeem, payment methods) | `topup` = `success\|cancelled` | read **client-side** · `success` (Stripe/NOWPayments return) polls balance+ledger 5× · `cancelled` shows "no charge was made" · anything else ignored |
 | `/settings/billing/payments` | **Payments record** — non-debit ledger rows (top-ups/promo/refunds) + unfinished-attempt strip + Stripe receipt links | — | pagination is client state (offset), not yet a URL param |
 | `/settings/billing/usage` | **Spending record** — wallet debits by day×category with per-charge drill-down | `days` = `30\|90` | server-parsed for first render; mirrored with `history.replaceState` |
-| `/settings/usage` | **Your usage log** | `q` `provider` `model` `range` `since` `until` `page` | the server parses them (`components/usage/usage-filters.ts`) and seeds the table; the client mirrors every change back with `history.replaceState`, so a filtered view is a link |
+| `/settings/usage` | **Your usage log** | `q` `provider` `model` `character` `chat` `range` (`all\|24h\|7d\|30d\|custom`, def `all`) `since` `until` (only with `custom`) `page` | the server parses them (`components/usage/usage-filters.ts`) and seeds the table; the client mirrors every change back with `history.replaceState`, so a filtered view is a link |
 
 ## 7. Admin pages
 
@@ -300,15 +308,15 @@ not a section that ever 404s.
 |---|---|---|---|---|
 | `/admin` | **Namespace root** | — | — | `requireAdmin()` FIRST, then 308 → `/admin/users`; a non-admin gets the gate's answer, never a redirect that admits the page exists |
 | `/admin/users` | **User table** — search + operate on every account | — | `q` text · `has=chats` · `online=1` · `page` int ≥1 (def 1) · `size` = `10\|25\|50\|100` (def 25) · `sort` = `joined\|name\|chats\|messages\|tokens\|active` (def `joined`) · `dir` = `asc`, anything else = desc | `sort` maps to fixed SQL, never interpolated · every junk value silently falls back |
-| `/admin/users/[userId]` | **User detail / actions** | **uuid** (better-auth id — the last uuid page segment, §15.10 deferred) | none | — |
-| `/admin/users/[userId]/chats` | **Chat viewer** into that user's conversations | uuid | none | — |
-| `/admin/users/[userId]/chats/[chatId]` | **Chat viewer, one chat open** | uuid + chat id | none | renders the parent page with the selection server-read; the Activity table's "Models by chat session" links here |
-| `/admin/usage` | **Cross-user usage log** | — | `/settings/usage`'s set + `user` | same server-parse + replaceState mirror as the user-facing log |
-| `/admin/billing` | **Billing ops** — ledgers, risk review, rails, integrity checks | — | `user` = better-auth uuid | **server-read** and passed as a prop; the deep-link target of the payment-anomaly Discord alerts, so it must survive SSR |
-| `/admin/analytics` | **Analytics dashboard** | — | `tab` = `overview\|engagement\|characters\|models\|prompts\|images` · `range` = `7d\|30d\|90d\|all` (def `30d`) | — |
+| `/admin/users/[userId]` | **User detail / actions** | **short** (`user.short_id`) | none | — |
+| `/admin/users/[userId]/chats` | **Chat viewer** into that user's conversations | short | none | — |
+| `/admin/users/[userId]/chats/[chatId]` | **Chat viewer, one chat open** | short + chat short | none | renders the parent page with the selection server-read; the Activity table's "Models by chat session" links here |
+| `/admin/usage` | **Cross-user usage log** | — | `/settings/usage`'s set minus `character`/`chat`, + `user` (short ref) | same server-parse + replaceState mirror as the user-facing log |
+| `/admin/billing` | **Billing ops** — ledgers, risk review, rails, integrity checks | — | `user` = the user's short ref | **server-read** and passed as a prop; the deep-link target of the payment-anomaly Discord alerts, so it must survive SSR |
+| `/admin/analytics` | **Analytics dashboard** | — | `tab` = `overview\|engagement\|characters\|models\|prompts\|images\|builds` · `range` = `7d\|30d\|90d\|all` (def `30d`) | — |
 | `/admin/analytics/characters` | **Character rankings** | — | `range` · `q` · `sort` = `requests\|sessions\|users\|tokens\|name` (def `requests`) · `dir` · `page` | — |
 | `/admin/analytics/characters/[character]` | **Character drilldown** | free text, URI-decoded | `range` | the key is an aggregation bucket (`coalesce(character_name, character_id)`), not a row — the §11.4 carve-out · unknown key → 404 |
-| `/admin/analytics/models` | **Model rankings** | — | same set as characters | — |
+| `/admin/analytics/models` | **Model rankings** | — | `range` · `q` · `sort` = `requests\|tokens\|cost\|users\|name` · `dir` · `page` | — |
 | `/admin/analytics/models/[model]` | **Model drilldown** | model slug, URI-decoded | `range` | unknown → 404 |
 | `/admin/moderation` | **Report queue** (one row per reported item) | — | `status` = `open\|resolved` · `sort` = `priority\|reports` · `kind` = the 7-kind `COMMUNITY_TARGET_KIND` union · `reason` = 5-value union (unset = all) | strict `pick()`: an unlisted value is dropped, not defaulted |
 | `/admin/moderation/[kind]/[id]` | **One reported target's detail** | kind (verbatim union value) + target id | none | a `<kind>` outside the union is an unresolvable path identity → **real 404**, decided in `generateMetadata` so the status is set before the first flush · a well-formed kind whose id has no reports → **200** "Not in the queue", because the real case is a stale link to an item already resolved |
