@@ -1,6 +1,7 @@
 // Visual-regression fixture accounts (docs/testing/visual-regression.md §4.3).
 //
-//   npm run seed:visual              # create what's missing; a re-run is a no-op
+//   npm run seed:visual              # create what's missing; a re-run converges
+//                                    # what a crawl/flow mutated (converge())
 //   npm run seed:visual -- --reset   # wipe the fixtures' content and rebuild it
 //
 // Three PERSISTENT dev accounts whose content never moves, so every screenshot
@@ -26,8 +27,10 @@
 //     week", "3d ago", the spend chart, trending and the 7/30/90-day analytics
 //     render populated. Neither depends on the day the seed runs. Rows written
 //     through the app's stores stamp `Date.now()` themselves; `backdate()` +
-//     `spreadRecent()` are the sweeps that rewrite them afterwards, and they are
-//     also what makes a re-run converge.
+//     `spreadRecent()` are the sweeps that rewrite them afterwards, and
+//     `spreadTies()` puts every tied list row a minute apart (keyed on fixed
+//     refs, never a uuid), so no list falls to heap order. `converge()` undoes
+//     what a crawl or a flow mutated: wallet, ledger, reserves, analytics, views.
 //  b. Exactly ONE published character carries `featured_at`. Discover's
 //     spotlight prefers the featured pool ((discover)/page.tsx), so a one-member
 //     pool makes `floor(now / MS_PER_DAY) % len` always 0 and the `/` hero stops
@@ -96,6 +99,7 @@ const { pgPool } = await import("@/lib/auth/db");
 const { db, ...schema } = await import("@/db/index");
 const { user: userTable } = await import("@/db/schema/auth");
 const { and, eq, isNotNull, ne, sql } = await import("drizzle-orm");
+type SQL = import("drizzle-orm").SQL;
 const { createCharacterCard } = await import("@/lib/characters/characters");
 const { createPersona, resolvePersonaRef, saveAvatar, setActivePersona } = await import(
   "@/lib/personas/personas"
@@ -122,7 +126,12 @@ const {
 } = await import("@/lib/characters/creator-store");
 const { CREATOR_BUILD_SECTIONS } = await import("@/lib/characters/creator-schema");
 const { credit, debit } = await import("@/lib/billing/wallet");
+const { ensureStudioFreeGrant } = await import("@/lib/billing/promo/studio-free-grant");
+const { PROMO_SOURCE } = await import("@/lib/billing/margin-sql");
 const { putBlob } = await import("@/lib/images/blobs");
+const { putTile } = await import("@/lib/images/tiles");
+const { fakeImagePng } = await import("@/lib/images/providers/dispatch");
+const { renderDims } = await import("@/lib/images/generate");
 const { resolveFakeConfig } = await import("@/lib/billing/fake-inference");
 const { MS_PER_DAY } = await import("@/lib/now");
 const { MICRO_PER_USD } = await import("@/lib/billing/usage-pricing");
@@ -262,6 +271,40 @@ const daysBack = (n: number): number => ANCHOR - n * MS_PER_DAY;
 const beforeNow = (n: number): number => DISPLAY_NOW_MS - n * MS_PER_DAY;
 /** The same instant as a Postgres timestamptz literal. */
 const ts = (ms: number): string => new Date(ms).toISOString();
+/** The unit every tie-breaking spread steps by (`spreadTies()`). */
+const MINUTE_MS = 60_000;
+
+/** visual-rich's canonical ledger, in write order — the ONE list both the
+ *  first seed (seedRich) and every re-run's `converge()` read, so a spend or a
+ *  credit a crawl/flow left behind is removed and the balance recomputed from
+ *  exactly these rows. Amounts are positive; `kind` gives the sign. */
+const FIXTURE_LEDGER = [
+  { kind: "credit", source: "admin", refId: "visual-fixture-topup", amountMicro: 25 * MICRO_PER_USD },
+  { kind: "debit", source: "chat", refId: "visual-fixture-chat-0", amountMicro: 420_000 },
+  { kind: "debit", source: "chat", refId: "visual-fixture-chat-1", amountMicro: 180_000 },
+  { kind: "debit", source: "chat", refId: "visual-fixture-chat-2", amountMicro: 96_000 },
+  { kind: "debit", source: "image", refId: "visual-fixture-image-0", amountMicro: 1_200_000 },
+  { kind: "debit", source: "image", refId: "visual-fixture-image-1", amountMicro: 1_200_000 },
+] as const;
+/** 21.904 USD — the signed sum of FIXTURE_LEDGER. The converged wallet is
+ *  this plus the studio free grant (its amount is catalog-derived, so it is
+ *  read back from the redemption row rather than hard-coded). */
+const FIXTURE_BALANCE_MICRO = FIXTURE_LEDGER.reduce(
+  (sum, r) => sum + (r.kind === "credit" ? r.amountMicro : -r.amountMicro),
+  0,
+);
+
+/** The studio free-first-image campaign's fixed singleton id (not exported by
+ *  lib/billing/promo/studio-free-grant.ts) and the ledger source its credit
+ *  carries. */
+const STUDIO_FREE_CAMPAIGN = "studio-first-free";
+const PROMO_LEDGER_SOURCE = PROMO_SOURCE;
+
+/** The ONE fixture idea: the hero's origin idea and the /ideas shelf's only row. */
+const FIXTURE_IDEA_TEXT = "someone who maps places that don't exist any more";
+/** The hero's cast member — created by session 4a, so its presence is what
+ *  tells a current seed from a stale one (`alreadySeeded()`). */
+const HERO_CAST_REF = fixedId("cast", 2);
 
 const MANIFEST_PATH = path.join(process.cwd(), ".visual", "fixtures.json");
 const RESET = process.argv.includes("--reset");
@@ -506,16 +549,21 @@ async function ensureAdmin(): Promise<{
 }
 
 // ── Deterministic image bytes ────────────────────────────────────────────────
-// The same trick `fakeRender` uses (render.ts): a valid 1×1 PNG with unique
-// trailing bytes, so every image gets its own content hash while the RENDERED
-// pixels stay identical. Unlike fakeRender's randomUUID the suffix is fixed, so
-// a re-seed produces the same hashes — and therefore the same /img/<hash> URLs.
-const PNG_1X1 = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
-  "base64",
-);
-const imageBytes = (tag: string): Buffer =>
-  Buffer.concat([PNG_1X1, Buffer.from(`char-visual-fixture-${tag}`)]);
+// The same bytes `fakeRender` makes (providers/dispatch.ts `fakeImagePng`): a
+// flat-colour PNG at the image's REAL size, so every thumb, filmstrip, gallery
+// tile and lightbox renders the shape it would in production — a 1×1 stretched
+// into every box and hid aspect-ratio bugs (visual-regression.md §4.2). Unlike
+// fakeRender's randomUUID the trailing suffix is fixed, so a re-seed produces
+// the same hashes — and therefore the same /img/<hash> URLs. Stable per
+// sharp/libvips version, not across platforms (§4.3); CI seeds its own DB and
+// reads its URLs from the manifest, so a different hash there is harmless.
+type Shape = "portrait" | "landscape" | "square";
+/** The catalog's portrait-first dims, reframed by the product's own function. */
+const FIXTURE_PARAMS = { width: 832, height: 1216 };
+const imageBytes = async (tag: string, shape: Shape = "portrait"): Promise<Buffer> => {
+  const { width, height } = renderDims(FIXTURE_PARAMS, shape);
+  return Buffer.concat([await fakeImagePng(width, height, tag), Buffer.from(`char-visual-fixture-${tag}`)]);
+};
 const hashOf = (bytes: Buffer): string =>
   crypto.createHash("sha256").update(bytes).digest("hex");
 
@@ -531,10 +579,17 @@ async function seedImage(args: {
   personaId?: string;
   prompt: string;
   createdAt: number;
+  shape?: Shape;
 }): Promise<{ id: string; shortId: string; hash: string; bytes: Buffer }> {
-  const bytes = imageBytes(args.tag);
+  const shape = args.shape ?? "portrait";
+  const bytes = await imageBytes(args.tag, shape);
   const hash = hashOf(bytes);
   await putBlob(hash, bytes);
+  // The tile derivative beside it, exactly as deliver.ts writes one — the
+  // serving route prefers it for thumbs, so a fixture without one would test a
+  // fallback no real image takes.
+  await putTile(hash, bytes);
+  const dims = renderDims(FIXTURE_PARAMS, shape);
   const id = `visual-img-${args.tag}`;
   await db
     .insert(generatedImage)
@@ -550,8 +605,8 @@ async function seedImage(args: {
       negative: null,
       params: {
         checkpoint: "visual-fixture",
-        width: 832,
-        height: 1216,
+        width: dims.width,
+        height: dims.height,
         steps: 24,
         guidance: 5,
         sampler: "Euler a",
@@ -832,7 +887,9 @@ async function seedRich(richId: string, adminId: string, emptyId: string): Promi
     shortId: fixedId("pimg", 0),
     personaId: activePersona.id,
     prompt: "a quiet archivist in a long coat, portrait",
-    createdAt: daysBack(6),
+    // +30 min: character 1's avatar image is at daysBack(6) exactly, and the
+    // gallery occupies +0…+25 min of its days — no shared created_at.
+    createdAt: daysBack(6) + 30 * MINUTE_MS,
   });
   await saveAvatar(richId, activeRef, personaImg.bytes);
 
@@ -873,7 +930,7 @@ async function seedRich(richId: string, adminId: string, emptyId: string): Promi
 
   const characters: Array<{ ref: string; lineageId: string; cardId: string; name: string }> = [];
   for (const [i, spec] of characterSpecs.entries()) {
-    const avatar = imageBytes(`char-${i}`);
+    const avatar = await imageBytes(`char-${i}`);
     const made = await createCharacterCard(
       richId,
       {
@@ -989,33 +1046,49 @@ async function seedRich(richId: string, adminId: string, emptyId: string): Promi
 
   // 5. Wallet — a real balance and a ledger with more than one spend category,
   //    so /settings/billing renders a chart instead of an empty state.
-  await credit({
-    userId: richId,
-    amountMicro: 25 * MICRO_PER_USD,
-    source: "admin",
-    refId: "visual-fixture-topup",
-  });
   const { cogsFromQuote } = await import("@/lib/billing/wallet");
-  for (const [i, spend] of [420_000, 180_000, 96_000].entries()) {
-    await debit({
-      userId: richId,
-      amountMicro: spend,
-      source: "chat",
-      refId: `visual-fixture-chat-${i}`,
-      cogs: cogsFromQuote(Math.round(spend / 3), true),
-    });
-  }
-  for (const [i, spend] of [1_200_000, 1_200_000].entries()) {
-    await debit({
-      userId: richId,
-      amountMicro: spend,
-      source: "image",
-      refId: `visual-fixture-image-${i}`,
-      cogs: cogsFromQuote(Math.round(spend / 3), true),
-      meta: { kind: "image_generation" },
-    });
+  for (const row of FIXTURE_LEDGER) {
+    if (row.kind === "credit") {
+      await credit({ userId: richId, amountMicro: row.amountMicro, source: row.source, refId: row.refId });
+      // The studio's free-first-image grant, claimed HERE through the product's
+      // own path, before the debits. Left unclaimed, the crawl's first visit to
+      // a studio room claimed it and CREDITED the wallet mid-crawl (measured:
+      // the sidebar read $21.90 before /studio/<ref>/<ref> and $21.97 after),
+      // so every later page's balance depended on crawl order. Claimed first,
+      // the debits below consume it (promo credit is spent before cash), so
+      // `eligible` is false forever after and a room visit writes nothing.
+      const grant = await ensureStudioFreeGrant(richId);
+      if (!grant.eligible) throw new Error("the studio free grant did not claim (no standard-tier image model?)");
+    } else {
+      await debit({
+        userId: richId,
+        amountMicro: row.amountMicro,
+        source: row.source,
+        refId: row.refId,
+        cogs: cogsFromQuote(Math.round(row.amountMicro / 3), true),
+        ...(row.source === "image" ? { meta: { kind: "image_generation" } } : {}),
+      });
+    }
   }
   log("wallet: credited + 5 debits across two spend categories");
+
+  // 5b. The hero's ORIGIN IDEA (migration 0092). `publishCharacter` copies
+  //     `origin_idea_text` from `originIdeaForLineage()`, which reads a cast
+  //     member linking the lineage to an idea — so the hero joins the fixture
+  //     idea's cast (born, ready) BEFORE it publishes, and /c renders "Original
+  //     idea" through the real publish path. Its cast row is also the marker
+  //     `alreadySeeded()` keys on: a database seeded before it existed is stale.
+  const { idea: originIdea } = await createOrReopenIdea(richId, FIXTURE_IDEA_TEXT);
+  await db.update(creatorIdea).set({ shortId: fixedId("idea", 0) }).where(eq(creatorIdea.id, originIdea.id));
+  const heroMember = await createCastMember(richId, { lineageId: hero.lineageId, ideaId: originIdea.id });
+  if (!heroMember) throw new Error("createCastMember for the hero returned null");
+  const heroSections: CreatorBuildSections = {};
+  for (const key of CREATOR_BUILD_SECTIONS) heroSections[key] = { state: "done", at: daysBack(3) };
+  await setBuildState(richId, heroMember.id, { status: "ready", sections: heroSections });
+  await db
+    .update(creatorCastMember)
+    .set({ shortId: HERO_CAST_REF })
+    .where(eq(creatorCastMember.id, heroMember.id));
 
   // 6. Publish. Order matters: the character's catalog entry is the landing page
   //    the gallery images attach to, and the chat publish gate needs BOTH a live
@@ -1049,6 +1122,14 @@ async function seedRich(richId: string, adminId: string, emptyId: string): Promi
   // instead of tuning CHAR_GALLERY_NAV_MIN down and screenshotting a surface no
   // real instance would show.
   const GALLERY_COUNT = 26;
+  // A shape MIX, so aspect-ratio layout is visible everywhere images render.
+  // 0–6 are the studio canvas' images (seedStudio slices them), so they match
+  // its turns' orientations: portrait ×3, landscape ×3, square ×1. The rest
+  // cycle by i % 5. The chat filmstrip shows the hero's two NEWEST images,
+  // 24 then 12 (both on day 4, +24 / +12 min): landscape, then portrait.
+  const galleryShape = (i: number): Shape =>
+    i < 3 ? "portrait" : i < 6 ? "landscape" : i === 6 ? "square"
+      : (["landscape", "square", "portrait", "portrait", "landscape"] as const)[i % 5] ?? "portrait";
   const galleryImageIds: string[] = [];
   const galleryPublicIds: string[] = [];
   for (let i = 0; i < GALLERY_COUNT; i++) {
@@ -1058,7 +1139,11 @@ async function seedRich(richId: string, adminId: string, emptyId: string): Promi
       shortId: fixedId("gimg", i),
       lineageId: hero.lineageId,
       prompt: `${hero.name}, plate ${i + 1} of the archive folio`,
-      createdAt: daysBack(4 + (i % 12)),
+      // Plus i minutes: `4 + i % 12` alone put images i and i+12 on the same
+      // millisecond, and /images + "Recent work" sort by created_at only — a
+      // tie that falls to heap order. Forward, so the rendered day never moves.
+      createdAt: daysBack(4 + (i % 12)) + i * MINUTE_MS,
+      shape: galleryShape(i),
     });
     galleryImageIds.push(img.id);
     const res = await publishImage(richId, img.shortId);
@@ -1255,10 +1340,8 @@ async function seedStudio(
  * must stay publishable get NO cast member.
  */
 async function seedIdeas(richId: string): Promise<void> {
-  const { idea } = await createOrReopenIdea(
-    richId,
-    "someone who maps places that don't exist any more",
-  );
+  // The same idea the hero was attached to in seedRich (an idempotent upsert).
+  const { idea } = await createOrReopenIdea(richId, FIXTURE_IDEA_TEXT);
   const ideaRef = fixedId("idea", 0);
   await db.update(creatorIdea).set({ shortId: ideaRef }).where(eq(creatorIdea.id, idea.id));
 
@@ -1355,7 +1438,7 @@ async function seedIdeas(richId: string): Promise<void> {
         world: "",
         depthPrompt: { prompt: "", depth: 4, role: "system" },
       },
-      spec.status === "ready" ? pngFile(imageBytes(`cast-${i}`), "avatar.png") : null,
+      spec.status === "ready" ? pngFile(await imageBytes(`cast-${i}`), "avatar.png") : null,
     );
     await db
       .update(characterLineage)
@@ -1535,8 +1618,27 @@ async function spreadRecent(ids: string[]): Promise<void> {
     ["visual-fixture-image-1", 20],
   ];
   const stmts = [
-    sql`UPDATE notification SET created_at = ${ms(2)}, last_actor_at = ${ms(2)}
-          WHERE ${owned} AND kind = 'commented'`,
+    // `commented` → −2d ("This week"); every other kind stays at the anchor
+    // ("Earlier"). Ranked WITHIN each group, a minute apart, so the inbox's
+    // `last_actor_at DESC` has no ties: backwards from −2d (still "2d ago"),
+    // forwards from the anchor (still the same date). Keyed on cross-DB-stable
+    // values — kind, target kind, and for image targets the source image's
+    // fixed short id — never a uuid, so a --reset or a fresh DB orders alike.
+    sql`UPDATE notification n SET created_at = o.at, last_actor_at = o.at
+          FROM (SELECT n2.id,
+                       CASE WHEN n2.kind = 'commented'
+                            THEN ${ms(2)}::bigint - o2.rk * ${MINUTE_MS}
+                            ELSE ${ANCHOR}::bigint + o2.rk * ${MINUTE_MS} END AS at
+                  FROM notification n2
+                  JOIN (SELECT n3.id, row_number() OVER (
+                                 PARTITION BY n3.user_id, n3.kind = 'commented'
+                                 ORDER BY n3.kind, n3.target_kind, g.short_id NULLS FIRST) - 1 AS rk
+                          FROM notification n3
+                          LEFT JOIN published_image pi
+                                 ON n3.target_kind = 'image' AND pi.public_id = n3.target_id
+                          LEFT JOIN generated_image g ON g.id = pi.source_image_id
+                         WHERE n3.user_id = ANY(${idList})) o2 ON o2.id = n2.id) o
+         WHERE n.id = o.id`,
     sql`UPDATE comment SET created_at = ${ms(2)} WHERE ${owned}`,
     sql`UPDATE chat_message SET at = ${ms(3)}
           WHERE chat_id IN (SELECT id FROM chat WHERE ${owned} AND short_id = ${fixedId("chat", 1)})`,
@@ -1555,6 +1657,157 @@ async function spreadRecent(ids: string[]): Promise<void> {
   ];
   for (const stmt of stmts) await db.execute(stmt);
   log(`spread a few rows inside the render windows of ${VISUAL_DISPLAY_NOW}`);
+}
+
+/**
+ * `UPDATE <table> SET <cols> = ANCHOR + rank minutes`, where rank is the row's
+ * place in `ORDER BY key` within `partition`. An ABSOLUTE value, never
+ * `col = col + …`, so every re-run writes the same number (convergence). The
+ * key must be stable across a --reset AND a fresh database — a fixed short id
+ * or content — never a uuid PK or insertion order. `ctid` joins the row back
+ * (valid inside one statement), so composite-key tables need no special case.
+ */
+function spreadFromAnchor(table: string, cols: string[], key: string, partition: string, where: SQL): SQL {
+  return sql`UPDATE ${sql.raw(table)} t SET ${sql.raw(cols.map((c) => `${c} = o.at`).join(", "))}
+    FROM (SELECT ctid AS row_ctid,
+                 ${ANCHOR}::bigint + (row_number() OVER (PARTITION BY ${sql.raw(partition)} ORDER BY ${sql.raw(key)}) - 1) * ${MINUTE_MS} AS at
+            FROM ${sql.raw(table)} WHERE ${where}) o
+   WHERE t.ctid = o.row_ctid`;
+}
+
+/**
+ * Rule (a), third half: no two fixture rows in one list share a sort key.
+ * `backdate()` stamps nearly everything at the ONE anchor, and most list
+ * loaders sort by a timestamp alone (listLineages, personas, lorebook entries,
+ * studio sessions, the /ideas cast avatars…) — a tie there falls to heap order,
+ * which a reseed's UPDATEs reshuffle. The spread is the fix; product queries
+ * stay untouched. Runs after `spreadRecent()` and never touches a row it
+ * placed (the Dockside chat's `updated_at`, the debits, the story, the image
+ * reactions, the gallery ladder): only `chat.created_at`, the chats list's
+ * tiebreak, is spread. Minutes forward from the anchor keep every rendered date.
+ */
+async function spreadTies(ids: string[]): Promise<void> {
+  const idList = sql`${sql.param(ids)}::text[]`;
+  const owned = sql`user_id = ANY(${idList})`;
+  const stmts = [
+    spreadFromAnchor("character_lineage", ["added_at"], "short_id", "user_id", owned),
+    // card_id is content-derived (cards are content-addressed), so stable.
+    spreadFromAnchor("character_pointer", ["added_at"], "card_id", "user_id", owned),
+    spreadFromAnchor("persona", ["created_at", "updated_at"], "short_id", "user_id", owned),
+    spreadFromAnchor("lorebook", ["created_at", "updated_at"], "short_id", "user_id", owned),
+    // Entry short ids are minted, not fixed: rank by the entry's title.
+    spreadFromAnchor("lorebook_entry", ["created_at", "updated_at"], "title", "lorebook_id",
+      sql`lorebook_id IN (SELECT id FROM lorebook WHERE ${owned})`),
+    spreadFromAnchor("chat", ["created_at"], "short_id", "user_id", owned),
+    spreadFromAnchor("studio_session", ["created_at", "updated_at"], "short_id", "user_id", owned),
+    spreadFromAnchor("creator_suggestion", ["created_at"], "short_id", "user_id", owned),
+    spreadFromAnchor("creator_cast_member", ["created_at", "updated_at"], "short_id", "user_id", owned),
+  ];
+  for (const stmt of stmts) await db.execute(stmt);
+  log("spread tied rows a minute apart, keyed on fixed refs");
+}
+
+/**
+ * Re-run convergence for everything a crawl or a flow can MUTATE on a fixture
+ * account (the content itself is only ever written by the first seed). Runs on
+ * EVERY run, before the timestamp sweeps, scoped to the three fixture users:
+ *
+ *   wallet   non-canonical ledger rows, every reserve, top-ups, promo
+ *            redemptions and task runs go; visual-rich's balance is recomputed
+ *            from FIXTURE_LEDGER (visual-empty 0, visual-admin no wallet row —
+ *            what a fresh seed produces). Canonical rows are never rewritten, so
+ *            their balance_after_micro stays true.
+ *   usage    rows other than the seeded analytics series and the seed's own
+ *            publish screens.
+ *   views    `recordView()` bumps view_count once per viewer per 24 h of the
+ *            REAL clock, and /c, /s, /i and /chats render it — the seed writes
+ *            none, so zero is canonical.
+ *
+ * No foreign key references any of these tables (checked in migrations/); the
+ * only logical reference, promo_redemption → the ledger by ref_id, is deleted
+ * first, the same order wipeTestFootprint uses.
+ */
+async function converge(ids: string[], richId: string, adminId: string): Promise<void> {
+  const idList = sql`${sql.param(ids)}::text[]`;
+  const owned = sql`user_id = ANY(${idList})`;
+  const canonKeys = FIXTURE_LEDGER.map((r) => `${r.source}:${r.refId}`);
+  // visual-rich's studio free grant is canonical too: its redemption row, and
+  // the promo credit keyed on that row's id (seedRich claims it).
+  const grantRedemption = sql`(SELECT id::text FROM promo_redemption
+                                WHERE campaign_id = ${STUDIO_FREE_CAMPAIGN} AND user_id = ${richId})`;
+  const published = sql`(SELECT public_id FROM published_character WHERE source_user_id = ANY(${idList})
+                         UNION ALL SELECT public_id FROM published_chat WHERE publisher_user_id = ANY(${idList})
+                         UNION ALL SELECT public_id FROM published_image WHERE publisher_user_id = ANY(${idList}))`;
+  const stmts = [
+    sql`DELETE FROM promo_redemption WHERE ${owned}
+          AND NOT (campaign_id = ${STUDIO_FREE_CAMPAIGN} AND user_id = ${richId})`,
+    sql`DELETE FROM wallet_reserve WHERE ${owned}`,
+    sql`DELETE FROM wallet_ledger WHERE ${owned}
+          AND NOT (user_id = ${richId} AND source IS NOT NULL AND ref_id IS NOT NULL
+                   AND ((source || ':' || ref_id) = ANY(${sql.param(canonKeys)}::text[])
+                        OR (source = ${PROMO_LEDGER_SOURCE} AND ref_id IN ${grantRedemption})))`,
+    sql`DELETE FROM payment_topup WHERE ${owned}`,
+    sql`DELETE FROM llm_task_run WHERE ${owned}`,
+    sql`DELETE FROM usage_event WHERE ${owned} AND provider <> 'visual-fixture' AND kind <> 'screen'`,
+    // The crawl's own client events (page_view, app_heartbeat, character_opened)
+    // land in analytics_event, which /admin/analytics aggregates.
+    sql`DELETE FROM analytics_event WHERE ${owned}
+          AND (props IS NULL OR props->>'seeded' IS DISTINCT FROM 'visual-fixture')`,
+    // The balance cache = the signed sum of the rows that remain.
+    sql`UPDATE wallet w SET balance_micro =
+          (SELECT coalesce(sum(amount_micro), 0) FROM wallet_ledger l WHERE l.user_id = w.user_id)
+          WHERE ${owned}`,
+    sql`DELETE FROM wallet WHERE user_id = ${adminId}`,
+    // The campaign singleton is a system row the claim creates; its total is
+    // recomputed from its redemptions (a --reset re-claims, which would
+    // otherwise double it) and its clock pinned, so /admin/promo is stable.
+    sql`UPDATE promo_campaign SET
+          granted_micro = (SELECT coalesce(sum(amount_micro), 0) FROM promo_redemption WHERE campaign_id = ${STUDIO_FREE_CAMPAIGN}),
+          created_at = ${ts(ANCHOR)}, updated_at = ${ts(ANCHOR)}
+          WHERE id = ${STUDIO_FREE_CAMPAIGN}`,
+    sql`UPDATE promo_redemption SET created_at = ${ts(ANCHOR)}
+          WHERE campaign_id = ${STUDIO_FREE_CAMPAIGN} AND user_id = ${richId}`,
+    sql`DELETE FROM entity_view
+          WHERE target_id IN ${published} OR viewer_hash = ANY(SELECT 'u:' || unnest(${idList}))`,
+    sql`UPDATE published_character SET view_count = 0 WHERE source_user_id = ANY(${idList})`,
+    sql`UPDATE published_chat SET view_count = 0 WHERE publisher_user_id = ANY(${idList})`,
+    sql`UPDATE published_image SET view_count = 0 WHERE publisher_user_id = ANY(${idList})`,
+  ];
+  for (const stmt of stmts) await db.execute(stmt);
+
+  // The converged wallet must equal the canonical sum (FIXTURE_LEDGER + the
+  // grant), the ledger's own sum, and the last canonical row's
+  // balance_after_micro — a mismatch means a canonical row was rewritten or the
+  // constant drifted from what the seed wrote. The grant must be fully spent,
+  // or a studio visit could still move money.
+  const last = FIXTURE_LEDGER.at(-1);
+  const check = await db.execute(sql`
+    SELECT (SELECT balance_micro FROM wallet WHERE user_id = ${richId}) AS balance,
+           (SELECT balance_after_micro FROM wallet_ledger
+             WHERE user_id = ${richId} AND source = ${last?.source ?? ""} AND ref_id = ${last?.refId ?? ""}) AS after,
+           (SELECT coalesce(sum(amount_micro), 0) FROM wallet_ledger WHERE user_id = ${richId}) AS ledger_sum,
+           (SELECT amount_micro FROM promo_redemption
+             WHERE campaign_id = ${STUDIO_FREE_CAMPAIGN} AND user_id = ${richId}) AS grant_amount,
+           (SELECT remaining_micro FROM promo_redemption
+             WHERE campaign_id = ${STUDIO_FREE_CAMPAIGN} AND user_id = ${richId}) AS grant_left`);
+  const row = z
+    .object({
+      balance: z.coerce.number(),
+      after: z.coerce.number(),
+      ledger_sum: z.coerce.number(),
+      grant_amount: z.coerce.number(),
+      grant_left: z.coerce.number(),
+    })
+    .safeParse(check.rows[0]);
+  if (!row.success) throw new Error("converge: visual-rich has no wallet, canonical ledger or studio grant");
+  const { balance, after, ledger_sum, grant_amount, grant_left } = row.data;
+  const expected = FIXTURE_BALANCE_MICRO + grant_amount;
+  if (balance !== expected || after !== expected || ledger_sum !== expected || grant_left !== 0) {
+    throw new Error(
+      `converge: visual-rich wallet ${balance} / last row ${after} / ledger sum ${ledger_sum} ≠ ${expected}, grant left ${grant_left}`,
+    );
+  }
+  log(`converged: wallet ${(expected / MICRO_PER_USD).toFixed(6)} USD (${FIXTURE_LEDGER.length} ledger rows + the studio grant), no reserves, view counts 0`);
 }
 
 /**
@@ -1594,16 +1847,25 @@ async function pinSpotlight(richId: string): Promise<void> {
   );
 }
 
-/** True when the fixtures' content is already in place (a plain re-run's
- *  no-op check). Keyed on the hero character's FIXED ref: it is the first thing
- *  seedRich creates and the last thing a --reset removes. */
-async function alreadySeeded(richId: string): Promise<boolean> {
-  const rows = await db
+/** Whether the fixtures' content is in place (a plain re-run's no-op check).
+ *  "none" keys on the hero character's FIXED ref: the first thing seedRich
+ *  creates and the last thing a --reset removes. "stale" is a hero with no
+ *  HERO_CAST_REF cast member: content from before session 4a — 1×1 images
+ *  labelled 832×1216 and no origin idea — which a plain run would otherwise
+ *  keep forever, silently producing stale captures. */
+async function seedState(richId: string): Promise<"none" | "current" | "stale"> {
+  const hero = await db
     .select({ id: characterLineage.id })
     .from(characterLineage)
     .where(and(eq(characterLineage.userId, richId), eq(characterLineage.shortId, fixedId("char", 0))))
     .limit(1);
-  return rows.length > 0;
+  if (hero.length === 0) return "none";
+  const marker = await db
+    .select({ id: creatorCastMember.id })
+    .from(creatorCastMember)
+    .where(and(eq(creatorCastMember.userId, richId), eq(creatorCastMember.shortId, HERO_CAST_REF)))
+    .limit(1);
+  return marker.length > 0 ? "current" : "stale";
 }
 
 // ── Run ─────────────────────────────────────────────────────────────────────
@@ -1632,7 +1894,13 @@ async function main(): Promise<void> {
       rmSync(VISUAL_BLOB_DIR, { recursive: true, force: true });
     }
 
-    if (await alreadySeeded(rich.userId)) {
+    const state = await seedState(rich.userId);
+    if (state === "stale") {
+      throw new Error(
+        "the fixtures were seeded by an older version of this script (no hero origin idea, 1×1 images) — run `npm run seed:visual -- --reset`",
+      );
+    }
+    if (state === "current") {
       console.log("\nContent already seeded — nothing to create (pass --reset to rebuild)");
     } else {
       console.log("\nSeeding visual-rich");
@@ -1649,8 +1917,10 @@ async function main(): Promise<void> {
       .onConflictDoNothing();
 
     console.log("\nApplying the determinism sweeps");
+    await converge(ids, rich.userId, admin.userId);
     await backdate(ids);
     await spreadRecent(ids);
+    await spreadTies(ids);
     await pinSpotlight(rich.userId);
 
     const manifest = await buildManifest(rich.userId, twoFactor);
