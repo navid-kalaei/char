@@ -13,7 +13,8 @@ import { characterUrl } from "@/lib/community/urls";
 import { getPublicImageCatalog } from "@/lib/images/image-catalog";
 import { listUserImages } from "@/lib/images/library";
 import { readSettings } from "@/lib/settings/settings";
-import { sampleSuggestionChips } from "@/lib/studio/suggestion-chips";
+import { MS_PER_DAY, displayNowMs } from "@/lib/now";
+import { SUGGESTION_CHIP_COUNT, sampleSuggestionChips, seededRandom } from "@/lib/studio/suggestion-chips";
 import {
   createStudioSession,
   getActiveStudioSession,
@@ -203,7 +204,12 @@ export async function loadStudioRoom(
       ...(landing ? { characterUrl: characterUrl(landing.publicId, character.name) } : {}),
     },
     freeFirstImage: freeGrant.eligible,
-    defaultChips: sampleSuggestionChips(),
+    // Seeded by the session's URL ref (stable across databases) + the display
+    // day: one session shows the same fallback chips all day.
+    defaultChips: sampleSuggestionChips(
+      SUGGESTION_CHIP_COUNT,
+      seededRandom(`${sessionRef}:${Math.floor(displayNowMs() / MS_PER_DAY)}`),
+    ),
   };
 }
 

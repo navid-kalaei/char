@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   sampleStarterPrompts,
   sampleSuggestionChips,
+  seededRandom,
   STARTER_PROMPT_COUNT,
+  SUGGESTION_CHIP_COUNT,
 } from "./suggestion-chips";
 
 afterEach(() => vi.restoreAllMocks());
@@ -41,5 +43,47 @@ describe("sampleStarterPrompts", () => {
   it("r=0 lands on the heaviest opener, not the heaviest chip overall", () => {
     vi.spyOn(Math, "random").mockReturnValue(0);
     expect(sampleStarterPrompts()[0]).toMatch(/close-up portrait/i);
+  });
+});
+
+// The pages seed the sampler (a stable key + the display-clock day), so a
+// reload renders the same chips — a per-request Math.random made the studio
+// unscreenshottable (visual-regression.md §5).
+describe("seeded sampling", () => {
+  it("the same key picks the same chips", () => {
+    expect(sampleStarterPrompts(STARTER_PROMPT_COUNT, seededRandom("studio-home:20346"))).toEqual(
+      sampleStarterPrompts(STARTER_PROMPT_COUNT, seededRandom("studio-home:20346")),
+    );
+    expect(sampleSuggestionChips(SUGGESTION_CHIP_COUNT, seededRandom("visstudaazzz:20346"))).toEqual(
+      sampleSuggestionChips(SUGGESTION_CHIP_COUNT, seededRandom("visstudaazzz:20346")),
+    );
+  });
+
+  it("different days reach different picks", () => {
+    const seen = new Set<string>();
+    for (let day = 0; day < 30; day++) {
+      seen.add(sampleSuggestionChips(SUGGESTION_CHIP_COUNT, seededRandom(`k:${day}`)).join("|"));
+    }
+    expect(seen.size).toBeGreaterThan(3);
+  });
+
+  it("keeps the contract: distinct, counted, openers only", () => {
+    for (let day = 0; day < 50; day++) {
+      const chips = sampleSuggestionChips(3, seededRandom(`k:${day}`));
+      expect(chips).toHaveLength(3);
+      expect(new Set(chips).size).toBe(3);
+      for (const s of sampleStarterPrompts(STARTER_PROMPT_COUNT, seededRandom(`s:${day}`))) {
+        expect(s).not.toMatch(/^same |^put them somewhere|^make it/);
+      }
+    }
+  });
+
+  it("the stream stays in [0, 1)", () => {
+    const r = seededRandom("x");
+    for (let i = 0; i < 1000; i++) {
+      const v = r();
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThan(1);
+    }
   });
 });

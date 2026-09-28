@@ -18,7 +18,8 @@ import {
   loadPickerCharacters,
   loadRecentImages,
 } from "@/app/studio/[characterRef]/load-studio";
-import { sampleStarterPrompts } from "@/lib/studio/suggestion-chips";
+import { MS_PER_DAY, displayNowMs } from "@/lib/now";
+import { sampleStarterPrompts, seededRandom, STARTER_PROMPT_COUNT } from "@/lib/studio/suggestion-chips";
 import { StudioHome } from "@/components/studio/studio-home";
 
 export const runtime = "nodejs";
@@ -38,8 +39,12 @@ export default async function StudioHomePage() {
       community={community}
       recent={recent}
       // Sampled on the server so SSR and hydration agree (same rule as the
-      // room's composer chips).
-      starters={sampleStarterPrompts()}
+      // room's composer chips), seeded by the display-clock day so a reload
+      // renders the same starters all day.
+      starters={sampleStarterPrompts(
+        STARTER_PROMPT_COUNT,
+        seededRandom(`studio-home:${Math.floor(displayNowMs() / MS_PER_DAY)}`),
+      )}
     />
   );
 }
