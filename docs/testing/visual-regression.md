@@ -846,12 +846,76 @@ npm run test:visual:crawl -- --project=phone --no-deps         # one viewport
                      <(cd crawl-prev && find . -name '*.png' | sort | xargs shasum -a 256)
   ```
 
-  Session 5b turns this into the report's "changed" filter.
+  Session 5b turned this into the report's "changed" filter (§4.4.2).
 - **Residual nondeterminism (measured, not masked).** On the final code, 3 of 720 captures differed between two back-to-back runs, each by at most 3/255 per channel on ≤220 px:
   - `rich/studio` at desktop and laptop: the "Recent work" thumbnails. They are lossy-WebP tiles scaled by Chromium; the bytes are identical run to run, but the rescale is not bit-stable.
   - `empty/connection` at phone-sm: the mobile tab bar's Studio sparkle icon, a `position: fixed` glyph re-rastered for the full-page shot.
 
   Neither is seedable and neither is a bug. Masking them would blind the image layout, so 9a absorbs them with the screenshot tolerance (D15).
+
+### 4.4.2 Machine checks, the contact sheet and the drift guard (session 5b)
+
+```
+npm run test:visual:crawl          # every capture also writes a row → .visual/crawl/report.json
+npm run visual:report              # contact sheet → .visual/report/index.html (open it in a browser)
+npm run test:visual-crawl-guard    # every src/app page is crawled or excluded (in test:guards)
+```
+
+- **Machine checks** (`tests/visual/checks.ts`, run by `capture()`). A failing check
+  never stops the crawl; it becomes data. Each capture appends one JSON line to
+  `.visual/crawl/report.jsonl` (O_APPEND, safe with `--workers=N`), and global
+  teardown compiles it into `report.json`: one row per capture, latest wins, in
+  crawl order. A row carries `flags` (the failing checks) plus each check's detail:
+  - **(a) `overflow`**: `document.documentElement.scrollWidth > clientWidth` (the
+    layout viewport; on a phone a zoom-out can widen `innerWidth`), plus up to 5
+    OUTERMOST visible, non-fixed, unclipped elements past the right edge
+    (selector + right edge).
+  - **(b) `console`**: `console.error`, `pageerror`, and any error/warning
+    matching `/hydrat/i` (React's hydration mismatch) in its own list. The
+    browser's own "Failed to load resource" line is dropped: (c) owns requests.
+  - **(c) `requests`**: a response ≥400 or a failed/aborted request, minus
+    `REQUEST_ALLOWLIST` in `checks.ts` (a regex and a reason per entry).
+  - **(d) `overlay`**: the Next dev error overlay is up. In Next 16.2 the toast
+    and issues pill are ALWAYS mounted in `<nextjs-portal>`'s shadow root (hidden,
+    since `devIndicators` is off on the visual server), so the check looks for
+    `[data-nextjs-dialog]` or `[data-next-badge][data-error="true"]` only. The
+    overlay is invisible in the PNG; this check is the only way to see it.
+  - **(e) `targets`**, touch viewports only (`hasTouch`: everything but
+    `desktop`, where the field is `null`): visible interactive elements under
+    24×24 CSS px (WCAG 2.5.8). Exempt per the SC: inline links in text, ≤1 px
+    (sr-only) elements, and an undersized target whose 24×24 box, centred on it,
+    touches no other target (a square standing in for the SC's circle).
+  - **(f) `navigation`**: the response was not 2xx, redirected, or ended on
+    another path+search. The row and the PNG are still written (of whatever
+    page it landed on), then the test FAILS: a capture of the wrong page is not
+    a capture (5a's contract).
+- **Proof** (session 5b; a throwaway spec, since deleted): on `/terms`, `phone`
+  and `desktop`, one capture with each fault injected: a 2000 px `div` (a),
+  `console.error` + a thrown `<script>` + an SSR `<h1>` rewritten before
+  hydration (b, and it raised the overlay, d), a `page.route`-fulfilled 404
+  fetch (c), two adjacent 10 px buttons, plus one isolated 10 px button that
+  must NOT count (e: count 2, on phone only), and guest `/admin` (f:
+  `/login?next=%2Fadmin`). A clean `/terms` row next to it had no flags.
+- **Contact sheet** (`scripts/visual-report.mjs`, no dependencies). Grouped by
+  state; rows are pages, columns are viewports ordered by width. A thumbnail
+  opens the full-size PNG. A cell shows its badges (hover for detail, or open
+  "details"), its height, and a `prev` link when it changed. Filters:
+  - *flagged only*: cells with any flag;
+  - *changed since the previous crawl*: the PNG's sha256 differs from the same
+    file in `.visual/crawl-prev` (or is new). Trust it only when both dirs are
+    unfiltered runs (§4.4.1).
+  A **section** is a dir with PNGs + a `report.json` of the same rows, and a
+  `-prev` twin; the flow specs (prompt 8) add `.visual/flows` as one entry in
+  `SECTIONS` and write rows through `capture()`'s same `CheckRow` shape.
+- **Drift guard** (`scripts/visual-crawl-guard.mjs`): walks
+  `src/app/**/page.{tsx,ts,jsx,js,mdx}` and fails when a page is in neither
+  `CRAWL`/`INBOX_LAST` nor `EXCLUDED`, or when `crawl.urls.ts` names a page that
+  no longer exists. It reads `crawl.urls.ts` as text (every `"…page.tsx"`
+  literal), because importing it needs the seed's manifest, which CI lacks. In
+  `test:guards` and the Stop hook.
+- **Stop hook** (`scripts/hooks/verify-before-stop.mjs`) now also fires for
+  `tests/`, a root `playwright.config*`, `tsconfig.scripts.json` and
+  `tsconfig.lint.json`, and runs the drift guard.
 
 ### 4.5 What is *not* faked
 
@@ -984,7 +1048,8 @@ tests/visual/
 | script | what it does |
 | --- | --- |
 | `test:visual:crawl` | Phase 1 — **built (5a)**: `playwright test -c tests/visual/playwright.config.ts`. It boots the server, reseeds, signs in, warms, then crawls §2's matrix at §1's viewports into `.visual/crawl/` (the previous full run rotates to `.visual/crawl-prev/`). No assertions; this is the "look at everything once" pass. Filters: `-- --grep "<state> <name>" --no-deps`, `-- --project=<viewport> --no-deps`. §4.4.1 has the recipe and the sha256 compare. |
-| `visual:report` | Build contact sheets + an HTML index from `.visual/crawl/` into `.visual/report/` for human triage (§8). |
+| `visual:report` | **Built (5b)**: `node scripts/visual-report.mjs` — `.visual/report/index.html`, the contact sheet: state → page × viewport thumbnails with machine-check badges from `.visual/crawl/report.json`, and the "flagged only" / "changed since the previous crawl" (sha256 vs `.visual/crawl-prev`) filters. §4.4.2. |
+| `test:visual-crawl-guard` | **Built (5b)**: static; fails when a `src/app` page is neither crawled nor excluded in `tests/visual/crawl.urls.ts`. In `test:guards`. §4.4.2. |
 | `test:visual` | Phase 3 — the assertion suite: `toHaveScreenshot()` against `tests/visual/__screenshots__/`. This is what CI runs. |
 | `test:visual:update` | Rewrite baselines (`--update-snapshots`). Container-only, per §6 rule 3. |
 
@@ -1050,6 +1115,10 @@ depends on someone remembering this list.
 | 15 | Another `stripe listen` on the machine (a developer's, forwarding to the dev server on :3000) also receives every test event a flow's top-up emits. The dev server then writes `webhook_event` rows for a user id the dev DB never had, and `test:db-residue` goes red on the DEV database. Session 4b hit this twice and removed its own 6 rows, scoped by user id. `warnOtherStripeListeners()` now warns. A session that funds through the stripe rail runs `npm run test:db-residue` against the dev DB afterwards and removes only rows keyed to its own flow users' ids. | 6b, 8 | §4.3 |
 | 16 | ~~Verify `hasTouch: true` makes `(pointer: coarse)` match~~ — **done** (5a): `hydration.spec.ts` asserts it true on phone-sm, phone, tablet and laptop, false on desktop, on every crawl. | 5a | §1 |
 | 17 | The two funding rails render `/settings/billing/payments` differently: only the stripe rail writes a `payment_topup` row. Any flow capture that shows the payments record pins `rail: "direct"`, the only rail CI can run. Local and CI baselines then agree. | 8, 9a | §4.3 |
+| 18 | **Harness defect, found by 5b's check (c):** `/settings/account` (rich and empty, all 5 viewports) captures the red "session is not fresh" error instead of the sessions list. `GET /api/auth/list-sessions` returns 403: Better Auth's `freshSessionMiddleware` rejects a session whose `createdAt` is older than `freshAge` on the REAL clock, and 5a's global setup restamps `createdAt` to the anchor (2026-09-05). Fix in `global-setup.ts`: restamp `updatedAt` only (the admin "Last seen" pin), leave `createdAt` real, and mask the list's "Signed in <createdAt>" line (`data-visual="volatile"`, §5 proof bar). Never set `freshAge: 0` on the visual server: that is auth posture (D12). | 6a / 7 | §4.4.1, §5 |
+| 19 | `rich/chat-vischatabzzz` at phone-sm differed between crawls 1 and 2: the transcript's initial scroll-to-bottom stopped ~70 px short of the last reply's action row (›, ↻) in one run and reached it in the other. It is a race in the chat room's own scroll pinning (content grows after the scroll), so a user can see it too. Triage it as a product finding (6a), not a mask. | 6a | §4.4.1 |
+| 20 | `rich/studio-visstudabzzz` at phone-sm: the ✓ count pills on the session's image strip re-raster about 1 px differently between runs (max 185/255 on ~1.1 k px, edges only). This is the same "not bit-stable" class as §4.4.1's WebP thumbnails. 9a's tolerance absorbs it or masks the pills. | 9a | §4.4.1 |
+| 21 | Intermittent: in crawl 3 (not 1 or 2), `guest/character-comments-new` at phone-sm fired **534** `GET /api/auth/get-session` requests, every one `net::ERR_ABORTED`, inside one capture that still went network-quiet. A guest client re-requesting the session in a tight loop would be a real bug (load, battery) on a public page. Reproduce by re-running `-- --grep "guest character-comments-new" --project=phone-sm --no-deps` several times and watching the row's `requests`; then find the loop (a session hook remounting under the `?comments=new` sheet is the first suspect). | 6a | §4.4.2 |
 
 Cross-cutting reminders that live in the prompts rather than here: the capture
 must wait for **hydration** (§1) and pass `animations: 'disabled'` explicitly
@@ -1456,5 +1525,67 @@ needed for the boot (§4.2); the container runs with `--ipc=host` (§6).
 - The dev overlay fires on a hydration mismatch. A console/overlay check will see it if a capture ever touches the DOM too early.
 - Compare runs only after two unfiltered runs.
 - Expect the 3 residual captures (§4.4.1) to show as "changed" until 9a sets a tolerance.
+
+**Money.** $0: fakes only, no Stripe call, no provider spend.
+
+### 2026-09-28 · session 5b — machine checks, contact sheet, drift guard & hook wiring
+
+**Landed.**
+- `tests/visual/checks.ts`: the six machine checks, called by `capture()` on every capture. (a) overflow, (b) console/pageerror/hydration, (c) failed requests minus `REQUEST_ALLOWLIST`, (d) Next dev overlay, (e) touch targets < 24×24 on touch viewports, (f) navigation. Each capture appends a row to `.visual/crawl/report.jsonl`; global teardown compiles `report.json` (one row per capture, latest wins, crawl order). §4.4.2 has the details.
+- `capture()`: (f) no longer throws before capturing. It records the row and writes the PNG of wherever it landed, THEN fails the test. Checks (a)–(e) are data only.
+- `scripts/visual-report.mjs` → `npm run visual:report` → `.visual/report/index.html`, with no dependencies. Its `SECTIONS` list is the seam for 8's `flows/`.
+- `scripts/visual-crawl-guard.mjs` → `npm run test:visual-crawl-guard`, added to `test:guards` and the Stop hook.
+- `scripts/hooks/verify-before-stop.mjs` now watches `tests/`, `playwright.config*`, `tsconfig.scripts.json` and `tsconfig.lint.json`, and runs the drift guard.
+- CLAUDE.md's "Automated enforcement" paragraph now names the new guard and the widened hook paths.
+
+**Measured.**
+- **Proof of each check** (a throwaway spec plus config under `tests/visual/zz-proof/`, since deleted). On `/terms`, `phone` and `desktop`:
+  - the fault row's flags were `overflow, console, requests, overlay, targets` on phone, and the same minus `targets` on desktop;
+  - (a) `scrollWidth 2000 > clientWidth 430`, offender `div#zz-wide`;
+  - (b) `console.error`, `pageerror: Error: proof pageerror`, and a real hydration mismatch (the SSR `<h1>` rewritten before hydration: "Hydration failed because the server rendered text didn't match…");
+  - (c) `404 /zz-proof-404`, fulfilled via `page.route`. A same-origin fetch of an unknown path is a proxy redirect to `/login`, i.e. 200, and `/api/*` answers 401, so a real 404 needed the route;
+  - (d) the overlay: the hydration error opened its dialog;
+  - (e) `count 2` for two adjacent 10 px buttons, while a third, isolated 10 px button was correctly exempt (spacing exception);
+  - (f) guest `/admin` → `{status 200, finalPath "/login?next=%2Fadmin", redirected true}`, and the test failed as designed;
+  - the clean `/terms` row next to it had no flags at all.
+- **Overlay probe:** Next 16.2 keeps the toast and issues pill mounted in the shadow root even when idle. The first version of (d) flagged every capture. It now matches only `[data-nextjs-dialog]` or the badge with `data-error="true"`.
+- **Drift guard proof:** a temporary `src/app/zz-guard-proof/page.tsx` → `test:visual-crawl-guard` failed naming it, and `test:guards` exited 1 at that step. Removed → green (76 pages). A bogus `EXCLUDED` entry → "names pages that no longer exist". Reverted.
+- **Three full crawls**, each 727 passed / 8 skipped, 25.8–27.1 min. Every one: `report.json` = **720 rows**, and the side-effect check unchanged.
+- **Flagged rows, final crawl (126 of 720 captures; page-states in brackets):**
+  - `overflow` 61 [32]: every admin page at phone-sm and phone (the admin tab nav `div.container > nav.flex` runs to 728 px; `/admin/models` to 811 px, and also at tablet); the public character page's `section#highlights` at phone-sm (381 px); `rich/idea-cast` at phone-sm and phone (the `-mr-2` action row, 499/534 px);
+  - `targets` 60 [29]: the lorebook editor (6–8 per viewport), the character editors, chat rooms (the history button and row-name buttons), the `/i/<id>` sheet grab handle and author link, studio sessions, and single controls on settings, personas and billing;
+  - `console` 10 [2]: `rich/studio-<session>` at all 5 viewports, two CSP `style-src` violations (inline styles against `'self'` and `m.stripe.network`);
+  - `requests` 11 [3]: `403 /api/auth/list-sessions` on `/settings/account` for rich and empty (open item 18, a harness defect), plus item 21's `get-session` storm (1 capture);
+  - `overlay` 0, `navigation` 0.
+- **The "changed" filter** (sha256, crawl vs crawl-prev):
+  - 1→2: **3 cells**. The chat scroll race (item 19), the studio ✓ pills (item 20), and `rich/studio@tablet` (max 2/255);
+  - 2→3: **4 cells**. The studio pills again, and `rich/studio@tablet`/`@desktop` plus `empty/usage@phone-sm` (max 2–3/255 on ≤219 px).
+  - So **the "zero changed" target was NOT met**: a sha256 compare cannot absorb the raster class §4.4.1 already recorded, and it surfaced two new sources. 9a's tolerance is where this closes.
+- **Report checked in a browser** (the gstack browse daemon, `file://`): 720 cells / 144 rows unfiltered; "flagged only" → 59 rows / 126 cells; "changed" → 3 rows / 3 cells; toggling back restores all 720. Thumbnails load, and a click opens the PNG.
+- **Gates:** `npm run typecheck`, `npm run lint` and `npm run test:guards` are green after the last edit. `npm run test:db-residue` is green on the dev DB, and again with `DATABASE_URL` pointed at `char_visual`.
+
+**Assumptions (decided, not asked).**
+- `report.json` is compiled from an append-only `report.jsonl` in teardown, not written per capture: appends are race-free with `--workers=N`, and "latest wins" makes a filtered re-run update its rows in place.
+- (f) still fails the test, after recording, because 5a's contract says a capture of the wrong page is a failure. "Never stops the crawl" holds, since Playwright runs the next test.
+- (a) compares against `clientWidth`, not `innerWidth`: the layout viewport, which a mobile zoom-out cannot widen, and a real horizontal scrollbar. Offenders are the outermost past-the-edge elements, skipping fixed ones and those clipped by an `overflow-x` ancestor, deduped by selector.
+- (e) implements WCAG 2.5.8's inline-link and spacing exceptions (a 24 px square standing in for the circle). Without them every touch page flags, and the filter is useless.
+- The browser's "Failed to load resource" console line is dropped from (b): (c) owns failed requests, and an allowlisted one must not come back through (b).
+- The allowlist has one entry: the crawl's own stubbed analytics beacon, aborted when a test closes the page (605 of 613 flags in crawl 1).
+- Selectors skip generated ids (`radix-…`, React `_R_…`), because they change between renders.
+- The drift guard reads `crawl.urls.ts` as text: importing it needs `.visual/fixtures.json`, which CI lacks. It also fails on stale entries.
+- The hook's "root Playwright config" is covered by `tests/`, where the only config lives. `playwright.config` is also watched, in case one is ever added at the root.
+- Items 18 (harness), 19 and 21 (product) are recorded, not fixed. Fixing 18 is harness work outside 5b's four deliverables and would have reset the two-run comparison. 19 and 21 are triage input for 6a.
+
+**Discrepancies (code beats docs and brief).**
+- The brief's "a 404 fetch" cannot come from the app for a guest: the proxy turns unknown paths into a `/login` redirect, and `/api/*` into a 401. The proof used `page.route`.
+- The brief's "root Playwright config" does not exist. It is `tests/visual/playwright.config.ts`, already under `tests/`.
+- 5a's session restamp broke the page it was meant to stabilise (item 18). 5a's measurement ("122 px taller on the second run") predates the restamp, and after it the list never loads.
+- §4.4.1's residual list (3 captures) was one run pair's sample. Three runs here show a wider set of the same raster class, plus the two new sources in items 19 and 20.
+
+**Next session must know.**
+- `npm run visual:report` after every crawl. Start with "flagged only", then "changed".
+- Fix item 18 before triaging `/settings/account`: today it shows an error state that no user sees.
+- 6a: items 19 and 21 are candidate product findings. The admin nav overflow at phone widths is 27 of the 32 overflow page-states (every admin page).
+- 8: add `{ id: "flows", title: "Flows", dir: .visual/flows, prev: .visual/flows-prev }` to `SECTIONS` in `visual-report.mjs`, and have the flow capture write `CheckRow`s to that dir.
 
 **Money.** $0: fakes only, no Stripe call, no provider spend.

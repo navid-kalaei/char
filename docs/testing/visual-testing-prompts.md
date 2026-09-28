@@ -47,7 +47,7 @@ Progress tracker — each session ticks its own box:
 - [x] 4a. Nondeterminism sweep & real-shaped fake images (2026-09-27)
 - [x] 4b. Flow users, funding & contract update (2026-09-27)
 - [x] 5a. Playwright, crawl capture & determinism proof (2026-09-28)
-- [ ] 5b. Machine checks, contact sheet, drift guard & hook wiring
+- [x] 5b. Machine checks, contact sheet, drift guard & hook wiring (2026-09-28)
 - [ ] 6a. Triage review (repeatable, one state group per session)
 - [ ] 6b. Real-content pass
 - [ ] 7. Fix rounds (repeatable)
