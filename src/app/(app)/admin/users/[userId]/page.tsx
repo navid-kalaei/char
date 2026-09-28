@@ -220,20 +220,26 @@ export default async function AdminUserPage(props: { params: Promise<{ userId: s
         <h3 className="mb-3 text-sm font-medium">Sessions</h3>
         {session.lastSeenAt ? (
           <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+            {/* Presence and the session count move on every request: masked in
+                visual captures (docs/testing/visual-regression.md §5). */}
             <Field label="Last active">
-              {online ? (
-                <span className="inline-flex items-center gap-1.5 text-online">
-                  <span className="h-2 w-2 animate-pulse rounded-full bg-online" />
-                  Online now
-                </span>
-              ) : (
-                fmtRelative(user.lastActiveAt)
-              )}
+              <span data-visual="volatile">
+                {online ? (
+                  <span className="inline-flex items-center gap-1.5 text-online">
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-online" />
+                    Online now
+                  </span>
+                ) : (
+                  fmtRelative(user.lastActiveAt)
+                )}
+              </span>
             </Field>
             <Field label="Last seen (UTC)">{fmtDate(session.lastSeenAt)}</Field>
             <Field label="Device">{describeAgent(session.userAgent)}</Field>
             <Field label="IP">{session.ipAddress ?? "—"}</Field>
-            <Field label="Active sessions">{session.activeSessions}</Field>
+            <Field label="Active sessions">
+              <span data-visual="volatile">{session.activeSessions}</span>
+            </Field>
           </dl>
         ) : (
           <p className="text-sm text-muted-foreground">Never signed in.</p>

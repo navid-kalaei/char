@@ -328,7 +328,8 @@ export function AdminUsersTable({
                   </div>
                   <div className="flex justify-between gap-2">
                     <dt className="text-muted-foreground">Last active</dt>
-                    <dd className="text-muted-foreground">
+                    {/* Presence + session count: masked in visual captures (§5). */}
+                    <dd data-visual="volatile" className="text-muted-foreground">
                       {u.lastActiveAt
                         ? fmtRelative(u.lastActiveAt)
                         : u.lastSeenAt
@@ -420,7 +421,8 @@ export function AdminUsersTable({
                   <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
                     {fmtDate(u.createdAt)}
                   </td>
-                  <td className="px-4 py-3 text-muted-foreground">
+                  {/* Presence + session count: masked in visual captures (§5). */}
+                  <td data-visual="volatile" className="px-4 py-3 text-muted-foreground">
                     {u.lastActiveAt || u.lastSeenAt ? (
                       <>
                         <div>

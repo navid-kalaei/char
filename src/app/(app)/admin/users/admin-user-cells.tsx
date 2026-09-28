@@ -70,6 +70,9 @@ export function TokensCell({
 export function OnlineDot({ online }: { online: boolean }) {
   return (
     <span
+      // Presence moves on every request (touchUser); masked in visual captures
+      // (docs/testing/visual-regression.md §5).
+      data-visual="volatile"
       className={
         online
           ? "h-2 w-2 shrink-0 animate-pulse rounded-full bg-online"

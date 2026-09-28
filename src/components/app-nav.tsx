@@ -281,6 +281,8 @@ function BellRow({
           // still says "there is something in there".
           <span
             aria-hidden
+            // Depends on crawl order (/inbox marks read): masked in visual captures (§5).
+            data-visual="volatile"
             className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-primary ring-[1.5px] ring-sidebar"
           />
         ) : null
@@ -290,6 +292,8 @@ function BellRow({
           {unread > 0 ? (
             <span
               aria-hidden
+              // Depends on crawl order (/inbox marks read): masked in visual captures (§5).
+              data-visual="volatile"
               className="ml-auto rounded-full bg-primary px-1.5 py-px text-[10.5px] font-semibold tabular-nums text-primary-foreground"
             >
               {unreadLabel(unread)}
@@ -987,6 +991,8 @@ export function AppNav({
             {unreadNotifications > 0 ? (
               <span
                 aria-hidden
+                // The unread badge, mobile chrome: masked in visual captures (§5).
+                data-visual="volatile"
                 className="absolute right-0.5 top-0.5 min-w-[15px] rounded-full bg-primary px-1 text-[9.5px] font-semibold leading-[15px] tabular-nums text-primary-foreground"
               >
                 {unreadLabel(unreadNotifications)}
