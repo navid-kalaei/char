@@ -162,7 +162,7 @@
     "test:session-prefetch": "node scripts/session-prefetch-guard.mjs",
     "test:body-ceiling": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/body-ceiling-guard.ts",
     "test:catalog-hosts": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-catalog-tests.mjs",
-    "test:guards": "npm run test:catalog-hosts && npm run test:route-guard && npm run test:spend-guard && npm run test:client-cleanup && npm run test:community-urls && npm run test:jsx-entities && npm run test:z-layers && npm run test:image-strips && npm run test:body-ceiling && npm run test:stripe-idempotency && npm run test:session-prefetch && npm run test:node-version && npm run test:visual-server && npm run test:migration-checksums && npx drizzle-kit check",
+    "test:guards": "npm run test:catalog-hosts && npm run test:route-guard && npm run test:spend-guard && npm run test:client-cleanup && npm run test:community-urls && npm run test:jsx-entities && npm run test:z-layers && npm run test:image-strips && npm run test:body-ceiling && npm run test:stripe-idempotency && npm run test:session-prefetch && npm run test:node-version && npm run test:visual-server && npm run test:visual-crawl-guard && npm run test:migration-checksums && npx drizzle-kit check",
     "test:node-version": "node scripts/node-version-guard.mjs",
     "test:e2e:smoke": "node scripts/e2e-smoke.mjs",
     "test:reply-length": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/reply-length-e2e.mjs",
@@ -216,7 +216,9 @@
     "test:cost-auto": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/cost-auto-tests.ts",
     "test:host-health": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/host-health-tests.ts",
     "test:visual-server": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/visual-server-tests.ts",
+    "test:visual-crawl-guard": "node scripts/visual-crawl-guard.mjs",
     "test:visual:crawl": "playwright test -c tests/visual/playwright.config.ts",
+    "visual:report": "node scripts/visual-report.mjs",
     "test:visual-flow": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/visual-flow-selftest.ts"
   },
   "overrides": {
