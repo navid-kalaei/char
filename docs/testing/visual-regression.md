@@ -205,8 +205,12 @@ Notes that follow from the table:
   is a **flow state**, never a crawl target (prompt 8, guest and rich).
 - `/chats?view=conversations|drafts|archived`, `?sort=`, `?time=` and
   `/ideas?sort=newest|opened|cast` are read on the CLIENT: they seed list state
-  from rows the page already holds. The crawl captures the default URL only.
-  The `archived` and `drafts` views are flow states if 6a wants them.
+  from rows the page already holds. A hard load still renders the view from the
+  URL, so **session 5a crawls `/chats?view=drafts`, `/chats?view=archived` and
+  `/ideas?sort=cast`** (rich only) beside the default, plus one non-default
+  sort or tab on every page that has one, and one junk value
+  (`/i?sort=bogus`, which must render the default). The rows live in
+  `tests/visual/crawl.urls.ts`.
 
 **Matrix size:** about 100 page-states × 5 viewports:
 - public pages ×2 (guest and rich), about 11;
@@ -724,8 +728,14 @@ Applied to every context, in both the crawl and the assertion suite — they mus
   program's typography (see §6) and makes `document.fonts.ready` cheap but
   non-negotiable.
 - Wait for hydration, not `load` — §1's `useCoarsePointer` SSR/client mismatch.
-  Practically: wait for an interactive element that only exists post-hydration
-  on the page being captured, then `document.fonts.ready`.
+  **Built (5a):** `src/components/hydration-marker.tsx`, the last child of the
+  root layout's `<body>`, sets `<html data-hydrated="1">` in an effect. Proved
+  by `tests/visual/hydration.spec.ts` on `/` at `phone-sm`: the SSR HTML (JS
+  off) shows the hover branch's search placeholder, "Search N characters — try
+  …", and the hydrated page shows the touch branch's "Search characters…".
+  The JS-off screenshot (`.visual/proof/discover-ssr--phone-sm.png`) shows only
+  the grid's Suspense skeleton, because the streamed content never swaps in without JS. That is a
+  second reason a pre-hydration capture is not a capture of the page.
 - `fullPage: true` for page-level captures. These are layout regressions; the
   fold is not the interesting part.
 - **The display clock, both halves (session 3b).**
@@ -779,6 +789,70 @@ Applied to every context, in both the crawl and the assertion suite — they mus
   before any signed-in browser page, or accept that it counts the crawl's own
   events so far. A reseed deletes them (`converge()`).
 
+### 4.4.1 The crawl as built (session 5a)
+
+```
+npm run test:visual:crawl                                      # the full crawl, 5 viewports × 4 states
+npm run test:visual:crawl -- --grep "rich chats" --no-deps     # one page/state (titles are "<state> <name>")
+npm run test:visual:crawl -- --project=phone --no-deps         # one viewport
+```
+
+- **Files.** `tests/visual/`:
+  - `playwright.config.ts`: the five §1 projects (the ONE `VIEWPORTS` list) plus five `<viewport>:last` projects;
+  - `global-setup.ts`, `crawl.urls.ts` (rows + `EXCLUDED`), `capture.ts` (the ONE per-capture function), `crawl.spec.ts`, `inbox-last.spec.ts`, `hydration.spec.ts`, `mask.css`, `paths.ts`.
+  - The manifest's shape is `scripts/lib/visual-manifest.ts` (zod, `readManifest()`). The seed writes it, and every reader parses it.
+- **Global setup**, in order:
+  1. Rotate `.visual/crawl` → `.visual/crawl-prev`, **only on an unfiltered run** (no `--grep`/`--project`/`--last-failed`/`--only-changed`). A filtered run overwrites just its own files in `crawl/`, so after one, `crawl/` is a mix and must not be compared with `crawl-prev/`.
+  2. `ensureVisualDatabase()` → `startVisualServer()`.
+  3. `npm run seed:visual` with `CHAR_BASE` pointed at it: one boot, fixtures converged.
+  4. Delete the fixture accounts' `session` rows, then sign in once per account through Playwright's request context. The admin satisfies `verify-totp` with `scripts/totp.mjs`, the shared RFC 6238 helper. This writes `.visual/auth/{guest,rich,empty,admin}.json`; every file carries `char_consent=1`, and guest carries nothing else. Each account's one session then gets `createdAt`/`updatedAt` rewritten to the anchor. The reasons:
+     - `/settings/account` renders "Signed in <createdAt>" to the second;
+     - the admin user pages render "Last seen" from the latest session's `updatedAt`;
+     - every sign-in used to add a row, so the account page grew by one session per run (measured: 122 px taller at desktop on the second run).
+
+     `expiresAt` stays real, so Better Auth's refresh check, which keys on it, never rewrites the row mid-crawl. The teardown's row check covers `session` (the count and the max `updatedAt`).
+  5. Warm-up: GET every crawl URL once in its state, redirects not followed. Any non-2xx fails the run before a single capture, naming the row. Then a real Chromium visits every guest `/c`, `/s` and `/i/<id>` once, so the view count those renders bump is settled before any capture (below).
+  6. Snapshot the side-effect rows. The teardown re-reads them and **fails the run** if any moved: `analytics_event`, `entity_view`, the three `view_count` sums, `wallet_ledger` (count and sum), `wallet_reserve`, `usage_event`.
+  - Any failure after the boot stops the server before rethrowing. The teardown stops it too.
+  - Playwright 1.63 runs global setup BEFORE it loads the spec files, so the specs read the manifest this run's seed wrote.
+- **Per test (`capture.ts` fixture):** `page.clock.setFixedTime(manifest.displayNow.iso)`, and the analytics beacon (`ANALYTICS_EVENTS_API`) answered with a local 204. The crawl therefore writes no `analytics_event` rows, and `/admin/analytics` does not depend on crawl order (open item 14).
+- **Per capture (`capture()`):**
+  1. `goto`. HTTP ≥400 throws, and so does any redirect or a final path+search that differs from the row.
+  2. Wait for `html[data-hydrated="1"]`.
+  3. Network quiet: no request in flight for 500 ms, capped at 20 s. It **fails** if the page never goes quiet, because a poller is nondeterminism.
+  4. Load every image eagerly (`loading=lazy` → `eager`) and await decode.
+  5. Network quiet again, then `document.fonts.ready`.
+  6. A full-page screenshot with `animations: 'disabled'`, `caret: 'hide'`, and `style` = `mask.css`, to `.visual/crawl/<state>/<name>--<viewport>.png`.
+  7. A page taller than 3 viewports also gets viewport-height tiles in `.visual/crawl/tiles/<state>/<name>--<viewport>--NN.png`.
+
+  The eager flip MUST come after the first quiet: the marker fires when the root layout hydrates, and a streamed Suspense boundary can hydrate later. Measured: flipping first produced a hydration attribute mismatch and a dev-overlay `__nextjs_original-stack-frames` request that never ended.
+- **`/inbox` last.** rich's `/inbox` is not in `crawl.spec.ts`. `inbox-last.spec.ts` runs in the `<viewport>:last` projects, each of which depends on all five viewport projects. It waits for the "N new" chip to be gone, so every viewport captures the READ state. The first visit marks the rows read and `RefreshBadge` re-renders the page; later visits start read. **Filters:** `--grep`/`--project` still pull a matching project's dependencies in. Pass `--no-deps` to run only what you named. Without it, `--project=phone:last` re-runs the entire crawl first.
+- **Workers: 1, and a Turbopack memory cap.** The 16 GB dev machine was OOM-reaped three times during the warm-up, when `next dev` compiles ~80 routes beside Chromium and the Colima VM. So `next.config.mjs` sets `experimental.turbopackMemoryLimit` (1.5 GiB) for the visual server only, gated on `CHAR_VISUAL_SERVER` like `devIndicators`. Raise workers with `--workers=N` on a bigger box. Ordering does not matter for correctness, because every side effect is settled in setup.
+- **Raster flags.** `launchOptions.args` in the config:
+  - `--disable-gpu`, `--disable-partial-raster`, `--num-raster-threads=1`;
+  - `--disable-skia-runtime-opts`, `--force-color-profile=srgb`;
+  - `--disable-threaded-animation`, `--disable-checker-imaging`, `--disable-lcd-text`.
+
+  Without them, back-to-back captures of an unchanged page differed by ±1–3 levels on a few dozen anti-aliased pixels (text edges, borders, image edges). The measurement is in the Session log.
+- **Pages with their own inner scroller.** A full-page shot of these shows only the viewport; their scrolled states belong to the flow specs (prompt 8):
+  - `/chats/<ref>` and `/chats/<ref>/<ref>` (RailShell `h-dvh`; the transcript scrolls in `chat-panel.tsx`);
+  - `/studio/<ref>/<ref>` (`lg:h-dvh lg:overflow-hidden`);
+  - `/images/<ref>` (a `fixed inset-0` overlay below `lg`, `lg:h-dvh` above);
+  - `/i/<id>` (the same shape, signed in or out).
+- **Compare two runs:**
+
+  ```
+  cd .visual && diff <(cd crawl && find . -name '*.png' | sort | xargs shasum -a 256) \
+                     <(cd crawl-prev && find . -name '*.png' | sort | xargs shasum -a 256)
+  ```
+
+  Session 5b turns this into the report's "changed" filter.
+- **Residual nondeterminism (measured, not masked).** On the final code, 3 of 720 captures differed between two back-to-back runs, each by at most 3/255 per channel on ≤220 px:
+  - `rich/studio` at desktop and laptop: the "Recent work" thumbnails. They are lossy-WebP tiles scaled by Chromium; the bytes are identical run to run, but the rescale is not bit-stable.
+  - `empty/connection` at phone-sm: the mobile tab bar's Studio sparkle icon, a `position: fixed` glyph re-rastered for the full-page shot.
+
+  Neither is seedable and neither is a bug. Masking them would blind the image layout, so 9a absorbs them with the screenshot tolerance (D15).
+
 ### 4.5 What is *not* faked
 
 Postgres is real, the HTTP routes are real, the billing ledger is real. The
@@ -821,8 +895,8 @@ convention for "this element is special to a tool".)
 
 | what | where | why it can't be seeded away |
 | --- | --- | --- |
-| Unread notification badge | `components/app-nav.tsx:295` (sidebar bell) and `:992` (mobile chrome) | `/inbox` calls `markAllRead()` in its own render (`(app)/inbox/page.tsx:69`), so the badge's value depends on **crawl order**. Crawling `/inbox` last (§2) fixes the ordering; the mask covers a re-run against an already-read inbox. |
-| The **online dot + "last active"** cell, in `/admin/users` (`admin-users-table.tsx:332`, `:427`) and `/admin/users/[userId]` (`page.tsx:202`, `:228`) | `touchUser()` (`lib/auth/presence.ts:26`) is called from the session resolver on **every authenticated request** and writes `lastActiveAt = now()`, throttled to one write per user per minute. | **Seeding provably cannot fix it — measured, not argued.** The seed sets `lastActiveAt` to the anchor; after one signed-in crawl pass the fixture rows read `now()` again (confirmed by querying the column before and after a pass: `2026-08-16T00:00:00Z` → `2026-08-26T22:19:18Z`). The dot then flips green and the cell renders "Just now"/"3m ago", which drifts within a single crawl. There is no seam to disable presence, and the admin viewing the page is online *by definition* — it just made the request. Mask the dot and the cell; the rest of the row (name, email, ref, role, counts) stays diffable. **Widened by session 3b** to the session-derived count: the "device · N active" text (`admin-users-table.tsx:434`) and the detail page's "Active sessions" field. It stays on the REAL clock (it compares real-clock `session.expiresAt` and drives the revoke control), and it grows with every crawl sign-in, because a reseed never resets `session` rows. Measured: 13 → 14 across two passes with no reseed. |
+| Unread notification badge | `components/app-nav.tsx`: three renderings of one badge, all marked by session 5a — the sidebar count pill, the collapsed-rail dot (RailShell) and the mobile-chrome badge. The badge is *removed* at zero, so the mask hides its value, not its presence; crawl order still matters. | `/inbox` calls `markAllRead()` in its own render (`(app)/inbox/page.tsx:69`), so the badge's value depends on **crawl order**. Crawling `/inbox` last (§2) fixes the ordering; the mask covers a re-run against an already-read inbox. |
+| The **online dot + "last active"** cell, in `/admin/users` and `/admin/users/[userId]`. Marked by session 5a: the `OnlineDot` root (`admin-user-cells.tsx`, both table layouts), the mobile card's "Last active" `<dd>` and the desktop last-active `<td>` (its "device · N active" line included) in `admin-users-table.tsx`, and the detail page's "Last active" and "Active sessions" values. | `touchUser()` (`lib/auth/presence.ts:26`) is called from the session resolver on **every authenticated request** and writes `lastActiveAt = now()`, throttled to one write per user per minute. | **Seeding provably cannot fix it — measured, not argued.** The seed sets `lastActiveAt` to the anchor; after one signed-in crawl pass the fixture rows read `now()` again (confirmed by querying the column before and after a pass: `2026-08-16T00:00:00Z` → `2026-08-26T22:19:18Z`). The dot then flips green and the cell renders "Just now"/"3m ago", which drifts within a single crawl. There is no seam to disable presence, and the admin viewing the page is online *by definition* — it just made the request. Mask the dot and the cell; the rest of the row (name, email, ref, role, counts) stays diffable. **Widened by session 3b** to the session-derived count: the "device · N active" text (`admin-users-table.tsx:434`) and the detail page's "Active sessions" field. It stays on the REAL clock (it compares real-clock `session.expiresAt` and drives the revoke control), and it grows with every crawl sign-in, because a reseed never resets `session` rows. Measured: 13 → 14 across two passes with no reseed. |
 
 That is the whole list: two entries, down from four. If a new entry is proposed
 later, the bar is what the presence one had to clear: **prove** seeding can't
@@ -841,11 +915,12 @@ run and vice versa.
 
 The rules:
 
-1. The image is **`mcr.microsoft.com/playwright:v<X.Y.Z>-<distro>`**, pinned to
-   an exact tag. The tag's version **must equal** the `@playwright/test` version
-   in `package.json`, which is itself pinned exact (no caret) — a browser-binary
-   mismatch between the runner and the library is a silent rendering difference.
-   Session 3 installs Playwright and fills in both literals here.
+1. The image is **`mcr.microsoft.com/playwright:v1.63.0-noble`**, pinned to
+   that exact tag. Its version **must equal** the `@playwright/test` version
+   in `package.json`, **`1.63.0`**, which is itself pinned exact (no caret) — a
+   browser-binary mismatch between the runner and the library is a silent
+   rendering difference. Bump both literals together, in one commit (session
+   5a installed 1.63.0 and confirmed the tag exists on MCR).
 2. Locally the container runs under **Colima** (the repo's container runtime —
    `colima start`, 8 GB RAM floor). CI runs the same image tag.
 3. A **macOS host may execute** the suite — for iterating on a spec, for a quick
@@ -908,7 +983,7 @@ tests/visual/
 
 | script | what it does |
 | --- | --- |
-| `test:visual:crawl` | Phase 1 — boot the server, crawl §2's matrix at §1's viewports, write raw PNGs to `.visual/crawl/`. No assertions; this is the "look at everything once" pass. |
+| `test:visual:crawl` | Phase 1 — **built (5a)**: `playwright test -c tests/visual/playwright.config.ts`. It boots the server, reseeds, signs in, warms, then crawls §2's matrix at §1's viewports into `.visual/crawl/` (the previous full run rotates to `.visual/crawl-prev/`). No assertions; this is the "look at everything once" pass. Filters: `-- --grep "<state> <name>" --no-deps`, `-- --project=<viewport> --no-deps`. §4.4.1 has the recipe and the sha256 compare. |
 | `visual:report` | Build contact sheets + an HTML index from `.visual/crawl/` into `.visual/report/` for human triage (§8). |
 | `test:visual` | Phase 3 — the assertion suite: `toHaveScreenshot()` against `tests/visual/__screenshots__/`. This is what CI runs. |
 | `test:visual:update` | Rewrite baselines (`--update-snapshots`). Container-only, per §6 rule 3. |
@@ -959,21 +1034,21 @@ depends on someone remembering this list.
 | # | item | owner | closes |
 | --- | --- | --- | --- |
 | 1 | ~~Seed satisfies §4.3~~ — **done** (`npm run seed:visual`). ≥8-day-old timestamps ✓, one-member spotlight pool ✓, `test:db-residue` green with the fixtures present ✓. `lastActiveAt` needed a mask instead — §5's fourth entry. | prompt 2, "DETERMINISM" | §4.3 |
-| 2 | Pin `@playwright/test` exact (no caret) and fill in both literals in §6 rule 1. Still open after 4b: Playwright is not installed yet. | 5a | §6 |
-| 3 | Add `data-visual="volatile"` to §5's masked elements: the unread badge, and the online dot + last-active cell + session count. (Session 3b removed the member-for and analytics-body masks, and widened the presence one to the "N active" count.) | 4a / 5a | §5 |
-| 4 | Wire `tests/**/*.ts` into typecheck + lint, and create `tests/visual/playwright.config.ts` with the five §1 viewports as projects and the platform-free `snapshotPathTemplate` (§7). (The `.gitignore` line for `.visual/` is already in — the seed writes its manifest there.) | 5a | §7 |
+| 2 | ~~Pin `@playwright/test` exact and fill in §6 rule 1~~ — **done** (5a): `1.63.0`, `mcr.microsoft.com/playwright:v1.63.0-noble`. | 5a | §6 |
+| 3 | ~~Add `data-visual="volatile"` to §5's masked elements~~ — **done** (5a); §5 lists each element. | 4a / 5a | §5 |
+| 4 | ~~Wire `tests/**/*.ts` into typecheck + lint; create the config~~ — **done** (5a). `tsconfig.scripts.json` and `tsconfig.lint.json` include `tests/**/*.ts`; the root `tsconfig.json` excludes `tests` (it needs `allowImportingTsExtensions`); `eslint.config.mjs` gives `tests/**` the type-aware rules and the scripts carve-outs. | 5a | §7 |
 | 5 | Record the repo size before/after the first baseline commit, here in §7 | prompt 7, step 3 | §7 |
 | 6 | ~~One server helper + dedicated DB~~ — **done** (session 3a): `scripts/lib/visual-server.ts`, `char_visual`, `.visual/blobs`. | 3a | §4.1, §4.3 |
 | 7 | Billing surfaces render differently with and without Stripe test keys (§4.3 "Stripe in CI"). Choose one: blank the keys for every baseline run, or keep `/settings/billing` and the top-up sheet out of the CI gate. | 9a / 9b | §4.3, §6 |
 | 8 | The session-2 copies of `visual-rich` / `visual-empty` / `visual-admin` (and their content) still sit in the **dev** database, unused. Remove them only if the user wants to; the program never touches the dev DB. | user | §4.3 |
 | 9 | ~~Generated images are the 1×1 fake PNG~~ — **done** (session 4a): real-shaped flat-colour PNGs, a shape mix in the seed. | 4a | §4.2 |
-| 10 | The crawl pins the browser clock: `page.clock.setFixedTime(manifest.displayNow.iso)` before the first navigation, plus `timezoneId: 'UTC'`, on every context. Capture global aggregates (`/admin/analytics`, `/admin/billing`, `/s` + `/i` trending) on a freshly reseeded DB, before any flow writes (§4.4). | 5a (and 8 for flow ordering) | §4.4 |
+| 10 | ~~The crawl pins the browser clock~~ — **done** (5a) in the `capture.ts` fixture, plus `timezoneId: 'UTC'` in the config; the crawl reseeds in its own setup. Still open for 8: flows run after the crawl, or reseed first. | 5a (and 8 for flow ordering) | §4.4 |
 | 11 | Presence may become deterministic: under the display clock, a user touched after the instant reads "online". Purge the fixtures' `session` rows and sign every account in before capture; if the dot, the last-active cell and the "N active" count then hold across two crawls, retire §5's presence mask. | 5a | §5 |
 | 12 | Discover's "Trending now" shelf renders its stable EMPTY state: it needs chat usage on a published card by ≥2 users within 3 days of the instant, and the fixtures have none. **4a left it empty:** the empty state is deterministic, and populating it means seeding a second user's chats on the published card. Seed it only if 6a wants a populated baseline. | 6a | §4.3 |
 | 13 | Still on the real clock with no fixture rows behind them, so they cannot drift today: the flow-playground "stale" label (`flow-playground.ts:541`, shared with the poll route), and the promo outstanding/active columns (`promo.ts`, `promo-admin.ts`, `wallet-analytics.ts:340`). Since 4a the fixtures do hold one promo row, visual-rich's studio grant, but with no expiry and nothing remaining, so these reads still cannot drift. A session that seeds flow runs moves the playground label behind a `now` parameter first. Promo is billing logic (D7): `promo.ts`'s offer/grant reads share the predicate the money path applies, so moving them is an escalation, not a default. | whoever seeds them | §4.4 |
-| 14 | A signed-in browser writes `analytics_event` rows as it crawls (§4.4), so `/admin/analytics` counts the crawl's own events. Capture it before any signed-in browser page, or after a fixed prefix of pages. | 5a | §4.4 |
+| 14 | ~~A signed-in browser writes `analytics_event` rows as it crawls~~ — **done** (5a): the capture fixture answers the beacon locally, and the setup/teardown row check fails the run if `analytics_event` moves. Flow specs (8) that use `capture.ts` inherit it. | 5a | §4.4 |
 | 15 | Another `stripe listen` on the machine (a developer's, forwarding to the dev server on :3000) also receives every test event a flow's top-up emits. The dev server then writes `webhook_event` rows for a user id the dev DB never had, and `test:db-residue` goes red on the DEV database. Session 4b hit this twice and removed its own 6 rows, scoped by user id. `warnOtherStripeListeners()` now warns. A session that funds through the stripe rail runs `npm run test:db-residue` against the dev DB afterwards and removes only rows keyed to its own flow users' ids. | 6b, 8 | §4.3 |
-| 16 | `tablet` and `laptop` assume `hasTouch: true` makes `(pointer: coarse)` match in Chromium, so `useCoarsePointer` takes the touch branch. Verify it in a real Playwright context (`matchMedia('(pointer: coarse)').matches`) before the first crawl. If it doesn't, set the media feature explicitly. | 5a | §1 |
+| 16 | ~~Verify `hasTouch: true` makes `(pointer: coarse)` match~~ — **done** (5a): `hydration.spec.ts` asserts it true on phone-sm, phone, tablet and laptop, false on desktop, on every crawl. | 5a | §1 |
 | 17 | The two funding rails render `/settings/billing/payments` differently: only the stripe rail writes a `payment_topup` row. Any flow capture that shows the payments record pins `rail: "direct"`, the only rail CI can run. Local and CI baselines then agree. | 8, 9a | §4.3 |
 
 Cross-cutting reminders that live in the prompts rather than here: the capture
@@ -1317,3 +1392,69 @@ needed for the boot (§4.2); the container runs with `--ipc=host` (§6).
 - 5a creates `tests/visual/playwright.config.ts` with FIVE projects and `snapshotPathTemplate` without `{platform}`, and verifies `hasTouch` gives `(pointer: coarse)` (open item 16).
 
 **Money.** Stripe test mode only: **$45 moved.** That is $5 × 2 self-test runs through the stripe rail, plus $35 from `test:studio:livefire` ($30 fixture checkout + $5 PaymentIntent). No real provider spend. The direct-rail credits ($10) were ledger rows on `char_visual`, deleted with the flow users.
+
+
+### 2026-09-28 · session 5a — Playwright, crawl capture & determinism proof
+
+**Landed.**
+- `@playwright/test` **1.63.0**, pinned exact, plus Chromium headless shell. §6 rule 1 names `mcr.microsoft.com/playwright:v1.63.0-noble`, which exists on MCR.
+- `tests/visual/`: `playwright.config.ts`, `global-setup.ts`, `crawl.urls.ts`, `capture.ts`, `crawl.spec.ts`, `inbox-last.spec.ts`, `hydration.spec.ts`, `mask.css` and `paths.ts`. §4.4.1 has the recipe.
+- `npm run test:visual:crawl`. The crawl output rotates to `.visual/crawl-prev`, on unfiltered runs only.
+- `src/components/hydration-marker.tsx`, the last child of the root `<body>`: `<html data-hydrated="1">`.
+- `data-visual="volatile"` on exactly §5's two entries: the unread badge in all three renderings, and presence plus the session count.
+- The manifest's ONE declaration: `scripts/lib/visual-manifest.ts` (a zod schema, `readManifest()`). The seed imports it, and its hand-written interface is gone.
+- The seed now imports `scripts/totp.mjs`, the shared helper (plus a new `totp.d.mts`), and its inline copy is deleted.
+- **Seed:**
+  - an `adminUrls` manifest block, built with the `app-urls` builders where they exist;
+  - the fixture `usage_event` rows are the hero's turns (`character_name`/`character_id`, set in `converge()`), so `/admin/analytics/characters/<name>` renders instead of 404ing;
+  - `publicUrls.images` is ordered by the source image's fixed short id, so `[0]` is a portrait and `[3]` a landscape on every database;
+  - fixture users' `createdAt` are a minute apart.
+- **Nets:**
+  - `tsconfig.scripts.json` and `tsconfig.lint.json` include `tests/**/*.ts`;
+  - the root `tsconfig.json` excludes `tests`;
+  - eslint gives `tests/**` the type-aware block plus the scripts carve-outs.
+- `next.config.mjs`: `experimental.turbopackMemoryLimit` (1.5 GiB) for the visual server only, gated like `devIndicators`.
+
+**Measured.**
+- **Matrix:** 144 page-states × 5 viewports = **720 captures**: guest 23, rich 73 (with `/inbox` last), empty 21, admin 27. Also 616 viewport-height tiles. 735 tests: 727 passed, and 8 skipped (the two phone-sm-only hydration proofs, skipped on the other four viewports). The crawl dir is 265 MB (tiles 73 MB), relevant to 9a's D14 check.
+- **Wall time**, one worker: about 25.6 min per full run, including the boot, seed, sign-in and a ~230 s warm-up (226 s and 246 s on the last two runs). The captures run at about 2 s each.
+- **Determinism**, crawl runs 3 and 4 back to back on the final code: **717 of 720 captures byte-identical by sha256**, and 1335 of 1336 PNGs counting tiles. The residual 3 are named in §4.4.1: WebP-thumbnail rescale in `rich/studio` at desktop and laptop, and one fixed-position icon in `empty/connection` at phone-sm, max delta 3/255. Before the fixes, runs 1 and 2 differed on 33 captures. The causes, each fixed:
+  - **the sessions list** on `/settings/account` (10 captures): one more row per run, and "Signed in <real time>". Fixed by the session normalisation in global setup;
+  - **`/admin/billing` defaulting to a different user** (phone, 2046 px taller): `listUsers` sorts by `createdAt`, and the three fixtures tied. Fixed in the seed;
+  - **±1–3 raster noise** on ~20 captures (text edges, borders). The Chromium raster flags in the config cut it to the 3 above. A repeat test of 5 captures per page went from 3 distinct to 1 on `/settings` at laptop, and from 5 to 2–4 on `/studio`, where the WebP rescale remains.
+- **Side-effect proof** (reviewer items 3 and 14). Global setup snapshots the rows and the teardown re-reads them. The values were identical in every full run: `analytics_event` 120, `entity_view` 4, view counts 1/1/2, the wallet ledger 7 rows / 21 972 376 µ, 0 reserves, `usage_event` 43, sessions 3 at the anchor. The beacon block holds, and the Chromium warm-up takes each guest view first, so no capture bumps a count.
+- **Hydration proof:** `/` at phone-sm. The SSR HTML has the placeholder "Search N characters — try …", and after the marker it is "Search characters…". `(pointer: coarse)` is true on phone-sm, phone, tablet and laptop, and false on desktop (open item 16). Both are asserted on every crawl.
+- **Wait order, found by measuring:** flipping `loading=lazy` before the network went quiet produced a hydration attribute mismatch on `/`, plus a never-ending dev-overlay `__nextjs_original-stack-frames` request. Now quiet → eager → quiet.
+- **`/inbox` last:** all five viewports captured the read state; the "N new" chip is absent, as the settle step asserts.
+- **Seed:** a re-run after the crawls rewrote a byte-identical manifest. The capture pair itself spans two reseeds.
+- **Gates:** `npm run typecheck` and `npm run lint` are clean. `npm run test:guards` is green. `npm test` passed 169 files / 1602 tests. `npm run test:db-residue` is green on the dev DB and on `char_visual`.
+
+**Assumptions (decided, not asked).**
+- Workers are 1 (see below). `fullyParallel` stays on, so `--workers=N` works on a bigger box.
+- `inbox-last` runs as five `<viewport>:last` projects that depend on all five viewport projects. `--grep` and `--project` need `--no-deps` to avoid re-running everything, which is documented.
+- A filtered run does not rotate `crawl/`, which is documented, so 5b's "changed" filter is meaningful only after two unfiltered runs.
+- Junk-param case: `/i?sort=bogus`, which renders the default with no redirect.
+- Query variants are one per page that has them (§2 note updated). `/chats?view=drafts|archived` and `/ideas?sort=cast` are rich-only.
+- Public `/i/<id>` crawls a portrait and a landscape. Private `/images/<ref>` crawls one of each shape. Every character, chat, persona, lorebook, studio session, idea and cast member URL in the manifest is crawled.
+- Session rows for the fixture accounts are program data. Global setup deletes them and restamps the new ones, which retires open item 11's "N active" growth. The presence mask stays, because `touchUser`'s throttle is an in-memory per-process map and `lastActiveAt` stays on the real clock.
+- The Turbopack memory cap and the raster flags are test seams (D7: dev/test-only config, no user-visible change).
+- The manifest-hash guard from the plan was dropped: Playwright 1.63 runs global setup before loading specs (checked in `runner/index.js`), as reviewer item 7 anticipated.
+
+**Discrepancies found (code beats docs and brief).**
+- `totp()` in the seed was a second copy of `scripts/totp.mjs`, not importable (the seed runs `await main()` at import). It now imports the shared one.
+- `/admin/analytics/characters/<key>` 404ed for every key: the seed's usage rows had no character.
+- `/admin/billing` and every `createdAt`-sorted admin list tied on the three fixture users.
+- `/settings/account` and the admin user pages render session timestamps from the real clock, and each sign-in added a session. §5's presence entry had covered only the "N active" count.
+- The "Last seen (UTC)" field on `/admin/users/<ref>` would have drifted across calendar days (a date from `session.updatedAt`). It is now pinned by the session normalisation.
+- §2 said the `?view=` variants were default-only; the brief asked for them. They are now crawled.
+
+**Environment incidents.** The machine (16 GB) was OOM-reaped three times mid-session. That stopped Colima, which was restarted with `colima start` (D11), and killed this session's own processes. The mitigation is the Turbopack cap and one worker; memory never went below `kern.memorystatus_level` 10 afterwards. Every server this session started was stopped, and nothing listens on :3210.
+
+**Next session (5b) must know.**
+- `capture()` in `tests/visual/capture.ts` is the ONE function to extend with machine checks. It returns `{ file, height, tiles }`.
+- `CRAWL`/`EXCLUDED` in `crawl.urls.ts` carry `page` (relative to `src/app`) for the drift guard. Every one of the 76 `page.tsx` files is in one or the other today.
+- The dev overlay fires on a hydration mismatch. A console/overlay check will see it if a capture ever touches the DOM too early.
+- Compare runs only after two unfiltered runs.
+- Expect the 3 residual captures (§4.4.1) to show as "changed" until 9a sets a tolerance.
+
+**Money.** $0: fakes only, no Stripe call, no provider spend.
