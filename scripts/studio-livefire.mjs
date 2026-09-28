@@ -20,6 +20,13 @@ import pg from "pg";
 import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import {
+  confirmTestPaymentIntent,
+  startStripeListener,
+  stripeCliReady,
+  stripeListenSecret,
+  warnOtherStripeListeners,
+} from "./lib/stripe-testmode.mjs";
 import { shortIdSql } from "./lib/test-ids.mjs";
 
 function loadEnvLocal() {
@@ -82,14 +89,13 @@ if (!KEY.startsWith("sk_test_")) {
   console.error("  ✗ REFUSING to run: STRIPE_SECRET_KEY is not a test-mode key");
   process.exit(1);
 }
-if (spawnSync("stripe", ["version"], { stdio: "ignore" }).status !== 0) {
-  bail("Stripe CLI not installed");
+if (!stripeCliReady(KEY)) bail("Stripe CLI not installed");
+let WHSEC;
+try {
+  WHSEC = stripeListenSecret(KEY);
+} catch (err) {
+  bail(err.message);
 }
-const secretRes = spawnSync("stripe", ["listen", "--print-secret", "--api-key", KEY], {
-  encoding: "utf8",
-});
-const WHSEC = (secretRes.stdout ?? "").trim();
-if (!WHSEC.startsWith("whsec_")) bail(`could not obtain a listen signing secret: ${secretRes.stderr}`);
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
 
@@ -117,29 +123,6 @@ function bootServer() {
   child.stdout.on("data", () => {});
   child.stderr.on("data", () => {});
   return child;
-}
-
-function startListener() {
-  const child = spawn(
-    "stripe",
-    [
-      "listen",
-      "--api-key",
-      KEY,
-      "--forward-to",
-      `${CHAR}/api/billing/webhook/stripe`,
-      "--events",
-      "checkout.session.completed,payment_intent.succeeded,payment_intent.payment_failed",
-    ],
-    { detached: true, stdio: ["ignore", "pipe", "pipe"] },
-  );
-  let ready = false;
-  const onData = (buf) => {
-    if (String(buf).includes("Ready!")) ready = true;
-  };
-  child.stdout.on("data", onData);
-  child.stderr.on("data", onData);
-  return { child, isReady: () => ready };
 }
 
 async function waitFor(what, fn, timeoutMs = 90_000, everyMs = 1500) {
@@ -208,7 +191,12 @@ async function seedCharacter(uid) {
 
 // ── Run ─────────────────────────────────────────────────────────────────────
 const server = bootServer();
-const listener = startListener();
+warnOtherStripeListeners(`${CHAR}/api/billing/webhook/stripe`);
+const listener = startStripeListener({
+  key: KEY,
+  forwardTo: `${CHAR}/api/billing/webhook/stripe`,
+  events: ["checkout.session.completed", "payment_intent.succeeded", "payment_intent.payment_failed"],
+});
 let userId = null;
 
 async function main() {
@@ -223,7 +211,7 @@ async function main() {
     },
     180_000,
   );
-  await waitFor("stripe listen ready", () => listener.isReady(), 30_000, 500);
+  await listener.ready;
   console.log("Server + listener ready.\n");
 
   const { f, json } = await makeClient();
@@ -302,20 +290,13 @@ async function main() {
   const intentBody = await intentRes.json();
   const clientSecret = intentBody.clientSecret ?? "";
   check("intent route returns a client secret", intentRes.status === 200 && /^pi_/.test(clientSecret), JSON.stringify(intentBody));
-  const piId = clientSecret.split("_secret")[0];
-
-  const confirmRes = await fetch(`https://api.stripe.com/v1/payment_intents/${piId}/confirm`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${KEY}`,
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
-    // return_url: dynamic payment methods demand one at confirm (the real
-    // Payment Element supplies it); a card never actually redirects.
-    body: `payment_method=pm_card_visa&return_url=${encodeURIComponent(`${CHAR}/studio?topup=success`)}`,
+  const confirmed = await confirmTestPaymentIntent({
+    key: KEY,
+    clientSecret,
+    returnUrl: `${CHAR}/studio?topup=success`,
   });
-  const confirmed = await confirmRes.json();
-  check("real test-mode confirm succeeded", confirmRes.ok && confirmed.status === "succeeded", JSON.stringify(confirmed).slice(0, 200));
+  const piId = confirmed.paymentIntentId;
+  check("real test-mode confirm succeeded", confirmed.ok, JSON.stringify(confirmed.body).slice(0, 200));
 
   const piCredit = await waitFor("PI credit ledger row (real delivery)", async () => {
     const { rows } = await pool.query(
@@ -349,13 +330,12 @@ async function cleanup() {
     console.error("cleanup failed:", e);
   }
   await pool.end().catch(() => {});
-  for (const child of [server, listener.child]) {
-    if (child?.pid) {
-      try {
-        process.kill(-child.pid, "SIGTERM");
-      } catch {
-        /* already gone */
-      }
+  listener.stop();
+  if (server.pid) {
+    try {
+      process.kill(-server.pid, "SIGTERM");
+    } catch {
+      /* already gone */
     }
   }
 }
