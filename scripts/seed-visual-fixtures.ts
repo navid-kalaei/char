@@ -67,6 +67,8 @@ import type { CreatorBuildSections } from "../src/lib/characters/creator-schema.
 
 import { ensureDatabaseUrl, loadEnvFile } from "./test-support.ts";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { totp } from "./totp.mjs";
+import { MANIFEST_PATH, type Manifest } from "./lib/visual-manifest.ts";
 import {
   VISUAL_BLOB_DIR,
   VISUAL_DISPLAY_NOW,
@@ -141,6 +143,10 @@ const { MICRO_PER_USD } = await import("@/lib/billing/usage-pricing");
 const { characterUrl, personaUrl, profileUrl, publishedChatUrl, publishedImageUrl, tagUrl } =
   await import("@/lib/community/urls");
 const {
+  adminBillingUrl,
+  adminModerationItemUrl,
+  adminUserChatsUrl,
+  adminUserUrl,
   castMemberUrl,
   characterEditorUrl,
   creatorIdeasUrl,
@@ -305,56 +311,25 @@ const FIXTURE_IDEA_TEXT = "someone who maps places that don't exist any more";
 /** The hero's cast member — created by session 4a, so its presence is what
  *  tells a current seed from a stale one (`alreadySeeded()`). */
 const HERO_CAST_REF = fixedId("cast", 2);
+/** The published, featured hero (characterSpecs[0]). Also the character the
+ *  fixture usage rows are "about", so /admin/analytics/characters/<name> has a
+ *  subject (the drilldown keys on usage_event.character_name). */
+const HERO_NAME = "Seraphina of the Ninth Archive";
+/** The model every fixture usage/task row names (/admin/analytics/models/<it>). */
+const FIXTURE_MODEL = "visual-fixture-model";
 
-const MANIFEST_PATH = path.join(process.cwd(), ".visual", "fixtures.json");
 const RESET = process.argv.includes("--reset");
 
 const log = (msg: string): void => console.log(`  ${msg}`);
 
 // ── Account provisioning over HTTP (the Better-Auth-owned half) ──────────────
-// Lifted from scripts/two-factor-tests.mjs: same cookie jar, same TOTP maths,
-// same enroll call. Only Better Auth may write a password hash or the encrypted
-// `twoFactor` row, so this is the one part that needs a live server.
+// Lifted from scripts/two-factor-tests.mjs: same cookie jar, same enroll call,
+// and the shared TOTP generator (scripts/totp.mjs). Only Better Auth may write
+// a password hash or the encrypted `twoFactor` row, so this is the one part that
+// needs a live server.
 
 const EXTERNAL = process.env.CHAR_BASE ?? null;
 const BASE = EXTERNAL ?? `http://localhost:${VISUAL_PORT}`;
-
-function base32Decode(s: string): Buffer {
-  const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  let bits = 0;
-  let val = 0;
-  const out: number[] = [];
-  for (const c of s.replace(/=+$/, "").toUpperCase()) {
-    const idx = A.indexOf(c);
-    if (idx < 0) continue;
-    val = (val << 5) | idx;
-    bits += 5;
-    if (bits >= 8) {
-      out.push((val >>> (bits - 8)) & 0xff);
-      bits -= 8;
-    }
-  }
-  return Buffer.from(out);
-}
-
-/** RFC 6238, six digits over a 30 s period — the same generator test:2fa uses. */
-function totp(secretB32: string, digits = 6, period = 30, t = Date.now()): string {
-  const key = base32Decode(secretB32);
-  let counter = Math.floor(t / 1000 / period);
-  const buf = Buffer.alloc(8);
-  for (let i = 7; i >= 0; i--) {
-    buf[i] = counter & 0xff;
-    counter = Math.floor(counter / 256);
-  }
-  const hmac = crypto.createHmac("sha1", key).update(buf).digest();
-  const off = (hmac[hmac.length - 1] ?? 0) & 0xf;
-  const bin =
-    (((hmac[off] ?? 0) & 0x7f) << 24) |
-    (((hmac[off + 1] ?? 0) & 0xff) << 16) |
-    (((hmac[off + 2] ?? 0) & 0xff) << 8) |
-    ((hmac[off + 3] ?? 0) & 0xff);
-  return String(bin % 10 ** digits).padStart(digits, "0");
-}
 
 interface Client {
   fetch(pathname: string, opts?: RequestInit): Promise<Response>;
@@ -436,7 +411,10 @@ async function provision(f: Fixture, keepTwoFactor = false): Promise<{ c: Client
       // 2FA-pending session — see resetTwoFactor().
       ...(f.admin && !keepTwoFactor ? { twoFactorEnabled: false } : {}),
       lastActiveAt: ts(ANCHOR),
-      createdAt: ts(daysBack(60)),
+      // A minute apart in FIXTURES order: every admin user list sorts by
+      // createdAt alone, and a three-way tie fell to heap order — /admin/billing
+      // defaulted to visual-admin on one crawl and visual-rich on the next.
+      createdAt: ts(daysBack(60) + FIXTURES.indexOf(f) * MINUTE_MS),
     })
     .where(eq(userTable.id, userId));
   if (f.admin && !keepTwoFactor) await resetTwoFactor(userId);
@@ -600,7 +578,7 @@ async function seedImage(args: {
       characterLineageId: args.lineageId ?? null,
       personaId: args.personaId ?? null,
       hash,
-      modelId: "visual-fixture-model",
+      modelId: FIXTURE_MODEL,
       prompt: args.prompt,
       negative: null,
       params: {
@@ -645,48 +623,7 @@ const LONG_MESSAGE = [
   "I have been to the edge of that blank space eleven times. Nine of those, I came back. Ask me the right question and I will tell you about the other two.",
 ].join("\n\n");
 
-// ── The manifest the crawler reads ──────────────────────────────────────────
-// No wall-clock field: a re-run must rewrite it byte-identically.
-interface Manifest {
-  /** The pinned display instant: the server renders against it (CHAR_FAKE_NOW),
-   *  and the crawl must pin the browser to it too (page.clock.setFixedTime). */
-  displayNow: { iso: string; epochMs: number };
-  /** The absolute instant most seeded rows are stamped at (determinism rule a). */
-  anchor: { iso: string; epochMs: number; daysBeforeDisplay: number };
-  password: string;
-  accounts: Record<
-    string,
-    {
-      email: string;
-      handle: string;
-      userRef: string;
-      profileUrl: string;
-      totpSecret?: string;
-      backupCodes?: string[];
-    }
-  >;
-  /** Signed-in URLs (stable across a --reset: these refs are fixed ids). */
-  privateUrls: {
-    characters: string[];
-    chats: string[];
-    personas: string[];
-    lorebooks: string[];
-    images: string[];
-    /** `/studio/<characterRef>` and its two sessions. */
-    studio: string[];
-    /** The idea, its spark + cast pages, and one URL per cast member. */
-    ideas: string[];
-  };
-  /** Public URLs. `published_*.public_id` is a PK with version rows FK'd to it,
-   *  so it keeps its minted value and lives HERE rather than being predictable. */
-  publicUrls: {
-    character: string | null;
-    story: string | null;
-    persona: string | null;
-    images: string[];
-    tags: string[];
-  };
-}
+// ── The manifest the crawler reads (shape: scripts/lib/visual-manifest.ts) ──
 
 const TAGS = ["cartography", "slow-burn", "mystery"];
 
@@ -760,11 +697,15 @@ async function buildManifest(
     )
     .where(eq(schema.publishedPersona.sourceUserId, richId))
     .limit(1);
+  // Ordered by the SOURCE image's fixed short id, not the minted public id, so
+  // images[i] is the same plate (and shape) on every database: [0] portrait,
+  // [3] landscape, [6] square (seedImage's shape cycle).
   const pubImages = await db
     .select({ publicId: schema.publishedImage.publicId })
     .from(schema.publishedImage)
+    .innerJoin(generatedImage, eq(generatedImage.id, schema.publishedImage.sourceImageId))
     .where(eq(schema.publishedImage.publisherUserId, richId))
-    .orderBy(schema.publishedImage.publicId);
+    .orderBy(generatedImage.shortId);
 
   const studioRows = await db
     .select({
@@ -809,18 +750,44 @@ async function buildManifest(
     }),
   ];
 
-  const accounts: Manifest["accounts"] = {};
-  for (const f of FIXTURES) {
-    accounts[f.key] = {
+  const account = (key: Fixture["key"]): Manifest["accounts"]["rich"] => {
+    const f = fixture(key);
+    return {
       email: f.email,
       handle: f.handle,
       userRef: f.shortId,
       profileUrl: profileUrl(f.handle),
-      ...(f.key === "admin" && twoFactor
+      ...(key === "admin" && twoFactor
         ? { totpSecret: twoFactor.secret, backupCodes: twoFactor.backupCodes }
         : {}),
     };
-  }
+  };
+  const accounts: Manifest["accounts"] = {
+    rich: account("rich"),
+    empty: account("empty"),
+    admin: account("admin"),
+  };
+
+  // Admin detail pages, each pointed at a fixture row that renders it: rich owns
+  // the chats and the wallet, the one report is on the story (seedSocial), the
+  // usage rows are the hero's turns on `visual-fixture-model` (seedAdminData +
+  // converge), and the promo campaign is the studio grant's singleton. The
+  // analytics/prompt/promo paths have no builder in app-urls.ts: their pages
+  // spell them inline too.
+  const richRef = fixture("rich").shortId;
+  const firstChatRef = chats[0]?.shortId;
+  if (!firstChatRef) throw new Error("manifest: visual-rich has no chat");
+  const adminUrls: Manifest["adminUrls"] = {
+    user: adminUserUrl(richRef),
+    userChats: adminUserChatsUrl(richRef),
+    userChat: adminUserChatsUrl(richRef, firstChatRef),
+    billingUser: adminBillingUrl(richRef),
+    moderationItem: pubStory[0] ? adminModerationItemUrl("chat", pubStory[0].publicId) : null,
+    analyticsCharacter: `/admin/analytics/characters/${encodeURIComponent(HERO_NAME)}`,
+    analyticsModel: `/admin/analytics/models/${encodeURIComponent(FIXTURE_MODEL)}`,
+    promptTask: "/admin/prompts/enhance_description",
+    promoCampaign: `/admin/promo/${encodeURIComponent(STUDIO_FREE_CAMPAIGN)}`,
+  };
 
   return {
     displayNow: { iso: ts(DISPLAY_NOW_MS), epochMs: DISPLAY_NOW_MS },
@@ -845,6 +812,7 @@ async function buildManifest(
       images: pubImages.map((i) => publishedImageUrl(i.publicId)),
       tags: TAGS.map((t) => tagUrl(t)),
     },
+    adminUrls,
   };
 }
 
@@ -897,7 +865,7 @@ async function seedRich(richId: string, adminId: string, emptyId: string): Promi
   //    the single-member spotlight pool (determinism rule b).
   const characterSpecs = [
     {
-      name: "Seraphina of the Ninth Archive",
+      name: HERO_NAME,
       description: LONG_DESCRIPTION,
       shortDescription: "A cartographer of impossible places, forty years at the drift-line.",
       firstMessage: LONG_MESSAGE,
@@ -1298,7 +1266,7 @@ async function seedStudio(
         // SERVER-ONLY — never serialized to the client, but the row is what the
         // per-image endpoint reads, so the fixture carries a real one.
         imagePrompt: `${turn.userText} — archive cartographer, cinematic lighting`,
-        modelId: "visual-fixture-model",
+        modelId: FIXTURE_MODEL,
         orientation: turn.orientation,
         imagesRequested: turn.images,
         imageIds: ids,
@@ -1502,7 +1470,7 @@ async function seedAdminData(userIds: string[]): Promise<void> {
       createdAt: ts(beforeNow(d) + 7_200_000),
       kind: "chat" as const,
       provider: "visual-fixture",
-      model: "visual-fixture-model",
+      model: FIXTURE_MODEL,
       task: null,
       promptTokens: 900 + d * 25,
       completionTokens: 260 + d * 11,
@@ -1749,6 +1717,12 @@ async function converge(ids: string[], richId: string, adminId: string): Promise
     sql`DELETE FROM payment_topup WHERE ${owned}`,
     sql`DELETE FROM llm_task_run WHERE ${owned}`,
     sql`DELETE FROM usage_event WHERE ${owned} AND provider <> 'visual-fixture' AND kind <> 'screen'`,
+    // The fixture usage rows are the hero's turns, so the analytics Characters
+    // tab and its drilldown render. An UPDATE here (not at insert) so a database
+    // seeded before this line converges without a --reset.
+    sql`UPDATE usage_event SET character_name = ${HERO_NAME},
+          character_id = (SELECT id FROM character_lineage WHERE user_id = ${richId} AND short_id = ${fixedId("char", 0)})
+          WHERE ${owned} AND provider = 'visual-fixture'`,
     // The crawl's own client events (page_view, app_heartbeat, character_opened)
     // land in analytics_event, which /admin/analytics aggregates.
     sql`DELETE FROM analytics_event WHERE ${owned}
