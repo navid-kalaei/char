@@ -66,6 +66,12 @@ const nextConfig = {
     // is NOT in Next's built-in optimizePackageImports list, so it needs naming
     // here. Zero call sites change.
     optimizePackageImports: ["usehooks-ts"],
+
+    // The visual server compiles ~80 routes in one warm-up; uncapped, Turbopack
+    // held them all and, beside Chromium and the Colima VM, OOM-reaped a 16 GB
+    // dev machine twice (visual-regression session 5a). A cap makes it evict.
+    // Visual server only (dev-only, like devIndicators above).
+    ...(visualServer ? { turbopackMemoryLimit: 1.5 * 1024 ** 3 } : {}),
   },
 
   // Dev-server heap guard — APPLIES ONLY TO `next dev --webpack`. Next 16 runs

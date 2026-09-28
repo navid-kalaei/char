@@ -1,0 +1,233 @@
+// Global setup for the visual crawl (docs/testing/visual-regression.md §4.4):
+//   1. rotate .visual/crawl → .visual/crawl-prev (unfiltered runs only);
+//   2. boot the ONE visual server and converge the fixtures (`seed:visual`
+//      against it, so there is one boot);
+//   3. sign each account in once → .visual/auth/<state>.json, every one
+//      carrying char_consent=1 (D8);
+//   4. warm every crawl route (next dev compiles on first hit) and settle the
+//      side effects a first visit has, so no capture depends on crawl order;
+//   5. snapshot the rows a crawl must NOT write; the teardown re-reads them and
+//      fails the run if any moved (analytics beacons, view counts, the wallet).
+// Playwright runs this BEFORE it loads the spec files (1.63: global-setup
+// tasks precede the load task), so the specs read the manifest this run wrote.
+
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chromium, request, type APIRequestContext } from "@playwright/test";
+import pg from "pg";
+
+import { totp } from "../../scripts/totp.mjs";
+import { readManifest } from "../../scripts/lib/visual-manifest.ts";
+import { ensureVisualDatabase, startVisualServer, visualDatabaseUrl } from "../../scripts/lib/visual-server.ts";
+import { AUTH_DIR, CRAWL_DIR, CRAWL_PREV_DIR, authFile } from "./paths.ts";
+
+const TOTP_PERIOD_MS = 30_000;
+/** Per request; a cold route compiles in 2–60 s on `next dev`. */
+const WARM_TIMEOUT_MS = 180_000;
+
+/** A run narrowed by a CLI filter overwrites only its own files in crawl/, so
+ *  rotating would leave crawl/ partial and crawl-prev/ misleading. */
+function isFilteredRun(argv: readonly string[]): boolean {
+  return argv.some((a) =>
+    /^(-g|--grep|--grep-invert|--project|--last-failed|--only-changed)(=|$)/.test(a),
+  );
+}
+
+function rotateCrawl(): void {
+  if (!existsSync(CRAWL_DIR)) return;
+  rmSync(CRAWL_PREV_DIR, { recursive: true, force: true });
+  renameSync(CRAWL_DIR, CRAWL_PREV_DIR);
+}
+
+const CONSENT = {
+  name: "char_consent",
+  value: "1",
+  domain: "localhost",
+  path: "/",
+  expires: -1,
+  httpOnly: false,
+  secure: false,
+  sameSite: "Lax" as const,
+};
+
+async function expectOk(res: { ok(): boolean; status(): number; text(): Promise<string> }, what: string): Promise<void> {
+  if (!res.ok()) throw new Error(`visual setup: ${what} failed: ${res.status()} ${(await res.text()).slice(0, 300)}`);
+}
+
+/** Sign one account in and write its storageState, plus the consent cookie. */
+async function signIn(
+  base: string,
+  state: "rich" | "empty" | "admin",
+  creds: { email: string; password: string; totpSecret?: string },
+): Promise<void> {
+  const ctx = await request.newContext({ baseURL: base, extraHTTPHeaders: { Origin: base } });
+  try {
+    await expectOk(
+      await ctx.post("/api/auth/sign-in/email", { data: { email: creds.email, password: creds.password } }),
+      `sign-in ${state}`,
+    );
+    if (state === "admin") {
+      if (!creds.totpSecret) throw new Error("visual setup: manifest has no admin totpSecret — re-run `npm run seed:visual`");
+      let vr = await ctx.post("/api/auth/two-factor/verify-totp", { data: { code: totp(creds.totpSecret) } });
+      if (!vr.ok()) {
+        // The seed may have just spent this window's code: try the next one.
+        await new Promise((r) => setTimeout(r, TOTP_PERIOD_MS - (Date.now() % TOTP_PERIOD_MS) + 500));
+        vr = await ctx.post("/api/auth/two-factor/verify-totp", { data: { code: totp(creds.totpSecret) } });
+      }
+      await expectOk(vr, "admin verify-totp");
+    }
+    const session = await ctx.get("/api/auth/get-session");
+    const body: unknown = await session.json().catch(() => null);
+    if (!body || typeof body !== "object" || !("user" in body)) {
+      throw new Error(`visual setup: ${state} has no session after sign-in`);
+    }
+    const storage = await ctx.storageState();
+    writeFileSync(authFile(state), JSON.stringify({ ...storage, cookies: [...storage.cookies, CONSENT] }, null, 2));
+  } finally {
+    await ctx.dispose();
+  }
+}
+
+async function withVisualDb<T>(fn: (c: pg.Client) => Promise<T>): Promise<T> {
+  const client = new pg.Client({ connectionString: visualDatabaseUrl() });
+  await client.connect();
+  try {
+    return await fn(client);
+  } finally {
+    await client.end();
+  }
+}
+
+/** The rows a crawl must leave untouched. Read before and after; any change
+ *  means a capture wrote something a later capture could render. */
+async function sideEffectSnapshot(): Promise<Record<string, string>> {
+  return withVisualDb(async (client) => {
+    const r = await client.query<Record<string, string>>(`SELECT
+      (SELECT count(*) FROM analytics_event)::text AS analytics_events,
+      (SELECT count(*) FROM entity_view)::text AS entity_views,
+      (SELECT coalesce(sum(view_count), 0) FROM published_character)::text AS character_views,
+      (SELECT coalesce(sum(view_count), 0) FROM published_chat)::text AS story_views,
+      (SELECT coalesce(sum(view_count), 0) FROM published_image)::text AS image_views,
+      (SELECT count(*) || ':' || coalesce(sum(amount_micro), 0) FROM wallet_ledger)::text AS wallet_ledger,
+      (SELECT count(*) FROM wallet_reserve)::text AS wallet_reserves,
+      (SELECT count(*) FROM usage_event)::text AS usage_events,
+      (SELECT count(*) || ':' || coalesce(max("updatedAt")::text, '') FROM session)::text AS sessions`);
+    return r.rows[0] ?? {};
+  });
+}
+
+/** GET every crawl URL once in its state: compiles the route, and fails fast on
+ *  a redirect, 404 or 5xx — naming the row, before a single capture runs. */
+async function warmUp(base: string): Promise<void> {
+  // Imported here, after the seed: crawl.urls reads the manifest at load.
+  const { CRAWL } = await import("./crawl.urls.ts");
+  const contexts = new Map<string, APIRequestContext>();
+  const failures: string[] = [];
+  try {
+    for (const row of CRAWL) {
+      for (const state of row.states) {
+        let ctx = contexts.get(state);
+        if (!ctx) {
+          ctx = await request.newContext({ baseURL: base, storageState: authFile(state) });
+          contexts.set(state, ctx);
+        }
+        // One retry: under memory pressure a first-hit Turbopack compile has
+        // stalled past the timeout, then served the next request normally
+        // (measured on /admin/promo, session 5a).
+        const get = (c: APIRequestContext) => c.get(row.path, { maxRedirects: 0, timeout: WARM_TIMEOUT_MS });
+        const res = await get(ctx).catch(() => get(ctx));
+        if (res.status() >= 300) {
+          failures.push(`${state} ${row.name} ${row.path} → ${res.status()} ${res.headers()["location"] ?? ""}`);
+        }
+      }
+    }
+    // rich's /inbox (captured last) compiles through empty's row above.
+  } finally {
+    for (const ctx of contexts.values()) await ctx.dispose();
+  }
+  if (failures.length) throw new Error(`visual setup: warm-up found non-200 pages:\n  ${failures.join("\n  ")}`);
+
+  // Guest view counts: /c, /s and /i/<id> count one view per viewer per 24 h in
+  // their own render. The captures are real Chromium, so the first one must not
+  // be the one that counts — a Chromium visit here takes that view first.
+  const guestRows = CRAWL.filter(
+    (r) => r.states.includes("guest") && /^\/(c|s|i)\/[^/?]+/.test(r.path),
+  );
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ baseURL: base, storageState: authFile("guest") });
+    // The first page load also compiles the client bundles: the warm timeout, not 30 s.
+    for (const row of guestRows) await page.goto(row.path, { waitUntil: "load", timeout: WARM_TIMEOUT_MS });
+  } finally {
+    await browser.close();
+  }
+}
+
+export default async function globalSetup(): Promise<() => Promise<void>> {
+  if (!isFilteredRun(process.argv)) rotateCrawl();
+  mkdirSync(CRAWL_DIR, { recursive: true });
+  mkdirSync(AUTH_DIR, { recursive: true });
+
+  await ensureVisualDatabase();
+  const server = await startVisualServer();
+  try {
+    const seed = spawnSync("npm", ["run", "seed:visual"], {
+      env: { ...process.env, CHAR_BASE: server.base },
+      stdio: "inherit",
+    });
+    if (seed.status !== 0) throw new Error(`visual setup: seed:visual failed (exit ${seed.status})`);
+
+    const m = readManifest();
+    const fixtureEmails = [m.accounts.rich.email, m.accounts.empty.email, m.accounts.admin.email];
+    await withVisualDb((c) =>
+      c.query(`DELETE FROM session WHERE "userId" IN (SELECT id FROM "user" WHERE email = ANY($1))`, [fixtureEmails]),
+    );
+    writeFileSync(authFile("guest"), JSON.stringify({ cookies: [CONSENT], origins: [] }, null, 2));
+    await signIn(server.base, "rich", { email: m.accounts.rich.email, password: m.password });
+    await signIn(server.base, "empty", { email: m.accounts.empty.email, password: m.password });
+    await signIn(server.base, "admin", {
+      email: m.accounts.admin.email,
+      password: m.password,
+      totpSecret: m.accounts.admin.totpSecret,
+    });
+
+    // One session per account, stamped at the anchor. /settings/account lists
+    // "Signed in <createdAt>" (toLocaleString, seconds included) and the admin
+    // user pages show "Last seen" = the latest session's updatedAt — real-clock
+    // values of THIS run's sign-in, so every crawl rendered a new time (and each
+    // sign-in added a row: the list grew by one per run). expiresAt stays real,
+    // so Better Auth's refresh check (keyed on expiresAt) does not fire.
+    await withVisualDb((c) =>
+      c.query(
+        `UPDATE session SET "createdAt" = $2, "updatedAt" = $2
+          WHERE "userId" IN (SELECT id FROM "user" WHERE email = ANY($1))`,
+        [fixtureEmails, m.anchor.iso],
+      ),
+    );
+
+    console.log("Warming every crawl route…");
+    const t0 = Date.now();
+    await warmUp(server.base);
+    console.log(`  warm in ${Math.round((Date.now() - t0) / 1000)} s`);
+
+    const before = await sideEffectSnapshot();
+    return async () => {
+      try {
+        const after = await sideEffectSnapshot();
+        const moved = Object.keys(before).filter((k) => before[k] !== after[k]);
+        if (moved.length) {
+          throw new Error(
+            `visual crawl wrote rows it must not: ${moved.map((k) => `${k} ${before[k]} → ${after[k]}`).join(", ")}`,
+          );
+        }
+        console.log(`Side-effect check: unchanged (${Object.entries(after).map(([k, v]) => `${k}=${v}`).join(" ")})`);
+      } finally {
+        await server.stop();
+      }
+    };
+  } catch (err) {
+    await server.stop();
+    throw err;
+  }
+}
+

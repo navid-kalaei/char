@@ -70,7 +70,7 @@ export default defineConfig([
   // its own full copy of the node_modules type universe, with src/ in both.
   // Merging them is what cut the lint heap floor ~2176 MB → ~1664 MB.
   {
-    files: ["src/**/*.ts", "src/**/*.tsx", "scripts/**/*.ts"],
+    files: ["src/**/*.ts", "src/**/*.tsx", "scripts/**/*.ts", "tests/**/*.ts"],
     languageOptions: {
       parser: tseslint.parser,
       parserOptions: {
@@ -147,8 +147,11 @@ export default defineConfig([
   // (noisy) failure rather than a silent one. ~180 existing sites would each need
   // a semantic judgement call to convert, so this stays a deliberate carve-out
   // rather than a mechanical sweep.
+  //
+  // tests/** (the Playwright visual suite) is the same kind of code — it drives
+  // the app over HTTP and a browser — so it gets the same carve-out.
   {
-    files: ["scripts/**/*.ts"],
+    files: ["scripts/**/*.ts", "tests/**/*.ts"],
     rules: {
       "@typescript-eslint/no-unsafe-assignment": "off",
       "@typescript-eslint/no-unsafe-member-access": "off",

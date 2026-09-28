@@ -4,6 +4,8 @@
 // tsconfig excludes `scripts`, and eslint's type-aware block is scoped to
 // `src/**`. A suite asserting cross-user isolation that silently type-drifts
 // against the store it tests is exactly the failure this closes.
+// tests/**/*.ts (the Playwright visual suite) rides in the same project: it
+// imports scripts/lib with `.ts` extensions and is test code, not app code.
 // Run with `npm run typecheck:scripts` (part of `npm run typecheck`).
 {
   "extends": "./tsconfig.json",
@@ -16,6 +18,6 @@
   // src/types/*.d.ts carries the ambient module declarations for the untyped
   // deps (js-yaml, mistral-tokenizer-js). Without them the src files these
   // suites import fall back to implicit `any`.
-  "include": ["scripts/**/*.ts", "src/types/**/*.d.ts"],
+  "include": ["scripts/**/*.ts", "tests/**/*.ts", "src/types/**/*.d.ts"],
   "exclude": ["node_modules"]
 }

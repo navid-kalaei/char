@@ -1,0 +1,8 @@
+/* The ONE visual mask (docs/testing/visual-regression.md §5). Passed as `style`
+   to screenshot() in the crawl and as `stylePath` to toHaveScreenshot() in the
+   assertion suite, so both phases mask identically. `visibility: hidden` keeps
+   the element's box (the layout around it is still diffed) and paints nothing —
+   unlike Playwright's `mask` option, which paints a coloured box. */
+[data-visual="volatile"] {
+  visibility: hidden !important;
+}

@@ -130,6 +130,9 @@
     "node_modules",
     "st",
     "scripts",
+    // tests/ (the Playwright visual suite) is checked by tsconfig.scripts.json:
+    // it imports the scripts/lib helpers with explicit `.ts` extensions.
+    "tests",
     "migrations",
     // Test/verify dist dirs. The `include` globs above stay — they are what make
     // `next dev`'s auto-added concrete entries redundant, so a fresh checkout
