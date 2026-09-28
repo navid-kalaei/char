@@ -52,7 +52,7 @@ const BOOT_TIMEOUT_MS = 240_000;
 const STOP_GRACE_MS = 10_000;
 
 /** `.env.local` as a map — read, never merged into process.env. */
-function envLocal(): Record<string, string | undefined> {
+export function envLocal(): Record<string, string | undefined> {
   try {
     return parseEnv(readFileSync(".env.local", "utf8"));
   } catch {

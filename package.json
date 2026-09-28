@@ -215,7 +215,8 @@
     "cost:auto": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/cost-auto.ts",
     "test:cost-auto": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/cost-auto-tests.ts",
     "test:host-health": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/host-health-tests.ts",
-    "test:visual-server": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/visual-server-tests.ts"
+    "test:visual-server": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/visual-server-tests.ts",
+    "test:visual-flow": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/visual-flow-selftest.ts"
   },
   "overrides": {
     "kysely": "0.28.17"
