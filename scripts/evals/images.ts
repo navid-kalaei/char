@@ -844,7 +844,7 @@ async function runCell(c: Cell, st: RunState, judge: boolean): Promise<CellRecor
     rec.costMicroMeasured = await measuredCostMicro(model, out.meta);
     st.meter.add((rec.costMicroMeasured ?? rec.costMicroCatalog ?? 0) / MICRO_PER_USD);
     if (isFakeImageEnabled()) {
-      // The fake's 1×1 PNG proves plumbing, not pixels: unknown, never 0 (rule 7).
+      // The fake is a flat-colour PNG: it proves plumbing, not pixels — unknown, never 0 (rule 7).
       rec.metrics.dims_match = null;
       rec.metrics.not_blank = null;
     } else {

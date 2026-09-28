@@ -13,7 +13,8 @@
 //   3. write `providers/<id>.ts`, add the cases, add catalog rows.
 //
 // ── CHAR_FAKE_IMAGE (dev/test seam) ──────────────────────────────────────────
-// Fakes ONLY the provider's HTTP calls: returns unique valid PNG bytes with zero
+// Fakes ONLY the provider's HTTP calls: returns a unique valid PNG AT THE
+// REQUESTED width×height (a flat colour derived from the prompt) with zero
 // network + zero spend, so metering, hashing, R2 storage, the screen, and the
 // ledger all run as REAL production code. Triple-contained exactly like
 // CHAR_FAKE_INFERENCE:
@@ -26,7 +27,8 @@
 // a SPEND guard (scripts/spend-guard-tests.mjs): a provider reachable around it
 // would burn real money in every test run.
 
-import { randomUUID } from "crypto";
+import { createHash, randomUUID } from "crypto";
+import sharp from "sharp";
 import { numEnv, truthyEnv } from "@/lib/env-flags";
 import type { ImageBackend } from "@/lib/images/image-catalog";
 import {
@@ -71,15 +73,33 @@ const fakeTimedOut = new Set<string>();
  *  completing, so a suite can watch the sweeper re-arm a still-running job. */
 const fakeSlowPolled = new Set<string>();
 
-// A minimal valid 1x1 PNG; unique trailing bytes per call so every fake
-// generation gets a distinct content hash (hash = the R2 key + provenance id —
-// a fixed fake would alias every test image onto one blob).
-const PNG_1X1 = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
-  "base64",
-);
+/**
+ * A flat-colour PNG of exactly `width`×`height`, its colour derived from
+ * `colourKey` (same key → same colour). Real shapes are the point: a 1×1 fake
+ * stretched into every box, so no thumb, filmstrip or lightbox could ever show
+ * an aspect-ratio bug under CHAR_FAKE_IMAGE (visual-regression.md §4.2).
+ * Fixed encoder options, so the same input gives the same bytes on one machine
+ * (the visual seed's content hashes depend on it).
+ * ponytail: flat colour shows intrinsic-ratio bugs, not crop/focal bugs inside
+ * an object-cover box; draw a gradient or a shape if those ever need catching.
+ */
+export async function fakeImagePng(width: number, height: number, colourKey: string): Promise<Buffer> {
+  const d = createHash("sha256").update(colourKey).digest();
+  // A mid band (48–208) so a tile never vanishes into the dark UI or glares.
+  const band = (b: number | undefined) => 48 + ((b ?? 0) % 161);
+  return sharp({
+    create: {
+      width: Math.max(1, Math.round(width)),
+      height: Math.max(1, Math.round(height)),
+      channels: 3,
+      background: { r: band(d[0]), g: band(d[1]), b: band(d[2]) },
+    },
+  })
+    .png({ compressionLevel: 9, adaptiveFiltering: false, palette: false })
+    .toBuffer();
+}
 
-function fakeRender(r: ImageRenderRequest): Uint8Array {
+async function fakeRender(r: ImageRenderRequest): Promise<Uint8Array> {
   console.warn("⚠ FAKE IMAGE PROVIDER ACTIVE — no real provider call, unique synthetic PNG bytes.");
   if (r.prompt.includes(FAKE_IMAGE_FAIL_MARKER)) {
     throw new Error("fake image provider failure (FAKE_IMAGE_FAIL)");
@@ -91,7 +111,11 @@ function fakeRender(r: ImageRenderRequest): Uint8Array {
     throw err;
   }
   const targetBytes = numEnv(process.env.CHAR_FAKE_IMAGE_BYTES, 0);
-  const unique = Buffer.concat([PNG_1X1, Buffer.from(`char-fake-${randomUUID()}`)]);
+  // Unique trailing bytes per call (after IEND, so decoders ignore them): every
+  // fake generation gets a distinct content hash — hash = the R2 key +
+  // provenance id, and a fixed fake would alias every test image onto one blob.
+  const png = await fakeImagePng(r.width, r.height, r.prompt);
+  const unique = Buffer.concat([png, Buffer.from(`char-fake-${randomUUID()}`)]);
   if (targetBytes <= unique.length) return unique;
   return Buffer.concat([unique, Buffer.alloc(targetBytes - unique.length, 0x42)]);
 }
@@ -117,8 +141,8 @@ export async function dispatchRender(
   { hooks, onMeta }: DispatchOptions = {},
 ): Promise<Uint8Array> {
   if (isFakeImageEnabled()) {
-    // Load-test knobs (concurrency-and-memory.md §5): the default 1×1 fake is
-    // exactly why the memory profile never showed in test:images. BYTES pads the
+    // Load-test knobs (concurrency-and-memory.md §5): a small flat-colour PNG
+    // is exactly why the memory profile never showed in test:images. BYTES pads the
     // payload to a realistic size; DELAY holds the request (and its §3.1 slot)
     // open like a real render does. Both 0/absent = classic tiny+instant.
     const delayMs = numEnv(process.env.CHAR_FAKE_IMAGE_DELAY_MS, 0);
@@ -135,7 +159,7 @@ export async function dispatchRender(
     if (backend.provider === "venice" && Math.abs(r.seed) > SEED_MAX) {
       throw new Error(`fake venice 400: seed must be ≤ ${SEED_MAX}`);
     }
-    const bytes = fakeRender(r);
+    const bytes = await fakeRender(r);
     onMeta?.({ provider: backend.provider, httpStatus: 200, providerMs: delayMs, queueMs: 0, workerId: "fake", rateLimit: null, safety: null });
     return bytes;
   }
@@ -168,7 +192,7 @@ export async function dispatchPoll(backend: ImageBackend, apiKey: string, taskId
     }
     return taskId.startsWith(`${FAKE_TASK_PREFIX}fail-`)
       ? { state: "failed", reason: "fake task failed (FAKE_IMAGE_PENDING_FAIL)", timing }
-      : { state: "completed", bytes: fakeRender({ ...FAKE_POLL_REQUEST, prompt: taskId }), timing };
+      : { state: "completed", bytes: await fakeRender({ ...FAKE_POLL_REQUEST, prompt: taskId }), timing };
   }
   switch (backend.provider) {
     case "novita":
@@ -197,13 +221,15 @@ export async function dispatchCancel(backend: ImageBackend, apiKey: string, task
   }
 }
 
-/** The fake poll only needs a prompt to derive unique bytes from. */
+/** The fake poll only needs a prompt to derive unique bytes from. The durable
+ *  path serves portrait batches, so it renders the catalog's portrait default
+ *  rather than threading the requested dims through the task id. */
 const FAKE_POLL_REQUEST: ImageRenderRequest = {
   checkpoint: "fake",
   prompt: "",
   negative: "",
-  width: 1,
-  height: 1,
+  width: 832,
+  height: 1216,
   steps: 1,
   guidance: 1,
   sampler: "fake",
