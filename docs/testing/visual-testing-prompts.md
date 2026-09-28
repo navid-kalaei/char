@@ -45,7 +45,7 @@ Progress tracker — each session ticks its own box:
 - [x] 3a. Server helper & dedicated database (2026-09-27)
 - [x] 3b. Display clock (2026-09-27)
 - [x] 4a. Nondeterminism sweep & real-shaped fake images (2026-09-27)
-- [ ] 4b. Flow users, funding & contract update
+- [x] 4b. Flow users, funding & contract update (2026-09-27)
 - [ ] 5a. Playwright, crawl capture & determinism proof
 - [ ] 5b. Machine checks, contact sheet, drift guard & hook wiring
 - [ ] 6a. Triage review (repeatable, one state group per session)

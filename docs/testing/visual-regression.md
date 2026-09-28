@@ -12,7 +12,7 @@ than by someone remembering to open a phone-width window.
 
 **Its input:** the page inventory in
 [`architecture/ui-url-inventory.md`](../architecture/ui-url-inventory.md) §2 —
-all 70 pages with their params. The crawler consumes that table; it is not
+all 76 `page.tsx` files with their params. The crawler consumes that table; it is not
 re-typed here (fragility rule 3: one declaration, imported, never copied).
 
 Every decision below is grounded in an actual grep or file read of this repo as
@@ -41,20 +41,45 @@ tiers and fonts but **no `--breakpoint-*` override**. The only two mentions of
 So the breakpoints are **Tailwind v4 stock**: `sm` 640px, `md` 768px, `lg`
 1024px, `xl` 1280px, `2xl` 1536px.
 
-Prefix usage across `src/**/*.tsx` (occurrences / distinct files):
+Prefix usage across `src/**/*.tsx`, test files excluded (occurrences / distinct
+files). Re-grepped by session 4b on 2026-09-27; a token counts only when not
+preceded by a word character or `-`, so `max-lg:` is not counted as `lg:`:
 
 | prefix | min-width | occurrences | files |
 | --- | --- | --- | --- |
-| `sm:` | 640px | 364 | 90 |
+| `sm:` | 640px | 428 | 100 |
 | `md:` | 768px | 15 | 8 |
-| `lg:` | 1024px | 231 | 52 |
-| `xl:` | 1280px | 8 | 6 |
-| `2xl:` | 1536px | 5 | 3 |
+| `lg:` | 1024px | 209 | 53 |
+| `xl:` | 1280px | 9 | 7 |
+| `2xl:` | 1536px | 6 | 4 |
 
-Plus the *downward* variants, which are their own cliffs: **`max-lg:` 60
-occurrences**, **`max-sm:` 13 occurrences** (in `(public)/{c,p,s}/…/page.tsx`,
-`components/ui/modal.tsx`, `components/images/{image-settings,image-library}.tsx`,
-`components/community/character-hero-ctas.tsx`).
+Plus the *downward* variants, which are their own cliffs: **`max-lg:` 54
+occurrences in 8 files**, **`max-sm:` 19 occurrences in 10 files**
+(`(public)/c/…/character-profile.tsx`, `(public)/{p,s}/…/page.tsx`,
+`chats/(index)/chat-list-row.tsx`, `components/ui/modal.tsx`,
+`components/images/{image-settings,image-library}.tsx`,
+`components/community/{character-hero-ctas,remix-character,story-card}.tsx`).
+No `max-md:` or `max-xl:`.
+
+**JS breakpoints, outside Tailwind (session 4b).** `useMediaQuery` (from
+`usehooks-ts`) branches the component tree itself, not just its classes. It
+reads `window.matchMedia`, so, like `useCoarsePointer`, the server render
+cannot know the answer and hydration settles it (§4.4: wait for hydration). It
+is used in two places:
+
+- `chats/[id]/character-sheet.tsx:45`, `(min-width: 1024px)`: the chat character
+  sheet is a **bottom sheet** (`max-lg:fixed … max-h-[85dvh]`) below `lg`, and a
+  **340px absolute slot** on the right at `lg`.
+- `components/community/share-sheet.tsx:347`, `(max-width: 639px)`: the share
+  sheet's narrow layout below `sm`.
+
+**The chat room reflows only at `xl`.** An open side panel (the character sheet,
+or the memory drawer's 330px slot at `lg`, `memory-drawer.tsx:313`) is
+absolutely positioned at `lg`. The transcript makes room for it only at `xl`
+(`chat-panel.tsx:1203`, `xl:pr-[340px]`; `zen:lg:pr-[340px]` in zen mode). So
+from 1024 to 1279px an open panel **overlays** the transcript. The portrait
+column is `lg:flex` at 300px, then 340px at `xl` and 400px at `2xl`
+(`chat-header.tsx:43`).
 
 Raw media queries in `globals.css` outside the Tailwind scale: `@media (min-width:
 768px)` in `@utility hero-portrait-fade` (line 298, flips the Discover hero's mask
@@ -64,13 +89,14 @@ from vertical to horizontal), the `1400px` container cap above, and
 **Read:** the real layout work happens at **`sm` and `lg`** (364 + 231
 occurrences, 90 + 52 files). `md`, `xl` and `2xl` are long-tail touch-ups.
 
-### The four viewports
+### The five viewports
 
 | name | size | breakpoint bucket | why |
 | --- | --- | --- | --- |
 | `phone-sm` | **360×800** | below `sm` (<640) | The narrowest realistic Android. Base layer only; all 13 `max-sm:` and 60 `max-lg:` overrides active. This is where fixed-width content clips — the `@utility container` comment at `globals.css:16` records that 2rem gutters "ate 64px of a 360px screen", i.e. this exact width already caused one bug. |
 | `phone` | **430×932** | below `sm` (<640) | iPhone Pro Max class. Same bucket as `phone-sm` on purpose: it does not test a *different* CSS branch, it tests the same branch at a different aspect ratio, which is what catches `dvh` chrome + safe-area problems the narrow one hides. |
 | `tablet` | **744×1133** | `sm` + `md` active, `lg` not | The single highest-risk untested band: the 90-file `sm:` layer is on, the 8-file `md:` layer is on, and the 60 `max-lg:` mobile-shape overrides are **still** on. Also lands above `hero-portrait-fade`'s raw 768px flip. |
+| `laptop` | **1180×820**, touch | `lg` active, `xl` not | **Decision D5** (session 4b). The lg-but-not-xl band, 1024–1279px, which the other four never sample. It is iPad-landscape-class, so it is a touch context. The numbers behind it: the whole 209-occurrence, 53-file `lg:` layer is on, while the 9 `xl:` occurrences (7 files) are off. This is where the chat room's side panels **overlay** the transcript instead of reflowing it. At 1180 in the chat room, the 64px rail plus the 300px portrait column leave an 816px transcript, and an open 340px sheet covers 42% of it. At `desktop` the reflow hides this. It is also where `useMediaQuery` puts the character sheet in its 340px slot, not the bottom sheet `tablet` shows. Applies to the full matrix. |
 | `desktop` | **1440×900** | `lg` + `xl` active | The modal laptop. Above the container's 1400px cap, so it also exercises the `max-width` clamp and the resulting gutters — a 1280 viewport would not. |
 
 **Deliberate gaps, recorded so they are a decision and not an oversight:**
@@ -88,12 +114,13 @@ occurrences, 90 + 52 files). `md`, `xl` and `2xl` are long-tail touch-ups.
 Two mechanisms in this app read the *device*, not the width:
 
 1. **`useCoarsePointer`** (`src/lib/hooks/use-coarse-pointer.ts`) is
-   `window.matchMedia("(pointer: coarse)")` behind `useSyncExternalStore`. It has
-   **13 call sites** — `chats/[id]/{chat-panel,chat-image-mode,message-row}.tsx`,
+   `window.matchMedia("(pointer: coarse)")` behind `useSyncExternalStore`. It is
+   used in **9 files** (re-counted by session 4b):
+   `chats/[id]/{chat-panel,chat-image-mode,message-row}.tsx`,
    `components/memory-drawer.tsx`, `components/studio/{studio-composer,studio-room}.tsx`,
-   `components/discover/discover-browser.tsx`,
-   `components/community/{reaction-bar,share-sheet}.tsx` — and it changes what
-   renders (tap-to-reveal action rows vs. hover affordances).
+   `components/discover/discover-browser.tsx` and
+   `components/community/{reaction-bar,share-sheet}.tsx`. It changes what
+   renders: tap-to-reveal action rows instead of hover affordances.
 2. **`dvh` units** in `app/layout.tsx:74` (`min-h-dvh`), `chats/chat-room.tsx:277`
    (`h-dvh`), `components/app-nav.tsx:888` (rail is `h-dvh`, with the comment
    that `min-h-screen` "exceeds 100dvh under a mobile dynamic URL bar"), plus
@@ -102,9 +129,11 @@ Two mechanisms in this app read the *device*, not the width:
 Therefore `phone-sm` and `phone` use a **full Playwright device descriptor**
 (`devices['Pixel 7']` / `devices['iPhone 15 Pro Max']`-shaped: `hasTouch: true`,
 `isMobile: true`, `deviceScaleFactor`, and the mobile UA), overriding only
-`viewport` to the sizes above. `tablet` also sets `hasTouch: true`,
+`viewport` to the sizes above. `tablet` and `laptop` set `hasTouch: true`,
 `isMobile: false` (a tablet has a coarse pointer but not a phone UA).
-`desktop` is a plain desktop context.
+`desktop` is a plain desktop context. 5a must verify, in a real context, that
+`hasTouch: true` makes `(pointer: coarse)` match, rather than assume it (open
+item 16).
 
 **Hydration is part of the capture contract.** `getServerSnapshot()` in
 `use-coarse-pointer.ts` returns `false` — the SSR HTML is always the
@@ -142,7 +171,7 @@ Groups are §2's own groupings of `ui-url-inventory.md`.
 | **Chats** (`/chats`, `/chats/import`, `/chats/<id>`, `/chats/<id>/<id>`) | — | ✅ | ✅ | — |
 | **Studio** (`/studio`, `/studio/…`) | — | ✅ | ✅ | — |
 | **Signed-in app** (`/characters…`, `/ideas…`, `/images…`, `/favorites`, `/inbox`, `/personas…`, `/lorebooks…`, `/settings…`) | — | ✅ | ✅ | — |
-| **Admin** (`/admin/…`, 20 pages) | — | — | — | ✅ |
+| **Admin** (`/admin/…`, 21 pages, `/admin/prompts/flows` included) | — | — | — | ✅ |
 
 Notes that follow from the table:
 
@@ -153,7 +182,8 @@ Notes that follow from the table:
   the regressions. (`architecture/app-shell-and-navigation.md`.)
 - Auth/entry pages are guest-only by definition — a signed-in visit redirects.
   `/two-factor` and `/onboarding` need a mid-flow session, so they are pinned
-  **flow specs** (prompt 6), not crawl targets.
+  **flow specs** (prompt 6), not crawl targets. `createFlowUser(tag, {
+  onboarded: false })` (§4.3) is the subject for `/onboarding`.
 - `/start/<short>` and `/studio/<short>` are redirect-only pages (§2 marks them
   so). Crawl the destination, not the redirect.
 - **`/inbox` mutates on visit** — `(app)/inbox/page.tsx:69` calls
@@ -164,8 +194,29 @@ Notes that follow from the table:
 - The `empty` pass covers only the four signed-in groups. There is no such thing
   as an empty public page for a user with no content.
 
-**Matrix size:** ~70 pages × 4 viewports, with public pages doubled and admin
-single-state — roughly 450 captures. That is the Phase-1 crawl.
+**New since session 1 (session 4b).**
+
+- `/admin/prompts/flows` (the flow playground) is crawled in the **admin**
+  state like every admin page. With no fixture flow runs it renders its empty
+  run list (open item 13 has the stale-label caveat for when runs are seeded).
+- `(public)/@modal/(.)c/[id]/[[...slug]]` is the character sheet as an
+  **overlay**, an intercepting route. It renders only on a SOFT navigation to
+  `/c/…` from inside `(public)`; a hard load of the same URL is the page. So it
+  is a **flow state**, never a crawl target (prompt 8, guest and rich).
+- `/chats?view=conversations|drafts|archived`, `?sort=`, `?time=` and
+  `/ideas?sort=newest|opened|cast` are read on the CLIENT: they seed list state
+  from rows the page already holds. The crawl captures the default URL only.
+  The `archived` and `drafts` views are flow states if 6a wants them.
+
+**Matrix size:** about 100 page-states × 5 viewports:
+- public pages ×2 (guest and rich), about 11;
+- auth/entry pages, guest only, 4;
+- the rich signed-in groups, about 33;
+- empty's id-free pages, about 22;
+- admin, 20 (the `/admin` redirect excluded).
+
+That is roughly 500 captures, before counting the manifest's several detail
+URLs per route. That is the Phase-1 crawl.
 
 ---
 
@@ -198,7 +249,7 @@ is gated on the same flag. `demographics.test.ts` guards both halves.
 `theme-amethyst`, `theme-teal`) become a capture dimension on a **representative
 page subset** — one page per shell variant (a full-shell app page, a rail page, a
 public page) — not on the full matrix. Themes swap colour tokens, not layout;
-capturing 450 pages × 4 themes to re-prove the same token swap is waste.
+capturing 500 pages × 4 themes to re-prove the same token swap is waste.
 
 ---
 
@@ -477,7 +528,7 @@ constraint dropped. Those live in the manifest instead.
 **Sign-in from the crawl** reuses the cookie-jar + `signIn()` helpers from
 `e2e-smoke.mjs:57-95`; storage state is saved once per account and reused by
 every Playwright context (`storageState`), so the crawl does not re-authenticate
-450 times.
+500 times.
 
 **These fixtures are NOT test residue.** They are alive users with alive content,
 which is exactly what `scripts/db-residue-tests.mjs` looks for the absence of —
@@ -513,6 +564,81 @@ uses `wipeTestFootprint()` (the ONE delete list) for its own `--reset`, with
 2. ~~Re-seeding on a LATER day moves the anchor.~~ **Closed by session 3b:** the
    anchor derives from the pinned display instant, so a reseed on any day writes
    the same timestamps.
+
+### Flow users and funding (session 4b)
+
+**The rule: persistent fixtures are READ-ONLY outside the seed.**
+`visual-rich`, `visual-empty` and `visual-admin` are never spent from, topped
+up, published from or otherwise written by a crawl, a flow or a real-content
+pass. Their balance is on every full-shell page. Only
+`scripts/seed-visual-fixtures.ts` writes them. A flow that sends, generates,
+builds or pays does it as a **flow user**. `fundUser` enforces the money half:
+it refuses any account whose email is not `visual-flow-*`.
+
+`scripts/lib/visual-flow.ts`, beside the server helper:
+
+```ts
+import { startVisualServer } from "../scripts/lib/visual-server.ts";
+import { createFlowUser, deleteFlowUser, fundUser, visualStripeWebhookSecret } from "../scripts/lib/visual-flow.ts";
+
+const server = await startVisualServer({ stripeWebhookSecret: visualStripeWebhookSecret() });
+const u = await createFlowUser("studio", { onboarded: true, balanceUsd: 5 });   // → FlowUser
+await u.fetch("/api/…");          // signed-in, cookie jar; u.cookieHeader() for a browser context
+await fundUser(u.userId, 2);      // more money mid-flow
+await deleteFlowUser("studio");   // wipeTestFootprint, keepUsers: false
+```
+
+- **`createFlowUser(tag, { onboarded, balanceUsd?, rail?, base? })`**:
+  - The identity is deterministic, because it is on screen:
+    `visual-flow-<tag>@local.dev`, handle `@visualflow<tag>`, display name
+    `Flow <Tag>`. The tag is `[a-z0-9]{1,10}`, so the handle fits the 20-char cap.
+  - It first deletes any previous copy (`wipeTestFootprint`, `keepUsers:
+    false`), then signs up over HTTP.
+  - `onboarded: true` walks the real routes: `POST /api/onboarding`
+    (birthdate + gender), then `POST /api/community/handle` (handle + display
+    name).
+  - `onboarded: false` stops after sign-up, so a gated page 307s to
+    `/onboarding`.
+- **`fundUser(userId, usd, { rail?, base? })`** credits exactly `usd`:
+  - **`"stripe"`**, the real test-mode path, using the exact-amount recipe. It
+    starts its own `stripe listen` forwarding to the visual server, calls
+    `POST /api/billing/topups/intent` signed in as the user, confirms the
+    PaymentIntent with `pm_card_visa`, and waits for the webhook's
+    `wallet_ledger` row (`source='stripe'`, `kind='credit'`,
+    `meta.paymentIntentId`). Then it stops the listener. The server must have
+    been booted with `visualStripeWebhookSecret()`, which is the listen signing
+    secret, stable per account and device. The intent route's own limits apply:
+    $2–$500 per top-up, a cooldown, and about 10 per hour.
+  - **`"direct"`**, for CI: the wallet's own `credit()`, in-process against
+    `char_visual`. It refuses when `DATABASE_URL` already points elsewhere. The
+    row copies the webhook's shape (`source='stripe'`, `meta.kind='topup'`), so
+    the ledger renders the same "Top-up" line.
+  - **The default** is `"stripe"` when `STRIPE_SECRET_KEY` is `sk_test_…` and
+    `stripe` is on PATH. Otherwise it is `"direct"`.
+  - **What differs between the rails:** only the stripe rail writes a
+    `payment_topup` row. So `/settings/billing/payments` (the payments record)
+    shows the top-up on one rail and not the other. The balance, the ledger and
+    the spend views are identical. A capture of the payments record pins
+    `rail: "direct"`, because CI can only run that one (open item 17).
+- The Stripe CLI steps live ONCE, in `scripts/lib/stripe-testmode.mjs`
+  (`stripeListenSecret`, `startStripeListener`, `confirmTestPaymentIntent`,
+  `warnOtherStripeListeners`). `scripts/studio-livefire.mjs` uses the same
+  module.
+- **Cross-talk with other listeners.** The Stripe CLI delivers every account
+  event to every running `stripe listen`. A developer's own listener forwarding
+  to the dev server (:3000) therefore also receives a flow's events. That
+  server writes `webhook_event` rows, in the DEV database, for a user id the
+  dev DB has never seen, and `npm run test:db-residue` flags them.
+  `warnOtherStripeListeners()` prints a warning when it finds another listener;
+  it never kills one, because the listener is not ours. Measured by session
+  4b: 5 rows from one $5 top-up, and 1 late `charge.updated` from the
+  live-fire run (open item 15).
+- **Self-test:** `npm run test:visual-flow` boots the visual server, creates
+  `visual-flow-selftest`, and funds $5 through each rail. It asserts two $5
+  credits and a $10 balance. It also checks the onboarding bounce for a
+  not-onboarded user, and that `fundUser` refuses `visual-rich` and a bad tag.
+  It then deletes both users. It moves $5 of Stripe test-mode money per run.
+  With no test key or CLI it skips the stripe half loudly.
 
 ### Database and image storage (session 3a)
 
@@ -745,9 +871,9 @@ dates format in the process zone, not the browser's.
 ```
 tests/visual/
   *.spec.ts                       specs (crawl + pinned flows)
-  visual.config.ts                Playwright project config: the 4 viewports of §1
+  playwright.config.ts            Playwright config: the 5 viewports of §1 as projects
   __screenshots__/                baselines — COMMITTED to git
-    <spec>/<test>-<viewport>-linux.png
+    <spec>/<test>-<viewport>.png
 .visual/                          run artifacts — GITIGNORED (line already in place)
   fixtures.json                   the seed's manifest — URLs, refs, TOTP secret (§4.3)
   crawl/                          Phase-1 raw crawl output
@@ -755,8 +881,15 @@ tests/visual/
   diffs/                          actual/expected/diff triplets from failures
 ```
 
+- **Baselines carry no platform suffix** (session 4b). They are written only
+  inside the pinned Linux container (§6), so Playwright's default
+  `-<platform>` suffix could only ever say `linux`. Worse, a macOS run would
+  look for a separate `-darwin` set and report every capture as missing instead
+  of as a diff. The config sets `snapshotPathTemplate` to
+  `{testDir}/__screenshots__/{testFilePath}/{arg}-{projectName}{ext}`, with no
+  `{platform}`. The project name is the viewport name.
 - **Baselines are committed to git as plain PNGs.** Revisit Git LFS only if the
-  repo measurably bloats — ~450 dark-theme PNGs compress well, and LFS adds a
+  repo measurably bloats — ~500 dark-theme PNGs compress well, and LFS adds a
   checkout dependency for every contributor and every CI job to solve a problem
   we do not yet have. Record the repo size before and after the first baseline
   commit so the "measurably" in that sentence has a number behind it.
@@ -781,7 +914,7 @@ tests/visual/
 | `test:visual:update` | Rewrite baselines (`--update-snapshots`). Container-only, per §6 rule 3. |
 
 `test:visual` is **not** added to `test:guards` — the guards are the fast static
-checks that run on every Stop hook, and a 450-capture browser suite is neither
+checks that run on every Stop hook, and a 500-capture browser suite is neither
 fast nor static. It joins the CI DB-suite list (`scripts/ci-db-suites.mjs` is the
 single source; never copy a suite list into YAML) in session 7.
 
@@ -812,7 +945,7 @@ Examples, using real shapes from this codebase:
   at `desktop`.
 
 **The rubric's job is to stop "everything is a bug" review paralysis.** A crawl
-of 450 screenshots will surface hundreds of cosmetic deltas. Triage is what turns
+of 500 screenshots will surface hundreds of cosmetic deltas. Triage is what turns
 that into a fix list someone can actually finish.
 
 ---
@@ -826,9 +959,9 @@ depends on someone remembering this list.
 | # | item | owner | closes |
 | --- | --- | --- | --- |
 | 1 | ~~Seed satisfies §4.3~~ — **done** (`npm run seed:visual`). ≥8-day-old timestamps ✓, one-member spotlight pool ✓, `test:db-residue` green with the fixtures present ✓. `lastActiveAt` needed a mask instead — §5's fourth entry. | prompt 2, "DETERMINISM" | §4.3 |
-| 2 | Pin `@playwright/test` exact (no caret) and fill in both literals in §6 rule 1 | prompt 3, step 1 | §6 |
+| 2 | Pin `@playwright/test` exact (no caret) and fill in both literals in §6 rule 1. Still open after 4b: Playwright is not installed yet. | 5a | §6 |
 | 3 | Add `data-visual="volatile"` to §5's masked elements: the unread badge, and the online dot + last-active cell + session count. (Session 3b removed the member-for and analytics-body masks, and widened the presence one to the "N active" count.) | 4a / 5a | §5 |
-| 4 | Wire `tests/**/*.ts` into typecheck + lint. (The `.gitignore` line for `.visual/` is already in — the seed writes its manifest there.) | prompt 3, step 9 | §7 |
+| 4 | Wire `tests/**/*.ts` into typecheck + lint, and create `tests/visual/playwright.config.ts` with the five §1 viewports as projects and the platform-free `snapshotPathTemplate` (§7). (The `.gitignore` line for `.visual/` is already in — the seed writes its manifest there.) | 5a | §7 |
 | 5 | Record the repo size before/after the first baseline commit, here in §7 | prompt 7, step 3 | §7 |
 | 6 | ~~One server helper + dedicated DB~~ — **done** (session 3a): `scripts/lib/visual-server.ts`, `char_visual`, `.visual/blobs`. | 3a | §4.1, §4.3 |
 | 7 | Billing surfaces render differently with and without Stripe test keys (§4.3 "Stripe in CI"). Choose one: blank the keys for every baseline run, or keep `/settings/billing` and the top-up sheet out of the CI gate. | 9a / 9b | §4.3, §6 |
@@ -839,6 +972,9 @@ depends on someone remembering this list.
 | 12 | Discover's "Trending now" shelf renders its stable EMPTY state: it needs chat usage on a published card by ≥2 users within 3 days of the instant, and the fixtures have none. **4a left it empty:** the empty state is deterministic, and populating it means seeding a second user's chats on the published card. Seed it only if 6a wants a populated baseline. | 6a | §4.3 |
 | 13 | Still on the real clock with no fixture rows behind them, so they cannot drift today: the flow-playground "stale" label (`flow-playground.ts:541`, shared with the poll route), and the promo outstanding/active columns (`promo.ts`, `promo-admin.ts`, `wallet-analytics.ts:340`). Since 4a the fixtures do hold one promo row, visual-rich's studio grant, but with no expiry and nothing remaining, so these reads still cannot drift. A session that seeds flow runs moves the playground label behind a `now` parameter first. Promo is billing logic (D7): `promo.ts`'s offer/grant reads share the predicate the money path applies, so moving them is an escalation, not a default. | whoever seeds them | §4.4 |
 | 14 | A signed-in browser writes `analytics_event` rows as it crawls (§4.4), so `/admin/analytics` counts the crawl's own events. Capture it before any signed-in browser page, or after a fixed prefix of pages. | 5a | §4.4 |
+| 15 | Another `stripe listen` on the machine (a developer's, forwarding to the dev server on :3000) also receives every test event a flow's top-up emits. The dev server then writes `webhook_event` rows for a user id the dev DB never had, and `test:db-residue` goes red on the DEV database. Session 4b hit this twice and removed its own 6 rows, scoped by user id. `warnOtherStripeListeners()` now warns. A session that funds through the stripe rail runs `npm run test:db-residue` against the dev DB afterwards and removes only rows keyed to its own flow users' ids. | 6b, 8 | §4.3 |
+| 16 | `tablet` and `laptop` assume `hasTouch: true` makes `(pointer: coarse)` match in Chromium, so `useCoarsePointer` takes the touch branch. Verify it in a real Playwright context (`matchMedia('(pointer: coarse)').matches`) before the first crawl. If it doesn't, set the media feature explicitly. | 5a | §1 |
+| 17 | The two funding rails render `/settings/billing/payments` differently: only the stripe rail writes a `payment_topup` row. Any flow capture that shows the payments record pins `rail: "direct"`, the only rail CI can run. Local and CI baselines then agree. | 8, 9a | §4.3 |
 
 Cross-cutting reminders that live in the prompts rather than here: the capture
 must wait for **hydration** (§1) and pass `animations: 'disabled'` explicitly
@@ -1115,3 +1251,69 @@ needed for the boot (§4.2); the container runs with `--ipc=host` (§6).
 - Flows must not act on fixture accounts. If one does, reseed; `converge()` covers wallet, ledger, reserves, grants, analytics, usage and views, not content.
 
 **Money.** $0: no provider spend and no Stripe call. The $1 probe was a ledger debit on `char_visual`, reverted by the reseed.
+
+
+### 2026-09-27 · session 4b — flow users, funding & contract update
+
+**Landed.**
+- `scripts/lib/visual-flow.ts`, beside the server helper (§4.3 "Flow users and funding"):
+  - `createFlowUser(tag, { onboarded, balanceUsd?, rail?, base? })`: a deterministic identity (`visual-flow-<tag>@local.dev`, `@visualflow<tag>`, `Flow <Tag>`); any previous copy deleted through `wipeTestFootprint` (`keepUsers: false`); sign-up over HTTP; onboarding through the real `/api/onboarding` and `/api/community/handle` routes;
+  - `fundUser(userId, usd, { rail?, base? })`: `"stripe"` (exact-amount PaymentIntent, a real confirm with `pm_card_visa`, waits for the webhook's ledger row) or `"direct"` (the wallet's `credit()`, in-process, webhook row shape). The default is stripe when an `sk_test_` key and the CLI exist. It refuses any non-`visual-flow-*` account;
+  - `deleteFlowUser`, `flowIdentity`, `defaultFundRail` and `visualStripeWebhookSecret()` (pass it to `startVisualServer`).
+- `scripts/lib/stripe-testmode.mjs` (+ `.d.mts`): the Stripe CLI steps, **extracted** from `studio-livefire.mjs`, which now imports them. The steps are the listen secret, the listener, the PaymentIntent confirm, and the new `warnOtherStripeListeners()`.
+- `npm run test:visual-flow` (`scripts/visual-flow-selftest.ts`): the self-test of both rails. It is not in `test:guards`, because it boots a server and moves $5 of test money.
+- `envLocal()` is now exported from `visual-server.ts`.
+- Docs:
+  - `ui-url-inventory.md` §2 now accounts for all 76 `page.tsx` files: 75 URL rows plus the overlay;
+  - §1 (breakpoints re-grepped, `useMediaQuery`, the chat room's `xl` reflow, the fifth viewport);
+  - §2 (new routes and their crawl states, the matrix size);
+  - §4.3 (flow users, funding, the read-only rule);
+  - §7 (`tests/visual/playwright.config.ts`, no platform suffix);
+  - open items 2, 4, 15–17.
+
+**Measured.**
+- **Self-test, both rails, twice** (the second run on the final code): 9/9 each run.
+  - Onboarded user: `/chats` returns 200. Not onboarded: 307 → `/onboarding`.
+  - A recreate changes the user id.
+  - Stripe rail: the webhook credit landed at exactly 5,000,000 µ.
+  - Direct rail: the same amount.
+  - Two `source='stripe'`, `kind='credit'` rows, and `/api/billing/balance` reads $10.00.
+  - `visual-rich` is refused, and so is a bad tag.
+  - No user row is left after the wipe.
+- **`npm run test:studio:livefire`**, after the extraction: 12/12, both the checkout-trigger rail and the PaymentIntent rail.
+- **`test:db-residue`** is green on `char_visual` after every run. It was **red on the dev DB after each Stripe run**, from cross-talk (open item 15): 5 `webhook_event` rows per self-test and 1 late `charge.updated` from the live-fire run. Each time, it was exactly the rows keyed to this session's own vanished throwaway user ids, confirmed absent from the dev DB's `user` table, with no ledger, wallet or `payment_topup` rows. Those 11 rows were deleted inside a transaction that asserted the count, and the check went green again.
+- **Page tree:** 76 `page.tsx` files against §2's 74 rows. The two missing rows are the ones the brief named. A param audit of every other row found 8 more drifts, all fixed in §2 and in the matching §6/§7 rows:
+  - `/images` params are client-side;
+  - `/images/<short>` reads `?comments`;
+  - `/settings/usage` has `?character`/`?chat` and a `?range` enum;
+  - `/admin/usage` drops those two;
+  - `/admin/billing`, `/admin/moderation/audit` and `/admin/users/<…>` take **short refs, not uuids**, because the §15.10 mint has landed;
+  - `/admin/analytics` has a `builds` tab;
+  - `/admin/analytics/models` sorts by `requests|tokens|cost|users|name`.
+- **Breakpoints** (non-test `.tsx`): `sm:` 428/100 files, `md:` 15/8, `lg:` 209/53, `xl:` 9/7, `2xl:` 6/4, `max-lg:` 54/8, `max-sm:` 19/10. `useCoarsePointer` is in 9 files. `useMediaQuery` (usehooks-ts) is in 2: the character sheet at 1024px and the share sheet at 639px.
+- **Gates:** `npm run typecheck`, `npm run lint` and `npm run test:guards` are green.
+
+**Decided per D5 (the fifth viewport), with numbers.** `laptop` is 1180×820, `hasTouch: true`, `isMobile: false`, on the full matrix. From 1024 to 1279px the whole `lg:` layer is on and the 9 `xl:` occurrences are off. In the chat room the 64px rail and the 300px portrait column leave an 816px transcript, and an open 340px panel overlays 42% of it. `desktop` (1440) never shows that, because the transcript reflows at `xl`. The matrix grows to about 500 captures.
+
+**Assumptions (decided, not asked).**
+- Handles are `visualflow<tag>`, because a handle can't contain `-`. The tag is `[a-z0-9]{1,10}`, so the handle fits `HANDLE_MAX` (20).
+- The direct rail writes `source='stripe'`, `meta.kind='topup'` (plus `meta.rail='direct'`), so the ledger line renders the same as the webhook's. It writes no `payment_topup` row: payment records are provider truth, and faking one would put a fake PaymentIntent id in a billing table. So the payments record differs between the rails (open item 17).
+- `fundUser` resolves the user's email and signs in with `FLOW_PASSWORD` for the stripe rail. That lets the brief's `fundUser(userId, …)` signature hold, and it is what refuses a fixture.
+- Each stripe-rail call runs its own `stripe listen` and stops it once the credit lands. So later events (`charge.updated`) never reach the visual server after a wipe.
+- This session's own cross-talk rows in the DEV database were deleted, scoped to its own throwaway user ids. That restores the dev DB to its pre-session state; it does not change the dev DB's other data (D11). The developer's own listener was left running.
+- `/chats` and `/ideas` param variants are client-seeded views of the same rows. The crawl takes the default URL only.
+
+**Discrepancies found (code beats docs and brief).**
+- **The $10 Stripe budget cannot cover the brief's own live-fire requirement.** `test:studio:livefire` moves $35: `stripe trigger checkout.session.completed` charges the fixture's $30, plus a $5 PaymentIntent. That is within D6's $100 per session, so it ran.
+- `ui-url-inventory.md` said "All 70 pages" with 74 rows, and still described `/admin/users/<uuid>` as "the last uuid page segment". The user short-id mint has shipped.
+- §1 listed "13 call sites" for `useCoarsePointer` but named 9 files.
+- `useMediaQuery` is `usehooks-ts`'s, not a repo hook.
+- Stripe CLI cross-talk with other listeners (open item 15) was not in the brief, and it affects every Stripe-rail session, 6b and 8 included.
+
+**Next session must know.**
+- A flow boots the server with `startVisualServer({ stripeWebhookSecret: visualStripeWebhookSecret() })`, or the stripe rail times out after 90 s with a hint.
+- Never fund, spend from or write to `visual-rich`/`-empty`/`-admin`. `fundUser` refuses them.
+- After a stripe-rail run, check `npm run test:db-residue` on the dev DB (open item 15).
+- 5a creates `tests/visual/playwright.config.ts` with FIVE projects and `snapshotPathTemplate` without `{platform}`, and verifies `hasTouch` gives `(pointer: coarse)` (open item 16).
+
+**Money.** Stripe test mode only: **$45 moved.** That is $5 × 2 self-test runs through the stripe rail, plus $35 from `test:studio:livefire` ($30 fixture checkout + $5 PaymentIntent). No real provider spend. The direct-rail credits ($10) were ledger rows on `char_visual`, deleted with the flow users.
