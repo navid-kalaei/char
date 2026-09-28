@@ -1,7 +1,8 @@
 // Claude Code Stop hook: don't hand work back that fails the cheap gates.
 //
 // Runs `npm run lint` plus the fast static guards (route-guard, client-cleanup,
-// migration-checksums) when there is uncommitted work under a code directory. Exit 2
+// migration-checksums, visual-crawl-guard) when there is uncommitted work under a
+// code directory (src/, scripts/, migrations/, tests/, and the root configs). Exit 2
 // feeds the failures back to the model instead of ending the turn.
 //
 // Three things keep it from being annoying:
@@ -23,12 +24,29 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import os from "node:os";
 
-const CODE_DIRS = ["src/", "scripts/", "migrations/", "eslint.config.mjs", "package.json", "tsconfig.json"];
+// tests/ holds the visual specs and their Playwright config
+// (tests/visual/playwright.config.ts); `playwright.config` also covers a
+// root-level one. tsconfig.scripts.json + tsconfig.lint.json are what put
+// scripts/ and tests/ inside the typecheck and lint nets.
+const CODE_DIRS = [
+  "src/",
+  "scripts/",
+  "migrations/",
+  "tests/",
+  "playwright.config",
+  "eslint.config.mjs",
+  "package.json",
+  "tsconfig.json",
+  "tsconfig.scripts.json",
+  "tsconfig.lint.json",
+];
 const CHECKS = [
   ["lint", ["run", "lint"]],
   ["route-guard", ["run", "test:route-guard"]],
   ["client-cleanup", ["run", "test:client-cleanup"]],
   ["migration-checksums", ["run", "test:migration-checksums"]],
+  // A new src/app page must get a crawl row or an exclusion in the same change.
+  ["visual-crawl-guard", ["run", "test:visual-crawl-guard"]],
 ];
 
 function sh(cmd, args, opts = {}) {

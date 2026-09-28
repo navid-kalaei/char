@@ -198,11 +198,14 @@ Full rationale + the enforcement/prevention analysis:
 `docs/archive/code-quality/code-fragility-audit.md`.
 
 **Automated enforcement.** `npm run test:guards` runs the fast static guards
-(`test:route-guard`, `test:client-cleanup`, `test:migration-checksums`). Two Claude
+(`test:route-guard`, `test:client-cleanup`, `test:migration-checksums`, and
+`test:visual-crawl-guard` — a new `src/app` page needs a visual-crawl row or an
+exclusion in `tests/visual/crawl.urls.ts`). Two Claude
 Code hooks in `.claude/settings.json` make them unskippable: a `PostToolUse` hook
 typechecks after every TS edit (async — no added latency, only interrupts on
 failure), and a `Stop` hook runs `lint` + the guards before work is handed back,
-skipping instantly when nothing under `src/` is uncommitted. Scripts live in
+skipping instantly when nothing under `src/`, `scripts/`, `migrations/`, `tests/`
+or a root config is uncommitted. Scripts live in
 `scripts/hooks/`; disable temporarily with `/hooks`.
 
 ---
