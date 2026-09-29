@@ -274,9 +274,12 @@ export function EditCharacterForm({
         </div>
       ) : null}
 
-      <div className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-5 sm:grid-cols-[1fr_200px] sm:items-start xl:grid-cols-[1fr_260px] 2xl:grid-cols-[1fr_320px] 2xl:gap-x-8">
+      <div className="grid grid-cols-[min-content_minmax(0,1fr)] gap-x-6 gap-y-5 sm:grid-cols-[1fr_200px] sm:items-start xl:grid-cols-[1fr_260px] 2xl:grid-cols-[1fr_320px] 2xl:gap-x-8">
         {/* Portrait: right column on desktop; on mobile it shares row 1 with Name so
-            the image isn't stranded above a long field stack (7c). */}
+            the image isn't stranded above a long field stack (7c). The mobile
+            track is `min-content` (its widest button), never `auto`: `auto`
+            grew to the hint line's and the crop preview's max-content and left
+            Name ~45px (VT-016). */}
         <div className="col-start-1 row-start-1 space-y-2 sm:col-start-2 sm:row-span-2 sm:order-last">
           <Avatar className="aspect-[3/4] h-auto w-24 rounded-xl border sm:w-full">
             {avatarPreview && !avatarFailed ? (
