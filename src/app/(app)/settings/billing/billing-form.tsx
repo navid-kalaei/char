@@ -53,12 +53,12 @@ export function BillingForm({
   // The SAME schema every other consumer of this SWR key parses with — a
   // narrower fetcher on a shared key poisons the cache for the others (zod
   // strips), which is exactly how this page once lost topupEnabled.
-  const { data: balance, mutate: mutateBalance } = useApiQuery(
+  const { data: balance, error: balanceError, mutate: mutateBalance } = useApiQuery(
     BILLING_BALANCE_API,
     BalanceResponseSchema,
     { revalidateOnFocus: false },
   );
-  const { data: ledgerData, mutate: mutateLedger } = useApiQuery(
+  const { data: ledgerData, error: ledgerError, mutate: mutateLedger } = useApiQuery(
     `${BILLING_LEDGER_API}?limit=10`,
     LedgerResponseSchema,
     { revalidateOnFocus: false },
@@ -68,7 +68,6 @@ export function BillingForm({
     undefined,
     { revalidateOnFocus: false },
   );
-  const ledger = ledgerData?.entries ?? [];
   const [amount, setAmount] = React.useState<string>("25");
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -148,6 +147,15 @@ export function BillingForm({
           </span>
           <span className="text-sm text-muted-foreground">available</span>
         </div>
+        {/* Rule 13: a failed balance is its own state, not a silent "—". */}
+        {balanceError && !balance ? (
+          <div className="flex items-center gap-3">
+            <p className="text-sm text-destructive">Couldn't load your balance.</p>
+            <Button type="button" variant="outline" size="sm" onClick={() => void mutateBalance()}>
+              Retry
+            </Button>
+          </div>
+        ) : null}
         {held > 0 ? (
           <p className="text-xs text-muted-foreground">
             {usd(held)} reserved for in-flight turns (released when they finish).
@@ -251,11 +259,22 @@ export function BillingForm({
           </Link>
         }
       >
-        {ledger.length === 0 ? (
+        {/* Rule 13: error → loading → empty, so an outage never reads as
+            "No transactions yet." */}
+        {ledgerError && !ledgerData ? (
+          <div className="flex items-center gap-3">
+            <p className="text-sm text-destructive">Couldn't load your recent activity.</p>
+            <Button type="button" variant="outline" size="sm" onClick={() => void mutateLedger()}>
+              Retry
+            </Button>
+          </div>
+        ) : !ledgerData ? (
+          <p className="text-sm text-muted-foreground">Loading…</p>
+        ) : ledgerData.entries.length === 0 ? (
           <p className="text-sm text-muted-foreground">No transactions yet.</p>
         ) : (
           <ul className="divide-y text-sm">
-            {ledger.map((e) => (
+            {ledgerData.entries.map((e) => (
               <li key={e.id} className="flex items-center justify-between py-2">
                 <span className="text-muted-foreground">
                   {new Date(e.createdAt).toLocaleString()} ·{" "}
