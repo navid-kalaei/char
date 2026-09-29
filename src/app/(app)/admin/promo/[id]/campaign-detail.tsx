@@ -14,10 +14,10 @@ import { apiGet, apiSend } from "@/lib/api-client";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { formatRelativeTime } from "@/lib/relative-time";
 import {
-  RedemptionCodeConfigSchema,
-  TopupBonusConfigSchema,
   canTransition,
+  parseCampaignConfig,
   type PromoCampaignStatus,
+  type PromoConfig,
 } from "@/lib/billing/promo/promo-config";
 import type { AuditRow } from "@/lib/billing/promo/promo-admin";
 import type { CampaignDetailResponse } from "@/app/api/admin/promo/campaigns/[id]/route";
@@ -76,13 +76,21 @@ export function CampaignDetail({
     setView(await apiGet<CampaignDetailResponse>(detailUrl));
   }, [detailUrl]);
 
-  // Stored config through the SAME schema the backend validates with. A stored
-  // config that no longer parses renders a fail-loud panel, never a broken form.
-  const parsedConfig = React.useMemo(() => {
-    return campaign.kind === "redemption_code"
-      ? RedemptionCodeConfigSchema.safeParse(campaign.config)
-      : TopupBonusConfigSchema.safeParse(campaign.config);
+  // Stored config through the SAME exhaustive per-kind parse the backend uses
+  // (`parseCampaignConfig`). A stored config that no longer parses renders a
+  // fail-loud panel, never a broken form. A hand-rolled two-way ternary here
+  // parsed every non-code kind as a top-up bonus, so the studio free-image
+  // campaign's `{}` raised a false "bug or tamper" alarm (VT-073).
+  const parsedConfig = React.useMemo((): PromoConfig | null => {
+    try {
+      return parseCampaignConfig(campaign.kind, campaign.config);
+    } catch {
+      return null;
+    }
   }, [campaign.kind, campaign.config]);
+  // The studio grant is system-triggered and its config is empty: there is
+  // nothing to edit, so it gets no editor (docs/architecture/studio.md).
+  const editable = parsedConfig !== null && parsedConfig.kind !== "studio_first_free";
 
   // ── status transitions ────────────────────────────────────────────────────
   const [confirmTarget, setConfirmTarget] = React.useState<"active" | "ended" | null>(null);
@@ -114,7 +122,7 @@ export function CampaignDetail({
   const [editor, setEditor] = React.useState<EditorState | null>(null);
   const [issues, setIssues] = React.useState<Record<string, string>>({});
   const openEditor = () => {
-    if (!parsedConfig.success) return;
+    if (!parsedConfig) return;
     setIssues({});
     setEditor({
       name: campaign.name,
@@ -122,23 +130,10 @@ export function CampaignDetail({
       startsAt: isoToLocalInput(campaign.startsAt),
       endsAt: isoToLocalInput(campaign.endsAt),
       redemption:
-        campaign.kind === "redemption_code"
-          ? redemptionFormState(parsedConfig.data as { amountMicro: number; expiresDays?: number })
+        parsedConfig.kind === "redemption_code"
+          ? redemptionFormState(parsedConfig.config)
           : redemptionFormState(),
-      topup:
-        campaign.kind === "topup_bonus"
-          ? topupFormState(
-              parsedConfig.data as {
-                minTopupMicro: number;
-                bonusPercent?: number;
-                bonusMicro?: number;
-                maxBonusMicro?: number;
-                everyTopup: boolean;
-                perUserCapMicro?: number;
-                expiresDays?: number;
-              }
-            )
-          : topupFormState(),
+      topup: parsedConfig.kind === "topup_bonus" ? topupFormState(parsedConfig.config) : topupFormState(),
     });
   };
 
@@ -278,13 +273,13 @@ export function CampaignDetail({
       <section className="space-y-3 rounded-xl border bg-card p-6">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">Configuration</h2>
-          {!editor && parsedConfig.success ? (
+          {!editor && editable ? (
             <Button type="button" variant="outline" size="sm" onClick={openEditor}>
               Edit
             </Button>
           ) : null}
         </div>
-        {!parsedConfig.success ? (
+        {!parsedConfig ? (
           <p className="text-sm text-destructive" role="alert">
             This campaign’s stored configuration no longer parses — a bug or
             tamper signal. Redemptions fail closed; fix the stored config in the
@@ -394,16 +389,14 @@ export function CampaignDetail({
         <CodesPanel
           campaignId={campaign.id}
           amountMicro={
-            parsedConfig.success && campaign.kind === "redemption_code"
-              ? (parsedConfig.data as { amountMicro: number }).amountMicro
-              : null
+            parsedConfig?.kind === "redemption_code" ? parsedConfig.config.amountMicro : null
           }
           codes={view.codes}
           onChanged={() => void refresh()}
         />
       ) : null}
 
-      <RedemptionsPanel campaignId={campaign.id} first={firstRedemptions} />
+      <RedemptionsPanel campaignId={campaign.id} kind={campaign.kind} first={firstRedemptions} />
 
       <AuditTrail audit={view.audit} />
 

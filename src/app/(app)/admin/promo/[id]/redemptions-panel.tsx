@@ -10,14 +10,19 @@ import { apiGet } from "@/lib/api-client";
 import { formatRelativeTime } from "@/lib/relative-time";
 import type { RedemptionsResponse } from "@/app/api/admin/promo/campaigns/[id]/redemptions/route";
 import { REDEMPTIONS_PAGE_SIZE as PAGE_SIZE } from "../constants";
-import { fmtDate, usdFromMicro } from "../promo-ui";
+import { CAMPAIGN_KIND_LABEL, fmtDate, usdFromMicro } from "../promo-ui";
+import type { PromoCampaignKind } from "@/lib/billing/promo/promo-config";
 import { adminPromoRedemptionsApi } from "@/lib/api-urls";
 
 export function RedemptionsPanel({
   campaignId,
+  kind,
   first,
 }: {
   campaignId: string;
+  /** Labels a code-less redemption by what granted it — every one used to
+   *  read "Top-up bonus", the studio free grant included (VT-074). */
+  kind: PromoCampaignKind;
   first: RedemptionsResponse;
 }) {
   const [page, setPage] = React.useState(first);
@@ -86,39 +91,42 @@ export function RedemptionsPanel({
       {page.redemptions.length === 0 ? (
         <p className="text-sm text-muted-foreground">No redemptions yet.</p>
       ) : (
+        // 560px, not 720: the panel is ~630px wide on a 744px tablet, and a
+        // 720px floor pushed WHEN past its edge (VT-082). Admin supports
+        // tablet, not phones (owner, 2026-09-29), where this still scrolls.
         <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full min-w-[720px] text-sm">
+          <table className="w-full min-w-[560px] text-sm">
             <thead className="bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
-                <th className="px-4 py-2 font-medium">Who</th>
-                <th className="px-4 py-2 font-medium">Source</th>
-                <th className="px-4 py-2 text-right font-medium">Amount</th>
-                <th className="px-4 py-2 text-right font-medium">Remaining</th>
-                <th className="px-4 py-2 font-medium">Expires</th>
-                <th className="px-4 py-2 font-medium">When</th>
+                <th className="px-3 py-2 font-medium">Who</th>
+                <th className="px-3 py-2 font-medium">Source</th>
+                <th className="px-3 py-2 text-right font-medium">Amount</th>
+                <th className="px-3 py-2 text-right font-medium">Remaining</th>
+                <th className="px-3 py-2 font-medium">Expires</th>
+                <th className="px-3 py-2 font-medium">When</th>
               </tr>
             </thead>
             <tbody className="divide-y">
               {page.redemptions.map((r) => (
                 <tr key={r.id} className="hover:bg-muted/20">
-                  <td className="max-w-56 truncate px-4 py-2" title={r.email ?? r.userId}>
+                  <td className="max-w-44 truncate px-3 py-2" title={r.email ?? r.userId}>
                     {r.email ?? <span className="font-mono text-xs">{r.userId}</span>}
                   </td>
-                  <td className="px-4 py-2">
+                  <td className="px-3 py-2">
                     {r.code !== null ? (
                       <span className="font-mono text-xs">{r.code}</span>
                     ) : (
-                      <span className="text-muted-foreground">Top-up bonus</span>
+                      <span className="text-muted-foreground">{CAMPAIGN_KIND_LABEL[kind]}</span>
                     )}
                   </td>
-                  <td className="px-4 py-2 text-right tabular-nums">
+                  <td className="px-3 py-2 text-right tabular-nums">
                     {usdFromMicro(r.amountMicro)}
                   </td>
-                  <td className="px-4 py-2 text-right tabular-nums">
+                  <td className="px-3 py-2 text-right tabular-nums">
                     {usdFromMicro(r.remainingMicro)}
                   </td>
-                  <td className="px-4 py-2 text-muted-foreground">{fmtDate(r.expiresAt)}</td>
-                  <td className="px-4 py-2 text-muted-foreground" suppressHydrationWarning>
+                  <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">{fmtDate(r.expiresAt)}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-muted-foreground" suppressHydrationWarning>
                     {formatRelativeTime(new Date(r.createdAt).getTime())}
                   </td>
                 </tr>

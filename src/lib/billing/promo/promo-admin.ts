@@ -446,7 +446,8 @@ export interface RedemptionRow {
   userId: string;
   /** Resolved at read time; null when the account no longer exists. */
   email: string | null;
-  /** The redeemed code; null = top-up bonus (code_id IS NULL discriminant). */
+  /** The redeemed code; null = a code-less grant (top-up bonus or the studio
+   *  free image — the campaign kind says which; code_id IS NULL discriminant). */
   code: string | null;
   amountMicro: number;
   remainingMicro: number;
