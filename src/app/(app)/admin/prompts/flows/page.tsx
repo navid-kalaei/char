@@ -12,14 +12,15 @@ export const dynamic = "force-dynamic";
 export default async function AdminPromptFlowsPage() {
   await requireAdmin();
   const [catalog, runs] = await Promise.all([loadImageCatalog(), listFlowRuns(10)]);
-  const imageModels = (catalog?.catalog ?? [])
+  // Rule 7: null = no catalog configured, which is not "no enabled models".
+  const imageModels = catalog?.catalog
     .filter((m) => m.enabled)
     .map((m) => ({
       id: m.id,
       name: m.name,
       hintTag: m.hintTag,
       costMicroPerImage: m.costMicroPerImage ?? 0,
-    }));
+    })) ?? null;
 
   return (
     <main className="container mx-auto max-w-list py-10">

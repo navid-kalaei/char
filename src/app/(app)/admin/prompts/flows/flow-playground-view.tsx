@@ -65,7 +65,8 @@ export function FlowPlaygroundView({
   imageModels,
   initialRuns,
 }: {
-  imageModels: ImageModelChoice[];
+  /** null = no image catalog is configured (distinct from none enabled). */
+  imageModels: ImageModelChoice[] | null;
   initialRuns: FlowRunView[];
 }) {
   const [flow, setFlow] = useState<FlowKind>("creator_build");
@@ -79,7 +80,7 @@ export function FlowPlaygroundView({
   const [imageVars, setImageVars] = useState<Record<string, string>>({
     ...PLAYGROUND_SAMPLES.image_prompt_from_character,
   });
-  const [imageModelId, setImageModelId] = useState(imageModels[0]?.id ?? "");
+  const [imageModelId, setImageModelId] = useState(imageModels?.[0]?.id ?? "");
   const [render, setRender] = useState(true);
   const [name, setName] = useState(PLAYGROUND_SAMPLES.studio_opener.name ?? "");
   const [description, setDescription] = useState(PLAYGROUND_SAMPLES.studio_opener.description ?? "");
@@ -124,7 +125,7 @@ export function FlowPlaygroundView({
     return () => clearInterval(t);
   }, [runId, running]);
 
-  const imageCost = imageModels.find((m) => m.id === imageModelId)?.costMicroPerImage ?? 0;
+  const imageCost = imageModels?.find((m) => m.id === imageModelId)?.costMicroPerImage ?? 0;
 
   return (
     <div className="space-y-8">
@@ -188,12 +189,17 @@ export function FlowPlaygroundView({
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">Image model</Label>
                 <Select value={imageModelId} onChange={(e) => setImageModelId(e.target.value)}>
-                  {imageModels.map((m) => (
+                  {(imageModels ?? []).map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.name} ({m.id})
                     </option>
                   ))}
                 </Select>
+                {imageModels === null ? (
+                  <p className="text-xs text-destructive">No image catalog is configured.</p>
+                ) : imageModels.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">No image model is enabled.</p>
+                ) : null}
               </div>
               <label className="flex items-center gap-2 self-end pb-2 text-xs">
                 <input type="checkbox" checked={render} onChange={(e) => setRender(e.target.checked)} />
