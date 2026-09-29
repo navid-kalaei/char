@@ -132,6 +132,22 @@ export function useChatScroll({
     return () => cancelAnimationFrame(raf);
   }, [headerCollapsed]);
 
+  // Stay glued while pinned when the layout moves under the pin: the condensed
+  // notice, the coachmark or a late image resizes the scroller (or its content)
+  // AFTER the first pin ran, and no scroll event follows. The newest reply's
+  // action row was left ~70px below the fold at phone-sm, intermittently
+  // (VT-031). Only while pinned, so a reader up in history is never moved.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      if (atBottomRef.current) el.scrollTop = el.scrollHeight;
+    });
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => ro.disconnect();
+  }, [chatId]);
+
   // Reset the first-render latch on chat switch — declared BEFORE the auto-scroll
   // effect so the fresh chat scrolls instantly ("auto") rather than smooth.
   useEffect(() => {

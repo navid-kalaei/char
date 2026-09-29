@@ -133,3 +133,38 @@ describe("useChatScroll headerCollapsed (browser-chrome pattern)", () => {
     expect(r.result.current.headerCollapsed).toBe(false);
   });
 });
+
+// VT-031: a notice or late image resized the transcript after the first pin,
+// and nothing re-pinned, so the newest reply's action row sat below the fold.
+describe("useChatScroll stays pinned through layout changes", () => {
+  it("re-pins on a resize while at the bottom, never while reading history", () => {
+    const resize: Array<() => void> = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: () => void) {
+          resize.push(cb);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    try {
+      const r = setup();
+      r.rerender({ id: "c2" }); // the observer attaches once the ref is set
+      const fire = () => act(() => resize.forEach((cb) => cb()));
+      expect(resize.length).toBeGreaterThan(0);
+
+      scrollTo(r, 4500); // pinned
+      r.el.scrollTop = 4430; // the scroller shrank: no scroll event fires
+      fire();
+      expect(r.el.scrollTop).toBe(5000);
+
+      scrollTo(r, 2000); // up in history
+      fire();
+      expect(r.el.scrollTop).toBe(2000);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
