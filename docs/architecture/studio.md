@@ -294,7 +294,10 @@ fresh session): [`feature-prompts.md`](../archive/studio/feature-prompts.md).
   `status ∈ queued|ready|declined|failed` (DB CHECK), `assistant` JSONB
   (reply/chips/decline/lowBalanceAside), **`image_prompt` + `model_id` +
   `orientation` + `reference_image_id` (SERVER-ONLY — never serialized to a
-  client; the reference column is migration 0045)**, `image_ids`
+  client; the reference column is migration 0045)**. `image_prompt` is also
+  what the turn's images store as `generated_image.prompt`, which is why the
+  image wire serves `user_prompt` (= this turn's `user_text`) instead
+  (migration 0094, VT-100), `image_ids`
   JSONB with **deliberately no FK** to `generated_image`, `failures` JSONB,
   and the queue fields (`attempts`, `next_attempt_at` + a partial lease index
   on `status='queued'`, and `leased_until` — migration 0085 — the runner's

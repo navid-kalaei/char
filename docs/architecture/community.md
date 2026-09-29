@@ -281,7 +281,12 @@ metering on the billing spine, the at-generation `explicit` flag + screen):
   generation, a persona; §10.2), content **hash** (the R2 key — see storage
   below), `explicit boolean`
   (stamped at generation, decision 15), screen verdict, prompt metadata,
-  `created_at`. The hash column doubles as the **provenance registry** the
+  `created_at`. Two prompts (migration 0094, VT-100): `prompt` is what the
+  renderer and the screen saw (anchored, or the studio's composed
+  `image_prompt`) and stays server-side; `user_prompt` is the words the user
+  typed, the ONLY prompt the owner's library, viewer and "reuse this prompt"
+  get (`GeneratedImageView.prompt`). NULL when there were none (a portrait
+  written from the card) — the viewer then shows no prompt at all. The hash column doubles as the **provenance registry** the
   publish gate checks (§10).
 - **Storage (decided 2026-07-25): generated/published image bytes live in
   Cloudflare R2, NOT Postgres.** Key = content hash (dedup free); bucket

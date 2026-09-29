@@ -205,7 +205,7 @@ All: `userSelectable + byok`, `cogsClass user`, cap 384, free-text output, `fail
 
 `scene` assembly (`chat-image-mode.tsx:82`, `sceneFrom`): non-hidden, non-empty messages, last `SCENE_TURNS = 6`, rendered `"<userName|characterName>: <content>"` joined by blank lines, then **tail**-truncated to `SCENE_CHARS = 6 000`. Extra prompt clause: depict the scene at the END of the excerpt; never the user's persona. Disabled hints: "Choose a model first" / "Say something first".
 
-Output → the image prompt field → `POST /api/images` (§4.2). The derived prompt is what gets stored on `generated_image.prompt` (without the catalog quality prefix).
+Output → the image prompt field → `POST /api/images` (§4.2). The derived prompt, after the subject anchor, is what gets stored on `generated_image.prompt` (without the catalog quality prefix); the text as submitted is `generated_image.user_prompt`, the only one the owner is shown back (VT-100).
 
 ### 3.3 `image_screen` (task 10) — `src/lib/images/screen.ts`
 
