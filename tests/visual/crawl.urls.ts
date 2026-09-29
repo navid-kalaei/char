@@ -129,7 +129,7 @@ export const CRAWL: CrawlRow[] = [
   ...rowsOf(p.chats, "chat", "chats/[id]/[chatId]/page.tsx", RICH),
 
   // ── Studio (`/studio/<characterRef>` is redirect-only: EXCLUDED) ──────────
-  { name: "studio", path: studioUrl(), states: SIGNED_IN, page: "studio/page.tsx" },
+  { name: "studio", path: studioUrl(), states: SIGNED_IN, page: "studio/(index)/page.tsx" },
   ...rowsOf(p.studio.filter((u) => u !== studioUrl()), "studio", "studio/[characterRef]/[sessionRef]/page.tsx", RICH),
 
   // ── Signed-in app ─────────────────────────────────────────────────────────

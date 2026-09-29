@@ -1035,8 +1035,12 @@ export function AppNav({
         {/* No bottom padding here: AppFooter always follows the page body and
             owns the mobile tab-bar clearance (it lives in the root layout,
             outside this shell). Padding here would only open a dead gap
-            between the content and the footer. */}
-        <div className="flex-1">{children}</div>
+            between the content and the footer.
+            Rail: min-h-0 so the body is bounded by the h-dvh row. Without it
+            the wrapper grows to its content and a viewport-owning page (the
+            studio session below lg) scrolls the document instead of its own
+            inner scroller, taking the composer below the fold. */}
+        <div className={isRail ? "min-h-0 flex-1" : "flex-1"}>{children}</div>
       </div>
 
       {/* ── Mobile bottom tab bar ───────────────────────────────────────── */}

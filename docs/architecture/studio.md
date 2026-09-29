@@ -425,9 +425,11 @@ configured dims (832×1216 → 1216×832 / 1024²).
 - Task: `studio_turn` in `src/lib/prompts/tasks.ts` (+
   `studioTurnResultSchema`); prompt text tunable in `/admin/prompts`.
 - Routes: `src/app/api/studio/**` (all `withUser`; foreign ≡ absent, 404).
-- Pages: `src/app/studio/**` — `layout.tsx` is the FOURTH shell mount
-  (AppNav `variant="rail"`, gates in the layout); `load-studio.ts` is the RSC
-  assembler; `/studio` redirects returning users to their last session.
+- Pages: `src/app/studio/**` — `layout.tsx` carries the gates for the whole
+  tree; the shells are split the `/chats` way: `(index)/layout.tsx` mounts the
+  full `AppShell` for the home (a tab-bar destination), `[characterRef]/layout.tsx`
+  the forced `RailShell` for sessions; `load-studio.ts` is the RSC assembler;
+  `/studio` always renders the home (resume is the cast row, not a redirect).
 - Client: `src/components/studio/` — `studio-room.tsx` (the one client
   boundary), `use-studio-thread.ts` (send/poll/per-turn image loop with
   silent ×2 retry + 429 wait), canvas/thread/composer/pills/sheets.

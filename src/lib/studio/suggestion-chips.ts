@@ -1,7 +1,7 @@
 // The studio composer's fallback suggestion chips (shown when the assistant
 // hasn't offered its own). The texts land in the input verbatim, so they're
 // written as real prompts a person would type — not UI labels. Sampled
-// server-side (load-studio.ts, studio/page.tsx) so SSR and hydration agree, and
+// server-side (load-studio.ts, studio/(index)/page.tsx) so SSR and hydration agree, and
 // SEEDED by the caller (a stable key + the display-clock day) so the same page
 // renders the same chips all day — a per-request Math.random made the studio
 // unscreenshottable (visual-regression.md §5).

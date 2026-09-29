@@ -55,7 +55,7 @@ docs/
 
 **Auth, shell & URLs**
 - [auth.md](architecture/auth.md) — multi-user auth (Better Auth, per-user isolation); §11 two-factor, **§12 the security invariants every new route/page must follow**, §13 gate architecture + the verified gate matrix, §14 patch posture
-- [app-shell-and-navigation.md](architecture/app-shell-and-navigation.md) — how every page is framed: `AppNav` **is** the shell, mounted in **EIGHT** places through **ONE** definition (`src/components/app-shell.tsx`), full vs. rail variants, the guest sidebar, the nav theme tokens
+- [app-shell-and-navigation.md](architecture/app-shell-and-navigation.md) — how every page is framed: `AppNav` **is** the shell, mounted in **NINE** places through **ONE** definition (`src/components/app-shell.tsx`), full vs. rail variants, the guest sidebar, the nav theme tokens
 - [url-inventory.md](architecture/url-inventory.md) — **the API URL scheme** (shipped 2026-08-21). §7 is the one-screen map of every API/byte route; **§10 is the rule set a NEW route must satisfy**
 - [ui-url-inventory.md](architecture/ui-url-inventory.md) — **the BROWSER URL scheme** (shipped 2026-08-21). §2 maps all 70 pages with their params; **§11 is the rule set a NEW page must satisfy**
 - [url-redesign-backlog.md](architecture/url-redesign-backlog.md) — what the two 2026-08-21 URL cutovers did NOT do; as of the 2026-08-22 audit only items 6 and 8 remain open, plus the eleven defects the migrations surfaced

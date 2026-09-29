@@ -18,6 +18,7 @@ import {
   CHAT_IMPORT_PATH,
   isChatRoom,
   isMyImagePage,
+  studioUrl,
 } from "@/lib/app-urls";
 import { isPublishedImagePage } from "@/lib/community/urls";
 
@@ -156,8 +157,9 @@ export function AppFooter({
   // not scroll (the composer stays pinned while the message panel scrolls), so
   // a footer there would be unreachable or force page scroll behind the chat.
   if (isChatRoom(pathname)) return null;
-  // The studio is a full-height surface like chat.
-  if (pathname?.startsWith("/studio")) return null;
+  // A studio session is a full-height surface like chat. The home (`/studio`)
+  // is an ordinary full-shell page and keeps its footer, as `/chats` does.
+  if (pathname?.startsWith(`${studioUrl()}/`)) return null;
   // Signed-in image lightbox (`/i/<id>`) sits in flow inside the rail shell.
   if (signedIn && isPublishedImagePage(pathname)) return null;
   // Same for the private viewer (`/images/<ref>`) — the same rail, in flow.

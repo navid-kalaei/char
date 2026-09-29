@@ -298,7 +298,7 @@ ignores these rules opens a hole**. Full detail + rationale:
 >   modal exemption?) and wire them.
 > - **The app SHELL has the same multi-places problem as the gates.** `AppNav` is
 >   the shell (sidebar + mobile chrome wrapped around the page body) and is
->   mounted in **EIGHT** places, all through ONE definition —
+>   mounted in **NINE** places, all through ONE definition —
 >   `src/components/app-shell.tsx`, which exports `AppShell` (full) and
 >   `RailShell` (= `AppShell variant="rail"`): `(app)/layout.tsx`, `PublicShell`
 >   (`src/components/public-shell.tsx` — the named door every public page uses;
@@ -307,12 +307,14 @@ ignores these rules opens a hole**. Full detail + rationale:
 >   auth CTAs, per-user chrome and authed hooks off — `guest` prop on `AppNav`);
 >   Discover (`/`), `/u/[handle]`, `/c`, `/s`, `/p`, `/i`, `/t` and the app-wide
 >   404 `src/app/not-found.tsx` all mount it), `chats/(index)/layout.tsx`
->   (the full shell for `/chats` + `/chats/import`) and `images/(index)/layout.tsx`
->   (My images) — both via `AppShell` — then the rail mounts: `chats/[id]/layout.tsx`
+>   (the full shell for `/chats` + `/chats/import`), `images/(index)/layout.tsx`
+>   (My images) and `studio/(index)/layout.tsx` (the studio home, a tab-bar
+>   destination) — all via `AppShell` — then the rail mounts: `chats/[id]/layout.tsx`
 >   (forced `variant="rail"`: 64px icon rail, no mobile chrome — chat's art
 >   header owns the mobile viewport), `images/[ref]/layout.tsx` (the private image
->   viewer), `studio/layout.tsx`, and the signed-in image lightbox
->   `(public)/i/[id]/page.tsx` — the chat room, both viewers and the lightbox
+>   viewer), `studio/[characterRef]/layout.tsx` (studio sessions), and the
+>   signed-in image lightbox `(public)/i/[id]/page.tsx` — the chat room, both
+>   viewers, the studio session and the lightbox
 >   share the ONE `RailShell` in `src/components/app-shell.tsx`. Same for
 >   `AppThemeShell` — and `src/components/app-shell-mounts.test.ts` enforces it:
 >   `app-shell.tsx` is the only module allowed to import `AppNav`/`AppThemeShell`.

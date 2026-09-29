@@ -32,7 +32,7 @@ desktop (≥ lg)                          mobile (< lg)
 
 ## The one thing to know first
 
-> **`AppNav` is the shell, not a bar — and while EIGHT places mount it, they all
+> **`AppNav` is the shell, not a bar — and while NINE places mount it, they all
 > go through ONE definition: `src/components/app-shell.tsx`.**
 
 `src/components/app-nav.tsx` takes `children` and renders a flex row: the
@@ -52,7 +52,8 @@ studio's rail copy, `PublicShell`'s signed-in copy). The mounts:
 | `src/app/images/[ref]/layout.tsx` (via `RailShell`) | `/images/[ref]` — the private image viewer; same posture as the signed-in `/i/[id]` (in flow beside the rail on desktop, full-bleed on phones, `AppFooter` skips it via `isMyImagePage`) | `rail` (forced) |
 | `src/app/chats/[id]/layout.tsx` (via `RailShell`) | `/chats/[id]` (+ `/[chatId]`) | `rail` (forced) |
 | `src/app/(public)/i/[id]/page.tsx` (via `RailShell`, signed-in branch only) | `/i/[id]` — the image lightbox; logged out it stays a bare `fixed inset-0` overlay with no shell chrome. Desktop only in effect: the rail has no mobile chrome, and the lightbox is full-bleed on phones | `rail` (forced) |
-| `src/app/studio/layout.tsx` (via `RailShell`) | `/studio` (+ `/[characterRef]/[sessionRef]`) — the chat-driven image studio (docs/architecture/studio.md); carries its own gates (18+ → onboarding), same order as the chat tree | `rail` (forced) |
+| `src/app/studio/(index)/layout.tsx` (via `AppShell`) | `/studio` — the studio home, a tab-bar destination, so it keeps the mobile header + tab bar (under the rail it had no way out on a phone, VT-017) | `full` |
+| `src/app/studio/[characterRef]/layout.tsx` (via `RailShell`) | `/studio/[characterRef]/[sessionRef]` — the chat-driven image studio's session (docs/architecture/studio.md). Gates (18+ → onboarding) live once in `src/app/studio/layout.tsx` for the whole tree — the `/chats` split | `rail` (forced) |
 
 **Public pages mount the shell through ONE component** (community slice 1b):
 `PublicShell` — since the guest-sidebar change (2026-08-26) a thin named door
@@ -97,7 +98,11 @@ from the money surfaces. The overlay is transient client state and never
 touches the stored preference; the covered rail goes `inert` while it's up.
 The rail variant's root is `h-dvh` rather than `min-h-screen`: chat owns the
 viewport, and `min-h-screen` would exceed `100dvh` under a mobile dynamic URL
-bar and hand mobile chat a body scrollbar.
+bar and hand mobile chat a body scrollbar. Its body wrapper is `min-h-0 flex-1`,
+so a rail page's `h-full` resolves to that row: a page whose content is taller
+than the viewport scrolls its OWN inner scroller, never the document. Without
+the `min-h-0` the wrapper grew to its content and the studio session's composer
+sat below the fold on phones (VT-018).
 
 **Chat zen mode hides the rail through ONE DOM attribute.** The room's ⋯ menu
 enters zen (transcript + composer only; the portrait column, both headers and
@@ -324,7 +329,7 @@ inherits the same vars. Two rules keep that honest:
 | Mount for every authenticated page except `/`, `/u/*`, `/chats/*`, `/images/*` and `/studio/*` | `src/app/(app)/layout.tsx` |
 | Mount for public pages (dual-state: signed-in `AppShell` / logged-out GUEST `AppShell`) | `src/components/public-shell.tsx` |
 | Mount for `/chats/[id]` (forced `variant="rail"`, no mobile chrome) | `src/app/chats/[id]/layout.tsx` |
-| Mount for `/studio` tree (rail; carries its own gates) | `src/app/studio/layout.tsx` |
+| Mount for `/studio` (full shell) / `/studio/[characterRef]/…` (rail) — gates once in `src/app/studio/layout.tsx` | `src/app/studio/(index)/layout.tsx` · `src/app/studio/[characterRef]/layout.tsx` |
 | Mount for `/i/[id]` signed-in (same rail; `AppFooter` skips the page so the in-flow `h-dvh` main doesn't scroll) | `src/app/(public)/i/[id]/page.tsx` |
 | Mount for `/chats` + `/chats/import` (full shell) | `src/app/chats/(index)/layout.tsx` |
 | Mount for `/images` (full shell) / `/images/[ref]` (rail) — gates once in `src/app/images/layout.tsx` | `src/app/images/(index)/layout.tsx` · `src/app/images/[ref]/layout.tsx` |
