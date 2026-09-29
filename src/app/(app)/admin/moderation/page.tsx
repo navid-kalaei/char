@@ -43,12 +43,16 @@ export const dynamic = "force-dynamic";
  * Admin-only twice over: the `/admin` layout's `requireAdmin()` and this page's
  * own (both enforce the 2FA gate), plus `withAdmin` on the action route.
  *
- * Desktop-only by design (an internal tool): the row grid does not reflow.
+ * Desktop and tablet by design (owner, 2026-09-29): an internal tool, not
+ * supported on phones, so the row grid does not reflow below the tablet width.
  */
 
-/** The doc's row grid: preview · type · count · reason · clock · status. */
+/** The doc's row grid: preview · type · count · reason · clock · status.
+ *  Below `lg` the tracks tighten so the whole row fits a 744px tablet: the
+ *  desktop tracks need ~698px and left Top reason 0px there, drawing its chip
+ *  over "Oldest open" (VT-072). */
 const ROW_GRID =
-  "grid grid-cols-[minmax(220px,300px)_96px_78px_minmax(0,1fr)_108px_96px] items-center gap-3 px-5";
+  "grid grid-cols-[minmax(160px,1fr)_80px_64px_minmax(120px,1fr)_88px_80px] items-center gap-2 px-5 lg:grid-cols-[minmax(220px,300px)_96px_78px_minmax(0,1fr)_108px_96px] lg:gap-3";
 
 interface SearchParams {
   status?: string;

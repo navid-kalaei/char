@@ -56,7 +56,8 @@ export const dynamic = "force-dynamic";
  *    already resolved — and "no reports against this" plus a way back to the
  *    queue is the true statement where a generic 404 is not.
  *
- * Desktop-only, like the queue: the two panes do not stack.
+ * Desktop and tablet, like the queue (owner, 2026-09-29): the two panes do not
+ * stack, and phones are not supported (VT-070, won't fix).
  */
 /** The 404 half of §11.11, decided BEFORE the first flush (see the note above).
  *  A `<kind>` outside the union is unresolvable with no query at all. */
