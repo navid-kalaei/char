@@ -1860,3 +1860,34 @@ needed for the boot (§4.2); the container runs with `--ipc=host` (§6).
 - VT-037 is a meter bug on every managed chat at reply length Max. Upgrade it to degraded when you touch it.
 - Flow spec 8 needs scrolled transcript states (H-19), and should check H-21 (`pointer: coarse` under emulated touch) before any S6 fix is trusted.
 - Scratch driver scripts for a re-run are in `.visual/real-*.{ts,mjs}` (gitignored): the server, the user, chat, studio, the idea, capture config/spec, scroll spec, report, and teardown.
+
+### 2026-09-28 · session 7 (round 1) — fix round: S1, VT-096, VT-016
+
+**Landed.** Batch of 5 (D9): the S1 systemic cause first (VT-001, VT-002 broken; VT-003 degraded), then the broken VT-096 and VT-016. VT-034 (cosmetic) was fixed for free by S1.
+- **S1 (VT-001/002/003, VT-034).** Root cause: every fixed/sticky mobile bar re-typed the tab bar's height (`64px`/`68px`) and three chose it from `signedIn`, stale since guests got `AppShell` and its tab bar. Fix: one `:root { --tab-bar-clearance: calc(68px + env(safe-area-inset-bottom, 0px)) }` in `globals.css`; all seven consumers dock on `bottom-(--tab-bar-clearance)` for every viewer (`character-hero-ctas.tsx`, `use-persona.tsx`, the story band, `character-form.tsx`, `creator-suggestions.tsx`, `creator-build-panel.tsx`, `portrait-painting.tsx`). The now-dead `signedIn` prop on `StickyBar`/`OwnPersonaCta` is removed. `tab-bar-clearance.test.ts` adds two checks (the variable clears `TAB_BAR_PX`; no `.tsx` in `src/` hand-types a 60–89 px bottom offset, AppFooter excepted), proven to fail by reverting one site.
+- **VT-096.** Root cause: the editor and `/lore` passed `character.id` (the humane ref) to `characterLoreView`; the junction keys on the lineage uuid. Fix: pass `lineageId`, and `lorebookRefsForCharacter` (the one junction read) now throws on a humane ref, the same mixed-currency guard as `getCharacterById`. `test:character-lorebook` gains the reverse-slip check (46 pass).
+- **VT-016.** Root cause: the mobile portrait track was `auto`, which grew to the hint line's and crop preview's max-content. Fix: `grid-cols-[min-content_minmax(0,1fr)]`, so the track is its widest button and Name gets ~128 px at phone-sm (was ~45). The other `grid-cols-[auto_1fr]` sites are label/value `<dl>`s where `auto` is correct.
+- Docs: `app-shell-and-navigation.md` (the docked-bar rule), `design-token-mapping.md` (the two literal rows are gone), `visual-triage.md` (statuses, S1, counts).
+
+**Measured.**
+- Filtered re-crawl of the affected pages, all 5 viewports (120 captures, all pass): changes only on the fixed pages; no machine flag changed.
+- Full crawl (727 passed, 8 skipped) + `visual:report`: 37 changed cells vs the pre-fix crawl. 34 are this round's pages (the S1 pages at phone-sm/phone, all 5 editors at phone-sm/phone, `vischaraazzz` editor and `character-lore` at every viewport for VT-096). The other 3 are known residuals: `empty/chats@phone-sm` (5 px, ≤2/255, the fixed tab-bar glyph), `rich/studio@tablet` (74 px, ≤2/255, the WebP thumb rescale) and `rich/chat-vischatabzzz@phone-sm` (the VT-031 scroll-pin race, open item 19: same transcript stopped ~60 px short in the previous run). Flags: 126 flagged before and after, 0 rows changed.
+- `npm run typecheck`, `npm run lint`, `npm run test:guards`, vitest `src/components` (249), `test:character-lorebook`, `test:lorebooks`, `test:lorebook-store`, `test:db-residue`: all green.
+
+**Money.** $0: fakes only, no top-ups.
+
+**Left.** 47 open broken + degraded: **1 broken (VT-070)** + 46 degraded. "7." stays unticked.
+
+**Assumptions (decided, not asked).**
+- VT-034 (cosmetic) counts as fixed for free, not as one of the 5.
+- VT-070 is deferred, not escalated: it wasn't in this batch, and it hinges on S10's "is admin supported below `lg`?" (D12 scope). The next round that reaches it should escalate S10 once rather than fix per finding.
+- The crawl's pre-fix state was snapshotted to `.visual/crawl-r7-before` and restored before the full run, so the unfiltered rotation put a pure pre-fix crawl into `crawl-prev` and "changed since previous crawl" compares round-1 to pre-round.
+- The docked bars keep the existing `68px + inset` convention (it over-clears by ≤14 px on a notched phone, where the bar pads `max(14px, inset)`); exact clearance is a design call, not this round's.
+
+**Discrepancies (code beats docs).**
+- `scripts/visual-program.mjs` told fix rounds to return "done" only when the item is ticked, but its own loop accepts "done" with a falling `remaining_open_findings`. The instruction text now says so.
+- The first crawl attempt failed in warm-up (`/admin/moderation` timed out twice at 180 s; the server log shows pg connection timeouts in the same window). A held server then compiled and served it in 4.8 s, and the re-run passed. Transient; the same shape as 6a's `/admin/analytics/models` timeout.
+
+**Next session must know.**
+- Next batch: VT-070 needs the S10 answer (escalate). Otherwise take S2 (VT-004, VT-019…VT-024 and the admin rows) or S9 (the footer outside the shell, recurring on 17 admin page-states).
+- `--tab-bar-clearance` is the one offset for any new docked mobile bar; the guard fails on a literal.

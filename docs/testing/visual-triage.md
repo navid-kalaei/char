@@ -24,12 +24,17 @@ section. 6b and 8 append their own sections.
 
 | group | triaged | captures | broken | degraded | cosmetic | open (broken + degraded) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| guest | 2026-09-28 | 115 | 2 | 5 | 8 | 7 |
-| rich | 2026-09-28 | 365 | 1 | 17 | 22 | 18 |
+| guest | 2026-09-28 | 115 | 2 | 5 | 8 | 4 |
+| rich | 2026-09-28 | 365 | 1 | 17 | 22 | 17 |
 | empty | 2026-09-28 | 105 | 0 | 3 | 11 | 3 |
 | admin | 2026-09-28 | 135 | 1 | 15 | 10 | 16 |
-| real (6b) | 2026-09-29 | 80 (+30 scrolled) | 1 | 7 | 14 | 8 |
-| **total** | | **800** | **5** | **47** | **65** | **52** |
+| real (6b) | 2026-09-29 | 80 (+30 scrolled) | 1 | 7 | 14 | 7 |
+| **total** | | **800** | **5** | **47** | **65** | **47** |
+
+The severity columns count every finding ever filed; **open** subtracts the
+fixed and won't-fix ones. Fix round 1 (session 7, 2026-09-28) fixed VT-001,
+VT-002, VT-003, VT-016 and VT-096, plus VT-034 (cosmetic) for free. Open now:
+**1 broken (VT-070) + 46 degraded = 47.**
 
 The real-content row counts VT-096…VT-117. Two of them (VT-096, VT-117) are
 fake-visible and were found in this pass, not real-content only. The real row's
@@ -40,6 +45,11 @@ captures are not part of the crawl and are never baselines.
 Fix these at the root; each names the findings it explains.
 
 - **S1 · The mobile tab bar's height is a hand-typed literal at every consumer.**
+  **FIXED in round 1 (session 7):** one `--tab-bar-clearance` in `globals.css`
+  (`68px + inset`), every fixed/sticky mobile bar docks on
+  `bottom-(--tab-bar-clearance)` regardless of `signedIn`, and
+  `tab-bar-clearance.test.ts` fails on a hand-typed 60–89 px bottom offset
+  anywhere in `src/` (AppFooter's pinned padding excepted).
   **4 findings: VT-001, VT-002, VT-003 (guest), VT-034 (rich).** The tab bar is
   67.75 px (measured; `TAB_BAR_PX = 68` in `tab-bar-clearance.test.ts`), and
   the number is re-typed in every fixed or sticky mobile bar:
@@ -317,7 +327,7 @@ Then a visual pass of every page at all five viewports.
 - Capture: `.visual/crawl/tiles/guest/character--phone-sm--01.png`, `.visual/crawl/tiles/guest/character--phone--01.png` (stats → reactions, and no CTA row between them; compare `character--tablet.png`, where the in-flow row shows)
 - Source: visual review
 - Component: `src/components/community/character-hero-ctas.tsx:122-137` (systemic **S1**)
-- Status: open
+- Status: fixed — the bar docks on the ONE `--tab-bar-clearance` (globals.css), for guests too; round 1 (S1)
 
 **VT-002 · Persona page: guests can't reach "Use this persona" on a phone**
 - Page: `/p/<id>/<slug>` (`persona`) · state: guest · viewports: phone-sm, phone
@@ -326,7 +336,7 @@ Then a visual pass of every page at all five viewports.
 - Capture: `.visual/crawl/guest/persona--phone-sm.png`, `.visual/crawl/guest/persona--phone.png` (vs `persona--tablet.png`)
 - Source: visual review
 - Component: `src/components/community/use-persona.tsx:198-211` (systemic **S1**)
-- Status: open
+- Status: fixed — `StickyBar` docks on `--tab-bar-clearance` for every viewer; round 1 (S1)
 
 ### Degraded
 
@@ -337,7 +347,7 @@ Then a visual pass of every page at all five viewports.
 - Capture: `.visual/crawl/tiles/guest/story--phone-sm--01.png`, `.visual/crawl/tiles/guest/story--phone--01.png` (Fork & continue's lower edge is already under the tab bar)
 - Source: visual review
 - Component: `src/app/(public)/s/[id]/[[...slug]]/page.tsx:527-533` (systemic **S1**)
-- Status: open
+- Status: fixed — the band pins at `max-sm:bottom-(--tab-bar-clearance)` for every viewer; round 1 (S1)
 
 **VT-004 · Character page: a Message-highlights card overflows the viewport by 21 px**
 - Page: `/c/<id>/<slug>` (`character`, `character-comments-new`) · state: guest · viewport: phone-sm
@@ -471,7 +481,7 @@ the session itself.
 - Capture: `.visual/crawl/tiles/rich/character-editor-vischaraazzz--phone-sm--01.png` (right edge, y≈900–1150), and the same spot in `…--phone--01.png`
 - Source: visual review
 - Component: `src/app/(app)/characters/character-form.tsx:277` (systemic **S2**)
-- Status: open
+- Status: fixed — the mobile portrait track is `min-content` (its widest button), not `auto`; Name is ~128 px at phone-sm; round 1
 
 ### Degraded
 
@@ -634,7 +644,7 @@ the session itself.
 - Pages: character editor Save bar, `/ideas/<ref>` "N of N picked" bar, cast-member Start-chat bar, `idea-cast` per-card Start-chat · state: rich · viewports: phone-sm, phone (the idea bar at tablet too)
 - What: the tab bar is 67.75 px (`tab-bar-clearance.test.ts`), and these four use a `64px` literal. The idea bar visibly loses its bottom border and corners under the tab bar; on the others only padding is covered.
 - Capture: `.visual/crawl/rich/idea--phone-sm.png` (y≈1620–1920)
-- Source: visual review · Component: `src/app/(app)/characters/character-form.tsx:499`, `src/app/(app)/ideas/creator-suggestions.tsx:425`, `creator-build-panel.tsx:315`, `portrait-painting.tsx:100` (systemic **S1**) · Status: open
+- Source: visual review · Component: `src/app/(app)/characters/character-form.tsx:499`, `src/app/(app)/ideas/creator-suggestions.tsx:425`, `creator-build-panel.tsx:315`, `portrait-painting.tsx:100` (systemic **S1**) · Status: fixed — all four bars dock on `--tab-bar-clearance` (fixed for free by S1); round 1
 
 **VT-035 · Checkboxes shrink when their label wraps (8 hand-rolled copies)**
 - Pages: lorebook editor (the long-name fixture's 3-line "Attach to characters" label), `/settings` ("Use names as stop strings…", "Semantic memory…") · state: rich · viewports: phone-sm, phone (lorebook also at tablet)
@@ -1277,7 +1287,7 @@ what make the fake crawl show the same faults.
 - Source: visual review + in-process probe
 - Component: `src/app/(app)/characters/[id]/page.tsx:56` and `src/app/(app)/characters/[id]/lore/page.tsx:36` (pass `lineageId`). The comment at `page.tsx:52-53` ("getCharacterById sets `id` to the lineageId") is stale.
 - Seed change: none needed; the fixture already reproduces it. Suggest the character flow spec (8) assert "1 book attached" on `vischaraazzz`, since a PNG diff of a wrong-but-stable message can't catch a regression.
-- Status: open
+- Status: fixed — both pages pass `lineageId`; `lorebookRefsForCharacter` now throws on a humane ref (test:character-lorebook); round 1
 
 ### Degraded
 

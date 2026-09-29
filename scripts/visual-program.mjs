@@ -147,7 +147,8 @@ UNATTENDED RUN (added by scripts/visual-program.mjs)
 - Your final answer is the status object. Return "done" only if your item is
   ticked AND the work is committed; otherwise "failed", with the reason in
   "summary". For fix rounds, set remaining_open_findings to the number of
-  open broken + degraded findings left.`;
+  open broken + degraded findings left; a committed round that lowered it is
+  "done" even though "7." stays unticked (the loop counts that as progress).`;
 
 // ── parsing the prompts doc ─────────────────────────────────────────────────
 function parseDoc(text) {
