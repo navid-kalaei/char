@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { withAdmin } from "@/lib/auth/current-user";
-import { resolveUserRef } from "@/lib/auth/user-refs";
+import { resolveUserRef, userRefsById } from "@/lib/auth/user-refs";
 import { queryUsage, parseUsageParams } from "@/lib/billing/usage-log";
 
 export const runtime = "nodejs";
@@ -27,5 +27,12 @@ export const GET = withAdmin(async (req, _ctx, _userId) => {
   const userId = ref ? ((await resolveUserRef(ref)) ?? NO_SUCH_USER) : undefined;
   // Admins see the full log, platform-paid internal rows included.
   const result = await queryUsage({ ...params, userId, includeInternal: true });
-  return NextResponse.json(result);
+  // §10 A2 at the wire, like the billing stats/risk/integrity routes: the log
+  // keys on the uuid; the client's email map (and `?user=`) speak
+  // user.short_id. Unmapped, every row printed its raw uuid (VT-077).
+  const refs = await userRefsById(result.rows.map((r) => r.userId));
+  return NextResponse.json({
+    ...result,
+    rows: result.rows.map((r) => ({ ...r, userId: refs.get(r.userId) ?? r.userId })),
+  });
 });
