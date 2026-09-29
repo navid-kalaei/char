@@ -25,11 +25,11 @@ section. 6b and 8 append their own sections.
 | group | triaged | captures | broken | degraded | cosmetic | open (broken + degraded) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | guest | 2026-09-28 | 115 | 2 | 5 | 8 | 1 |
-| rich | 2026-09-28 | 365 | 2 | 17 | 22 | 6 |
+| rich | 2026-09-28 | 365 | 2 | 17 | 22 | 4 |
 | empty | 2026-09-28 | 105 | 0 | 3 | 11 | 1 |
-| admin | 2026-09-28 | 135 | 1 | 15 | 10 | 13 |
+| admin | 2026-09-28 | 135 | 1 | 15 | 10 | 10 |
 | real (6b) | 2026-09-29 | 80 (+30 scrolled) | 1 | 7 | 14 | 7 |
-| **total** | | **800** | **6** | **47** | **65** | **28** |
+| **total** | | **800** | **6** | **47** | **65** | **23** |
 
 The severity columns count every finding ever filed; **open** subtracts the
 fixed and won't-fix ones. Fix round 1 (session 7, 2026-09-28) fixed VT-001,
@@ -41,7 +41,9 @@ and VT-022. Fix round 4 (session 7, 2026-09-29) fixed S6 (VT-007, VT-029,
 VT-032, VT-033) and VT-023, and answered H-21 (a harness defect: full-page
 PNGs of touch viewports render with `pointer: fine`). Fix round 5 (session
 7, 2026-09-29) fixed S7 in full (VT-057, VT-058, VT-084, VT-085) and VT-024.
-Open now: **2 broken (VT-070, VT-118) + 26 degraded = 28.**
+Fix round 6 (session 7, 2026-09-29) fixed S5 (VT-017, VT-018), S2's admin
+rows VT-075 and VT-078, and VT-076, plus VT-092 (cosmetic) for free.
+Open now: **2 broken (VT-070, VT-118) + 21 degraded = 23.**
 
 The real-content row counts VT-096…VT-117. Two of them (VT-096, VT-117) are
 fake-visible and were found in this pass, not real-content only. The real row's
@@ -73,10 +75,11 @@ Fix these at the root; each names the findings it explains.
   **Round 3 (session 7) fixed the five guest/rich phone rows: VT-004, VT-019,
   VT-020, VT-021, VT-022.** The shared move: let the trailing group WRAP
   (`flex-wrap`, never `shrink-0` on a wrapping group) and give the grid a real
-  `grid-cols-1` track. Round 4 fixed VT-023; round 5 fixed VT-024. Still open in S2: VT-075, VT-078,
+  `grid-cols-1` track. Round 4 fixed VT-023; round 5 fixed VT-024. Still open in S2:
   VT-099, VT-101 (and VT-039, cosmetic).
   **9 findings: VT-004 (guest); VT-016, VT-019, VT-020, VT-021, VT-022, VT-023,
-  VT-024 (rich, broken/degraded); VT-039 (cosmetic).** Empty adds no new instance,
+  VT-024 (rich, broken/degraded); VT-039 (cosmetic).** Round 6 fixed the admin
+  rows VT-075 and VT-078 (`min-w-0` on the shared `Card`) and VT-092 with them. Empty adds no new instance,
 but VT-020, VT-021 and VT-039 recur there identically. **Admin adds 3:
   VT-075 (degraded), VT-078 (degraded), VT-092 (cosmetic).** One idiom with three
   spellings:
@@ -139,6 +142,14 @@ studio's community grid hides below 4 generable public characters, and the fixtu
   primitive with an edge fade and `scrollIntoView({ inline: "nearest" })` for
   the active item, or wrap below `sm`.
 - **S5 · `RailShell` below `lg` gives the page nothing: no chrome and no bounded height.**
+  **FIXED in round 6 (session 7):** both halves. The studio home is not a rail
+  page any more: gates stay once in `studio/layout.tsx`, and the shells split
+  the `/chats` way (`(index)/layout.tsx` = `AppShell`, `[characterRef]/layout.tsx`
+  = `RailShell`), so `/studio` gets the header, the tab bar and the footer.
+  RailShell's body wrapper is `min-h-0 flex-1`, so every rail page's `h-full`
+  is bounded by the `h-dvh` row, and the studio session scrolls its thread,
+  not the document. The chat room, both image viewers and the lightbox render
+  unchanged.
   **2 findings: VT-017, VT-018 (rich); VT-017 recurs in empty, where the studio's
 one tile is the only exit.** The rail variant renders no mobile
   header or tab bar (`app-nav.tsx:953-957`), and its content wrapper
@@ -553,7 +564,7 @@ the session itself.
 - Capture: `.visual/crawl/rich/studio--phone-sm.png` (the whole page: heading, grids, nothing else)
 - Source: visual review
 - Component: `src/app/studio/layout.tsx:25`, `src/components/app-nav.tsx:953-957` (rail → no mobile header or tab bar), `src/components/studio/studio-home.tsx` (systemic **S5**)
-- Status: open
+- Status: fixed — the studio home is a full-`AppShell` page (header, tab bar with Studio lit, footer); the shells split the `/chats` way: gates in `studio/layout.tsx`, `AppShell` in `studio/(index)/layout.tsx`, `RailShell` in `studio/[characterRef]/layout.tsx`; round 6 (S5)
 
 **VT-018 · Studio session: the page grows past the viewport below `lg`, so the composer isn't pinned**
 - Page: `/studio/<ref>/<ref>` (`studio-visstudaazzz`) · state: rich · viewports: phone-sm, phone
@@ -562,7 +573,7 @@ the session itself.
 - Capture: `.visual/crawl/rich/studio-visstudaazzz--phone-sm.png` (2903 px device = 1106 CSS; the composer is at the very bottom)
 - Source: visual review (page height)
 - Component: `src/components/studio/studio-room.tsx:281`, `src/components/app-nav.tsx:1039` (systemic **S5**)
-- Status: open
+- Status: fixed — RailShell's body wrapper is `min-h-0 flex-1`, so the room's `h-full` resolves to the h-dvh row: the thread scrolls inside and the composer is pinned (phone-sm 1106 → 800 CSS px, = the viewport); round 6 (S5)
 
 **VT-019 · Cast page: the Ready card's action row runs off-screen; the body scrolls sideways**
 - Page: `/ideas/<ref>/cast` (`idea-cast`) · state: rich · viewports: phone-sm, phone
@@ -1111,7 +1122,7 @@ campaign), VT-076 (the select clips everywhere), VT-077 (a data bug) and VT-079
 - Capture: `.visual/crawl/tiles/admin/admin-models--tablet--02.png` (the V3.2 row), `.visual/crawl/tiles/admin/admin-models--phone-sm--01.png`, `.visual/crawl/tiles/admin/admin-models--desktop--02.png`
 - Source: `overflow` (offenders `li.flex.items-center > span.ml-auto.flex`, right 709/710/817, and `> span.text-xs.text-muted-foreground`, right 447/449/759)
 - Component: `src/app/(app)/admin/models/char-models-card.tsx:273` (the `li`), `:295-299` (the routing span), `:318` (actions), `:30-37` (`routingSummary`) (**S2**)
-- Status: open
+- Status: fixed — the backend `li` is `flex-wrap` and the routing/quarantine spans are `min-w-0 wrap-anywhere`, so Edit stays on the card at every width (no `overflow` flag at phone-sm, phone or tablet); round 6 (S2)
 
 **VT-076 · Char models: the extraction and summary model selects clip their text at every width, and overflow the card on phones**
 - Page: `/admin/models` (`admin-models`) · state: admin · viewports: all (text clip); phone-sm, phone (overflow)
@@ -1123,7 +1134,7 @@ campaign), VT-076 (the select clips everywhere), VT-077 (a data bug) and VT-079
 - Capture: `.visual/crawl/tiles/admin/admin-models--laptop--01.png`, `.visual/crawl/tiles/admin/admin-models--desktop--01.png` (y≈574–604), `.visual/crawl/tiles/admin/admin-models--phone-sm--01.png`
 - Source: `overflow` (offender `section.rounded-lg.border > label.flex.flex-wrap > select.flex.rounded-md`) + visual review
 - Component: `src/app/(app)/admin/models/char-models-view.tsx:242`, `:274`, against `src/components/ui/select.tsx:7`
-- Status: open
+- Status: fixed — the two selects drop the `h-8` override (the shared `h-10` fits the line) and use `w-auto max-w-full`, so they cap at the card; round 6
 
 **VT-077 · Admin usage: the User column prints the raw internal user id on every row**
 - Page: `/admin/usage`, `?range=7d` (`admin-usage`, `admin-usage-7d`) · state: admin · viewports: all
@@ -1145,7 +1156,7 @@ campaign), VT-076 (the select clips everywhere), VT-077 (a data bug) and VT-079
 - Capture: `.visual/crawl/admin/admin-analytics-character--phone-sm.png`, `.visual/crawl/admin/admin-analytics-model--phone-sm.png`
 - Source: `overflow` (offender `main.container.mx-auto > div.grid.gap-4 > section.rounded-xl.border`, right 538/540)
 - Component: `src/app/(app)/admin/analytics/characters/[character]/page.tsx:69`, `src/app/(app)/admin/analytics/models/[model]/page.tsx:57`; `Card` at `src/components/charts/charts.tsx:57-71`. Fix with `grid-cols-1` (= `minmax(0,1fr)`) or `min-w-0` on `Card`, which also fixes every other Card grid (**S2**'s grid spelling).
-- Status: open
+- Status: fixed — `min-w-0` on the shared `Card` (`charts.tsx`), so the Top users table scrolls in its own box and every Card grid is capped at its track; both drill-downs lost their `overflow` flag; round 6 (S2)
 
 **VT-079 · Analytics line charts space points by index and never zero-fill, so idle days vanish**
 - Page: `/admin/analytics` (Active users), `?tab=engagement` (Visitors over time), and both drill-downs (Activity over time) · state: admin · viewports: all
@@ -1251,7 +1262,7 @@ campaign), VT-076 (the select clips everywhere), VT-077 (a data bug) and VT-079
 - Page: `/admin/models` · state: admin · viewports: phone-sm, phone
 - What: the name, id chip and tags are a no-wrap flex row. "Z.ai: GLM 5.2" and "hidden from users" break onto 3 lines each, and the chip "char-↵concept" onto 2.
 - Capture: `.visual/crawl/tiles/admin/admin-models--phone-sm--06.png`
-- Source: visual review · Component: `src/app/(app)/admin/models/char-models-card.tsx:127` (**S2**) · Status: open
+- Source: visual review · Component: `src/app/(app)/admin/models/char-models-card.tsx:127` (**S2**) · Status: fixed — the header is `min-w-0 flex-wrap`, so the tags wrap under the name instead of crushing it; round 6, free with VT-075
 
 **VT-093 · Admin usage at phone-sm: "$0.510" runs into its tile's border**
 - Page: `/admin/usage` · state: admin · viewports: phone-sm

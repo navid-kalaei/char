@@ -2049,3 +2049,41 @@ needed for the boot (§4.2); the container runs with `--ipc=host` (§6).
 - Candidates without escalation: S5 (VT-017, VT-018: the studio under `RailShell`, a shell decision, maybe plan mode), S11 with S12's seed items 1–3 first (VT-097, VT-098), S2's real-content rows (VT-099, VT-101, which need S12 seed items 4 and 6), VT-005, VT-027, VT-028, VT-031, VT-056.
 - Once only D12 findings are left, escalate VT-070 (S10 scope), VT-118 (auth `freshAge`) and VT-100 (the composed prompt in the viewer) together.
 - If a crawl dies with `HTTP 500` or `network never went quiet` in bursts, check `docker logs char-postgres` for "in recovery mode" before suspecting the code.
+
+### 2026-09-29 · session 7 (round 6) — fix round: S5 studio shell, S2 admin rows
+
+**Landed.** Batch of 5 (D9), all degraded. S5 came first, in full (VT-017, VT-018: the systemic cause), then S2's two admin rows (VT-075, VT-078) and VT-076, which is on VT-075's page. VT-092 (cosmetic) was fixed for free. VT-070 and VT-118 (both D12) were skipped again.
+- **VT-017.** The studio home was a rail page, so below `lg` it had no chrome at all. The fix copies the `/chats` split: `studio/layout.tsx` keeps the gates for the whole tree, `studio/(index)/layout.tsx` mounts `AppShell` for the home, and `studio/[characterRef]/layout.tsx` mounts `RailShell` for sessions. `page.tsx` moved into `(index)/` (crawl row updated). `AppFooter` now skips only studio sub-routes (`${studioUrl()}/`), so the home gets the footer and its tab-bar clearance, like `/chats`. The shell is now mounted in nine places: CLAUDE.md, `app-shell-and-navigation.md`, `docs/README.md` and `studio.md` are updated.
+- **VT-018.** RailShell's body wrapper (`app-nav.tsx`) was `flex-1` with `min-height: auto`, so it grew to its content, and a rail page's `h-full` never bounded anything. It's now `min-h-0 flex-1` (rail only), so the studio session scrolls its own thread and the composer is pinned. `rich/studio-visstudaazzz` is exactly one viewport tall at phone-sm and phone (1106 → 800 CSS px at phone-sm). The chat rooms, both image viewers and the lightbox are byte-identical.
+- **VT-075 (+ VT-092).** The backend `li` and the card header are `flex-wrap`. The routing and quarantine spans are `min-w-0 wrap-anywhere`, because their comma- and arrow-joined host lists are one unbreakable token.
+- **VT-076.** The two admin selects drop the `h-8` override (the shared `h-10` fits a 20 px line) and use `w-auto max-w-full`.
+- **VT-078.** `min-w-0` on the shared `Card` (`components/charts/charts.tsx`), so a wide table scrolls inside its own `overflow-x-auto` instead of widening the grid track. Every Card grid benefits.
+
+**Measured.**
+- Filtered re-crawl (`--grep " (studio|studio-visstud[a-z]+|admin-models|admin-analytics-character|admin-analytics-model|chat-vischatabzzz|my-image-portrait)$" --no-deps`), all 5 viewports: 45 passed. Before/after images viewed for every finding. `chat-vischatabzzz@phone-sm` changed, but that was the VT-031 race (same 2100 px layout, transcript ~90 px short), not this round.
+- Full crawl: 727 passed, 8 skipped, 27.6 min, side-effect check unchanged. `crawl-prev` was restored to the pure pre-round snapshot before the run. `visual:report`: **23 changed cells.**
+  - 21 are this round's:
+    - `studio` ×10 (rich and empty, all viewports; the full shell, and at desktop the footer adds 64 px, so VT-068/S9 now applies here too);
+    - `studio-visstudaazzz` at phone-sm and phone;
+    - `admin-models` ×5;
+    - `admin-analytics-character` and `-model` at phone-sm and phone.
+  - 2 are `rich/chat-vischataazzz` at phone-sm and laptop: the VT-031 race again. `crawl-prev` held round 5's short-scrolled re-run, and this crawl landed fully scrolled. The layout is identical.
+- Flags: 43 → 36 flagged captures, with **no new flag rows**. The 7 `overflow` flags on `admin-models` (phone-sm, phone, tablet) and the two drill-downs (phone-sm, phone) are gone. The race's `targets` row on `chat-vischataazzz@phone-sm` is gone too, because of the race, not a fix.
+- `npm run typecheck` (clean once the visual boot regenerated `.next-visual` route types for the new layouts), `npm run lint`, `npm run test:guards` (94 + drizzle check), vitest over `app-shell-mounts`, `app-nav`, `tab-bar-clearance`, `components/charts`, `components/studio`, `app/studio` and `admin/models` (15 files, 113 tests), and `test:db-residue`: all green.
+
+**Money.** $0: fakes only, no top-ups.
+
+**Left.** 23 open broken + degraded: **2 broken (VT-070, VT-118)**, both D12, + 21 degraded. "7." stays unticked.
+
+**Assumptions (decided, not asked).**
+- S5: the triage doc offered two fixes. The studio home became a full-shell page, rather than giving the rail a mobile header, because the home is a tab-bar destination (every sibling destination has the full shell) and `/chats` is the documented worked example. This is a layout change (D7-allowed): the home now also shows the desktop sidebar expanded, the footer, and the Discord invite modal that every full-shell page mounts. No copy, flow or feature changed.
+- The rail wrapper's `min-h-0` applies to the rail only, because a full-shell page's document is meant to grow.
+- `wrap-anywhere` on admin routing text is an internal-tool layout choice. The joined strings themselves are unchanged.
+
+**Discrepancies (code beats docs).**
+- `docs/architecture/studio.md` still said "`/studio` redirects returning users to their last session". The page always renders the home; its own comment records that the redirect was removed. Fixed with the layout note.
+
+**Next session must know.**
+- Candidates without escalation: S11 with S12's seed items 1–3 first (VT-097, VT-098), S2's real-content rows (VT-099, VT-101, which need S12 seed items 4 and 6), VT-005, VT-027, VT-028, VT-031 (the race keeps flipping `chat-vischat*` cells, and 9a needs it fixed anyway), VT-056, VT-072 (tablet overlap, owed whatever S10's answer is), and the admin copy/logic rows VT-073, VT-074, VT-077.
+- Once only D12 findings are left, escalate VT-070 (S10 scope), VT-118 (auth `freshAge`) and VT-100 (the composed prompt in the viewer) together.
+- A route-group move leaves stale generated route types in `.next-visual/dev/types` (and in the user's `.next`) until the next boot: `typecheck` fails on `LayoutRoutes` until then. It isn't a code error.
