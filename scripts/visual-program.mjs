@@ -137,6 +137,13 @@ UNATTENDED RUN (added by scripts/visual-program.mjs)
   item, for a repeatable prompt), append the Session log entry, and commit as
   the decisions file allows. The working tree must be clean when you finish.
 - Stop every server or background process you started.
+- Never end your turn while work is still running. In this headless mode an
+  ended turn IS your final answer: you get forced to return the status object
+  at once, and background work dies with the session. So run crawls, test
+  suites and servers in the FOREGROUND (Bash run_in_background: false; raise
+  timeout up to 600000 ms, or split a long crawl into several foreground
+  calls), and spawn subagents in the foreground (never run_in_background).
+  Several foreground subagents in ONE message still run in parallel.
 - Your final answer is the status object. Return "done" only if your item is
   ticked AND the work is committed; otherwise "failed", with the reason in
   "summary". For fix rounds, set remaining_open_findings to the number of
