@@ -488,8 +488,9 @@ export function UsageTable(props: UsageTableProps) {
         </table>
       </div>
 
-      {/* Empty / loading state */}
-      {!loading && rows.length === 0 && (
+      {/* Empty / loading state. Rule 13: a failed load already shows its
+          error above, so it must not ALSO read as "nothing recorded". */}
+      {!loading && !error && rows.length === 0 && (
         <div className="rounded-xl border border-dashed bg-card/40 p-10 text-center text-sm text-muted-foreground">
           No usage recorded for these filters yet.
         </div>
