@@ -213,7 +213,9 @@ export function AdminChatViewer({
   }, [modelInfo]);
 
   return (
-    <div className="grid gap-4 md:grid-cols-[300px_1fr]">
+    // Real tracks (S2): a bare `1fr` is `minmax(auto, 1fr)`, so a long chat
+    // title's nowrap width set the column's minimum and pushed the page wide.
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-[300px_minmax(0,1fr)]">
       {/* Chat list */}
       <aside className="flex flex-col rounded-xl border">
         <div className="border-b p-2">
