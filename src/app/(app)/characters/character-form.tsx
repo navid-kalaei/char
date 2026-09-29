@@ -495,11 +495,13 @@ export function EditCharacterForm({
         </div>
       ) : null}
 
-      {/* Sticky on mobile so the primary action stays reachable; the version note
-          rides along under it. 44px tap target. The bottom offset clears the mobile
-          tab bar (`AppNav`'s fixed nav) via the ONE `--tab-bar-clearance`
-          (globals.css). */}
-      <div className="sticky bottom-(--tab-bar-clearance) -mx-4 space-y-2 border-t bg-background/90 px-4 py-3 backdrop-blur-sm sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:px-0 sm:backdrop-blur-none">
+      {/* Sticky at EVERY width so the primary action stays reachable: a
+          character's image grid alone put Save ~2,500px below the fields at
+          744px and up (VT-028). The version note rides along under it. 44px tap
+          target. Below `lg` the offset clears the mobile tab bar (`AppNav`'s
+          fixed nav) via the ONE `--tab-bar-clearance` (globals.css); from `lg`
+          there is no tab bar. The negative margins match `container`'s gutter. */}
+      <div className="sticky bottom-(--tab-bar-clearance) z-10 -mx-4 space-y-2 border-t bg-background/90 px-4 py-3 backdrop-blur-sm lg:bottom-0 lg:-mx-8 lg:px-8">
         <Button
           type="button"
           size="lg"
