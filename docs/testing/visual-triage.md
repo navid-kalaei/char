@@ -27,8 +27,8 @@ section. 6b and 8 append their own sections.
 | guest | 2026-09-28 | 115 | 2 | 5 | 8 | 7 |
 | rich | 2026-09-28 | 365 | 1 | 17 | 22 | 18 |
 | empty | 2026-09-28 | 105 | 0 | 3 | 11 | 3 |
-| admin | — | | | | | |
-| **total** | | **585** | **3** | **25** | **41** | **28** |
+| admin | 2026-09-28 | 135 | 1 | 15 | 10 | 16 |
+| **total** | | **720** | **4** | **40** | **51** | **44** |
 
 ## Suspected systemic causes
 
@@ -50,13 +50,17 @@ Fix these at the root; each names the findings it explains.
 - **S2 · A row where a non-shrinking sibling starves or overflows its text.**
   **9 findings: VT-004 (guest); VT-016, VT-019, VT-020, VT-021, VT-022, VT-023,
   VT-024 (rich, broken/degraded); VT-039 (cosmetic).** Empty adds no new instance,
-but VT-020, VT-021 and VT-039 recur there identically. One idiom with three
+but VT-020, VT-021 and VT-039 recur there identically. **Admin adds 3:
+  VT-075 (degraded), VT-078 (degraded), VT-092 (cosmetic).** One idiom with three
   spellings:
   - a grid or flex item with no `min-w-0`, so a `truncate` line sets the track's min-content (VT-004);
   - a `shrink-0` sibling (a price, a chip pair, an action row, a CTA) that never gives up width, so the `truncate` text beside it collapses to a letter (VT-020, VT-021, VT-022, VT-039), or the row itself runs past the viewport or gets clipped (VT-019, VT-024);
   - an `auto` grid track sized by wrapping hint text (VT-016), or a `min-w-0` button with no `max-w-full`, so `truncate` never engages (VT-023).
+  - **admin:**
+    - a no-wrap flex row with an unbreakable token pushes its `ml-auto` actions off the card (VT-075, VT-092);
+    - an implicit `auto` grid track (`grid gap-4 lg:grid-cols-2`, no base column template) takes a table's min-content, because the grid item (`Card`) has no `min-w-0` (VT-078). `Card` in `components/charts/charts.tsx` is shared, so `min-w-0` there fixes every Card grid at once.
 
-  Every one shows only at phone-sm or phone, and every one is a hand-rolled "text + trailing things" row. The fixes are local (wrap the trailing part below `sm`, `min-w-0`/`max-w-full`, cap the auto track), but the reliable check is the fixture: put the 84-char name (S3) and a realistic price, chip and action set into each such row. The next groups should grep for `shrink-0` siblings of `truncate` rather than wait for a capture.
+  Except VT-075 (which also overflows at tablet), every one shows only at phone-sm or phone, and every one is a hand-rolled "text + trailing things" row. The fixes are local (wrap the trailing part below `sm`, `min-w-0`/`max-w-full`, cap the auto track), but the reliable check is the fixture: put the 84-char name (S3) and a realistic price, chip and action set into each such row. The next groups should grep for `shrink-0` siblings of `truncate` rather than wait for a capture.
 - **S3 · Fixture shape, not product: a one-card public catalog and a stress case that never travels.**
   **Findings it hides or causes: VT-005 (guest); VT-041, VT-043 (rich, fixture-triggered); VT-059 (empty: the
 studio's community grid hides below 4 generable public characters, and the fixture has 1).** Open items:
@@ -70,9 +74,24 @@ studio's community grid hides below 4 generable public characters, and the fixtu
     - no archived chat and no favourited image (those two tabs only ever show their empty states in rich);
     - no pending image tile anywhere (rule 18's "pending" seat is never exercised).
 
+  - **Admin gaps (VT-086 is fixture-triggered):**
+    - wallet debits with no `meta.model`/`meta.characterId` (so billing's Top models and Top characters read "No inference yet.");
+    - no audit entries and no resolved item (so the audit row with its fixed `w-[92px]` column, `moderation/ui.tsx:252`, and a resolved row are never captured);
+    - no `redemption_code` campaign (so the codes panel, `codes-panel.tsx:226`, is never captured);
+    - one prompt version and no task or flow runs (so version compare, recent runs and flow diffs are never captured);
+    - two usage rows whose order doesn't change under `?sort=cost` (so `admin-analytics-models-cost` can't prove sorting, H-15).
+
   All are seed changes for a fix round (D7 allows seed and fixture fixes).
 - **S4 · A sideways-scrolling tab or pill row with its scrollbar hidden and no affordance.**
-  **3 findings: VT-006 (guest), VT-025, VT-026 (rich); VT-025 recurs in empty.** There are three hand-rolled
+  **7 findings: VT-006 (guest), VT-025, VT-026 (rich); VT-025 recurs in empty;
+  admin adds VT-081, VT-082, VT-083 (tables) and VT-071 (the admin tab nav,
+  which doesn't scroll at all but should be this primitive).** Admin shows the
+  table form of the same fault: a wide table in an `overflow-x-auto` box with
+  no edge fade, where most columns are simply absent at 360 (the billing users
+  table, promo redemptions, the prompts index, and VT-027's usage table at
+  laptop). For tables, the codebase's own better answer is a card list below
+  `lg`, which `/admin/promo`, `/admin/users` and the analytics lists already use.
+  There are three hand-rolled
   `overflow-x-auto` rows: `/i` sort pills (`(public)/i/page.tsx:139`), the
   settings tabs (`settings-tabs.tsx:23`) and the profile tabs (`profile-tabs.tsx:110`).
   None has an edge fade, and none scrolls the active item into view, so at 360 px
@@ -102,10 +121,12 @@ one tile is the only exit.** The rail variant renders no mobile
   hit area) for caption-sized triggers.
 
 - **S7 · A failed load collapses into the empty state: `data?.x ?? []` with the query's `error` never read.**
-  **3 findings: VT-030 (rich, empty); VT-057, VT-058 (empty, latent).** Fragility
-  rules 7 and 13 are the invariant; these three break it in the same way:
+  **5 findings: VT-030 (rich, empty); VT-057, VT-058 (empty, latent); VT-084,
+  VT-085 (admin, latent).** Fragility rules 7 and 13 are the invariant; these
+  break it in the same way:
   - the client keeps `data ?? []` (or `?? null`) and branches only on `loading`, so first paint and a failure both render the product's "nothing here" copy (VT-057's "No transactions yet.") or both copies at once (VT-058: "Failed to load usage." above "No usage recorded…");
-  - or it shows the error and never leaves its loading branch (VT-030: an error plus "Loading sessions…" forever).
+  - or it shows the error and never leaves its loading branch (VT-030: an error plus "Loading sessions…" forever);
+  - the server-side spelling (admin): a loader returns `null` or catches and returns empty buckets, and the page renders that as a real zero or an empty select (VT-084: `catalog?.catalog ?? []`; VT-085: `catch { return bucketDurations([]) }`). The rest of admin analytics throws to `analytics/error.tsx`, which is the right shape.
 
   The pages that get it right are on the same screens: `spend-overview.tsx`,
   `payments-table.tsx`, `my-images.tsx`, `ideas-index.tsx` (an explicit error branch
@@ -123,12 +144,29 @@ one tile is the only exit.** The rail variant renders no mobile
   branch on. Every fix is copy (D7), so a fix round batches them for one
   escalation rather than one per page.
 - **S9 · The footer renders outside the `min-h-screen` shell.**
-  **2 findings: VT-055 (rich, AuthShell), VT-068 (empty, AppShell).** Both shells
+  **2 findings: VT-055 (rich, AuthShell), VT-068 (empty, AppShell); VT-068
+  recurs on 17 of 27 admin page-states.** Both shells
   fill exactly one viewport, and the footer is a sibling after them, so every
   short page is one viewport plus the footer: a blank band and a forced scroll
   (+64 px at desktop, +176 px at phone-sm). Fix it once: make the shell a
   `min-h-dvh flex-col` that CONTAINS the footer (`mt-auto`), or subtract the
   footer from the page's minimum height.
+- **S10 · Admin was built desktop-only, and nothing below `lg` was designed.**
+  **10 findings: VT-070 (broken), VT-071, VT-072, VT-075, VT-078, VT-080,
+  VT-081, VT-082, VT-083 (degraded), VT-092 (cosmetic).** Two source comments
+  make it policy (`moderation/page.tsx:46` "Desktop-only by design (an internal
+  tool): the row grid does not reflow"; `moderation/[kind]/[id]/page.tsx:59`).
+  The rest of admin simply never got a small-screen pass:
+  - the section nav is a 728 px no-wrap row mounted once in `admin/layout.tsx`, so one edit clears 54 flagged captures (VT-071);
+  - fixed-track grids inside `overflow-hidden` cards (VT-070, VT-072);
+  - no-wrap flex rows (VT-075, VT-092);
+  - tables with no card fallback (VT-081–083), or a card fallback that dropped a control (VT-080).
+
+  The first decision belongs to the owner: **is admin supported below `lg`?**
+  - **If no:** the phone findings close "won't fix — desktop-only by design", and a fix round still owes the tablet ones (VT-072's overlap and VT-075's off-screen Edit are wrong at 744, which is a real iPad in portrait) plus VT-071, because a sideways-scrolling body is wrong at any width.
+  - **If yes:** the fixes are layout only (D7-allowed), and the idioms already exist in admin itself: the card-below-`lg` lists on `/admin/users`, `/admin/promo` and analytics.
+
+  This is a scope question under D12, so a fix round asks it once, not per finding.
 
 ## Harness notes (not product findings; for the sessions that own the crawl)
 
@@ -203,6 +241,19 @@ one tile is the only exit.** The rail variant renders no mobile
   appears only after tapping a Generate or Spark button (402 → `creatorNotice`).
   The Import page's **Chats** tab for a user with zero characters isn't captured.
   Both are flow-spec states (8).
+- **H-14 · The seed's publish-screen usage rows keep the first seed's real time.**
+  `converge()` keeps `usage_event` rows with `kind = 'screen'`
+  (`seed-visual-fixtures.ts:1719`), and the first seed wrote them at its real
+  run time (here "Sep 28, 02:47 AM"). That's 13 days after the pinned display
+  clock (2026-09-15), so:
+  - `/admin/usage` lists three rows from the display clock's future first;
+  - the analytics "30 days" window runs 08-16 → 09-28 (44 days), because the ranges have no upper bound;
+  - on a **fresh** `char_visual` (9b's CI) every admin usage and analytics capture will show a different date and window than the committed baseline.
+
+  It's stable on one database (all 135 admin PNGs were byte-identical run to run), which is why no crawl pair caught it. The fix is to pin these rows' `created_at` in the seed's timestamp sweep, like the rest of the fixture.
+- **H-15 · Weak admin variants.** `admin-analytics-models-cost` is byte-identical to `admin-analytics-models` at phone-sm, phone and tablet (VT-080), and at `lg+` only the header arrow moves, because the fixture's two rows keep the same order under both sorts. `admin-moderation-audit-30d` differs from `-audit` only in the active chip (both are empty). Point each at a state the others don't cover, or add fixture rows that reorder (**S3**).
+- **H-16 · The users list and the user page disagree, because the seed bypasses the counters.** `/admin/users` shows Vivian with 1 chat and 1 message (`users/page.tsx:64-65` reads the denormalised `chatCount`/`messageCount`), while her detail page lists 3 chats with 5, 1 and 11 messages. That's a seed defect, not product: real writes maintain the counters. Recompute them in `converge()`.
+- **H-17 · Check (a) can't see overflow clipped by an `overflow-hidden` card.** VT-070 and VT-072 clip whole columns inside `overflow-hidden rounded-xl border` cards, and check (a) correctly doesn't count them as page overflow. Admin's overflow rows flagged only the tab nav there. A (g) "content clipped by an `overflow: hidden` ancestor by more than N px" check would have caught both. It's the same blind-spot family as H-2.
 
 ---
 
@@ -841,3 +892,293 @@ None.
 - **Forms** (`characters-new`, `personas-new`, `lorebooks-new`, `ideas-new`): each submit is in-flow and reachable at 360, with no S1 bar. There's no overflow anywhere in the group.
 - **Not capturable here (flow specs, 8):** the $0 user's top-up notice after tapping a Generate or Spark button (a 402 → `creatorNotice`), and the Import page's **Chats** tab for a user with zero characters.
 - **Aside (not visual, not filed):** `personas/new/page.tsx` and `lorebooks/new/page.tsx` don't call `requireUserId()` at the top, as security rule 3 asks. They're still gated by `(app)/layout.tsx` (`getSession` → `/login`), so there's no hole, but the convention is broken.
+
+## 2026-09-28 · admin — every /admin page (visual-admin, admin + 2FA)
+
+**Crawl:** `npm run test:visual:crawl -- --grep "admin " --no-deps`: 27
+page-states × 5 viewports = **135 captures**. The warm-up took 480 s, and all 135
+passed in 12.6 min. The side-effect check was unchanged. All 135 fresh PNGs are
+byte-identical to 5b's captures, which the reviewers read from a frozen copy.
+
+The machine checks flagged **55** admin captures:
+
+- 55 `overflow`:
+  - every page at phone-sm and phone (54), from the admin tab nav (VT-071);
+  - plus extra offenders on `admin-models` (VT-075, VT-076) and on the two analytics drill-downs (VT-078);
+  - plus `admin-models@tablet` (817 vs 744, VT-075);
+- 7 `targets`: all footer legal links (VT-033);
+- 0 `console`, `requests`, `overlay` or `navigation`.
+
+All were confirmed against their PNGs. Then came a visual pass of all 27
+page-states at all five viewports, split across three parallel reviewers. One
+of them was accidentally briefed without a page list and reviewed all 27, so
+every page got two independent passes. The session re-checked the broken
+finding and every degraded one against its PNG and its source.
+
+**The shape of this group: admin was built for desktop.** Two source comments
+say so: `moderation/page.tsx:46` ("Desktop-only by design (an internal tool):
+the row grid does not reflow") and `moderation/[kind]/[id]/page.tsx:59`. Nothing
+below `lg` was designed, and **9 of this group's 14 visible broken and degraded
+findings show only below `lg`** (systemic **S10**). Laptop and desktop are
+largely clean. The other five show at every width: VT-073 and VT-074 (the promo
+campaign), VT-076 (the select clips everywhere), VT-077 (a data bug) and VT-079
+(chart shape). VT-084 and VT-085 are latent.
+
+### Broken
+
+**VT-070 · Moderation item: the content pane gets 0 px on phones, and the headings overlap**
+- Page: `/admin/moderation/<kind>/<id>` (`admin-moderation-item`) · state: admin · viewports: phone-sm, phone
+- Severity: **broken**
+- What:
+  - The two panes are `grid-cols-[minmax(0,1fr)_392px]` inside an `overflow-hidden` card about 310 px wide, so the 392 px aside takes everything.
+  - "CONTENT AS USERS SEE IT" becomes a zero-width, ~1000 px-tall empty column. Its label stacks one word per line under an overlapping "REPORTS" heading. The item preview and the "Open the live page…" note can't be seen.
+  - The aside is clipped on the right: "1 open · ol…", the report text, and the author's "Re[cord →]".
+  - The action bar (Dismiss · Remove story · Ban) is still reachable. Tablet and up are correct.
+  - Documented as "desktop-only". A fix round either stacks the panes below `md`/`lg` (layout, D7-allowed) or closes it "won't fix — desktop-only by design". The owner decides which (**S10**).
+- Capture: `.visual/crawl/admin/admin-moderation-item--phone-sm.png`, `.visual/crawl/admin/admin-moderation-item--phone.png`
+- Source: visual review (the `overflow` flag shows only the tab nav: the card's `overflow-hidden` hides this from check (a))
+- Component: `src/app/(app)/admin/moderation/[kind]/[id]/page.tsx:134` (the grid), `:101` (the clipping card), `:59` (the "desktop-only" note)
+- Status: open
+
+### Degraded
+
+**VT-071 · The admin tab nav is 728 px wide, so every admin page body scrolls sideways on phones**
+- Page: every `/admin/*` page (27 page-states) · state: admin · viewports: phone-sm, phone (54 captures)
+- Severity: **degraded** (the rubric's "horizontally-scrolling body")
+- What: `AdminTabs` is a `flex items-stretch gap-1` row of 8 tabs plus a group divider, with no wrap and no `overflow-x-auto`. It measures 728 px, so the document is 728 px wide at 360 and 430. Promo, Usage and part of Billing are reachable only by panning the whole page. At phone and tablet "Char models" also wraps to two lines inside its tab. This is the single root of 54 of the 55 flagged admin captures, and of 27 of 5b's 32 overflow page-states.
+- Capture: `.visual/crawl/admin/admin-users--phone-sm.png` (every `admin/*--phone-sm.png` / `--phone.png`)
+- Source: `overflow` (offender `div.container.mx-auto > nav.flex.items-stretch > div.flex.items-stretch`, right 403 at phone-sm, 496 at phone)
+- Component: `src/app/(app)/admin/admin-tabs.tsx:27` (the nav), mounted once by `src/app/(app)/admin/layout.tsx:21`. It's one edit: a scroll row (and it's an **S4** candidate, so give it the edge fade), or wrap below `sm`.
+- Status: open
+
+**VT-072 · Moderation queue: the fixed row grid overlaps at tablet and clips four columns on phones**
+- Page: `/admin/moderation` (`admin-moderation`; `-resolved` shares the grid but has no rows) · state: admin · viewports: tablet, phone-sm, phone
+- Severity: **degraded**
+- What:
+  - The row grid is `grid-cols-[minmax(220px,300px)_96px_78px_minmax(0,1fr)_108px_96px]`, which needs about 698 px, inside an `overflow-hidden` card.
+  - At 744 the `minmax(0,1fr)` Top reason track collapses to 0: the "Spam or scam" chip is drawn over "Sep 5", and the "TOP REASON" header runs into "OLDEST OPEN".
+  - At 360 and 430 only "Reported item" and "Type" are visible. Reports, Top reason (the underage/non-consensual priority signal), Oldest open and Status are clipped with no scroll.
+  - The whole row is a link, so an item can still be opened. The tablet overlap is a defect whatever the "desktop-only" decision (**S10**).
+- Capture: `.visual/crawl/admin/admin-moderation--tablet.png` (y≈500–545), `.visual/crawl/admin/admin-moderation--phone-sm.png`
+- Source: visual review
+- Component: `src/app/(app)/admin/moderation/page.tsx:50-51` (`ROW_GRID`), `:131` (the clipping card), `:46` (the "desktop-only" note)
+- Status: open
+
+**VT-073 · Promo: the "Studio free first image" campaign shows a false "bug or tamper" alarm**
+- Page: `/admin/promo/studio-first-free` (`admin-promo-campaign`) · state: admin · viewports: all
+- Severity: **degraded** (stats, Pause and End all work; the Configuration panel is wrong)
+- What: the panel reads "This campaign's stored configuration no longer parses — a bug or tamper signal. Redemptions fail closed; fix the stored config in the database…", and the edit form is replaced.
+  - The cause is `campaign-detail.tsx`'s two-way ternary: `redemption_code` gets its schema, and **every other kind** gets `TopupBonusConfigSchema`. So `studio_first_free`, which `ensureStudioFreeCampaign` writes with config `'{}'` in every environment, fails the wrong schema.
+  - `parseCampaignConfig` (`src/lib/billing/promo/promo-config.ts:76`) already switches over all three kinds and ends in `assertNever`. The component re-derived that switch by hand (fragility rule 1).
+  - This is product, not fixture: production shows the same alarm on its one system campaign.
+  - D7: behaviour (the panel renders; Edit appears or is suppressed on purpose for a system campaign). It's a bug fix, so escalate it in the fix round's batch.
+- Capture: `.visual/crawl/admin/admin-promo-campaign--laptop.png`, `.visual/crawl/admin/admin-promo-campaign--phone-sm.png`
+- Source: visual review
+- Component: `src/app/(app)/admin/promo/[id]/campaign-detail.tsx:81-85` (the ternary); `src/lib/billing/promo/studio-free-grant.ts:66-72` (the `'{}'` insert)
+- Status: open
+
+**VT-074 · Promo redemptions label a studio free grant "Top-up bonus"**
+- Page: `/admin/promo/studio-first-free` (`admin-promo-campaign`) · state: admin · viewports: all
+- Severity: **degraded** (a wrong data label on an admin money surface)
+- What: the SOURCE column is `r.code ?? "Top-up bonus"`, so every code-less redemption is called a top-up bonus, whatever the campaign kind. It's the same two-kinds-of-three root as VT-073. Key it on the campaign kind (`CAMPAIGN_KIND_LABEL`, `promo-ui.tsx:26`). Copy (D7).
+- Capture: `.visual/crawl/admin/admin-promo-campaign--laptop.png` (the Redemptions row)
+- Source: visual review
+- Component: `src/app/(app)/admin/promo/[id]/redemptions-panel.tsx:107-112`
+- Status: open
+
+**VT-075 · Char models: backend rows never wrap, so Edit lands off the card, and off the screen at tablet**
+- Page: `/admin/models` (`admin-models`) · state: admin · viewports: phone-sm, phone, tablet (overflow); laptop, desktop (squeeze)
+- Severity: **degraded**
+- What:
+  - Each backend is a no-wrap `li.flex.items-center`: priority, model slug, "via", credential, provider, COGS, routing summary, health, then `ml-auto` actions.
+  - At tablet the DeepSeek V3.2 row's routing text holds the unbreakable token `mara,sambanova,streamlake,baidu,alibaba,venice` (`routingSummary` joins with `","` and no space), so the row ends at 817 px and its **Edit** sits at x≈792 on a 744 viewport.
+  - At phone-sm and phone every backend row runs ~370 px past its card (the actions end at 709–710 px).
+  - At every width the code chips break mid-slug ("deepseek/deepseek-↵v4-pro-0813", "or-↵primary").
+- Capture: `.visual/crawl/tiles/admin/admin-models--tablet--02.png` (the V3.2 row), `.visual/crawl/tiles/admin/admin-models--phone-sm--01.png`, `.visual/crawl/tiles/admin/admin-models--desktop--02.png`
+- Source: `overflow` (offenders `li.flex.items-center > span.ml-auto.flex`, right 709/710/817, and `> span.text-xs.text-muted-foreground`, right 447/449/759)
+- Component: `src/app/(app)/admin/models/char-models-card.tsx:273` (the `li`), `:295-299` (the routing span), `:318` (actions), `:30-37` (`routingSummary`) (**S2**)
+- Status: open
+
+**VT-076 · Char models: the extraction and summary model selects clip their text at every width, and overflow the card on phones**
+- Page: `/admin/models` (`admin-models`) · state: admin · viewports: all (text clip); phone-sm, phone (overflow)
+- Severity: **degraded**
+- What:
+  - `className="h-8 w-auto text-sm"` overrides the shared Select's `h-10 … py-2`, leaving ~14 px of content box for a 20 px line. So "Mistral: Mistral Small 3 (char-extract) · hidden" and "None (reuse the turn model)" lose their descenders at every viewport.
+  - `w-auto` sizes to the longest option: the right edge is at 439 px at phone-sm and 441 px at phone, past a ~336 px card.
+  - These are the only two `<Select>`s with a short height override.
+- Capture: `.visual/crawl/tiles/admin/admin-models--laptop--01.png`, `.visual/crawl/tiles/admin/admin-models--desktop--01.png` (y≈574–604), `.visual/crawl/tiles/admin/admin-models--phone-sm--01.png`
+- Source: `overflow` (offender `section.rounded-lg.border > label.flex.flex-wrap > select.flex.rounded-md`) + visual review
+- Component: `src/app/(app)/admin/models/char-models-view.tsx:242`, `:274`, against `src/components/ui/select.tsx:7`
+- Status: open
+
+**VT-077 · Admin usage: the User column prints the raw internal user id on every row**
+- Page: `/admin/usage`, `?range=7d` (`admin-usage`, `admin-usage-7d`) · state: admin · viewports: all
+- Severity: **degraded**
+- What: every row reads `5BUMQtsE0HelbGRJJfIPNnGrq4ZJFsW4`, not the account's email.
+  - Since §10 A2, the page passes `users` whose `id` is the admin **ref** (`short_id`), because the `?user=` filter takes refs.
+  - `UsageTable` builds `userEmail` keyed by `u.id` and looks it up with `r.userId`, the **internal** id, so it never matches, and `?? r.userId` prints the raw id.
+  - The 250 px of id also squeezes Character and Model into 3–4 line wraps at laptop (VT-027 recurs, below).
+  - Restoring the intended email label is a bug fix, but it changes what an admin sees (D7 note).
+- Capture: `.visual/crawl/tiles/admin/admin-usage--desktop--01.png`, `.visual/crawl/tiles/admin/admin-usage--phone-sm--01.png`
+- Source: visual review
+- Component: `src/components/usage/usage-table.tsx:116-120` (the map), `:395`, `:446` (the renders); `src/app/(app)/admin/usage/page.tsx:34-46` (ids become refs)
+- Status: open
+
+**VT-078 · Analytics drill-downs: the Top users table widens every card to ~538 px on phones**
+- Page: `/admin/analytics/characters/<name>`, `/admin/analytics/models/<model>` (`admin-analytics-character`, `admin-analytics-model`) · state: admin · viewports: phone-sm, phone
+- Severity: **degraded**
+- What: the card grid is `grid gap-4 lg:grid-cols-2`, so below `lg` it has one implicit `auto` column. The Card `<section>` keeps `min-width: auto`, so the 6-column Top users table's min-content (~474 px) widens the track. The table's own `overflow-x-auto` wrapper never engages. Models used, Audience, Top users, Top characters and Activity all end at 538–540 px, under a 360-wide stat grid, which leaves a ragged right edge. This would scroll the body even without VT-071.
+- Capture: `.visual/crawl/admin/admin-analytics-character--phone-sm.png`, `.visual/crawl/admin/admin-analytics-model--phone-sm.png`
+- Source: `overflow` (offender `main.container.mx-auto > div.grid.gap-4 > section.rounded-xl.border`, right 538/540)
+- Component: `src/app/(app)/admin/analytics/characters/[character]/page.tsx:69`, `src/app/(app)/admin/analytics/models/[model]/page.tsx:57`; `Card` at `src/components/charts/charts.tsx:57-71`. Fix with `grid-cols-1` (= `minmax(0,1fr)`) or `min-w-0` on `Card`, which also fixes every other Card grid (**S2**'s grid spelling).
+- Status: open
+
+**VT-079 · Analytics line charts space points by index and never zero-fill, so idle days vanish**
+- Page: `/admin/analytics` (Active users), `?tab=engagement` (Visitors over time), and both drill-downs (Activity over time) · state: admin · viewports: all
+- Severity: **degraded** (the chart misstates the data)
+- What: `dailySeries` returns only days that have rows (a `GROUP BY` with no `generate_series`), and `LineChart` places point *i* at `i / (n-1)` of the width. The Overview chart is a flat "peak 1" line from 08-16 to 09-28, drawn straight across the 13 empty days from 09-15 to 09-27. The per-user Spending chart on `/admin/billing` zero-fills and drops to baseline, so the two disagree. Zero-filling changes the chart's shape (D7 note: a bug fix).
+- Capture: `.visual/crawl/admin/admin-analytics--laptop.png`, `.visual/crawl/admin/admin-analytics-engagement--laptop.png`
+- Source: visual review + source
+- Component: `src/lib/analytics/admin-analytics.ts:369-379` (and the other daily series, e.g. `:718`); `src/components/charts/charts.tsx:157-160`
+- Status: open
+
+**VT-080 · Analytics Characters and Models lists can't be sorted below `lg`**
+- Page: `/admin/analytics/characters`, `/admin/analytics/models`, `?sort=cost` · state: admin · viewports: phone-sm, phone, tablet
+- Severity: **degraded**
+- What: below `lg` the table becomes a card list with no sort control and no sign of the active sort. The sort links exist only in the desktop `<thead>`, so `models-cost` is byte-identical to `models` at phone-sm, phone and tablet. Adding a control is D7.
+- Capture: `.visual/crawl/admin/admin-analytics-models-cost--tablet.png` vs `.visual/crawl/admin/admin-analytics-models--tablet.png`
+- Source: visual review (byte compare)
+- Component: `src/app/(app)/admin/analytics/ui.tsx:123-150` (the mobile list), `:161` (the sort links) (**S10**)
+- Status: open
+
+**VT-081 · Admin billing: the "Users (last 30 days)" table shows 2 of 7 columns on phones, with no sign it scrolls**
+- Page: `/admin/billing`, `?user=…` (`admin-billing`, `admin-billing-user`) · state: admin · viewports: phone-sm, phone
+- Severity: **degraded**
+- What: only USER and "Topped up" fit. "Promo" is cut to "Promc", "$0.(", and Spent, Margin, Balance and Turns sit off to the side in an `overflow-x-auto` with no edge fade.
+- Capture: `.visual/crawl/tiles/admin/admin-billing--phone-sm--02.png`
+- Source: visual review
+- Component: `src/app/(app)/admin/billing/platform-overview.tsx:197` (**S4**, **S10**)
+- Status: open
+
+**VT-082 · Promo redemptions table: `min-w-[720px]` hides five columns on phones and WHEN at tablet**
+- Page: `/admin/promo/<id>` (`admin-promo-campaign`) · state: admin · viewports: phone-sm, phone, tablet
+- Severity: **degraded**
+- What: at 360 the SOURCE cell reads "Top-up b", and AMOUNT, REMAINING, EXPIRES and WHEN sit past the edge of a sideways-scrolling box with no affordance. At 744 WHEN is past the edge. The campaign *list* already switches to cards below `lg` (`promo-campaigns.tsx:114`), and this table doesn't. `codes-panel.tsx:226` has the same pattern (not captured: no code campaign in the fixture).
+- Capture: `.visual/crawl/admin/admin-promo-campaign--phone-sm.png`, `.visual/crawl/admin/admin-promo-campaign--tablet.png`
+- Source: visual review
+- Component: `src/app/(app)/admin/promo/[id]/redemptions-panel.tsx:89-90` (**S4**, **S10**)
+- Status: open
+
+**VT-083 · Prompts index: Acceptance, Invalid output, Last edited and "Manage →" are hidden on phones**
+- Page: `/admin/prompts` (`admin-prompts`) · state: admin · viewports: phone-sm, phone
+- Severity: **degraded**
+- What: at 360 only Task and Active version are visible. The rest sit inside an `overflow-x-auto` with no affordance. The task name is still a link, so each prompt stays reachable.
+- Capture: `.visual/crawl/admin/admin-prompts--phone-sm.png`
+- Source: visual review
+- Component: `src/app/(app)/admin/prompts/page.tsx:39-40` (**S4**, **S10**)
+- Status: open
+
+**VT-084 · Flow playground: an unloadable image catalog renders an empty Image-model select (latent)**
+- Page: `/admin/prompts/flows`, "Image chain" tab · state: any admin · viewports: all
+- Severity: **degraded** when triggered (rules 7 and 13)
+- What: `loadImageCatalog()` returns `null` when the catalog is invalid or unconfigured, and `(catalog?.catalog ?? [])` turns that into `[]`. So the select renders with no options and no "couldn't load" line. It's not visible in any capture: the default tab is Creator build, and the fixture catalog loads. Any error copy is D7.
+- Capture: none (`.visual/crawl/admin/admin-prompt-flows--desktop.png` shows the default tab)
+- Source: source review
+- Component: `src/app/(app)/admin/prompts/flows/page.tsx:14-15`, rendered at `flow-playground-view.tsx:190-196` (**S7**)
+- Status: open
+
+**VT-085 · Engagement: a failed chat-run query reads as "0 chats with ≥2 messages" (latent)**
+- Page: `/admin/analytics?tab=engagement`, and the per-user Activity tab · state: any admin · viewports: all
+- Severity: **degraded** when triggered (rule 7)
+- What: `chatRunStats` and `userChatRuns` catch every error and return empty buckets, so an outage renders as a real zero. The rest of analytics throws to `analytics/error.tsx` ("missing, not zero"). In this capture the zero is real: the fixture's messages share one timestamp, so every duration is 0.
+- Capture: none (`.visual/crawl/admin/admin-analytics-engagement--laptop.png` shows the true zero)
+- Source: source review
+- Component: `src/lib/analytics/admin-analytics.ts:450-464` (**S7**)
+- Status: open
+
+### Cosmetic
+
+**VT-086 · Admin billing: "Top models" and "Top characters" say "No inference yet." beside $3.10 of revenue**
+- Page: `/admin/billing` (`admin-billing`, `-user`) · state: admin · viewports: all
+- What: both lists group `wallet_ledger` debits by `meta.model` / `meta.characterId`. The fixture's debits carry neither key, so both are empty while Spent reads $3.10 and the user row shows 5 turns. The trigger is the fixture (**S3**), but the copy states a falsehood for any unattributed debit. "No attributed inference" would be D7.
+- Capture: `.visual/crawl/admin/admin-billing--desktop.png`
+- Source: visual review · Component: `src/lib/billing/wallet-analytics.ts:365-372`, `src/app/(app)/admin/billing/platform-overview.tsx:354`, `:360` · Status: open
+
+**VT-087 · "Chat-run duration" draws a bar for every zero bucket**
+- Page: `/admin/analytics?tab=engagement` · state: admin · viewports: all
+- What: all five buckets are 0, but each draws a 2% stub (`Math.max(2, …)`), so it reads as non-zero. The caller's "No chats yet" label can never show, because there are always five buckets.
+- Capture: `.visual/crawl/admin/admin-analytics-engagement--laptop.png`
+- Source: visual review · Component: `src/components/charts/charts.tsx:125-126`; caller `src/app/(app)/admin/analytics/page.tsx:281-283` · Status: open
+
+**VT-088 · Plurals: "1 users" and "1 redemptions"**
+- Page: `/admin/analytics/characters/<name>` (the Audience subtitle "1 users · 1 with known gender"), `/admin/promo` ("1 redemptions · 1 users") · state: admin · viewports: all
+- What: the Top characters list on the model page already pluralises ("1 user"). Copy (D7).
+- Capture: `.visual/crawl/admin/admin-analytics-character--desktop.png`, `.visual/crawl/admin/admin-promo--phone-sm.png`
+- Source: visual review · Component: `src/app/(app)/admin/analytics/characters/[character]/page.tsx:86-87`, `src/app/(app)/admin/promo/promo-campaigns.tsx:128` · Status: open
+
+**VT-089 · Analytics overview at laptop: one tile's note sets the height of all six**
+- Page: `/admin/analytics` · state: admin · viewports: laptop (and desktop, less)
+- What: `lg:grid-cols-6` gives ~138 px tiles at 1180. "INFERENCE COST (EST.)" wraps to 2 lines and its note to 5, so all six tiles stretch to ~183 px and five are mostly empty. Use an `xl:` step for six columns.
+- Capture: `.visual/crawl/admin/admin-analytics--laptop.png`
+- Source: visual review · Component: `src/app/(app)/admin/analytics/page.tsx:125` · Status: open
+
+**VT-090 · Admin billing: nine tiles in `lg:grid-cols-4` leave "Promo outstanding" alone on a row**
+- Page: `/admin/billing` · state: admin · viewports: laptop, desktop (tablet's 3×3 is fine)
+- Capture: `.visual/crawl/admin/admin-billing--desktop.png`
+- Source: visual review · Component: `src/app/(app)/admin/billing/platform-overview.tsx:291` · Status: open
+
+**VT-091 · Moderation filters: the group dividers dangle when the chips wrap**
+- Page: `/admin/moderation`, `?status=resolved` · state: admin · viewports: all
+- What: `Divider` is a sibling in a `flex-wrap` row, so it ends a line ("bio |" at desktop, "Other |" at laptop) or sits alone on one (tablet, phones).
+- Capture: `.visual/crawl/admin/admin-moderation--desktop.png`, `.visual/crawl/admin/admin-moderation--tablet.png`
+- Source: visual review · Component: `src/app/(app)/admin/moderation/page.tsx:102-104`, used in the wrap row at `:145` · Status: open
+
+**VT-092 · Char models card header crushes at phone-sm**
+- Page: `/admin/models` · state: admin · viewports: phone-sm, phone
+- What: the name, id chip and tags are a no-wrap flex row. "Z.ai: GLM 5.2" and "hidden from users" break onto 3 lines each, and the chip "char-↵concept" onto 2.
+- Capture: `.visual/crawl/tiles/admin/admin-models--phone-sm--06.png`
+- Source: visual review · Component: `src/app/(app)/admin/models/char-models-card.tsx:127` (**S2**) · Status: open
+
+**VT-093 · Admin usage at phone-sm: "$0.510" runs into its tile's border**
+- Page: `/admin/usage` · state: admin · viewports: phone-sm
+- What: three `text-2xl` tiles in `grid-cols-3`. "EST. COST" wraps, and the figure overruns the tile padding by ~3 px.
+- Capture: `.visual/crawl/tiles/admin/admin-usage--phone-sm--01.png`
+- Source: visual review · Component: `src/components/usage/usage-table.tsx:194` · Status: open
+
+**VT-094 · Three date formats across admin**
+- Page: `/admin/users` ("Sep 5, 2026, 12:00 a.m."), `/admin/usage` ("Sep 28, 02:47 AM"), `/admin/billing?user=…` ledger ("9/5/2026, 12:00:00 AM", which wraps badly at 360) · state: admin · viewports: all
+- Capture: `.visual/crawl/admin/admin-users--desktop.png`, `.visual/crawl/tiles/admin/admin-usage--desktop--01.png`, `.visual/crawl/tiles/admin/admin-billing-user--phone-sm--04.png`
+- Source: visual review · Status: open
+
+**VT-095 · Small admin nits (one bundle)**
+- Page: as noted · state: admin
+- What: there are three.
+  - The "Char models" tab wraps to two lines at phone and tablet (`admin-tabs.tsx:40-48`: no `whitespace-nowrap`). Fold it into VT-071's fix.
+  - The users table's "Tokens (↑in ↓out)" header wraps at laptop (`admin-users--laptop.png`).
+  - On `/admin/prompts` at tablet and laptop the model name wraps as "char-↵flash" under the v1 badge (`src/app/(app)/admin/prompts/page.tsx:69-71`).
+- Source: visual review · Status: open
+
+### Recurs in admin (existing IDs)
+
+- **VT-027**: the shared `UsageTable` at laptop. On `/admin/usage` the EST. COST column sits past the right edge of the table's scroll box, with no hint, and Character and Model wrap to 3–4 lines. It's made worse by VT-077's raw ids. `.visual/crawl/admin/admin-usage-7d--laptop.png`.
+- **VT-033**: the footer legal links (all 7 `targets` flags: `admin-analytics`, `-engagement` and `-character` at phone-sm and phone, and `admin-user-chat@phone`).
+- **VT-068 / S9**: 17 of 27 admin page-states are exactly one viewport plus the footer at desktop (`height` 964 = 900 + 64), with the blank band above the footer.
+
+### Checked and clean (admin)
+
+- **Gates and shell:** every page rendered as the admin at every viewport. There was no redirect (`navigation` 0) and no Next overlay. The sidebar's Admin row is lit at laptop and desktop, and "More" is lit in the mobile tab bar. The wallet row shows the admin's "$0.00" (no wallet row, which is canonical per the seed).
+- **No unresolved state:** no skeleton, spinner or "couldn't load" in any capture. The layout has no `loading.tsx` on purpose (`admin/layout.tsx`), and every page blocked until it rendered. No `console` or `requests` flags.
+- **Page by page** (beyond the findings and VT-071):
+  - `admin-users`, `-name`: cards below `lg`, a table at `lg+`. "Last active" is empty on purpose (`data-visual="volatile"`).
+  - `admin-user`: the header actions wrap cleanly at 360, and the chats/transcript split works at `md+`.
+  - `admin-user-chats`, `admin-user-chat`: fine at every width. The 70vh transcript scroller works.
+  - `admin-analytics`: tiles go 2 → 3 → 6 columns. The sub-nav wraps to 3 rows at 360 but reads fine.
+  - `admin-analytics-characters`, `-models`, `-models-cost`: the card/table switch is fine, and at `lg+` the sort arrow moves to COST.
+  - `admin-moderation-resolved`: a real "Nothing resolved yet" empty state with View open / Audit log, reachable at every width.
+  - `admin-moderation-audit`, `-30d`: "No actions in this window", and the chips wrap cleanly at 360.
+  - `admin-prompt` (`enhance_description`): "Edit → new version" is reachable at 360. The short page is real content.
+  - `admin-prompt-flows`: "Run flow" is reachable at 360. The short page is real content.
+  - `admin-promo`: stat cards, New campaign and "Pause all active (1)" all work. Cards below `lg`, a table at `lg+`.
+  - `admin-billing-user`: the Spending chart (zero-filled), Payments, Transactions and Ledger integrity all render with data.
+- **S7 sweep of admin:** the only client components are `analytics/error.tsx`, `moderation/moderation-actions.tsx`, the models and prompts editors, and the promo panels. The two `?? []` hits in analytics (`page.tsx:557`, a map lookup; `moderation/ui.tsx:238`, an optional cascade field) are not load paths. VT-084 and VT-085 are the only S7 shapes found.
+- **S1:** there is no fixed or sticky action bar in admin, so there is nothing for the tab bar to cover.

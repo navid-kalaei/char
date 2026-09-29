@@ -1728,3 +1728,59 @@ needed for the boot (§4.2); the container runs with `--ipc=host` (§6).
 - For fix rounds (7): the empty group adds no broken finding. S7 is two small component fixes. S8 is one D7 copy batch to escalate together.
 
 **Money.** $0: fakes only, no Stripe call, no provider spend.
+
+### 2026-09-28 · session 6a (admin) — triage of the admin group
+
+**Landed.**
+- `docs/testing/visual-triage.md` gains the dated admin section, **VT-070…VT-095**: 1 broken, 15 degraded (2 of them latent), and 10 cosmetic. It also has a "recurs in admin" list (VT-027, VT-033, VT-068) and a "checked and clean" list.
+- Systemic causes:
+  - **new S10**: admin was built desktop-only. It explains 10 findings, and one edit (the admin tab nav, VT-071) clears 54 of the 55 flagged admin captures;
+  - S2 gains VT-075, VT-078 and VT-092;
+  - S3 gains the admin fixture gaps;
+  - S4 widens to tables (VT-081–083) and the admin nav;
+  - S7 gains the server-side spelling (VT-084, VT-085);
+  - S9 notes 17 of 27 admin pages.
+- Harness notes H-14…H-17 are added. The counts table is complete: **720 captures; 4 broken, 40 degraded, 51 cosmetic; 44 open broken + degraded.**
+- Ticked: `admin` in 6a's group checklist, and "6a." in the tracker, since all four groups are done.
+- No product, harness or seed code changed. This session is review only.
+
+**Measured.**
+- **Crawl:** `npm run test:visual:crawl -- --grep "admin " --no-deps` produced **135 captures** (27 × 5). All 135 passed in 12.6 min, the warm-up took 480 s, and the side-effect check was unchanged. There was no first-capture timeout (H-12 didn't bite).
+- **Stability:** all 135 admin PNGs are byte-identical to 5b's captures.
+- **Machine flags (admin):** 55 captures: 55 `overflow` and 7 `targets`, with 0 `console`, `requests`, `overlay` and `navigation`.
+  - 54 of the 55 `overflow` flags are the admin tab nav at phone widths (VT-071). The extra offenders are VT-075/076 (`admin-models`, including tablet) and VT-078 (the analytics drill-downs).
+  - All 7 `targets` flags are footer links (VT-033).
+  - All were confirmed against their PNGs.
+- **The one broken finding (VT-070) and three degraded ones (VT-072's column clipping, VT-073, VT-077) were invisible to every check.** Check (a) can't see content clipped inside an `overflow-hidden` card (H-17), and the other two are wrong data, not layout.
+- `npm run visual:report` rebuilt the report: 720 captures, 126 flagged, 5 changed since the previous run. All 5 are outside admin, carried over from the earlier groups' runs.
+
+**Assumptions (decided, not asked).**
+- **Review method.** Three parallel reviewer subagents read a frozen copy of 5b's admin captures (`.visual/6a-snap`, since deleted) while the fresh crawl ran, and the fresh crawl then matched it byte for byte. One reviewer's brief went out with an unfilled page list, and it reviewed all 27 page-states. So every admin page got two independent passes, and the overlapping findings agreed. The session re-checked the broken finding and every visible degraded one against its PNG and its source (VT-070, 071, 072, 073, 075, 076, 077, 079 by eye; all by cited line).
+- **Severity calls:**
+  - VT-070 is broken although the source says "desktop-only by design". The rubric judges the page at the viewport, and whether admin is supported below `lg` is an owner scope question (D12), recorded once in S10 for the fix round to ask, not per finding.
+  - VT-073, the false "tamper" alarm, is degraded, not broken as two reviewers proposed: stats, Pause and End all work, and the campaign's config is `{}`.
+  - VT-072 is degraded, not broken: each row is a link, so every item opens.
+  - VT-075's off-screen Edit at tablet is degraded: it's reachable by panning the body.
+- **VT-073, VT-074, VT-077 and VT-079 are bug fixes that still change what an admin sees.** Each carries a D7 note, so the fix round escalates them together (as S8 does for copy).
+- **Latent VT-084 and VT-085 are filed as degraded "when triggered"**, as the empty group did for VT-057/058.
+- **The reviewers' fixture notes became harness notes (H-14–H-16) and S3 items, not findings.** The exception is VT-086, whose copy is false for any unattributed debit.
+
+**Discrepancies (code beats docs and brief).**
+- The brief's "filtered to your state" works for admin as-is (`--grep "admin " --no-deps`): admin has no `/inbox`-last constraint, and no first capture timed out.
+- The brief's maximum-length-fixture checks (`/characters`, `/c/…`, Discover, the chat header, the cast Ready card) have no admin page. Admin's long strings are model slugs and routing lists, and VT-075 is where they break.
+- H-14: the seed's docstring says `converge()` runs "before the timestamp sweeps", but no sweep touches the kept `kind = 'screen'` usage rows. Their dates come from the first seed's real clock.
+
+**Environment.** Colima and `char-postgres` were up, with Langfuse, GlitchTip and SillyTavern alongside, and nothing was restarted. The visual server on :3210 was booted and stopped by the crawl itself. Nothing listens on :3210, and the scratch snapshot is removed. The user's `next dev` and the orchestrator were left alone.
+
+**Next session must know.**
+- 6a is complete. The fix list is `visual-triage.md`: **4 broken (VT-001, VT-002, VT-016, VT-070) and 40 degraded open.**
+- For fix rounds (7), highest leverage first:
+  - VT-071 (one file, 54 captures);
+  - S1 (the two guest broken findings);
+  - S2's shared `Card` `min-w-0`;
+  - S4's scroll-row primitive.
+- Ask the S10 question ("is admin supported below `lg`?") once, in the first round that touches admin. The answer decides whether VT-070, VT-080 and VT-081–083's phone halves are fixes or "won't fix — desktop-only".
+- Batch the D7 escalations: S8's copy, plus VT-073, VT-074, VT-077, VT-079, VT-080, VT-088.
+- **9a:** fix H-14 before accepting admin baselines, or a fresh CI database will diff every admin usage and analytics capture. H-5, H-6, H-8–H-11 and H-17 are the other harness items.
+
+**Money.** $0: fakes only, no Stripe call, no provider spend.

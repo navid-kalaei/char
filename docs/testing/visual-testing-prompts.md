@@ -48,7 +48,7 @@ Progress tracker — each session ticks its own box:
 - [x] 4b. Flow users, funding & contract update (2026-09-27)
 - [x] 5a. Playwright, crawl capture & determinism proof (2026-09-28)
 - [x] 5b. Machine checks, contact sheet, drift guard & hook wiring (2026-09-28)
-- [ ] 6a. Triage review (repeatable, one state group per session)
+- [x] 6a. Triage review (repeatable, one state group per session) (2026-09-28)
 - [ ] 6b. Real-content pass
 - [ ] 7. Fix rounds (repeatable)
 - [ ] 8. Flow specs with pinned states (repeatable, one flow per session)
@@ -996,7 +996,7 @@ list in visual-testing-prompts.md when done:
       signed-in app (characters, ideas, images, favorites, inbox, personas,
       lorebooks, settings). (2026-09-28)
 - [x] empty: the same signed-in groups for visual-empty. (2026-09-28)
-- [ ] admin: every /admin page.
+- [x] admin: every /admin page. (2026-09-28)
 
 PRECONDITION
 "5b." is ticked: `npm run test:visual:crawl` writes report.json and tiles,
