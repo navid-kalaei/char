@@ -49,7 +49,7 @@ Progress tracker — each session ticks its own box:
 - [x] 5a. Playwright, crawl capture & determinism proof (2026-09-28)
 - [x] 5b. Machine checks, contact sheet, drift guard & hook wiring (2026-09-28)
 - [x] 6a. Triage review (repeatable, one state group per session) (2026-09-28)
-- [ ] 6b. Real-content pass
+- [x] 6b. Real-content pass (2026-09-29)
 - [ ] 7. Fix rounds (repeatable)
 - [ ] 8. Flow specs with pinned states (repeatable, one flow per session)
 - [ ] 9a. Baselines & the local gate

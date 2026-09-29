@@ -28,7 +28,12 @@ section. 6b and 8 append their own sections.
 | rich | 2026-09-28 | 365 | 1 | 17 | 22 | 18 |
 | empty | 2026-09-28 | 105 | 0 | 3 | 11 | 3 |
 | admin | 2026-09-28 | 135 | 1 | 15 | 10 | 16 |
-| **total** | | **720** | **4** | **40** | **51** | **44** |
+| real (6b) | 2026-09-29 | 80 (+30 scrolled) | 1 | 7 | 14 | 8 |
+| **total** | | **800** | **5** | **47** | **65** | **52** |
+
+The real-content row counts VT-096…VT-117. Two of them (VT-096, VT-117) are
+fake-visible and were found in this pass, not real-content only. The real row's
+captures are not part of the crawl and are never baselines.
 
 ## Suspected systemic causes
 
@@ -60,6 +65,8 @@ but VT-020, VT-021 and VT-039 recur there identically. **Admin adds 3:
     - a no-wrap flex row with an unbreakable token pushes its `ml-auto` actions off the card (VT-075, VT-092);
     - an implicit `auto` grid track (`grid gap-4 lg:grid-cols-2`, no base column template) takes a table's min-content, because the grid item (`Card`) has no `min-w-0` (VT-078). `Card` in `components/charts/charts.tsx` is shared, so `min-w-0` there fixes every Card grid at once.
 
+  - **real content (6b) adds 4:** VT-099 (degraded; the `shrink-0` "+ persona" pill starves the collapsed chat header's name), VT-101 (degraded; a `SignedAmount` with no `whitespace-nowrap` wraps its minus sign), VT-106 and VT-111 (cosmetic). Real two-word ledger labels and long derived titles are what trigger them. The fake's one-word strings never wrap.
+
   Except VT-075 (which also overflows at tablet), every one shows only at phone-sm or phone, and every one is a hand-rolled "text + trailing things" row. The fixes are local (wrap the trailing part below `sm`, `min-w-0`/`max-w-full`, cap the auto track), but the reliable check is the fixture: put the 84-char name (S3) and a realistic price, chip and action set into each such row. The next groups should grep for `shrink-0` siblings of `truncate` rather than wait for a capture.
 - **S3 · Fixture shape, not product: a one-card public catalog and a stress case that never travels.**
   **Findings it hides or causes: VT-005 (guest); VT-041, VT-043 (rich, fixture-triggered); VT-059 (empty: the
@@ -67,7 +74,7 @@ studio's community grid hides below 4 generable public characters, and the fixtu
   - **Thin public catalog.** The Discover baselines show one card at every viewport, so they can't catch grid regressions (VT-005 is only reachable that way; open item 12 is the same gap for "Trending now"). Publishing ≥ 7 fixture characters would make `/`, `/t/…` and `/u/…` representative.
   - **The maximum-length stress case doesn't travel.** The 84-char `LONG_NAME` character is private, so no guest page shows it, and in rich it appears only on `/characters`, its own editor, the studio grid and the lorebook attach list. It has no chat (so no chat header or `/chats` row), no cast membership (so no Ready card), no usage rows and no favourite.
   - **Other rich gaps:**
-    - no lore attached to any character (`character-lore` and every editor say "No books attached yet");
+    - ~~no lore attached to any character~~. **Corrected by 6b:** the seed DOES attach "The Ninth Astral Archive" to `vischaraazzz`. "No books attached yet" on `character-lore` and the editors is a product bug, **VT-096** (broken), not a fixture gap. The cast members still have no lore (VT-111);
     - empty personality and scenario on the cast members;
     - null look lines (VT-041);
     - the fixture model `visual-fixture-model` isn't in the image roster (VT-043) and has an 8.2k window (VT-037's likely trigger);
@@ -168,6 +175,38 @@ one tile is the only exit.** The rail variant renders no mobile
 
   This is a scope question under D12, so a fix round asks it once, not per finding.
 
+- **S11 · Model text is not the fake's clean prose: speech, emphasis and markdown break on real replies.**
+  **5 findings (6b): VT-097, VT-098 (degraded); VT-104, VT-105, VT-117
+  (cosmetic).** Real models write speech across paragraph breaks, mix curly and
+  straight quotes, put `**names**` and `*stress*` inside speech, leave a
+  narration `*` unclosed at the start of a paragraph, and open a chat with an
+  `*action*`. The renderer assumes one-line matched quotes (`QUOTE_REGEX`,
+  `message-content.tsx:37-42`), styles emphasis without regard to the
+  surrounding speech (`:113-137`), and lets `* ` become a list. The title path
+  stores the raw first message (`deriveTitle`), and the build sheet prints
+  markdown as text. The fake reply is one clean sentence, so none of this can
+  appear today. **The fix for the crawl is one seed:** a fixture character message
+  that carries all five shapes (a multi-paragraph quote, a curly/straight
+  mismatch, bold and italic inside speech, a `* ` paragraph), plus a chat whose
+  title is derived from an `*action*` first turn. Then the renderer fixes
+  (layout/CSS and parsing: D7-allowed) are provable by diff.
+- **S12 · The fake payloads are too short, too uniform and too flat to exercise the layout.**
+  **Findings it hides (6b): VT-099–VT-103, VT-106–VT-116, and the VT-019,
+  VT-022, VT-031, VT-032, VT-050 recurrences.** Flat-colour images hide every
+  `object-cover` crop (VT-050, VT-109). One-word ledger labels never wrap
+  (VT-101). Two-word suggestion chips never wrap (VT-110). Empty personality,
+  scenario, desire and lore fields never exercise their boxes (VT-102, VT-111,
+  VT-112). A one-line greeting never needs its clamp (VT-103). The seed
+  catalogue, in the order that clears the most:
+  1. **Crop-revealing fake images:** an inset frame plus a "face" disc, drawn by `fakeImagePng` and the seed's `imageBytes` (VT-109, VT-050, every thumb).
+  2. **One "real-shaped" character message:** ~1,800 words with S11's shapes, plus a scene-setting last turn (VT-107) and a `chat_scene_state` row (VT-032, VT-106).
+  3. **Realistic card fields on `vischaraazzz` and `viscastaazzz`:** personality ~870 chars, scenario ~970, first message ~1,600 chars with 2 alternate greetings, desire lists, 6 lore entries on the cast member, an 18-char hyphenated tag, and a ~280-char look (VT-102, VT-103, VT-111–VT-114, VT-019).
+  4. **Ledger rows with real labels and sub-cent amounts** (VT-101, VT-115).
+  5. **Studio:** realistic chips, including one at the 160-char maximum, and a portrait as the newest library image (VT-108, VT-110). A composed booru prompt on studio-born images (VT-100).
+  6. **A zero-persona chat owner** (VT-099), and a second idea built as-written with no suggestions (VT-116).
+
+  All of these are seed or fake-seam changes (D7-allowed). Items 1–3 alone make 12 of 6b's 22 findings reproducible without a provider (VT-096 and VT-117 need no seed; the fake already shows them).
+
 ## Harness notes (not product findings; for the sessions that own the crawl)
 
 - **H-1 · `discover-sort` captures the default sort.** `crawl.urls.ts:96` uses
@@ -254,6 +293,10 @@ one tile is the only exit.** The rail variant renders no mobile
 - **H-15 · Weak admin variants.** `admin-analytics-models-cost` is byte-identical to `admin-analytics-models` at phone-sm, phone and tablet (VT-080), and at `lg+` only the header arrow moves, because the fixture's two rows keep the same order under both sorts. `admin-moderation-audit-30d` differs from `-audit` only in the active chip (both are empty). Point each at a state the others don't cover, or add fixture rows that reorder (**S3**).
 - **H-16 · The users list and the user page disagree, because the seed bypasses the counters.** `/admin/users` shows Vivian with 1 chat and 1 message (`users/page.tsx:64-65` reads the denormalised `chatCount`/`messageCount`), while her detail page lists 3 chats with 5, 1 and 11 messages. That's a seed defect, not product: real writes maintain the counters. Recompute them in `converge()`.
 - **H-17 · Check (a) can't see overflow clipped by an `overflow-hidden` card.** VT-070 and VT-072 clip whole columns inside `overflow-hidden rounded-xl border` cards, and check (a) correctly doesn't count them as page overflow. Admin's overflow rows flagged only the tab nav there. A (g) "content clipped by an `overflow: hidden` ancestor by more than N px" check would have caught both. It's the same blind-spot family as H-2.
+- **H-18 · `VISUAL_CAPTURE_DIR` redirects `capture()`.** `tests/visual/paths.ts` honours it, so a non-crawl run (6b's real pass) writes its PNGs, tiles and `report.json` somewhere other than `.visual/crawl/`, and can't disturb the crawl's report or its `crawl-prev` rotation. Unset, nothing changes.
+- **H-19 · The chat room captures at viewport height, so a long transcript is mostly invisible.** The transcript is an inner scroller, so a full-page PNG shows only the last screen. VT-098, VT-104 and VT-105 were found only in scrolled viewport shots (6b's scratch spec scrolled to a text anchor and shot the viewport). Flow spec 8 should add pinned scrolled states for the long-reply fixture (top, a mid anchor, end), or the S12 seed shapes will render off-screen.
+- **H-20 · `POST /api/images` has no orientation.** Its schema is `modelId`, `subject`, `prompt`, so a standalone generation is always the catalog's native portrait. Landscape (1216×832, and 1824×1248 on `lustify-v8`, which stores at 1.5× the size) comes only from a studio turn, where the LLM picks it. A flow wanting a landscape standalone image has to seed one.
+- **H-21 · Hover-reveal controls paint nothing on touch viewports (needs a probe).** The cast sheet's section ✎/↻ and the lore row's ✎/✕ are absent at phone-sm, phone and laptop, in both the real and the fake captures, although the compiled CSS has `@media (pointer: coarse){.pointer-coarse\:opacity-100{opacity:1}}` and the span holds its width. Either Chromium's emulated `hasTouch` doesn't match `pointer: coarse` in these contexts (a harness fact that would hide every S6 fix), or the reveal is broken. Check the computed opacity of `li.group\/row > span` at phone-sm before filing.
 
 ---
 
@@ -1182,3 +1225,291 @@ campaign), VT-076 (the select clips everywhere), VT-077 (a data bug) and VT-079
   - `admin-billing-user`: the Spending chart (zero-filled), Payments, Transactions and Ledger integrity all render with data.
 - **S7 sweep of admin:** the only client components are `analytics/error.tsx`, `moderation/moderation-actions.tsx`, the models and prompts editors, and the promo panels. The two `?? []` hits in analytics (`page.tsx:557`, a map lookup; `moderation/ui.tsx:238`, an optional cascade field) are not load paths. VT-084 and VT-085 are the only S7 shapes found.
 - **S1:** there is no fixed or sticky action bar in admin, so there is nothing for the tab bar to cover.
+
+---
+
+## 2026-09-29 · real-content pass (6b) — real model text, real images, a real build
+
+**Why:** fakes prove paths, not payloads. The crawl's replies are one fixed
+short string, and its images are flat-colour PNGs. This pass drove the same
+surfaces with real providers once, to find what only real-shaped content breaks.
+For each finding it proposes the seed change that lets the fake-backed crawl
+catch it from then on.
+
+**Setup.**
+- A second visual server on :3220 (`NEXT_DIST_DIR=.next-visual-real`), against `char_visual`.
+- `CHAR_FAKE_INFERENCE`, `CHAR_FAKE_IMAGE` and `CHAR_FAKE_NOW` were all set to `""`. The moderation posture stayed on, so `image_screen` ran for real on the platform credential.
+- A throwaway flow user (`createFlowUser("real")`), funded with $15 through the stripe rail.
+
+**What was driven.**
+- **Chat.** A clone of the public fixture character (Seraphina), on the managed `char-deep-0813` model (DeepSeek V4 Pro): 6 user turns.
+  - One turn asked for ~900 words at reply length Max. It returned 1,286 words, and one Continue extended it to 1,781.
+  - Two swipes: one mid-thread, then one on the last reply, so the 2/2 control renders.
+- **Studio.** One session with 2 turns and 2 images each on `lustify-v8`. The turn-1 images are portrait, and the turn-2 images are landscape, stored at 1824×1248.
+- **Standalone images.** Two via `POST /api/images`: `wai-illustrious` (Venice) and `realistic-v2` (Runpod, ~200 s cold start). Both are portrait: that API has no orientation field (H-20).
+- **Creator.** One idea through `POST …/cast {"asWritten":true}` to a Ready character ("Verra Solenne"): 6 LLM stages and 1 portrait, done in about 20 s.
+
+**Captures.**
+- 16 pages × 5 viewports = **80 captures**, taken with the crawl's own `capture()` and machine checks, written to `.visual/real/real/` and `.visual/real/report.json` (`VISUAL_CAPTURE_DIR`, H-18). These are never baselines.
+- Plus 30 viewport shots scrolled inside the chat transcript, in `.visual/real/scroll/` (H-19).
+- All 80 captures passed; the machine checks flagged 16:
+  - `targets`: VT-032's chat triggers, plus a new one (the scene chip), VT-033's footer links, and `input#edit-focal-y`;
+  - `overflow`: `idea-cast` at phone-sm (396/360) and phone (431/430), which is VT-019 with a new trigger;
+  - `console`: the studio session, Stripe's iframe CSP (H-9).
+
+**Review.**
+- Three parallel reviewers split the pages (chat · studio/images · creator/editor/billing) and compared each against its fake counterpart in `.visual/crawl/rich/`.
+- The session re-checked every broken and degraded finding against its PNG (VT-098, VT-101, VT-102 by eye), or with a probe (VT-096 in-process, VT-037 over HTTP).
+
+All findings are marked **real-content only** unless they say otherwise.
+`.visual/real/` is gitignored and holds a flow user's content, which was wiped
+at teardown. To regenerate it, re-run a real pass; the seed changes below are
+what make the fake crawl show the same faults.
+
+### Broken
+
+**VT-096 · Character editor and its Lore page: attached lorebooks read as "No books attached yet"**
+- Pages: `/characters/<ref>` (every `character-editor-*`), `/characters/<ref>/lore` (`character-lore`) · states: rich, real · viewports: all
+- Severity: **broken** (the Lore page lists the attached book under "available" and offers to add it, so the one thing the page manages can't be seen or detached from there)
+- What: both pages call `characterLoreView(userId, character.id)`. Since the URL redesign, `getCharacterById` returns the short ref as `character.id` (in-process probe: `character.id = "vischaraazzz"`), but the junction (`lorebook_character.character_id`) keys on the lineage uuid. Called with the lineage uuid, the same user's book is attached: `{"attached":[{"ref":"visbkaazzzzz",…,"entryCount":2}]}`. With `character.id` it isn't: `{"attached":[],"available":[{"ref":"visbkaazzzzz"…}]}`. The API route (`api/characters/[id]/lorebooks/route.ts:57`) passes `lineageId` and is right, and the lore still injects in chat. It's the two pages' display. The built character (6 entries, junction row present) shows the same.
+- **Not real-content only.** It's fake-visible: the rich fixture DOES attach "The Ninth Astral Archive" to `vischaraazzz`. 6a read the message as a fixture gap (S3's "no lore attached" bullet, now corrected). The 6b reviewer found it on the built character, and the probe proved it on both.
+- Capture: `.visual/real/tiles/real/character-editor-built--phone-sm--04.png` (bottom, "Lore — … No books attached yet"); `.visual/crawl/rich/character-lore--desktop.png`
+- Source: visual review + in-process probe
+- Component: `src/app/(app)/characters/[id]/page.tsx:56` and `src/app/(app)/characters/[id]/lore/page.tsx:36` (pass `lineageId`). The comment at `page.tsx:52-53` ("getCharacterById sets `id` to the lineageId") is stale.
+- Seed change: none needed; the fixture already reproduces it. Suggest the character flow spec (8) assert "1 book attached" on `vischaraazzz`, since a PNG diff of a wrong-but-stable message can't catch a regression.
+- Status: open
+
+### Degraded
+
+**VT-097 · Chat title keeps the first message's raw markdown and is cut mid-word when stored**
+- Pages: the chat room header's history chip, `/chats` rows · state: real · viewports: all
+- Severity: **degraded**
+- What: the title is the first user message saved verbatim and cut at 57 chars with a stored ellipsis: `*I push open the heavy archive door and shake the rain of…`. So it keeps the leading `*`, "off" becomes "of", and on `/chats` at desktop "rain of…" ends with about 600 px of free row after it. The preview line on the same row strips the markers correctly (`messageSnippet`).
+- Capture: `.visual/real/real/chat-real--desktop.png` (chip, y≈27), `.visual/real/real/chats--desktop.png` (y≈281)
+- Source: visual review
+- Component: `src/lib/chat/chats.ts:380-386` (`deriveTitle`). Reuse `chat-snippet.ts`'s stripping, and truncate in CSS rather than in the stored string.
+- Seed change: a chat whose title is left to `deriveTitle` (skip `renameChat`), and whose first user turn opens with an `*action*` longer than 57 chars, e.g. `*I push open the heavy archive door and shake the rain off my coat.* Evening. I was told you keep the records nobody else will touch.`
+- Status: open
+
+**VT-098 · Speech loses its amber colour when it spans a paragraph break or its quote marks don't match**
+- Page: the chat room · state: real · viewports: all
+- Severity: **degraded** (the reader can no longer tell speech from narration; it happened at least twice in one real reply)
+- What:
+  - `"Tentus Maible is a that. Or was.⏎⏎But she — … worn copy?"` renders both paragraphs as plain white upright text (desktop y≈155–340).
+  - `“‘The watch did not go up Rookmantle … again.’"` opens curly and closes straight, so the whole paragraph is white.
+- Capture: `.visual/real/scroll/swipe--desktop.png` (y≈155–340), `.visual/real/scroll/long-mid--desktop.png`
+- Source: visual review
+- Component: `src/components/message-content.tsx:37-42`. `QUOTE_REGEX` excludes `\n` and needs a matched pair; real models do both routinely (multi-paragraph speech is standard prose style).
+- Seed change: a character message containing `"First line of speech.\n\nSecond paragraph of the same speech."` and `“Curly open, straight close."`.
+- Status: open
+
+**VT-099 · Collapsed mobile chat header squeezes the character name to "Se…" for a user with no persona**
+- Page: the chat room, after scrolling (collapsed header) · state: real · viewports: phone-sm ("Se…"), phone ("Seraphina of…")
+- Severity: **degraded**
+- What: the `shrink-0 whitespace-nowrap` "+ persona" pill grows to 44 px tall on touch. Beside three 44 px icons, it leaves the name about 30 CSS px. This is the S2 idiom.
+- **Real-flow only**, not real-text: it comes from the account having zero personas. The rich fixture user always has Wren.
+- Capture: `.visual/real/scroll/swipe--phone-sm.png` (y≈40–110)
+- Source: visual review
+- Component: `src/app/chats/[id]/chat-header.tsx:317-328`, `persona-picker.tsx:74-87` (systemic **S2**)
+- Seed change: a chat owned by a fixture user with 0 personas (e.g. give `visual-empty` one character and one chat, or drop Wren's active flag on a second rich chat).
+- Status: open
+
+**VT-100 · Private image viewer: "made with" shows the machine-composed provider prompt, and "Reuse this prompt" pastes it into Studio**
+- Page: `/images/<ref>` (all three real rows) · state: real · viewports: all
+- Severity: **degraded** · **D7**, and a contract question for the owner
+- What: the source-prompt line shows the prompt sent to the provider, not what the user typed.
+  - Studio images show a 548–716-char booru string ("1woman, adult woman, cartographer, and 1man, adult man, seen from behind…"). The user typed "Now a wide landscape shot: the two of us…".
+  - Standalone generations show the injected age anchor ("adult, Seraphina the archivist…").
+  - "Reuse this prompt in Studio →" puts the tag list into the natural-language composer through `?prompt=`.
+  - `docs/architecture/studio.md` §Data model marks `studio_turn.image_prompt` "SERVER-ONLY — never serialized to a client". But `turns.ts:718` passes it to `generateImage` as the image's `prompt`, and the owner's viewer renders it. The public `/i` page doesn't show prompts.
+  - The layout holds: the 2-line clamp ellipsizes at every width.
+- Capture: `.visual/real/real/image-landscape--phone-sm.png` (y≈1500–1590 device px), `…--desktop.png` (rail, y≈155–180)
+- Source: visual review
+- Component: `src/app/images/[ref]/page.tsx:178, 310-319`; `src/lib/studio/turns.ts:718`
+- Seed change: give studio-born fixture images a realistic composed prompt instead of `"<name>, plate N of the archive folio"` (`seed-visual-fixtures.ts:1109`): a ~700-char booru string that opens `1woman, adult woman, …`. Prefix standalone ones with `adult, `.
+- Status: open (escalate: whether the viewer may show the composed prompt is an owner call, D12 security posture/contract)
+
+**VT-101 · Billing "Recent activity": the minus sign wraps onto its own line, apart from the amount**
+- Page: `/settings/billing` · state: real · viewport: phone-sm
+- Severity: **degraded** (a money figure reads as two fragments)
+- What: on three debit rows, U+2212 "−" sits alone at the end of line 1 and "$0.12", "$0.0071" or "$0.01" drops to line 2 ("Character build" and both "Studio reply" rows). The real labels are two words and wrap; the fake's one-word "Image"/"Inference" labels never do. `SignedAmount` has no `whitespace-nowrap`/`shrink-0`, and the `<li>` has no gap (the fake shows the no-gap half: "Inference–$0.42").
+- Capture: `.visual/real/tiles/real/billing--phone-sm--03.png` (y≈450–520, 960–1030, 1290–1360)
+- Source: visual review
+- Component: `src/app/(app)/settings/billing/billing-ui.tsx:47-53` (shared, so the payments table and usage history are exposed too), row at `billing-form.tsx:259-265` (systemic **S2**)
+- Seed change: add `FIXTURE_LEDGER` debits with real labels and sub-cent amounts: `meta:{kind:"creator_build"}` at 120_000 µ, and `meta:{kind:"llm_task", task:"studio_turn"}` at 7_100 µ and 9_800 µ. The seed passes `meta` only for images today (`seed-visual-fixtures.ts:1037`).
+- Status: open
+
+**VT-102 · Character editor, "Into / not into": each chip group sits above the next group's input, so it reads as the wrong list**
+- Page: `/characters/<ref>` · state: real · viewports: all, clearest at phone-sm, phone and tablet
+- Severity: **degraded** (a user can remove a limit thinking it's a turn-on)
+- What: `PhraseChips` renders its chips ABOVE its input, and the only label is the input's placeholder. The three groups are spaced about the same as chip-to-input, so under "Kinks — Enter to add" come the turn-ons ("a dreamer who talks in their sleep"…), and under "Turn-ons — Enter to add" come the turn-offs ("clients who refuse the tea"…). A full list also loses its label: the placeholder becomes "Up to 12".
+- Capture: `.visual/real/tiles/real/character-editor-built--phone-sm--04.png` (y≈0–1030)
+- Source: visual review
+- Component: `src/app/(app)/characters/phrase-chips.tsx:38-76`, `character-review-fields.tsx:117-142`
+- Seed change: the fixture has no desire data. Give `vischaraazzz` and the ready cast member `desire: {kinks:[3], turnOns:[3], turnOffs:[3]}`, 20–40 chars each. That also renders the INTO / NOT INTO blocks on the Ready card and the build sheet, which the fake never does.
+- Status: open
+
+**VT-103 · Cast sheet Voice card: the first message is never clamped, and the ◂ 1/3 ▸ pager moves as you page**
+- Page: `/ideas/<ref>/cast/<ref>` · state: real · viewports: phone-sm, phone, tablet
+- Severity: **degraded**
+- What: Description, Personality and Story clamp to 6 lines behind "read all · N chars"; the Voice card renders the whole greeting. The real first message is about 1,600 chars in 6 paragraphs, about 1,000 CSS px at phone-sm, which pushes Portrait down by that much. The pager sits below text of variable length, so paging between greetings moves ◂ ▸ out from under the thumb. Sample dialogue IS clamped (`line-clamp-4`), so the card is inconsistent with itself.
+- Capture: `.visual/real/tiles/real/idea-cast-member--phone-sm--03.png`, `…--04.png`, `.visual/real/tiles/real/idea-cast-member--tablet--02.png`
+- Source: visual review
+- Component: `src/app/(app)/ideas/build-voice-card.tsx:184-186` (no `CLAMP_CHARS` branch, unlike `build-section-card.tsx:29, 373-394`)
+- Seed change: in `seedIdeas` `memberSpecs[0]`, a `firstMessage` of about 1,600 chars (alternating `*action*` and `"dialogue"` paragraphs) and `alternateGreetings` of 2 entries of about 300 and 900 chars. It's hard-coded `[]` at `:1398`.
+- Status: open
+
+### Cosmetic
+
+**VT-104 · Bold or italic words inside speech drop the amber colour**
+- Page: the chat room · state: real · viewports: all
+- What: `**Name**` inside a quote renders pure white ("Tentus Maible", "Tessie Mabelhave", "Candlefall Walk"…). `*word*` inside a quote renders in the grey narration colour ("expect", "someone who had been taught…"), so it reads as a change of speaker mid-sentence.
+- Capture: `.visual/real/scroll/swipe--desktop.png` (y≈162, 414, 460, 545, 697), `chat-real--desktop.png` ("expect", y≈602)
+- Source: visual review · Component: `message-content.tsx:113-137` (`em`/`strong` classes), `globals.css:413-415` (`--chat-strong`). Emphasis inside speech should inherit the amber.
+- Seed change: `"The district between **Candlefall Walk** and the old *Linen Gate* had to be corrected."` in a character message.
+- Status: open
+
+**VT-105 · A model paragraph that starts with `* ` renders as a bullet-list item**
+- Page: the chat room · state: real · viewports: all
+- What: paragraph 43 of the long reply is `* She moves her hand toward the last page…` (a narration asterisk the model never closed). Markdown makes it a `•` list item, in upright body text, between two amber speech paragraphs.
+- Capture: `.visual/real/scroll/long-bullet--phone.png` (y≈1160–1290)
+- Source: visual review · Component: `src/components/message-content.tsx` (markdown pipeline). Chat prose arguably shouldn't parse `* ` as a list.
+- Seed change: a character-message paragraph `* She moves her hand toward the last page, lets it rest.` with no closing asterisk.
+- Status: open
+
+**VT-106 · Desktop chat header: a long title chip touches "+ persona", and the icons sit lower than the chip**
+- Page: the chat room · state: real · viewports: laptop, desktop
+- What: at laptop the chip runs x 376–828 and "+ persona" starts at about 827 (a 0 px gap), and the chip sits about 170 px left of centre. With a scene line, the header grows to 76 px: the right-hand icons centre at y≈37, and the chip at y≈27.
+- Capture: `.visual/real/real/chat-real--laptop.png`, `…--desktop.png` (top 80 px)
+- Source: visual review · Component: `src/app/chats/[id]/chat-panel.tsx:1149-1180` (systemic **S2**)
+- Seed change: VT-097's long derived title, plus a `chat_scene_state` row (see the VT-032 recurrence below), on a chat owned by a user with no persona.
+- Status: open
+
+**VT-107 · The "Visualize this moment" pill and the first-visit tooltip stack as two purple prompts for the same action**
+- Page: the chat room · state: real · viewports: phone-sm, phone, laptop
+- What: at phone and laptop the pill and the "Make an image of this scene" tooltip touch (laptop: pill y 651–692, tooltip 693–722). At phone-sm the tooltip covers the pill's bottom border. The fake crawl never shows the pill: it needs a last reply of 80+ chars matching 2+ scene-cue groups (`isSceneSetting`), and the fixed fake reply never does.
+- Capture: `.visual/real/real/chat-built-greeting--phone.png`, `…--laptop.png`, `.visual/real/real/chat-real--phone-sm.png`
+- Source: visual review · Component: `src/app/chats/[id]/chat-image-mode.tsx:367-374` (pill), `:559` (tooltip)
+- Seed change: make a fixture chat's last character turn scene-setting, e.g. `She leans against the window as the rain streaks the glass, her coat still damp at the collar.`
+- Status: open
+
+**VT-108 · Studio canvas: a full-height portrait sits half under the floating action row**
+- Page: the studio session · state: real · viewports: laptop, desktop (there's no canvas below `lg`)
+- What: a portrait fills the canvas height from y=24, and the pill row sits at y 12–44, so "Set avatar" and "Publish" straddle the art's top edge (laptop: art x 223–670, "Set avatar" x 529–633). A landscape sits clear of the row, and the fake opens on one.
+- Capture: `.visual/real/real/studio-session-real--laptop.png`, `…--desktop.png`
+- Source: visual review · Component: `src/components/studio/studio-canvas.tsx:126` (`py-6`), `:153` (`absolute right-3 top-3`)
+- Seed change: the canvas opens on the newest library image, which is `gallery-24` in the fake, and `galleryShape(24)` makes that a landscape. Swap the shapes of `gallery-24` and `gallery-12` (`seed-visual-fixtures.ts:1099-1101`), so the newest image is a portrait.
+- Status: open
+
+**VT-109 · A landscape turn in the studio thread renders as two portrait crops**
+- Page: the studio session · state: real · viewports: all
+- What: turn 2 asked for, and got, landscapes (1824×1248). They show as 3:4 tiles that keep about 51% of the width, with nothing telling the user the turn produced landscapes. The fake has the same crop (its turn 3 is landscape), but a flat colour makes it invisible.
+- Capture: `.visual/real/real/studio-session-real--desktop.png` (y≈632–705), `…--phone-sm.png` (y≈1468–1610)
+- Source: visual review · Component: `src/components/studio/studio-thread.tsx:291` (`aspect-[3/4] w-full object-cover`) · confirm intent (D7)
+- Seed change (to the fake image seam, not the seed data): make `fakeImagePng` (`src/lib/images/providers/dispatch.ts:86`) and the seed's `imageBytes` (`seed-visual-fixtures.ts:541`) draw crop-revealing content: a contrasting inset frame about 4% from each edge, plus a disc in the top third as a "face". Any `object-cover` crop then visibly cuts the frame. It also exposes VT-050, and every thumb crop, in the fake crawl.
+- Status: open
+
+**VT-110 · Studio suggestion chips have no clamp; real ones wrap to 2 lines and double the composer area**
+- Page: the studio session · state: real · viewports: all (worst at phone-sm)
+- What: the real chips are 58 and 69 chars, and each wraps to 2 lines at phone-sm and in the 350 px `lg` panel. At phone-sm the composer area is about 181 CSS px tall, against about 102 in the fake. The schema allows chips up to 160 chars (`tasks.ts:2083`), about 4 lines each at 360. Once VT-018 pins the composer, this plus the header would take about 39% of a 360×800 screen.
+- Capture: `.visual/real/real/studio-session-real--phone-sm.png` (bottom), `…--desktop.png` (y 723–900)
+- Source: visual review · Component: `src/components/studio/studio-composer.tsx:122-141`
+- Seed change: replace `["Add her, small", "Night version"]` (`seed-visual-fixtures.ts:1225`) with realistic chips: one of about 60 chars, and one at the 160-char schema maximum.
+- Status: open
+
+**VT-111 · Cast sheet lore rows: keys truncate mid-word beside about 76 px of blank space**
+- Page: `/ideas/<ref>/cast/<ref>` · state: real · viewports: phone-sm (5 of 6 rows), phone (2 of 6)
+- What: "guild · azimarre · exil…". Every ellipsis stops at the same x, because the row's ✎/✕ span holds its width while painting nothing in the touch captures (see H-21 for the reveal question).
+- Capture: `.visual/real/tiles/real/idea-cast-member--phone-sm--02.png` (y≈1060–1910)
+- Source: visual review · Component: `src/app/(app)/ideas/build-lore-card.tsx:178-199` (systemic **S2**)
+- Seed change: the fake cast has no lore (S3). For `viscastaazzz`, create a lorebook bound to its lineage with 6 entries of 4 keys each (e.g. `["guild","azimarre","exile","forgery"]`), and set `creatorCastMember.loreBookId`/`loreEntryIds`. That also puts the "6 lore" chip on the Ready card (VT-019's new trigger).
+- Status: open
+
+**VT-112 · Character editor: long prose sits in 3–5-row boxes, cut mid-line, and a cut at a paragraph break reads as the whole text**
+- Page: `/characters/<ref>` · state: real · viewports: all
+- What: Personality (873 chars) and Scenario (968) render in `rows: 3`, with a half-clipped 4th line at the bottom edge. The Personality hint still says "A short list or sentence of defining traits" above an LLM-written paragraph. At laptop, First message (`rows: 5`) ends exactly at a paragraph break, so it reads as complete while about 2/3 of it is hidden.
+- Capture: `.visual/real/tiles/real/character-editor-built--phone-sm--02.png` (y≈1000–1230, 1410–1630), `…--laptop--02.png` (y≈290–405)
+- Source: visual review · Component: `src/lib/characters/character-fields.ts:55, 68, 83, 100, 120` (rows 8/3/3/6/5)
+- Seed change: `seedRich` sets `personality: ""` and `scenario: ""` (`:907-908`). Give `vischaraazzz` a personality of about 870 chars, a scenario of about 970, and a first message of about 1,600 chars.
+- Status: open
+
+**VT-113 · Cast Ready card: a hyphenated tag wraps inside its pill at 360**
+- Page: `/ideas/<ref>/cast` · state: real · viewport: phone-sm
+- What: "dream-cartographer" breaks at the hyphen into a two-line lozenge (y≈550–600).
+- Capture: `.visual/real/real/idea-cast--phone-sm.png`
+- Source: visual review · Component: `src/app/(app)/ideas/build-ready-body.tsx:70` (chip has no `whitespace-nowrap`)
+- Seed change: add an 18+ char hyphenated tag (e.g. `"dream-cartographer"`) to the ready member's tags (`["cartography","melancholy"]`, `:1405`).
+- Status: open
+
+**VT-114 · Cast sheet: the pinned look renders as 7–9 ragged, centred lines**
+- Page: `/ideas/<ref>/cast/<ref>` · state: real · viewports: all
+- What: `text-center` on a ~280-char comma list is hard to scan (7 lines at phone-sm, 9 in the laptop/desktop rail).
+- Capture: `.visual/real/tiles/real/idea-cast-member--phone-sm--04.png` (y≈1390–1720), `.visual/real/real/idea-cast-member--laptop.png` (x≈900–1127, y≈176–345)
+- Source: visual review · Component: `src/app/(app)/ideas/build-portrait-rail.tsx:457`
+- Seed change: set the ready member's `look` to a ~280-char comma list with a valid `visual`, so the pinned branch renders. This also removes VT-041's fixture trigger.
+- Status: open
+
+**VT-115 · Billing: mixed precision in the amount column**
+- Page: `/settings/billing` · state: real · viewports: all
+- What: sub-cent amounts are NOT rounded to $0.00, which is good. But `usdFine` switches to 4 decimals only below 1¢, so "−$0.0071" sits among "−$0.01"s: the wider value breaks right-edge alignment, and a 1.02¢ reply shows less precision than a 0.71¢ one.
+- Capture: `.visual/real/real/billing--desktop.png` (y≈1728)
+- Source: visual review · Component: `src/app/(app)/settings/billing/billing-ui.tsx:39-44`
+- Seed change: the same rows as VT-101 (7_100 µ beside 9_800 µ and 28_000 µ).
+- Status: open
+
+**VT-116 · Idea page offers "create a character straight from your sentence" right above "Cast · 1"**
+- Page: `/ideas/<ref>` · state: real · viewports: all
+- What: `built` counts only characters made from picked suggestions. A character made "from my sentence" leaves it at 0, so the no-suggestions empty state offers the action the user already took, directly under the Cast · 1 row. The button beside it says "6 more suggestions" when there are none.
+- Capture: `.visual/real/real/idea--laptop.png`, `…--phone-sm.png`
+- Source: visual review · Component: `src/app/(app)/ideas/creator-suggestions.tsx:609-614`, `creator-states.tsx:96` · **D7** (copy and state)
+- Seed change: a second idea with zero `creator_suggestion` rows and one ready cast member created through the build-as-written path.
+- Status: open
+
+**VT-117 · Build sheet shows raw `*asterisks*` where the Ready card renders italics**
+- Page: `/ideas/<ref>/cast/<ref>` (Voice text, Personality) · states: real, rich · viewports: all
+- What: the sheet prints the card's markdown literally ("*my explorer*"), while the Ready card and the chat render it as italics. **Not real-content only:** the fake Voice shows "*She weights…*" too. 6a didn't file it.
+- Capture: `.visual/real/tiles/real/idea-cast-member--phone-sm--03.png`; `.visual/crawl/rich/cast-member-viscastaazzz--desktop.png`
+- Source: visual review · Component: `src/app/(app)/ideas/build-voice-card.tsx`, `build-section-card.tsx` (plain text where `MessageContent`-style rendering is expected)
+- Seed change: none needed for the fake (it already shows it). VT-103's greeting seed makes it prominent.
+- Status: open
+
+### Recurs with real content (existing IDs)
+
+- **VT-037: confirmed on the real model by probe.** It's not a fixture-model artifact.
+  - `POST /api/tokens/context` on the real chat (managed `char-deep-0813`, ~5k tokens of history) returned `modelContextLimit: null`, `budgetLimit: 8192`, `reservedReply: 8192`, `includedHistory: 1`, `droppedForBudget: 12`, `condensed: true`.
+  - The replies stayed coherent across turns, so the chat route itself sent the history. The meter route resolves no context limit for a managed catalog id and reserves the whole 8,192 budget for a Max reply.
+  - So every managed chat at reply length Max (the new-user default) shows "Older scenes are condensed" and a false "≈1.1k / 8.2k".
+  - Recommend upgrading VT-037 to **degraded** in the fix round. The fix is in the meter (`api/tokens/context/route.ts:140-160`, `getModelContextLimit`), not in layout.
+- **VT-019: new trigger.** The real Ready card is UNPUBLISHED, but its "6 lore" chip widens the same `shrink-0` row: 396/360 at phone-sm and 431/430 at phone. At phone, "Publish…" crosses the card border by about 23 CSS px. VT-111's lore seed reproduces it.
+- **VT-031: worse with real content, before the swipe.** The short scroll-to-bottom hid the "Visualize this moment" pill completely at phone-sm. After the last-reply swipe, the full row and the pill show (`chat-real--phone-sm.png`), so it stays intermittent.
+- **VT-032: new element.** The scene chip (`button[data-attr="chat:scene-chip"]`) is flagged as undersized at phone and laptop. The fake never renders a scene. Seed change: a `chat_scene_state` row for a fixture chat, e.g. `{"location":"The Ninth Archive","time":"night"}`.
+- **VT-022:** the active chip alone collapses a long real title to "*I push open t…" and the name to "Seraphina …" on `/chats` at phone-sm. Seed change: VT-097's long derived title, on an active chat.
+- **VT-050: also in the PRIVATE viewer, and much worse with real content.** `src/app/images/[ref]/page.tsx:254` has the same `object-cover object-top`.
+  - At phone-sm and phone the "two figures walking" landscape shows street lamps and two heads, and the woman is cropped out. At tablet she's cut in half.
+  - The resting sheet covers the art below y≈420 CSS px (53%).
+  - Seed change: VT-109's crop-revealing fake image.
+- **VT-047: slightly worse.** Real timestamps show non-zero seconds ("2:24:59 AM"), which the fixture's `12:00:00` hid.
+- **Recur unchanged:** VT-016 ("Vei"/"Ver"), VT-017, VT-018 (1023/936 CSS px, no worse than the fake), VT-023, VT-024, VT-025, VT-033, VT-034, VT-042, VT-044, VT-048, VT-068.
+- **Gone with real content (fixture-only):**
+  - VT-041: the look line is present.
+  - VT-043: a rostered real model renders its name and price.
+
+### Not filed (routed elsewhere, or a question)
+
+- **Reading line length.** Long replies run about 93–100 characters per line at tablet, laptop and desktop (a 655 px column at 14 px). It's a design call, not a fault, and it only shows with real long replies. It's listed for the fix round's owner questions.
+- **The Continue seam repeated a sentence.** Paragraphs 45 and 47 both open "But you did not ask to be frightened. You asked for everything…". That's model/prompt behaviour, so it belongs to `npm run prompt:ab` (CLAUDE.md), not a layout round.
+- **The image screen marked SFW-looking images `explicit: true`:** the Venice and Runpod standalone images; the studio images were `false`. No badge or blur shows in any owner view, which matches the owner ruling in `image-library.tsx:77-79`, and the one surface that shows the flag (the publish modal) isn't captured. The classification is moderation logic (D7/D12), so it's noted, not filed.
+- **The creator build settled at exactly $0.12:** `chargeBasis: "ceiling"`, `baseCostMicro: 40,736` including the portrait. The cost-plus price exceeded the hold, so it clamped. That's billing behaviour, not visual, and it's recorded for the billing owner.
+
+### Checked and clean (real content)
+
+- **Long reply rendering:** paragraph spacing, italic narration contrast (about 6:1), matched straight and curly quote pairs, nested single quotes, no over-long words and no horizontal overflow at any viewport.
+- **The swipe control (2/2 + ↻) on the last reply,** at every viewport.
+- **`/chats` previews** strip markdown and clamp to 2 lines.
+- **The built character's greeting** in a fresh chat, including Opening 1/2/3.
+- **Filmstrip with real 832×1216 art:** crop, NEW badges, and the dashed `+4` terminator in rule 18's order.
+- **My images:** a uniform 3:4 grid, so mixed aspects don't make rows jump; newest-first ordering, faces intact.
+- **Viewers at laptop and desktop:** `object-contain` fits both aspects.
+- **Portrait framing on a real face** on the cast card, the sheet, `/characters`, the editor, the Chat-crop band and the round avatars.
+- **Billing:** the spending card's category sums match the $0.34 total; no sub-cent amount renders as $0.00.
+- **`/characters` and `/ideas`:** clean at all five viewports, apart from the recurrences listed above.

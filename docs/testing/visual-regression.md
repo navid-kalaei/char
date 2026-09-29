@@ -1785,3 +1785,78 @@ needed for the boot (§4.2); the container runs with `--ipc=host` (§6).
 - **9a:** fix H-14 before accepting admin baselines, or a fresh CI database will diff every admin usage and analytics capture. H-5, H-6, H-8–H-11 and H-17 are the other harness items.
 
 **Money.** $0: fakes only, no Stripe call, no provider spend.
+
+### 2026-09-29 · session 6b — real-content pass
+
+**Landed.**
+- `docs/testing/visual-triage.md` gains the dated "real-content pass (6b)" section, **VT-096…VT-117**: 1 broken, 7 degraded, 14 cosmetic. Every finding carries the seed (or fake-seam) change that would let the fake-backed crawl reproduce it.
+  - Two findings are fake-visible and found here, so not real-content only: **VT-096** (broken: the character editor and its `/lore` page show attached lorebooks as unattached, because they pass the short ref where the lore view expects the lineage uuid; proved in-process on the rich fixture) and VT-117.
+  - It also has a "recurs with real content" list, with **VT-037 confirmed on the real model by probe** (recommend degraded), a "not filed" list, and a "checked and clean" list.
+- Systemic causes:
+  - new **S11** (real model text shapes break the speech, emphasis, markdown and title paths);
+  - new **S12** (the fake payloads are too short, uniform and flat), with the ordered seed catalogue: items 1–3 alone make 12 of the 22 reproducible;
+  - S2 gains VT-099, VT-101, VT-106 and VT-111;
+  - S3's "no lore attached" bullet is corrected (that was VT-096).
+- Harness notes H-18…H-21 are added. The counts table now reads 800 captures; **5 broken, 47 degraded, 65 cosmetic; 52 open broken + degraded.**
+- Harness change: `tests/visual/paths.ts` honours `VISUAL_CAPTURE_DIR` (H-18), so `capture()` wrote to `.visual/real/` without touching the crawl's report. §7's layout lists `.visual/real/`.
+- No product or seed code changed. This session is review only.
+
+**Measured.**
+- **Server:** a second visual server on :3220 (`NEXT_DIST_DIR=.next-visual-real`), against `char_visual`, booted through `startVisualServer` with `extraEnv` `CHAR_FAKE_INFERENCE`, `CHAR_FAKE_IMAGE` and `CHAR_FAKE_NOW` all `""`. The moderation posture stayed on (`testModerationEnv`).
+- **Flow user:** `createFlowUser("real", { onboarded: true })`, then `fundUser(…, 15, { rail: "stripe" })`. The credit was confirmed: `wallet_ledger` `source='stripe' kind='credit' 15,000,000 µ`, `ref evt_3UKq…`.
+- **Driven over HTTP:**
+  - **Chat:** 6 replies on `char-deep-0813` (164–1,286 words; ~10–77 s each), 1 Continue (to 1,781 words) and 2 swipes.
+  - **Studio:** one session, 2 turns × 2 `lustify-v8` images, portrait then landscape (20 s and 29 s).
+  - **Standalone images:** `wai-illustrious` (8 s) and `realistic-v2` (Runpod, 201 s cold start).
+  - **Creator:** one idea built as written to Ready ("Verra Solenne") in about 20 s.
+- **Captured:** 16 pages × 5 viewports = 80 captures through `capture()` and the machine checks (all passed; 16 flagged), plus 30 scrolled transcript shots.
+
+**Money.**
+- **Managed-price debits:** 22 rows, **$0.355** gross (355,193 µ):
+  - character build $0.120 (clamped at its hold: `chargeBasis: "ceiling"`);
+  - studio images $0.120;
+  - standalone images $0.044;
+  - chat and extraction $0.041;
+  - studio replies $0.019.
+  - A promo credit, `studio_first_free` $0.068, offset part of it, so the net is $0.287.
+- **Provider cost:** **$0.136**:
+  - LLM $0.071 from `usage_event` (chat $0.017, extraction $0.0006, the creator's 6 stages $0.031 platform-paid, `studio_turn` $0.006, `image_screen` ×7 $0.016 platform-paid);
+  - images $0.065 from the ledger's `baseCostMicro` (5 × Venice $0.010, 1 × Runpod $0.0046, plus the creator portrait's Venice $0.010).
+- Well under the $5 cap.
+- **Stripe test mode:** $15.00, one top-up through `pm_card_visa`.
+
+**Teardown.**
+- `deleteFlowUser("real")` (`wipeTestFootprint`) ran, and 0 `visual-flow-real` users remain.
+- `npm run test:db-residue` is green on both the dev DB and `char_visual`, so open item 15's cross-talk didn't bite.
+- The :3220 server was stopped, `.next-visual-real` removed, and no `stripe listen` is left running.
+- The generated image bytes stay in the program-owned `.visual/blobs/` (gitignored): orphaned, and harmless.
+
+**Assumptions (decided, not asked).**
+- **"One portrait and one landscape" image generation:** `POST /api/images` has no orientation (H-20). So both standalone images are portrait (one per provider, Venice and Runpod), and the landscape came from studio turn 2, which the LLM rendered at 1824×1248.
+- **The chat used a clone of the public fixture character** (`POST /api/community/characters/<id>/clone`), since a flow user owns no fixture character. So the portrait panel shows the fixture's flat avatar, and no finding rests on it.
+- **The real server ran with `CHAR_FAKE_NOW=""`** and the scratch spec didn't pin the browser clock, because real rows are stamped now (2026-09-29) and would render in the pinned clock's future. So relative times vary per viewport, which is fine for a set that is never a baseline.
+- **Review method:** three parallel reviewer subagents (chat · studio/images · creator/editor/billing), each against the fake counterparts in `.visual/crawl/rich/`. The session re-checked every broken and degraded finding: VT-098, VT-101 and VT-102 by eye, VT-096 by an in-process probe, and VT-037 over HTTP. The cosmetic ones were accepted from the reviewers' cited coordinates. The swipe control and the long reply's end were missing from the first pass, so the session swiped the last reply once more (≈$0.003) and re-shot them.
+- **Severity calls:**
+  - VT-096 is broken, because the Lore page offers an attached book as addable.
+  - VT-099 is filed as real-flow (a zero-persona account), not real-text.
+  - VT-100 is degraded plus an escalation, because showing the composed prompt contradicts `studio.md`'s "SERVER-ONLY" note. Whether that's allowed is an owner call.
+- **Not filed:**
+  - the reading line length (a design question);
+  - the Continue seam's repeated sentence (`prompt:ab`);
+  - the image screen's `explicit: true` on SFW-looking art (moderation, D7/D12);
+  - the build clamped at its $0.12 hold (billing).
+  All four are listed in the triage section.
+
+**Discrepancies (code beats docs and brief).**
+- The brief's "a real 832×1216 portrait": `lustify-v8` stores at 1248×1824 and 1824×1248 (same aspect ratio). The other models are 832×1216.
+- The brief's "two image generations, one portrait and one landscape": that isn't possible through the image API (H-20).
+- The triage doc's S3 called "No books attached yet" a fixture gap. It is VT-096.
+- `fundUser`'s stripe rail and the brief's recipe matched exactly. The top-up also triggered a `studio_first_free` promo credit ($0.068) on the first studio image, which the brief doesn't mention. Any flow spec that shows the balance after a first studio image must expect it.
+
+**Next session must know.**
+- Fix rounds (7) now have **5 broken: VT-001, VT-002, VT-016, VT-070 and VT-096.** VT-096 is a two-line fix: pass `lineageId` at `characters/[id]/page.tsx:56` and `lore/page.tsx:36`.
+- S11's renderer fixes (VT-098, VT-104, VT-105) and VT-097's title are parsing/CSS, so D7-allowed. Land S12's seed items 1–3 **first** in the same round, so the fixes are provable by diff.
+- Escalate VT-100 (the composed prompt in the viewer), and batch it with VT-116's copy and the S8/D7 set.
+- VT-037 is a meter bug on every managed chat at reply length Max. Upgrade it to degraded when you touch it.
+- Flow spec 8 needs scrolled transcript states (H-19), and should check H-21 (`pointer: coarse` under emulated touch) before any S6 fix is trusted.
+- Scratch driver scripts for a re-run are in `.visual/real-*.{ts,mjs}` (gitignored): the server, the user, chat, studio, the idea, capture config/spec, scroll spec, report, and teardown.
