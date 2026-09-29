@@ -25,11 +25,11 @@ section. 6b and 8 append their own sections.
 | group | triaged | captures | broken | degraded | cosmetic | open (broken + degraded) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | guest | 2026-09-28 | 115 | 2 | 6 | 8 | 1 |
-| rich | 2026-09-28 | 365 | 2 | 17 | 22 | 1 |
+| rich | 2026-09-28 | 365 | 2 | 17 | 22 | 0 |
 | empty | 2026-09-28 | 105 | 0 | 3 | 11 | 0 |
-| admin | 2026-09-28 | 135 | 1 | 15 | 10 | 10 |
-| real (6b) | 2026-09-29 | 80 (+30 scrolled) | 1 | 7 | 14 | 2 |
-| **total** | | **800** | **6** | **48** | **65** | **14** |
+| admin | 2026-09-28 | 135 | 1 | 15 | 10 | 2 |
+| real (6b) | 2026-09-29 | 80 (+30 scrolled) | 1 | 7 | 14 | 1 |
+| **total** | | **800** | **6** | **48** | **65** | **4** |
 
 The severity columns count every finding ever filed; **open** subtracts the
 fixed and won't-fix ones. Fix round 1 (session 7, 2026-09-28) fixed VT-001,
@@ -52,13 +52,25 @@ VT-028, and filed VT-119 (guest, degraded: the Discover "Trending now" query
 has failed on every run since 2026-06-24, and the shelf reads that as empty).
 Every open row left needs an owner answer first (see "Owner questions after
 round 8" below), except VT-099, which needs a scrolled-state capture.
-Open now: **2 broken (VT-070, VT-118) + 12 degraded = 14.**
+The owner answered on 2026-09-29 (`visual-decisions.md` § 7). Fix round 9
+(session 7, 2026-09-29) fixed VT-118, S10's tablet rows VT-072, VT-080 and
+VT-082, and VT-073 (VT-074 with it, same root). It closed VT-070, VT-081 and
+VT-083 as won't-fix (admin is desktop/tablet by design), and moved VT-099 to
+session 8.
+Open now: **0 broken + 4 degraded (VT-077, VT-079, VT-100, VT-119) = 4.**
 
 The real-content row counts VT-096…VT-117. Two of them (VT-096, VT-117) are
 fake-visible and were found in this pass, not real-content only. The real row's
 captures are not part of the crawl and are never baselines.
 
-## Owner questions after round 8
+## Owner questions after round 8 — ANSWERED 2026-09-29
+
+The answers are in `visual-decisions.md` § 7: (1) admin is desktop/tablet only,
+so the phone rows close as won't-fix and the tablet halves are owed; (2) VT-118
+lists sessions through our own `withUser` route, with `freshAge` unchanged; (3)
+VT-100 shows the user's own words, never the composed prompt; (4) VT-073, VT-074,
+VT-077, VT-079 and VT-119 are approved as bug fixes; (5) the cap is raised to 12
+rounds, and VT-099 moves to session 8. The original questions follow.
 
 Round 8 was the last of D9's eight. Of the 14 open rows, 13 wait on one of
 these answers (D7/D12), so they are raised together, once:
@@ -272,6 +284,9 @@ one tile is the only exit.** The rail variant renders no mobile
   - **If yes:** the fixes are layout only (D7-allowed), and the idioms already exist in admin itself: the card-below-`lg` lists on `/admin/users`, `/admin/promo` and analytics.
 
   This is a scope question under D12, so a fix round asks it once, not per finding.
+  **Answered 2026-09-29: desktop and tablet only.** Round 9 closed the phone-only
+  rows (VT-070, VT-081, VT-083) as won't-fix and fixed the tablet halves of
+  VT-072, VT-080 and VT-082. The source comments now say "desktop and tablet".
 
 - **S11 · Model text is not the fake's clean prose: speech, emphasis and markdown break on real replies.**
   **Round 7 (session 7) fixed the two degraded rows, VT-097 and VT-098,** and
@@ -620,7 +635,7 @@ the session itself.
 - Capture: `.visual/crawl/rich/settings-account--phone-sm.png` ("Session is not fresh" + Retry, after VT-030's fix)
 - Source: `requests` (403 `/api/auth/list-sessions`) + reading `node_modules/better-auth/dist/api/routes/session.mjs:344-363`
 - Component: `src/lib/auth/auth.ts` `session` config (no `freshAge`); `src/app/(app)/settings/account/account-form.tsx` (`loadSessions`)
-- Status: open. **D12 (auth/security posture):** the fixes are a `freshAge` choice, or listing sessions through our own `withUser` route instead of the fresh-gated endpoint, or asking for re-authentication. The owner decides; no fix round may pick one.
+- Status: fixed — as the owner chose (2026-09-29): the list comes from our own `GET /api/account/sessions` (`withUser`, `listActiveSessions(userId)` in `lib/auth/sessions.ts`, unexpired rows only, ISO dates); revoking stays on Better Auth's fresh-gated endpoint and `freshAge` is unchanged; `test:account-sessions` (cross-user isolation, in `ci-db-suites.mjs`), `test:route-guard`, `test:2fa` green; EXPLAIN at 200k rows = index scan; round 9
 
 ### Degraded
 
@@ -1130,7 +1145,7 @@ campaign), VT-076 (the select clips everywhere), VT-077 (a data bug) and VT-079
 - Capture: `.visual/crawl/admin/admin-moderation-item--phone-sm.png`, `.visual/crawl/admin/admin-moderation-item--phone.png`
 - Source: visual review (the `overflow` flag shows only the tab nav: the card's `overflow-hidden` hides this from check (a))
 - Component: `src/app/(app)/admin/moderation/[kind]/[id]/page.tsx:134` (the grid), `:101` (the clipping card), `:59` (the "desktop-only" note)
-- Status: open
+- Status: won't fix — admin is desktop/tablet by design (owner, 2026-09-29); every fault here is at phone widths only (tablet and up were already correct)
 
 ### Degraded
 
@@ -1154,7 +1169,7 @@ campaign), VT-076 (the select clips everywhere), VT-077 (a data bug) and VT-079
 - Capture: `.visual/crawl/admin/admin-moderation--tablet.png` (y≈500–545), `.visual/crawl/admin/admin-moderation--phone-sm.png`
 - Source: visual review
 - Component: `src/app/(app)/admin/moderation/page.tsx:50-51` (`ROW_GRID`), `:131` (the clipping card), `:46` (the "desktop-only" note)
-- Status: open
+- Status: fixed — the tablet half: below `lg` the row grid uses tighter tracks (`minmax(160px,1fr) 80 64 minmax(120px,1fr) 88 80`, gap 8), so the row fits 744 px and Top reason keeps ≥ 120 px; desktop tracks unchanged; the phone half is won't fix — admin is desktop/tablet by design (owner, 2026-09-29); round 9
 
 **VT-073 · Promo: the "Studio free first image" campaign shows a false "bug or tamper" alarm**
 - Page: `/admin/promo/studio-first-free` (`admin-promo-campaign`) · state: admin · viewports: all
@@ -1167,7 +1182,7 @@ campaign), VT-076 (the select clips everywhere), VT-077 (a data bug) and VT-079
 - Capture: `.visual/crawl/admin/admin-promo-campaign--laptop.png`, `.visual/crawl/admin/admin-promo-campaign--phone-sm.png`
 - Source: visual review
 - Component: `src/app/(app)/admin/promo/[id]/campaign-detail.tsx:81-85` (the ternary); `src/lib/billing/promo/studio-free-grant.ts:66-72` (the `'{}'` insert)
-- Status: open
+- Status: fixed — `campaign-detail.tsx` parses the stored config with the exhaustive `parseCampaignConfig` (no hand-rolled two-way ternary), so the studio grant's `{}` parses; a system campaign (`studio_first_free`) gets no Edit, since its config has nothing to edit; round 9
 
 **VT-074 · Promo redemptions label a studio free grant "Top-up bonus"**
 - Page: `/admin/promo/studio-first-free` (`admin-promo-campaign`) · state: admin · viewports: all
@@ -1176,7 +1191,7 @@ campaign), VT-076 (the select clips everywhere), VT-077 (a data bug) and VT-079
 - Capture: `.visual/crawl/admin/admin-promo-campaign--laptop.png` (the Redemptions row)
 - Source: visual review
 - Component: `src/app/(app)/admin/promo/[id]/redemptions-panel.tsx:107-112`
-- Status: open
+- Status: fixed — `RedemptionsPanel` takes the campaign `kind` and labels a code-less row with `CAMPAIGN_KIND_LABEL` ("Studio free first image"); same root as VT-073, fixed with it; `redemptions-panel.test.tsx`; round 9
 
 **VT-075 · Char models: backend rows never wrap, so Edit lands off the card, and off the screen at tablet**
 - Page: `/admin/models` (`admin-models`) · state: admin · viewports: phone-sm, phone, tablet (overflow); laptop, desktop (squeeze)
@@ -1241,7 +1256,7 @@ campaign), VT-076 (the select clips everywhere), VT-077 (a data bug) and VT-079
 - Capture: `.visual/crawl/admin/admin-analytics-models-cost--tablet.png` vs `.visual/crawl/admin/admin-analytics-models--tablet.png`
 - Source: visual review (byte compare)
 - Component: `src/app/(app)/admin/analytics/ui.tsx:123-150` (the mobile list), `:161` (the sort links) (**S10**)
-- Status: open
+- Status: fixed — the tablet half: `AnalyticsTable` shows its table (whose headers are the only sort control) from `sm`, not `lg`, so a 744 px tablet can sort; the phone half is won't fix — admin is desktop/tablet by design (owner, 2026-09-29); round 9
 
 **VT-081 · Admin billing: the "Users (last 30 days)" table shows 2 of 7 columns on phones, with no sign it scrolls**
 - Page: `/admin/billing`, `?user=…` (`admin-billing`, `admin-billing-user`) · state: admin · viewports: phone-sm, phone
@@ -1250,7 +1265,7 @@ campaign), VT-076 (the select clips everywhere), VT-077 (a data bug) and VT-079
 - Capture: `.visual/crawl/tiles/admin/admin-billing--phone-sm--02.png`
 - Source: visual review
 - Component: `src/app/(app)/admin/billing/platform-overview.tsx:197` (**S4**, **S10**)
-- Status: open
+- Status: won't fix — admin is desktop/tablet by design (owner, 2026-09-29); the table is clipped only at phone widths
 
 **VT-082 · Promo redemptions table: `min-w-[720px]` hides five columns on phones and WHEN at tablet**
 - Page: `/admin/promo/<id>` (`admin-promo-campaign`) · state: admin · viewports: phone-sm, phone, tablet
@@ -1259,7 +1274,7 @@ campaign), VT-076 (the select clips everywhere), VT-077 (a data bug) and VT-079
 - Capture: `.visual/crawl/admin/admin-promo-campaign--phone-sm.png`, `.visual/crawl/admin/admin-promo-campaign--tablet.png`
 - Source: visual review
 - Component: `src/app/(app)/admin/promo/[id]/redemptions-panel.tsx:89-90` (**S4**, **S10**)
-- Status: open
+- Status: fixed — the tablet half: the redemptions table's floor is 560 px, not 720 (its panel is ~630 px at 744), with tighter cells and nowrap dates, so WHEN shows; `codes-panel.tsx` gets the same floor (640→560); the phone half is won't fix — admin is desktop/tablet by design (owner, 2026-09-29); round 9
 
 **VT-083 · Prompts index: Acceptance, Invalid output, Last edited and "Manage →" are hidden on phones**
 - Page: `/admin/prompts` (`admin-prompts`) · state: admin · viewports: phone-sm, phone
@@ -1268,7 +1283,7 @@ campaign), VT-076 (the select clips everywhere), VT-077 (a data bug) and VT-079
 - Capture: `.visual/crawl/admin/admin-prompts--phone-sm.png`
 - Source: visual review
 - Component: `src/app/(app)/admin/prompts/page.tsx:39-40` (**S4**, **S10**)
-- Status: open
+- Status: won't fix — admin is desktop/tablet by design (owner, 2026-09-29); the columns are hidden only at phone widths
 
 **VT-084 · Flow playground: an unloadable image catalog renders an empty Image-model select (latent)**
 - Page: `/admin/prompts/flows`, "Image chain" tab · state: any admin · viewports: all
@@ -1461,7 +1476,7 @@ what make the fake crawl show the same faults.
 - Source: visual review
 - Component: `src/app/chats/[id]/chat-header.tsx:317-328`, `persona-picker.tsx:74-87` (systemic **S2**)
 - Seed change: a chat owned by a fixture user with 0 personas (e.g. give `visual-empty` one character and one chat, or drop Wren's active flag on a second rich chat).
-- Status: open
+- Status: moved to 8 — the collapsed header is a scrolled state, which the crawl never captures; session 8's chat flow spec owns it (owner, 2026-09-29)
 
 **VT-100 · Private image viewer: "made with" shows the machine-composed provider prompt, and "Reuse this prompt" pastes it into Studio**
 - Page: `/images/<ref>` (all three real rows) · state: real · viewports: all
