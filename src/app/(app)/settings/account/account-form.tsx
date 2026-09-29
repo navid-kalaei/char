@@ -248,11 +248,22 @@ export function AccountForm({
         title="Active sessions"
         description="Everywhere you're currently signed in. Revoke any session you don't recognize."
       >
+        {/* A failed list is its own state, never an endless "Loading…"
+            (fragility rule 13); a failed REVOKE keeps the loaded list below. */}
         {sessionsError ? (
-          <p className="text-sm text-destructive">{sessionsError}</p>
+          <div role="alert" className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="text-sm text-destructive">{sessionsError}</span>
+            {sessions === null ? (
+              <Button type="button" variant="outline" size="sm" onClick={() => void loadSessions()}>
+                Retry
+              </Button>
+            ) : null}
+          </div>
         ) : null}
         {sessions === null ? (
-          <p className="text-sm text-muted-foreground">Loading sessions…</p>
+          sessionsError ? null : (
+            <p className="text-sm text-muted-foreground">Loading sessions…</p>
+          )
         ) : sessions.length === 0 ? (
           <p className="text-sm text-muted-foreground">No active sessions.</p>
         ) : (
