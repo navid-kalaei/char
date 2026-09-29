@@ -1113,14 +1113,14 @@ depends on someone remembering this list.
 | 9 | ~~Generated images are the 1×1 fake PNG~~ — **done** (session 4a): real-shaped flat-colour PNGs, a shape mix in the seed. | 4a | §4.2 |
 | 10 | ~~The crawl pins the browser clock~~ — **done** (5a) in the `capture.ts` fixture, plus `timezoneId: 'UTC'` in the config; the crawl reseeds in its own setup. Still open for 8: flows run after the crawl, or reseed first. | 5a (and 8 for flow ordering) | §4.4 |
 | 11 | Presence may become deterministic: under the display clock, a user touched after the instant reads "online". Purge the fixtures' `session` rows and sign every account in before capture; if the dot, the last-active cell and the "N active" count then hold across two crawls, retire §5's presence mask. | 5a | §5 |
-| 12 | Discover's "Trending now" shelf renders its stable EMPTY state: it needs chat usage on a published card by ≥2 users within 3 days of the instant, and the fixtures have none. **4a left it empty:** the empty state is deterministic, and populating it means seeding a second user's chats on the published card. Seed it only if 6a wants a populated baseline. **6a (guest) wants it, together with a fuller public catalog:** the Discover baselines show ONE card, which also hid VT-005, and the 84-char `LONG_NAME` character is private, so no public page is ever captured with it. It's proposed as systemic cause S3 in `visual-triage.md`; the seed change is fix-round work. | 7 (seed) | §4.3 |
+| 12 | Discover's "Trending now" shelf renders its stable EMPTY state: it needs chat usage on a published card by ≥2 users within 3 days of the instant, and the fixtures have none. **4a left it empty:** the empty state is deterministic, and populating it means seeding a second user's chats on the published card. Seed it only if 6a wants a populated baseline. **6a (guest) wants it, together with a fuller public catalog:** the Discover baselines show ONE card, which also hid VT-005, and the 84-char `LONG_NAME` character is private, so no public page is ever captured with it. It's proposed as systemic cause S3 in `visual-triage.md`; the seed change is fix-round work. **6a (rich) widens S3:** in rich, the long-name character also never reaches a chat header, `/chats`, the cast Ready card, the usage log or a filter, because it has no chat, cast membership or usage. No lore is attached to any character, the fixture model isn't in the image roster, and no pending image tile exists. The list is in `visual-triage.md` S3. | 7 (seed) | §4.3 |
 | 13 | Still on the real clock with no fixture rows behind them, so they cannot drift today: the flow-playground "stale" label (`flow-playground.ts:541`, shared with the poll route), and the promo outstanding/active columns (`promo.ts`, `promo-admin.ts`, `wallet-analytics.ts:340`). Since 4a the fixtures do hold one promo row, visual-rich's studio grant, but with no expiry and nothing remaining, so these reads still cannot drift. A session that seeds flow runs moves the playground label behind a `now` parameter first. Promo is billing logic (D7): `promo.ts`'s offer/grant reads share the predicate the money path applies, so moving them is an escalation, not a default. | whoever seeds them | §4.4 |
 | 14 | ~~A signed-in browser writes `analytics_event` rows as it crawls~~ — **done** (5a): the capture fixture answers the beacon locally, and the setup/teardown row check fails the run if `analytics_event` moves. Flow specs (8) that use `capture.ts` inherit it. | 5a | §4.4 |
 | 15 | Another `stripe listen` on the machine (a developer's, forwarding to the dev server on :3000) also receives every test event a flow's top-up emits. The dev server then writes `webhook_event` rows for a user id the dev DB never had, and `test:db-residue` goes red on the DEV database. Session 4b hit this twice and removed its own 6 rows, scoped by user id. `warnOtherStripeListeners()` now warns. A session that funds through the stripe rail runs `npm run test:db-residue` against the dev DB afterwards and removes only rows keyed to its own flow users' ids. | 6b, 8 | §4.3 |
 | 16 | ~~Verify `hasTouch: true` makes `(pointer: coarse)` match~~ — **done** (5a): `hydration.spec.ts` asserts it true on phone-sm, phone, tablet and laptop, false on desktop, on every crawl. | 5a | §1 |
 | 17 | The two funding rails render `/settings/billing/payments` differently: only the stripe rail writes a `payment_topup` row. Any flow capture that shows the payments record pins `rail: "direct"`, the only rail CI can run. Local and CI baselines then agree. | 8, 9a | §4.3 |
-| 18 | **Harness defect, found by 5b's check (c):** `/settings/account` (rich and empty, all 5 viewports) captures the red "session is not fresh" error instead of the sessions list. `GET /api/auth/list-sessions` returns 403: Better Auth's `freshSessionMiddleware` rejects a session whose `createdAt` is older than `freshAge` on the REAL clock, and 5a's global setup restamps `createdAt` to the anchor (2026-09-05). Fix in `global-setup.ts`: restamp `updatedAt` only (the admin "Last seen" pin), leave `createdAt` real, and mask the list's "Signed in <createdAt>" line (`data-visual="volatile"`, §5 proof bar). Never set `freshAge: 0` on the visual server: that is auth posture (D12). | 6a / 7 | §4.4.1, §5 |
-| 19 | `rich/chat-vischatabzzz` at phone-sm differed between crawls 1 and 2: the transcript's initial scroll-to-bottom stopped ~70 px short of the last reply's action row (›, ↻) in one run and reached it in the other. It is a race in the chat room's own scroll pinning (content grows after the scroll), so a user can see it too. Triage it as a product finding (6a), not a mask. | 6a | §4.4.1 |
+| 18 | **Harness defect, found by 5b's check (c):** `/settings/account` (rich and empty, all 5 viewports) captures the red "session is not fresh" error instead of the sessions list. `GET /api/auth/list-sessions` returns 403: Better Auth's `freshSessionMiddleware` rejects a session whose `createdAt` is older than `freshAge` on the REAL clock, and 5a's global setup restamps `createdAt` to the anchor (2026-09-05). Fix in `global-setup.ts`: restamp `updatedAt` only (the admin "Last seen" pin), leave `createdAt` real, and mask the list's "Signed in <createdAt>" line (`data-visual="volatile"`, §5 proof bar). Never set `freshAge: 0` on the visual server: that is auth posture (D12). **6a (rich):** still open, and it hides a real product fault: on a failed `listSessions()` the card shows the raw error AND "Loading sessions…" forever (VT-030). Fix the harness and the product separately. | 6a / 7 | §4.4.1, §5 |
+| 19 | `rich/chat-vischatabzzz` at phone-sm differed between crawls 1 and 2: the transcript's initial scroll-to-bottom stopped ~70 px short of the last reply's action row (›, ↻) in one run and reached it in the other. It is a race in the chat room's own scroll pinning (content grows after the scroll), so a user can see it too. Triage it as a product finding (6a), not a mask. **6a (rich): triaged as VT-031** (degraded). In the 6a crawl the last reply's action row was hidden at phone-sm on `chat-latest` and `chat-vischataazzz`, the long thread. | 6a | §4.4.1 |
 | 20 | `rich/studio-visstudabzzz` at phone-sm: the ✓ count pills on the session's image strip re-raster about 1 px differently between runs (max 185/255 on ~1.1 k px, edges only). This is the same "not bit-stable" class as §4.4.1's WebP thumbnails. 9a's tolerance absorbs it or masks the pills. | 9a | §4.4.1 |
 | 21 | Intermittent: in crawl 3 (not 1 or 2), `guest/character-comments-new` at phone-sm fired **534** `GET /api/auth/get-session` requests, every one `net::ERR_ABORTED`, inside one capture that still went network-quiet. A guest client re-requesting the session in a tight loop would be a real bug (load, battery) on a public page. Reproduce by re-running `-- --grep "guest character-comments-new" --project=phone-sm --no-deps` several times and watching the row's `requests`; then find the loop (a session hook remounting under the `?comments=new` sheet is the first suspect). **6a (guest): not reproduced.** It happened in 0 of 27 loads: the 5 captures of the 6a crawl, 12 plain guest loads at phone-sm, and 10 that repeated the capture's eager-image flip and full-page screenshot. Each load made exactly 1 `get-session` request, and none failed. It is left open as intermittent. If it reappears in a crawl, capture the row's `requests` and the server log together. | whoever sees it again | §4.4.2 |
 
@@ -1628,5 +1628,60 @@ needed for the boot (§4.2); the container runs with `--ipc=host` (§6).
 - Triage `rich` next, and continue IDs at **VT-016**. Update the counts table and S1–S3, adding to them rather than duplicating.
 - Check S1 and S2 in the signed-in groups. S1's signed-in branch uses the `68px` literal, which should hold, but verify it at tablet, where `character-hero-ctas` uses `sm:bottom-[84px]`. S2's `min-w-0` idiom is likely elsewhere.
 - Rule of thumb from this group: at 360 px, look for each page's primary action. A fixed bar under another fixed bar trips no check (H-2).
+
+**Money.** $0: fakes only, no Stripe call, no provider spend.
+
+### 2026-09-28 · session 6a (rich) — triage of the rich group
+
+**Landed.**
+- `docs/testing/visual-triage.md` gains the dated rich section, **VT-016…VT-055**: 1 broken, 17 degraded, 22 cosmetic. It also has a "checked and clean" list.
+- The doc's systemic causes are rewritten across both groups:
+  - S1 widened (the tab-bar height is re-typed at 8 sites: `68px` ×3, `64px` ×4, the footer's `72px`);
+  - S2 widened (9 findings: a non-shrinking sibling starving `truncate` text);
+  - S3 widened (the rich fixture gaps);
+  - new: S4 (scrolling tab rows with no affordance, 3), S5 (`RailShell` below `lg` gives no chrome and no bounded height, 2), S6 (touch assumed from width, 4).
+- Harness notes H-5…H-10 are added. The counts table now reads 480 captures; 3 broken, 22 degraded, 30 cosmetic.
+- Open items 12, 18 and 19 are annotated.
+- Ticked: `rich` in 6a's group checklist. "6a." in the tracker stays unticked, because empty and admin are left.
+- No product, harness or seed code changed. This session is review only.
+
+**Measured.**
+- **Crawl:** `npm run test:visual:crawl -- --grep "rich "` ran the whole crawl (H-7: `--grep` doesn't filter dependency projects, and dropping `--no-deps` is what keeps `/inbox` last). 727 passed and 8 skipped in 33.2 min, the warm-up took 629 s, and the side-effect check was unchanged.
+  - Rich is **365 captures** (73 × 5).
+  - It was not an unfiltered run, so `crawl-prev/` was not rotated.
+- **Machine flags (rich):** 54 captures: 4 `overflow`, 43 `targets`, 10 `console`, 5 `requests`, and 0 `overlay`/`navigation`. Identical to 5b's. All were confirmed against their PNGs. The false positives are H-8 (labelled checkboxes, a clipped `row-name`) and H-9 (Stripe's iframe CSP).
+- **Stability:** 362 of 365 rich PNGs are byte-identical to the previous crawl.
+  - `studio@laptop` and `@desktop`: the known WebP class, AE 0.6.
+  - `chat-vischatabzzz@phone-sm`: the item-19 scroll race reproduced on a third chat, now VT-031.
+- **Only one broken finding, and it was invisible to every check:** VT-016, the Name input squeezed to ~45 px. 13 of the 17 degraded findings were found only by visual review (the other 4: VT-019, VT-030, VT-032, VT-033). S2 alone accounts for 7 of the 18 broken+degraded findings.
+
+**Assumptions (decided, not asked).**
+- **Review method.** Four parallel reviewer subagents split the 73 page-states by area. They read a frozen copy of the captures (`.visual/6a-snap`, since deleted), because the fresh crawl was rewriting `crawl/` underneath them. The session itself then re-checked every broken and degraded finding against its PNG, and against the source where a cause was named. Cosmetic findings were spot-checked (VT-043, VT-051), not each re-verified.
+- **Severity calls:**
+  - VT-020 is degraded, not broken as proposed: the "Runs on …" line still tells the models apart.
+  - VT-036 is cosmetic, not degraded: nothing clips today.
+  - VT-017 is degraded: Back still works.
+  - The labelled-checkbox `targets` flags are not findings (H-8). The checkbox shrink is VT-035.
+- **VT-030** (the account sessions card) is filed as a product finding, even though the harness (item 18) triggers it. The render path is real, and any `listSessions()` failure hits it.
+- **VT-037** (the condensed notice on a 5-message chat) is filed as cosmetic "needs a probe". Running the probe would mean booting a second server during the crawl (forbidden) or after it (a second 10-min warm-up), for a question that is about prompt composition, not layout. If it reproduces on a real model, it belongs to the prompt:ab process (CLAUDE.md), not a fix round.
+- **Documented deferrals and design trade-offs** are logged cosmetic, with the question stated: VT-049 (a `ponytail:` deferral), VT-050 (full-bleed crop intent), VT-053 (masonry order).
+
+**Discrepancies (code beats docs and brief).**
+- The prompt says "filtered to your state". For rich, that filter can't keep `/inbox` last without running every dependency (H-7).
+- **Tiles are crops of the full-page PNG** (`capture.ts:184-196`), not scrolled viewport screenshots (H-5). Fixed and sticky chrome appears only in tile 01. §4.4.1 says "viewport-height tiles", which is accurate. The session's reviewer brief had wrongly assumed scrolled tiles, and two reviewers proved it pixel-for-pixel (`compare -metric AE` = 0).
+- `capture.ts`'s tile scale is wrong on a page that overflows sideways (H-6), so `report.json`'s `height` for those rows is inflated (e.g. `idea-cast@phone-sm` reports 1729).
+- The brief lists "the maximum-length fixture character on … the chat header and the cast Ready card". In rich it can't be seen there: `LONG_NAME` has no chat and no cast membership (S3).
+
+**Environment.**
+- The first crawl attempt failed in warm-up: `GET /admin/analytics/models` timed out twice at 180 s. The Mac had ~10 GB held by another `next-server` on :3002, which is not this program's and was left alone, plus the 8 GB Colima VM.
+- The retry was clean.
+- Nothing listens on :3210, and the scratch snapshot and `/tmp` images are removed.
+
+**Next session must know.**
+- Triage `empty` next, and continue IDs at **VT-056**. Update the counts table and S1–S6 by adding to them.
+- For empty, check each page for a real empty state (rules 7 and 13). VT-030's "error + endless loading" shape is the pattern to look for.
+- S2 is the biggest root. Grep `shrink-0` siblings of `truncate` in the empty/admin pages rather than wait for a capture.
+- Use `--grep "empty "` with `--no-deps`: empty has no `/inbox`-last constraint. It still pays the full warm-up (H-7).
+- For fix rounds (7): VT-016 is the only broken finding in rich. S2, S4, S5 and S1 are the roots that clear the most findings per edit. H-5/H-6/H-8/H-9/H-10 are harness fixes that 9a should land before accepting baselines.
 
 **Money.** $0: fakes only, no Stripe call, no provider spend.

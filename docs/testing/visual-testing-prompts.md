@@ -992,9 +992,9 @@ single triage doc the fix rounds work from.
 The group for THIS session is the next unchecked one below. Tick it in THIS
 list in visual-testing-prompts.md when done:
 - [x] guest: Public pages in the guest shell, plus Auth/entry pages. (2026-09-28)
-- [ ] rich: Public pages in the signed-in shell, plus Chats, Studio and the
+- [x] rich: Public pages in the signed-in shell, plus Chats, Studio and the
       signed-in app (characters, ideas, images, favorites, inbox, personas,
-      lorebooks, settings).
+      lorebooks, settings). (2026-09-28)
 - [ ] empty: the same signed-in groups for visual-empty.
 - [ ] admin: every /admin page.
 
