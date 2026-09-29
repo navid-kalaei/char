@@ -275,8 +275,8 @@ export function BillingForm({
         ) : (
           <ul className="divide-y text-sm">
             {ledgerData.entries.map((e) => (
-              <li key={e.id} className="flex items-center justify-between py-2">
-                <span className="text-muted-foreground">
+              <li key={e.id} className="flex items-center justify-between gap-3 py-2">
+                <span className="min-w-0 text-muted-foreground">
                   {new Date(e.createdAt).toLocaleString()} ·{" "}
                   <span>{ledgerEntryLabel(e)}</span>
                 </span>

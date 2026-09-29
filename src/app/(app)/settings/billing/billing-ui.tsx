@@ -43,10 +43,14 @@ export function usdFine(n: number): string {
   return `${sign}$${abs.toFixed(digits)}`;
 }
 
-/** `+$5.00` / `−$0.0043` with the ledger's sign colouring. */
+/** `+$5.00` / `−$0.0043` with the ledger's sign colouring. One unbreakable
+ *  token that never gives up width: beside a two-word label ("Studio reply")
+ *  on a phone, the sign wrapped away from its figure (VT-101). */
 export function SignedAmount({ amountUsd }: { amountUsd: number }) {
   return (
-    <span className={`tabular-nums ${amountUsd >= 0 ? "text-success" : "text-foreground"}`}>
+    <span
+      className={`shrink-0 whitespace-nowrap tabular-nums ${amountUsd >= 0 ? "text-success" : "text-foreground"}`}
+    >
       {amountUsd >= 0 ? "+" : "−"}
       {usdFine(Math.abs(amountUsd)).replace("−", "")}
     </span>

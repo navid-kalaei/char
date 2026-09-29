@@ -89,7 +89,8 @@ function CellEvents({ day, category }: { day: string; category: SpendCategory })
               <span className="text-muted-foreground">
                 {new Date(e.createdAt).toLocaleTimeString()} · {ledgerEntryLabel(e)}
               </span>
-              <span className="tabular-nums">{usdFine(e.amountUsd)}</span>
+              {/* nowrap: usdFine's "−" must not wrap away from its figure (VT-101). */}
+              <span className="shrink-0 whitespace-nowrap tabular-nums">{usdFine(e.amountUsd)}</span>
             </button>
             {isOpen && details.length > 0 ? (
               <dl className="mb-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 rounded bg-muted/40 px-2 py-1.5">
