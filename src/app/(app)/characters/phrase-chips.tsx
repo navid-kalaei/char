@@ -34,8 +34,13 @@ export function PhraseChips({
     onChange([...value, s]);
   }
 
+  // The label heads the group, above its chips: the chips sit above their
+  // input, so with only the input's placeholder to name a list, each group's
+  // chips read as belonging to the input BEFORE them (VT-102) — and a full
+  // list's placeholder ("Up to 12") names nothing at all.
   return (
     <div className="flex flex-col gap-2">
+      <span aria-hidden className="text-xs font-medium text-muted-foreground">{label}</span>
       {value.length > 0 ? (
         <ul aria-label={label} className="flex flex-wrap gap-1.5">
           {value.map((item) => (
