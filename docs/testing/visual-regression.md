@@ -941,6 +941,7 @@ npm run test:visual:crawl -- --grep chat-core --no-deps --project=desktop:flows
   - `hold(match, method = "POST")` intercepts in the browser and never answers, which gives the in-flight state. Held requests don't count against network quiet.
   - `release()` aborts every held request. The failure it causes is usually the next state. Always call it in `finally`.
 - **Image wait cap.** `loadImages` now gives up after 15 s and fails, naming any connected `<img>` still loading. An `<img>` React detaches mid-load fires neither `load` nor `error`, and the uncapped wait could hang a test until its timeout. This applies to the crawl too.
+- **Flow-user setup** (`tests/visual/flows/flow-users.ts`, chat panels): `signInAs` (the user's cookies plus `char_consent`), and `createCharacter` / `newChat` through the real routes. The character carries a flat-colour portrait (VT-120). Import it; never copy it into a spec. A module under `flows/` that isn't `*.spec.ts` is never collected as a test.
 - **Stripe.** Global setup boots the server with `visualStripeWebhookSecret()`, so `fundUser`'s stripe rail can credit. It is undefined, and harmless, when no CLI or key is present.
 - **Fixtures are read-only, and proven so** (chat core, 2026-09-29):
   - the global teardown's side-effect snapshot was unchanged after every flow run (flow users are wiped in each test's `finally`, which takes their ledger, usage, sessions and analytics rows with them);
@@ -2432,3 +2433,47 @@ Harness change made outside the program, at the round boundary after session 7. 
 - **Never pipe a Playwright run into `head`**: SIGPIPE killed a run mid-test ("Channel closed"). Log to a file under `.visual/logs/` instead.
 - **Keep one foreground call under the 600 s tool cap** by splitting the viewports across calls. A `timeout`-killed run leaves the visual server orphaned on :3210, so kill its process group before the next boot.
 - `POST /api/characters/<ref>/chats {"action":"new"}` reuses an untouched draft chat, so create the "fresh" chat after the played one gets its turns.
+
+### 2026-09-29 · session 8 (chat panels) — the second flow spec
+
+**Landed.**
+- **`tests/visual/flows/chat-panels.spec.ts`**: 13 states in 2 tests per viewport (the fixture hero chat, read-only; a funded flow user), 63 captures. The state table is at the top of the spec:
+  - fixture: `zen` (Ctrl+.), `zen-cinematic` (the strip's toggle), `sheet` (bottom sheet below lg, the overlay slot at laptop, the reflowed slot at desktop), `memory` (the drawer with Remember / Set scene), `context` (⋯ → Context…), `history` (the menu with "+ New chat", never clicked), `context-failed` (every `POST /api/tokens/context` aborted from page load → "Couldn’t load…" + Retry);
+  - flow user: `art-header` (below lg; a user-set scene puts the scene chip on the title line at tablet and phone), `image-mode` (✨ → the wand derives for real), `image-result` (a real fake-image batch of 3; at lg+ the filmstrip reads ✨ · 2 thumbs · +1), `image-pending` (`POST /api/images` held: a pending tile in a second card and in the filmstrip), `notices` (a real rename pins the chat to v1, plus a stored summary → "+1 more"), `notices-expanded`.
+- **`tests/visual/flows/flow-users.ts`**: chat-core's flow-user helpers (`signInAs`, `ok`, `createCharacter`, `newChat`), moved out so both specs share one copy (§4.4.3). chat-core imports them, with no behaviour change. It was re-run at desktop: 3/3 passed, and its desktop PNGs were byte-identical apart from `base` and `message-menu` (28 px, at most 3/255, the portrait strip's H-28 cells).
+- **Triage:** filed VT-123 and VT-124 (degraded) and VT-125 (cosmetic). The open count is now 5 (VT-099, VT-120, VT-121, VT-123, VT-124).
+
+**Measured.**
+- Green at all five viewports: 10/10 tests in one foreground call (3.0 min, and 3.1 min for the second run), plus two earlier runs while writing it.
+- **Two runs: 61 of 63 PNGs byte-identical.** `image-result--desktop` (77 px, at most 2/255, inside a freshly rendered result image) and `art-header--phone` (3 px, at most 3/255). An earlier run pair differed on `image-result--laptop` instead (the filmstrip thumbs). All are H-28's decode class.
+- Contact sheet: "Flows: 118 captures · 22 flagged (targets 22)". This flow's 12 are VT-123 (6), VT-124 and H-27/H-8 recurrences. There are no console, overflow, request or navigation flags.
+- **Fixtures unchanged:**
+  - the side-effect snapshot matched after every run;
+  - `.visual/dump.sh` gave 413 rows before and after a full run (whose global setup reseeded with "nothing to create"), differing only in `visual-rich.lastActiveAt`;
+  - no dump row carries today's real clock apart from that one;
+  - `test:db-residue` was green on `char_visual` and on the dev database.
+
+**Money.** Stripe test mode only: **17 top-ups × $2 = $34** (`pm_card_visa`, the exact-amount path). That was 16 for this flow's funded test across its runs (including the one that failed after funding), plus 1 for the chat-core check. No real provider spend: fake inference and fake images, and the rich states never reached a paid route.
+
+**Left.** Eight flows remain: studio, ideas/creator, images, community, lists, navigation & shells, auth & onboarding, billing. VT-099, VT-120, VT-121, VT-123 and VT-124 are open for a fix round.
+
+**States I could not pin deterministically.** None was left out. Two were reached indirectly:
+- **"The filmstrip with its +N overflow tile"** is pinned in `image-result` and `image-pending` at laptop and desktop (✨ · [pending] · 2 thumbs · +1), not as its own state. The fixture hero chat's "+25" strip is already a crawl capture.
+- **The summary notice** has no route that writes it, and a real one needs a thread past the context budget. The flow writes `chat.summary` on the flow user's own chat (`storeSummary`, scoped by `user_id` and `short_id`). Everything else in that state is real server work.
+
+**Assumptions (decided, not asked).**
+- The flow tag is `panfund<i>` (i = the viewport index), like chat-core's.
+- The rich states use the hero thread (`privateUrls.chats[0]`), because its character carries the 26 fixture images. That gives the filmstrip "+25" and the art header its gallery pill.
+- Image mode runs on the flow user only. Entering it auto-starts the wand, a metered task, so it would spend from visual-rich.
+- `char.image.count=3` is set with `addInitScript` so that one real batch yields 3 images, which is enough for a "+1" in the filmstrip.
+- The context popover opens through ⋯ → "Context…" at every viewport, because the hint-line readout is `hidden` below `sm`.
+- Below lg the sheet opens from the "About" pill, because the art header's name door has an inert twin in its collapsed bar.
+- The wand's first-hit compile gets a 60 s wait. A cold phone-sm run once needed more than the default 5 s.
+
+**Discrepancies (code beats docs).** None found. The prompt's "the reflow at xl" holds: desktop (1440) reflows the transcript left of the sheet, and laptop (1180) overlays it (L2).
+
+**Next session must know.**
+- New specs import `./flow-users.ts` for sign-in and character/chat setup.
+- The rich hero chat shows "Older scenes are condensed into memory" (VT-037), so every fixture state here carries that strip. It isn't this flow's state.
+- A run of all five viewports for this flow fits one foreground call (about 3 min plus 1 min of setup).
+

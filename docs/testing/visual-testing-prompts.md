@@ -1433,7 +1433,7 @@ FLOWS (tick the one you finish in THIS list, in visual-testing-prompts.md)
       · the composer hint with and without char.chat.sentOnce;
       · the opening picker and starters (a new chat on a flow user);
       · a long thread scrolled mid-way.
-- [ ] chat panels: a fixture chat. States:
+- [x] chat panels: a fixture chat. States: (2026-09-29)
       · zen mode and cinematic zen (Ctrl/⌘+.);
       · the character sheet: a bottom sheet below lg, the slot at lg, the
         reflow at xl;

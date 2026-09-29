@@ -29,8 +29,8 @@ section. 6b and 8 append their own sections.
 | empty | 2026-09-28 | 105 | 0 | 3 | 11 | 0 |
 | admin | 2026-09-28 | 135 | 1 | 15 | 10 | 0 |
 | real (6b) | 2026-09-29 | 80 (+30 scrolled) | 1 | 7 | 14 | 1 |
-| flows (8) | 2026-09-29 | 55 (chat core) | 0 | 2 | 1 | 2 |
-| **total** | | **855** | **6** | **50** | **66** | **3** |
+| flows (8) | 2026-09-29 | 118 (chat core 55, chat panels 63) | 0 | 4 | 2 | 4 |
+| **total** | | **918** | **6** | **52** | **67** | **5** |
 
 The severity columns count every finding ever filed; **open** subtracts the
 fixed and won't-fix ones. Fix round 1 (session 7, 2026-09-28) fixed VT-001,
@@ -68,6 +68,9 @@ Session 8's chat-core flow (2026-09-29) pinned VT-099. It was always open
 (degraded), but it sat outside the open column while it waited for a capture;
 it is counted now. The flow also filed VT-120 and VT-121 (degraded) and VT-122
 (cosmetic). Open now: **0 broken + 3 degraded = 3** (VT-099, VT-120, VT-121).
+The chat-panels flow (session 8, 2026-09-29) filed VT-123 and VT-124
+(degraded) and VT-125 (cosmetic). Open now: **0 broken + 5 degraded = 5**
+(VT-099, VT-120, VT-121, VT-123, VT-124).
 
 The real-content row counts VT-096…VT-117. Two of them (VT-096, VT-117) are
 fake-visible and were found in this pass, not real-content only. The real row's
@@ -1746,3 +1749,42 @@ Captures: `.visual/flows/chat-core/<state>--<viewport>.png`, 55 of them (11 stat
   - `base--laptop` differed by at most 3/255 on 28 px, in the portrait panel's thumbnail strip (the §4.4.1 WebP class);
   - `typing--phone-sm` differed by at most 2/255 on 4 px, at the frozen send-button spinner.
   9a's tolerance absorbs both.
+
+
+## 2026-09-29 · session 8 — flow: chat panels
+
+Captures: `.visual/flows/chat-panels/<state>--<viewport>.png`, 63 of them (13 states; `art-header` is below-`lg` only, so 12 × 5 + 3). The state inventory is the table at the top of `tests/visual/flows/chat-panels.spec.ts`. Machine checks flagged 12 captures, all `targets`: VT-123 (6), VT-124 (4 of the `sheet` rows) and harness recurrences (the rest, below). No console, overflow, request or navigation flags. The aborted context probe and the aborted image POST are dropped per shot by `expectFailed`.
+
+### Degraded
+
+**VT-123 · The chat scene chip is a ~16 px touch target**
+- Page: the chat room with a tracked scene · state: flow user (a user-set scene) · viewports: tablet (the art header's title line), laptop (under the desktop header's title chip)
+- Severity: **degraded** (the S6 class: caption-sized touch targets)
+- What: `SceneChip` is 11 px text in a `rounded-full` button with no padding or min-height, and it sits right under the 44 px history chip / "+" (laptop) or beside the history trigger (tablet). Check (e) flags it on every laptop flow-user capture (`image-mode`, `image-result`, `image-pending`, `notices`, `notices-expanded`) and on `image-pending--tablet`. 6b saw the same element on a real chat and noted it under VT-032, but VT-032 was already fixed for the history triggers only, and the fake-backed crawl never renders a scene. This flow is the first fake-backed capture of it.
+- Capture: `image-result--laptop.png` (under "Untitled chat"), `image-pending--tablet.png`
+- Source: machine check (e) · Component: `src/app/chats/[id]/chat-header.tsx:444-457` (`SceneChip`). The fix is the VT-032 idiom, `pointer-coarse:min-h-6` (or `-my-2 min-h-11` with a hit box that doesn't grow the row).
+- Status: open
+
+**VT-124 · The character sheet's footer and origin-idea links are caption-sized touch targets**
+- Page: the chat room's character sheet · state: rich · viewports: phone-sm, phone, tablet, laptop (every touch viewport)
+- Severity: **degraded** (S6 class)
+- What: the sheet's "Open in editor →" footer link is `text-xs` with no padding (about 16 px tall), and it sits beside "Full details & prompt fields". At tablet, the origin-idea block's "Make more from this idea →" and "Edit idea" links are flagged too (adjacent, text-sized). The sheet is where touch users read the character, so these are its only exits.
+- Capture: `sheet--tablet.png` (the footer and the "ORIGINAL IDEA" row), `sheet--phone-sm.png`
+- Source: machine check (e) · Component: `src/app/chats/[id]/character-sheet.tsx:201-209` (footer), `src/components/creator/origin-idea.tsx` (the two links)
+- Status: open
+
+### Cosmetic
+
+**VT-125 · After image mode, the composer clips its wrapped placeholder to one line**
+- Page: the chat room · state: flow user · viewports: phone-sm, phone (where "Message <name>…" wraps)
+- What: leaving image mode remounts the composer's `<Textarea>`, but the auto-grow effect runs only on `[draft]`, so the new element keeps its one-row height. At phone widths the placeholder wraps, and its second line ("Salt Road…") is cut in half until the user types. A fresh load of the same room grows it correctly (`notices--phone-sm.png`).
+- Capture: `image-result--phone-sm.png`, `image-pending--phone.png` (the composer at the bottom)
+- Source: visual review · Component: `src/app/chats/[id]/chat-panel.tsx:763-768` (the auto-grow effect; it also needs `image.active` in its deps, or a ref callback that sizes on mount)
+- Status: open
+
+### Recurs (existing IDs and harness notes)
+
+- **H-27 (targets under an overlay).** `sheet` at phone and tablet flags the message rows' `row-name` buttons and the context readout behind the bottom sheet's backdrop. At laptop the sheet is the non-modal `lg` overlay (L2 by design), and the readout it covers is flagged against the sheet's own footer link. Neither can be tapped while the sheet is open.
+- **H-8 (clipped `row-name`).** `history` at phone-sm and phone flags the topmost message's `row-name`, which is scrolled under the art header.
+- **VT-122.** The coachmark shows on every first-visit capture here too (`art-header`, `zen` at phones).
+- **H-28 (raster noise), two more cells.** Of 63 captures, 61 were byte-identical across two back-to-back runs. `image-result--desktop` differed by at most 2/255 on 77 px, inside the first freshly rendered result image. `art-header--phone` differed by at most 3/255 on 3 px. A third run pair showed `image-result--laptop` (at most 2/255 on 54 px, in the filmstrip thumbs) instead. All are the §4.4.1 decode class, and 9a's tolerance absorbs them.
