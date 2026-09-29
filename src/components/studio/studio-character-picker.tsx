@@ -69,7 +69,7 @@ export function StudioCharacterPicker({
         aria-expanded={open}
         aria-label={`Choose character — current: ${current.name}`}
         className={cn(
-          "flex min-w-0 items-center gap-2 font-semibold transition-colors",
+          "flex max-w-full min-w-0 items-center gap-2 font-semibold transition-colors",
           bare
             ? "min-h-11 gap-2.5 text-sm hover:text-foreground"
             : "min-h-9 rounded-lg border bg-card px-2.5 py-1.5 text-[13px] hover:bg-accent pointer-coarse:min-h-11",
