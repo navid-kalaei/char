@@ -4,8 +4,9 @@
 //      against it, so there is one boot);
 //   3. sign each account in once → .visual/auth/<state>.json, every one
 //      carrying char_consent=1 (D8);
-//   4. warm every crawl route (next dev compiles on first hit) and settle the
-//      side effects a first visit has, so no capture depends on crawl order;
+//   4. warm every crawl route this run captures (next dev compiles on first hit;
+//      a --grep run warms only its matches) and settle the side effects a first
+//      visit has, so no capture depends on crawl order;
 //   5. snapshot the rows a crawl must NOT write; the teardown re-reads them and
 //      fails the run if any moved (analytics beacons, view counts, the wallet).
 // The teardown also compiles the captures' machine-check rows into
@@ -34,6 +35,35 @@ function isFilteredRun(argv: readonly string[]): boolean {
   return argv.some((a) =>
     /^(-g|--grep|--grep-invert|--project|--last-failed|--only-changed)(=|$)/.test(a),
   );
+}
+
+/** The CLI's --grep / --grep-invert as a predicate over a test title, so a
+ *  `--no-deps` filtered crawl warms only the pages it will capture. Playwright matches the
+ *  full title (`crawl.spec.ts <state> <state> <row>`); a pattern that also names
+ *  a project matches nothing here, and those pages compile on first capture. */
+export function titleFilter(argv: readonly string[]): (title: string) => boolean {
+  const arg = (...names: string[]): string | undefined => {
+    for (let i = 0; i < argv.length; i++) {
+      for (const n of names) {
+        if (argv[i] === n) return argv[i + 1];
+        if (argv[i]?.startsWith(`${n}=`)) return argv[i]?.slice(n.length + 1);
+      }
+    }
+    return undefined;
+  };
+  // Playwright's own parsing: `/src/flags` literal, else case-insensitive.
+  const re = (s: string): RegExp => {
+    const m = /^\/(.*)\/([gi]*)$/.exec(s);
+    return m ? new RegExp(m[1] ?? "", (m[2] ?? "").replace("g", "")) : new RegExp(s, "i");
+  };
+  // H-7: --grep does not filter DEPENDENCY projects, so without --no-deps the
+  // five viewport projects still capture every row, and every row must warm.
+  if (!argv.includes("--no-deps")) return () => true;
+  const grep = arg("--grep", "-g");
+  const invert = arg("--grep-invert");
+  const g = grep === undefined ? null : re(grep);
+  const gi = invert === undefined ? null : re(invert);
+  return (title) => (!g || g.test(title)) && !gi?.test(title);
 }
 
 function rotateCrawl(): void {
@@ -119,16 +149,20 @@ async function sideEffectSnapshot(): Promise<Record<string, string>> {
   });
 }
 
-/** GET every crawl URL once in its state: compiles the route, and fails fast on
- *  a redirect, 404 or 5xx — naming the row, before a single capture runs. */
-async function warmUp(base: string): Promise<void> {
+/** GET every crawl URL this run will capture, once in its state: compiles the
+ *  route, and fails fast on a redirect, 404 or 5xx — naming the row, before a
+ *  single capture runs. */
+async function warmUp(base: string, wanted: (title: string) => boolean): Promise<number> {
   // Imported here, after the seed: crawl.urls reads the manifest at load.
   const { CRAWL } = await import("./crawl.urls.ts");
+  const captured = (state: string, name: string): boolean => wanted(`crawl.spec.ts ${state} ${state} ${name}`);
   const contexts = new Map<string, APIRequestContext>();
   const failures: string[] = [];
+  let warmed = 0;
   try {
     for (const row of CRAWL) {
-      for (const state of row.states) {
+      for (const state of row.states.filter((s) => captured(s, row.name))) {
+        warmed++;
         let ctx = contexts.get(state);
         if (!ctx) {
           ctx = await request.newContext({ baseURL: base, storageState: authFile(state) });
@@ -154,8 +188,9 @@ async function warmUp(base: string): Promise<void> {
   // their own render. The captures are real Chromium, so the first one must not
   // be the one that counts — a Chromium visit here takes that view first.
   const guestRows = CRAWL.filter(
-    (r) => r.states.includes("guest") && /^\/(c|s|i)\/[^/?]+/.test(r.path),
+    (r) => r.states.includes("guest") && captured("guest", r.name) && /^\/(c|s|i)\/[^/?]+/.test(r.path),
   );
+  if (!guestRows.length) return warmed;
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ baseURL: base, storageState: authFile("guest") });
@@ -164,6 +199,7 @@ async function warmUp(base: string): Promise<void> {
   } finally {
     await browser.close();
   }
+  return warmed;
 }
 
 export default async function globalSetup(): Promise<() => Promise<void>> {
@@ -208,10 +244,10 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       ),
     );
 
-    console.log("Warming every crawl route…");
+    console.log("Warming the crawl routes this run captures…");
     const t0 = Date.now();
-    await warmUp(server.base);
-    console.log(`  warm in ${Math.round((Date.now() - t0) / 1000)} s`);
+    const warmed = await warmUp(server.base, titleFilter(process.argv));
+    console.log(`  warm in ${Math.round((Date.now() - t0) / 1000)} s (${warmed} page-states)`);
 
     const before = await sideEffectSnapshot();
     return async () => {

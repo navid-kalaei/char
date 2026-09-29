@@ -14,6 +14,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { titleFilter } from "../tests/visual/global-setup.ts";
 import { VISUAL_DISPLAY_NOW, visualDatabaseUrl, visualEnv } from "./lib/visual-server.ts";
 
 const DEV = "postgresql://char:pw@127.0.0.1:55432/char";
@@ -78,4 +79,17 @@ process.env.VISUAL_DATABASE_URL ||= "postgresql://ci@localhost:5432/char_visual"
 assert.equal(visualEnv().CHAR_FAKE_NOW, VISUAL_DISPLAY_NOW);
 n += 2;
 
-console.log(`✓ visual-server: ${n} database-URL, check-env and display-clock checks pass`);
+// ── A --grep crawl warms only what it captures ───────────────────────────────
+const t = (state: string, row: string): string => `crawl.spec.ts ${state} ${state} ${row}`;
+const all = titleFilter([]);
+assert.ok(all(t("admin", "admin-users")), "no filter warms everything");
+const some = titleFilter(["--grep", " (discover|usage)$", "--no-deps"]);
+assert.ok(some(t("guest", "discover")) && some(t("rich", "usage")), "matches warm");
+assert.ok(!some(t("rich", "discover-sort")) && !some(t("rich", "usage-7d")), "anchored non-matches don't");
+assert.ok(titleFilter(["--grep=guest ", "--no-deps"])(t("guest", "terms")), "--grep=… form");
+assert.ok(!titleFilter(["-g", "guest ", "--grep-invert", "terms", "--no-deps"])(t("guest", "terms")), "--grep-invert wins");
+assert.ok(titleFilter(["--grep", "/RICH CHAT/i", "--no-deps"])(t("rich", "chat")), "/…/flags literal");
+assert.ok(titleFilter(["--grep", "rich "])(t("admin", "admin-users")), "without --no-deps (H-7) everything warms");
+n += 7;
+
+console.log(`✓ visual-server: ${n} database-URL, check-env, display-clock and warm-filter checks pass`);
