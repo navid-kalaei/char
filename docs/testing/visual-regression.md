@@ -1016,6 +1016,7 @@ tests/visual/
 .visual/                          run artifacts — GITIGNORED (line already in place)
   fixtures.json                   the seed's manifest — URLs, refs, TOTP secret (§4.3)
   crawl/                          Phase-1 raw crawl output
+  real/                           6b's real-content pass (capture() with VISUAL_CAPTURE_DIR=.visual/real) — never baselines
   report/                         contact sheets + the HTML report
   diffs/                          actual/expected/diff triplets from failures
 ```

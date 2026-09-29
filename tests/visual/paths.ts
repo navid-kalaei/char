@@ -7,7 +7,11 @@ import path from "node:path";
 import type { State } from "./crawl.urls.ts";
 
 const VISUAL = path.resolve(".visual");
-export const CRAWL_DIR = path.join(VISUAL, "crawl");
+/** `VISUAL_CAPTURE_DIR` redirects capture() (PNGs, tiles, report) elsewhere —
+ *  the real-content pass (6b) writes `.visual/real/`, never the crawl's dir. */
+export const CRAWL_DIR = process.env.VISUAL_CAPTURE_DIR
+  ? path.resolve(process.env.VISUAL_CAPTURE_DIR)
+  : path.join(VISUAL, "crawl");
 /** The previous full run, rotated by global setup; 5b's report diffs the two. */
 export const CRAWL_PREV_DIR = path.join(VISUAL, "crawl-prev");
 export const AUTH_DIR = path.join(VISUAL, "auth");
