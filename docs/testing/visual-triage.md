@@ -24,17 +24,19 @@ section. 6b and 8 append their own sections.
 
 | group | triaged | captures | broken | degraded | cosmetic | open (broken + degraded) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| guest | 2026-09-28 | 115 | 2 | 5 | 8 | 4 |
-| rich | 2026-09-28 | 365 | 1 | 17 | 22 | 17 |
+| guest | 2026-09-28 | 115 | 2 | 5 | 8 | 3 |
+| rich | 2026-09-28 | 365 | 2 | 17 | 22 | 15 |
 | empty | 2026-09-28 | 105 | 0 | 3 | 11 | 3 |
-| admin | 2026-09-28 | 135 | 1 | 15 | 10 | 16 |
+| admin | 2026-09-28 | 135 | 1 | 15 | 10 | 15 |
 | real (6b) | 2026-09-29 | 80 (+30 scrolled) | 1 | 7 | 14 | 7 |
-| **total** | | **800** | **5** | **47** | **65** | **47** |
+| **total** | | **800** | **6** | **47** | **65** | **43** |
 
 The severity columns count every finding ever filed; **open** subtracts the
 fixed and won't-fix ones. Fix round 1 (session 7, 2026-09-28) fixed VT-001,
-VT-002, VT-003, VT-016 and VT-096, plus VT-034 (cosmetic) for free. Open now:
-**1 broken (VT-070) + 46 degraded = 47.**
+VT-002, VT-003, VT-016 and VT-096, plus VT-034 (cosmetic) for free. Fix round
+2 (session 7, 2026-09-28) fixed VT-006, VT-025, VT-026, VT-071 (S4's rows) and
+VT-030, and filed VT-118 (rich, broken, D12) while fixing VT-030. Open now:
+**2 broken (VT-070, VT-118) + 41 degraded = 43.**
 
 The real-content row counts VT-096…VT-117. Two of them (VT-096, VT-117) are
 fake-visible and were found in this pass, not real-content only. The real row's
@@ -100,6 +102,17 @@ studio's community grid hides below 4 generable public characters, and the fixtu
 
   All are seed changes for a fix round (D7 allows seed and fixture fixes).
 - **S4 · A sideways-scrolling tab or pill row with its scrollbar hidden and no affordance.**
+  **Rows FIXED in round 2 (session 7):** one `ScrollRow` primitive
+  (`src/components/ui/scroll-row.tsx`) — edge fade on the side that still hides
+  items (the `edge-fade-*` utilities, now floored at 20% so a cut item peeks),
+  the active item (`aria-current`/`aria-selected`) scrolled into view
+  horizontally only, `*:shrink-0` so no tab wraps inside itself, and an
+  `underline` rule drawn inside the clip (the old `border-b` + `-mb-px` left 1 px
+  of vertical overflow: a 1 px-scrollable strip, a clipped active underline and
+  grayscale text antialiasing below it). VT-006,
+  VT-025, VT-026, VT-071 fixed. **The table form (VT-081–083) is still open** and
+  waits on S10's "admin below `lg`?" answer. Any new tab/pill row that can be
+  wider than 360 px uses `ScrollRow`, never a bare `overflow-x-auto`.
   **7 findings: VT-006 (guest), VT-025, VT-026 (rich); VT-025 recurs in empty;
   admin adds VT-081, VT-082, VT-083 (tables) and VT-071 (the admin tab nav,
   which doesn't scroll at all but should be this primitive).** Admin shows the
@@ -374,7 +387,7 @@ Then a visual pass of every page at all five viewports.
 - Capture: `.visual/crawl/guest/gallery--phone-sm.png`
 - Source: visual review
 - Component: `src/app/(public)/i/page.tsx:139`
-- Status: open
+- Status: fixed — the sort pills are a `ScrollRow` (`components/ui/scroll-row.tsx`): the hidden edge fades and the active pill scrolls into view; round 2
 
 **VT-007 · Image lightbox: two touch targets under 24 × 24**
 - Page: `/i/<id>` (`image-portrait`, `image-landscape`) · state: guest · viewports: phone-sm, phone (2 targets), tablet (1)
@@ -483,6 +496,15 @@ the session itself.
 - Component: `src/app/(app)/characters/character-form.tsx:277` (systemic **S2**)
 - Status: fixed — the mobile portrait track is `min-content` (its widest button), not `auto`; Name is ~128 px at phone-sm; round 1
 
+**VT-118 · Account: "Active sessions" fails for every user signed in more than 24 h ago**
+- Page: `/settings/account` (`settings-account`) · state: rich, empty (and every real user after a day) · viewports: all five
+- Severity: **broken** (listing and revoking your other sessions is a security action, and it's unreachable)
+- What: filed by fix round 2 while fixing VT-030. `GET /api/auth/list-sessions` runs Better Auth's `freshSessionMiddleware`, which 403s "Session is not fresh" when the session's `createdAt` is older than `session.freshAge` (default 1 day). Our sessions live 7 days and `updateAge` refreshes `expiresAt`, never `createdAt`. So from day 2 of a session until the user signs in again, the list never loads. The harness shows it because it restamps `createdAt` to the anchor (open item 18), but that only reproduces what real time does.
+- Capture: `.visual/crawl/rich/settings-account--phone-sm.png` ("Session is not fresh" + Retry, after VT-030's fix)
+- Source: `requests` (403 `/api/auth/list-sessions`) + reading `node_modules/better-auth/dist/api/routes/session.mjs:344-363`
+- Component: `src/lib/auth/auth.ts` `session` config (no `freshAge`); `src/app/(app)/settings/account/account-form.tsx` (`loadSessions`)
+- Status: open. **D12 (auth/security posture):** the fixes are a `freshAge` choice, or listing sessions through our own `withUser` route instead of the fresh-gated endpoint, or asking for re-authentication. The owner decides; no fix round may pick one.
+
 ### Degraded
 
 **VT-017 · `/studio`: no navigation at all below `lg`**
@@ -564,7 +586,7 @@ the session itself.
 - Capture: `.visual/crawl/rich/billing--phone-sm.png` (y≈400–480), `.visual/crawl/rich/billing-payments--phone.png`
 - Source: visual review
 - Component: `src/app/(app)/settings/settings-tabs.tsx:23` (systemic **S4**)
-- Status: open
+- Status: fixed — the settings strip is a `ScrollRow` (`components/ui/scroll-row.tsx`) with `whitespace-nowrap` tabs; the active tab is centred when cut ("onnection · Account · Billing · Usage" on `/settings/billing` at 360); round 2
 
 **VT-026 · Profile tabs: "Personas" is hidden with no scroll hint**
 - Page: `/u/<handle>`, `?tab=images` (`profile`, `profile-images`) · state: rich (and guest) · viewports: phone-sm (hidden), phone (cut)
@@ -573,7 +595,7 @@ the session itself.
 - Capture: `.visual/crawl/rich/profile--phone-sm.png` (y≈1430–1560)
 - Source: visual review
 - Component: `src/app/(public)/u/[handle]/profile-tabs.tsx:110` (systemic **S4**)
-- Status: open
+- Status: fixed — the profile tablist is a `ScrollRow` (`components/ui/scroll-row.tsx`); the underline fades where "Personas" is hidden (its box starts at the row's edge, so only the border shows the cue); round 2
 
 **VT-027 · Usage log: the table clips its Est. cost column even at desktop**
 - Page: `/settings/usage`, `?range=7d` · state: rich · viewports: laptop, desktop
@@ -609,7 +631,7 @@ the session itself.
 - Capture: `.visual/crawl/rich/settings-account--phone-sm.png` ("Active sessions" card)
 - Source: `requests` (`403 /api/auth/list-sessions`, all 5 viewports) + visual review
 - Component: `src/app/(app)/settings/account/account-form.tsx:129-131` (sets the error, leaves `sessions` null), `:251-255` (renders both)
-- Status: open. D7: the friendly copy is a copy change. Hiding the loading line on error, and a retry, are not.
+- Status: fixed — a failed list renders the error with Retry and no "Loading sessions…"; a failed revoke keeps the loaded list. The raw message stays (copy, D7). The trigger is real product behaviour, now **VT-118**; round 2
 
 **VT-031 · Chat room: the last reply's Continue/Regenerate row is scrolled out of view at phone-sm**
 - Page: `/chats/<ref>` and `/chats/<ref>/<ref>` (`chat-latest`, `chat-vischataazzz`, the long thread; intermittently `chat-vischatabzzz`, the 4-turn Halloran chat) · state: rich · viewport: phone-sm
@@ -1002,7 +1024,7 @@ campaign), VT-076 (the select clips everywhere), VT-077 (a data bug) and VT-079
 - Capture: `.visual/crawl/admin/admin-users--phone-sm.png` (every `admin/*--phone-sm.png` / `--phone.png`)
 - Source: `overflow` (offender `div.container.mx-auto > nav.flex.items-stretch > div.flex.items-stretch`, right 403 at phone-sm, 496 at phone)
 - Component: `src/app/(app)/admin/admin-tabs.tsx:27` (the nav), mounted once by `src/app/(app)/admin/layout.tsx:21`. It's one edit: a scroll row (and it's an **S4** candidate, so give it the edge fade), or wrap below `sm`.
-- Status: open
+- Status: fixed — `AdminTabs` is a `ScrollRow` (`components/ui/scroll-row.tsx`): the nav scrolls inside itself, tabs don't wrap, the active one is centred; tabs are `px-3` below `lg` so all eight fit at tablet. 48 of the 54 flagged admin phone captures are now clean; the other 6 overflow for their own reasons (`admin-models`: VT-075/076; the analytics character/model drill-downs: VT-078); round 2
 
 **VT-072 · Moderation queue: the fixed row grid overlaps at tablet and clips four columns on phones**
 - Page: `/admin/moderation` (`admin-moderation`; `-resolved` shares the grid but has no rows) · state: admin · viewports: tablet, phone-sm, phone

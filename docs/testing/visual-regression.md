@@ -1891,3 +1891,35 @@ needed for the boot (§4.2); the container runs with `--ipc=host` (§6).
 **Next session must know.**
 - Next batch: VT-070 needs the S10 answer (escalate). Otherwise take S2 (VT-004, VT-019…VT-024 and the admin rows) or S9 (the footer outside the shell, recurring on 17 admin page-states).
 - `--tab-bar-clearance` is the one offset for any new docked mobile bar; the guard fails on a literal.
+
+### 2026-09-28 · session 7 (round 2) — fix round: S4 rows, VT-030
+
+**Landed.** Batch of 5 (D9), all degraded: S4's four tab/pill rows (VT-006, VT-025, VT-026, VT-071) through one primitive, then VT-030 (S7). VT-070, the one open broken finding, was skipped again: it needs S10's "is admin supported below `lg`?" (D12 scope), and nothing in this batch depended on it.
+- **S4 (VT-006, VT-025, VT-026, VT-071).** Root cause: four hand-rolled `overflow-x-auto` rows with no edge cue and no active-item scroll (the admin nav had no overflow at all, so it widened the body to 728 px). Fix: `ScrollRow` (`src/components/ui/scroll-row.tsx`), the ONE sideways row. It fades whichever edge still hides items (the previously unused `edge-fade-*` utilities, now floored at 20% so a cut item peeks), scrolls the `aria-current`/`aria-selected` item into view horizontally only (never `scrollIntoView`, which also moves the page), keeps items at `shrink-0`, and its `underline` prop draws a tab strip's rule as an inset shadow in 1 px of padding. Consumers: `/i` sort pills, `SettingsTabs`, `ProfileTabs`, `AdminTabs` (whose tabs are also `whitespace-nowrap` and `px-3` below `lg`, so all eight fit at tablet). `scroll-row.test.tsx` pins the fade logic.
+  - Fixed for free: the old `border-b` + `-mb-px` strips had 1 px of vertical overflow, so settings and profile strips were 1 px-scrollable composited scrollers. That clipped the active underline to 1 px and switched the text below them to grayscale antialiasing. The `underline` rule removes the overflow; that's why every settings and profile capture changed at every viewport (text AA only, ≤192/255 on glyph edges, no geometry change).
+- **VT-030.** Root cause: `account-form.tsx` rendered `sessionsError` above an unconditional `sessions === null → "Loading sessions…"`. Fix: a failed list shows the error with Retry and no loading line; a failed revoke keeps the loaded list. The raw Better Auth message is unchanged (copy, D7).
+- **New: VT-118 (broken, D12).** VT-030's trigger isn't only the harness: `list-sessions` runs Better Auth's `freshSessionMiddleware` (`createdAt` older than the default 1-day `freshAge` → 403), and our sessions roll for 7 days without touching `createdAt`. Every real user signed in more than a day ago can't list or revoke sessions. The fix is an auth-posture choice, so it's filed, not fixed.
+- Docs: `visual-triage.md` (statuses, S4, VT-118, counts).
+
+**Measured.**
+- Filtered re-crawls, all 5 viewports: the 13 settings/gallery/profile page-states in guest/rich/empty (130 captures), then profile + all 27 admin page-states (155), plus two small checks for the underline and the tablet admin nav.
+- Full crawl (727 passed, 8 skipped; one earlier attempt died in warm-up on a 180 s `/s/…` load, the transient seen in round 1 and 6a) + `visual:report`: 197 changed cells vs the pre-round crawl. All but 4 are this round's pages: settings ×7 pages (rich + empty, all viewports: ScrollRow + the AA fix), profile ×2 (guest + rich, all viewports), gallery ×3 at phone-sm/phone, `settings-account` (VT-030, all viewports), and admin (every page at phone-sm/phone/tablet). The other 4: `admin-users` and `admin-users-name` at laptop (≤5/255, raster noise over the content block under the new nav element), `rich/studio@tablet` (≤2/255, the known WebP thumb residual), and `rich/chat-vischataazzz@phone-sm` (the VT-031 scroll-pin race, open item 19: same transcript, different offset; the chat room uses none of the changed code).
+- Flags: 126 → 78 flagged captures, and no row gained a flag. 48 admin phone captures went clean. 6 still overflow for their own reasons (`admin-models`: VT-075/076; the analytics character/model drill-downs: VT-078).
+- `npm run typecheck`, `npm run lint`, `npm run test:guards`, vitest over `src/components` + profile/settings/admin (294), `test:db-residue`: all green.
+
+**Money.** $0: fakes only, no top-ups.
+
+**Left.** 43 open broken + degraded: **2 broken (VT-070, VT-118)**, both D12, + 41 degraded. "7." stays unticked.
+
+**Assumptions (decided, not asked).**
+- VT-070 and VT-118 both need owner answers (S10's scope question; the auth posture for fresh sessions). Neither blocked this batch, so this round didn't return "blocked". A round with nothing left but D12 findings should escalate both at once.
+- The fix-round order ("systemic first, then broken before degraded") was applied to the findings a round can actually fix without escalating.
+- The edge fade floors at 20% rather than 0. Where an item's box starts exactly at the row edge (profile "Personas" at 360, admin "Char models" at 360), only the faded underline shows the cue. A scroll-snap or chevron would be a design change, not a fix round's call.
+- `px-3` below `lg` on the admin tabs is a breakpoint override. It was chosen over letting "Usage" slip off a 744 px tablet, where all eight tabs used to be visible (with "Char models" wrapped).
+- `.visual/crawl-before7` (round 1's snapshot) was deleted, and this round's `crawl-r2-before` was removed after use. `crawl-prev` holds the pure pre-round-2 crawl.
+
+**Discrepancies (code beats docs).** None new. Open item 18 calls the `list-sessions` 403 a harness defect. It's also real product behaviour (VT-118), and the harness only pulls it forward by a day.
+
+**Next session must know.**
+- `ScrollRow` is the one sideways row. A new tab or pill strip that can be wider than 360 px uses it (`underline` for a tab strip), never a bare `overflow-x-auto`. The S4 table form (VT-081–083) is still open, behind S10.
+- Next batch candidates without escalation: S5 (VT-017, VT-018: the studio under `RailShell`), S7's remaining latent ones (VT-057, VT-058, VT-084, VT-085), and S2's phone rows (VT-004, VT-019–VT-024).
