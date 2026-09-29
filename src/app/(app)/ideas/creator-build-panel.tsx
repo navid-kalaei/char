@@ -312,7 +312,7 @@ export function CreatorBuildPanel({
             parked above AppNav's mobile tab bar and safe-area aware; ordinary
             flow again from `sm` up. Opaque, not `/20`, while sticky — sheet
             content scrolls UNDER it and must not read through. */}
-        <div className="sticky bottom-[calc(64px+env(safe-area-inset-bottom))] z-10 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-b-2xl border-t bg-card/95 px-5 py-4 backdrop-blur-sm sm:static sm:bg-muted/20 sm:backdrop-blur-none">
+        <div className="sticky bottom-(--tab-bar-clearance) z-10 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-b-2xl border-t bg-card/95 px-5 py-4 backdrop-blur-sm sm:static sm:bg-muted/20 sm:backdrop-blur-none">
           {/* A link wearing the button (no Link>Button nesting, audit §4). */}
           {ready && detail.characterRef ? (
             <Link href={chatUrl(detail.characterRef)} className={buttonVariants({ size: "lg" })}>

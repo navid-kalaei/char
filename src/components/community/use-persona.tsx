@@ -24,7 +24,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { PersonaCopiedSchema } from "@/lib/community/validators";
-import { cn } from "@/lib/utils";
 import { communityPersonaUseApi } from "@/lib/api-urls";
 
 /** §03's one primary button: 14px, roomy, with the blue glow the frames draw. */
@@ -163,14 +162,14 @@ export function UsePersonaButton({
         <div className="hidden sm:block">{slot}</div>
         {messages}
       </div>
-      <StickyBar signedIn={signedIn}>{slot}</StickyBar>
+      <StickyBar>{slot}</StickyBar>
     </>
   );
 }
 
 /** §03 state C, mounted by the page when the viewer owns the source. Not a copy
  *  action at all — the owner manages the original, and editing re-publishes. */
-export function OwnPersonaCta({ editHref, signedIn }: { editHref: string; signedIn: boolean }) {
+export function OwnPersonaCta({ editHref }: { editHref: string }) {
   const slot = (
     <Link
       href={editHref}
@@ -185,7 +184,7 @@ export function OwnPersonaCta({ editHref, signedIn }: { editHref: string; signed
   return (
     <>
       <div className="hidden sm:block">{slot}</div>
-      <StickyBar signedIn={signedIn}>{slot}</StickyBar>
+      <StickyBar>{slot}</StickyBar>
     </>
   );
 }
@@ -195,18 +194,11 @@ export function OwnPersonaCta({ editHref, signedIn }: { editHref: string; signed
  * reachable", and §03: "same sticky slot, contents swap". Mobile only — from
  * `sm` up the in-flow slot is the CTA.
  */
-function StickyBar({ signedIn, children }: { signedIn: boolean; children: React.ReactNode }) {
+function StickyBar({ children }: { children: React.ReactNode }) {
+  // Docks above AppNav's mobile tab bar, which every AppShell mounts below
+  // `lg` — guests too — and which already owns the safe-area inset.
   return (
-    <div
-      className={cn(
-        "fixed inset-x-0 z-30 flex border-t border-border bg-sidebar/95 px-4 pt-2.5 backdrop-blur sm:hidden",
-        // The signed-in mobile shell has its own fixed tab bar (AppNav, max-lg)
-        // and that bar already owns the safe-area inset; docked to the true
-        // bottom we own it ourselves (inline style — the Turbopack env() trap).
-        signedIn ? "bottom-[68px]" : "bottom-0",
-      )}
-      style={{ paddingBottom: signedIn ? "0.625rem" : "max(0.625rem, env(safe-area-inset-bottom))" }}
-    >
+    <div className="fixed inset-x-0 bottom-(--tab-bar-clearance) z-30 flex border-t border-border bg-sidebar/95 px-4 pb-2.5 pt-2.5 backdrop-blur sm:hidden">
       {children}
     </div>
   );

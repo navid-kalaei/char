@@ -520,18 +520,9 @@ export default async function PublishedChatPage(props: PageProps) {
             (§02 mobile "Fork & continue pinned" — open question 17, closed):
             sticky, not fixed, so it rides the viewport bottom while the
             transcript scrolls and releases into flow once the reader passes
-            it. The signed-in offset clears the tab bar with the AppFooter
-            clearance formula (68px + inset); both offsets are inline styles,
-            never Tailwind arbitrary values (the Turbopack env() trap,
-            app-nav.tsx). ── */}
-        <section
-          className="-mx-4 flex flex-col items-start gap-3 border-y bg-sidebar px-4 py-4 max-sm:sticky max-sm:z-30 sm:flex-row sm:items-center sm:gap-4 lg:-mx-8 lg:px-6"
-          style={{
-            bottom: viewerId
-              ? "calc(68px + env(safe-area-inset-bottom, 0px))"
-              : "env(safe-area-inset-bottom, 0px)",
-          }}
-        >
+            it. It pins above AppNav's tab bar, which every AppShell (guests
+            included) mounts below `lg`: the ONE `--tab-bar-clearance`. ── */}
+        <section className="-mx-4 flex flex-col items-start gap-3 border-y bg-sidebar px-4 py-4 max-sm:sticky max-sm:bottom-(--tab-bar-clearance) max-sm:z-30 sm:flex-row sm:items-center sm:gap-4 lg:-mx-8 lg:px-6">
           <div className="min-w-0 flex-1">
             <p className="text-[13.5px] font-semibold">Want to see where it goes?</p>
             <p className="mt-0.5 text-[11px] text-muted-foreground">

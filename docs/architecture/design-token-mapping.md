@@ -255,7 +255,7 @@ Same spacing-scale rule as category 3.
 | `gap-[18px]` | 1 | (a) | `gap-4.5` | |
 | `top-[22px]` | 1 | (a) | `top-5.5` | |
 | `top-[18px]` | 1 | (a) | `top-4.5` | |
-| `bottom-[68px]` | 2 | (a) | `bottom-17` | `character-hero-ctas.tsx` — clears the mobile tab bar; value-identical swap is safe, the *value* is load-bearing |
+| `bottom-[68px]` | 0 | — | — | gone (2026-09-28): every docked mobile bar uses `bottom-(--tab-bar-clearance)` from `globals.css`, guarded by `tab-bar-clearance.test.ts` |
 | `bottom-[84px]` | 1 | (a) | `bottom-21` | same element, `sm:` variant |
 | `bottom-[18px]` | 1 | (a) | `bottom-4.5` | |
 | `pb-[max(0.5rem,env(safe-area-inset-bottom))]` | 4 | (c) | leave | safe-area per audit rules |
@@ -263,7 +263,7 @@ Same spacing-scale rule as category 3.
 | `pb-[max(1rem,env(safe-area-inset-bottom))]` | 1 | (c) | leave | |
 | `pt-[max(0.5rem,env(safe-area-inset-top))]` | 1 | (c) | leave | |
 | `pb-[calc(72px+env(safe-area-inset-bottom))]` | 2 | (c) | leave | guarded by `tab-bar-clearance.test.ts` — codemods must not touch |
-| `bottom-[calc(64px+env(safe-area-inset-bottom))]` | 1 | (c) | leave | 64px = chat-rail/tab-bar height agreement |
+| `bottom-[calc(64px+env(safe-area-inset-bottom))]` | 0 | — | — | gone (2026-09-28): replaced by `bottom-(--tab-bar-clearance)` (it sat ~4 px under the 68 px bar, VT-034) |
 | `pt-[8vh]` `pt-[10vh]` | 1 each | (c) | leave | viewport-relative one-offs |
 
 ## Category 6 — letter-spacing / line-height (55)

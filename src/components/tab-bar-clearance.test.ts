@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // ── Drift guard: AppNav's mobile tab bar vs AppFooter's clearance (rule 3) ───
@@ -33,6 +33,8 @@ const read = (file: string): string => readFileSync(join(COMPONENTS, file), "utf
 
 const NAV = read("app-nav.tsx");
 const FOOTER = read("app-footer.tsx");
+const SRC = join(COMPONENTS, "..");
+const GLOBALS_CSS = readFileSync(join(SRC, "app", "globals.css"), "utf8");
 
 /** Every `max-lg` clearance literal in AppFooter, as numbers. */
 function footerClearances(source: string): number[] {
@@ -73,5 +75,41 @@ describe("mobile tab bar ↔ footer clearance", () => {
     const footers = FOOTER.match(/<footer\b/g)?.length ?? 0;
     expect(footers).toBeGreaterThan(0);
     expect(footerClearances(FOOTER)).toHaveLength(footers);
+  });
+});
+
+// ── Every OTHER fixed/sticky mobile bar docks on ONE offset (VT-001/002/003/034) ──
+//
+// They used to re-type the bar's height (64/68/72px) and pick it from
+// `signedIn` — stale since guests got the AppShell (and its tab bar), so a
+// guest's only Start-chat / Use-persona bar docked UNDER the tab bar.
+describe("mobile tab bar ↔ docked bars", () => {
+  it("--tab-bar-clearance in globals.css clears the measured bar", () => {
+    const m = GLOBALS_CSS.match(
+      /--tab-bar-clearance:\s*calc\((\d+)px \+ env\(safe-area-inset-bottom, 0px\)\);/
+    );
+    expect(m, "--tab-bar-clearance declaration not found in globals.css").not.toBeNull();
+    expect(Number(m?.[1])).toBeGreaterThanOrEqual(TAB_BAR_PX);
+  });
+
+  it("no component hand-types a tab-bar offset", () => {
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const p = join(dir, e.name);
+        if (e.isDirectory()) walk(p);
+        else if (/\.tsx$/.test(e.name) && !/\.test\.tsx$/.test(e.name)) files.push(p);
+      }
+    };
+    walk(SRC);
+    expect(files.length).toBeGreaterThan(100); // non-vacuity
+    // A bottom offset, or an `Npx + safe-area` sum, in the bar's 60–89px range —
+    // AppFooter's padding is the one pinned exception (tested above).
+    const HAND_TYPED = /bottom-\[(?:calc\()?(?:6\d|7\d|8\d)px|calc\((?:6\d|7\d|8\d)px ?\+ ?env\(safe-area-inset-bottom/;
+    const offenders = files
+      .filter((f) => !f.endsWith("app-footer.tsx"))
+      .filter((f) => HAND_TYPED.test(readFileSync(f, "utf8")))
+      .map((f) => relative(SRC, f));
+    expect(offenders, "use bottom-(--tab-bar-clearance) instead").toEqual([]);
   });
 });

@@ -494,9 +494,9 @@ export function EditCharacterForm({
 
       {/* Sticky on mobile so the primary action stays reachable; the version note
           rides along under it. 44px tap target. The bottom offset clears the mobile
-          tab bar (`AppNav`'s fixed nav) — same clearance AppFooter uses; keep the
-          64px in step with `app-footer.tsx` if the tab bar ever resizes. */}
-      <div className="sticky bottom-[calc(64px+env(safe-area-inset-bottom))] -mx-4 space-y-2 border-t bg-background/90 px-4 py-3 backdrop-blur-sm sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:px-0 sm:backdrop-blur-none">
+          tab bar (`AppNav`'s fixed nav) via the ONE `--tab-bar-clearance`
+          (globals.css). */}
+      <div className="sticky bottom-(--tab-bar-clearance) -mx-4 space-y-2 border-t bg-background/90 px-4 py-3 backdrop-blur-sm sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:px-0 sm:backdrop-blur-none">
         <Button
           type="button"
           size="lg"

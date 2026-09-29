@@ -422,7 +422,7 @@ export function CreatorSuggestions({
               scrolls under it — the deck can be long and the bar is the whole
               point of the screen. Below `lg` it parks above AppNav's mobile tab
               bar, safe-area aware. */}
-          <div className="sticky bottom-[calc(64px+env(safe-area-inset-bottom))] z-10 flex flex-col gap-3 rounded-2xl border bg-card/90 px-4 py-3 shadow-lg backdrop-blur-md sm:flex-row sm:items-center sm:gap-x-5 lg:bottom-4">
+          <div className="sticky bottom-(--tab-bar-clearance) z-10 flex flex-col gap-3 rounded-2xl border bg-card/90 px-4 py-3 shadow-lg backdrop-blur-md sm:flex-row sm:items-center sm:gap-x-5 lg:bottom-4">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <div className="flex flex-wrap items-center gap-x-2 text-sm">
                 <span className="font-medium tabular-nums">

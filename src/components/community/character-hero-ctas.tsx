@@ -118,13 +118,9 @@ export function CharacterHeroCtas({
   );
   if (overlay) return inFlow;
 
-  // The signed-in mobile shell has its own fixed tab bar (AppNav, max-lg); the
-  // Start-chat bar docks ABOVE it, and the tab bar already owns the safe-area
-  // inset there. Logged out it docks to the true bottom and owns the inset
-  // itself (inline style, not an arbitrary class — the Turbopack env() trap).
-  // No remix props = the owner, who is signed in by definition.
-  const docked = remix?.signedIn ?? true;
-
+  // Every AppShell — guests included — mounts AppNav's fixed tab bar below
+  // `lg`; the Start-chat bar docks ABOVE it (the ONE `--tab-bar-clearance`),
+  // and the tab bar already owns the safe-area inset.
   return (
     <>
       {inFlow}
@@ -134,10 +130,10 @@ export function CharacterHeroCtas({
           // Floating pill from sm up; docked full-width bar below.
           "sm:inset-x-auto sm:left-[var(--cta-center,50%)] sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:rounded-2xl sm:border sm:shadow-xl",
           footerVisible ? "hidden" : pinned ? "flex" : "hidden max-sm:flex",
-          docked ? "bottom-[68px] sm:bottom-[84px] lg:bottom-4" : "bottom-0 sm:bottom-4",
+          "bottom-(--tab-bar-clearance) sm:bottom-[calc(var(--tab-bar-clearance)+1rem)] lg:bottom-4",
         )}
         style={{
-          paddingBottom: docked ? "0.625rem" : "max(0.625rem, env(safe-area-inset-bottom))",
+          paddingBottom: "0.625rem",
           ...(center !== null ? ({ "--cta-center": `${center}px` } as React.CSSProperties) : {}),
         }}
       >

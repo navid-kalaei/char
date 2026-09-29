@@ -337,7 +337,7 @@ export default async function PersonaPage(props: PageProps) {
             in the same slot — including the mobile pinned bar. ── */}
         <section className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-3 max-sm:justify-center">
           {isOwn && ownPersonaRef ? (
-            <OwnPersonaCta editHref={personaEditorUrl(ownPersonaRef)} signedIn={!!viewerId} />
+            <OwnPersonaCta editHref={personaEditorUrl(ownPersonaRef)} />
           ) : (
             <UsePersonaButton
               publicId={persona.publicId}

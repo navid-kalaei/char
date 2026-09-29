@@ -97,7 +97,7 @@ export const CAST_STRIP = "h-[92px]";
  *  sheet's bar, same offsets) for as long as its card is on screen; ordinary
  *  flow from `sm`. A grid child, so its sticky range is the WHOLE card. */
 export const CAST_ACTION_CELL =
-  "sticky bottom-[calc(64px+env(safe-area-inset-bottom))] z-10 col-span-2 -mx-1 rounded-xl bg-card/95 p-1 backdrop-blur-sm sm:static sm:col-span-1 sm:col-start-2 sm:mx-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none";
+  "sticky bottom-(--tab-bar-clearance) z-10 col-span-2 -mx-1 rounded-xl bg-card/95 p-1 backdrop-blur-sm sm:static sm:col-span-1 sm:col-start-2 sm:mx-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none";
 /** The action bar's SIZE — the one seat that turns from the sheet door into
  *  "Start chat" when the build lands. An explicit height, not padding: the
  *  outline door has a 1px border the primary bar doesn't, and padding made

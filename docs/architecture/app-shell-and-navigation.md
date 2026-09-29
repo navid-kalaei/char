@@ -239,6 +239,15 @@ clearance for the fixed tab bar belongs on the footer
 content div — padding inside the shell can never reach it, and only opens a dead
 gap between the content and the footer. This shipped as a real bug once.
 
+**Docked mobile bars use ONE offset.** Every other fixed or sticky mobile bar (the
+character page's Start chat, the persona page's Use/Edit bar, the story's Fork
+band, the editor's Save bar, the creator bars) docks at
+`bottom-(--tab-bar-clearance)` — a single `:root` variable in `globals.css`
+(`68px + inset`). The tab bar is mounted in EVERY full `AppShell` below `lg`,
+guests included, so the offset never branches on `signedIn`: that branch is what
+left a guest's only Start chat under the tab bar (visual-triage VT-001/002/003).
+`tab-bar-clearance.test.ts` fails on a hand-typed 60–89 px bottom offset.
+
 Consequence: the footer spans the full window width beneath the sidebar rather
 than starting at the content column. Reviewed and accepted — it reads as a
 global site band below the app shell.

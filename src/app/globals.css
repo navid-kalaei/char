@@ -212,6 +212,16 @@
   z-index: 100;
 }
 
+/* The mobile tab bar's clearance — the ONE offset every fixed/sticky mobile bar
+   docks above (`bottom-(--tab-bar-clearance)`). AppNav mounts the bar below `lg`
+   in EVERY full AppShell, guests included (PublicShell), so the offset follows
+   the shell, never `signedIn`. 68 = the measured bar (tab-bar-clearance.test.ts
+   pins it and fails on a hand-typed offset). Plain CSS, so env() never sits in
+   an arbitrary class (the Turbopack env() trap, app-nav.tsx). */
+:root {
+  --tab-bar-clearance: calc(68px + env(safe-area-inset-bottom, 0px));
+}
+
 @utility grid-cols-cards {
   /* Browse poster grids (Discover feed): near-constant ~190-240px cards with
      the column count derived from available width, so laptops and ultrawides
