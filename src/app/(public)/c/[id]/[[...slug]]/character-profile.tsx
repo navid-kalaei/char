@@ -944,7 +944,9 @@ export async function CharacterProfile({
                 hrefFor={(s) => `${withParam(canonicalPath, "highlights", s === "reacted" ? null : s)}#highlights`}
               />
             </div>
-            <ul className="grid gap-3 sm:grid-cols-2">
+            {/* grid-cols-1 = minmax(0,1fr): the implicit `auto` track would take the
+                truncated "from <title>" line's full width as its minimum. */}
+            <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {highlights.map((h) => (
                 <li
                   key={h.targetId}

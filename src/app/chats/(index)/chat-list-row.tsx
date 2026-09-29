@@ -98,10 +98,12 @@ export function ChatListRow({ row, sort }: { row: ChatRow; sort: ChatSort }) {
               {row.activityLabel}
             </time>
           </div>
-          <div className="mt-0.5 flex items-center gap-2">
+          {/* Wraps: the chips drop under the title rather than squeezing it
+              to nothing (and past the action column) on a phone. */}
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
             <span
               className={cn(
-                "truncate text-xs",
+                "min-w-0 truncate text-xs",
                 row.isActive
                   ? "text-foreground/80"
                   : "text-muted-foreground"

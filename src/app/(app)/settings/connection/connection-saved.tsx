@@ -81,7 +81,10 @@ export function SavedConnections({
             <div
               key={p.id}
               className={cn(
-                "flex items-center gap-2 rounded-md border px-3 py-2",
+                // Wraps below `sm`: the switch button takes the whole first
+                // line, so name and model aren't squeezed to a letter each by
+                // the Active chip and the two actions.
+                "flex flex-wrap items-center gap-x-2 rounded-md border px-3 py-2",
                 active && "border-primary/50 bg-primary/5"
               )}
             >
@@ -89,7 +92,7 @@ export function SavedConnections({
                 type="button"
                 onClick={() => switchToProfile(p)}
                 disabled={switching === p.id || active}
-                className="flex min-w-0 flex-1 items-center gap-2 text-left disabled:cursor-default"
+                className="flex min-h-9 min-w-0 flex-1 basis-full items-center gap-2 text-left disabled:cursor-default sm:basis-0"
               >
                 <span className="truncate text-sm font-medium">{p.name}</span>
                 <span className="truncate text-xs text-muted-foreground">
@@ -107,6 +110,7 @@ export function SavedConnections({
                 type="button"
                 variant="ghost"
                 size="sm"
+                className="ml-auto"
                 onClick={() => {
                   setRenamingId(p.id);
                   setRenameValue(p.name);

@@ -234,7 +234,9 @@ export function CharModelPicker({
                     : "border-border hover:border-primary/50"
                 )}
               >
-                <div className="flex items-baseline justify-between gap-3">
+                {/* Wraps: on a phone the price takes its own line rather than
+                    starving the name to nothing. */}
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
                   <span className="flex min-w-0 items-baseline gap-2">
                     <span className="truncate font-medium">{m.name}</span>
                     {m.version ? (

@@ -43,7 +43,7 @@ import {
 } from "./portrait-painting";
 
 const QUIET_DOOR =
-  "flex min-h-9 items-center gap-1.5 rounded-[10px] px-2 text-[12.5px] font-medium text-foreground/80 transition-colors hover:bg-muted/60 hover:text-foreground pointer-coarse:min-h-11";
+  "flex min-h-9 items-center gap-1.5 rounded-[10px] px-2 text-left text-[12.5px] font-medium text-foreground/80 transition-colors hover:bg-muted/60 hover:text-foreground pointer-coarse:min-h-11";
 
 export function BuildReady({
   detail,
@@ -89,7 +89,7 @@ export function BuildReady({
   // header. They were a row of their own under the blue button, where `ml-auto`
   // stranded Edit and Publish at opposite ends of an otherwise empty strip.
   const actions = (
-    <div className="-mr-2 flex shrink-0 flex-wrap items-center justify-end gap-x-1">
+    <div className="-mr-2 flex min-w-0 flex-wrap items-center justify-end gap-x-1">
       <Link
         href={characterEditorUrl(characterRef)}
         className={QUIET_DOOR}
@@ -116,7 +116,7 @@ export function BuildReady({
           href={detail.published.url}
           target="_blank"
           rel="noreferrer"
-          className="px-1 text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
+          className="flex min-h-9 items-center px-1 text-[11px] text-muted-foreground underline pointer-coarse:min-h-11 decoration-border underline-offset-[3px] hover:text-foreground"
         >
           view public page ↗
         </a>
