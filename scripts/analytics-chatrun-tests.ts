@@ -9,7 +9,7 @@
 //   Run: node --import ./scripts/ts-register.mjs scripts/analytics-chatrun-tests.ts
 
 import { ensureDatabaseUrl } from "./test-support.ts";
-import { shortIdSql } from "./lib/test-ids.mjs";
+import { seedLineage, shortIdSql } from "./lib/test-ids.mjs";
 
 ensureDatabaseUrl();
 
@@ -54,13 +54,17 @@ async function main() {
   const baseBucket = (label: string) => baseline.buckets.find((b) => b.label === label)?.count ?? 0;
   const cleanPlatform = baseline.count === 0;
 
-  const insChat = (uid: string, id: string) =>
-    pgPool.query(
-      // `lineage_id` is NOT NULL since 0061; no FK, so a synthetic id suffices.
+  const insChat = async (uid: string, id: string) => {
+    // `lineage_id` and `character_id` are FK-backed since 0065, so each user's
+    // chats hang off a real (per-user) lineage and its card.
+    const cardId = `${charId}-${uid}`;
+    const lineageId = await seedLineage(pgPool, uid, `lin-${cardId}`, cardId);
+    return pgPool.query(
       `INSERT INTO chat (id, short_id, user_id, character_id, lineage_id, title, summary, created_at, updated_at)
-       VALUES ($1,${shortIdSql()},$2,$3,'lin-' || $3,'','',0,0)`,
-      [id, uid, charId]
+       VALUES ($1,${shortIdSql()},$2,$3,$4,'','',0,0)`,
+      [id, uid, cardId, lineageId]
     );
+  };
   let mid = 0;
   const insMsg = (chatId: string, seq: number, at: number, role = "user") =>
     pgPool.query(
