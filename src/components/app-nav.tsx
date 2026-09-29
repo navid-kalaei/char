@@ -580,7 +580,8 @@ export function AppNav({
 
   // Everything reachable only through the "More" sheet. The tab reads active
   // while you're on one of those routes, so the bar never shows a state where
-  // no tab is current (which reads as "you are nowhere"). `browseItems` is in
+  // no tab is current (which reads as "you are nowhere"). /inbox is the one
+  // route outside both: its door is the header bell, which lights instead. `browseItems` is in
   // here for that reason: 6c put Gallery in the sheet but not in this list, so
   // standing on the gallery lit no tab at all.
   const moreActive =
@@ -977,15 +978,22 @@ export function AppNav({
           <div className="flex items-center gap-1.5">
           {/* Wireframe §3a: the bell sits top-right of the mobile header, since
               the bottom bar's four slots are destinations and this is chrome. */}
+          {/* The bell is /inbox's only door below lg (it's in neither the tab
+              bar nor the More sheet), so it carries the current state there —
+              lit like a tab, so the chrome never reads "you are nowhere". */}
           <Link
             href={INBOX_PATH}
             prefetch={false}
+            aria-current={isActive(INBOX_PATH) ? "page" : undefined}
             aria-label={
               unreadNotifications > 0
                 ? `Notifications, ${unreadNotifications} unread`
                 : "Notifications"
             }
-            className="relative flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+            className={cn(
+              "relative flex h-11 w-11 items-center justify-center rounded-full transition-colors hover:bg-secondary hover:text-foreground",
+              isActive(INBOX_PATH) ? "bg-secondary text-primary" : "text-muted-foreground",
+            )}
           >
             <Bell className="h-[18px] w-[18px]" strokeWidth={2} />
             {unreadNotifications > 0 ? (

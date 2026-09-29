@@ -122,3 +122,17 @@ describe("AppNav guest mode", () => {
     expect(useWalletBalance).toHaveBeenCalledWith(true);
   });
 });
+
+// VT-056: /inbox is in neither the tab bar nor the More sheet, so below lg
+// nothing read as current there. Its door, the header bell, carries it.
+describe("AppNav current state on /inbox", () => {
+  it("marks every Notifications door current, and no other", () => {
+    pathname = "/inbox";
+    renderNav();
+    const doors = screen.getAllByLabelText("Notifications");
+    expect(doors.length).toBeGreaterThan(1); // sidebar row + mobile bell
+    for (const door of doors) expect(door).toHaveAttribute("aria-current", "page");
+    const current = [...document.querySelectorAll("[aria-current='page']")];
+    expect(current.every((el) => el.getAttribute("href") === "/inbox")).toBe(true);
+  });
+});
