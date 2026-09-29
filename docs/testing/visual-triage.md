@@ -26,9 +26,9 @@ section. 6b and 8 append their own sections.
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | guest | 2026-09-28 | 115 | 2 | 5 | 8 | 7 |
 | rich | 2026-09-28 | 365 | 1 | 17 | 22 | 18 |
-| empty | — | | | | | |
+| empty | 2026-09-28 | 105 | 0 | 3 | 11 | 3 |
 | admin | — | | | | | |
-| **total** | | **480** | **3** | **22** | **30** | **25** |
+| **total** | | **585** | **3** | **25** | **41** | **28** |
 
 ## Suspected systemic causes
 
@@ -49,7 +49,8 @@ Fix these at the root; each names the findings it explains.
   The root fix: one offset that follows "is AppNav's mobile bar mounted" (always, below `lg`, in `AppShell`), not `signedIn`, expressed once (a CSS variable or `@utility`), plus extending the drift guard to every consumer.
 - **S2 · A row where a non-shrinking sibling starves or overflows its text.**
   **9 findings: VT-004 (guest); VT-016, VT-019, VT-020, VT-021, VT-022, VT-023,
-  VT-024 (rich, broken/degraded); VT-039 (cosmetic).** One idiom with three
+  VT-024 (rich, broken/degraded); VT-039 (cosmetic).** Empty adds no new instance,
+but VT-020, VT-021 and VT-039 recur there identically. One idiom with three
   spellings:
   - a grid or flex item with no `min-w-0`, so a `truncate` line sets the track's min-content (VT-004);
   - a `shrink-0` sibling (a price, a chip pair, an action row, a CTA) that never gives up width, so the `truncate` text beside it collapses to a letter (VT-020, VT-021, VT-022, VT-039), or the row itself runs past the viewport or gets clipped (VT-019, VT-024);
@@ -57,7 +58,8 @@ Fix these at the root; each names the findings it explains.
 
   Every one shows only at phone-sm or phone, and every one is a hand-rolled "text + trailing things" row. The fixes are local (wrap the trailing part below `sm`, `min-w-0`/`max-w-full`, cap the auto track), but the reliable check is the fixture: put the 84-char name (S3) and a realistic price, chip and action set into each such row. The next groups should grep for `shrink-0` siblings of `truncate` rather than wait for a capture.
 - **S3 · Fixture shape, not product: a one-card public catalog and a stress case that never travels.**
-  **Findings it hides or causes: VT-005 (guest); VT-041, VT-043 (rich, fixture-triggered).** Open items:
+  **Findings it hides or causes: VT-005 (guest); VT-041, VT-043 (rich, fixture-triggered); VT-059 (empty: the
+studio's community grid hides below 4 generable public characters, and the fixture has 1).** Open items:
   - **Thin public catalog.** The Discover baselines show one card at every viewport, so they can't catch grid regressions (VT-005 is only reachable that way; open item 12 is the same gap for "Trending now"). Publishing ≥ 7 fixture characters would make `/`, `/t/…` and `/u/…` representative.
   - **The maximum-length stress case doesn't travel.** The 84-char `LONG_NAME` character is private, so no guest page shows it, and in rich it appears only on `/characters`, its own editor, the studio grid and the lorebook attach list. It has no chat (so no chat header or `/chats` row), no cast membership (so no Ready card), no usage rows and no favourite.
   - **Other rich gaps:**
@@ -70,7 +72,7 @@ Fix these at the root; each names the findings it explains.
 
   All are seed changes for a fix round (D7 allows seed and fixture fixes).
 - **S4 · A sideways-scrolling tab or pill row with its scrollbar hidden and no affordance.**
-  **3 findings: VT-006 (guest), VT-025, VT-026 (rich).** There are three hand-rolled
+  **3 findings: VT-006 (guest), VT-025, VT-026 (rich); VT-025 recurs in empty.** There are three hand-rolled
   `overflow-x-auto` rows: `/i` sort pills (`(public)/i/page.tsx:139`), the
   settings tabs (`settings-tabs.tsx:23`) and the profile tabs (`profile-tabs.tsx:110`).
   None has an edge fade, and none scrolls the active item into view, so at 360 px
@@ -78,7 +80,8 @@ Fix these at the root; each names the findings it explains.
   primitive with an edge fade and `scrollIntoView({ inline: "nearest" })` for
   the active item, or wrap below `sm`.
 - **S5 · `RailShell` below `lg` gives the page nothing: no chrome and no bounded height.**
-  **2 findings: VT-017, VT-018 (rich).** The rail variant renders no mobile
+  **2 findings: VT-017, VT-018 (rich); VT-017 recurs in empty, where the studio's
+one tile is the only exit.** The rail variant renders no mobile
   header or tab bar (`app-nav.tsx:953-957`), and its content wrapper
   (`app-nav.tsx:1039`, `<div className="flex-1">`) has no `min-h-0`. So a rail
   page must draw its own back or nav AND bound its own height below `lg`. The chat
@@ -97,6 +100,35 @@ Fix these at the root; each names the findings it explains.
   `pointer-coarse:` variant (used across `ideas/*`, `favorites`). Use
   `pointer-fine:` for hover-reveal and `pointer-coarse:min-h-11` (or a padded
   hit area) for caption-sized triggers.
+
+- **S7 · A failed load collapses into the empty state: `data?.x ?? []` with the query's `error` never read.**
+  **3 findings: VT-030 (rich, empty); VT-057, VT-058 (empty, latent).** Fragility
+  rules 7 and 13 are the invariant; these three break it in the same way:
+  - the client keeps `data ?? []` (or `?? null`) and branches only on `loading`, so first paint and a failure both render the product's "nothing here" copy (VT-057's "No transactions yet.") or both copies at once (VT-058: "Failed to load usage." above "No usage recorded…");
+  - or it shows the error and never leaves its loading branch (VT-030: an error plus "Loading sessions…" forever).
+
+  The pages that get it right are on the same screens: `spend-overview.tsx`,
+  `payments-table.tsx`, `my-images.tsx`, `ideas-index.tsx` (an explicit error branch
+  with Retry, checked before the empty branch). The fix is local to each
+  component: read `error`, and render error → loading → empty in that order. The
+  check is a grep, not a capture: `useApiQuery` call sites whose `error` isn't
+  destructured, and `?? []` feeding an `.length === 0` empty branch. Only a forced
+  failure makes one visible (VT-030 surfaced because the harness 403s its API).
+- **S8 · Empty-state copy written for a user who already has content.**
+  **3 findings: VT-060, VT-061, VT-062 (empty).** The empty user is the real
+  first-run user, and the copy tells them to open a character they don't have
+  (`/images`, `/lorebooks`), to adjust filters they never set (`/settings/usage`),
+  or to "expand a day" in an empty list (billing usage). A $0 balance line gives
+  no way to add funds (`/connection`). Each page already knows the counts it would
+  branch on. Every fix is copy (D7), so a fix round batches them for one
+  escalation rather than one per page.
+- **S9 · The footer renders outside the `min-h-screen` shell.**
+  **2 findings: VT-055 (rich, AuthShell), VT-068 (empty, AppShell).** Both shells
+  fill exactly one viewport, and the footer is a sibling after them, so every
+  short page is one viewport plus the footer: a blank band and a forced scroll
+  (+64 px at desktop, +176 px at phone-sm). Fix it once: make the shell a
+  `min-h-dvh flex-col` that CONTAINS the footer (`mt-auto`), or subtract the
+  footer from the page's minimum height.
 
 ## Harness notes (not product findings; for the sessions that own the crawl)
 
@@ -155,6 +187,22 @@ Fix these at the root; each names the findings it explains.
   same chat (byte-identical at all 5 viewports), and `gallery-trending` equals
   `gallery` (Trending is the default sort), like `discover-sort` (H-1). Point
   each duplicate at a state the others don't cover.
+- **H-11 · `targets` counts the fixed tab bar as a neighbour.** A full-page
+  capture measures at scroll 0, so a small control that happens to sit under the
+  fixed tab bar (`billing@tablet`: the "Payments" link at y≈1063, bar 1065–1133;
+  `settings@tablet`: a checkbox) is flagged for a neighbour it never has once
+  scrolled clear. Exclude `position: fixed` elements from the neighbour set, or
+  scroll each candidate into view before measuring.
+- **H-12 · The warm-up doesn't warm API routes, so a filtered run's first
+  captures can time out.** It warms every crawl PAGE. The APIs those pages fetch
+  compile on first hit. In 6a (empty) the run's first two captures (`chats`,
+  `chats-import` at phone-sm) failed `networkQuiet` after 20 s with
+  `/api/images` and `/api/billing/balance` pending, and a re-run passed. Warm
+  the API routes the shell and the pages fetch too (balance, images, notifications…).
+- **H-13 · Coverage gaps the empty group can't reach.** A $0 user's top-up notice
+  appears only after tapping a Generate or Spark button (402 → `creatorNotice`).
+  The Import page's **Chats** tab for a user with zero characters isn't captured.
+  Both are flow-spec states (8).
 
 ---
 
@@ -611,3 +659,185 @@ the session itself.
 - **Image strips (rule 18):** the chat portrait panel `[Make image] → thumbs → +25`, the studio session strip `thumbs → +23` (with a separate › scroll control) and canvas strip `… → +15`, the cast Ready card `thumbs → +24`, and the character hero `thumbs → +21`. Every `+N` is a dashed, empty terminator, and none is a thumb under a scrim. There were no pending tiles to order (PARKED/pending states are flow-spec work, 8).
 - **Stacking:** the first-visit "Make an image of this scene" coachmark sits over the composer's top border and near the condensed notice, but covers no text or control. No capture opens a sheet or dialog, so the z-ladder remains a flow concern (8).
 - **Pages with no finding:** `chats-drafts`, `chats-archived` (empty: nothing archived in the seed), `chats-import`, `chat-vischataczzz`, `favorites`, `favorites-images` (empty: no favourited image in the seed), `inbox` (read state), `characters-new`, `character-lore` (empty: no lore attached, S3), `ideas-new`, `idea-spark`, `personas-new`, the three `persona-editor-*`, `lorebooks`, `lorebooks-new`, `images`/`images-az`, `billing-usage-90d`, `stories`/`stories-week`, `tag`/`tag-images`, `persona`, `terms` (deliberately chrome-less, "← Back to Char"). Every empty state seen is a real empty state (right copy, no "couldn't load"), and the tab counts are consistent with real zeros.
+
+---
+
+## 2026-09-28 · empty — the signed-in groups for visual-empty
+
+**Crawl:** `npm run test:visual:crawl -- --grep "empty " --no-deps`: 21
+page-states × 5 viewports = **105 captures** (empty has no `/inbox`-last
+constraint, so `--no-deps` is safe). The warm-up took 531 s, and 103 passed and 2 failed in
+14.1 min. The two failures were the run's first captures, `chats` and
+`chats-import` at phone-sm: `networkQuiet` timed out on the first-hit compile
+of `/api/images` and `/api/billing/balance` (H-12). A re-run of those two
+(`--grep "empty chats" --no-deps --project=phone-sm`) passed. All 105 fresh PNGs
+are byte-identical to 5b's captures.
+
+The machine checks flagged **9** empty captures:
+
+- 5 `requests` (`/settings/account` 403 at every viewport: VT-030, open item 18);
+- 4 `targets` (`characters-new@phone-sm` is the footer link, VT-033; `personas-new@tablet` and `settings@tablet` are the labelled-checkbox false positive, H-8; `billing@tablet` is the "Payments" link sitting under the fixed tab bar at scroll 0, H-11);
+- 0 `overflow`, `console`, `overlay` or `navigation`.
+
+Then a visual pass of all 21 page-states at all five viewports, split across three
+parallel reviewers (chats/studio/favorites/inbox/images · characters/ideas/
+personas/lorebooks · settings/billing). The session then re-checked every
+degraded finding against its PNG and its source.
+
+**The point of this group, empty states: every page holds.** No page shows a
+blank body, an endless spinner or skeleton, or a "couldn't load" state. The
+wallet's `$0.00` is a real loaded zero (the sidebar row renders no figure when
+the balance can't load, `nav-wallet.tsx:50`, and billing shows "—"). The rule-7/13
+faults found are **latent**: in source, not in any capture (VT-057, VT-058,
+systemic **S7**). A capture can't show a failed load unless the harness forces
+one, which is how VT-030 surfaced.
+
+### Broken
+
+None.
+
+### Degraded
+
+**VT-056 · `/inbox`: no tab is lit below `lg`**
+- Page: `/inbox` (`inbox`) · state: empty (and rich) · viewports: phone-sm, phone, tablet
+- Severity: **degraded**
+- What: none of the five tabs (Discover · Chats · Characters · Studio · More) is active, and the top-bar bell has no active style or `aria-current`. This breaks the nav's own rule ("the bar never shows a state where no tab is current, which reads as 'you are nowhere'"). At laptop and desktop the sidebar's Notifications row lights correctly. The rich pass missed it (`.visual/crawl/rich/inbox--tablet.png` is the same).
+- Capture: `.visual/crawl/empty/inbox--phone-sm.png`, `.visual/crawl/empty/inbox--tablet.png`
+- Source: visual review
+- Component: `src/components/app-nav.tsx:586-590` (`moreActive` lists only More-sheet items, and `/inbox` isn't one); the mobile bell at `:980-990` takes no active state
+- Status: open
+
+**VT-057 · Billing: a loading or failed ledger reads as "No transactions yet." (latent)**
+- Page: `/settings/billing` (`billing`) · state: any · viewports: all
+- Severity: **degraded** when triggered (fragility rules 7 and 13)
+- What: `const ledger = ledgerData?.entries ?? []` makes both first paint and a fetch failure render the empty product state, and the query's `error` is never read. A failed balance fetch shows "—" forever, with no message and no retry. The sibling cards on the same page (`spend-overview.tsx`, `payments-table.tsx`) already have an error branch with Retry. It's not visible in any capture, because the empty user's ledger really is empty.
+- Capture: none (`.visual/crawl/empty/billing--tablet.png` shows the true-zero render)
+- Source: source review
+- Component: `src/app/(app)/settings/billing/billing-form.tsx:61-71`, `:147`, `:254-255` (systemic **S7**)
+- Status: open
+
+**VT-058 · Usage log: a fetch error shows the error AND the empty state (latent)**
+- Page: `/settings/usage` (`usage`) · state: any · viewports: all
+- Severity: **degraded** when triggered (rule 13)
+- What: on error the page renders "Failed to load usage." and then also the dashed "No usage recorded for these filters yet.", because `rows` falls back to `[]` and the empty branch checks only `!loading`. The tiles read "—". So "couldn't load" and "nothing here" show together.
+- Capture: none (`.visual/crawl/empty/usage--desktop.png` shows the true-zero render)
+- Source: source review
+- Component: `src/components/usage/usage-table.tsx:363-366` with `:492-495` (systemic **S7**)
+- Status: open
+
+### Cosmetic
+
+**VT-059 · `/studio` empty: one small, left-aligned tile and no explanation**
+- Page: `/studio` · state: empty · viewports: all (worst at laptop and desktop)
+- What: the page is the hero, the search, "MY CHARACTERS · 0" and a dashed "+ New character" tile, then about 75% empty viewport. Starters, Recent work and the community grid all hide. At tablet and up the lone tile is left-aligned (x≈24 / 198 / 328) under a centred hero. No copy says what the studio does or that it needs a character. The community grid hides below `COMMUNITY_SECTION_MIN` (4) generable characters, and a new instance can have fewer. Any explainer or CTA is copy (D7).
+- Capture: `.visual/crawl/empty/studio--desktop.png`, `.visual/crawl/empty/studio--phone-sm.png`
+- Source: visual review · Component: `src/components/studio/studio-home.tsx:45`, `:151-175` (**S3**; VT-017 also recurs here, worse: the tile is the only exit) · Status: open
+
+**VT-060 · `/images` and `/lorebooks` empty states send a zero-character user to characters they don't have**
+- Page: `/images`, `/lorebooks` · state: empty · viewports: all
+- What: `/images` says "Open a character and use ✨ Image in the chat bar, or the studio." Its "Pick a character" CTA goes to `/characters`, which is itself empty, and "the studio" isn't a link. `/lorebooks` leads with "The easiest way to start is from a character — open one and attach lore there" (and the header repeats it), with no link. Its "+ Create a lore book" works. `/lorebooks` already loads `characters`, so it could branch. Copy (D7).
+- Capture: `.visual/crawl/empty/images--phone.png`, `.visual/crawl/empty/lorebooks--phone-sm.png`
+- Source: visual review · Component: `src/app/images/(index)/my-images.tsx:170-179`, `src/app/(app)/lorebooks/(index)/page.tsx:46-49`, `:58-61` (**S8**) · Status: open
+
+**VT-061 · Empty-state copy nits: doubled or content-assuming lines**
+- Page: `/chats`, `/settings/usage`, `/settings/billing/usage` · state: empty · viewports: all
+- What: there are three.
+  - `/chats`: the summary ("You haven't started a real conversation yet. Pick a character and say hello.") and the card below it ("No chats yet — pick a character to start one.") say the same thing, "real conversation" is odd for zero chats, and there's no pointer to Import.
+  - `/settings/usage`: "No usage recorded for these filters yet." under the default, unfiltered view.
+  - Billing usage: the description "Expand a day for the individual charges." sits above "No spending in this period."
+
+  All are copy (D7).
+- Capture: `.visual/crawl/empty/chats--laptop.png`, `.visual/crawl/empty/usage--phone-sm.png`, `.visual/crawl/empty/billing-usage--tablet.png`
+- Source: visual review · Component: `src/app/chats/(index)/page.tsx:104-126`, `src/components/usage/usage-table.tsx:494`, `src/app/(app)/settings/billing/usage/page.tsx:26-27` (**S8**) · Status: open
+
+**VT-062 · Connection: "Spendable balance: $0.00" with no way to add funds**
+- Page: `/settings/connection` · state: empty · viewports: all
+- What: under "Choose a model", the line sits above 17 priced managed models with no Add-funds link and no hint that a managed chat needs a balance. The Billing tab is the only route. Adding a link is copy/behaviour (D7).
+- Capture: `.visual/crawl/tiles/empty/connection--phone-sm--02.png`, `.visual/crawl/empty/connection--desktop.png`
+- Source: visual review · Component: `src/app/(app)/settings/connection/connection-form-sections.tsx:200-204` (**S8**) · Status: open
+
+**VT-063 · Connection: the intro says "Bring your own key… paste your API key" above an active managed connection**
+- Page: `/settings/connection` · state: empty (and rich) · viewports: all
+- What: the header copy is unconditional, while two cards down the seeded managed "Char" connection says "no API key needed". A new user is told first that they need a key. Copy (D7).
+- Capture: `.visual/crawl/tiles/empty/connection--phone--01.png`
+- Source: visual review · Component: `src/app/(app)/settings/connection/page.tsx:35-38` · Status: open
+
+**VT-064 · New persona: "Use as default persona" is unchecked, but a first persona becomes the default anyway**
+- Page: `/personas/new` · state: empty · viewports: all
+- What: `createPersona` always makes a user's first persona active and default (`src/lib/personas/personas.ts:181-188`), but the form opens unchecked, because `new/page.tsx` passes no `isDefault`. Unchecking the box does nothing. Pre-checking and locking it, or changing the copy, is behaviour or copy (D7).
+- Capture: `.visual/crawl/empty/personas-new--laptop.png`
+- Source: visual review + source · Component: `src/app/(app)/personas/new/page.tsx`, `src/app/(app)/personas/persona-form.tsx:59`, `:263-267` · Status: open
+
+**VT-065 · `/personas` and `/lorebooks` headers drop their main button under the text at tablet and laptop**
+- Page: `/personas`, `/lorebooks` · state: empty (and rich) · viewports: tablet, laptop
+- What: each header is a hand-rolled `flex flex-wrap items-end justify-between`. At 744 and 1180 the description fills the row, so "+ New persona" / "+ New lore book" wraps below it, left-aligned, while `/characters` and `/ideas` (`ListPageHeader`) keep the action top-right at every width. Adopt `src/components/list-page-header.tsx`.
+- Capture: `.visual/crawl/empty/personas--laptop.png` vs `.visual/crawl/empty/characters--laptop.png`; `.visual/crawl/empty/lorebooks--tablet.png`
+- Source: visual review · Component: `src/app/(app)/personas/(index)/page.tsx:27-38`, `src/app/(app)/lorebooks/(index)/page.tsx:43-55` · Status: open
+
+**VT-066 · New character: "every field, nothing generated" above seven Generate buttons**
+- Page: `/characters/new` · state: empty (and rich) · viewports: all
+- What: the subtitle means "nothing pre-filled" but reads as a contradiction next to Generate AI avatar, Enhance description, four "Generate …" chips and Generate entries. Copy (D7).
+- Capture: `.visual/crawl/empty/characters-new--laptop.png`
+- Source: visual review · Component: `src/app/(app)/characters/new/character-creator.tsx:303` · Status: open
+
+**VT-067 · Usage tiles show "$0" where every other money figure shows "$0.00"**
+- Page: `/settings/usage` · state: empty · viewports: all
+- What: the EST. COST tile reads "$0"; the sidebar wallet, billing balance and connection page read "$0.00".
+- Capture: `.visual/crawl/empty/usage--desktop.png`
+- Source: visual review · Component: `src/components/usage/usage-table.tsx:71` (`if (n === 0) return "$0"`) · Status: open
+
+**VT-068 · Every short full-shell page scrolls just to reveal the footer**
+- Page: every short `AppShell` page (seen on `inbox`, `billing-payments`, `billing-usage`, `usage`, and most empty lists; rich's short pages too) · state: empty · viewports: all
+- What: the shell is `flex min-h-screen`, and the footer renders after it, so the document is always one viewport plus the footer: 976 vs 800 at phone-sm, 1088 vs 932 at phone, 1269 vs 1133 at tablet, 884 vs 820 at laptop, 964 vs 900 at desktop. The result is a blank band, then a forced scroll. It's the same root as VT-055. Confirm the intent before changing it.
+- Capture: `.visual/crawl/empty/billing-payments--desktop.png`, `.visual/crawl/empty/inbox--phone-sm.png` (report.json `height` 976)
+- Source: visual review (page height) · Component: `src/components/app-nav.tsx:892`, footer placement `:1035-1039` (**S9**) · Status: open
+
+**VT-069 · Small nits (one bundle)**
+- Page: `/images`, `/favorites`, `/lorebooks*` · state: empty (and rich) · viewports: as noted
+- What: there are three.
+  - **`/images` gutter:** 16 px below `lg` against 23 px (phone-sm) and 31 px (tablet) on its siblings. It uses `px-4 max-w-[110rem]` where they use `container max-w-list` (`src/app/images/(index)/page.tsx:22`). Capture: `.visual/crawl/empty/images--tablet.png` vs `chats--tablet.png`.
+  - **Favorites subtitle:** "Private to you" is 10 px mono at `text-muted-foreground/70`, which is hard to read (`src/app/(app)/favorites/page.tsx:52`).
+  - **Naming drift (copy, D7):** "Lore books" / "+ New lore book" / "+ Create a lore book" on `/lorebooks`, against "Lorebooks" in the nav and "New lorebook" / "Create lorebook" on `/lorebooks/new`. Capture: `.visual/crawl/empty/lorebooks--desktop.png`, `.visual/crawl/empty/lorebooks-new--desktop.png`.
+- Source: visual review · Status: open
+
+### Recurs in empty (existing IDs)
+
+- **VT-017** (S5): `/studio` has no chrome below `lg`, and here the "New character" tile is the only exit. `.visual/crawl/empty/studio--phone-sm.png`, `…--tablet.png`.
+- **VT-020**: model names collapse at 360 ("0813~$4.00…", "De…", "Z…"). `.visual/crawl/tiles/empty/connection--phone-sm--02.png`, `--03.png`.
+- **VT-021**: the seeded connection row reads "D. C. Active Rename Delete" (phone-sm), "DeepS… Char…" (phone). `.visual/crawl/tiles/empty/connection--phone-sm--01.png`.
+- **VT-025** (S4): every settings page at phone-sm and phone. On `/settings/usage` at 360 the active tab isn't visible. `.visual/crawl/empty/usage--phone-sm.png`.
+- **VT-027**: with zero rows, laptop and desktop still draw the header-only `min-w-[720px]` table, with "EST. COS" clipped, above a separate dashed empty box. `.visual/crawl/empty/usage--desktop.png`.
+- **VT-030**: all five viewports ("Session is not fresh" plus a permanent "Loading sessions…"). `.visual/crawl/empty/settings-account--phone-sm.png`. It's now filed under S7 too.
+- **VT-033**: the footer legal link (`characters-new@phone-sm`, the `targets` flag).
+- **VT-035**: two settings checkboxes shrink at phone-sm. `.visual/crawl/tiles/empty/settings--phone-sm--02.png`.
+- **VT-039** (S2): "+ Create a character" splits the H1 into "My / characters" at phone-sm. `.visual/crawl/empty/characters--phone-sm.png`.
+- **VT-048**, at more viewports than it lists:
+  - the persona "Lorebook (name or filename)" placeholder clips at phone-sm, tablet and laptop;
+  - the usage search placeholder clips at **every** width ("Search model, pr" … "…provic");
+  - the "0 / 1,000,000" counters and the clipped "Every few messages — recommende" select.
+
+  `.visual/crawl/empty/personas-new--tablet.png`, `.visual/crawl/empty/usage--desktop.png`.
+
+### Checked and clean (empty)
+
+- **Sidebar** (laptop, desktop): full nav with "Wallet $0.00" in the low-balance amber (a real zero, and the row is the top-up path). There's no "YOUR LATEST" block and no hole where it would be. The right row is active on every page.
+- **Mobile chrome:** the top bar (logo · bell · "EE") and the 5-tab bar. Chats is lit on `/chats`, Characters on `/characters*` and `/ideas*`, and More on import, favorites, images, personas, lorebooks and `/settings/*`. The one exception is `/inbox` (VT-056).
+- **No first-visit coachmark or tip** appears on any empty page, even with empty localStorage (D8), and there's no stacking fault.
+- **Empty states, page by page:**
+  - `chats`: a dashed card and "Browse characters" → `/`, with no toolbar over nothing.
+  - `chats-import`: content-independent.
+  - `characters`: three working CTAs (create → `/ideas/new`, import, Discover), and no sort or count over nothing.
+  - `ideas`: "No ideas yet. Type your first one." A real zero: a failed load renders "Couldn't load your ideas…" (`ideas-index.tsx:192-195`).
+  - `ideas-new`: prices come from the server estimate, and the buttons are disabled until it arrives, so an unloaded price never shows as $0.00.
+  - `favorites`: "Nothing saved yet" + "Browse Discover". A failure throws to the error boundary.
+  - `inbox`: "You're all caught up".
+  - `images`: "No images yet" only when loaded with nothing in flight, and an error shows "Couldn't load your images." + Retry.
+  - `personas`, `lorebooks`: each has a create CTA.
+  - `billing`: "$0.00 available", presets + Add funds, Redeem disabled while empty.
+  - `billing-payments`: "No payments yet." + back link.
+  - `usage`: 0 / 0 / $0 tiles, and no Character filter (the user has none).
+  - `connection`: the seeded managed default, with Delete correctly disabled.
+  - `settings`: a defaults-filled form, with Save reachable.
+- **Forms** (`characters-new`, `personas-new`, `lorebooks-new`, `ideas-new`): each submit is in-flow and reachable at 360, with no S1 bar. There's no overflow anywhere in the group.
+- **Not capturable here (flow specs, 8):** the $0 user's top-up notice after tapping a Generate or Spark button (a 402 → `creatorNotice`), and the Import page's **Chats** tab for a user with zero characters.
+- **Aside (not visual, not filed):** `personas/new/page.tsx` and `lorebooks/new/page.tsx` don't call `requireUserId()` at the top, as security rule 3 asks. They're still gated by `(app)/layout.tsx` (`getSession` → `/login`), so there's no hole, but the convention is broken.

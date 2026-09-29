@@ -1685,3 +1685,46 @@ needed for the boot (§4.2); the container runs with `--ipc=host` (§6).
 - For fix rounds (7): VT-016 is the only broken finding in rich. S2, S4, S5 and S1 are the roots that clear the most findings per edit. H-5/H-6/H-8/H-9/H-10 are harness fixes that 9a should land before accepting baselines.
 
 **Money.** $0: fakes only, no Stripe call, no provider spend.
+
+### 2026-09-28 · session 6a (empty) — triage of the empty group
+
+**Landed.**
+- `docs/testing/visual-triage.md` gains the dated empty section, **VT-056…VT-069**: 0 broken, 3 degraded, 11 cosmetic. It also has a "recurs in empty" list (10 existing IDs) and a "checked and clean" list.
+- Systemic causes:
+  - S2–S5 are annotated with their empty recurrences, and S3 gains VT-059.
+  - New: S7 (a failed load collapses into the empty state, `?? []` with `error` unread: VT-030, VT-057, VT-058), S8 (empty-state copy written for a user with content: VT-060–062, all D7), S9 (the footer renders outside the `min-h-screen` shell: VT-055, VT-068).
+- Harness notes H-11…H-13 are added. The counts table now reads 585 captures; 3 broken, 25 degraded, 41 cosmetic.
+- Ticked: `empty` in 6a's group checklist. "6a." in the tracker stays unticked, because admin is left.
+- No product, harness or seed code changed. This session is review only.
+
+**Measured.**
+- **Crawl:** `npm run test:visual:crawl -- --grep "empty " --no-deps` covered **105 captures** (21 × 5). The warm-up took 531 s; 103 passed and 2 failed in 14.1 min. The failures were the run's first two captures (`chats`, `chats-import` at phone-sm): `networkQuiet` hit its 20 s cap on the first-hit compile of `/api/images` and `/api/billing/balance` (H-12). A re-run (`--grep "empty chats" --no-deps --project=phone-sm`, 9.2 min with its own warm-up) passed, and its first capture took 16.5 s, close to the cap. The side-effect check was unchanged both times.
+- **Stability:** 104 of 105 PNGs are byte-identical to 5b's. The exception is the re-captured `chats--phone-sm`: AE ≈ 0, PAE 2/255, the known raster class.
+- **Machine flags (empty):** 9 captures: 5 `requests` (VT-030) and 4 `targets` (VT-033; H-8; H-11). There were 0 `overflow`, `console`, `overlay` and `navigation` flags. All 9 were confirmed against their PNGs.
+- **Empty states hold on every page:** no blank body, spinner, skeleton or "couldn't load" in any capture, and the $0.00 wallet is a real zero. The two rule-7/13 faults (VT-057, VT-058) are latent. They were found in source, next to sibling cards on the same pages that handle it right.
+
+**Assumptions (decided, not asked).**
+- **Review method.** Three parallel reviewer subagents split the 21 page-states (chats/studio/favorites/inbox/images · characters/ideas/personas/lorebooks · settings/billing). They read a frozen copy of 5b's empty captures (`.visual/6a-snap`, since deleted) while the fresh crawl ran, and the fresh crawl then matched them byte for byte. The session re-checked every degraded finding against its PNG and its source, and spot-checked the cited lines of the cosmetic ones.
+- **Latent findings are filed.** VT-057 and VT-058 appear in no capture. They are filed as degraded "when triggered", because rules 7 and 13 are exactly what this group exists to check, and a capture can't show a failure the harness doesn't force.
+- **VT-056 is degraded, not cosmetic.** Wayfinding is wrong at 3 of 5 viewports, and it breaks the nav's own documented invariant. It is filed under empty, although rich shows the same.
+- **Recurring findings don't get new IDs.** They are listed under "Recurs in empty", and VT-048's wider viewport set is recorded there.
+- **Not filed:** the `requireUserId()` convention gap on `personas/new` and `lorebooks/new`. It's not visual, and `(app)/layout.tsx` gates both pages. It is noted as an aside in the triage doc.
+- **Not filed:** the `<Button>`-inside-`<Link>` pattern (about 54 sites). It isn't visible, and it belongs to a codebase-wide pass (see VT-045).
+
+**Discrepancies (code beats docs and brief).**
+- The brief's "filtered to your state" crawl isn't self-sufficient for empty: the page-only warm-up (H-12) lets the first captures time out on API compiles. Rich and guest never hit this, probably because their first capture was a page whose APIs were already warm.
+- The brief lists the maximum-length fixture on `/characters`, `/c/…`, Discover, the chat header and the cast Ready card. Empty has no characters, so none of them apply here.
+
+**Environment.**
+- Colima was up, and so were `char-postgres`, Langfuse, GlitchTip and SillyTavern. Nothing was restarted.
+- Nothing listens on :3210, and the scratch snapshot is removed.
+- The user's `next dev` and the orchestrator were left alone.
+
+**Next session must know.**
+- Triage `admin` next, and continue IDs at **VT-070**. Update the counts table and S1–S9 by adding to them.
+- The admin tab-nav overflow at phone widths is 27 of 5b's 32 overflow page-states, so expect one S-level root there.
+- Admin pages are data-heavy: grep them for S7's shape (`?? []` feeding an empty branch with `error` unread).
+- For admin, `--grep "admin "` with `--no-deps` is right (no inbox constraint). Budget ~9 min of warm-up, and re-run any first-capture `networkQuiet` timeout (H-12) before filing it.
+- For fix rounds (7): the empty group adds no broken finding. S7 is two small component fixes. S8 is one D7 copy batch to escalate together.
+
+**Money.** $0: fakes only, no Stripe call, no provider spend.

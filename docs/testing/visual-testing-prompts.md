@@ -995,7 +995,7 @@ list in visual-testing-prompts.md when done:
 - [x] rich: Public pages in the signed-in shell, plus Chats, Studio and the
       signed-in app (characters, ideas, images, favorites, inbox, personas,
       lorebooks, settings). (2026-09-28)
-- [ ] empty: the same signed-in groups for visual-empty.
+- [x] empty: the same signed-in groups for visual-empty. (2026-09-28)
 - [ ] admin: every /admin page.
 
 PRECONDITION
