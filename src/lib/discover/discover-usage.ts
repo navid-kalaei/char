@@ -50,6 +50,7 @@
 // dropping the join, which is the correctness fix.
 
 import { sql } from "drizzle-orm";
+import { reportError } from "@/lib/report-error";
 
 /**
  * The FROM + JOIN chain every usage ranking starts from, exposing:
@@ -84,3 +85,20 @@ export type CharacterUsageRow = {
   // signature is what lets each ranking extend this with its own aggregates.
   [column: string]: unknown;
 };
+
+/**
+ * The ONE fail-soft for a Discover shelf's cached getter. A shelf is a
+ * nice-to-have, never a reason to 500 the home page, so a failed ranking renders
+ * as an empty shelf — but only a missing table (a fresh instance) is silent.
+ * Anything else is a broken query and is REPORTED: a bare `catch { return []; }`
+ * is how the Trending shelf failed on every run for three months unseen
+ * (`unknown + unknown`, VT-119). The raw `query*` functions throw, so
+ * `test:analytics` executes each one for real (fragility rule 15).
+ */
+export function shelfFallback<T>(shelf: string, err: unknown, empty: T): T {
+  // drizzle wraps the driver error; the SQLSTATE lives on its `cause`.
+  const cause = err instanceof Error ? err.cause : undefined;
+  const code = cause && typeof cause === "object" && "code" in cause ? cause.code : undefined;
+  if (code !== "42P01") reportError(`discover.${shelf}`, err);
+  return empty;
+}

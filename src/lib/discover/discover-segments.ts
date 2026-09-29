@@ -20,6 +20,7 @@ import {
 import {
   GROUP_BY_CHARACTER,
   USAGE_BY_CHARACTER,
+  shelfFallback,
   type CharacterUsageRow,
 } from "@/lib/discover/discover-usage";
 
@@ -43,36 +44,32 @@ export const DISCOVER_SEGMENTS: DiscoverSegment[] = [
 
 /** Public character ids most chatted-with by users of `gender`, most-popular
  *  first. Ranked by distinct same-gender users (not message volume) so one
- *  heavy user can't dominate. Returns [] for an empty/absent segment, and
- *  swallows a missing usage_event table (fresh DB, no inference yet). */
-async function querySegment(gender: string): Promise<string[]> {
-  try {
-    const { rows } = await db.execute<CharacterUsageRow>(
-      sql`SELECT c.public_id AS public_id,
-                 count(DISTINCT ue.user_id) AS users
-          ${USAGE_BY_CHARACTER}
-            JOIN "user" u ON u.id = ue.user_id
-           WHERE u.gender = ${gender}
-             AND ue.card_id IS NOT NULL
-             AND ue.card_id <> ''
-          ${GROUP_BY_CHARACTER}
-          HAVING count(DISTINCT ue.user_id) >= ${DISCOVER_PRIVACY_MIN_USERS}
-           ORDER BY users DESC, c.public_id ASC
-           LIMIT ${DISCOVER_SHELF_SIZE}`
-    );
-    return rows.map((r) => String(r.public_id));
-  } catch {
-    // Best-effort: a segment shelf is a nice-to-have, never a reason to 500 the
-    // home page (e.g. usage_event not created yet on a brand-new instance).
-    return [];
-  }
+ *  heavy user can't dominate. Returns [] for an empty/absent segment; throws on a DB
+ *  error (the cached getter falls back via `shelfFallback`). */
+export async function querySegment(gender: string): Promise<string[]> {
+  const { rows } = await db.execute<CharacterUsageRow>(
+    sql`SELECT c.public_id AS public_id,
+               count(DISTINCT ue.user_id) AS users
+        ${USAGE_BY_CHARACTER}
+          JOIN "user" u ON u.id = ue.user_id
+         WHERE u.gender = ${gender}
+           AND ue.card_id IS NOT NULL
+           AND ue.card_id <> ''
+        ${GROUP_BY_CHARACTER}
+        HAVING count(DISTINCT ue.user_id) >= ${DISCOVER_PRIVACY_MIN_USERS}
+         ORDER BY users DESC, c.public_id ASC
+         LIMIT ${DISCOVER_SHELF_SIZE}`
+  );
+  return rows.map((r) => String(r.public_id));
 }
 
 /** Cached per-gender ranking. */
 function getSegmentRanking(gender: string): Promise<string[]> {
-  return unstable_cache(() => querySegment(gender), ["discover-segment", gender], {
-    revalidate: DISCOVER_REVALIDATE_SEC,
-  })();
+  return unstable_cache(
+    () => querySegment(gender).catch((err: unknown) => shelfFallback("segment", err, [])),
+    ["discover-segment", gender],
+    { revalidate: DISCOVER_REVALIDATE_SEC }
+  )();
 }
 
 /** Ranked character ids for every segment, keyed by gender. */

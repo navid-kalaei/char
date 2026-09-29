@@ -25,6 +25,7 @@ import {
 import {
   GROUP_BY_CHARACTER,
   USAGE_BY_CHARACTER,
+  shelfFallback,
   type CharacterUsageRow,
 } from "@/lib/discover/discover-usage";
 
@@ -36,46 +37,43 @@ type EngagingRow = CharacterUsageRow & {
 };
 
 /** Public character ids ranked by engagement depth (messages per distinct
- *  user), deepest first. Returns [] when there's nothing to rank, and swallows
- *  a missing usage_event table (fresh DB, no inference yet) — the shelf is a
- *  nice-to-have, never a reason to 500 the home page. */
-async function queryEngaging(): Promise<string[]> {
-  try {
-    const { rows } = await db.execute<EngagingRow>(
-      sql`SELECT c.public_id AS public_id,
-                 count(*) AS messages,
-                 count(DISTINCT ue.user_id) AS users
-          ${USAGE_BY_CHARACTER}
-           WHERE ue.kind = ${USAGE_KIND_CHAT}
-             AND ue.completion_tokens > 0
-             AND ue.card_id IS NOT NULL
-             AND ue.card_id <> ''
-          ${GROUP_BY_CHARACTER}
-          HAVING count(DISTINCT ue.user_id) >= ${DISCOVER_PRIVACY_MIN_USERS}`
-    );
+ *  user), deepest first. Returns [] when there's nothing to rank; throws on a DB
+ *  error (the cached getter falls back via `shelfFallback`). */
+export async function queryEngaging(): Promise<string[]> {
+  const { rows } = await db.execute<EngagingRow>(
+    sql`SELECT c.public_id AS public_id,
+               count(*) AS messages,
+               count(DISTINCT ue.user_id) AS users
+        ${USAGE_BY_CHARACTER}
+         WHERE ue.kind = ${USAGE_KIND_CHAT}
+           AND ue.completion_tokens > 0
+           AND ue.card_id IS NOT NULL
+           AND ue.card_id <> ''
+        ${GROUP_BY_CHARACTER}
+        HAVING count(DISTINCT ue.user_id) >= ${DISCOVER_PRIVACY_MIN_USERS}`
+  );
 
-    const scored = rows.map((r) => {
-      const messages = Number(r.messages);
-      const users = Number(r.users);
-      // Depth: average messages exchanged per person who chats with them.
-      const score = users > 0 ? messages / users : 0;
-      return { id: String(r.public_id), score, users };
-    });
+  const scored = rows.map((r) => {
+    const messages = Number(r.messages);
+    const users = Number(r.users);
+    // Depth: average messages exchanged per person who chats with them.
+    const score = users > 0 ? messages / users : 0;
+    return { id: String(r.public_id), score, users };
+  });
 
-    // Deepest first; among similar depth the more widely-chatted wins; id keeps
-    // the order stable (and deterministic for the cache) on a full tie.
-    scored.sort(
-      (a, b) => b.score - a.score || b.users - a.users || a.id.localeCompare(b.id)
-    );
-    return scored.slice(0, DISCOVER_SHELF_SIZE).map((s) => s.id);
-  } catch {
-    return [];
-  }
+  // Deepest first; among similar depth the more widely-chatted wins; id keeps
+  // the order stable (and deterministic for the cache) on a full tie.
+  scored.sort(
+    (a, b) => b.score - a.score || b.users - a.users || a.id.localeCompare(b.id)
+  );
+  return scored.slice(0, DISCOVER_SHELF_SIZE).map((s) => s.id);
 }
 
 /** Cached engaging ranking. */
 export function getEngagingRanking(): Promise<string[]> {
-  return unstable_cache(queryEngaging, ["discover-engaging"], {
-    revalidate: DISCOVER_REVALIDATE_SEC,
-  })();
+  return unstable_cache(
+    () => queryEngaging().catch((err: unknown) => shelfFallback("engaging", err, [])),
+    ["discover-engaging"],
+    { revalidate: DISCOVER_REVALIDATE_SEC }
+  )();
 }

@@ -18,6 +18,7 @@ import { DISCOVER_REVALIDATE_SEC } from "@/lib/discover/discover-constants";
 import {
   GROUP_BY_CHARACTER,
   USAGE_BY_CHARACTER,
+  shelfFallback,
   type CharacterUsageRow,
 } from "@/lib/discover/discover-usage";
 
@@ -27,32 +28,30 @@ type PopularityRow = CharacterUsageRow & { users: string };
 
 /** Map of public character id -> distinct lifetime chatters, summed across all
  *  of the character's published versions. Returns {} when there's nothing to
- *  count, and swallows a missing usage_event table (fresh DB) — an absent map
- *  just means "Most popular" degrades to the alphabetical tie-break, never a
- *  500. */
-async function queryPopularity(): Promise<Record<string, number>> {
-  try {
-    const { rows } = await db.execute<PopularityRow>(
-      sql`SELECT c.public_id AS public_id,
-                 count(DISTINCT ue.user_id) AS users
-          ${USAGE_BY_CHARACTER}
-           WHERE ue.kind = ${USAGE_KIND_CHAT}
-             AND ue.completion_tokens > 0
-             AND ue.card_id IS NOT NULL
-             AND ue.card_id <> ''
-          ${GROUP_BY_CHARACTER}`
-    );
-    const map: Record<string, number> = {};
-    for (const r of rows) map[String(r.public_id)] = Number(r.users);
-    return map;
-  } catch {
-    return {};
-  }
+ *  count; throws on a DB error. The cached getter falls back to {} via
+ *  `shelfFallback`, so "Most popular" degrades to the alphabetical tie-break,
+ *  never a 500. */
+export async function queryPopularity(): Promise<Record<string, number>> {
+  const { rows } = await db.execute<PopularityRow>(
+    sql`SELECT c.public_id AS public_id,
+               count(DISTINCT ue.user_id) AS users
+        ${USAGE_BY_CHARACTER}
+         WHERE ue.kind = ${USAGE_KIND_CHAT}
+           AND ue.completion_tokens > 0
+           AND ue.card_id IS NOT NULL
+           AND ue.card_id <> ''
+        ${GROUP_BY_CHARACTER}`
+  );
+  const map: Record<string, number> = {};
+  for (const r of rows) map[String(r.public_id)] = Number(r.users);
+  return map;
 }
 
 /** Cached popularity map. */
 export function getCharacterPopularityMap(): Promise<Record<string, number>> {
-  return unstable_cache(queryPopularity, ["discover-popularity"], {
-    revalidate: DISCOVER_REVALIDATE_SEC,
-  })();
+  return unstable_cache(
+    () => queryPopularity().catch((err: unknown) => shelfFallback("popularity", err, {})),
+    ["discover-popularity"],
+    { revalidate: DISCOVER_REVALIDATE_SEC }
+  )();
 }

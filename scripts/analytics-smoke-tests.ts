@@ -106,13 +106,21 @@ async function main() {
   // skips that block rather than failing the suite.
   const D = await (async () => {
     try {
-      const [eng, trend, pop, seg] = await Promise.all([
+      const [eng, trend, pop, seg, react, story] = await Promise.all([
         import("../src/lib/discover/discover-engaging.ts"),
         import("../src/lib/discover/discover-trending.ts"),
         import("../src/lib/discover/discover-popularity.ts"),
         import("../src/lib/discover/discover-segments.ts"),
+        import("../src/lib/discover/discover-reactions.ts"),
+        import("../src/lib/discover/discover-stories.ts"),
       ]);
       return {
+        queryEngaging: eng.queryEngaging,
+        queryTrending: trend.queryTrending,
+        queryPopularity: pop.queryPopularity,
+        querySegment: seg.querySegment,
+        queryCharacterReactions: react.queryCharacterReactions,
+        queryCharacterStoryCounts: story.queryCharacterStoryCounts,
         getEngagingRanking: eng.getEngagingRanking,
         getTrendingRanking: trend.getTrendingRanking,
         getCharacterPopularityMap: pop.getCharacterPopularityMap,
@@ -366,11 +374,17 @@ async function main() {
   await run("verifyBalanceInvariant", () => W.verifyBalanceInvariant(UID), isObj);
 
   if (D) {
-    // NOTE: the discover queries are intentionally fail-soft (they swallow DB
-    // errors and return empty so the home page never 500s), so these checks
-    // verify SHAPE only — they cannot catch column drift (it surfaces as empty
-    // rankings, caught by home-page QA). The admin/wallet checks above DO throw
-    // on drift, which is where the real coverage is.
+    // The cached getters are fail-soft (shelfFallback: an empty shelf, never a
+    // 500), so they can only prove SHAPE. The raw query functions THROW, so these
+    // execute the SQL for real (fragility rule 15) — Trending's `unknown +
+    // unknown` hid behind the fail-soft for three months (VT-119).
+    console.log("\ndiscover (raw queries — executed, throw on SQL errors)");
+    await run("queryEngaging", () => D.queryEngaging(), isArr);
+    await run("queryTrending", () => D.queryTrending(), isArr);
+    await run("queryPopularity", () => D.queryPopularity(), isObj);
+    await run("querySegment", () => D.querySegment("female"), isArr);
+    await run("queryCharacterReactions", () => D.queryCharacterReactions(), isObj);
+    await run("queryCharacterStoryCounts", () => D.queryCharacterStoryCounts(), isObj);
     console.log("\ndiscover (cached rankings — shape only, fail-soft)");
     await run("getEngagingRanking", () => D.getEngagingRanking(), isArr);
     await run("getTrendingRanking", () => D.getTrendingRanking(), isArr);
