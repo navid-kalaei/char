@@ -239,7 +239,7 @@ export function CharModelsView({
             <label className="flex flex-wrap items-center gap-2 text-sm">
               <span className="text-muted-foreground">Extraction model</span>
               <Select
-                className="h-8 w-auto text-sm"
+                className="w-auto max-w-full"
                 value={view.extractionModelId ?? ""}
                 disabled={edit.busy}
                 onChange={(e) => edit.run({ action: "setExtraction", modelId: e.target.value || null })}
@@ -271,7 +271,7 @@ export function CharModelsView({
             <label className="flex flex-wrap items-center gap-2 text-sm">
               <span className="text-muted-foreground">Summary model</span>
               <Select
-                className="h-8 w-auto text-sm"
+                className="w-auto max-w-full"
                 value={view.summaryModelId ?? ""}
                 disabled={edit.busy}
                 onChange={(e) => edit.run({ action: "setSummary", modelId: e.target.value || null })}

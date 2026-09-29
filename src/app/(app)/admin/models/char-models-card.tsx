@@ -124,7 +124,7 @@ export function ModelCard({
   return (
     <div className="rounded-lg border p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <h3 className="font-semibold">{model.name}</h3>
           <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{model.id}</code>
           {!model.enabled && (
@@ -271,7 +271,11 @@ export function ModelCard({
             );
           }
           return (
-            <li key={i} className="flex items-center gap-2">
+            // flex-wrap: a backend is ~10 cells of variable text, so the row
+            // wraps rather than pushing its ml-auto actions off the card; the
+            // routing and quarantine lines may break anywhere, since their
+            // comma/arrow-joined host lists are one unbreakable token.
+            <li key={i} className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span className="text-muted-foreground tabular-nums">#{b.priority}</span>
               <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{b.model}</code>
               <span className="text-muted-foreground">via</span>
@@ -295,13 +299,13 @@ export function ModelCard({
                 </span>
               )}
               {b.routing && (
-                <span className="text-xs text-muted-foreground" title="Effective OpenRouter routing (policy + declared prefs + quarantines + price ceiling)">
+                <span className="min-w-0 wrap-anywhere text-xs text-muted-foreground" title="Effective OpenRouter routing (policy + declared prefs + quarantines + price ceiling)">
                   {routingSummary(b.routing)}
                 </span>
               )}
               {quarantinedHosts(b).length > 0 && (
                 <span
-                  className="text-xs text-amber-700 dark:text-amber-400"
+                  className="min-w-0 wrap-anywhere text-xs text-amber-700 dark:text-amber-400"
                   title="Taken out of routing by the nightly host-health sweep (expires after 7 days; release early with npm run host:quarantine -- --release <id>)"
                 >
                   quarantined: {quarantinedHosts(b).join(", ")}

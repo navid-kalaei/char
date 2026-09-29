@@ -68,7 +68,10 @@ export function Card({
   className?: string;
 }) {
   return (
-    <section className={`rounded-xl border p-5 ${className}`}>
+    // min-w-0: a Card is a grid/flex item on every admin page, and its
+    // default `min-width: auto` let a wide table's min-content widen the whole
+    // track (and the page) instead of engaging the table's own overflow-x-auto.
+    <section className={`min-w-0 rounded-xl border p-5 ${className}`}>
       <div className="flex items-baseline justify-between gap-2">
         <h2 className="text-sm font-semibold">{title}</h2>
         {action}
