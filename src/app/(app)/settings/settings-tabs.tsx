@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { ScrollRow } from "@/components/ui/scroll-row";
 import { BILLING_PATH, CONNECTION_PATH, USAGE_PATH } from "@/lib/app-urls";
 
 const TABS = [
@@ -20,7 +21,7 @@ const TABS = [
 export function SettingsTabs() {
   const pathname = usePathname();
   return (
-    <nav aria-label="Settings sections" className="mb-8 flex gap-1 overflow-x-auto border-b">
+    <ScrollRow as="nav" aria-label="Settings sections" underline className="mb-8 gap-1">
       {TABS.map((tab) => {
         // Prefix match so nested pages (/settings/billing/payments) light
         // their parent tab; "/settings" itself stays exact or it matches all.
@@ -33,7 +34,7 @@ export function SettingsTabs() {
             href={tab.href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "-mb-px border-b-2 px-4 py-2 text-sm font-medium transition-colors",
+              "-mb-px whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors",
               active
                 ? "border-primary text-foreground"
                 : "border-transparent text-muted-foreground hover:text-foreground"
@@ -43,6 +44,6 @@ export function SettingsTabs() {
           </Link>
         );
       })}
-    </nav>
+    </ScrollRow>
   );
 }

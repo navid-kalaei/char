@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { ScrollRow } from "@/components/ui/scroll-row";
 import { ADMIN_USERS_PATH } from "@/lib/app-urls";
 
 // Grouped so the people-management tab reads as distinct from the
@@ -24,7 +25,7 @@ const TABS = [
 export function AdminTabs() {
   const pathname = usePathname();
   return (
-    <nav aria-label="Admin sections" className="flex items-stretch gap-1 border-b">
+    <ScrollRow as="nav" aria-label="Admin sections" underline className="items-stretch gap-1">
       {TABS.map((tab, i) => {
         // Prefix match so drill-downs (/admin/analytics/models/…) keep their
         // tab lit. Since the URL redesign the Users tab IS `/admin/users`, so
@@ -39,7 +40,8 @@ export function AdminTabs() {
               href={tab.href}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "-mb-px border-b-2 px-4 py-2 text-sm font-medium transition-colors",
+                // px-3 below lg: all eight fit a 744 px tablet on one line; phones scroll.
+                "-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium transition-colors lg:px-4",
                 active
                   ? "border-primary text-foreground"
                   : "border-transparent text-muted-foreground hover:text-foreground"
@@ -50,6 +52,6 @@ export function AdminTabs() {
           </div>
         );
       })}
-    </nav>
+    </ScrollRow>
   );
 }

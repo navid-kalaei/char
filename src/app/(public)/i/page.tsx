@@ -15,6 +15,7 @@ import { ogMetadata } from "@/lib/community/og";
 import { PublicShell } from "@/components/public-shell";
 import { ImageMasonry } from "@/components/community/image-masonry";
 import { FilterChip } from "@/components/community/filter-chip";
+import { ScrollRow } from "@/components/ui/scroll-row";
 import { TrackEntityView } from "@/components/community/track-entity-view";
 
 /**
@@ -134,16 +135,13 @@ export default async function GalleryPage(props: PageProps) {
               Create
             </Link>
           </div>
-          <nav
-            aria-label="Sort"
-            className="mt-3 flex gap-2 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          >
+          <ScrollRow as="nav" aria-label="Sort" className="mt-3 gap-2 pb-0.5">
             {GALLERY_SORTS.map((option) => (
               <FilterChip key={option} href={hrefFor(option)} active={option === sort}>
                 {GALLERY_SORT_LABELS[option]}
               </FilterChip>
             ))}
-          </nav>
+          </ScrollRow>
         </header>
 
         <p className="mt-3 text-xs text-muted-foreground">

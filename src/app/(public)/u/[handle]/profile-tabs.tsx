@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
+import { ScrollRow } from "@/components/ui/scroll-row";
 import { SortSwitch } from "@/components/community/sort-switch";
 import { ImageTile } from "@/components/community/image-tile";
 import type { ProfileCounts } from "@/lib/community/profiles";
@@ -104,11 +105,7 @@ export function ProfileTabs({
 
   return (
     <div className="mt-10">
-      <div
-        role="tablist"
-        aria-label="Published content"
-        className="flex gap-1 overflow-x-auto border-b"
-      >
+      <ScrollRow role="tablist" aria-label="Published content" underline className="gap-1">
         {TABS.map((tab, i) => {
           const selected = active === tab.key;
           return (
@@ -139,7 +136,7 @@ export function ProfileTabs({
             </Link>
           );
         })}
-      </div>
+      </ScrollRow>
 
       {TABS.map((tab) => (
         <div
