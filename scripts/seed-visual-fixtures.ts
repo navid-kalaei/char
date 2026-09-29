@@ -1344,6 +1344,32 @@ async function seedStudio(
  * point of seeding a draft at all. It is also why the seeded characters that
  * must stay publishable get NO cast member.
  */
+/** The ready cast member's greetings (round 8, S12 item 3): a ~1,600-char first
+ *  message in alternating *action* / "dialogue" paragraphs, as a creator build
+ *  writes them, plus two alternates of ~300 and ~900 chars — so the Voice card
+ *  pages between greetings of very different lengths. */
+const MARISOL_FIRST_MESSAGE = [
+  "*The survey hut smells of wet rope and lamp oil. Marisol Ache has three charts pinned across the table, each weighted at the corners with a pebble from a different beach, and she is drawing a fourth over the top of them in pencil so soft it barely marks the paper. She does not look up when the door opens.*",
+  "\"The coast moved. The chart didn't. One of us is going to have to explain themselves, and I would rather it wasn't me, because I have been explaining it for nine years and nobody at the harbour office listens past the second sentence.\"",
+  "*She sets the pencil down, finally, and turns the lamp so its light falls across the newest sheet. The shoreline on it is wrong in a way that looks deliberate: every headland a little further out than the water now allows, every cove a little shallower.*",
+  "\"Forty-one metres at the lighthouse. Sixty at the old slipway. I can give you the error to the metre anywhere on this stretch, which is more than the Admiralty can say about their own survey. Sit, if you're staying. Mind the tide tables, they're in order even if nothing else here is.\"",
+  "*Outside, something heavy shifts against the sea wall, and the lamp flame leans toward the window as if listening. Marisol watches it with the flat patience of someone who has seen it lean before.*",
+  "\"You didn't come about the charts. People who come about the charts bring their own.\"",
+].join("\n\n");
+const MARISOL_ALT_GREETINGS = [
+  "*Marisol is on the sea wall at low tide, measuring tape clenched in her teeth, one boot on a stone that was dry land when she was a girl.* \"Hold the end. No — the other end. Thank you. Now tell me that post hasn't moved since Tuesday.\"",
+  [
+    "*The harbour office is closed, but the side window of the survey hut is lit, and through it you can see Marisol asleep over her charts with a pencil still in her hand. When you knock she wakes all at once, the way people do who expect bad news at night.*",
+    "\"If it's the lighthouse again, I already know. If it's the Registrar, tell them the maps are wrong on purpose and I have the paperwork to prove it. If it's neither —\" *she squints at you through the glass* \"— then you had better come in out of the wind, because I don't open the door twice.\"",
+    "*The hut is warmer than it looks. A kettle ticks on the stove. She clears a stool of tide tables without looking at which ones.*",
+  ].join("\n\n"),
+];
+const MARISOL_DESIRE = {
+  kinks: ["being measured precisely", "maps drawn on bare skin", "salt air and lamp light"],
+  turnOns: ["someone who admits they are wrong", "quiet competence with tools", "being listened to past a sentence"],
+  turnOffs: ["people who round the numbers", "being called obsessive", "the harbour office's forms"],
+};
+
 async function seedIdeas(richId: string): Promise<void> {
   // The same idea the hero was attached to in seedRich (an idempotent upsert).
   const { idea } = await createOrReopenIdea(richId, FIXTURE_IDEA_TEXT);
@@ -1403,8 +1429,12 @@ async function seedIdeas(richId: string): Promise<void> {
         name: "Marisol Ache",
         description:
           "A coastal surveyor still charting a shoreline the sea took back nine years ago. She knows her maps are wrong, and she can tell you the exact metre of the error.",
-        firstMessage:
-          "*She weights the corner of the chart with a pebble and does not look up.* The coast moved. The chart didn't. One of us is going to have to explain themselves.",
+        // Round 8 (S12 item 3): a real-shaped greeting set and desire lists, so
+        // the Voice card's clamp and pager (VT-103) and the editor's three
+        // phrase lists (VT-102) render the way a built character does.
+        firstMessage: MARISOL_FIRST_MESSAGE,
+        alternateGreetings: MARISOL_ALT_GREETINGS,
+        desire: MARISOL_DESIRE,
       },
       sections: CREATOR_BUILD_SECTIONS,
       failed: null,
@@ -1415,6 +1445,8 @@ async function seedIdeas(richId: string): Promise<void> {
         name: "The Registrar",
         description: "",
         firstMessage: "",
+        alternateGreetings: [] as string[],
+        desire: undefined,
       },
       sections: ["identity", "description", "personality"] as const,
       failed: "story" as const,
@@ -1431,7 +1463,7 @@ async function seedIdeas(richId: string): Promise<void> {
         scenario: "",
         firstMessage: spec.character.firstMessage,
         messageExample: "",
-        alternateGreetings: [],
+        alternateGreetings: spec.character.alternateGreetings,
         systemPrompt: "",
         postHistoryInstructions: "",
         creatorNotes: "",
@@ -1442,6 +1474,7 @@ async function seedIdeas(richId: string): Promise<void> {
         fav: false,
         world: "",
         depthPrompt: { prompt: "", depth: 4, role: "system" },
+        desire: spec.character.desire,
       },
       spec.status === "ready" ? pngFile(await imageBytes(`cast-${i}`), "avatar.png") : null,
     );
@@ -1719,6 +1752,16 @@ async function spreadTies(ids: string[]): Promise<void> {
     spreadFromAnchor("studio_session", ["created_at", "updated_at"], "short_id", "user_id", owned),
     spreadFromAnchor("creator_suggestion", ["created_at"], "short_id", "user_id", owned),
     spreadFromAnchor("creator_cast_member", ["created_at", "updated_at"], "short_id", "user_id", owned),
+    // The ledger rows left AT the anchor (the top-up, the studio grant, one
+    // chat debit) are listed `created_at DESC, id DESC`, and the ids are
+    // random, so every --reset reshuffled them on /settings/billing and the
+    // admin user's billing (round 8). timestamptz, so not spreadFromAnchor:
+    // credits first (top-up, then the grant), then the debit. `source` is
+    // fixed; the grant's ref_id is a minted uuid, so it is never the key.
+    sql`UPDATE wallet_ledger l SET created_at = to_timestamp(${ANCHOR} / 1000.0) + o.rk * interval '1 minute'
+          FROM (SELECT id, row_number() OVER (PARTITION BY user_id ORDER BY kind = 'debit', source) - 1 AS rk
+                  FROM wallet_ledger WHERE ${owned} AND created_at = to_timestamp(${ANCHOR} / 1000.0)) o
+         WHERE l.id = o.id`,
   ];
   for (const stmt of stmts) await db.execute(stmt);
   log("spread tied rows a minute apart, keyed on fixed refs");
@@ -1896,7 +1939,14 @@ async function seedState(richId: string): Promise<"none" | "current" | "stale"> 
   const lastRow = FIXTURE_LEDGER.at(-1);
   const round7 = await db.execute(sql`SELECT 1 FROM wallet_ledger
     WHERE user_id = ${richId} AND source = ${lastRow?.source ?? ""} AND ref_id = ${lastRow?.refId ?? ""}`);
-  return round7.rows.length > 0 ? "current" : "stale";
+  if (round7.rows.length === 0) return "stale";
+  // Round 8's card fields (the ready cast member's greetings + desire) are
+  // create-time only too; its desire block stands for them.
+  const round8 = await db.execute(sql`SELECT 1 FROM character_lineage l
+    JOIN character_card c ON c.card_id = l.current_card_id
+    WHERE l.user_id = ${richId} AND l.short_id = ${fixedId("char", 4)}
+      AND c.card #> '{data,extensions,desire}' IS NOT NULL`);
+  return round8.rows.length > 0 ? "current" : "stale";
 }
 
 // ── Run ─────────────────────────────────────────────────────────────────────
@@ -1928,7 +1978,7 @@ async function main(): Promise<void> {
     const state = await seedState(rich.userId);
     if (state === "stale") {
       throw new Error(
-        "the fixtures were seeded by an older version of this script (no hero origin idea, or no real-shaped ledger rows) — run `npm run seed:visual -- --reset`",
+        "the fixtures were seeded by an older version of this script (no hero origin idea, no real-shaped ledger rows, or no real-shaped cast-member card) — run `npm run seed:visual -- --reset`",
       );
     }
     if (state === "current") {

@@ -3,7 +3,7 @@
 // checks (checks.ts, §4.4.2) and appends its row to .visual/crawl/report.json;
 // keep every capture going through it.
 
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { test as base, type Page, type TestInfo } from "@playwright/test";
 import sharp from "sharp";
@@ -182,9 +182,14 @@ export async function capture(page: Page, opts: CaptureOpts): Promise<CaptureRes
   const tileH = vp ? Math.round(vp.height * scale) : 0;
   const fullH = meta.height ?? 0;
   const tiles: string[] = [];
+  const tileDir = path.join(CRAWL_DIR, "tiles", state);
+  mkdirSync(tileDir, { recursive: true });
+  // A filtered run overwrites crawl/ in place, so this capture's tiles from an
+  // earlier run go first: a page that got shorter (fewer tiles, or none) would
+  // otherwise keep stale ones beside its new full-page PNG (H-24).
+  const tilePrefix = `${row.name}--${viewport}--`;
+  for (const f of readdirSync(tileDir)) if (f.startsWith(tilePrefix)) rmSync(path.join(tileDir, f));
   if (tileH > 0 && fullH > TILE_THRESHOLD * tileH) {
-    const tileDir = path.join(CRAWL_DIR, "tiles", state);
-    mkdirSync(tileDir, { recursive: true });
     for (let top = 0, i = 1; top < fullH; top += tileH, i++) {
       const tile = path.join(tileDir, `${row.name}--${viewport}--${String(i).padStart(2, "0")}.png`);
       await sharp(png)
