@@ -417,8 +417,12 @@ export function UsageTable(props: UsageTableProps) {
       </ul>
 
       {/* Table */}
+      {/* Six columns, not eight: prompt + completion ride under Total, so the
+          table fits the settings column (max-w-3xl = 704px of content at every
+          desktop width). At 720px min-width it scrolled inside its card and
+          clipped Est. cost at desktop (VT-027). */}
       <div className="hidden overflow-x-auto rounded-xl border lg:block">
-        <table className="w-full min-w-[720px] text-sm">
+        <table className="w-full text-sm">
           <thead className="bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
             <tr>
               <th className="px-3 py-2.5 font-medium">When</th>
@@ -426,10 +430,11 @@ export function UsageTable(props: UsageTableProps) {
               <th className="px-3 py-2.5 font-medium">Character</th>
               <th className="px-3 py-2.5 font-medium">Kind</th>
               <th className="px-3 py-2.5 font-medium">Model</th>
-              <th className="px-3 py-2.5 text-right font-medium">Prompt</th>
-              <th className="px-3 py-2.5 text-right font-medium">Completion</th>
-              <th className="px-3 py-2.5 text-right font-medium">Total</th>
-              <th className="px-3 py-2.5 text-right font-medium">Est. cost</th>
+              <th className="px-3 py-2.5 text-right font-medium">
+                Total
+                <div className="whitespace-nowrap text-[10px] font-normal normal-case tracking-normal">prompt · completion</div>
+              </th>
+              <th className="whitespace-nowrap px-3 py-2.5 text-right font-medium">Est. cost</th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -468,16 +473,13 @@ export function UsageTable(props: UsageTableProps) {
                     <div>{r.model}</div>
                     <div className="text-xs text-muted-foreground">{providerLabel(r.provider)}</div>
                   </td>
-                  <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">
-                    {numFmt.format(r.promptTokens)}
+                  <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">
+                    <div className="font-medium">{numFmt.format(r.totalTokens)}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {numFmt.format(r.promptTokens)} · {numFmt.format(r.completionTokens)}
+                    </div>
                   </td>
-                  <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">
-                    {numFmt.format(r.completionTokens)}
-                  </td>
-                  <td className="px-3 py-2.5 text-right tabular-nums font-medium">
-                    {numFmt.format(r.totalTokens)}
-                  </td>
-                  <td className="px-3 py-2.5 text-right tabular-nums" title={r.priceKnown ? undefined : "Model not in price table — rough estimate"}>
+                  <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums" title={r.priceKnown ? undefined : "Model not in price table — rough estimate"}>
                     {fmtUsd(r.costUsd)}
                     {!r.priceKnown && <span className="ml-0.5 text-muted-foreground">≈</span>}
                   </td>
