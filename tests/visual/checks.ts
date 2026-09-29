@@ -166,6 +166,22 @@ export async function domChecks(
       // no other target.
       // ponytail: a square stands in for the spec's 24 px circle — slightly
       // stricter at the corners; switch to the circle if it ever flags a pass.
+      /** Scrolled out of view: the target's centre lies outside an ancestor's
+       *  clip box (a transcript row above the scroller's top edge, an item
+       *  scrolled off a track). Not on screen, so not a target (H-22: a sender
+       *  name hidden under the chat header was flagged against the header's
+       *  controls, and moved with the scroll position). */
+      const scrolledOut = (el: Element, r: DOMRect): boolean => {
+        const cx = r.left + r.width / 2;
+        const cy = r.top + r.height / 2;
+        for (let e = el.parentElement; e && e !== document.documentElement; e = e.parentElement) {
+          const cs = getComputedStyle(e);
+          if (cs.overflowX === "visible" && cs.overflowY === "visible") continue;
+          const b = e.getBoundingClientRect();
+          if (cx < b.left || cx > b.right || cy < b.top || cy > b.bottom) return true;
+        }
+        return false;
+      };
       let targets = null;
       if (touch) {
         const all = [
@@ -174,7 +190,7 @@ export async function domChecks(
           ),
         ]
           .map((el) => ({ el, r: el.getBoundingClientRect() }))
-          .filter(({ el, r }) => visible(el, r));
+          .filter(({ el, r }) => visible(el, r) && !scrolledOut(el, r));
         const small = all.filter(
           ({ el, r }) =>
             (r.width < minPx || r.height < minPx) && !(el.tagName === "A" && getComputedStyle(el).display === "inline"),

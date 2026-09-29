@@ -284,14 +284,29 @@ const MINUTE_MS = 60_000;
  *  first seed (seedRich) and every re-run's `converge()` read, so a spend or a
  *  credit a crawl/flow left behind is removed and the balance recomputed from
  *  exactly these rows. Amounts are positive; `kind` gives the sign. */
-const FIXTURE_LEDGER = [
+const FIXTURE_LEDGER: ReadonlyArray<{
+  kind: "credit" | "debit";
+  source: string;
+  refId: string;
+  amountMicro: number;
+  meta?: Record<string, unknown>;
+}> = [
   { kind: "credit", source: "admin", refId: "visual-fixture-topup", amountMicro: 25 * MICRO_PER_USD },
-  { kind: "debit", source: "chat", refId: "visual-fixture-chat-0", amountMicro: 420_000 },
+  // 283_100 (was 420_000): the three real-labelled rows below took 136_900 from
+  // it, so the balance every full-shell sidebar renders did not move.
+  { kind: "debit", source: "chat", refId: "visual-fixture-chat-0", amountMicro: 283_100 },
   { kind: "debit", source: "chat", refId: "visual-fixture-chat-1", amountMicro: 180_000 },
   { kind: "debit", source: "chat", refId: "visual-fixture-chat-2", amountMicro: 96_000 },
-  { kind: "debit", source: "image", refId: "visual-fixture-image-0", amountMicro: 1_200_000 },
-  { kind: "debit", source: "image", refId: "visual-fixture-image-1", amountMicro: 1_200_000 },
-] as const;
+  { kind: "debit", source: "image", refId: "visual-fixture-image-0", amountMicro: 1_200_000, meta: { kind: "image_generation" } },
+  { kind: "debit", source: "image", refId: "visual-fixture-image-1", amountMicro: 1_200_000, meta: { kind: "image_generation" } },
+  // Real two-word labels ("Character build", "Studio reply") and sub-cent
+  // amounts, the shapes the settle path writes (source "inference", meta.kind
+  // from creator-build.ts / task-executor.ts). The fake's one-word labels never
+  // wrapped, so a wrapping row never reached a capture (VT-101).
+  { kind: "debit", source: "inference", refId: "visual-fixture-build-0", amountMicro: 120_000, meta: { kind: "creator_build" } },
+  { kind: "debit", source: "inference", refId: "visual-fixture-studio-0", amountMicro: 7_100, meta: { kind: "llm_task", task: "studio_turn" } },
+  { kind: "debit", source: "inference", refId: "visual-fixture-studio-1", amountMicro: 9_800, meta: { kind: "llm_task", task: "studio_turn" } },
+];
 /** 21.904 USD — the signed sum of FIXTURE_LEDGER. The converged wallet is
  *  this plus the studio free grant (its amount is catalog-derived, so it is
  *  read back from the redemption row rather than hard-coded). */
@@ -616,6 +631,14 @@ const LONG_DESCRIPTION = [
 ].join("\n\n");
 
 const FAKE_REPLY = resolveFakeConfig().reply;
+/** A reply shaped like real model prose, which the fake's one clean sentence
+ *  never is (S11): speech that runs across a paragraph break and closes only
+ *  in the second paragraph, then a curly opening quote closed by a straight
+ *  one. Both are routine in real replies (6b, VT-098). */
+const REAL_SHAPED_REPLY = [
+  `*He closes the ledger on one finger, keeping the page.* "The harbourmaster keeps two books. One for the Guild, one for himself.`,
+  `Only one of them balances." *He lets that sit.* “And before you ask which — it isn't the Guild's."`,
+].join("\n\n");
 const LONG_MESSAGE = [
   "*She unrolls the chart across the table, weighting each corner with a different stone, and only then does she look up.*",
   "You have to understand what you are asking me for. A map is not a picture of a place — it is an argument about a place, and every argument leaves something out. The one you are holding leaves out the part where the road ends.",
@@ -975,7 +998,13 @@ async function seedRich(richId: string, adminId: string, emptyId: string): Promi
   //    one that is only an opener. Replies are the CHAR_FAKE_INFERENCE default
   //    string, imported rather than re-typed, so a transcript is byte-identical
   //    to what a faked turn would have produced.
-  const threads: Array<{ character: (typeof characters)[number]; turns: string[]; title: string }> =
+  const threads: Array<{
+    character: (typeof characters)[number];
+    turns: string[];
+    title: string;
+    /** Per-turn reply overrides; a missing one is FAKE_REPLY. */
+    replies?: string[];
+  }> =
     [
       {
         character: hero,
@@ -990,8 +1019,16 @@ async function seedRich(richId: string, adminId: string, emptyId: string): Promi
       },
       {
         character: characters[3] ?? hero,
-        title: "Dockside",
-        turns: ["What do you know about the harbourmaster?", "That's not an answer."],
+        // No title: it is left to the product's deriveTitle, and the first
+        // turn is how real players open — an *action* longer than any title
+        // cut (VT-097). The last reply is real model prose (S11): speech
+        // across a paragraph break, and a curly quote closed straight (VT-098).
+        title: "",
+        turns: [
+          "*I push open the heavy archive door and shake the rain off my coat.* Evening. I was told you keep the records nobody else will touch.",
+          "What do you know about the harbourmaster?",
+        ],
+        replies: [FAKE_REPLY, REAL_SHAPED_REPLY],
       },
       { character: characters[2] ?? hero, title: "", turns: [] },
     ];
@@ -1000,9 +1037,9 @@ async function seedRich(richId: string, adminId: string, emptyId: string): Promi
     const session = await startNewChat(richId, thread.character.lineageId, thread.character.cardId, {
       seedFirstMessage: characterSpecs[characters.indexOf(thread.character)]?.firstMessage ?? null,
     });
-    for (const turn of thread.turns) {
+    for (const [j, turn] of thread.turns.entries()) {
       await appendMessage(richId, session.id, { role: "user", content: turn });
-      await appendMessage(richId, session.id, { role: "character", content: FAKE_REPLY });
+      await appendMessage(richId, session.id, { role: "character", content: thread.replies?.[j] ?? FAKE_REPLY });
     }
     if (thread.title) await renameChat(richId, session.id, thread.title);
     await db
@@ -1034,11 +1071,11 @@ async function seedRich(richId: string, adminId: string, emptyId: string): Promi
         source: row.source,
         refId: row.refId,
         cogs: cogsFromQuote(Math.round(row.amountMicro / 3), true),
-        ...(row.source === "image" ? { meta: { kind: "image_generation" } } : {}),
+        ...(row.meta ? { meta: row.meta } : {}),
       });
     }
   }
-  log("wallet: credited + 5 debits across two spend categories");
+  log(`wallet: credited + ${FIXTURE_LEDGER.length - 1} debits across three spend categories`);
 
   // 5b. The hero's ORIGIN IDEA (migration 0092). `publishCharacter` copies
   //     `origin_idea_text` from `originIdeaForLineage()`, which reads a cast
@@ -1567,12 +1604,13 @@ async function backdate(ids: string[]): Promise<void> {
  *   /inbox          the two `commented` notifications (and their comments) at
  *                   −2d → "This week"; the two `reacted` stay at the anchor →
  *                   "Earlier"
- *   /chats          the "Dockside" thread's messages at −3d → "3d ago"
- *   /settings/billing  debits spread −1d / −3d / −9d / −20d → several points
+ *   /chats          the Halloran thread's (chat 1) messages at −3d → "3d ago"
+ *   /settings/billing  debits spread −1d / −2d / −3d / −4d / −5d / −9d / −20d → several points
  *                   on the 30-day spend chart
  *   /i trending     the image reactions at −2d → inside the 7-day window
  *   /s ?time=week   the story published −2d
  *   /i              gallery images a minute apart (a total order, not a tie)
+ *   /admin/usage    the three publish-screen usage rows at −1d, a minute apart
  */
 async function spreadRecent(ids: string[]): Promise<void> {
   const idList = sql`${sql.param(ids)}::text[]`;
@@ -1584,6 +1622,9 @@ async function spreadRecent(ids: string[]): Promise<void> {
     ["visual-fixture-chat-1", 3],
     ["visual-fixture-image-0", 9],
     ["visual-fixture-image-1", 20],
+    ["visual-fixture-build-0", 2],
+    ["visual-fixture-studio-0", 4],
+    ["visual-fixture-studio-1", 5],
   ];
   const stmts = [
     // `commented` → −2d ("This week"); every other kind stays at the anchor
@@ -1613,6 +1654,14 @@ async function spreadRecent(ids: string[]): Promise<void> {
     sql`UPDATE chat SET updated_at = ${ms(3)} WHERE ${owned} AND short_id = ${fixedId("chat", 1)}`,
     ...debits.map(([ref, d]) => sql`UPDATE wallet_ledger SET created_at = ${at(d)} WHERE ${owned} AND ref_id = ${ref}`),
     sql`UPDATE reaction SET at = ${ms(2)} WHERE ${owned} AND target_kind = 'image'`,
+    // The publish screens' usage rows (character, persona, story) are written
+    // by the product at seed time with the REAL clock, so /admin/usage showed
+    // the seed's wall time and moved on every --reset. −1d, a minute apart in
+    // publish order (their original created_at order, which the seed fixes).
+    sql`UPDATE usage_event u SET created_at = to_timestamp((${ms(1)}::bigint + o.rk * ${MINUTE_MS}) / 1000.0)
+          FROM (SELECT id, row_number() OVER (ORDER BY created_at, id) - 1 AS rk
+                  FROM usage_event WHERE ${owned} AND kind = 'screen') o
+         WHERE u.id = o.id`,
     sql`UPDATE published_chat SET published_at = ${ms(2)} WHERE publisher_user_id = ANY(${idList})`,
     // A total order for the gallery: backdate() put all 26 at the same instant,
     // so every `published_at DESC` sort (new, and trending's tiebreak) fell to
@@ -1650,7 +1699,7 @@ function spreadFromAnchor(table: string, cols: string[], key: string, partition:
  * studio sessions, the /ideas cast avatars…) — a tie there falls to heap order,
  * which a reseed's UPDATEs reshuffle. The spread is the fix; product queries
  * stay untouched. Runs after `spreadRecent()` and never touches a row it
- * placed (the Dockside chat's `updated_at`, the debits, the story, the image
+ * placed (the Halloran chat's `updated_at`, the debits, the story, the image
  * reactions, the gallery ladder): only `chat.created_at`, the chats list's
  * tiebreak, is spread. Minutes forward from the anchor keep every rendered date.
  */
@@ -1839,7 +1888,15 @@ async function seedState(richId: string): Promise<"none" | "current" | "stale"> 
     .from(creatorCastMember)
     .where(and(eq(creatorCastMember.userId, richId), eq(creatorCastMember.shortId, HERO_CAST_REF)))
     .limit(1);
-  return marker.length > 0 ? "current" : "stale";
+  if (marker.length === 0) return "stale";
+  // Session 7 round 7's real-shaped rows (the labelled debits, the Halloran
+  // thread's derived title and real-prose reply) are seed-time only, so a
+  // database seeded before them needs a --reset too. The last ledger row stands
+  // for all of them.
+  const lastRow = FIXTURE_LEDGER.at(-1);
+  const round7 = await db.execute(sql`SELECT 1 FROM wallet_ledger
+    WHERE user_id = ${richId} AND source = ${lastRow?.source ?? ""} AND ref_id = ${lastRow?.refId ?? ""}`);
+  return round7.rows.length > 0 ? "current" : "stale";
 }
 
 // ── Run ─────────────────────────────────────────────────────────────────────
@@ -1871,7 +1928,7 @@ async function main(): Promise<void> {
     const state = await seedState(rich.userId);
     if (state === "stale") {
       throw new Error(
-        "the fixtures were seeded by an older version of this script (no hero origin idea, 1×1 images) — run `npm run seed:visual -- --reset`",
+        "the fixtures were seeded by an older version of this script (no hero origin idea, or no real-shaped ledger rows) — run `npm run seed:visual -- --reset`",
       );
     }
     if (state === "current") {
