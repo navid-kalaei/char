@@ -21,9 +21,10 @@ import pg from "pg";
 
 import { totp } from "../../scripts/totp.mjs";
 import { readManifest } from "../../scripts/lib/visual-manifest.ts";
+import { visualStripeWebhookSecret } from "../../scripts/lib/visual-flow.ts";
 import { ensureVisualDatabase, startVisualServer, visualDatabaseUrl } from "../../scripts/lib/visual-server.ts";
 import { compileReport } from "./checks.ts";
-import { AUTH_DIR, CRAWL_DIR, CRAWL_PREV_DIR, authFile } from "./paths.ts";
+import { AUTH_DIR, CRAWL_DIR, CRAWL_PREV_DIR, FLOWS_DIR, FLOWS_PREV_DIR, authFile } from "./paths.ts";
 
 const TOTP_PERIOD_MS = 30_000;
 /** Per request; a cold route compiles in 2–60 s on `next dev`. */
@@ -66,10 +67,10 @@ export function titleFilter(argv: readonly string[]): (title: string) => boolean
   return (title) => (!g || g.test(title)) && !gi?.test(title);
 }
 
-function rotateCrawl(): void {
-  if (!existsSync(CRAWL_DIR)) return;
-  rmSync(CRAWL_PREV_DIR, { recursive: true, force: true });
-  renameSync(CRAWL_DIR, CRAWL_PREV_DIR);
+function rotate(dir: string, prev: string): void {
+  if (!existsSync(dir)) return;
+  rmSync(prev, { recursive: true, force: true });
+  renameSync(dir, prev);
 }
 
 const CONSENT = {
@@ -203,12 +204,17 @@ async function warmUp(base: string, wanted: (title: string) => boolean): Promise
 }
 
 export default async function globalSetup(): Promise<() => Promise<void>> {
-  if (!isFilteredRun(process.argv)) rotateCrawl();
+  if (!isFilteredRun(process.argv)) {
+    rotate(CRAWL_DIR, CRAWL_PREV_DIR);
+    rotate(FLOWS_DIR, FLOWS_PREV_DIR);
+  }
   mkdirSync(CRAWL_DIR, { recursive: true });
   mkdirSync(AUTH_DIR, { recursive: true });
 
   await ensureVisualDatabase();
-  const server = await startVisualServer();
+  // The flow specs fund throwaway users through the real test-mode top-up,
+  // whose credit lands only through `stripe listen`'s signed webhook.
+  const server = await startVisualServer({ stripeWebhookSecret: visualStripeWebhookSecret() });
   try {
     const seed = spawnSync("npm", ["run", "seed:visual"], {
       env: { ...process.env, CHAR_BASE: server.base },
@@ -253,6 +259,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     return async () => {
       try {
         console.log(`Machine checks: ${compileReport()} rows → .visual/crawl/report.json`);
+        const flowRows = compileReport(FLOWS_DIR);
+        if (flowRows) console.log(`Machine checks: ${flowRows} rows → .visual/flows/report.json`);
         const after = await sideEffectSnapshot();
         const moved = Object.keys(before).filter((k) => before[k] !== after[k]);
         if (moved.length) {

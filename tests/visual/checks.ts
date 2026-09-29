@@ -4,7 +4,7 @@
 // failing check never stops the crawl — it is data for the contact sheet
 // (`npm run visual:report`), which badges and filters on `flags`.
 
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 
@@ -231,26 +231,27 @@ export function flagsOf(row: Omit<CheckRow, "flags">): CheckName[] {
 }
 
 /** Appended per capture (O_APPEND — safe across workers); the teardown
- *  compiles it into report.json. */
-export const REPORT_LOG = path.join(CRAWL_DIR, "report.jsonl");
-export const REPORT_JSON = path.join(CRAWL_DIR, "report.json");
+ *  compiles it into report.json. One pair per section dir (crawl, flows). */
+const reportLog = (dir: string): string => path.join(dir, "report.jsonl");
 
-export function appendRow(row: CheckRow): void {
-  appendFileSync(REPORT_LOG, `${JSON.stringify(row)}\n`);
+export function appendRow(row: CheckRow, dir: string = CRAWL_DIR): void {
+  mkdirSync(dir, { recursive: true });
+  appendFileSync(reportLog(dir), `${JSON.stringify(row)}\n`);
 }
 
 /** report.jsonl → report.json: one row per capture, the latest wins (a
  *  filtered re-run appends over an earlier full run's rows). Crawl order is
  *  kept — states and pages appear as crawl.urls.ts lists them, which is the
  *  order the contact sheet shows them in. */
-export function compileReport(): number {
-  if (!existsSync(REPORT_LOG)) return 0;
+export function compileReport(dir: string = CRAWL_DIR): number {
+  const log = reportLog(dir);
+  if (!existsSync(log)) return 0;
   const rows = new Map<string, unknown>();
-  for (const line of readFileSync(REPORT_LOG, "utf8").split("\n")) {
+  for (const line of readFileSync(log, "utf8").split("\n")) {
     if (!line.trim()) continue;
     const row: unknown = JSON.parse(line);
     if (row && typeof row === "object" && "file" in row && typeof row.file === "string") rows.set(row.file, row);
   }
-  writeFileSync(REPORT_JSON, `${JSON.stringify([...rows.values()], null, 1)}\n`);
+  writeFileSync(path.join(dir, "report.json"), `${JSON.stringify([...rows.values()], null, 1)}\n`);
   return rows.size;
 }

@@ -23,7 +23,10 @@ import path from "node:path";
 const VISUAL = path.resolve(import.meta.dirname, "..", ".visual");
 const OUT_DIR = path.join(VISUAL, "report");
 
-const SECTIONS = [{ id: "crawl", title: "Crawl", dir: path.join(VISUAL, "crawl"), prev: path.join(VISUAL, "crawl-prev") }];
+const SECTIONS = [
+  { id: "crawl", title: "Crawl", dir: path.join(VISUAL, "crawl"), prev: path.join(VISUAL, "crawl-prev") },
+  { id: "flows", title: "Flows", dir: path.join(VISUAL, "flows"), prev: path.join(VISUAL, "flows-prev") },
+];
 
 const esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);

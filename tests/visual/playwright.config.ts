@@ -29,11 +29,24 @@ export type ViewportName = (typeof VIEWPORTS)[number]["name"];
  *  markAllRead() in its own render, which zeroes the bell badge on anything
  *  captured after it (§2). */
 const LAST = /inbox-last\.spec\.ts$/;
+/** The flow specs (prompt 8): scripted states a page-load crawl can't reach.
+ *  They run after the crawl and before `/inbox` — so, like every crawl
+ *  capture, they see the seeded UNREAD state whether they run in a full crawl
+ *  or alone after global setup's reseed (`--grep <flow> --no-deps`). */
+const FLOWS = /flows\/[^/]+\.spec\.ts$/;
 
 const viewportProjects: Project[] = VIEWPORTS.map((v) => ({
   name: v.name,
-  testIgnore: LAST,
+  testIgnore: [LAST, FLOWS],
   // WebKit is iPhone's default engine; the program is Chromium-only (§6).
+  use: { ...v.use, browserName: "chromium" },
+  metadata: { viewport: v.name },
+}));
+
+const flowProjects: Project[] = VIEWPORTS.map((v) => ({
+  name: `${v.name}:flows`,
+  testMatch: FLOWS,
+  dependencies: VIEWPORTS.map((d) => d.name),
   use: { ...v.use, browserName: "chromium" },
   metadata: { viewport: v.name },
 }));
@@ -41,7 +54,7 @@ const viewportProjects: Project[] = VIEWPORTS.map((v) => ({
 const lastProjects: Project[] = VIEWPORTS.map((v) => ({
   name: `${v.name}:last`,
   testMatch: LAST,
-  dependencies: VIEWPORTS.map((d) => d.name),
+  dependencies: [...VIEWPORTS.map((d) => d.name), ...VIEWPORTS.map((d) => `${d.name}:flows`)],
   use: { ...v.use, browserName: "chromium" },
   metadata: { viewport: v.name },
 }));
@@ -92,5 +105,5 @@ export default defineConfig({
       ],
     },
   },
-  projects: [...viewportProjects, ...lastProjects],
+  projects: [...viewportProjects, ...flowProjects, ...lastProjects],
 });
