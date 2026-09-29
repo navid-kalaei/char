@@ -1,5 +1,7 @@
 // One-line preview of a chat's last message, for the "Jump back in" cards on
-// Discover. Pure + dependency-free so it can be unit-tested without the DB.
+// Discover, and the derived title of a chat or studio session (its first
+// message, the same way). Pure + dependency-free so it can be unit-tested
+// without the DB.
 
 /** How much of the message crosses the wire. The card clamps to one line in CSS;
  *  this only bounds the payload (a 4 000-word reply must not ship 24 times). */
@@ -15,12 +17,12 @@ const MARKDOWN_MARKERS = /[*_`~#>]/g;
  * "" for an empty/whitespace-only message so callers can drop the line entirely
  * rather than render an empty quote.
  */
-export function messageSnippet(content: string | undefined): string {
+export function messageSnippet(content: string | undefined, maxChars = SNIPPET_MAX_CHARS): string {
   const flat = (content ?? "").replace(MARKDOWN_MARKERS, "").replace(/\s+/g, " ").trim();
-  if (flat.length <= SNIPPET_MAX_CHARS) return flat;
-  const cut = flat.slice(0, SNIPPET_MAX_CHARS);
+  if (flat.length <= maxChars) return flat;
+  const cut = flat.slice(0, maxChars);
   const lastSpace = cut.lastIndexOf(" ");
   // Only break on a word boundary when there is one worth breaking on —
   // a 160-char single token (a URL, say) is truncated mid-word instead.
-  return `${(lastSpace > SNIPPET_MAX_CHARS / 2 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
+  return `${(lastSpace > maxChars / 2 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
 }

@@ -139,6 +139,14 @@ describe("messageSnippet", () => {
     const out = messageSnippet("x".repeat(400));
     expect(out).toBe(`${"x".repeat(SNIPPET_MAX_CHARS)}…`);
   });
+
+  // VT-097: the derived chat/studio title is this helper at a caller's cap —
+  // markers stripped and cut on a word, never "the rain of…".
+  it("honours a caller's cap on a word boundary", () => {
+    const first =
+      "*I push open the heavy archive door and shake the rain off my coat.* Evening.";
+    expect(messageSnippet(first, 59)).toBe("I push open the heavy archive door and shake the rain off…");
+  });
 });
 
 describe("stackFamilies (H3 — co-ranked remix families collapse to one card)", () => {

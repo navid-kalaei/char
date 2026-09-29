@@ -17,6 +17,7 @@ import {
 } from "@/db/index";
 import { readArchivedChatIds, removeFromArchive } from "@/lib/chat/chat-archive";
 import { messageSnippet } from "@/lib/chat/chat-snippet";
+import { CHAT_TITLE_MAX } from "@/lib/community/validators";
 import { markChatDeleted, readDeletedChatIds, removeFromTrash } from "@/lib/chat/chat-trash";
 // Safe direction-wise: published-chats.ts deliberately reads chat rows via the
 // db handle, never via this module, so the pair stays acyclic.
@@ -377,14 +378,14 @@ function newChatShell(characterId: string, lineageId: string): ChatSession {
   };
 }
 
+/** A chat's title until the user names it: its first user message as prose
+ *  (markers stripped, cut on a word), sized to what a user-typed title may be
+ *  (the publish field's cap, which prefills from it). Rows and chips truncate
+ *  it in CSS to their own width (VT-097: "*I push … the rain of…" cut at 57). */
 function deriveTitle(chat: ChatSession): string {
   if (chat.title.trim()) return chat.title;
   const firstUser = chat.messages.find((m) => m.role === "user");
-  if (firstUser) {
-    const clean = firstUser.content.replace(/\s+/g, " ").trim();
-    return clean.length > 60 ? clean.slice(0, 57) + "…" : clean;
-  }
-  return "New chat";
+  return messageSnippet(firstUser?.content, CHAT_TITLE_MAX - 1) || "New chat";
 }
 
 // ── Message-row helpers (targeted ops) ──────────────────────────────────────

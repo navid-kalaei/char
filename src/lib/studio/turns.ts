@@ -5,6 +5,7 @@
 // it returns is persisted on the turn row; the client only ever gets the wire
 // projection (no prompt, no model).
 
+import { messageSnippet } from "@/lib/chat/chat-snippet";
 import { randomUUID } from "crypto";
 import {
   composeImagePrompt,
@@ -59,7 +60,8 @@ const MAX_FAILURES = 10;
  *  pushes out again, so ANY credit path (Stripe, crypto, admin) fires it within
  *  ~a poll interval even if no webhook kick ever lands. */
 const QUEUE_FIRST_WAKE_MS = 60_000;
-/** Auto-title cap — chat's deriveTitle rule (first message, ellipsized). */
+/** Auto-title cap — chat's deriveTitle rule (first message as prose, cut on a
+ *  word by the shared `messageSnippet`). */
 const TITLE_MAX = 60;
 /** The template asks for exactly 2 chips; the server is what makes that true. */
 const MAX_CHIPS = 2;
@@ -99,8 +101,7 @@ function characterSheet(character: Character | null, look: string | null): strin
 }
 
 function deriveTitle(text: string): string {
-  const collapsed = text.replace(/\s+/g, " ").trim();
-  return collapsed.length > TITLE_MAX ? `${collapsed.slice(0, TITLE_MAX - 1)}…` : collapsed;
+  return messageSnippet(text, TITLE_MAX - 1);
 }
 
 /** Consecutive TRAILING content-declines — drives the two-strike rule. Derived
