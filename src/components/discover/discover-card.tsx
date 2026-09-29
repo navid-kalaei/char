@@ -200,7 +200,11 @@ export function DiscoverCard({
       />
 
       {/* ── the art: 3:4 carousel ─────────────────────────────────────────── */}
-      <div className={cn("relative w-full overflow-hidden bg-muted", spotlight ? "flex-1" : "aspect-3/4")}>
+      {/* The spotlight's art grows (`flex-1`) to fill its 2×2 cell, and 3:4 is
+          its FLOOR, not just the plain card's shape: the cell's rows are sized
+          by the cards beside it, so a spotlight with no neighbours (a new
+          instance's one-card catalog) collapsed its art to 0px (VT-005). */}
+      <div className={cn("relative aspect-3/4 w-full overflow-hidden bg-muted", spotlight && "flex-1")}>
         {errored ? (
           <div className="flex h-full w-full items-center justify-center bg-linear-to-br from-muted to-accent text-3xl font-semibold text-muted-foreground">
             {name.slice(0, 2).toUpperCase()}
