@@ -1959,3 +1959,52 @@ needed for the boot (§4.2); the container runs with `--ipc=host` (§6).
 - S2 remainders without escalation: VT-023 (a one-class fix: `max-w-full` on the studio picker button; `session-pill.tsx:103` has the idiom), VT-024 (the ideas spend pill in an `overflow-hidden` list), VT-099 and VT-101 (real-content: need their S12 seed first).
 - Other candidates: S5 (VT-017, VT-018: the studio under `RailShell`; possibly plan mode, since it's a shell decision), S7's latent ones (VT-057, VT-058, VT-084, VT-085), S6 (VT-007, VT-029, VT-032, VT-033).
 - Once only D12 findings are left, escalate VT-070 (S10 scope) and VT-118 (auth `freshAge` posture) together.
+
+### 2026-09-29 · session 7 (round 4) — fix round: S6 touch targets, VT-023
+
+**Landed.** Batch of 5 (D9), all degraded: S6 in full (VT-007, VT-029, VT-032, VT-033), then VT-023 (S2), which shares the studio header with VT-032. VT-070 and VT-118 (both D12) were skipped again; nothing here depended on them.
+- **VT-007.** The lightbox sheet's drag handle was a 20 px hit area (`py-2` around a 4 px bar), and the character-name link was one 20 px line against the tag row. Fix: `py-2.5` (24 px) on the handle in `lightbox-rail.tsx` (so the private viewer `/images/<ref>` gets it too) and `leading-6` on the name link in `lightbox-stage.tsx`. The triage named `@visualrich` as the second target, but the flagged `a.block.truncate` is the name link.
+- **VT-029.** Root cause: `lg:opacity-0 lg:group-hover:…` hid the story's "Branch from here" by WIDTH, so a touch screen ≥ `lg` never saw it. It was the only `lg:opacity-0` reveal in `src/`. Fix: the hide is `lg:pointer-fine:…` (a wide screen with a mouse), which keeps mouse users below `lg` exactly as before. The `/c` highlights card cancelled the hide with `className="lg:opacity-100"`. tailwind-merge only cancels a class with the SAME variants, so that became `lg:pointer-fine:opacity-100`, and the component comment now says so. The first full crawl caught this: the button disappeared from `/c` at every viewport.
+- **VT-032.** Both bare rail switchers (chat `history-dropdown.tsx`, studio `session-pill.tsx`) get `pointer-coarse:min-h-6`, a 24 px box on touch. The chat row grows 4 px; the studio row grows 8 px. The alternative (a 44 px box on negative margins, as the "+" beside it does) would overlap the name link and picker above.
+- **VT-033.** Footer items get `pointer-coarse:*:py-1` with `pointer-coarse:gap-y-0` (24 px rows, even spacing), "open full editor" gets `py-1`, and the Chat-crop range is `h-6`.
+- **VT-023.** `max-w-full` on the studio picker button, so its `truncate` engages and the ▾ shows ("Seraphina of the Ninth…" at 360).
+- **H-21 answered: a harness defect.** Chromium's beyond-viewport capture (Playwright `fullPage: true`, and raw CDP `captureBeyondViewport`) drops touch emulation. On a page taller than the viewport, `(pointer: coarse)` and `(hover: none)` are false for the screenshot and stay false after it. This holds on phones (`isMobile`) and on tablet/laptop, probed on Playwright 1.63. So tall touch-viewport PNGs paint the MOUSE layout, while the page height (and the machine checks) are measured under touch. That's why the footer cells grew 8–16 px with identical pixels. `Emulation.setEmulatedMedia` doesn't hold, and re-enabling touch afterwards is too late. Written up in `visual-triage.md` H-21 as a contract decision for 9a.
+- Docs: `visual-triage.md` (statuses, counts, S2/S6 notes, H-21).
+
+**Measured.**
+- Filtered re-crawl of the affected pages, all 5 viewports (110 captures, run as three calls; one hit the 590 s shell cap and was re-run by project). 35 flag rows changed, all of them `targets` cleared. None was gained.
+- Full crawl: 721 passed, 8 skipped. One capture failed (`rich/studio-visstudaazzz@phone-sm`: two studio API GETs still in flight at 20 s, the first-compile transient), so the 5 `:last` projects didn't run. Both were re-run filtered and passed, so `crawl/` is all post-fix and `crawl-prev/` is the pure pre-round crawl (restored from a snapshot before the full run). Then a filtered re-crawl of `/c` and `/s` after the VT-029 follow-up (30 captures; the first attempt died in warm-up on the known 180 s `/s/…` load).
+- `visual:report`: **488 changed cells**, every one traced to this round by a pixel diff against `crawl-prev`:
+  - 391: footer pages on touch viewports (phone-sm, phone, tablet, laptop), taller by 8/12/16 px, with pixel-identical content (H-21: the height is measured under touch, the paint is not);
+  - 29: the same footer height change, plus re-rastered fixed, sticky or backdrop-blur layers (the tab bar at y 732, the `/c` hero icon buttons, the "Hide"/heart pills over thumbs, sticky CTA bars). These are visually identical;
+  - the other 68, with no footer-sized height change:
+    - 20 lightbox cells (VT-007, guest + rich, all viewports) and 9 private-viewer cells (the shared rail handle);
+    - 12 chat-room cells (VT-032);
+    - 6 studio-session cells (VT-023/032), plus `rich/studio` at desktop and tablet (the known WebP thumb residual, ≤3/255);
+    - 15 editor cells (the slider `h-6`, plus the footer on phones);
+    - 4 cast-member phone cells (footer + "open full editor").
+  - The editor and cast-member cells at tablet/laptop are among the 29, and the studio sessions' remaining 2 are among the 420 footer-height cells (the session row's +8 px).
+  - Guest `/c` and every story cell show no content change after the follow-up.
+- Flags: 72 → 42 flagged captures, 38 flag instances cleared, and no row gained a flag. The remaining `targets` rows are VT-035 (cosmetic checkboxes) and others outside this batch.
+- `npm run typecheck`, `npm run lint`, `npm run test:guards`, vitest over the touched areas (25 files, 211 tests: studio, community, `/c`, characters, ideas build panel, history dropdown, tab-bar clearance) and `test:db-residue`: all green.
+
+**Money.** $0: fakes only, no top-ups.
+
+**Left.** 33 open broken + degraded: **2 broken (VT-070, VT-118)**, both D12, + 31 degraded. "7." stays unticked.
+
+**Assumptions (decided, not asked).**
+- Batch: S6 (the whole systemic cause) + VT-023 (a one-class S2 fix on the same studio header as VT-032). S5 was left for its own round because it's a shell decision.
+- Touch targets use WCAG 2.5.8's 24 px (what the `targets` check measures), not 44 px, wherever 44 px would grow or overlap a dense header. Growth is scoped to `pointer-coarse:` where it would otherwise change the desktop layout. The handle, name link, "open full editor" and slider changes are unconditional because they're invisible or tiny at desktop.
+- VT-029 keeps the `lg` condition next to the pointer one. That's the smallest change that fixes touch ≥ `lg`: mouse users below `lg` still see the button always. It also keeps tablet/phone PNGs honest under H-21.
+- H-21's fix (capture mechanics) is deferred to 9a rather than done in a fix round. It changes the capture contract (`vh`/`dvh` layout and fixed-chrome placement under a resized viewport), and it has to land BEFORE baselines are taken.
+- A torn `.next-visual/dev/types/routes.d.ts` (the visual server's generated types; gitignored) broke `typecheck` after the crawls. It was deleted, and the next visual boot regenerates it. A `next dev` started before this session (PID 83558) was left alone.
+
+**Discrepancies (code beats docs).**
+- VT-007 named `@visualrich` as the second small target; the flagged element is the character-name link.
+- VT-029 said the chat room's ↻ "shows at laptop". It's `pointer-coarse:hidden`, and what the laptop PNG shows is the mouse layout (H-21).
+
+**Next session must know.**
+- **H-21 before baselines:** every tall touch-viewport PNG is painted with `pointer: fine`. Verify any `pointer-*` fix by its `targets` row or a computed-style probe, never by the PNG alone. 9a must decide the capture fix (the candidate is `setViewportSize({ height: scrollHeight })` + a viewport shot, which keeps touch but changes `vh` layout and fixed-chrome placement), or accept it and document it.
+- A hover-reveal override must use the SAME variant stack as the hide (`lg:pointer-fine:…`), or tailwind-merge keeps both.
+- Next batch without escalation: S5 (VT-017, VT-018: the studio under `RailShell`; plan the shell move), S7's latent ones (VT-057, VT-058, VT-084, VT-085), VT-024, VT-027, VT-028, VT-031, VT-056.
+- Once only D12 findings are left, escalate VT-070 (S10 scope) and VT-118 (auth `freshAge` posture) together.

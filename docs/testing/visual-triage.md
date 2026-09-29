@@ -24,12 +24,12 @@ section. 6b and 8 append their own sections.
 
 | group | triaged | captures | broken | degraded | cosmetic | open (broken + degraded) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| guest | 2026-09-28 | 115 | 2 | 5 | 8 | 2 |
-| rich | 2026-09-28 | 365 | 2 | 17 | 22 | 11 |
+| guest | 2026-09-28 | 115 | 2 | 5 | 8 | 1 |
+| rich | 2026-09-28 | 365 | 2 | 17 | 22 | 7 |
 | empty | 2026-09-28 | 105 | 0 | 3 | 11 | 3 |
 | admin | 2026-09-28 | 135 | 1 | 15 | 10 | 15 |
 | real (6b) | 2026-09-29 | 80 (+30 scrolled) | 1 | 7 | 14 | 7 |
-| **total** | | **800** | **6** | **47** | **65** | **38** |
+| **total** | | **800** | **6** | **47** | **65** | **33** |
 
 The severity columns count every finding ever filed; **open** subtracts the
 fixed and won't-fix ones. Fix round 1 (session 7, 2026-09-28) fixed VT-001,
@@ -37,7 +37,10 @@ VT-002, VT-003, VT-016 and VT-096, plus VT-034 (cosmetic) for free. Fix round
 2 (session 7, 2026-09-28) fixed VT-006, VT-025, VT-026, VT-071 (S4's rows) and
 VT-030, and filed VT-118 (rich, broken, D12) while fixing VT-030. Fix round
 3 (session 7, 2026-09-28) fixed S2's phone rows VT-004, VT-019, VT-020, VT-021
-and VT-022. Open now: **2 broken (VT-070, VT-118) + 36 degraded = 38.**
+and VT-022. Fix round 4 (session 7, 2026-09-29) fixed S6 (VT-007, VT-029,
+VT-032, VT-033) and VT-023, and answered H-21 (a harness defect: full-page
+PNGs of touch viewports render with `pointer: fine`). Open now: **2 broken
+(VT-070, VT-118) + 31 degraded = 33.**
 
 The real-content row counts VT-096…VT-117. Two of them (VT-096, VT-117) are
 fake-visible and were found in this pass, not real-content only. The real row's
@@ -69,7 +72,7 @@ Fix these at the root; each names the findings it explains.
   **Round 3 (session 7) fixed the five guest/rich phone rows: VT-004, VT-019,
   VT-020, VT-021, VT-022.** The shared move: let the trailing group WRAP
   (`flex-wrap`, never `shrink-0` on a wrapping group) and give the grid a real
-  `grid-cols-1` track. Still open in S2: VT-023, VT-024, VT-075, VT-078,
+  `grid-cols-1` track. Round 4 fixed VT-023. Still open in S2: VT-024, VT-075, VT-078,
   VT-099, VT-101 (and VT-039, cosmetic).
   **9 findings: VT-004 (guest); VT-016, VT-019, VT-020, VT-021, VT-022, VT-023,
   VT-024 (rich, broken/degraded); VT-039 (cosmetic).** Empty adds no new instance,
@@ -147,6 +150,12 @@ one tile is the only exit.** The rail variant renders no mobile
   the worked example"), or the rail supplies a minimal mobile header. Then
   `flex min-h-0` on the wrapper.
 - **S6 · Touch assumed from width: hover-only reveals on `lg:` and caption-sized touch targets.**
+  **FIXED in round 4 (session 7):** all four findings. The reveal hides only on
+  `lg:pointer-fine:` (the only `lg:opacity-0` reveal in `src/`), and each caption
+  trigger gets a 24 px box on touch (`pointer-coarse:min-h-6`, `py-1`, `h-6`).
+  Caveat: a full-page PNG of a page taller than the viewport renders with
+  `pointer: fine` (H-21), so these are verified by the `targets` check and a
+  computed-style probe, not by the PNG.
   **4 findings: VT-007 (guest), VT-029, VT-032, VT-033 (rich).** The laptop viewport
   (1180, `hasTouch`) is what exposes the first half: `lg:opacity-0 lg:group-hover:…`
   (VT-029) hides an action from every touch device ≥ 1024 px. The second half is
@@ -326,6 +335,21 @@ one tile is the only exit.** The rail variant renders no mobile
 - **H-19 · The chat room captures at viewport height, so a long transcript is mostly invisible.** The transcript is an inner scroller, so a full-page PNG shows only the last screen. VT-098, VT-104 and VT-105 were found only in scrolled viewport shots (6b's scratch spec scrolled to a text anchor and shot the viewport). Flow spec 8 should add pinned scrolled states for the long-reply fixture (top, a mid anchor, end), or the S12 seed shapes will render off-screen.
 - **H-20 · `POST /api/images` has no orientation.** Its schema is `modelId`, `subject`, `prompt`, so a standalone generation is always the catalog's native portrait. Landscape (1216×832, and 1824×1248 on `lustify-v8`, which stores at 1.5× the size) comes only from a studio turn, where the LLM picks it. A flow wanting a landscape standalone image has to seed one.
 - **H-21 · Hover-reveal controls paint nothing on touch viewports (needs a probe).** The cast sheet's section ✎/↻ and the lore row's ✎/✕ are absent at phone-sm, phone and laptop, in both the real and the fake captures, although the compiled CSS has `@media (pointer: coarse){.pointer-coarse\:opacity-100{opacity:1}}` and the span holds its width. Either Chromium's emulated `hasTouch` doesn't match `pointer: coarse` in these contexts (a harness fact that would hide every S6 fix), or the reveal is broken. Check the computed opacity of `li.group\/row > span` at phone-sm before filing.
+  **Answered in fix round 4 (session 7): a harness defect, not a product bug.**
+  Chromium's beyond-viewport capture (Playwright `fullPage: true`, and raw CDP
+  `Page.captureScreenshot` with `captureBeyondViewport`) drops touch emulation:
+  on a page taller than the viewport, `(pointer: coarse)` and `(hover: none)`
+  turn false for the screenshot and stay false after it, on phone (`isMobile`)
+  and tablet/laptop alike (probed on Playwright 1.63). So every tall touch-viewport
+  PNG paints the MOUSE layout: `pointer-coarse:` sizes and reveals are absent,
+  and `pointer-fine:`/`lg:` hover-hides apply. Pages that fit the viewport (chat
+  rooms, studio sessions) are unaffected, and the machine checks run before the
+  screenshot, so `targets` is right. Not fixable by `Emulation.setEmulatedMedia`
+  (the override doesn't hold) or by re-enabling touch afterwards. What keeps
+  touch: `page.setViewportSize({ height: scrollHeight })` + a viewport screenshot,
+  but that changes `vh`/`dvh` layout and where `fixed` chrome paints (H-2), so
+  it's a contract change for the baseline session (9a), not a fix round.
+  Until then, verify any `pointer-*` fix by the `targets` row or a computed-style probe.
 
 ---
 
@@ -402,7 +426,7 @@ Then a visual pass of every page at all five viewports.
 - Capture: `.visual/crawl/guest/image-portrait--phone-sm.png`
 - Source: `targets` (`main.fixed.inset-0 > aside.flex.min-h-0 > div.flex-none.cursor-grab`, `div.flex.items-center > div.min-w-0.flex-1 > a.block.truncate`)
 - Component: `src/components/community/lightbox-rail.tsx:96` (handle); the publisher row in the same rail
-- Status: open
+- Status: fixed — the sheet's drag handle is `py-2.5` (24 px) and the character-name link is `leading-6` (24 px); the flagged `a.block.truncate` was the name link, not `@visualrich`; round 4 (S6)
 
 ### Cosmetic
 
@@ -574,7 +598,7 @@ the session itself.
 - Capture: `.visual/crawl/rich/studio-visstudabzzz--phone-sm.png` (top 200 px)
 - Source: visual review
 - Component: `src/components/studio/studio-character-picker.tsx:72` (systemic **S2**)
-- Status: open
+- Status: fixed — `max-w-full` on the picker button, so its `truncate` engages and the ▾ shows; round 4 (S2)
 
 **VT-024 · Ideas: the "6 more suggestions · ~$0.04" pill is clipped by the card at 360**
 - Page: `/ideas`, `/ideas?sort=cast` · state: rich · viewport: phone-sm
@@ -628,7 +652,7 @@ the session itself.
 - Capture: `.visual/crawl/tiles/rich/story--laptop--01.png` (under msg 1 and msg 3: "+" only), vs `.visual/crawl/rich/story--tablet.png`
 - Source: visual review
 - Component: `src/components/community/fork-chat.tsx:115` (systemic **S6**)
-- Status: open
+- Status: fixed — the hide is `lg:pointer-fine:` (a wide screen WITH a mouse), so touch ≥ `lg` always shows it; the `/c` highlights override moved to the same variant (`lg:pointer-fine:opacity-100`, or tailwind-merge stops cancelling the hide). Verified by computed opacity at 1180 touch: the full-page PNG can't show it (H-21); round 4 (S6)
 
 **VT-030 · Account: "Active sessions" shows an error AND "Loading sessions…" forever**
 - Page: `/settings/account` (`settings-account`) · state: rich (and empty) · viewports: all five
@@ -655,7 +679,7 @@ the session itself.
 - Capture: `.visual/crawl/rich/chat-vischatabzzz--phone-sm.png` (y≈480 device px), `.visual/crawl/rich/studio-visstudaazzz--phone-sm.png` (y≈165)
 - Source: `targets` (`button[data-attr="history-dropdown-trigger"]`; `div.min-w-0.pl-[46px] > … > button.flex.max-w-full`)
 - Component: `src/app/chats/[id]/history-dropdown.tsx:110-114`, `src/components/studio/session-pill.tsx:103-105` (the `bare` branch) (systemic **S6**)
-- Status: open
+- Status: fixed — both bare switchers are `pointer-coarse:min-h-6` (24 px; the rows grow 4 px in chat, 8 px in studio); round 4 (S6)
 
 **VT-033 · Small touch targets: footer legal links, "open full editor", the Chat-crop slider**
 - Pages: `/characters/new` and every `/characters/<ref>` at phone-sm/phone (the footer's Terms and helpline links, text-xs with `gap-y-1`, ~16 px tall, adjacent); `/ideas/<ref>/cast/<ref>` at phone-sm (the 11 px "open full editor" link in the sticky bar); `/characters/<ref>` at phone-sm (`input#edit-focal-y`, a bare native range) · state: rich
@@ -664,7 +688,7 @@ the session itself.
 - Capture: `.visual/crawl/rich/characters-new--phone-sm.png` (footer), `.visual/crawl/rich/cast-member-viscastaazzz--phone-sm.png` (sticky bar)
 - Source: `targets`
 - Component: `src/components/app-footer.tsx:114-124`, `src/app/(app)/ideas/creator-build-panel.tsx:342`, `src/app/(app)/characters/character-form.tsx:413-426` (systemic **S6**)
-- Status: open
+- Status: fixed — footer items get `pointer-coarse:*:py-1` with `gap-y-0` (24 px rows), "open full editor" is `py-1`, the Chat-crop slider is `h-6`; round 4 (S6)
 
 ### Cosmetic
 
