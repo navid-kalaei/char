@@ -52,7 +52,7 @@ Decided 2026-09-27.
 - **D8 · Crawl browser state.** The canonical localStorage is **empty**, i.e. first-visit UI. Every context carries `char_consent=1`. Flows set any other flag explicitly.
 
 - **D9 · Fix rounds (session 7).**
-  - The batch size is 5 findings per round, with at most 8 rounds.
+  - The batch size is 5 findings per round, with at most 12 rounds (raised from 8 on 2026-09-29, see the answers under `### 7`).
   - Cosmetic findings are optional.
   - "won't fix — <reason>" is allowed for by-design or wrong findings.
 
@@ -93,3 +93,13 @@ Decided 2026-09-27.
 When the orchestrator stops with a blocked session, it prints the questions. Answer them under a heading with that session's id, e.g. `### 4b`, then start the orchestrator again. It resumes the same session with your answer.
 
 <!-- answers go below this line -->
+
+### 7
+
+Answered 2026-09-29.
+
+1. **S10 · admin below lg:** No. Admin is supported on desktop and tablet only. Close the phone-only rows (VT-070, VT-080, VT-081, VT-082, VT-083 at phone widths) as "won't fix: admin is desktop/tablet by design". VT-072's tablet overlap is still owed, so fix it.
+2. **VT-118:** List sessions through our own `withUser` route, scoped by `userId`. Leave `session.freshAge` unchanged, so revoking a session and other sensitive actions still need a fresh session. Add a cross-user isolation test, and run `test:route-guard` and `test:2fa`.
+3. **VT-100:** Show the user's own words, never the composed provider prompt. The composed prompt stays server-only. "Reuse this prompt" pastes the user's words.
+4. **D7 approvals:** VT-073, VT-074, VT-077, VT-079 and VT-119 are all approved as bug fixes. VT-119: the Discover "Trending now" shelf is meant to appear once its query works. Run `db:explain` on the fixed query (rule 14).
+5. **Round cap:** Raise it. Keep fixing in session 7 until no broken or degraded findings remain; the orchestrator runs with `--max-fix-rounds 12`. Move VT-099 (collapsed header, a scrolled state) to session 8's flow specs, and mark it "moved to 8" in the triage doc.
