@@ -23,6 +23,7 @@ import {
   buildOutcomes,
   buildsDailySeries,
   type Range,
+  rangeDays,
 } from "@/lib/analytics/admin-analytics";
 import { IMAGE_SCREEN_VERDICTS } from "@/lib/community/types";
 import {
@@ -46,6 +47,7 @@ import {
   BarList,
   Breakdown,
   LineChart,
+  fillDailySeries,
   StackedBar,
   fmtNum,
   fmtUsd,
@@ -156,7 +158,7 @@ async function OverviewTab({ range }: { range: Range }) {
       </div>
       <Grid>
         <Card title="Active users" subtitle="Distinct users with activity per day">
-          <LineChart points={daily.map((d) => ({ label: d.day.slice(5), value: d.activeUsers }))} />
+          <LineChart points={fillDailySeries(daily.map((d) => ({ day: d.day, value: d.activeUsers })), rangeDays(range))} />
         </Card>
         <Card title="Top characters" subtitle="By inferences in range">
           <BarList
@@ -275,7 +277,7 @@ async function EngagementTab({ range }: { range: Range }) {
           />
         </Card>
         <Card title="Visitors over time" subtitle="Distinct visitors per day">
-          <LineChart points={visitDays.map((d) => ({ label: d.day.slice(5), value: d.visitors }))} />
+          <LineChart points={fillDailySeries(visitDays.map((d) => ({ day: d.day, value: d.visitors })), rangeDays(range))} />
         </Card>
         <Card title="Chat-run duration" subtitle={`${runs.count} chats with ≥2 messages`} className="lg:col-span-2">
           <BarList
@@ -448,7 +450,7 @@ async function ModelsTab({ range, rangeKey }: { range: Range; rangeKey: string }
           )}
         </Card>
         <Card title="Tokens over time" subtitle="Total tokens per day">
-          <LineChart points={daily.map((d) => ({ label: d.day.slice(5), value: d.tokensIn + d.tokensOut }))} />
+          <LineChart points={fillDailySeries(daily.map((d) => ({ day: d.day, value: d.tokensIn + d.tokensOut })), rangeDays(range))} />
         </Card>
       </Grid>
     </div>
@@ -650,7 +652,7 @@ async function ImagesTab({ range }: { range: Range }) {
       </div>
       <Grid>
         <Card title="Generations over time" subtitle="Every generation per day, refusals included">
-          <LineChart points={daily.map((d) => ({ label: d.day.slice(5), value: d.images }))} />
+          <LineChart points={fillDailySeries(daily.map((d) => ({ day: d.day, value: d.images })), rangeDays(range))} />
         </Card>
         <Card title="Top characters" subtitle="By image generations in range — persona images excluded">
           <BarList
@@ -768,7 +770,7 @@ async function BuildsTab({ range }: { range: Range }) {
       </div>
       <Grid>
         <Card title="Builds over time" subtitle="Cast members enqueued per day">
-          <LineChart points={daily.map((d) => ({ label: d.day.slice(5), value: d.builds }))} />
+          <LineChart points={fillDailySeries(daily.map((d) => ({ day: d.day, value: d.builds })), rangeDays(range))} />
         </Card>
         <Card title="How long a build takes" subtitle="Enqueue → ready, measured builds only">
           <Breakdown

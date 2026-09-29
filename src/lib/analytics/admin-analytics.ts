@@ -36,6 +36,18 @@ export function rangeSql(r: Range, col: SQL = sql`created_at`): SQL {
   return parts.length ? sql.join(parts, sql` AND `) : sql`true`;
 }
 
+/** A range as the inclusive UTC days a daily chart spans (`fillDailySeries`):
+ *  `to` is today on the DISPLAY clock when the range is open-ended; an
+ *  all-time range has no `from`, so the chart starts at its first active day. */
+export function rangeDays(r: Range): { from?: string; to: string } {
+  const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  return {
+    from: r.from ? day(r.from.getTime()) : undefined,
+    // `to` is exclusive in rangeSql, so its last day is the millisecond before.
+    to: day(r.to ? r.to.getTime() - 1 : displayNowMs()),
+  };
+}
+
 const CHAR_KEY = sql`coalesce(nullif(character_name, ''), character_id)`;
 
 /** Age bucket from the stored ISO birthdate — the ONE definition, shared by the

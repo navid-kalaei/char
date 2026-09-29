@@ -6,6 +6,7 @@ import {
   userTopCharacters,
   userChatModels,
   type Range,
+  rangeDays,
 } from "@/lib/analytics/admin-analytics";
 import { userBehavior, sessionize } from "@/lib/analytics/analytics-events";
 import { MS_PER_DAY, displayNowMs } from "@/lib/now";
@@ -16,6 +17,7 @@ import {
   StatCard,
   BarList,
   LineChart,
+  fillDailySeries,
   fmtNum,
   fmtUsd,
   fmtDuration,
@@ -102,7 +104,7 @@ export async function UserActivitySection({
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Visits" subtitle="Page views per day (all time)">
-          <LineChart points={behavior.visitsByDay.map((d) => ({ label: d.day.slice(5), value: d.visits }))} />
+          <LineChart points={fillDailySeries(behavior.visitsByDay.map((d) => ({ day: d.day, value: d.visits })), rangeDays(ALL_TIME))} />
         </Card>
 
         <Card title="Navigation & chats" subtitle="How they move around">

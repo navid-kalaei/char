@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 // The shared primitives moved to components/charts (user billing dashboard
 // uses them too); re-exported so this module keeps its one import surface.
-export { fmtNum, fmtUsd, Breakdown, Card, StatCard, BarList, LineChart } from "@/components/charts/charts";
+export { fmtNum, fmtUsd, Breakdown, Card, StatCard, BarList, LineChart, fillDailySeries } from "@/components/charts/charts";
 import { fmtNum } from "@/components/charts/charts";
 import Link from "next/link";
 import type { UserSlice } from "@/lib/analytics/admin-analytics";

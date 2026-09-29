@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireAdmin } from "@/lib/auth/current-user";
-import { modelDetail } from "@/lib/analytics/admin-analytics";
+import { modelDetail, rangeDays } from "@/lib/analytics/admin-analytics";
 import { Button } from "@/components/ui/button";
-import { Card, StatCard, BarList, LineChart, TopUsersTable, fmtNum, fmtUsd } from "../../charts";
+import { Card, StatCard, BarList, LineChart, fillDailySeries, TopUsersTable, fmtNum, fmtUsd } from "../../charts";
 import { RANGES, rangeFromKey, firstParam, qs } from "../../ui";
 
 export const dynamic = "force-dynamic";
@@ -71,7 +71,7 @@ export default async function ModelDetailPage(
         </Card>
 
         <Card title="Activity over time" subtitle="Inferences per day">
-          <LineChart points={d.daily.map((x) => ({ label: x.day.slice(5), value: x.requests }))} />
+          <LineChart points={fillDailySeries(d.daily.map((x) => ({ day: x.day, value: x.requests })), rangeDays(range))} />
         </Card>
       </div>
     </main>

@@ -136,6 +136,31 @@ export function BarList({
   );
 }
 
+/** A daily series as LineChart points, with every idle day filled in as 0.
+ *  The queries GROUP BY day, so they return only days that have rows, and
+ *  LineChart spaces points by INDEX: unfilled, an idle fortnight collapsed into
+ *  one straight segment (VT-079). Spans `bounds` (YYYY-MM-DD, inclusive), widened
+ *  to the series' own first/last day. An empty series stays empty, so the chart
+ *  still says "No data in range". Labels are MM-DD. */
+export function fillDailySeries(
+  series: { day: string; value: number }[],
+  bounds: { from?: string; to?: string } = {}
+): { label: string; value: number }[] {
+  const first = series[0]?.day;
+  const last = series.at(-1)?.day;
+  if (!first || !last) return [];
+  const from = bounds.from && bounds.from < first ? bounds.from : first;
+  const to = bounds.to && bounds.to > last ? bounds.to : last;
+  const byDay = new Map(series.map((p) => [p.day, p.value]));
+  const out: { label: string; value: number }[] = [];
+  for (const d = new Date(`${from}T00:00:00Z`); ; d.setUTCDate(d.getUTCDate() + 1)) {
+    const day = d.toISOString().slice(0, 10);
+    if (day > to) break;
+    out.push({ label: day.slice(5), value: byDay.get(day) ?? 0 });
+  }
+  return out;
+}
+
 /** Simple SVG line chart for a daily series. */
 export function LineChart({
   points,
