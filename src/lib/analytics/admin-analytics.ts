@@ -446,21 +446,15 @@ function bucketDurations(durations: number[]): ChatRunStats {
   return { count: durations.length, avgMs: avg, medianMs: median, buckets: counts };
 }
 
+// Rule 7: a failed query THROWS (to analytics/error.tsx, like every sibling
+// read) — catching it into empty buckets rendered an outage as a real zero.
 export async function chatRunStats(maxChats = 5000): Promise<ChatRunStats> {
-  try {
-    return bucketDurations(await chatRunDurations(null, maxChats));
-  } catch {
-    return bucketDurations([]);
-  }
+  return bucketDurations(await chatRunDurations(null, maxChats));
 }
 
 /** Chat-run duration stats for ONE user (per-user Activity tab). */
 export async function userChatRuns(userId: string): Promise<ChatRunStats> {
-  try {
-    return bucketDurations(await chatRunDurations(userId));
-  } catch {
-    return bucketDurations([]);
-  }
+  return bucketDurations(await chatRunDurations(userId));
 }
 
 // ── Per-user model facts (Activity tab) ───────────────────────────────────────
