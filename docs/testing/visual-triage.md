@@ -24,12 +24,12 @@ section. 6b and 8 append their own sections.
 
 | group | triaged | captures | broken | degraded | cosmetic | open (broken + degraded) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| guest | 2026-09-28 | 115 | 2 | 5 | 8 | 1 |
-| rich | 2026-09-28 | 365 | 2 | 17 | 22 | 3 |
+| guest | 2026-09-28 | 115 | 2 | 6 | 8 | 1 |
+| rich | 2026-09-28 | 365 | 2 | 17 | 22 | 1 |
 | empty | 2026-09-28 | 105 | 0 | 3 | 11 | 0 |
 | admin | 2026-09-28 | 135 | 1 | 15 | 10 | 10 |
-| real (6b) | 2026-09-29 | 80 (+30 scrolled) | 1 | 7 | 14 | 4 |
-| **total** | | **800** | **6** | **47** | **65** | **18** |
+| real (6b) | 2026-09-29 | 80 (+30 scrolled) | 1 | 7 | 14 | 2 |
+| **total** | | **800** | **6** | **48** | **65** | **14** |
 
 The severity columns count every finding ever filed; **open** subtracts the
 fixed and won't-fix ones. Fix round 1 (session 7, 2026-09-28) fixed VT-001,
@@ -46,11 +46,46 @@ rows VT-075 and VT-078, and VT-076, plus VT-092 (cosmetic) for free.
 Fix round 7 (session 7, 2026-09-29) fixed S11's two degraded rows (VT-097,
 VT-098), VT-101 (S2), VT-031 and VT-056, applying S12's seed items 2 (in part)
 and 4 so the fake-backed crawl reproduces the real-content ones.
-Open now: **2 broken (VT-070, VT-118) + 16 degraded = 18.**
+Fix round 8 (session 7, 2026-09-29) fixed VT-102 and VT-103 (applying S12 item
+3's desire and greeting fields to the ready cast member), VT-005, VT-027 and
+VT-028, and filed VT-119 (guest, degraded: the Discover "Trending now" query
+has failed on every run since 2026-06-24, and the shelf reads that as empty).
+Every open row left needs an owner answer first (see "Owner questions after
+round 8" below), except VT-099, which needs a scrolled-state capture.
+Open now: **2 broken (VT-070, VT-118) + 12 degraded = 14.**
 
 The real-content row counts VT-096…VT-117. Two of them (VT-096, VT-117) are
 fake-visible and were found in this pass, not real-content only. The real row's
 captures are not part of the crawl and are never baselines.
+
+## Owner questions after round 8
+
+Round 8 was the last of D9's eight. Of the 14 open rows, 13 wait on one of
+these answers (D7/D12), so they are raised together, once:
+
+1. **S10 scope: is admin supported below `lg`?** Decides VT-070 (broken),
+   VT-072, VT-080, VT-081, VT-082, VT-083. "No" closes the phone rows as
+   won't-fix and still owes VT-072's tablet overlap. "Yes" makes them all
+   layout fixes, using admin's own card-below-`lg` lists.
+2. **VT-118 (broken): "Active sessions" 403s for anyone signed in > 24 h.** An
+   auth-posture choice (D12): raise Better Auth's `session.freshAge`, list
+   sessions through our own `withUser` route, or ask for re-authentication.
+3. **VT-100: the private viewer's "made with" shows the machine-composed
+   provider prompt, and "Reuse this prompt" pastes it into Studio.** May the
+   viewer show it, or should it show the user's own words? (D12: prompt
+   contract.)
+4. **Admin bug fixes that change what an admin sees (D7):** VT-073 (the studio
+   free campaign's false "bug or tamper" alarm: use `parseCampaignConfig`'s
+   exhaustive switch), VT-074 (label a code-less redemption by campaign kind,
+   not "Top-up bonus"), VT-077 (the usage User column's email lookup keys on
+   the ref, so it prints raw ids), VT-079 (zero-fill the analytics daily series
+   so idle days show), and VT-119 (the "Trending now" shelf has never
+   rendered since 2026-06-24: fix the query's parameter types, and make a
+   failed query surface instead of reading as "nothing trending"). Approve all
+   five as bug fixes?
+5. **D9's round cap.** Another round is needed for whatever the answers above
+   unlock, plus VT-099 (a scrolled-state capture, owed by flow 8 or a probe).
+   Raise the cap, or move the rest to session 8?
 
 ## Suspected systemic causes
 
@@ -98,7 +133,9 @@ but VT-020, VT-021 and VT-039 recur there identically. **Admin adds 3:
   Except VT-075 (which also overflows at tablet), every one shows only at phone-sm or phone, and every one is a hand-rolled "text + trailing things" row. The fixes are local (wrap the trailing part below `sm`, `min-w-0`/`max-w-full`, cap the auto track), but the reliable check is the fixture: put the 84-char name (S3) and a realistic price, chip and action set into each such row. The next groups should grep for `shrink-0` siblings of `truncate` rather than wait for a capture.
 - **S3 · Fixture shape, not product: a one-card public catalog and a stress case that never travels.**
   **Findings it hides or causes: VT-005 (guest); VT-041, VT-043 (rich, fixture-triggered); VT-059 (empty: the
-studio's community grid hides below 4 generable public characters, and the fixture has 1).** Open items:
+studio's community grid hides below 4 generable public characters, and the fixture has 1).** Round 8
+fixed VT-005 in the product (the spotlight's art has a 3:4 floor); the catalog is still one card, so a grid
+with neighbours is never captured. Open items:
   - **Thin public catalog.** The Discover baselines show one card at every viewport, so they can't catch grid regressions (VT-005 is only reachable that way; open item 12 is the same gap for "Trending now"). Publishing ≥ 7 fixture characters would make `/`, `/t/…` and `/u/…` representative.
   - **The maximum-length stress case doesn't travel.** The 84-char `LONG_NAME` character is private, so no guest page shows it, and in rich it appears only on `/characters`, its own editor, the studio grid and the lorebook attach list. It has no chat (so no chat header or `/chats` row), no cast membership (so no Ready card), no usage rows and no favourite.
   - **Other rich gaps:**
@@ -278,6 +315,16 @@ one tile is the only exit.** The rail variant renders no mobile
   (not the ~1,800-word message, and no scene state). Adding either needs
   `seed:visual -- --reset`; the seed refuses a database without them.
 
+  **Applied in round 8:** item 3 in part, on the ready cast member Marisol
+  (`vischaraezzz` / `viscastaazzz`) only: a 1,373-char first message in
+  alternating `*action*` / `"dialogue"` paragraphs, 2 alternate greetings (235
+  and 677 chars) and 3 × 3 desire phrases (VT-102, VT-103). Not the hero
+  (`vischaraazzz`): it is published, so desire on it would change every guest
+  `/c` capture. Personality, scenario, the 6 lore entries, the hyphenated tag
+  and the ~280-char look are still to do (VT-111–VT-114, VT-019). Needs
+  `seed:visual -- --reset`; `seedState()` reports a database without the
+  desire block as stale.
+
   All of these are seed or fake-seam changes (D7-allowed). Items 1–3 alone make 12 of 6b's 22 findings reproducible without a provider (VT-096 and VT-117 need no seed; the fake already shows them).
 
 ## Harness notes (not product findings; for the sessions that own the crawl)
@@ -390,6 +437,9 @@ one tile is the only exit.** The rail variant renders no mobile
 
 - **H-22 · A `targets` hit on a target scrolled out of view (fixed, round 7).** A chat room's sender-name button sitting just above the transcript's top edge (hidden under the art header) was flagged: its 24×24 box touched the header's controls. It moved with the scroll position (it was on `chat-latest@phone-sm` before VT-031's pin fix, and on `chat-vischatabzzz@phone-sm/phone` after the Halloran reply got longer). `checks.ts` now skips a target whose centre lies outside a clipping ancestor's box.
 - **H-23 · A `seed:visual -- --reset` re-rolls every public id and re-stamps the publish-screen usage rows.** `/c`, `/s`, `/p` and `/i` ids come from `newPublicId()`, so after a reset the story page's share URL (`char.chat/s/<id>/…`) and the moderation item's `item #<id>` render differently; a plain re-run keeps them. The three `kind='screen'` usage rows used to keep the seed's wall-clock time (on `/admin/usage`, and as the last point of the `/admin/analytics` axis); round 7 pins them at −1d in `spreadRecent`. **9a must baseline after its final reset**, or mask/pin the public ids.
+- **H-24 · A filtered run left stale tiles when a page got shorter (fixed, round 8).** `capture()` overwrote `tiles/<state>/<name>--<viewport>--NN.png` but never removed old ones, so after VT-103 cut `cast-member-viscastaazzz@phone-sm` from 7,282 to 5,360 device px, a filtered run kept the unclamped `--02`…`--04` beside the new full-page PNG. A full crawl was unaffected (it rotates `crawl/`). `capture()` now deletes the row's `<name>--<viewport>--*` tiles before writing.
+- **H-25 · The dev Postgres restarts under crawl load (environment, not fixed).** `char-postgres` runs Postgres 18 as PID 1 with no init, plus a `pg_isready` healthcheck every 5 s with a 3 s timeout. When a `docker exec`'d process (the healthcheck, or any `docker exec … psql` that fails) exits non-zero, Postgres reaps it as an "untracked child process exited with exit code 2", treats that as a crashed backend, and restarts every connection. It happened 9 times in round 8, mostly during a crawl warm-up, and killed four filtered runs (`warm-up … /admin/analytics/characters → 500` or a 180 s timeout). A retry passed each time. Two notes: never `docker exec char-postgres psql` with a wrong role (that alone restarted it once in round 8), and `init: true` on the compose service would stop the reaping. D11 keeps the container off-limits to this program, so this is for the owner.
+- **H-26 · Three ledger rows tied at the anchor reshuffled on every `--reset` (fixed, round 8).** The top-up, the studio grant and one chat debit all sat at `2026-09-05 00:00`, listed `created_at DESC, id DESC` with random ids. The round-8 reset swapped them on `/settings/billing` and `/admin/users/<ref>/billing`. `spreadTies()` now places them a minute apart (credits first, then by `source`), so a reset no longer moves them.
 ## 2026-09-28 · guest — public pages (guest shell) + auth/entry
 
 **Crawl:** `npm run test:visual:crawl -- --grep "guest " --no-deps`: 23
@@ -445,7 +495,7 @@ Then a visual pass of every page at all five viewports.
 - Capture: `.visual/crawl/guest/discover--phone-sm.png`, `.visual/crawl/guest/discover--desktop.png`
 - Source: visual review
 - Component: `src/components/discover/discover-card.tsx:202` (`spotlight ? "flex-1" : "aspect-3/4"`), `src/components/discover/discover-feed.tsx:201` (fixture gap: **S3**)
-- Status: open
+- Status: fixed — the spotlight art is `aspect-3/4` AND `flex-1`: it still grows to fill its 2×2 cell, but 3:4 is its floor, so a spotlight with no neighbours keeps its portrait (measured: rows with neighbours are unchanged); round 8
 
 **VT-006 · Gallery: two sort tabs are hidden with no scroll affordance at phone-sm**
 - Page: `/i` (`gallery`, `gallery-trending`, `gallery-junk-sort`) · state: guest · viewport: phone-sm
@@ -671,7 +721,7 @@ the session itself.
 - Capture: `.visual/crawl/rich/usage--desktop.png` (right edge of the table, y≈430–850)
 - Source: visual review
 - Component: `src/components/usage/usage-table.tsx:420-421`, container `src/app/(app)/settings/layout.tsx:24`
-- Status: open
+- Status: fixed — six columns, not eight: prompt · completion ride under Total, the table drops `min-w-[720px]`, and Est. cost is nowrap, so it fits the 704 px settings column; `/admin/usage` gets the same table; round 8
 
 **VT-028 · Character editor: Save is about 2,500 px below the fields, past an uncapped image grid**
 - Page: `/characters/<ref>` (worst on `vischaraazzz`, 27 images) · state: rich · viewports: tablet, laptop, desktop
@@ -680,7 +730,7 @@ the session itself.
 - Capture: `.visual/crawl/rich/character-editor-vischaraazzz--desktop.png` (Save at y≈4700 of 4828)
 - Source: visual review
 - Component: `src/components/images/image-library.tsx:203` (`sm:grid sm:grid-cols-4`), `src/app/(app)/characters/character-form.tsx:499` (`sm:static`)
-- Status: open
+- Status: fixed — the Save bar is sticky at every width (`lg:bottom-0` where there is no tab bar), so Save stays in reach past any image grid; the grid itself is unchanged (capping it with a `+N` door would change what the editor lets you open, D7); round 8
 
 **VT-029 · Story: "Branch from here" is invisible on a touch screen at `lg` and up**
 - Page: `/s/<id>/<slug>` (`story`) · state: rich · viewport: laptop (1180, touch)
@@ -1446,7 +1496,7 @@ what make the fake crawl show the same faults.
 - Source: visual review
 - Component: `src/app/(app)/characters/phrase-chips.tsx:38-76`, `character-review-fields.tsx:117-142`
 - Seed change: the fixture has no desire data. Give `vischaraazzz` and the ready cast member `desire: {kinks:[3], turnOns:[3], turnOffs:[3]}`, 20–40 chars each. That also renders the INTO / NOT INTO blocks on the Ready card and the build sheet, which the fake never does.
-- Status: open
+- Status: fixed — each `PhraseChips` group is headed by its visible label (Kinks / Turn-ons / Turn-offs) above its chips, so no group's chips read as the input before them, and a full list keeps its name; seed: Marisol (`vischaraezzz`, the ready cast member) carries 3 × 3 desire phrases; round 8
 
 **VT-103 · Cast sheet Voice card: the first message is never clamped, and the ◂ 1/3 ▸ pager moves as you page**
 - Page: `/ideas/<ref>/cast/<ref>` · state: real · viewports: phone-sm, phone, tablet
@@ -1456,7 +1506,7 @@ what make the fake crawl show the same faults.
 - Source: visual review
 - Component: `src/app/(app)/ideas/build-voice-card.tsx:184-186` (no `CLAMP_CHARS` branch, unlike `build-section-card.tsx:29, 373-394`)
 - Seed change: in `seedIdeas` `memberSpecs[0]`, a `firstMessage` of about 1,600 chars (alternating `*action*` and `"dialogue"` paragraphs) and `alternateGreetings` of 2 entries of about 300 and 900 chars. It's hard-coded `[]` at `:1398`.
-- Status: open
+- Status: fixed — the Voice card uses `ClampedProse`, the section cards' ONE 6-line clamp behind "read all · N chars" (reset per greeting), and its ◂ n/N ▸ pager leads the greeting; seed: Marisol's card has a 1,373-char first message and 2 alternates (235, 677); round 8
 
 ### Cosmetic
 
@@ -1612,3 +1662,17 @@ what make the fake crawl show the same faults.
 - **Portrait framing on a real face** on the cast card, the sheet, `/characters`, the editor, the Chat-crop band and the round avatars.
 - **Billing:** the spending card's category sums match the $0.34 total; no sub-cent amount renders as $0.00.
 - **`/characters` and `/ideas`:** clean at all five viewports, apart from the recurrences listed above.
+
+## 2026-09-29 · fix round 8 — found while fixing
+
+### Degraded
+
+**VT-119 · Discover "Trending now" never renders: its query fails on every run, and the failure reads as "nothing trending"**
+- Page: `/` (`discover`, `discover-sort`) · state: guest, rich · viewports: all
+- Severity: **degraded** (a Discover shelf has been missing since 2026-06-24, and nothing reports it)
+- What: `queryTrending()` computes `make_interval(days => (${RECENT_DAYS} + ${BASELINE_DAYS})::int)`. drizzle sends both constants as untyped parameters, so Postgres rejects `$10 + $11` with `operator is not unique: unknown + unknown`. The `catch { return []; }` turns that into an empty ranking, so the shelf renders its empty state. Found in the `char-postgres` log while chasing H-25: 691 failures since the container log begins (2026-09-12) and the expression present since `9b32aefea` (2026-06-24). It's on `main` too. This breaks fragility rule 7 (a load error collapsed into an empty product state) and rule 15 (a raw-SQL fragment verified only by typecheck). It's also why open item 12's shelf is empty, whatever the seed does.
+- Fix: cast each parameter (`${RECENT_DAYS}::int + ${BASELINE_DAYS}::int`), or pass the sum as one number. The `catch` should report through `report-error.ts` and swallow only a missing table. Add an execution test (rule 15).
+- Capture: none. The empty shelf renders no DOM, so the crawl can't see the difference. Evidence: `docker logs char-postgres | grep "operator is not unique"`.
+- Source: Postgres log · Component: `src/lib/discover/discover-trending.ts:63`, `:70`, `:93-95`
+- Status: open (D7: fixing it makes a shelf appear on Discover for real users; raised with owner question 4)
+
