@@ -571,6 +571,8 @@ async function seedImage(args: {
   lineageId?: string;
   personaId?: string;
   prompt: string;
+  /** The words the user typed (`generated_image.user_prompt`); absent = none. */
+  userPrompt?: string;
   createdAt: number;
   shape?: Shape;
 }): Promise<{ id: string; shortId: string; hash: string; bytes: Buffer }> {
@@ -595,6 +597,7 @@ async function seedImage(args: {
       hash,
       modelId: FIXTURE_MODEL,
       prompt: args.prompt,
+      userPrompt: args.userPrompt ?? null,
       negative: null,
       params: {
         checkpoint: "visual-fixture",
@@ -1143,7 +1146,7 @@ async function seedRich(richId: string, adminId: string, emptyId: string): Promi
       tag: `gallery-${i}`,
       shortId: fixedId("gimg", i),
       lineageId: hero.lineageId,
-      prompt: `${hero.name}, plate ${i + 1} of the archive folio`,
+      ...galleryPrompt(i, hero.name),
       // Plus i minutes: `4 + i % 12` alone put images i and i+12 on the same
       // millisecond, and /images + "Recent work" sort by created_at only — a
       // tie that falls to heap order. Forward, so the rendered day never moves.
@@ -1208,6 +1211,80 @@ async function seedRich(richId: string, adminId: string, emptyId: string): Promi
 }
 
 // ── The Studio (docs/architecture/studio.md) ────────────────────────────────
+/** The studio canvas the fixtures seed (`seedStudio`). Its turns' images are
+ *  gallery images 0–6, in order, so the gallery loop reads each image's
+ *  composed prompt (and the user's words) from here too. */
+const STUDIO_SESSIONS = [
+  {
+    title: "Portrait plates for the folio",
+    opener: "You have forty-one map fragments stitched into a coat. Let's put one of them behind her.",
+    turns: [
+      {
+        userText:
+          "Full-length, standing at a chart table under a low lamp. The coat should read as forty-one different maps stitched together.",
+        reply:
+          "Low warm key light it is — the lamp does the work and the coat carries the texture. I framed her three-quarter so the stitching reads across the shoulder.",
+        chips: ["Tighter crop", "Colder light", "Show the chart"],
+        images: 2,
+        orientation: "portrait" as const,
+      // What the studio's LLM composed for the renderer (SERVER-ONLY), in the
+      // booru shape a real turn produces — VT-100's fixture.
+      imagePrompt:
+        "1woman, adult woman, solo, mature female, cartographer, archivist, full body, standing, at chart table, low hanging lamp, warm key light, long patchwork coat, coat stitched from map fragments, forty-one maps, visible stitching, ink-stained fingers, silver hair, braided hair, calm expression, looking down, three-quarter view, archive interior, tall shelving, rolled charts, brass instruments, dust motes, volumetric light, chiaroscuro, depth of field, detailed fabric texture, hands resting on chart, fingers on brass compass, open ledger, quill, inkwell, candle stub, rim lighting on hair, subtle smile, film grain, intricate details, cinematic lighting, painterly, highly detailed, sharp focus",
+      },
+      {
+        userText: "Colder light.",
+        reply: "Pulled it toward a blue-grey window light and dropped the lamp to a rim. Same pose.",
+        chips: ["Warmer again", "Wider shot"],
+        images: 1,
+        orientation: "portrait" as const,
+      imagePrompt:
+        "1woman, adult woman, solo, mature female, cartographer, archivist, full body, standing, at chart table, cold light, blue-grey window light, rim light, lamp off, long patchwork coat, coat stitched from map fragments, visible stitching, silver hair, braided hair, calm expression, looking down, three-quarter view, archive interior, tall shelving, rolled charts, brass instruments, overcast daylight, muted palette, desaturated, soft shadows, depth of field, detailed fabric texture, cinematic lighting, painterly, highly detailed, sharp focus",
+      },
+      {
+        userText:
+          "Now a wide one of the archive itself — no figure, just the shelving and the drift-line chart on the far wall.",
+        reply: "Landscape, no subject, deep stacks with the chart lit at the end of the aisle.",
+        chips: ["Add her, small", "Night version"],
+        images: 3,
+        orientation: "landscape" as const,
+      imagePrompt:
+        "no humans, scenery, interior, archive, library, wide shot, landscape orientation, deep perspective, long aisle, tall wooden shelving, stacks of ledgers, rolled charts, map drawers, far wall, large chart on far wall, drift-line chart, spotlight on chart, dust motes, volumetric light, god rays, dim ambient light, warm and cold contrast, ornate ceiling, brass lamps, polished floor, reflections, atmospheric perspective, ladder against shelving, reading lectern, open atlas, paper tags on shelves, faded labels, cinematic lighting, matte painting, highly detailed, sharp focus",
+      },
+    ],
+  },
+  {
+    title: "Weighting stones, close",
+    opener: "One stone per place on the chart. Worth a still life of its own.",
+    turns: [
+      {
+        userText: "Macro of the weighting stones on the corner of a chart. Shallow depth of field.",
+        reply: "Square crop, macro, stones sharp and the chart falling away behind them.",
+        chips: ["Top-down instead", "More stones"],
+        images: 1,
+        orientation: "square" as const,
+      imagePrompt:
+        "no humans, still life, macro, close-up, square composition, weighting stones, smooth river stones, stones on corner of chart, antique map, parchment texture, ink lines, compass rose, shallow depth of field, bokeh, background blur, chart falling away, soft window light, warm tones, fine detail, surface texture, tabletop, wooden desk, grain, faded coastline, handwritten annotations, pencil marks, brass dividers, cinematic lighting, photorealistic, highly detailed, sharp focus",
+      },
+    ],
+  },
+] as const;
+
+/** Gallery image i's stored prompt and the words its user typed. A studio-born
+ *  image (0–6) stores its turn's COMPOSED prompt, as `turns.ts` hands it to
+ *  `generateImage`; a standalone one stores the anchored prompt generate.ts
+ *  writes for a human-typed prompt (`adult, ` + the typed words). VT-100: the
+ *  owner's viewer must show the typed words, never the stored prompt. */
+function galleryPrompt(i: number, heroName: string): { prompt: string; userPrompt: string } {
+  const perImage = STUDIO_SESSIONS.flatMap((s) =>
+    s.turns.flatMap((t) => Array.from({ length: t.images }, () => t)),
+  );
+  const turn = perImage[i];
+  if (turn) return { prompt: turn.imagePrompt, userPrompt: turn.userText };
+  const typed = `${heroName}, plate ${i + 1} of the archive folio`;
+  return { prompt: `adult, ${typed}`, userPrompt: typed };
+}
+
 /**
  * Two sessions on the hero character, with real turns and real images.
  *
@@ -1234,51 +1311,7 @@ async function seedStudio(
   lineageId: string,
   imageIds: string[],
 ): Promise<void> {
-  const sessions = [
-    {
-      title: "Portrait plates for the folio",
-      opener: "You have forty-one map fragments stitched into a coat. Let's put one of them behind her.",
-      turns: [
-        {
-          userText:
-            "Full-length, standing at a chart table under a low lamp. The coat should read as forty-one different maps stitched together.",
-          reply:
-            "Low warm key light it is — the lamp does the work and the coat carries the texture. I framed her three-quarter so the stitching reads across the shoulder.",
-          chips: ["Tighter crop", "Colder light", "Show the chart"],
-          images: 2,
-          orientation: "portrait" as const,
-        },
-        {
-          userText: "Colder light.",
-          reply: "Pulled it toward a blue-grey window light and dropped the lamp to a rim. Same pose.",
-          chips: ["Warmer again", "Wider shot"],
-          images: 1,
-          orientation: "portrait" as const,
-        },
-        {
-          userText:
-            "Now a wide one of the archive itself — no figure, just the shelving and the drift-line chart on the far wall.",
-          reply: "Landscape, no subject, deep stacks with the chart lit at the end of the aisle.",
-          chips: ["Add her, small", "Night version"],
-          images: 3,
-          orientation: "landscape" as const,
-        },
-      ],
-    },
-    {
-      title: "Weighting stones, close",
-      opener: "One stone per place on the chart. Worth a still life of its own.",
-      turns: [
-        {
-          userText: "Macro of the weighting stones on the corner of a chart. Shallow depth of field.",
-          reply: "Square crop, macro, stones sharp and the chart falling away behind them.",
-          chips: ["Top-down instead", "More stones"],
-          images: 1,
-          orientation: "square" as const,
-        },
-      ],
-    },
-  ];
+  const sessions = STUDIO_SESSIONS;
 
   let taken = 0;
   for (const [s, spec] of sessions.entries()) {
@@ -1302,7 +1335,7 @@ async function seedStudio(
         assistant: { reply: turn.reply, chips: turn.chips, decline: null, lowBalanceAside: false },
         // SERVER-ONLY — never serialized to the client, but the row is what the
         // per-image endpoint reads, so the fixture carries a real one.
-        imagePrompt: `${turn.userText} — archive cartographer, cinematic lighting`,
+        imagePrompt: turn.imagePrompt,
         modelId: FIXTURE_MODEL,
         orientation: turn.orientation,
         imagesRequested: turn.images,
@@ -1946,7 +1979,13 @@ async function seedState(richId: string): Promise<"none" | "current" | "stale"> 
     JOIN character_card c ON c.card_id = l.current_card_id
     WHERE l.user_id = ${richId} AND l.short_id = ${fixedId("char", 4)}
       AND c.card #> '{data,extensions,desire}' IS NOT NULL`);
-  return round8.rows.length > 0 ? "current" : "stale";
+  if (round8.rows.length === 0) return "stale";
+  // Round 10's composed image prompts + the user's words beside them (VT-100)
+  // are insert-time only as well. A standalone gallery image stands for them:
+  // migration 0094 backfills only the studio-born ones.
+  const round10 = await db.execute(sql`SELECT 1 FROM generated_image
+    WHERE user_id = ${richId} AND short_id = ${fixedId("gimg", 7)} AND user_prompt IS NOT NULL`);
+  return round10.rows.length > 0 ? "current" : "stale";
 }
 
 // ── Run ─────────────────────────────────────────────────────────────────────
