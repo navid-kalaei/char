@@ -118,9 +118,12 @@ export function AnalyticsTable<T>({
           {total === 0 ? "No matches" : `${from}–${to} of ${total}`}
         </span>
       </div>
-      {/* Mobile (<lg): one card per row, each column as a label/value line —
-          the table side-scrolls on a phone otherwise. Desktop keeps the table. */}
-      <ul className="space-y-2 lg:hidden">
+      {/* Phones (<sm): one card per row, each column as a label/value line —
+          the table side-scrolls on a phone otherwise. Tablet and up get the
+          table, whose headers are the ONLY sort control: switching at `lg`
+          left a 744px tablet with no way to sort (VT-080). Admin supports
+          desktop and tablet, not phones (owner, 2026-09-29). */}
+      <ul className="space-y-2 sm:hidden">
         {rows.map((row, i) => {
           const href = rowHref?.(row);
           return (
@@ -149,7 +152,7 @@ export function AnalyticsTable<T>({
         )}
       </ul>
 
-      <div className="hidden overflow-x-auto rounded-xl border lg:block">
+      <div className="hidden overflow-x-auto rounded-xl border sm:block">
         <table className="w-full min-w-[640px] text-sm">
           <thead className="bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
             <tr>
