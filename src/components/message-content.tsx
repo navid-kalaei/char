@@ -21,26 +21,22 @@ const SANITIZE_SCHEMA: SanitizeOptions = {
   },
 };
 
-const QUOTE_PAIRS: Array<[string, string]> = [
-  ['"', '"'],
-  ["“", "”"],
-  ["«", "»"],
-  ["「", "」"],
-  ["『", "』"],
-  ["＂", "＂"],
-];
+// Each opener, and the marks that may close it. The straight/curly/fullwidth
+// double quotes close EACH OTHER: models open with “ and close with " (and the
+// reverse) routinely, and a strict pair left the whole speech uncoloured
+// (VT-098). The CJK and guillemet pairs stay strict.
+const DOUBLE_QUOTE_CLOSERS = "\"”＂";
+const QUOTE_CLOSERS: Record<string, string> = {
+  '"': DOUBLE_QUOTE_CLOSERS,
+  "“": DOUBLE_QUOTE_CLOSERS,
+  "＂": DOUBLE_QUOTE_CLOSERS,
+  "«": "»",
+  "「": "」",
+  "『": "』",
+};
 
-function escapeRegex(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-const QUOTE_REGEX = new RegExp(
-  QUOTE_PAIRS.map(
-    ([o, c]) =>
-      `(${escapeRegex(o)}[^${escapeRegex(o + c)}\\n]+?${escapeRegex(c)})`
-  ).join("|"),
-  "g"
-);
+/** Speech may open here: start of text or after whitespace / an opening mark. */
+const OPENS_AFTER = /[\s*_([{—–-]/;
 
 /**
  * Pre-process raw model output so quoted speech is wrapped in <q>…</q>.
@@ -65,8 +61,70 @@ function wrapQuotes(input: string): string {
   return segments.join("");
 }
 
+/**
+ * Where the speech opened at `open` closes, or -1 when it doesn't.
+ *
+ * On its own line, the first closing mark wins (the old one-line rule). Past a
+ * line break, speech continues only when it opened at a word boundary and
+ * closes against a word ("…balances.\""): prose runs one speech across
+ * paragraphs, reopening each with a mark at the line start, which is skipped.
+ * A mark after a space mid-line is a NEW opener, so a stray unclosed quote
+ * gives up there instead of swallowing the narration up to the next speech.
+ */
+function quoteEnd(text: string, open: number, closers: string): number {
+  const atBoundary = open === 0 || OPENS_AFTER.test(text.charAt(open - 1));
+  let crossed = false;
+  for (let k = open + 1; k < text.length; k++) {
+    const c = text.charAt(k);
+    if (c === "\n") {
+      if (!atBoundary) return -1;
+      crossed = true;
+      continue;
+    }
+    const isCloser = closers.includes(c);
+    if (!isCloser && !(c in QUOTE_CLOSERS)) continue;
+    if (!crossed) {
+      if (!isCloser) continue;
+      return k === open + 1 ? -1 : k; // "" is not speech
+    }
+    // Past a line break: a mark with only whitespace before it on its line is
+    // that paragraph's reopening mark; one against a word closes; any other
+    // mark opens new speech, so this one never closed.
+    if (text.slice(text.lastIndexOf("\n", k) + 1, k).trim() === "") continue;
+    return isCloser && !/\s/.test(text.charAt(k - 1)) ? k : -1;
+  }
+  return -1;
+}
+
+/** `<q>` each line of a speech on its own, so no tag spans a paragraph break
+ *  (markdown would split it into two unbalanced halves). A continuation
+ *  line's leading blockquote/indent stays outside the tag. */
+function wrapSpeech(speech: string): string {
+  return speech
+    .split("\n")
+    .map((line) => {
+      const lead = /^[\s>]*/.exec(line)?.[0] ?? "";
+      const body = line.slice(lead.length);
+      return body ? `${lead}<q>${body}</q>` : line;
+    })
+    .join("\n");
+}
+
 function transformQuotes(text: string): string {
-  return text.replace(QUOTE_REGEX, (m) => `<q>${m}</q>`);
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const closers = QUOTE_CLOSERS[text.charAt(i)];
+    const end = closers ? quoteEnd(text, i, closers) : -1;
+    if (end < 0) {
+      out += text.charAt(i);
+      i++;
+      continue;
+    }
+    out += wrapSpeech(text.slice(i, end + 1));
+    i = end + 1;
+  }
+  return out;
 }
 
 interface MessageContentProps {

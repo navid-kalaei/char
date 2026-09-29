@@ -92,5 +92,31 @@ describe("MessageContent — hostile imported content renders inert", () => {
     expect(screen.getByText('"It held,"')).toHaveClass("not-italic", "text-chat-quote");
     expect(c.querySelectorAll("em")[1]).toHaveClass("italic");
   });
-});
 
+  // VT-098: real replies run one speech across paragraphs and mix curly and
+  // straight marks; both used to render the speech as plain narration.
+  const quoted = (c: HTMLElement) =>
+    [...c.querySelectorAll(".text-chat-quote")].map((el) => el.textContent);
+
+  it("colours speech that spans a paragraph break, per paragraph", () => {
+    const c = renderText('"Two books. One for the Guild.\n\nOnly one balances." *He waits.*');
+    expect(quoted(c)).toEqual(['"Two books. One for the Guild.', 'Only one balances."']);
+    expect(c.querySelectorAll("p")).toHaveLength(2);
+    expect(c.querySelector("em")?.textContent).toBe("He waits.");
+  });
+
+  it("skips the reopening mark of a continued paragraph", () => {
+    const c = renderText('"First paragraph.\n\n"Second paragraph."');
+    expect(quoted(c)).toEqual(['"First paragraph.', '"Second paragraph."']);
+  });
+
+  it("closes a curly opening quote with a straight one", () => {
+    const c = renderText('*He lets that sit.* “And before you ask — it isn\'t the Guild\'s."');
+    expect(quoted(c)).toEqual(['“And before you ask — it isn\'t the Guild\'s."']);
+  });
+
+  it("does not let a stray quote swallow narration across paragraphs", () => {
+    expect(quoted(renderText('He is 6\'2" tall.\n\n"Hello."'))).toEqual(['"Hello."']);
+    expect(quoted(renderText('She said "fine.\n\nLater, "Hello," he said.'))).toEqual(['"Hello,"']);
+  });
+});
