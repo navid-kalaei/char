@@ -1422,7 +1422,7 @@ MECHANICS
 - Teardown wipes every flow user, and `npm run test:db-residue` is green.
 
 FLOWS (tick the one you finish in THIS list, in visual-testing-prompts.md)
-- [ ] chat core: a fixture chat. States:
+- [x] chat core: a fixture chat. States: (2026-09-29)
       · base;
       · typing: hold POST /api/chats/<ref>/messages;
       · error banner + Retry: abort that request;

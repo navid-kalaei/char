@@ -28,8 +28,9 @@ section. 6b and 8 append their own sections.
 | rich | 2026-09-28 | 365 | 2 | 17 | 22 | 0 |
 | empty | 2026-09-28 | 105 | 0 | 3 | 11 | 0 |
 | admin | 2026-09-28 | 135 | 1 | 15 | 10 | 0 |
-| real (6b) | 2026-09-29 | 80 (+30 scrolled) | 1 | 7 | 14 | 0 |
-| **total** | | **800** | **6** | **48** | **65** | **0** |
+| real (6b) | 2026-09-29 | 80 (+30 scrolled) | 1 | 7 | 14 | 1 |
+| flows (8) | 2026-09-29 | 55 (chat core) | 0 | 2 | 1 | 2 |
+| **total** | | **855** | **6** | **50** | **66** | **3** |
 
 The severity columns count every finding ever filed; **open** subtracts the
 fixed and won't-fix ones. Fix round 1 (session 7, 2026-09-28) fixed VT-001,
@@ -63,6 +64,10 @@ six Discover shelves' fail-soft made to report), VT-077, VT-079 and VT-100
 fake-backed crawl reproduced it first.
 Open now: **0 broken + 0 degraded = 0.** Cosmetic rows stay open (D9: optional);
 VT-099 is session 8's.
+Session 8's chat-core flow (2026-09-29) pinned VT-099. It was always open
+(degraded), but it sat outside the open column while it waited for a capture;
+it is counted now. The flow also filed VT-120 and VT-121 (degraded) and VT-122
+(cosmetic). Open now: **0 broken + 3 degraded = 3** (VT-099, VT-120, VT-121).
 
 The real-content row counts VT-096…VT-117. Two of them (VT-096, VT-117) are
 fake-visible and were found in this pass, not real-content only. The real row's
@@ -1481,7 +1486,7 @@ what make the fake crawl show the same faults.
 - Source: visual review
 - Component: `src/app/chats/[id]/chat-header.tsx:317-328`, `persona-picker.tsx:74-87` (systemic **S2**)
 - Seed change: a chat owned by a fixture user with 0 personas (e.g. give `visual-empty` one character and one chat, or drop Wren's active flag on a second rich chat).
-- Status: moved to 8 — the collapsed header is a scrolled state, which the crawl never captures; session 8's chat flow spec owns it (owner, 2026-09-29)
+- Status: open — reproduced and pinned by session 8's chat-core flow (`collapsed-no-persona`: "Ine…" at phone-sm beside "+ persona", `.visual/flows/chat-core/collapsed-no-persona--phone-sm.png`). It moved to 8 for its capture (owner, 2026-09-29); the fix is fix-round work.
 
 **VT-100 · Private image viewer: "made with" shows the machine-composed provider prompt, and "Reuse this prompt" pastes it into Studio**
 - Page: `/images/<ref>` (all three real rows) · state: real · viewports: all
@@ -1696,3 +1701,48 @@ what make the fake crawl show the same faults.
 - Source: Postgres log · Component: `src/lib/discover/discover-trending.ts:63`, `:70`, `:93-95`
 - Status: fixed — the window is summed in JS (`WINDOW_DAYS`) and cast once; the six shelves' bare `catch` became `shelfFallback` (reports anything but a missing table); `test:analytics` now executes every raw shelf query and fails on the old SQL; `db:explain` at 500k rows: the window reaches `usage_event_created_idx` when selective; round 10
 
+
+## 2026-09-29 · session 8 — flow: chat core
+
+Captures: `.visual/flows/chat-core/<state>--<viewport>.png`, 55 of them (11 states × 5 viewports; `message-menu` is desktop-only and `long-press` is touch-only). The state inventory is the table at the top of `tests/visual/flows/chat-core.spec.ts`. The contact sheet's "Flows" section shows them.
+
+**VT-099 is reproduced and pinned** by `collapsed-no-persona`: a flow user owns the chat and has no persona, so the collapsed header's name reads "Ine…" at phone-sm, beside the "+ persona" pill. The row stays **open (degraded)** for a fix round, and the flow is its before/after capture.
+
+### Degraded
+
+**VT-120 · A character with no avatar shows a broken image in the chat room**
+- Page: `/chats/<c>/<t>` · state: flow user · viewports: all (desktop's portrait panel shows it most)
+- Severity: **degraded**
+- What: `POST /api/characters` accepts a card with no `avatar`. The room still sets `avatarPath` to `/api/avatars/<cardId>`, which returns 404, so the portrait panel and the art header show the browser's broken-image glyph over a black band. Check (c) flagged the 404 on every capture of such a chat.
+- Reproduce: create a character through the API without the `avatar` field, then open a chat with it. The first desktop runs of this flow did exactly that, before the flow gave its character a portrait.
+- Source: machine check (c) plus visual review · Component: `src/app/chats/chat-room.tsx` (`avatarPath: character.avatarPath`), `chat-panel.tsx:596` (`portraitSrc`). The room needs the same no-avatar fallback the rest of the app uses.
+- Status: open
+
+**VT-121 · The collapsed chat header's name button is a ~22 px touch target**
+- Page: the chat room, collapsed header (scrolled into history) · state: rich, flow user · viewports: phone-sm, phone, tablet (below `lg`)
+- Severity: **degraded** (the S6 class: caption-sized touch targets)
+- What: the collapsed bar's `<name> — view character sheet` button is 15 px text with no padding. That makes it about 22 px tall, and it touches the 44 px Back button and the controls beside it. Check (e) flags it on `scrolled-mid` and `collapsed-no-persona` at all three viewports. At phone-sm the message rows' `row-name` buttons next to it are flagged too.
+- Capture: `scrolled-mid--phone.png`, `collapsed-no-persona--tablet.png`
+- Source: machine check (e) · Component: `src/app/chats/[id]/chat-header.tsx:316-328`. The fix is `pointer-coarse:min-h-11` (or `h-11`), like the Back button.
+- Status: open
+
+### Cosmetic
+
+**VT-122 · The "Make an image of this scene" coachmark overlaps what sits above the composer**
+- Page: the chat room · state: any first visit (empty localStorage) · viewports: all
+- What: the pill is anchored to the composer's top-left and draws over whatever is directly above it:
+  - at phone and phone-sm, the first line of a placeholder that wraps ("Message Ines Calder of the Salt Road…");
+  - at tablet and laptop, the credit notice's bottom border, level with "Add API key · Top up";
+  - the "Older scenes are condensed…" strip.
+  No control is covered. The earlier note at line 923 ("covers no text") held only for the fixture's short character names.
+- Capture: `credit-notice--tablet.png`, `openings--phone.png`
+- Source: visual review · Component: the coachmark in `chat-image-mode.tsx`
+- Status: open
+
+### Harness notes
+
+- **H-27 · Check (e) counts targets under a modal scrim.** On `long-press`, the condensed notice's "Details" and the context readout sit behind the sheet's backdrop. Because the sheet's rows fall within 24 px of them, they are flagged. They can't be tapped while the sheet is open, so this is not a product fault. A check (e) that skips elements under an `aria-modal` layer would clear it.
+- **H-28 · Two known raster-noise cells.** Two back-to-back runs were byte-identical on 53 of 55 captures:
+  - `base--laptop` differed by at most 3/255 on 28 px, in the portrait panel's thumbnail strip (the §4.4.1 WebP class);
+  - `typing--phone-sm` differed by at most 2/255 on 4 px, at the frozen send-button spinner.
+  9a's tolerance absorbs both.

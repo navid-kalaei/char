@@ -913,8 +913,8 @@ npm run test:visual-crawl-guard    # every src/app page is crawled or excluded (
     file in `.visual/crawl-prev` (or is new). Trust it only when both dirs are
     unfiltered runs (§4.4.1).
   A **section** is a dir with PNGs + a `report.json` of the same rows, and a
-  `-prev` twin; the flow specs (prompt 8) add `.visual/flows` as one entry in
-  `SECTIONS` and write rows through `capture()`'s same `CheckRow` shape.
+  `-prev` twin. There are two: `crawl` and `flows` (session 8, §4.4.3), which
+  writes the same `CheckRow` shape through the same `shoot()`.
 - **Drift guard** (`scripts/visual-crawl-guard.mjs`): walks
   `src/app/**/page.{tsx,ts,jsx,js,mdx}` and fails when a page is in neither
   `CRAWL`/`INBOX_LAST` nor `EXCLUDED`, or when `crawl.urls.ts` names a page that
@@ -924,6 +924,28 @@ npm run test:visual-crawl-guard    # every src/app page is crawled or excluded (
 - **Stop hook** (`scripts/hooks/verify-before-stop.mjs`) now also fires for
   `tests/`, a root `playwright.config*`, `tsconfig.scripts.json` and
   `tsconfig.lint.json`, and runs the drift guard.
+
+### 4.4.3 Flow specs (session 8)
+
+```
+npm run test:visual:crawl -- --grep chat-core --no-deps       # one flow, all five viewports
+npm run test:visual:crawl -- --grep chat-core --no-deps --project=desktop:flows
+```
+
+- **Files.** `tests/visual/flows/<flow>.spec.ts`, one per flow. Each opens with a comment table of state → how it is forced, which is the state inventory; there is no other doc.
+- **Projects.** `<viewport>:flows` (the config's `FLOWS` match) depend on the five crawl projects, and `<viewport>:last` now depends on them too. So in a full run the flows go after the crawl and before `/inbox`. Run alone with `--no-deps`, after global setup's reseed, they see the same seeded unread state. A `--grep <flow>` names no crawl row, so the warm-up warms nothing (0 s). The first capture pays the room's cold compile, and the spec's own `test.setTimeout` covers it.
+- **Output.** `.visual/flows/<flow>/<state>--<viewport>.png` plus `.visual/flows/report.json`, one test.step per state. An unfiltered run rotates `flows/` to `flows-prev/`, the same as the crawl.
+- **`flowCamera(page, flow, viewport)`** (`capture.ts`). Create it before the first `goto`.
+  - `shot(state, { settle?, expectFailed? })` runs the crawl's settle (hydration marker, network quiet, images, fonts), machine checks, mask CSS and full-page PNG, with no navigation. Events are those since the previous shot. `expectFailed` drops the failures a state provokes on purpose (an aborted send, a real 402) from check (c), for that shot only.
+  - `settle()` does the same wait without the shot. Call it after a `goto` and before typing or clicking. Input that lands before hydration is wiped by it, and a Send button left disabled then hung the whole flow (found in this session).
+  - `hold(match, method = "POST")` intercepts in the browser and never answers, which gives the in-flight state. Held requests don't count against network quiet.
+  - `release()` aborts every held request. The failure it causes is usually the next state. Always call it in `finally`.
+- **Image wait cap.** `loadImages` now gives up after 15 s and fails, naming any connected `<img>` still loading. An `<img>` React detaches mid-load fires neither `load` nor `error`, and the uncapped wait could hang a test until its timeout. This applies to the crawl too.
+- **Stripe.** Global setup boots the server with `visualStripeWebhookSecret()`, so `fundUser`'s stripe rail can credit. It is undefined, and harmless, when no CLI or key is present.
+- **Fixtures are read-only, and proven so** (chat core, 2026-09-29):
+  - the global teardown's side-effect snapshot was unchanged after every flow run (flow users are wiped in each test's `finally`, which takes their ledger, usage, sessions and analytics rows with them);
+  - `.visual/dump.sh` gave the same 412 rows after run 1, after run 2, and after a following `npm run seed:visual` ("nothing to create"), apart from `visual-rich.lastActiveAt`, which is §5's presence column that every signed-in request touches;
+  - `test:db-residue` was green on both `char_visual` and the dev database.
 
 ### 4.5 What is *not* faked
 
@@ -2357,3 +2379,56 @@ Harness change made outside the program, at the round boundary after session 7. 
 - Filtered re-crawls are now cheap, so prefer `--grep "…" --no-deps` for per-fix checks. Only the end-of-round regression crawl needs the full run.
 - A cold full crawl under memory pressure captured `empty/connection@phone-sm` in its "Couldn't load the model catalog" error state; the next run rendered the catalog. It showed up as the only changed cell between two runs of the same code. If a changed cell shows a load-error state, re-crawl that row before treating it as a regression.
 - The `.next-visual` server still peaks at 11–19 GB. Close other `next dev` servers before a full crawl on a 16 GB machine.
+
+### 2026-09-29 · session 8 (chat core) — the first flow spec
+
+**Landed.**
+- **The flow harness** (§4.4.3):
+  - `capture.ts` is split into `settlePage()` and `shoot()`. `capture()` (the crawl) calls both. The new `flowCamera()` exposes `shot`, `settle`, `hold` and `release`.
+  - The request tracker is keyed by `Request` objects, not by "METHOD url" strings: two identical requests in flight used to collapse into one key.
+  - `loadImages` has a 15 s cap.
+  - `checks.ts` writes report rows per section directory.
+  - There are new `<viewport>:flows` projects, and `:last` depends on them.
+  - Global setup rotates `flows/` → `flows-prev/`, compiles the flows report, and boots with the Stripe listen secret.
+  - `visual-report.mjs` has a "Flows" section.
+- **`tests/visual/flows/chat-core.spec.ts`**: 11 states, 3 tests per viewport (the fixture chat, a $0 flow user, a funded flow user), 55 captures in all. The state table is at the top of the spec:
+  - base (the composer hint, since storage is empty);
+  - message-menu (desktop) or long-press (touch);
+  - scrolled-mid (long thread);
+  - typing (held POST);
+  - error (the same POST aborted: "The connection was interrupted…" + Try again);
+  - sent-once;
+  - credit-notice and insufficient (a real 402 with "Add funds →");
+  - openings (Opening 1 2 3);
+  - swipe-pill (2 / 2);
+  - collapsed-no-persona (VT-099).
+- **Triage:** VT-099 is reproduced and pinned. Filed VT-120 and VT-121 (degraded), VT-122 (cosmetic), and H-27/H-28.
+
+**Measured.**
+- Green at all five viewports: 15/15 tests in each of two full runs, split across two foreground calls per run (2.2 min for phone-sm/phone/tablet, 1.6 min for laptop/desktop).
+- **Two runs: 53 of 55 PNGs byte-identical.** `base--laptop` differed by at most 3/255 on 28 px (the portrait strip's WebP thumbnails, the §4.4.1 class). `typing--phone-sm` differed by at most 2/255 on 4 px (the frozen send spinner). Both are H-28, for 9a's tolerance.
+- The crawl path after the `capture.ts` split: a filtered re-crawl (`settings`, `chat-vischatabzzz` × desktop, phone; 6 passed) wrote a `rich/settings--desktop.png` byte-identical to the pre-change one.
+- Contact sheet: "Flows: 55 captures · 10 flagged (targets 10)". The ten are VT-121 (6), H-27 (4, the long-press sheet at the four touch viewports). There are no console, overflow, request or navigation flags. The deliberate aborted send and the deliberate 402 are dropped per shot by `expectFailed`.
+- Fixtures unchanged: the side-effect snapshot matched after every run, and the table dump did too (412 rows after run 1, run 2 and a following `seed:visual`, modulo `lastActiveAt`). `test:db-residue` was green on `char_visual` and on the dev DB.
+
+**Money.** Stripe test mode only: **17 top-ups × $2 = $34** (`pm_card_visa`, exact-amount path, one per funded test including the debugging runs). No real provider spend: fake inference, and the rich chat's send never reached the server.
+
+**Left.** Nine flows remain: chat panels, studio, ideas/creator, images, community, lists, navigation & shells, auth & onboarding, billing. VT-099, VT-120 and VT-121 are open for a fix round.
+
+**States I could not pin deterministically.** None was left out. Two need care:
+- **The collapsed header** depends on the scroll hook ignoring direction for 800 ms after its own pin-to-bottom. `scrollDown()` therefore retries (`toPass`) until the transcript's top has moved up, and the end state is the same every time.
+- **The long-press sheet** is opened by a held `touchstart` (dispatched, never lifted), because the hook listens to touch events, not pointer events.
+
+**Assumptions (decided, not asked).**
+- Flow tags are `chatzero<i>` / `chatfund<i>`, with `i` the viewport index, because the tag regex (`[a-z0-9]{1,10}`) forbids the prompt's `<flow>-<state>`.
+- The fixture chat for most states is the short thread (`privateUrls.chats[1]`). "Long thread scrolled mid-way" uses `chats[0]`.
+- The flow character carries a flat-colour portrait. Without one the room renders a broken image (VT-120), which is a finding, not the state these captures are for.
+- `message-menu` is captured at desktop only, and `long-press` only on the four touch viewports. `useCoarsePointer` is true on all four touch viewports (hydration.spec), so a ⋯ menu there would be hover-less and unreachable.
+- The swipe pill comes from a real swipe by a funded flow user, not a seed change. That keeps the crawl's fixture captures unchanged.
+- VT-099 goes back into the open count (it was "moved to 8", not fixed), so the triage open count is now 3. "7." stays ticked: those rows are fix-round work that session 7's loop, or a later round, picks up.
+
+**Next session must know.**
+- **Settle after every `goto` before you drive the page** (`cam.settle()`). Twice, a fill landed before hydration: React reset the textarea, Send stayed disabled, and the click waited for the whole test timeout. A 30 s `actionTimeout` in the spec now surfaces that kind of hang.
+- **Never pipe a Playwright run into `head`**: SIGPIPE killed a run mid-test ("Channel closed"). Log to a file under `.visual/logs/` instead.
+- **Keep one foreground call under the 600 s tool cap** by splitting the viewports across calls. A `timeout`-killed run leaves the visual server orphaned on :3210, so kill its process group before the next boot.
+- `POST /api/characters/<ref>/chats {"action":"new"}` reuses an untouched draft chat, so create the "fresh" chat after the played one gets its turns.
