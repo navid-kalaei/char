@@ -288,7 +288,6 @@ export function BuildSectionCard({
   const phase = phaseOf(state);
   const [draft, setDraft] = useState<string | null>(null);
   const [issue, setIssue] = useState<{ reason: string; message: string } | null>(null);
-  const [expanded, setExpanded] = useState(false);
   const committing = useRef(false);
 
   async function commit() {
@@ -313,8 +312,6 @@ export function BuildSectionCard({
       setIssue(out);
     }
   }
-
-  const clamped = !expanded && text.length > CLAMP_CHARS;
 
   return (
     <SectionShell phase={phase} dataSection={dataSection}>
@@ -373,28 +370,57 @@ export function BuildSectionCard({
         </div>
       ) : (
         <>
-          <p
-            className={cn(
-              "whitespace-pre-wrap text-[12.5px] leading-[1.65] text-foreground/85",
-              clamped && "line-clamp-6",
-              (phase === "writing" || busy) && text && "opacity-70",
-            )}
-          >
-            {applyTemplating(text, template.char, template.user)}
-          </p>
+          <ClampedProse
+            text={applyTemplating(text, template.char, template.user)}
+            length={text.length}
+            dimmed={(phase === "writing" || busy) && !!text}
+            canExpand={phase === "done"}
+          />
           {phase === "writing" || busy ? <ShimmerLines /> : null}
-          {text.length > CLAMP_CHARS && phase === "done" ? (
-            <button
-              type="button"
-              onClick={() => setExpanded((v) => !v)}
-              className="self-start text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground pointer-coarse:min-h-11"
-            >
-              {expanded ? "collapse" : `read all · ${text.length.toLocaleString("en-US")} chars`}
-            </button>
-          ) : null}
         </>
       )}
       {notice}
     </SectionShell>
+  );
+}
+
+/** Landed prose, clamped to 6 lines past `CLAMP_CHARS` behind "read all · N
+ *  chars" — the ONE clamp every Build-sheet prose card uses (the Voice card
+ *  rendered a 1,600-char greeting whole, VT-103). `length` is the STORED
+ *  text's, so the count matches what ✎ opens. */
+export function ClampedProse({
+  text,
+  length,
+  dimmed = false,
+  canExpand,
+}: {
+  text: string;
+  length: number;
+  dimmed?: boolean;
+  canExpand: boolean;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const long = length > CLAMP_CHARS;
+  return (
+    <>
+      <p
+        className={cn(
+          "whitespace-pre-wrap text-[12.5px] leading-[1.65] text-foreground/85",
+          long && !expanded && "line-clamp-6",
+          dimmed && "opacity-70",
+        )}
+      >
+        {text}
+      </p>
+      {long && canExpand ? (
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="self-start text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground pointer-coarse:min-h-11"
+        >
+          {expanded ? "collapse" : `read all · ${length.toLocaleString("en-US")} chars`}
+        </button>
+      ) : null}
+    </>
   );
 }

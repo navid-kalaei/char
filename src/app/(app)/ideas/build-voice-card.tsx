@@ -1,7 +1,7 @@
 "use client";
 
 // The Build sheet's Voice card (§03): first message + alternate greetings as
-// swipeable variants (◂ 1/3 ▸) + sample dialogue. The pager is chat's pill in
+// swipeable variants (◂ 1/3 ▸, above the greeting) + sample dialogue. The pager is chat's pill in
 // its bounded costume; ✎ edits the VISIBLE greeting (and the sample dialogue)
 // through the same whole-card blur commit as every prose section.
 
@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { applyTemplating } from "@/lib/prompts/templating";
 import type { CharacterCardInputRaw } from "@/lib/characters/character-card";
 import {
+  ClampedProse,
   phaseOf,
   SectionChrome,
   SectionFailed,
@@ -177,10 +178,8 @@ export function BuildVoiceCard({
         </div>
       ) : (
         <>
-          <p className="whitespace-pre-wrap text-[12.5px] leading-[1.65] text-foreground/85">
-            {applyTemplating(shown, template.char, template.user)}
-          </p>
-          {phase === "writing" || busy ? <ShimmerLines /> : null}
+          {/* The pager leads the greeting: below text of varying length it
+              moved out from under the thumb on every page (VT-103). */}
           {count > 1 ? (
             <div className="flex items-center gap-2">
               <SwipePill
@@ -197,6 +196,14 @@ export function BuildVoiceCard({
               </span>
             </div>
           ) : null}
+          {/* Keyed by greeting, so paging starts each one clamped. */}
+          <ClampedProse
+            key={idx}
+            text={applyTemplating(shown, template.char, template.user)}
+            length={shown.length}
+            canExpand={phase === "done"}
+          />
+          {phase === "writing" || busy ? <ShimmerLines /> : null}
           {sampleDialogue && phase === "done" ? (
             <div className="flex flex-col gap-1 border-t pt-2">
               <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
