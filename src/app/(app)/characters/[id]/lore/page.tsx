@@ -31,9 +31,8 @@ export default async function CharacterLorePage(props: {
   const character = await getCharacterById(userId, lineageId);
   if (!character) notFound();
 
-  // getCharacterById sets `id` to the lineageId — the key the lorebook junction and
-  // the inference path both use.
-  const loreView = await characterLoreView(userId, character.id);
+  // The lorebook junction keys on the lineage uuid (`character.id` is the humane ref).
+  const loreView = await characterLoreView(userId, lineageId);
   const cardInput = characterToCardInput(character);
 
   return (

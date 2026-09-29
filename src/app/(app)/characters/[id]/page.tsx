@@ -49,11 +49,11 @@ export default async function EditCharacterPage(props: {
   const lineageId = resolved.id;
   const character = await getCharacterById(userId, lineageId);
   if (!character) notFound();
-  // getCharacterById sets `id` to the lineageId — the key the lorebook junction and
-  // the inference path both use. Derive the lore view + current version number on
+  // The lorebook junction keys on the lineage uuid (`character.id` is the humane
+  // ref). Derive the lore view + current version number on
   // the server (not a client effect).
   const [loreView, history, landing, imageModels, avatarGenerated, origin, personas, accountName] = await Promise.all([
-    characterLoreView(userId, character.id),
+    characterLoreView(userId, lineageId),
     listCharacterHistory(userId, lineageId),
     // Slice 5c: the strip's Publish action needs to know whether this character
     // has a public page to publish an image ONTO.

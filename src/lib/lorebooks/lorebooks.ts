@@ -11,7 +11,7 @@ import {
 // The pure matching engine lives in ./lorebook-matching; the store keeps only the
 // CRUD path. `clampProbability` is shared with it so there's one clamp.
 import { clampProbability } from "@/lib/lorebooks/lorebook-matching";
-import { newPublicId, type ResolvedRef } from "@/lib/short-id";
+import { isPublicId, newPublicId, type ResolvedRef } from "@/lib/short-id";
 import type { AuthoredLoreBookDTO, AuthoredLoreViewDTO } from "@/lib/validators";
 import { and, asc, eq, getTableColumns, inArray, or, sql } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): this module is also loaded by the
@@ -459,6 +459,12 @@ export async function lorebookRefsForCharacter(
   userId: string,
   characterId: string
 ): Promise<string[]> {
+  // The junction keys on the lineage uuid. A humane ref here matches nothing and
+  // read as "No books attached yet" on the editor and /lore (VT-096) — the same
+  // mixed-currency guard as getCharacterById.
+  if (isPublicId(characterId)) {
+    throw new Error("lorebookRefsForCharacter received a humane ref, not a lineage uuid");
+  }
   const rows = await db
     .select({ id: lorebook.shortId })
     .from(lorebook)

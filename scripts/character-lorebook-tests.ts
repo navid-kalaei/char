@@ -89,6 +89,16 @@ async function main() {
   check("view.available excludes the attached book", !view1.available.some((b) => b.ref === bookA.id));
   check("view.available includes the other owned book", view1.available.some((b) => b.ref === bookA2.id));
   check("view.globalCount is 0 (no globals)", view1.globalCount === 0);
+  // The reverse slip (VT-096): the editor and /lore passed the humane REF, the
+  // junction matched nothing, and an attached book read as "No books attached
+  // yet". It must throw, never read as empty.
+  let refRejected = false;
+  try {
+    await characterLoreView(USER_A, refA);
+  } catch {
+    refRejected = true;
+  }
+  check("a character REF is refused where the lineage UUID is expected", refRejected);
 
   // ── 3. Replace set (idempotent PUT semantics) ─────────────────────────────
   await setLorebookLinksForCharacter(USER_A, charA, [bookA.id, bookA2.id]);
