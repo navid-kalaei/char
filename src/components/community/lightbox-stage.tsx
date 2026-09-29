@@ -206,7 +206,7 @@ export function LightboxFunnelHeader({
           </span>
         )}
         <div className="min-w-0 flex-1">
-          <Link href={href} className="block truncate text-sm font-semibold hover:underline">
+          <Link href={href} className="block truncate text-sm leading-6 font-semibold hover:underline">
             {name}
           </Link>
           {/* Tags demoted to the subtitle line (1b): the shared chip in quiet

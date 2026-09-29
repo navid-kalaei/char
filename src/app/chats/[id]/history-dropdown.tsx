@@ -111,7 +111,7 @@ export function HistoryDropdown({
                 "flex min-w-0 items-center gap-1.5",
                 variant === "chip"
                   ? "h-9 rounded-l-lg border bg-card px-3 pointer-coarse:h-11 text-[13px] font-medium transition-colors hover:bg-accent"
-                  : "text-[11.5px] text-muted-foreground"
+                  : "text-[11.5px] text-muted-foreground pointer-coarse:min-h-6"
               )}
             >
               <span className="truncate">{title}</span>

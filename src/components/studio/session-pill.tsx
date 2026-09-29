@@ -102,7 +102,7 @@ export function SessionPill({
         className={cn(
           "flex max-w-full min-w-0 items-center gap-1.5 transition-colors",
           bare
-            ? "text-xs text-muted-foreground hover:text-foreground"
+            ? "text-xs text-muted-foreground hover:text-foreground pointer-coarse:min-h-6"
             : "min-h-9 rounded-lg border bg-card px-3 py-1.5 text-[13px] font-medium hover:bg-accent pointer-coarse:min-h-11",
         )}
       >

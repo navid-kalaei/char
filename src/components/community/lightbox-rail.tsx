@@ -93,7 +93,7 @@ export function LightboxRail({
       )}
     >
       <div
-        className="flex-none cursor-grab touch-none py-2 lg:hidden"
+        className="flex-none cursor-grab touch-none py-2.5 lg:hidden"
         onClick={() => move(pos === "up" ? "peek" : "up")}
         onTouchStart={onTouchStart}
         onTouchEnd={onTouchEnd}

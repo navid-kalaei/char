@@ -340,7 +340,7 @@ export function CreatorBuildPanel({
           {ready && detail.characterRef ? (
             <Link
               href={characterEditorUrl(detail.characterRef)}
-              className="ml-auto text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
+              className="ml-auto py-1 text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
             >
               open full editor
             </Link>

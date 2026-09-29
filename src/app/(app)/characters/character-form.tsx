@@ -426,7 +426,7 @@ export function EditCharacterForm({
                   setSuccess(null);
                 }}
                 aria-describedby="edit-focal-y-hint"
-                className="w-full accent-primary"
+                className="h-6 w-full accent-primary"
               />
               <p id="edit-focal-y-hint" className="text-[11px] text-muted-foreground">
                 Slide until the face sits in the band. Not a new version.

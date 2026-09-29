@@ -104,6 +104,8 @@ export function FooterLegalLine({
     <div
       className={cn(
         "container mx-auto flex flex-wrap items-center justify-center gap-x-3 gap-y-1 py-6 text-center text-xs text-muted-foreground",
+        // Wrapped lines of 16px links are adjacent touch targets: 24px rows on touch (S6).
+        "pointer-coarse:gap-y-0 pointer-coarse:*:py-1",
         className,
       )}
     >
