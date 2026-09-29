@@ -47,6 +47,12 @@ export const generatedImage = pgTable(
     // The FINAL user-approved prompt (post-wand). The catalog's quality prefix and
     // default negatives are applied server-side and deliberately NOT stored here.
     prompt: text().notNull(),
+    // The words the USER typed, and the only prompt the owner is shown back
+    // (VT-100): `prompt` above is what the renderer and the screen saw — the
+    // subject anchor or the studio's composed booru string, which stays
+    // server-side. NULL when there were no user words (a portrait written from
+    // the card) or the row predates the column; the viewer then shows no prompt.
+    userPrompt: text("user_prompt"),
     negative: text(),
     // { checkpoint, width, height, steps, guidance, sampler, seed } as generated —
     // zod-parsed on read (fragility rule 4), never `as T`.
@@ -140,6 +146,8 @@ export const imageRenderTask = pgTable(
     flowId: text("flow_id").notNull(),
     flowName: text("flow_name"),
     prompt: text().notNull(),
+    /** generated_image.user_prompt, carried to a late (sweeper) delivery. */
+    userPrompt: text("user_prompt"),
     negative: text(),
     /** GeneratedImageParams — exactly what the generated_image row will record. */
     params: jsonb().notNull(),
