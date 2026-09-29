@@ -1923,3 +1923,39 @@ needed for the boot (§4.2); the container runs with `--ipc=host` (§6).
 **Next session must know.**
 - `ScrollRow` is the one sideways row. A new tab or pill strip that can be wider than 360 px uses it (`underline` for a tab strip), never a bare `overflow-x-auto`. The S4 table form (VT-081–083) is still open, behind S10.
 - Next batch candidates without escalation: S5 (VT-017, VT-018: the studio under `RailShell`), S7's remaining latent ones (VT-057, VT-058, VT-084, VT-085), and S2's phone rows (VT-004, VT-019–VT-024).
+
+### 2026-09-28 · session 7 (round 3) — fix round: S2 phone rows
+
+**Landed.** Batch of 5 (D9), all degraded, all from S2 (the largest open systemic cause): VT-004, VT-019, VT-020, VT-021, VT-022. VT-070 and VT-118 (both D12) were skipped again: nothing in this batch depended on them.
+- **The shared cause.** Each row had a trailing group that could never give up width: a `shrink-0` group (a price, chips, lifecycle doors) in a row that doesn't wrap, or an implicit `auto` grid track whose minimum is a `truncate` line's full width. The fix is the same move each time: let the trailing group wrap (`flex-wrap`, and never `shrink-0` on a group that is meant to wrap), or give the grid a real `grid-cols-1` (= `minmax(0,1fr)`) track.
+- **VT-004.** The `/c` highlights `ul.grid` had no base column template, so the "from <chat title>" `truncate` line set the implicit track's minimum (381 px at 360). Fix: `grid-cols-1 sm:grid-cols-2`.
+- **VT-019.** The Ready card's lifecycle doors were `shrink-0 flex-wrap`, and the `shrink-0` stopped the wrap from ever engaging (499 px at 360). Fix: `min-w-0` instead, so the doors wrap under the name. Two follow-ons, caught by the filtered re-crawl: (1) "view public page" on its own line raised a new `targets` flag at phone-sm, phone and tablet, so it's now a `min-h-9` (`pointer-coarse:min-h-11`) target like its sibling doors; (2) `QUIET_DOOR` gets `text-left`, so a door that wraps inside itself ("Publish update…" at 360) reads left-aligned, not centred. At tablet, "view public page" used to run ~18 px past the header column; it now wraps under Edit and Publish.
+- **VT-020.** The Char-model row (a `truncate` name beside a `shrink-0` price) now `flex-wrap`s: on a phone the price takes its own line.
+- **VT-021.** The saved-connection row wraps below `sm`. The switch button is `basis-full sm:basis-0` (with `min-h-9`, because it now has neighbours above and below), and Rename/Delete (`ml-auto`) sit right-aligned under it. At 360 it reads "DeepSeek: De… · Char · char… · Active", where it used to read "D. C.".
+- **VT-022.** The `/chats` title/chip row wraps, and the title is `min-w-0 truncate`, so ACTIVE/PUBLISHED drop under the title instead of squeezing it to 0 px and running under the "View public" button.
+- Docs: `visual-triage.md` (statuses, the S2 note, counts).
+
+**Measured.**
+- Filtered re-crawl (`--grep " (character|character-comments-new|idea-cast|connection|chats)$" --no-deps`), all 5 viewports, 45 captures, twice (the second after the target follow-ons). The first pass also showed a `requests` flag on `rich/character@phone-sm` (15 aborted `get-session` calls). The second pass didn't reproduce it, and the full crawl has no such flag, so it was the first-capture warm-up transient (the H-12 shape).
+- Full crawl: 727 passed, 8 skipped, 26.2 min, side-effect check unchanged. Then `visual:report`: **14 changed cells** vs the pure pre-round crawl.
+  - 13 are this round's: `character` and `character-comments-new` (guest and rich) at phone-sm; `idea-cast` at phone-sm, phone and tablet; `connection` (rich and empty) and `chats` (rich) at phone-sm and phone.
+  - The 14th is `rich/studio@tablet`, the known lossy-WebP thumbnail residual (§4.4.1).
+- Flags: 78 → 72 flagged captures. The six overflow rows cleared (VT-004 ×4, VT-019 ×2), and no row gained a flag.
+- `npm run typecheck`, `npm run lint`, `npm run test:guards`, vitest over `ideas`, `settings/connection`, `chats/(index)` and `/c` (162 tests), and `test:db-residue`: all green.
+
+**Money.** $0: fakes only, no top-ups.
+
+**Left.** 38 open broken + degraded: **2 broken (VT-070, VT-118)**, both D12, + 36 degraded. "7." stays unticked.
+
+**Assumptions (decided, not asked).**
+- Round order: S2 was taken as the largest systemic cause. Only its guest/rich phone rows were taken; the admin ones (VT-075, VT-078) belong to S10's pending scope answer.
+- On a phone, the Ready card's wrapped doors stay right-aligned (`justify-end`, the existing design) rather than switching to left-aligned below `sm`. That's a design call, not a fix.
+- The new `min-h-9` on the connection switch button and the "view public page" link matches the neighbouring `size="sm"` buttons and doors (h-9). It's the smallest target that clears the `targets` check without changing the rhythm at `sm+`.
+- The pre-round crawl was snapshotted to `.visual/crawl-r3-before` and restored before the full run, so `crawl-prev` holds the pure pre-round-3 crawl. The snapshot dir is gone.
+
+**Discrepancies (code beats docs).** None new.
+
+**Next session must know.**
+- S2 remainders without escalation: VT-023 (a one-class fix: `max-w-full` on the studio picker button; `session-pill.tsx:103` has the idiom), VT-024 (the ideas spend pill in an `overflow-hidden` list), VT-099 and VT-101 (real-content: need their S12 seed first).
+- Other candidates: S5 (VT-017, VT-018: the studio under `RailShell`; possibly plan mode, since it's a shell decision), S7's latent ones (VT-057, VT-058, VT-084, VT-085), S6 (VT-007, VT-029, VT-032, VT-033).
+- Once only D12 findings are left, escalate VT-070 (S10 scope) and VT-118 (auth `freshAge` posture) together.

@@ -24,19 +24,20 @@ section. 6b and 8 append their own sections.
 
 | group | triaged | captures | broken | degraded | cosmetic | open (broken + degraded) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| guest | 2026-09-28 | 115 | 2 | 5 | 8 | 3 |
-| rich | 2026-09-28 | 365 | 2 | 17 | 22 | 15 |
+| guest | 2026-09-28 | 115 | 2 | 5 | 8 | 2 |
+| rich | 2026-09-28 | 365 | 2 | 17 | 22 | 11 |
 | empty | 2026-09-28 | 105 | 0 | 3 | 11 | 3 |
 | admin | 2026-09-28 | 135 | 1 | 15 | 10 | 15 |
 | real (6b) | 2026-09-29 | 80 (+30 scrolled) | 1 | 7 | 14 | 7 |
-| **total** | | **800** | **6** | **47** | **65** | **43** |
+| **total** | | **800** | **6** | **47** | **65** | **38** |
 
 The severity columns count every finding ever filed; **open** subtracts the
 fixed and won't-fix ones. Fix round 1 (session 7, 2026-09-28) fixed VT-001,
 VT-002, VT-003, VT-016 and VT-096, plus VT-034 (cosmetic) for free. Fix round
 2 (session 7, 2026-09-28) fixed VT-006, VT-025, VT-026, VT-071 (S4's rows) and
-VT-030, and filed VT-118 (rich, broken, D12) while fixing VT-030. Open now:
-**2 broken (VT-070, VT-118) + 41 degraded = 43.**
+VT-030, and filed VT-118 (rich, broken, D12) while fixing VT-030. Fix round
+3 (session 7, 2026-09-28) fixed S2's phone rows VT-004, VT-019, VT-020, VT-021
+and VT-022. Open now: **2 broken (VT-070, VT-118) + 36 degraded = 38.**
 
 The real-content row counts VT-096…VT-117. Two of them (VT-096, VT-117) are
 fake-visible and were found in this pass, not real-content only. The real row's
@@ -65,6 +66,11 @@ Fix these at the root; each names the findings it explains.
 
   The root fix: one offset that follows "is AppNav's mobile bar mounted" (always, below `lg`, in `AppShell`), not `signedIn`, expressed once (a CSS variable or `@utility`), plus extending the drift guard to every consumer.
 - **S2 · A row where a non-shrinking sibling starves or overflows its text.**
+  **Round 3 (session 7) fixed the five guest/rich phone rows: VT-004, VT-019,
+  VT-020, VT-021, VT-022.** The shared move: let the trailing group WRAP
+  (`flex-wrap`, never `shrink-0` on a wrapping group) and give the grid a real
+  `grid-cols-1` track. Still open in S2: VT-023, VT-024, VT-075, VT-078,
+  VT-099, VT-101 (and VT-039, cosmetic).
   **9 findings: VT-004 (guest); VT-016, VT-019, VT-020, VT-021, VT-022, VT-023,
   VT-024 (rich, broken/degraded); VT-039 (cosmetic).** Empty adds no new instance,
 but VT-020, VT-021 and VT-039 recur there identically. **Admin adds 3:
@@ -369,7 +375,7 @@ Then a visual pass of every page at all five viewports.
 - Capture: `.visual/crawl/tiles/guest/character--phone-sm--05.png` (the card's right edge and "Branch from here" run past the page gutter)
 - Source: `overflow` (offender `section#highlights > ul.grid.gap-3 > li.flex.flex-col`, right 381)
 - Component: `src/app/(public)/c/[id]/[[...slug]]/character-profile.tsx:946-990` (systemic **S2**)
-- Status: open
+- Status: fixed — the highlights grid is `grid-cols-1` (= `minmax(0,1fr)`), so the truncated "from <title>" line no longer sets the implicit `auto` track's minimum; round 3 (S2)
 
 **VT-005 · Discover: the spotlight card loses its art when it's alone**
 - Page: `/` (`discover`, `discover-sort`) · state: guest · viewports: all five
@@ -532,7 +538,7 @@ the session itself.
 - Capture: `.visual/crawl/rich/idea-cast--phone-sm.png` (1310 px wide instead of 945)
 - Source: `overflow` (offender `div.flex.min-w-0 > div.flex.min-w-0 > div.-mr-2.flex`, right 499 / 534)
 - Component: `src/app/(app)/ideas/build-ready.tsx:92` (systemic **S2**)
-- Status: open
+- Status: fixed — the lifecycle doors lose `shrink-0` (now `min-w-0`), so they wrap under the name instead of pushing "view public page" past the viewport; the doors are `text-left`, and the link is a `min-h-9` (`pointer-coarse:min-h-11`) target now that it has its own line; round 3 (S2)
 
 **VT-020 · Connection: model names collapse to nothing in the model list on phones**
 - Page: `/settings/connection` (`connection`) · state: rich · viewports: phone-sm (worst), phone
@@ -541,7 +547,7 @@ the session itself.
 - Capture: `.visual/crawl/rich/connection--phone-sm.png` (y≈2720–3280, the rows under "Spendable balance")
 - Source: visual review
 - Component: `src/app/(app)/settings/connection/connection-form-sections.tsx:237-251` (systemic **S2**)
-- Status: open
+- Status: fixed — the name/price row wraps (`flex-wrap`): on a phone the price takes its own line under the name; round 3 (S2)
 
 **VT-021 · Connection: the saved-connection row reads "D. C. Active Rename Delete"**
 - Page: `/settings/connection` · state: rich · viewports: phone-sm, phone ("DeepS… Char…")
@@ -550,7 +556,7 @@ the session itself.
 - Capture: `.visual/crawl/rich/connection--phone-sm.png` (y≈1240–1400)
 - Source: visual review
 - Component: `src/app/(app)/settings/connection/connection-saved.tsx:88-125` (systemic **S2**)
-- Status: open
+- Status: fixed — the saved-connection row wraps below `sm`: the switch button takes the first line (`basis-full sm:basis-0`, `min-h-9`) and Rename/Delete sit right-aligned under it; round 3 (S2)
 
 **VT-022 · `/chats`: a row's chips overflow into the action column and the title collapses**
 - Page: `/chats` (`chats`) · state: rich · viewports: phone-sm (overlap), phone (collapsed title)
@@ -559,7 +565,7 @@ the session itself.
 - Capture: `.visual/crawl/rich/chats--phone-sm.png` (y≈1310–1710)
 - Source: visual review
 - Component: `src/app/chats/(index)/chat-list-row.tsx:101` (chips at `:118`, `:133`) (systemic **S2**)
-- Status: open
+- Status: fixed — the title/chip row wraps (`flex-wrap`, title `min-w-0 truncate`): the chips drop under the title instead of squeezing it to 0 px and running under the action column; round 3 (S2)
 
 **VT-023 · Studio session header: the character name runs under the ⚙ button**
 - Page: `/studio/<ref>/<ref>` (both sessions) · state: rich · viewport: phone-sm
