@@ -301,7 +301,9 @@ export function IdeasIndex({
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-2 sm:justify-end">
+                    {/* flex-wrap: at 360 the deal button's nowrap label + price
+                        can't sit beside Cast, so it takes its own line (S2). */}
+                    <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
                       {idea.castCount > 0 ? (
                         <Link
                           href={creatorIdeaCastUrl(idea.ref)}
