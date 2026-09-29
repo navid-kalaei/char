@@ -592,6 +592,13 @@ async function run(): Promise<void> {
     "both images land in the character library",
     Array.isArray(lib.images) && (lib.images as unknown[]).length === 2,
   );
+  // VT-100: the library is a client wire too. Its `prompt` is what the user
+  // typed in the turn, never the turn's server-only composed imagePrompt.
+  check(
+    "…and the library's prompts are the user's words, never the composed imagePrompt",
+    !/striking portrait/.test(JSON.stringify(lib.images)) &&
+      (lib.images as { prompt: unknown }[]).every((i) => typeof i.prompt === "string" && i.prompt.length > 0),
+  );
 
   // ── Studio home: "Recent work" + prompt starters (2026-09-15) ──────────
   // The home shows the viewer's newest images as tiles (each a link to the

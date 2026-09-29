@@ -179,6 +179,15 @@ export interface GenerateImageInput {
    * SERVER-INTERNAL: set by the route, never parsed from a body.
    */
   rawPrompt?: boolean;
+  /**
+   * The words the USER typed, stored beside `prompt` and the only prompt the
+   * owner is ever shown or offered to reuse (VT-100). `prompt` is what the
+   * renderer gets — anchored, or the studio's server-only composition — and
+   * stays server-side. Set by the callers that have user words (the images
+   * route, a studio turn); left unset by a render written for the user (the
+   * card portrait), whose prompt never crosses to the client. SERVER-INTERNAL.
+   */
+  userPrompt?: string;
   negative?: string;
   seed?: number;
   /** Studio framing: swaps/averages the model's configured dims. Absent =
@@ -465,6 +474,7 @@ export async function generateImage(
       characterLineageId: input.characterLineageId ?? null,
       personaId: input.personaId ?? null,
       prompt,
+      userPrompt: input.userPrompt?.trim() || null,
       negative: input.negative?.trim() ? input.negative : null,
       positive,
       negativeComposed: negative,
@@ -504,6 +514,7 @@ export async function generateImage(
                 flowId,
                 flowName,
                 prompt: durableCtx.prompt,
+                userPrompt: durableCtx.userPrompt,
                 negative: durableCtx.negative,
                 params: durableCtx.params,
                 startedAt: started,
@@ -560,6 +571,7 @@ export async function generateImage(
         characterLineageId: input.characterLineageId ?? null,
         personaId: input.personaId ?? null,
         prompt,
+        userPrompt: input.userPrompt?.trim() || null,
         negative: input.negative?.trim() ? input.negative : null,
         positive: prompt,
         negativeComposed: input.negative ?? "",

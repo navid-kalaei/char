@@ -82,6 +82,7 @@ export interface RenderTaskContext {
   flowId: string;
   flowName: string | undefined;
   prompt: string;
+  userPrompt: string | null;
   negative: string | null;
   params: GeneratedImageParams;
   startedAt: number;
@@ -113,6 +114,7 @@ export async function insertRenderTask(
     flowId: ctx.flowId,
     flowName: ctx.flowName ?? null,
     prompt: ctx.prompt,
+    userPrompt: ctx.userPrompt,
     negative: ctx.negative,
     params: ctx.params,
     status: "running" satisfies ImageRenderTaskStatus,
@@ -252,6 +254,7 @@ async function leaseDueTask(now: number): Promise<TaskRow | null> {
     flowId: String(r.flow_id),
     flowName: (r.flow_name as string | null) ?? null,
     prompt: String(r.prompt),
+    userPrompt: (r.user_prompt as string | null) ?? null,
     negative: (r.negative as string | null) ?? null,
     params: r.params,
     status: String(r.status),
@@ -271,6 +274,7 @@ function contextOf(row: TaskRow, model: ImageModel, params: GeneratedImageParams
     characterLineageId: row.characterLineageId,
     personaId: row.personaId,
     prompt: row.prompt,
+    userPrompt: row.userPrompt,
     negative: row.negative,
     positive: [model.qualityPrefix, row.prompt].filter(Boolean).join(", "),
     negativeComposed: [model.negativeDefault, row.negative].filter(Boolean).join(", "),

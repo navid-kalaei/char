@@ -386,7 +386,12 @@ export const GeneratedImageViewSchema = z.object({
   modelId: z.string(),
   modelName: z.string().nullable(),
   priceMicroPerImage: z.number().nullable(),
-  prompt: z.string(),
+  /** The words the USER typed (`generated_image.user_prompt`) — what "made
+   *  with" shows and "reuse this prompt" pastes. Never the stored render
+   *  prompt: that one is anchored or studio-composed and stays server-side
+   *  (VT-100). Null when the image had no user words (a portrait written from
+   *  the card, or a row older than the column). */
+  prompt: z.string().nullable(),
   negative: z.string().nullable(),
   explicit: z.boolean(),
   /** The subject character's humane ref — what studio links emit. Null when the

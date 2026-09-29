@@ -145,7 +145,8 @@ export async function listUserImages(
       modelId: r.modelId,
       modelName: model?.name ?? null,
       priceMicroPerImage: model?.priceMicroPerImage ?? null,
-      prompt: r.prompt,
+      // The USER's words, never the stored render prompt (VT-100).
+      prompt: r.userPrompt,
       negative: r.negative,
       explicit: r.explicit,
       characterRef: r.characterLineageId
@@ -186,6 +187,8 @@ export interface OwnedImageRow {
   /** Raw params jsonb — safeParse with generatedImageParamsSchema at use sites. */
   params: unknown;
   prompt: string;
+  /** The words the user typed — see `generated_image.user_prompt`. */
+  userPrompt: string | null;
 }
 
 /** One of the viewer's own, non-refused images — or null (foreign id and absent
@@ -204,6 +207,7 @@ export async function findUserImage(userId: string, ref: string): Promise<OwnedI
       personaId: generatedImage.personaId,
       params: generatedImage.params,
       prompt: generatedImage.prompt,
+      userPrompt: generatedImage.userPrompt,
     })
     .from(generatedImage)
     .where(
@@ -234,6 +238,7 @@ export async function findUserImageById(userId: string, id: string): Promise<Own
       personaId: generatedImage.personaId,
       params: generatedImage.params,
       prompt: generatedImage.prompt,
+      userPrompt: generatedImage.userPrompt,
     })
     .from(generatedImage)
     .where(

@@ -717,6 +717,9 @@ export async function generateStudioTurnImage(
     flowId: turn.id,
     flowName: "studio_turn",
     prompt: turn.imagePrompt,
+    // What the user asked for in this turn — the only prompt they are shown
+    // back; `imagePrompt` stays server-only (VT-100).
+    userPrompt: turn.userText,
     ...(turn.orientation ? { orientation: turn.orientation } : {}),
     // ↪ Reference: re-resolved (ownership + liveness) inside generateImage —
     // a since-deleted image fails as generation_failed, charging nothing.

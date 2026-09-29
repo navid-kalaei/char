@@ -571,6 +571,11 @@ async function main() {
   });
   check("portrait: exactly one render for the build", images1.length === 1);
   check("portrait: applied as the avatar (byte copy)", Boolean(c1?.avatarHash) && c1?.avatarHash === images1[0]?.hash);
+  // VT-100: the card-written portrait has no user words, so the wire carries no
+  // prompt at all; the render prompt the checks below read stays on the row.
+  check("portrait: the wire view carries no prompt (the render prompt is server-only)", images1[0]?.prompt === null);
+  const portraitRow = await imageLib.findUserImage(USER_A, images1[0]?.id ?? "");
+  const renderPrompt = portraitRow?.prompt ?? "";
   // Audit I3: the prompt opens on the pronoun-derived subject tag, deterministically
   // (the fake hand's identity is she/her). Without it the checkpoint's own bias picks
   // the gender and the age — the "female character rendered male" symptom.
@@ -578,8 +583,8 @@ async function main() {
     // The fixture model is promptFormat: prose, so the subject is the gender+age
     // half WITHOUT the booru count tag — that split is the point of the branch.
     "portrait: the prompt opens on the pronoun-derived subject tag",
-    images1[0]?.prompt.startsWith("adult woman, ") === true,
-    images1[0]?.prompt.slice(0, 60),
+    renderPrompt.startsWith("adult woman, ") === true,
+    renderPrompt.slice(0, 60),
   );
   // Visual identity (2026-09-06): pinned once from the blueprint, the look line
   // derived from it, the portrait rendered from it, and the applied avatar
@@ -587,18 +592,17 @@ async function main() {
   const mv1 = await store.getMember(USER_A, b1.id);
   check("visual: pinned on the member from the blueprint", mv1?.visual?.hair === "windswept dark hair" && mv1.visual.marks.length === 1);
   check("visual: the look line is DERIVED from it (prose, outfit included)", typeof mv1?.look === "string" && mv1.look.startsWith("adult woman, ") && mv1.look.includes("wearing"));
-  check("visual: the portrait prompt carries the pinned hair", images1[0]?.prompt.includes("windswept dark hair") === true);
+  check("visual: the portrait prompt carries the pinned hair", renderPrompt.includes("windswept dark hair") === true);
   // `form` is the half that only reaches IMAGES, and it is the half the
   // blueprint drops (repairBlueprintForm backfills it). Pin both ends.
   check("visual: the non-human `form` is pinned on the member", mv1?.visual?.form === "winged angel");
-  check("visual: the portrait prompt carries the `form` tag", images1[0]?.prompt.includes("winged angel") === true);
+  check("visual: the portrait prompt carries the `form` tag", renderPrompt.includes("winged angel") === true);
   check(
     "visual: `form` renders in SLOT 2, right after the subject anchor",
-    /^1?(girl|boy|person)?[^,]*, ?(adult (woman|man)|androgynous adult)?,? ?winged angel/.test(images1[0]?.prompt ?? "") ||
-      (images1[0]?.prompt ?? "").indexOf("winged angel") < (images1[0]?.prompt ?? "").indexOf("windswept dark hair"),
+    /^1?(girl|boy|person)?[^,]*, ?(adult (woman|man)|androgynous adult)?,? ?winged angel/.test(renderPrompt) ||
+      renderPrompt.indexOf("winged angel") < renderPrompt.indexOf("windswept dark hair"),
   );
   // The wire view's `id` is the humane short id; the reference stores the row id.
-  const portraitRow = await imageLib.findUserImage(USER_A, images1[0]?.id ?? "");
   check("visual: the applied avatar is the canonical reference", Boolean(portraitRow?.id) && mv1?.referenceImageId === portraitRow?.id);
   check(
     "visual(isolation): B cannot point A's member at an image",
@@ -607,12 +611,12 @@ async function main() {
   );
   check(
     "portrait: no booru count tag on a prose checkpoint",
-    images1[0]?.prompt.includes("1girl") === false,
-    images1[0]?.prompt.slice(0, 60),
+    renderPrompt.includes("1girl") === false,
+    renderPrompt.slice(0, 60),
   );
   check(
     "portrait: no hardcoded style tag fighting the checkpoint",
-    images1[0]?.prompt.includes("painterly") === false,
+    renderPrompt.includes("painterly") === false,
   );
   const params1 = await pgPool.query<{ params: { seed: number; checkpoint: string } }>(
     `SELECT params FROM generated_image WHERE character_lineage_id = $1`,

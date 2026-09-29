@@ -387,13 +387,13 @@ export function GalleryPanel({
             <span className="flex flex-wrap items-center justify-center gap-3">
               <button
                 type="button"
-                onClick={() => generateHere(viewing.own?.prompt)}
+                onClick={() => generateHere(viewing.own?.prompt ?? undefined)}
                 className="inline-flex min-h-11 items-center rounded-full border border-remix/50 bg-remix-deep/90 px-4 text-xs font-medium text-white transition-colors hover:bg-remix-deep"
               >
                 {viewing.own ? "\u2728 Regenerate here" : "\u2728 Make an image"}
               </button>
               {studioLink(
-                viewing.own
+                viewing.own?.prompt
                   ? `${studioHref}?prompt=${encodeURIComponent(viewing.own.prompt)}`
                   : studioHref,
                 "text-xs text-white/75 underline-offset-2 hover:text-white hover:underline",

@@ -37,8 +37,12 @@ export interface DeliveryContext {
   model: ImageModel;
   characterLineageId: string | null;
   personaId: string | null;
-  /** The user's FINAL prompt / negative (what the row stores). */
+  /** The FINAL prompt / negative the renderer and the screen saw (what the
+   *  row's `prompt` stores: after the anchor, or the studio's composed one). */
   prompt: string;
+  /** The words the user typed — the only prompt shown back to them (VT-100).
+   *  Null when a render had none (a portrait written from the card). */
+  userPrompt: string | null;
   negative: string | null;
   /** The composed prompt pair actually sent upstream (prefix + defaults). */
   positive: string;
@@ -147,6 +151,7 @@ export async function deliverRenderedImage(
     hash,
     modelId: model.id,
     prompt: ctx.prompt,
+    userPrompt: ctx.userPrompt,
     negative: ctx.negative,
     params,
     explicit: screen.explicit,

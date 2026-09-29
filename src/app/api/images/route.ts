@@ -83,6 +83,8 @@ export const POST = withUser(async (req, _ctx, userId) => {
       ? ((await resolvePersonaRef(userId, subject.personaRef))?.id ?? undefined)
       : undefined,
     prompt,
+    // The typed words, kept as typed: the only prompt shown back (VT-100).
+    userPrompt: prompt,
     // Human-typed: the seam prepends the subject anchor / pinned identity
     // (audit CH-A1/CH-A2) — the one opening the textarea cannot delete.
     rawPrompt: true,

@@ -101,6 +101,7 @@ const { ownsGeneratedHash, findOwnedImage } = await import("@/lib/images/provena
 const { purgeImageCache } = await import("@/lib/images/purge");
 const { imageScreenEnabled, screenGeneratedImage } = await import("@/lib/images/screen");
 const { imagePath, imageUrl, imageTilePath, imageTileUrl, isImageHash } = await import("@/lib/images/urls");
+const { listUserImages } = await import("@/lib/images/library");
 const { reimportImageCatalogFromFile, getPublicImageCatalog, resolveImageModel } = await import(
   "@/lib/images/image-catalog"
 );
@@ -302,9 +303,10 @@ async function seedImage(
   if (opts.tile) await putTile(hash, bytes);
   await pgPool.query(
     `INSERT INTO generated_image
-       (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
-        params, explicit, screen_verdict, screen_reason, created_at)
-     VALUES ($1, ${shortIdSql()},$2,$3,NULL,$4,'realistic','a test portrait',NULL,$5,false,$6,NULL,$7)`,
+       (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, user_prompt,
+        negative, params, explicit, screen_verdict, screen_reason, created_at)
+     VALUES ($1, ${shortIdSql()},$2,$3,NULL,$4,'realistic','adult, a test portrait','a test portrait',
+             NULL,$5,false,$6,NULL,$7)`,
     [id, userId, LINEAGE, hash, JSON.stringify({ seed: 1 }), opts.verdict ?? "allow", Date.now()]
   );
   // §10 A2: `/api/images/[id]` addresses an image by its humane SHORT ref, so
@@ -661,6 +663,8 @@ async function testMyImagePage(
   check("the rail's Studio door is the OWNED studio", html.includes(`href="${studioUrl(LINEAGE_REF)}"`));
   check("the rail's Chat door is the OWNED chat", html.includes(`href="${chatUrl(LINEAGE_REF)}"`));
   check("the rail shows the source prompt", html.includes("a test portrait"));
+  // VT-100: the user's words, never the anchored render prompt stored beside them.
+  check("…the user's own words, never the stored render prompt", !html.includes("adult, a test portrait"));
   check("…and a reuse-prompt link into the studio", html.includes(`href="${withParam(studioUrl(LINEAGE_REF), "prompt", "a test portrait")}"`));
   check("an unpublished image offers Publish", html.includes(">Publish<") || html.includes("Publish</button>"));
   check("an unpublished image mounts NO comment thread", !html.includes('id="comments"'));
@@ -891,8 +895,8 @@ async function testGeneration(
   const rowById = async (ref: string) =>
     (
       await pgPool.query(
-        `SELECT user_id, character_lineage_id, persona_id, hash, model_id, prompt, negative,
-                params, explicit, screen_verdict, screen_reason
+        `SELECT user_id, character_lineage_id, persona_id, hash, model_id, prompt, user_prompt,
+                negative, params, explicit, screen_verdict, screen_reason
            FROM generated_image WHERE short_id = $1`,
         [ref]
       )
@@ -903,6 +907,7 @@ async function testGeneration(
           persona_id: string | null;
           hash: string;
           model_id: string;
+          user_prompt: string | null;
           prompt: string;
           params: { checkpoint?: string; seed?: number };
           explicit: boolean;
@@ -964,6 +969,13 @@ async function testGeneration(
   // The stored prompt is the anchored one (CH-A1: the fixture card has no
   // pronouns → the adult floor), still without the catalog quality prefix.
   check("row stores the user's FINAL prompt (anchored, no quality prefix)", okRow?.prompt === "adult, red hair, freckles, portrait", okRow?.prompt);
+  // VT-100: the typed words ride beside it, and the owner's list serves ONLY
+  // those — the anchored render prompt never reaches the client.
+  check("row keeps the user's own words beside it", okRow?.user_prompt === "red hair, freckles, portrait", okRow?.user_prompt ?? "null");
+  check(
+    "the owner's list serves the user's words, never the render prompt",
+    (await listUserImages(ownerId, { kind: "all" })).find((v) => v.id === okBody.id)?.prompt === "red hair, freckles, portrait",
+  );
   check("row records the real upstream params", okRow?.params?.checkpoint === "test-checkpoint.safetensors" && okRow?.params?.seed === -1);
   check("row verdict/explicit stamped from the screen", okRow?.screen_verdict === "allow" && okRow?.explicit === false);
   check("bytes are in the blob store", (await getBlob(okBody.hash)) !== null);

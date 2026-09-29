@@ -38,6 +38,7 @@ vi.mock("./image-studio", () => ({
   ImageStudio: () => <div data-testid="studio" />,
 }));
 
+const PROMPT = "red hair, freckles, portrait";
 const IMG: GeneratedImageView = {
   id: "img-1",
   hash: "b".repeat(64),
@@ -46,7 +47,7 @@ const IMG: GeneratedImageView = {
   modelId: "realistic",
   modelName: "Realistic",
   priceMicroPerImage: 20_000,
-  prompt: "red hair, freckles, portrait",
+  prompt: PROMPT,
   negative: null,
   explicit: false,
   published: null,
@@ -102,14 +103,23 @@ describe("CharacterImageLibrary — the viewer", () => {
     responses[LIST_KEY] = { data: { images: [IMG] } };
     library();
     fireEvent.click(screen.getByRole("button", { name: /red hair, freckles/i }));
-    expect(screen.getByText(IMG.prompt)).toBeInTheDocument();
+    expect(screen.getByText(PROMPT)).toBeInTheDocument();
     // The provenance card: label, prompt, then model · price · date — the price
     // in its own (money-green) span, which is why this reads the card's text.
     const made = screen.getByText(/^made with$/i).parentElement;
     expect(made?.textContent).toMatch(/Realistic · \$0\.02 ·/i);
     // Prompt only: the studio picks its model server-side per turn.
     const reuse = screen.getByRole("link", { name: /reuse this prompt/i });
-    expect(reuse).toHaveAttribute("href", `${STUDIO}?prompt=${encodeURIComponent(IMG.prompt)}`);
+    expect(reuse).toHaveAttribute("href", `${STUDIO}?prompt=${encodeURIComponent(PROMPT)}`);
+  });
+
+  it("an image without the user's words shows no prompt and no reuse link (VT-100)", () => {
+    responses[LIST_KEY] = { data: { images: [{ ...IMG, prompt: null }] } };
+    library();
+    fireEvent.click(screen.getByRole("button", { name: /^generated image$/i }));
+    expect(screen.getByText(/^made with$/i)).toBeInTheDocument();
+    expect(screen.queryByText(PROMPT)).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /reuse this prompt/i })).not.toBeInTheDocument();
   });
 
   it("a model that has left the roster still shows the image, without the price line", () => {
@@ -118,7 +128,7 @@ describe("CharacterImageLibrary — the viewer", () => {
     };
     library();
     fireEvent.click(screen.getByRole("button", { name: /red hair, freckles/i }));
-    expect(screen.getByText(IMG.prompt)).toBeInTheDocument();
+    expect(screen.getByText(PROMPT)).toBeInTheDocument();
     expect(screen.queryByText(/\$0\.02/)).not.toBeInTheDocument();
   });
 

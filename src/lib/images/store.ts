@@ -42,6 +42,9 @@ export interface NewGeneratedImage {
   /** The FINAL user-approved prompt — WITHOUT the catalog's quality prefix
    *  (catalog-owned, applied at call time; image-generator.md §3). */
   prompt: string;
+  /** The words the user typed, when there were any (VT-100) — the only prompt
+   *  shown back to them. */
+  userPrompt: string | null;
   negative: string | null;
   params: GeneratedImageParams;
   explicit: boolean;

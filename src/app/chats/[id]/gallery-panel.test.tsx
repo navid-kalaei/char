@@ -28,6 +28,7 @@ vi.mock("next/link", () => ({
 
 const STUDIO = "/studio/k8u8tjrpe38j";
 
+const PROMPT = "a lighthouse at dusk";
 const image: GeneratedImageView = {
   id: "img1",
   hash: "a".repeat(64),
@@ -36,7 +37,7 @@ const image: GeneratedImageView = {
   modelId: "realistic",
   modelName: "Realistic",
   priceMicroPerImage: 20_000,
-  prompt: "a lighthouse at dusk",
+  prompt: PROMPT,
   negative: null,
   explicit: false,
   characterRef: "k8u8tjrpe38j",
@@ -95,7 +96,7 @@ describe("gallery generation doors (audit I1/I2)", () => {
     fireEvent.click(screen.getByRole("button", { name: /view your image 1/i }));
     const links = screen.getAllByRole("link", { name: /open in studio/i });
     expect(links.map((l) => l.getAttribute("href"))).toContain(
-      `${STUDIO}?prompt=${encodeURIComponent(image.prompt)}`,
+      `${STUDIO}?prompt=${encodeURIComponent(PROMPT)}`,
     );
 
     const pill = screen.getByRole("button", { name: /regenerate here/i });

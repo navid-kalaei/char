@@ -27,6 +27,11 @@ import { publishedImageUrl } from "@/lib/community/urls";
 /** The images-list SWR key for one subject. Since §10 A4 the per-subject lists
  *  are sub-collections under their parent, so this is a PATH, not a query — the
  *  three competing scope params (S9) are gone. */
+/** A tile's accessible name: the user's own words when the image has them. */
+function tileLabel(image: GeneratedImageView): string {
+  return image.prompt ? `Image generated from: ${image.prompt.slice(0, 80)}` : "Generated image";
+}
+
 export function imageListKey(
   scope:
     | { kind: "character"; lineageRef: string }
@@ -53,7 +58,7 @@ function ImageTile({
     <button
       type="button"
       onClick={onClick}
-      aria-label={`Image generated from: ${image.prompt.slice(0, 80)}`}
+      aria-label={tileLabel(image)}
       data-attr="images:tile"
       className={cn(
         // ph-no-capture: the aria-label above carries prompt text — keep the
@@ -225,7 +230,7 @@ export function CharacterImageLibrary({
         // The studio picks its model server-side per turn, so only the prompt
         // crosses the handoff.
         reusePromptHref={(img: GeneratedImageView) =>
-          `${studioHref}?prompt=${encodeURIComponent(img.prompt)}`
+          `${studioHref}?prompt=${encodeURIComponent(img.prompt ?? "")}`
         }
         onDelete={remove}
         publish={publish}
@@ -308,9 +313,12 @@ export function ImageViewer({
           <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
             Made with
           </span>
-          <p className="whitespace-pre-wrap text-[11.5px] leading-relaxed text-foreground/85">
-            {image.prompt}
-          </p>
+          {/* The user's own words; none (a card-written portrait) → no line. */}
+          {image.prompt ? (
+            <p className="whitespace-pre-wrap text-[11.5px] leading-relaxed text-foreground/85">
+              {image.prompt}
+            </p>
+          ) : null}
           <span className="font-mono text-[9.5px] text-muted-foreground">
             {image.modelName}
             {image.priceMicroPerImage != null ? (
@@ -329,7 +337,7 @@ export function ImageViewer({
           </p>
         ) : null}
         <div className="flex flex-wrap items-center gap-2">
-          {reusePromptHref ? (
+          {reusePromptHref && image.prompt ? (
             <Link href={reusePromptHref(image)} className="max-sm:w-full">
               <Button type="button" className="min-h-11 max-sm:w-full">
                 Reuse this prompt
@@ -452,7 +460,7 @@ function SelectableThumb({
     [],
   );
 
-  const label = `Image generated from: ${image.prompt.slice(0, 80)}`;
+  const label = tileLabel(image);
   const tileClass = cn(
     "relative block aspect-[3/4] w-full overflow-hidden rounded-9 border bg-muted/30 transition-shadow",
     current && "border-2 border-primary ring-2 ring-primary/25",

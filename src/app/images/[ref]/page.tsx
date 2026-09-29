@@ -175,7 +175,8 @@ export default async function MyImagePage(props: PageProps) {
   // producer of model/price/publication) a bare provenance line.
   const view: GeneratedImageView | undefined = index >= 0 ? shelf[index] : undefined;
   const src = view?.url ?? imagePath(owned.hash);
-  const prompt = view?.prompt ?? owned.prompt;
+  // The user's own words only; the stored render prompt never reaches here.
+  const prompt = view ? view.prompt : owned.userPrompt;
   const published = view?.published ?? null;
 
   const subject = await resolveSubject(userId, owned, view?.characterRef ?? null);
@@ -308,12 +309,16 @@ export default async function MyImagePage(props: PageProps) {
                   ) : null}
                   {view ? <span>{formatRelativeTime(view.createdAt, { suffix: false })}</span> : null}
                 </div>
-                <details className="group">
-                  <summary className="line-clamp-2 cursor-pointer list-none whitespace-pre-wrap text-[11.5px] leading-relaxed text-foreground/85 group-open:line-clamp-none [&::-webkit-details-marker]:hidden">
-                    {prompt}
-                  </summary>
-                </details>
-                {subject.studioHref ? (
+                {/* No user words (a card-written portrait, an older row) → no
+                    prompt and no reuse door, never the render prompt. */}
+                {prompt ? (
+                  <details className="group">
+                    <summary className="line-clamp-2 cursor-pointer list-none whitespace-pre-wrap text-[11.5px] leading-relaxed text-foreground/85 group-open:line-clamp-none [&::-webkit-details-marker]:hidden">
+                      {prompt}
+                    </summary>
+                  </details>
+                ) : null}
+                {subject.studioHref && prompt ? (
                   <Link
                     href={withParam(subject.studioHref, "prompt", prompt)}
                     className="self-start font-mono text-[10.5px] text-primary hover:underline pointer-coarse:min-h-11 pointer-coarse:leading-[44px]"
