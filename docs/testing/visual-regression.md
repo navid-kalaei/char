@@ -393,7 +393,7 @@ The three accounts, and what each is for:
 
 | account | email / handle | what it holds |
 | --- | --- | --- |
-| `visual-rich` | `visual-rich@local.dev` / `@visualrich` | 6 characters (one maximum-length name + wall-of-text description, one minimal, two ordinary, two from the creator), 3 chats (long messages, one-liners, and an opener-only thread), 3 personas, a lorebook with 2 entries, 32 generated images, a wallet at $21.97 with 7 ledger rows across two spend categories (six fixture rows plus the studio free-first-image grant, claimed and spent). The 32 images are real-shaped: 18 portrait, 8 landscape, 6 square (below). **Studio:** 2 sessions, 4 turns, 7 images on the canvas, an active-session pointer. **Creator (`/ideas`):** 1 idea, 4 dealt suggestions, 3 cast members — one `ready`, one abandoned `draft`, and the hero (`ready`), which is how the published character gets its origin idea. **Published:** 1 character (also the spotlight), 1 persona, 1 story, 26 gallery images. |
+| `visual-rich` | `visual-rich@local.dev` / `@visualrich` | 6 characters (one maximum-length name + wall-of-text description, one minimal, two ordinary, two from the creator), 3 chats (long messages, one-liners, and an opener-only thread; the Halloran chat is untitled, so its title is the product's derived one, and its last reply is real-shaped prose: speech across a paragraph break and a curly quote closed straight), 3 personas, a lorebook with 2 entries, 32 generated images, a wallet at $21.97 with 10 ledger rows across three spend categories (nine fixture rows, three of them real-labelled sub-cent debits — "Character build", 2 × "Studio reply" — plus the studio free-first-image grant, claimed and spent). The 32 images are real-shaped: 18 portrait, 8 landscape, 6 square (below). **Studio:** 2 sessions, 4 turns, 7 images on the canvas, an active-session pointer. **Creator (`/ideas`):** 1 idea, 4 dealt suggestions, 3 cast members — one `ready`, one abandoned `draft`, and the hero (`ready`), which is how the published character gets its origin idea. **Published:** 1 character (also the spotlight), 1 persona, 1 story, 26 gallery images. |
 | `visual-empty` | `visual-empty@local.dev` / `@visualempty` | Onboarded, handle claimed, a `wallet` row at **$0** — and nothing else. Every empty state has a subject. |
 | `visual-admin` | `visual-admin@local.dev` / `@visualadmin` | `role = admin` **and** TOTP-enrolled. Also the second actor: its reactions and comments are what put unread rows in `visual-rich`'s inbox, and the report it and `visual-empty` filed is what populates `/admin/moderation`. |
 
@@ -458,8 +458,8 @@ constraint dropped. Those live in the manifest instead.
   | view | rows | renders |
   | --- | --- | --- |
   | `/inbox` | the two `commented` notifications + their comments at −2d | "This week" (2) and "Earlier" (the reactions) |
-  | `/chats` | the "Dockside" thread's messages at −3d | "3d ago" |
-  | `/settings/billing` | debits by `ref_id` at −1d, −3d, −9d, −20d (+ two at the anchor) | 5 points on the 30-day chart |
+  | `/chats` | the Halloran thread's (chat 1) messages at −3d | "3d ago" |
+  | `/settings/billing` | debits by `ref_id` at −1d, −2d, −3d, −4d, −5d, −9d, −20d (+ two at the anchor) | 8 points on the 30-day chart |
   | `/i?sort=trending` | 3 image reactions (admin ×2, empty ×1) at −2d | plate 1 (2), plate 2 (1), then the rest |
   | `/s?time=week` | the story published −2d | the story, "2d ago" |
   | `/admin/analytics` | 3 analytics events + 1 usage row per day, −1d … −40d | 7d ⊂ 30d ⊂ 90d, all populated and different (13k / 55k / 80k tokens) |
@@ -2087,3 +2087,61 @@ needed for the boot (§4.2); the container runs with `--ipc=host` (§6).
 - Candidates without escalation: S11 with S12's seed items 1–3 first (VT-097, VT-098), S2's real-content rows (VT-099, VT-101, which need S12 seed items 4 and 6), VT-005, VT-027, VT-028, VT-031 (the race keeps flipping `chat-vischat*` cells, and 9a needs it fixed anyway), VT-056, VT-072 (tablet overlap, owed whatever S10's answer is), and the admin copy/logic rows VT-073, VT-074, VT-077.
 - Once only D12 findings are left, escalate VT-070 (S10 scope), VT-118 (auth `freshAge`) and VT-100 (the composed prompt in the viewer) together.
 - A route-group move leaves stale generated route types in `.next-visual/dev/types` (and in the user's `.next`) until the next boot: `typecheck` fails on `LayoutRoutes` until then. It isn't a code error.
+
+### 2026-09-29 · session 7 (round 7) — fix round: S11 (VT-097, VT-098), VT-101, VT-031, VT-056
+
+**Landed.** Batch of 5 (D9), all degraded. S11's two degraded rows came first (the systemic cause; both real-content), then VT-101 (S2, real-content), VT-031 (the scroll-pin race that kept flipping `chat-vischat*` cells) and VT-056. Each real-content finding got its S12 seed change first, and the fake-backed crawl reproduced it on the unfixed code (`crawl-before7`) before the product fix. VT-099 was deferred: its collapsed header is a scroll state, which the crawl never captures, so it needs a flow (8) or a probe to prove. VT-070 and VT-118 (D12) were skipped again.
+- **Seed (S12 items 4 and part of 2).** `FIXTURE_LEDGER` gains three real-labelled, sub-cent debits (`creator_build` 120,000 µ; two `llm_task`/`studio_turn`, 7,100 and 9,800 µ; source `inference` like `settleTurn`), and `visual-fixture-chat-0` gives up the same 136,900 µ, so the $21.97 in every sidebar is unchanged. Rows can carry `meta` now. The Halloran chat (`vischatabzzz`, was "Dockside") has no title and opens with a long `*action*`, so its title is the product's derived one. Its last reply is `REAL_SHAPED_REPLY`: speech across a paragraph break, then a curly quote closed straight. `seedState()` reports a database without the new ledger row as stale, so a `--reset` is required. Also, `spreadRecent` now pins the three publish-screen `usage_event` rows at −1d, a minute apart (H-23: they kept the seed's wall-clock time).
+- **VT-098.** `wrapQuotes` (`message-content.tsx`) pairs the straight, curly and fullwidth double quotes with each other, and carries speech across a line break when it opened at a word boundary and closes against a word. A paragraph's reopening mark is skipped, and a mark after a space mid-line aborts, so a stray quote can't swallow narration. Each line gets its own `<q>`. It's the only speech renderer.
+- **VT-097.** `messageSnippet(content, maxChars)` is the one "message as a line of prose" helper. The chat's `deriveTitle` uses it at `CHAT_TITLE_MAX − 1`, and so does the studio's twin at its 60. Markers are stripped and the cut falls on a word. The rows and chips already truncate in CSS. Existing stored titles are not rewritten.
+- **VT-101.** `SignedAmount` (shared by the ledger and payments) is `shrink-0 whitespace-nowrap`, the Recent-activity row is `gap-3` with a `min-w-0` label, and usage history's signed `usdFine` is nowrap.
+- **VT-031.** `useChatScroll` adds a ResizeObserver on the scroller and its column: while pinned, any resize re-pins to the bottom, so a notice, the coachmark or a late image can't strand the last reply short of the fold. A reader up in history is never moved.
+- **VT-056.** The mobile header bell (`/inbox`'s only door below `lg`) takes `aria-current="page"` and the active style.
+- **Found by the regression check, fixed:** the derived title exposed an S2 overflow on the admin user pages. `admin-chat-viewer.tsx`'s grid had no base track, and `1fr` = `minmax(auto,1fr)`, so the title's nowrap width widened `admin-user`, `-chats` and `-chat` at every viewport (up to 940 px at phone-sm). It's now `grid-cols-1 md:grid-cols-[300px_minmax(0,1fr)]`. And H-22 (harness): `checks.ts` skips a target whose centre is scrolled out of a clipping ancestor.
+- **Tests.** `message-content.test.tsx` +4 (3 fail on the old parser; the stray-quote case guards the new one), `use-chat-scroll.test.ts` +1, `app-nav.test.tsx` +1 (fails on the old nav), `discover-rank.test.ts` +1 (the capped snippet).
+- Docs: `visual-triage.md` (statuses, S2/S11/S12 notes, H-22, H-23, counts); this file's §4.3 fixture row and its spread table.
+
+**Measured.**
+- Before/after filtered crawls (`--grep " (billing|billing-payments|billing-usage|billing-usage-90d|chats|chat-latest|chat-vischataazzz|chat-vischatabzzz|chat-vischataczzz|inbox)$" --no-deps`, all 5 viewports, 75 captures each; `.visual/crawl-before7` holds the before set):
+  - VT-101: the "−" sat alone on three rows at phone-sm, and now it doesn't;
+  - VT-098: paragraph 1 of the speech was white, and a stray amber `"` wrapped the narration. Now both paragraphs and the curly/straight line are amber;
+  - VT-097: the chip read "*I push open the heavy archive d…", and now it reads "I push open the heavy archive do…". `/chats` shows the full title, truncated by the row. This needed a second `--reset`, because the title is stored at seed time;
+  - VT-031: `chat-latest@phone-sm`'s action row was hidden under the notice, and now it shows in full;
+  - VT-056: the bell is lit at phone-sm, phone and tablet (empty and rich).
+- Full crawl #1: 727 passed, 28.5 min, side-effect check unchanged, **118 changed cells** vs the pre-round crawl. Each one was traced:
+  - billing ×4 pages and admin billing/-user: the seed's ledger rows;
+  - `chats`, the Halloran room, and `characters`/`characters-az`/`discover`/`discover-sort` (their resume cards show that chat): the new title and reply;
+  - `usage`/`usage-7d`/`admin-usage*`: the chat filter's width, from the longer title, plus the screen-row times;
+  - `admin-analytics`: the axis ended on the seed's wall-clock day;
+  - `admin-user*`: the title;
+  - `story` ×6 and `admin-moderation-item`: public ids re-rolled by the `--reset` (H-23);
+  - `inbox` ×6: VT-056;
+  - `chat-latest@phone-sm`: VT-031.
+
+  New flags: the admin-user overflow (fixed above) and a `targets` hit on `chat-vischatabzzz@phone-sm/phone` (H-22, fixed in the harness).
+- Filtered re-crawl of the admin user, usage and analytics pages (45 captures): the overflow flags are gone.
+- Full crawl #2 (the final check, after the admin grid fix, the usage pin and H-22): 727 passed, 8 skipped, 25.8 min, side-effect check unchanged. `crawl-prev` was restored to the pure pre-round snapshot first. `visual:report`: the same **118 changed cells**, all traced above. Every non-tile PNG is byte-identical to crawl #1 (with the admin/usage re-crawl patched in). That includes all 15 chat-room captures, so VT-031's pin no longer races.
+- Flags: 36 → 35 flagged captures, with **no new flag rows**. `chat-latest@phone-sm`'s `targets` hit is gone (VT-031 + H-22), and so are the transient admin-user overflows.
+- `npm run typecheck`, `npm run lint`, `npm run test:guards` (94 + drizzle check), vitest over `message-content`, `app-nav`, `lib/hooks`, `lib/discover`, `app/chats`, `settings`, `lib/studio` and `lib/chat` (33 files, 308 tests), `test:chat-store` (38) and `test:db-residue`: all green. `test:studio` (booted) was not run. Its auto-title check uses a short message that `messageSnippet` leaves unchanged.
+
+**Money.** $0: fakes only, no top-ups. The fixture wallet stayed at $21.97 (10 rows, 21,972,376 µ).
+
+**Left.** 18 open broken + degraded: **2 broken (VT-070, VT-118)**, both D12, + 16 degraded. "7." stays unticked.
+
+**Assumptions (decided, not asked).**
+- Batch: S11 was the only open systemic cause with degraded rows that needs no owner answer. VT-101 is S2's seedable real-content row. VT-031 was picked because its race flips `chat-vischat*` cells every round and 9a needs it gone. VT-056 is a one-line state. VT-099 was deferred (above).
+- A real-content row is reproduced by changing an existing fixture (the Halloran chat, the ledger), not by adding a chat or user. A new chat would move the "latest" pointer and every chat list. The balance is held constant, because it renders on every full-shell page.
+- VT-098's parser rules (a double-quote family that closes itself; cross-paragraph speech only from a word boundary; a mid-line mark aborts) are a rendering fix (D7: parsing). Copy is unchanged.
+- VT-097: the stored derived title is now up to 120 characters (`CHAT_TITLE_MAX`, the publish field it prefills), because the rows truncate in CSS. Existing titles are left as stored.
+- VT-056 lights the bell rather than the More tab: `/inbox` isn't in the More sheet, so lighting More would point at the wrong door.
+- H-22 changes the harness's `targets` rule (a scrolled-out target isn't on screen). It removed exactly one flag row.
+
+**Discrepancies (code beats docs).**
+- The seed's publish-screen `usage_event` rows were never backdated (their wall-clock time showed on `/admin/usage` and as the last point of the `/admin/analytics` axis). They're pinned now (H-23).
+- The contract's §4.3 row said "7 ledger rows across two spend categories", and the spread table named "Dockside". Both are updated.
+
+**Next session must know.**
+- **A `seed:visual -- --reset` re-rolls every public id** (story URL, moderation item id), so 9a must baseline after its last reset (H-23). This round's reset shows in `story` ×6 and `admin-moderation-item` ×5.
+- The fixtures changed: the Halloran chat is untitled with a real-shaped last reply, and there are three new ledger rows. An old `char_visual` makes the seed stop with "run `--reset`".
+- Candidates without escalation: VT-099 (needs a scrolled-state capture: a flow or a probe), VT-102 and VT-103 (S12 item 3's card fields first), VT-005, VT-027, VT-028, VT-079 (a data fix, not layout), VT-072 (owed whatever S10's answer is), and the admin copy/logic rows VT-073, VT-074, VT-077 (check D7 first).
+- Once only D12 findings are left, escalate VT-070 (S10 scope), VT-118 (auth `freshAge`) and VT-100 (the composed prompt in the viewer) together. This is round 7 of D9's 8, so round 8 is the last: it should raise those three if it can't clear the rest.

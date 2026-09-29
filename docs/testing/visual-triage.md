@@ -25,11 +25,11 @@ section. 6b and 8 append their own sections.
 | group | triaged | captures | broken | degraded | cosmetic | open (broken + degraded) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | guest | 2026-09-28 | 115 | 2 | 5 | 8 | 1 |
-| rich | 2026-09-28 | 365 | 2 | 17 | 22 | 4 |
-| empty | 2026-09-28 | 105 | 0 | 3 | 11 | 1 |
+| rich | 2026-09-28 | 365 | 2 | 17 | 22 | 3 |
+| empty | 2026-09-28 | 105 | 0 | 3 | 11 | 0 |
 | admin | 2026-09-28 | 135 | 1 | 15 | 10 | 10 |
-| real (6b) | 2026-09-29 | 80 (+30 scrolled) | 1 | 7 | 14 | 7 |
-| **total** | | **800** | **6** | **47** | **65** | **23** |
+| real (6b) | 2026-09-29 | 80 (+30 scrolled) | 1 | 7 | 14 | 4 |
+| **total** | | **800** | **6** | **47** | **65** | **18** |
 
 The severity columns count every finding ever filed; **open** subtracts the
 fixed and won't-fix ones. Fix round 1 (session 7, 2026-09-28) fixed VT-001,
@@ -43,7 +43,10 @@ PNGs of touch viewports render with `pointer: fine`). Fix round 5 (session
 7, 2026-09-29) fixed S7 in full (VT-057, VT-058, VT-084, VT-085) and VT-024.
 Fix round 6 (session 7, 2026-09-29) fixed S5 (VT-017, VT-018), S2's admin
 rows VT-075 and VT-078, and VT-076, plus VT-092 (cosmetic) for free.
-Open now: **2 broken (VT-070, VT-118) + 21 degraded = 23.**
+Fix round 7 (session 7, 2026-09-29) fixed S11's two degraded rows (VT-097,
+VT-098), VT-101 (S2), VT-031 and VT-056, applying S12's seed items 2 (in part)
+and 4 so the fake-backed crawl reproduces the real-content ones.
+Open now: **2 broken (VT-070, VT-118) + 16 degraded = 18.**
 
 The real-content row counts VT-096…VT-117. Two of them (VT-096, VT-117) are
 fake-visible and were found in this pass, not real-content only. The real row's
@@ -78,7 +81,7 @@ Fix these at the root; each names the findings it explains.
   `grid-cols-1` track. Round 4 fixed VT-023; round 5 fixed VT-024. Still open in S2:
   VT-099, VT-101 (and VT-039, cosmetic).
   **9 findings: VT-004 (guest); VT-016, VT-019, VT-020, VT-021, VT-022, VT-023,
-  VT-024 (rich, broken/degraded); VT-039 (cosmetic).** Round 6 fixed the admin
+  VT-024 (rich, broken/degraded); VT-039 (cosmetic).** Round 7 fixed VT-101 (the shared `SignedAmount` is nowrap/`shrink-0`). Round 6 fixed the admin
   rows VT-075 and VT-078 (`min-w-0` on the shared `Card`) and VT-092 with them. Empty adds no new instance,
 but VT-020, VT-021 and VT-039 recur there identically. **Admin adds 3:
   VT-075 (degraded), VT-078 (degraded), VT-092 (cosmetic).** One idiom with three
@@ -234,6 +237,12 @@ one tile is the only exit.** The rail variant renders no mobile
   This is a scope question under D12, so a fix round asks it once, not per finding.
 
 - **S11 · Model text is not the fake's clean prose: speech, emphasis and markdown break on real replies.**
+  **Round 7 (session 7) fixed the two degraded rows, VT-097 and VT-098,** and
+  seeded their shapes (the Halloran chat, `vischatabzzz`: an untitled chat
+  opened by a long `*action*`, and a last reply with speech across a paragraph
+  break and a curly quote closed straight). The cosmetic VT-104, VT-105 and
+  VT-117 are still open, and the seed doesn't carry their shapes yet (bold and
+  italic inside speech, a `* ` paragraph).
   **5 findings (6b): VT-097, VT-098 (degraded); VT-104, VT-105, VT-117
   (cosmetic).** Real models write speech across paragraph breaks, mix curly and
   straight quotes, put `**names**` and `*stress*` inside speech, leave a
@@ -262,6 +271,12 @@ one tile is the only exit.** The rail variant renders no mobile
   4. **Ledger rows with real labels and sub-cent amounts** (VT-101, VT-115).
   5. **Studio:** realistic chips, including one at the 160-char maximum, and a portrait as the newest library image (VT-108, VT-110). A composed booru prompt on studio-born images (VT-100).
   6. **A zero-persona chat owner** (VT-099), and a second idea built as-written with no suggestions (VT-116).
+
+  **Applied in round 7:** item 4 (three real-labelled, sub-cent debits; the
+  `visual-fixture-chat-0` debit gave up the same 136,900 µ, so the balance
+  every sidebar shows is unchanged) and item 2's S11 shapes in a short reply
+  (not the ~1,800-word message, and no scene state). Adding either needs
+  `seed:visual -- --reset`; the seed refuses a database without them.
 
   All of these are seed or fake-seam changes (D7-allowed). Items 1–3 alone make 12 of 6b's 22 findings reproducible without a provider (VT-096 and VT-117 need no seed; the fake already shows them).
 
@@ -373,6 +388,8 @@ one tile is the only exit.** The rail variant renders no mobile
 
 ---
 
+- **H-22 · A `targets` hit on a target scrolled out of view (fixed, round 7).** A chat room's sender-name button sitting just above the transcript's top edge (hidden under the art header) was flagged: its 24×24 box touched the header's controls. It moved with the scroll position (it was on `chat-latest@phone-sm` before VT-031's pin fix, and on `chat-vischatabzzz@phone-sm/phone` after the Halloran reply got longer). `checks.ts` now skips a target whose centre lies outside a clipping ancestor's box.
+- **H-23 · A `seed:visual -- --reset` re-rolls every public id and re-stamps the publish-screen usage rows.** `/c`, `/s`, `/p` and `/i` ids come from `newPublicId()`, so after a reset the story page's share URL (`char.chat/s/<id>/…`) and the moderation item's `item #<id>` render differently; a plain re-run keeps them. The three `kind='screen'` usage rows used to keep the seed's wall-clock time (on `/admin/usage`, and as the last point of the `/admin/analytics` axis); round 7 pins them at −1d in `spreadRecent`. **9a must baseline after its final reset**, or mask/pin the public ids.
 ## 2026-09-28 · guest — public pages (guest shell) + auth/entry
 
 **Crawl:** `npm run test:visual:crawl -- --grep "guest " --no-deps`: 23
@@ -690,7 +707,7 @@ the session itself.
 - Capture: `.visual/crawl/rich/chat-latest--phone-sm.png` (y≈1550–2050 device px), `.visual/crawl/rich/chat-vischatabzzz--phone-sm.png` (y≈1500–1700)
 - Source: visual review (and 5b's "changed" filter, open item 19)
 - Component: `src/app/chats/[id]/chat-panel.tsx` (scroll pinning; the notice at `:1378-1379`)
-- Status: open
+- Status: fixed — `useChatScroll` re-pins on a ResizeObserver (the scroller and its column) while pinned, so a notice/coachmark/late image mounting after the first pin can no longer leave the last reply short; never moves a reader in history; round 7
 
 **VT-032 · Rail headers: the history and session-title switchers are ~17 px touch targets**
 - Pages: chat rooms (`history-dropdown-trigger`: "The blank quarter ⌄" / "Dockside ⌄"), phone-sm/phone/tablet; studio sessions ("Portrait plates for the folio ⌄"), phone-sm/phone/tablet/laptop · state: rich
@@ -881,7 +898,7 @@ None.
 - Capture: `.visual/crawl/empty/inbox--phone-sm.png`, `.visual/crawl/empty/inbox--tablet.png`
 - Source: visual review
 - Component: `src/components/app-nav.tsx:586-590` (`moreActive` lists only More-sheet items, and `/inbox` isn't one); the mobile bell at `:980-990` takes no active state
-- Status: open
+- Status: fixed — the mobile header bell (the route's only door below `lg`) takes `aria-current="page"` and the active style on `/inbox`; `app-nav.test.tsx` pins it; round 7
 
 **VT-057 · Billing: a loading or failed ledger reads as "No transactions yet." (latent)**
 - Page: `/settings/billing` (`billing`) · state: any · viewports: all
@@ -1371,7 +1388,7 @@ what make the fake crawl show the same faults.
 - Source: visual review
 - Component: `src/lib/chat/chats.ts:380-386` (`deriveTitle`). Reuse `chat-snippet.ts`'s stripping, and truncate in CSS rather than in the stored string.
 - Seed change: a chat whose title is left to `deriveTitle` (skip `renameChat`), and whose first user turn opens with an `*action*` longer than 57 chars, e.g. `*I push open the heavy archive door and shake the rain off my coat.* Evening. I was told you keep the records nobody else will touch.`
-- Status: open
+- Status: fixed — `deriveTitle` (chat, and the studio's twin) is the shared `messageSnippet` at a caller cap: markers stripped, cut on a word, sized to `CHAT_TITLE_MAX`; rows truncate in CSS. Seed: the Halloran chat (`vischatabzzz`) is untitled and opens with a long `*action*`; round 7
 
 **VT-098 · Speech loses its amber colour when it spans a paragraph break or its quote marks don't match**
 - Page: the chat room · state: real · viewports: all
@@ -1383,7 +1400,7 @@ what make the fake crawl show the same faults.
 - Source: visual review
 - Component: `src/components/message-content.tsx:37-42`. `QUOTE_REGEX` excludes `\n` and needs a matched pair; real models do both routinely (multi-paragraph speech is standard prose style).
 - Seed change: a character message containing `"First line of speech.\n\nSecond paragraph of the same speech."` and `“Curly open, straight close."`.
-- Status: open
+- Status: fixed — `wrapQuotes` pairs the straight/curly/fullwidth double quotes with each other, and carries speech across a line break (opener at a word boundary, closer against a word; a paragraph's reopening mark is skipped; a mid-line opener aborts), wrapping each line in its own `<q>`. Seed: the Halloran chat's last reply carries both shapes; round 7
 
 **VT-099 · Collapsed mobile chat header squeezes the character name to "Se…" for a user with no persona**
 - Page: the chat room, after scrolling (collapsed header) · state: real · viewports: phone-sm ("Se…"), phone ("Seraphina of…")
@@ -1419,7 +1436,7 @@ what make the fake crawl show the same faults.
 - Source: visual review
 - Component: `src/app/(app)/settings/billing/billing-ui.tsx:47-53` (shared, so the payments table and usage history are exposed too), row at `billing-form.tsx:259-265` (systemic **S2**)
 - Seed change: add `FIXTURE_LEDGER` debits with real labels and sub-cent amounts: `meta:{kind:"creator_build"}` at 120_000 µ, and `meta:{kind:"llm_task", task:"studio_turn"}` at 7_100 µ and 9_800 µ. The seed passes `meta` only for images today (`seed-visual-fixtures.ts:1037`).
-- Status: open
+- Status: fixed — `SignedAmount` is `shrink-0 whitespace-nowrap` (shared by the ledger and payments), the Recent-activity row has `gap-3`, and usage history's signed `usdFine` is nowrap. Seed: three real-labelled sub-cent debits (balance unchanged); round 7
 
 **VT-102 · Character editor, "Into / not into": each chip group sits above the next group's input, so it reads as the wrong list**
 - Page: `/characters/<ref>` · state: real · viewports: all, clearest at phone-sm, phone and tablet
