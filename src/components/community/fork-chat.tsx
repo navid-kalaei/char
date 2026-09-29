@@ -112,7 +112,9 @@ export function BranchFromHere(props: ForkButtonProps) {
             // primary-tinted chip only under the pointer, so it never competes
             // with the reaction pills beside it or the one blue CTA below.
             "flex items-center gap-1 rounded-full border border-transparent px-2 py-1 text-[10.5px] text-muted-foreground/70 transition-all hover:border-primary/50 hover:bg-primary/10 hover:text-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
-            "opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100",
+            // Hover-reveal only where hover exists: a touch screen ≥ lg has none (S6).
+            // To always show it, override with the SAME variant (`lg:pointer-fine:opacity-100`).
+            "lg:pointer-fine:opacity-0 lg:pointer-fine:group-hover:opacity-100 lg:pointer-fine:focus-visible:opacity-100",
             props.className,
           )}
         >

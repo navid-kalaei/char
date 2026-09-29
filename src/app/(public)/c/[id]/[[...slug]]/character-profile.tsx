@@ -991,7 +991,7 @@ export async function CharacterProfile({
                       personaName={viewerPersona?.name ?? null}
                       signedIn={!!viewerId}
                       returnTo={canonicalPath}
-                      className="lg:opacity-100"
+                      className="lg:pointer-fine:opacity-100"
                     />
                   </div>
                 </li>
