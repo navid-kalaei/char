@@ -50,7 +50,7 @@ Progress tracker — each session ticks its own box:
 - [x] 5b. Machine checks, contact sheet, drift guard & hook wiring (2026-09-28)
 - [x] 6a. Triage review (repeatable, one state group per session) (2026-09-28)
 - [x] 6b. Real-content pass (2026-09-29)
-- [ ] 7. Fix rounds (repeatable)
+- [x] 7. Fix rounds (repeatable) (2026-09-29)
 - [ ] 8. Flow specs with pinned states (repeatable, one flow per session)
 - [ ] 9a. Baselines & the local gate
 - [ ] 9b. CI wiring

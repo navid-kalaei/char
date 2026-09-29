@@ -24,12 +24,12 @@ section. 6b and 8 append their own sections.
 
 | group | triaged | captures | broken | degraded | cosmetic | open (broken + degraded) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| guest | 2026-09-28 | 115 | 2 | 6 | 8 | 1 |
+| guest | 2026-09-28 | 115 | 2 | 6 | 8 | 0 |
 | rich | 2026-09-28 | 365 | 2 | 17 | 22 | 0 |
 | empty | 2026-09-28 | 105 | 0 | 3 | 11 | 0 |
-| admin | 2026-09-28 | 135 | 1 | 15 | 10 | 2 |
-| real (6b) | 2026-09-29 | 80 (+30 scrolled) | 1 | 7 | 14 | 1 |
-| **total** | | **800** | **6** | **48** | **65** | **4** |
+| admin | 2026-09-28 | 135 | 1 | 15 | 10 | 0 |
+| real (6b) | 2026-09-29 | 80 (+30 scrolled) | 1 | 7 | 14 | 0 |
+| **total** | | **800** | **6** | **48** | **65** | **0** |
 
 The severity columns count every finding ever filed; **open** subtracts the
 fixed and won't-fix ones. Fix round 1 (session 7, 2026-09-28) fixed VT-001,
@@ -57,7 +57,12 @@ The owner answered on 2026-09-29 (`visual-decisions.md` § 7). Fix round 9
 VT-082, and VT-073 (VT-074 with it, same root). It closed VT-070, VT-081 and
 VT-083 as won't-fix (admin is desktop/tablet by design), and moved VT-099 to
 session 8.
-Open now: **0 broken + 4 degraded (VT-077, VT-079, VT-100, VT-119) = 4.**
+Fix round 10 (session 7, 2026-09-29) fixed the last four: VT-119 (with the
+six Discover shelves' fail-soft made to report), VT-077, VT-079 and VT-100
+(migration 0094, `user_prompt`), applying VT-100's seed change so the
+fake-backed crawl reproduced it first.
+Open now: **0 broken + 0 degraded = 0.** Cosmetic rows stay open (D9: optional);
+VT-099 is session 8's.
 
 The real-content row counts VT-096…VT-117. Two of them (VT-096, VT-117) are
 fake-visible and were found in this pass, not real-content only. The real row's
@@ -1229,7 +1234,7 @@ campaign), VT-076 (the select clips everywhere), VT-077 (a data bug) and VT-079
 - Capture: `.visual/crawl/tiles/admin/admin-usage--desktop--01.png`, `.visual/crawl/tiles/admin/admin-usage--phone-sm--01.png`
 - Source: visual review
 - Component: `src/components/usage/usage-table.tsx:116-120` (the map), `:395`, `:446` (the renders); `src/app/(app)/admin/usage/page.tsx:34-46` (ids become refs)
-- Status: open
+- Status: fixed — `/api/admin/usage` maps each row's `userId` to the admin ref (`userRefsById`), like the billing stats/risk/integrity routes, so the table's email map matches; every viewport shows the email; round 10
 
 **VT-078 · Analytics drill-downs: the Top users table widens every card to ~538 px on phones**
 - Page: `/admin/analytics/characters/<name>`, `/admin/analytics/models/<model>` (`admin-analytics-character`, `admin-analytics-model`) · state: admin · viewports: phone-sm, phone
@@ -1247,7 +1252,7 @@ campaign), VT-076 (the select clips everywhere), VT-077 (a data bug) and VT-079
 - Capture: `.visual/crawl/admin/admin-analytics--laptop.png`, `.visual/crawl/admin/admin-analytics-engagement--laptop.png`
 - Source: visual review + source
 - Component: `src/lib/analytics/admin-analytics.ts:369-379` (and the other daily series, e.g. `:718`); `src/components/charts/charts.tsx:157-160`
-- Status: open
+- Status: fixed — `fillDailySeries` (`components/charts/charts.tsx`) is the ONE zero-fill every daily `LineChart` goes through (Overview, Visitors, Models, Images, Builds, both drill-downs, the admin user's visits), spanning `rangeDays(range)` (to today on the display clock); "Visitors over time" now shows its idle days; round 10
 
 **VT-080 · Analytics Characters and Models lists can't be sorted below `lg`**
 - Page: `/admin/analytics/characters`, `/admin/analytics/models`, `?sort=cost` · state: admin · viewports: phone-sm, phone, tablet
@@ -1491,7 +1496,7 @@ what make the fake crawl show the same faults.
 - Source: visual review
 - Component: `src/app/images/[ref]/page.tsx:178, 310-319`; `src/lib/studio/turns.ts:718`
 - Seed change: give studio-born fixture images a realistic composed prompt instead of `"<name>, plate N of the archive folio"` (`seed-visual-fixtures.ts:1109`): a ~700-char booru string that opens `1woman, adult woman, …`. Prefix standalone ones with `adult, `.
-- Status: open (escalate: whether the viewer may show the composed prompt is an owner call, D12 security posture/contract)
+- Status: fixed — owner's answer (2026-09-29): migration 0094 adds `generated_image.user_prompt` (+ the render task's), written by the images route (the typed words) and the studio (the turn's `user_text`, backfilled for existing studio images); the wire's `prompt`, the viewer, the library and every reuse door serve only that, and show nothing when it's null. The seed change was applied first and reproduced it (`crawl-before10`); round 10
 
 **VT-101 · Billing "Recent activity": the minus sign wraps onto its own line, apart from the amount**
 - Page: `/settings/billing` · state: real · viewport: phone-sm
@@ -1689,5 +1694,5 @@ what make the fake crawl show the same faults.
 - Fix: cast each parameter (`${RECENT_DAYS}::int + ${BASELINE_DAYS}::int`), or pass the sum as one number. The `catch` should report through `report-error.ts` and swallow only a missing table. Add an execution test (rule 15).
 - Capture: none. The empty shelf renders no DOM, so the crawl can't see the difference. Evidence: `docker logs char-postgres | grep "operator is not unique"`.
 - Source: Postgres log · Component: `src/lib/discover/discover-trending.ts:63`, `:70`, `:93-95`
-- Status: open (D7: fixing it makes a shelf appear on Discover for real users; raised with owner question 4)
+- Status: fixed — the window is summed in JS (`WINDOW_DAYS`) and cast once; the six shelves' bare `catch` became `shelfFallback` (reports anything but a missing table); `test:analytics` now executes every raw shelf query and fails on the old SQL; `db:explain` at 500k rows: the window reaches `usage_event_created_idx` when selective; round 10
 

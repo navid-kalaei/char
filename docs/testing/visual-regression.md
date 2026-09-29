@@ -493,6 +493,7 @@ constraint dropped. Those live in the manifest instead.
   - Gallery 0–6 are the studio canvas' images, so they follow its turns: portrait ×3, landscape ×3, square ×1.
   - Gallery 7+ cycle by `i % 5`.
   - Avatars, the persona portrait and the cast portrait stay portrait.
+  - **Prompts (round 10, VT-100).** Gallery 0–6 store their turn's COMPOSED booru prompt (478–696 chars, `STUDIO_SESSIONS[].turns[].imagePrompt`, also the turn's `image_prompt`) and the turn's `user_text` as `user_prompt`. Gallery 7+ store `adult, <typed words>` with the typed words as `user_prompt`. Other seeded images have no `user_prompt`. `seedState()` reports a database without gallery 7's `user_prompt` as stale.
   - The chat filmstrip shows the hero's two newest images, a landscape and a portrait.
   - Measured in a browser:
     - `/i` masonry tiles render 263×385 (portrait), 263×180 (landscape) and 263×263 (square);
@@ -1114,7 +1115,7 @@ depends on someone remembering this list.
 | 9 | ~~Generated images are the 1×1 fake PNG~~ — **done** (session 4a): real-shaped flat-colour PNGs, a shape mix in the seed. | 4a | §4.2 |
 | 10 | ~~The crawl pins the browser clock~~ — **done** (5a) in the `capture.ts` fixture, plus `timezoneId: 'UTC'` in the config; the crawl reseeds in its own setup. Still open for 8: flows run after the crawl, or reseed first. | 5a (and 8 for flow ordering) | §4.4 |
 | 11 | Presence may become deterministic: under the display clock, a user touched after the instant reads "online". Purge the fixtures' `session` rows and sign every account in before capture; if the dot, the last-active cell and the "N active" count then hold across two crawls, retire §5's presence mask. | 5a | §5 |
-| 12 | Discover's "Trending now" shelf renders its stable EMPTY state: it needs chat usage on a published card by ≥2 users within 3 days of the instant, and the fixtures have none. **4a left it empty:** the empty state is deterministic, and populating it means seeding a second user's chats on the published card. Seed it only if 6a wants a populated baseline. **Round 8 (code beats doc):** the shelf is empty for another reason first: its query has failed on every run since 2026-06-24 (`operator is not unique: unknown + unknown`, `discover-trending.ts`), and `catch { return [] }` reads that as "nothing trending". Filed as VT-119; seeding usage alone won't populate it. **6a (guest) wants it, together with a fuller public catalog:** the Discover baselines show ONE card, which also hid VT-005, and the 84-char `LONG_NAME` character is private, so no public page is ever captured with it. It's proposed as systemic cause S3 in `visual-triage.md`; the seed change is fix-round work. **6a (rich) widens S3:** in rich, the long-name character also never reaches a chat header, `/chats`, the cast Ready card, the usage log or a filter, because it has no chat, cast membership or usage. No lore is attached to any character, the fixture model isn't in the image roster, and no pending image tile exists. The list is in `visual-triage.md` S3. | 7 (seed) | §4.3 |
+| 12 | Discover's "Trending now" shelf renders its stable EMPTY state: it needs chat usage on a published card by ≥2 users within 3 days of the instant, and the fixtures have none. **4a left it empty:** the empty state is deterministic, and populating it means seeding a second user's chats on the published card. Seed it only if 6a wants a populated baseline. **Round 8 (code beats doc):** the shelf is empty for another reason first: its query has failed on every run since 2026-06-24 (`operator is not unique: unknown + unknown`, `discover-trending.ts`), and `catch { return [] }` reads that as "nothing trending". Filed as VT-119; seeding usage alone won't populate it. **Round 10:** VT-119 is fixed, so the query runs; the shelf is now empty only because the fixtures have no qualifying usage. **6a (guest) wants it, together with a fuller public catalog:** the Discover baselines show ONE card, which also hid VT-005, and the 84-char `LONG_NAME` character is private, so no public page is ever captured with it. It's proposed as systemic cause S3 in `visual-triage.md`; the seed change is fix-round work. **6a (rich) widens S3:** in rich, the long-name character also never reaches a chat header, `/chats`, the cast Ready card, the usage log or a filter, because it has no chat, cast membership or usage. No lore is attached to any character, the fixture model isn't in the image roster, and no pending image tile exists. The list is in `visual-triage.md` S3. | 7 (seed) | §4.3 |
 | 13 | Still on the real clock with no fixture rows behind them, so they cannot drift today: the flow-playground "stale" label (`flow-playground.ts:541`, shared with the poll route), and the promo outstanding/active columns (`promo.ts`, `promo-admin.ts`, `wallet-analytics.ts:340`). Since 4a the fixtures do hold one promo row, visual-rich's studio grant, but with no expiry and nothing remaining, so these reads still cannot drift. A session that seeds flow runs moves the playground label behind a `now` parameter first. Promo is billing logic (D7): `promo.ts`'s offer/grant reads share the predicate the money path applies, so moving them is an escalation, not a default. | whoever seeds them | §4.4 |
 | 14 | ~~A signed-in browser writes `analytics_event` rows as it crawls~~ — **done** (5a): the capture fixture answers the beacon locally, and the setup/teardown row check fails the run if `analytics_event` moves. Flow specs (8) that use `capture.ts` inherit it. | 5a | §4.4 |
 | 15 | Another `stripe listen` on the machine (a developer's, forwarding to the dev server on :3000) also receives every test event a flow's top-up emits. The dev server then writes `webhook_event` rows for a user id the dev DB never had, and `test:db-residue` goes red on the DEV database. Session 4b hit this twice and removed its own 6 rows, scoped by user id. `warnOtherStripeListeners()` now warns. A session that funds through the stripe rail runs `npm run test:db-residue` against the dev DB afterwards and removes only rows keyed to its own flow users' ids. | 6b, 8 | §4.3 |
@@ -2258,3 +2259,63 @@ needed for the boot (§4.2); the container runs with `--ipc=host` (§6).
 - Open item 21 hit three cells in this crawl. 9a needs it fixed, or a harness retry for rows flagged only by aborted `get-session` requests.
 - H-25 (Postgres restarts under load) hit again: one capture failed. Re-run the failed row plus its `:last` dependents, rather than the whole crawl.
 
+
+### 2026-09-29 · session 7 (round 10) — fix round: VT-119, VT-077, VT-079, VT-100
+
+**Landed.** The last four open rows, all degraded and all owner-approved (`visual-decisions.md` § 7). That's 4, under D9's batch of 5. With them fixed, no broken or degraded finding is left, so "7." is ticked.
+- **VT-119 (systemic: fail-soft that hid errors).** `queryTrending` added two untyped parameters (`${RECENT_DAYS} + ${BASELINE_DAYS}`), and Postgres rejects `unknown + unknown`. The sum is now computed in JS (`WINDOW_DAYS`) and sent once, cast to `::int`. The root cause was shared: all six Discover shelves (trending, engaging, popularity, segments, reactions, stories) had a bare `catch { return … }`. Now each raw `query*` throws and is exported. Each cached getter falls back through `shelfFallback` (`discover-usage.ts`), which stays silent only for a missing table (`42P01` on drizzle's `cause`) and sends everything else to `reportError`. The home page still never 500s over a shelf.
+- **VT-077.** `/api/admin/usage` maps each row's `userId` to the admin ref (`userRefsById`), the same way the billing stats/risk/integrity routes do. The client's email map is keyed by ref, so it now matches.
+- **VT-079.** The root cause was shared: seven `LineChart` call sites passed GROUP-BY-day rows straight in, and the chart spaces points by index. `fillDailySeries` (`components/charts/charts.tsx`) is now the one zero-fill. It spans `rangeDays(range)` (`admin-analytics.ts`: from the range start, or the first active day for "all time", to today on the display clock) and widens to cover the series' own days. An empty series stays empty, so the "No data in range" message still appears. The two billing charts already zero-filled and were left alone.
+- **VT-100 (owner's answer: show the user's own words).** Migration 0094 adds `generated_image.user_prompt` and `image_render_task.user_prompt`. For existing studio images it backfills the column from the rendering turn's `user_text`. `generateImage` takes `userPrompt`: the images route passes the typed text, and a studio turn passes `turn.userText`. The card portrait and creator renders pass none. `prompt` still stores what the renderer and the screen saw, so moderation input is unchanged. The wire's `GeneratedImageView.prompt` is now `user_prompt` (nullable). The viewer, the library modal, tile labels, the chat gallery's "Regenerate here" and every "reuse this prompt" door use only that value, and show no prompt or reuse door when it's null.
+  - **Fixed for free:**
+    - the library wire used to send the card portrait's server-written prompt, which `card-portrait.ts` says must never cross to the client;
+    - a raw image's "Regenerate here" used to re-anchor an already-anchored prompt.
+- **Seed (S12 item 5, the VT-100 half).** This was applied before the product fix. `STUDIO_SESSIONS` (moved to module scope) gives each turn a realistic composed booru prompt. `galleryPrompt(i)` stores it on gallery images 0–6. Images 7+ store `adult, <typed>`. After the fix, the seed also writes `userPrompt`. The `seedState()` marker is gallery 7's `user_prompt`, so an older database needs `--reset`. The reset was run twice (before and after the fix).
+- **Tests.**
+  - `test:analytics` executes all six raw shelf queries. With the old expression restored, `queryTrending` fails ("73 passed, 1 failed"), which proves it catches the bug.
+  - New vitest files: `discover-usage.test.ts` (2 tests: silent on 42P01, reports otherwise) and `charts.test.ts` (3 tests: interior gap, range across a month boundary, empty stays empty).
+  - `image-library.test.tsx` +1: a null prompt shows no line and no reuse link.
+  - `test:images` +3: `user_prompt` is stored, the list serves the user's words, and the viewer never shows the anchored prompt. The suite's own fixture rows now carry both prompts.
+  - `test:studio` +1: the library wire never carries the turn's `imagePrompt`.
+  - `test:creator-build` reads the portrait's render prompt from the row (`findUserImage`) and asserts that the wire's prompt is null.
+- **Rule 14:** `db:explain` on `usage_event` at 500k rows. The trending predicate uses `usage_event_created_idx` when the window is selective. When every synthetic row is inside the window (the tool dates them all `now()`), it seq-scans, which is correct. The query stays behind `unstable_cache` at 300 s.
+- Docs: `community.md` (the two prompts), `studio.md` (`image_prompt` vs the wire), `llm-tasks-and-flows.md`, this file's §4.3 image notes and open item 12, and the triage statuses and counts.
+
+**Measured.**
+- Before crawl on the unfixed code with the new seed (`.visual/crawl-before10`, 35 captures): `my-image-*` showed "1woman, adult woman, solo, mature female, cartographer, archivist, full body, standing, at …" in "made with".
+- After crawl (120 captures, all passing) over the image pages, admin usage/analytics/user, and discover:
+  - VT-100: "Full-length, standing at a chart table under a low lamp…" at desktop, and at phone-sm "Now a wide one of the archive itself — no figure…" with its reuse link;
+  - VT-077: USER reads `visual-rich@local.dev`;
+  - VT-079: "Visitors over time" was a flat "peak 1" line and is now a sawtooth with its idle days at zero. The Overview chart now ends at 09-15 (the display day) with a 0.
+- Full crawl: 718 passed, 4 failed, 8 skipped, 5 did not run (37.4 min). It took two attempts: both earlier warm-ups died on H-25 Postgres restarts. The 4 failures were "network never went quiet" (a Postgres restart, then cold-compiled admin billing APIs). The re-runs passed: 24/25 for `admin-billing(-user)`, `admin-models` and `inbox` at every viewport, including `:last`, then `admin-billing@phone-sm` alone with `--retries=1`.
+- `crawl-prev` was restored to the pure pre-round snapshot (`crawl-preround10`). `visual:report`: 720 captures, **57 changed cells**, each one traced:
+  - VT-079: `admin-analytics`, `-engagement`, `-character`, `-model` × 5 (20);
+  - VT-077: `admin-usage`, `-7d` × 5 (10);
+  - VT-100: `my-image-portrait`, `-landscape`, `-square` × 5 (15);
+  - H-23 (the `--reset` re-rolled public ids): `story` guest + rich × desktop/laptop/tablet (6) and `admin-moderation-item` × 5;
+  - raster noise: `cast-member-viscastaazzz@phone-sm` (12 channels, max 2/255).
+- Flags: **25 flagged, 0 new flag rows**, and 3 fewer than the pre-round snapshot (item 21's `requests` rows, which round 9 re-crawled after taking that snapshot).
+- Gates, all green:
+  - `npm run typecheck`, `npm run lint`, `npm run test:guards` (migration checksums + `drizzle-kit check` included);
+  - vitest over discover, charts, images, usage, chats/[id], images page, admin, lib/images, lib/studio, lib/analytics and ideas (51 files, 509 tests);
+  - `test:analytics` (74), `test:images` (319), `test:studio` (200), `test:creator-build` (324), `test:db-residue`.
+  - The booted suites ran one at a time and applied migration 0094 to the dev database (additive column + studio backfill).
+
+**Money.** $0: fakes only, no top-ups. The fixture wallet stayed at $21.97.
+
+**Left.** **0 broken + 0 degraded.** "7." is ticked. Cosmetic rows stay open (D9: optional). VT-099 belongs to session 8.
+
+**Assumptions (decided, not asked).**
+- VT-119's systemic cause is the six shelves' shared bare `catch`, so all six were fixed through one helper. The shelf still renders empty on an error; that's the documented "never 500 the home page" posture. The difference now is that the error is reported.
+- VT-079: an open-ended range fills to today on the display clock, so trailing idle days show too. "All time" starts at the first active day, not at an arbitrary epoch.
+- VT-100: a new column rather than changing what `prompt` means. `prompt` feeds the screen and the render task, and the admin prompts view shows it, so changing it would have touched moderation input (D7). Older human-typed rows stay NULL: their typed words can't be separated from the anchor, so they show no prompt rather than a composed one. The wire field keeps its name `prompt`, now nullable, rather than being renamed across every client.
+- VT-119 got no seed change. The shelf needs ≥2 users on a published card within 3 days, and adding that would move every Discover capture. The fix is proven by execution (`test:analytics`), not by a capture.
+
+**Discrepancies (code beats docs).**
+- `generate.ts` documented `prompt` as "the FINAL user-approved prompt", but for a studio turn it held the server-only composition. `studio.md` promised `image_prompt` is "never serialized to a client", but it was, through the image list. Both are corrected.
+- The analytics smoke suite described the Discover checks as "shape only — cannot catch column drift". It now executes the raw queries.
+
+**Next session must know.**
+- **The fixtures changed and the database was `--reset` again.** Public ids were re-rolled (H-23), so 9a must baseline after its last reset. Migration 0094 is on `char_visual` and on the dev database.
+- **H-25 is getting worse.** Two consecutive crawl warm-ups died, and the log shows `untracked child process … exited with exit code 2` → "terminating any other active server processes", with 20–50 s fsyncs during recovery. A non-zero exit from a process exec'd into the container (Postgres runs as PID 1) restarts the server. Retrying works; 9a/9b should budget for it or get the container's exec'd checks fixed (outside this program's D11 scope).
+- A crawl whose first page is `admin-billing` can fail cold ("network never went quiet" on its APIs). `--retries=1` on a single-row re-run cleared it.
