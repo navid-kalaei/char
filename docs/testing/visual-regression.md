@@ -286,6 +286,13 @@ await server.stop();                          // SIGTERM the process group, SIGK
 - **`NEXT_DIST_DIR=.next-visual`, wiped before every boot.** It holds
   `unstable_cache` data: Discover and story reaction totals are cached for 300 s,
   so a stale dir renders pre-seed numbers. `/.next-*/` in `.gitignore` covers it.
+  The wipe includes Turbopack's compile cache (`dev/cache/turbopack`, ~12 GB),
+  on purpose. Keeping it for byte-identical source was measured on 2026-09-29
+  and rejected: a full warm-up went from 662 s to 633 s, 13 routes recompiled
+  anyway, and cache compaction stalled for 17–36 s at a time. It also carries a
+  risk of stale CSS (Turbopack has served a stale `globals.css` across restarts
+  here). The saving that did hold came from warming only what a filtered run
+  captures (step 5 in §4.4).
 - **It refuses a busy port.** If anything already answers there, it throws rather
   than capture against a server that was booted with other env.
 - **Boot-wait:** it polls `/api/auth/get-session` until `status < 500`, for up to
@@ -812,7 +819,7 @@ npm run test:visual:crawl -- --project=phone --no-deps         # one viewport
      - every sign-in used to add a row, so the account page grew by one session per run (measured: 122 px taller at desktop on the second run).
 
      `expiresAt` stays real, so Better Auth's refresh check, which keys on it, never rewrites the row mid-crawl. The teardown's row check covers `session` (the count and the max `updatedAt`).
-  5. Warm-up: GET every crawl URL once in its state, redirects not followed. Any non-2xx fails the run before a single capture, naming the row. Then a real Chromium visits every guest `/c`, `/s` and `/i/<id>` once, so the view count those renders bump is settled before any capture (below).
+  5. Warm-up: GET every crawl URL this run captures once in its state, redirects not followed. A `--grep`/`--grep-invert` run with `--no-deps` warms only its matches (`titleFilter`); without `--no-deps`, H-7 means every row is captured, so every row warms. Any non-2xx fails the run before a single capture, naming the row. Then a real Chromium visits every guest `/c`, `/s` and `/i/<id>` once, so the view count those renders bump is settled before any capture (below).
   6. Snapshot the side-effect rows. The teardown re-reads them and **fails the run** if any moved: `analytics_event`, `entity_view`, the three `view_count` sums, `wallet_ledger` (count and sum), `wallet_reserve`, `usage_event`.
   - Any failure after the boot stops the server before rethrowing. The teardown stops it too.
   - Playwright 1.63 runs global setup BEFORE it loads the spec files, so the specs read the manifest this run's seed wrote.
@@ -2319,3 +2326,34 @@ needed for the boot (§4.2); the container runs with `--ipc=host` (§6).
 - **The fixtures changed and the database was `--reset` again.** Public ids were re-rolled (H-23), so 9a must baseline after its last reset. Migration 0094 is on `char_visual` and on the dev database.
 - **H-25 is getting worse.** Two consecutive crawl warm-ups died, and the log shows `untracked child process … exited with exit code 2` → "terminating any other active server processes", with 20–50 s fsyncs during recovery. A non-zero exit from a process exec'd into the container (Postgres runs as PID 1) restarts the server. Retrying works; 9a/9b should budget for it or get the container's exec'd checks fixed (outside this program's D11 scope).
 - A crawl whose first page is `admin-billing` can fail cold ("network never went quiet" on its APIs). `--retries=1` on a single-row re-run cleared it.
+
+### 2026-09-29 · between sessions 7 and 8 — crawl warm-up only warms what a filtered run captures
+
+Harness change made outside the program, at the round boundary after session 7. Owner-approved.
+
+**Why.** The warm-up was the crawl's biggest cost. Every run spent 450–660 s warming all 143 page-states, even a `--grep` run capturing 6 rows. A fix round runs 6–10 crawls, so it spent about 2 of its 4 hours waiting on warm-ups.
+
+**What landed.**
+- `global-setup.ts` `titleFilter(argv)` applies the CLI's `--grep` / `--grep-invert` to the same full titles Playwright matches (`crawl.spec.ts <state> <state> <row>`), so a `--no-deps` run warms only its matches. The guest view-settling Chromium pass is filtered the same way.
+- Without `--no-deps`, every row is still warmed, because H-7 means the dependency projects capture every row anyway.
+- Pinned in `npm run test:visual-server` (7 new checks).
+
+**Measured** (one worker, Colima VM up, peak = the visual `next-server` footprint):
+
+| run | warm-up | total | peak memory |
+|---|---|---|---|
+| full, cold (before) | 662 s, 143 page-states | 34.1 min, 727 passed | 19 GB |
+| `--grep " (discover\|usage\|settings)$" --no-deps` | **14 s**, 6 page-states | **2.7 min**, 30 passed | 11 GB |
+| full, second run | 633 s | 31.8 min, 727 passed | 17 GB |
+
+**Tried and rejected: keeping Turbopack's compile cache between boots.**
+- The attempt kept `dev/cache/turbopack` when the source was byte-identical; the third run above used it.
+- The full warm-up only dropped from 662 s to 633 s. 13 routes still recompiled (`/characters/[id]` took 113 s, `/terms` 58 s), and filesystem-cache compaction stalled for 17–36 s at a time.
+- It was not worth 12 GB on disk plus a stale-CSS risk. The code was removed, and the wipe stays total (§4.1).
+
+**Also rejected: crawling a production build.** `next start` sets NODE_ENV=production, and every CHAR_FAKE_* seam, the display clock and CHAR_BLOB_DIR are off in production by design.
+
+**Next session must know.**
+- Filtered re-crawls are now cheap, so prefer `--grep "…" --no-deps` for per-fix checks. Only the end-of-round regression crawl needs the full run.
+- A cold full crawl under memory pressure captured `empty/connection@phone-sm` in its "Couldn't load the model catalog" error state; the next run rendered the catalog. It showed up as the only changed cell between two runs of the same code. If a changed cell shows a load-error state, re-crawl that row before treating it as a regression.
+- The `.next-visual` server still peaks at 11–19 GB. Close other `next dev` servers before a full crawl on a 16 GB machine.
