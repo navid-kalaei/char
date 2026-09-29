@@ -2,6 +2,9 @@
 
 import * as React from "react";
 import { authClient, useSession } from "@/lib/auth/client";
+import { apiGet, ApiError } from "@/lib/api-client";
+import { ACCOUNT_SESSIONS_API } from "@/lib/api-urls";
+import { AccountSessionsResponseSchema, type AccountSession } from "@/lib/validators";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,21 +16,15 @@ import { TwoFactorSection } from "./two-factor-section";
  * endpoints, which derive the user from the session cookie — the browser never
  * names a userId:
  *  - change password   → verifies the CURRENT password server-side
- *  - sessions          → list + revoke individual session tokens
+ *  - sessions          → list through our own `ACCOUNT_SESSIONS_API` (Better
+ *                        Auth's list is fresh-gated and 403'd after a day,
+ *                        VT-118); revoke through Better Auth, still fresh-gated
  *  - delete account    → type-to-confirm + password; the server hook removes
  *                        the auth rows, data/users/<id> dir, and ST account
  */
 
 const DELETE_PHRASE = "delete my account";
 
-interface SessionEntry {
-  id: string;
-  token: string;
-  createdAt: string | Date;
-  expiresAt: string | Date;
-  ipAddress?: string | null;
-  userAgent?: string | null;
-}
 
 function Section({
   title,
@@ -121,18 +118,18 @@ export function AccountForm({
   }
 
   // ----- active sessions -----
-  const [sessions, setSessions] = React.useState<SessionEntry[] | null>(null);
+  const [sessions, setSessions] = React.useState<AccountSession[] | null>(null);
   const [sessionsError, setSessionsError] = React.useState<string | null>(null);
   const [revoking, setRevoking] = React.useState<string | null>(null);
 
   const loadSessions = React.useCallback(async () => {
-    const res = await authClient.listSessions();
-    if (res.error) {
-      setSessionsError(res.error.message ?? "Could not load sessions.");
-      return;
+    try {
+      const res = await apiGet(ACCOUNT_SESSIONS_API, AccountSessionsResponseSchema);
+      setSessionsError(null);
+      setSessions(res.sessions);
+    } catch (err) {
+      setSessionsError(err instanceof ApiError ? err.message : "Could not load sessions.");
     }
-    setSessionsError(null);
-    setSessions(res.data);
   }, []);
 
   React.useEffect(() => {

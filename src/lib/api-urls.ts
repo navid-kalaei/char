@@ -489,6 +489,9 @@ export const TASK_GENERATIONS_API = "/api/tasks/generations";
 export const TASK_ENTITLEMENT_API = "/api/tasks/entitlement";
 
 export const SETTINGS_API = "/api/settings";
+/** The signed-in user's own active sessions (VT-118: Better Auth's list is
+ *  fresh-gated and 403s after a day; revoking still goes through it). */
+export const ACCOUNT_SESSIONS_API = "/api/account/sessions";
 export const ONBOARDING_API = "/api/onboarding";
 /** Activation-funnel events. Plural: the endpoint is the collection you POST
  *  an event into (§10 A3). */

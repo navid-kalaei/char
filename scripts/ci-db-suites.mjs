@@ -15,6 +15,7 @@ const SUITES = [
   ["test:schema-drift", {}],
   ["test:rollback", { ALLOW_ROLLBACK_TEST: "1" }],
   ["test:secrets", {}],
+  ["test:account-sessions", {}],
   ["test:concurrency", {}],
   ["test:chat-store", {}],
   ["test:chat-export", {}],

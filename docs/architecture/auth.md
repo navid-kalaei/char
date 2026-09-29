@@ -176,6 +176,19 @@ Characters, personas and lorebooks are **not** currently erased — whether thos
 user-authored library assets should also expire is an open product question tracked in
 `docs/archive/reviews/open-gaps-2026-07-19.md`.
 
+### 4.4c Active sessions — list is ours, revoke is Better Auth's (fresh-gated)
+
+`/settings/account` lists the caller's sessions through our own
+`GET /api/account/sessions` (`withUser` → `listActiveSessions(userId)` in
+`src/lib/auth/sessions.ts`: unexpired rows only, scoped by `userId`, ISO dates).
+Better Auth's `list-sessions` sits behind `freshSessionMiddleware`, which 403s once
+a session's `createdAt` is older than `session.freshAge` (1 day), and `updateAge`
+only moves `expiresAt`, so from a session's second day the list never loaded
+(VT-118). **Revoking** still goes through Better Auth's `revoke-session`, and
+`freshAge` is deliberately unchanged, so revoking a session (and every other
+sensitive action) still needs a fresh sign-in (owner decision, 2026-09-29). Cross-user
+isolation: `npm run test:account-sessions` (in the CI DB suite list).
+
 ### 4.5 SillyTavern — removed
 
 char originally ran a **SillyTavern instance per user** as its inference and

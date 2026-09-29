@@ -1063,3 +1063,16 @@ export type SceneDTO = z.infer<typeof SceneDTOSchema>;
 export type AuthoredLoreEntryDTO = z.infer<typeof AuthoredLoreEntrySchema>;
 export type AuthoredLoreBookDTO = z.infer<typeof AuthoredLoreBookSchema>;
 export type AuthoredLoreViewDTO = z.infer<typeof AuthoredLoreViewSchema>;
+
+/** GET /api/account/sessions — the caller's own active sessions (VT-118).
+ *  The ONE declaration: `lib/auth/sessions.ts` returns `AccountSession`. */
+export const AccountSessionSchema = z.object({
+  id: z.string(),
+  token: z.string(),
+  createdAt: z.string(),
+  expiresAt: z.string(),
+  ipAddress: z.string().nullable(),
+  userAgent: z.string().nullable(),
+});
+export type AccountSession = z.infer<typeof AccountSessionSchema>;
+export const AccountSessionsResponseSchema = z.object({ sessions: z.array(AccountSessionSchema) });
