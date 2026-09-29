@@ -25,11 +25,11 @@ section. 6b and 8 append their own sections.
 | group | triaged | captures | broken | degraded | cosmetic | open (broken + degraded) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | guest | 2026-09-28 | 115 | 2 | 5 | 8 | 1 |
-| rich | 2026-09-28 | 365 | 2 | 17 | 22 | 7 |
-| empty | 2026-09-28 | 105 | 0 | 3 | 11 | 3 |
-| admin | 2026-09-28 | 135 | 1 | 15 | 10 | 15 |
+| rich | 2026-09-28 | 365 | 2 | 17 | 22 | 6 |
+| empty | 2026-09-28 | 105 | 0 | 3 | 11 | 1 |
+| admin | 2026-09-28 | 135 | 1 | 15 | 10 | 13 |
 | real (6b) | 2026-09-29 | 80 (+30 scrolled) | 1 | 7 | 14 | 7 |
-| **total** | | **800** | **6** | **47** | **65** | **33** |
+| **total** | | **800** | **6** | **47** | **65** | **28** |
 
 The severity columns count every finding ever filed; **open** subtracts the
 fixed and won't-fix ones. Fix round 1 (session 7, 2026-09-28) fixed VT-001,
@@ -39,8 +39,9 @@ VT-030, and filed VT-118 (rich, broken, D12) while fixing VT-030. Fix round
 3 (session 7, 2026-09-28) fixed S2's phone rows VT-004, VT-019, VT-020, VT-021
 and VT-022. Fix round 4 (session 7, 2026-09-29) fixed S6 (VT-007, VT-029,
 VT-032, VT-033) and VT-023, and answered H-21 (a harness defect: full-page
-PNGs of touch viewports render with `pointer: fine`). Open now: **2 broken
-(VT-070, VT-118) + 31 degraded = 33.**
+PNGs of touch viewports render with `pointer: fine`). Fix round 5 (session
+7, 2026-09-29) fixed S7 in full (VT-057, VT-058, VT-084, VT-085) and VT-024.
+Open now: **2 broken (VT-070, VT-118) + 26 degraded = 28.**
 
 The real-content row counts VT-096…VT-117. Two of them (VT-096, VT-117) are
 fake-visible and were found in this pass, not real-content only. The real row's
@@ -72,7 +73,7 @@ Fix these at the root; each names the findings it explains.
   **Round 3 (session 7) fixed the five guest/rich phone rows: VT-004, VT-019,
   VT-020, VT-021, VT-022.** The shared move: let the trailing group WRAP
   (`flex-wrap`, never `shrink-0` on a wrapping group) and give the grid a real
-  `grid-cols-1` track. Round 4 fixed VT-023. Still open in S2: VT-024, VT-075, VT-078,
+  `grid-cols-1` track. Round 4 fixed VT-023; round 5 fixed VT-024. Still open in S2: VT-075, VT-078,
   VT-099, VT-101 (and VT-039, cosmetic).
   **9 findings: VT-004 (guest); VT-016, VT-019, VT-020, VT-021, VT-022, VT-023,
   VT-024 (rich, broken/degraded); VT-039 (cosmetic).** Empty adds no new instance,
@@ -166,6 +167,14 @@ one tile is the only exit.** The rail variant renders no mobile
   hit area) for caption-sized triggers.
 
 - **S7 · A failed load collapses into the empty state: `data?.x ?? []` with the query's `error` never read.**
+  **FIXED in round 5 (session 7):** all four open findings (VT-030 was round
+  2). Each renders error → loading → empty, pinned by `billing-form.test.tsx`
+  and `usage-table.test.tsx`; the admin loaders pass `null` (VT-084) or throw
+  (VT-085). The grep's other hits (`useApiQuery` with no `error`) were checked
+  and left: each is ambient or has a fallback, not an empty-state branch — the
+  nav image dot and wallet chip, the top-up sheet's saved cards (a new card
+  still works), studio sessions (fall back to the server's list), balance
+  reads that only gate a button, and the admin health badge.
   **5 findings: VT-030 (rich, empty); VT-057, VT-058 (empty, latent); VT-084,
   VT-085 (admin, latent).** Fragility rules 7 and 13 are the invariant; these
   break it in the same way:
@@ -607,7 +616,7 @@ the session itself.
 - Capture: `.visual/crawl/rich/ideas--phone-sm.png` (y≈1270–1360)
 - Source: visual review
 - Component: `src/app/(app)/ideas/ideas-index.tsx:304` (inside `ul.overflow-hidden` at `:243`) (systemic **S2**)
-- Status: open
+- Status: fixed — the Cast/deal action row `flex-wrap`s, so at 360 the deal button takes its own full-width line with its price intact; round 5
 
 **VT-025 · Settings tabs: the active tab and "Usage" are off-screen, with no scroll hint**
 - Page: every `/settings/*` page (settings, account, connection, billing ×4, usage ×2) · state: rich · viewports: phone-sm, phone
@@ -870,7 +879,7 @@ None.
 - Capture: none (`.visual/crawl/empty/billing--tablet.png` shows the true-zero render)
 - Source: source review
 - Component: `src/app/(app)/settings/billing/billing-form.tsx:61-71`, `:147`, `:254-255` (systemic **S7**)
-- Status: open
+- Status: fixed — the ledger renders error (with Retry) → Loading… → empty, and a failed balance says "Couldn't load your balance." with Retry; `billing-form.test.tsx`; round 5
 
 **VT-058 · Usage log: a fetch error shows the error AND the empty state (latent)**
 - Page: `/settings/usage` (`usage`) · state: any · viewports: all
@@ -879,7 +888,7 @@ None.
 - Capture: none (`.visual/crawl/empty/usage--desktop.png` shows the true-zero render)
 - Source: source review
 - Component: `src/components/usage/usage-table.tsx:363-366` with `:492-495` (systemic **S7**)
-- Status: open
+- Status: fixed — the dashed empty state requires `!error`, so a failed load shows only its error; `usage-table.test.tsx` (the admin usage page shares the component); round 5
 
 ### Cosmetic
 
@@ -1190,7 +1199,7 @@ campaign), VT-076 (the select clips everywhere), VT-077 (a data bug) and VT-079
 - Capture: none (`.visual/crawl/admin/admin-prompt-flows--desktop.png` shows the default tab)
 - Source: source review
 - Component: `src/app/(app)/admin/prompts/flows/page.tsx:14-15`, rendered at `flow-playground-view.tsx:190-196` (**S7**)
-- Status: open
+- Status: fixed — the page passes `null` for an unconfigured catalog, and the select says "No image catalog is configured." (or "No image model is enabled." for an empty one); round 5
 
 **VT-085 · Engagement: a failed chat-run query reads as "0 chats with ≥2 messages" (latent)**
 - Page: `/admin/analytics?tab=engagement`, and the per-user Activity tab · state: any admin · viewports: all
@@ -1199,7 +1208,7 @@ campaign), VT-076 (the select clips everywhere), VT-077 (a data bug) and VT-079
 - Capture: none (`.visual/crawl/admin/admin-analytics-engagement--laptop.png` shows the true zero)
 - Source: source review
 - Component: `src/lib/analytics/admin-analytics.ts:450-464` (**S7**)
-- Status: open
+- Status: fixed — `chatRunStats`/`userChatRuns` no longer catch: a failed query throws to `analytics/error.tsx` like every sibling read; round 5
 
 ### Cosmetic
 

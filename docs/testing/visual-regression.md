@@ -2008,3 +2008,44 @@ needed for the boot (§4.2); the container runs with `--ipc=host` (§6).
 - A hover-reveal override must use the SAME variant stack as the hide (`lg:pointer-fine:…`), or tailwind-merge keeps both.
 - Next batch without escalation: S5 (VT-017, VT-018: the studio under `RailShell`; plan the shell move), S7's latent ones (VT-057, VT-058, VT-084, VT-085), VT-024, VT-027, VT-028, VT-031, VT-056.
 - Once only D12 findings are left, escalate VT-070 (S10 scope) and VT-118 (auth `freshAge` posture) together.
+
+### 2026-09-29 · session 7 (round 5) — fix round: S7 failed-load states, VT-024
+
+**Landed.** Batch of 5 (D9), all degraded: S7 in full (VT-057, VT-058, VT-084, VT-085: the systemic cause), then VT-024 (S2). VT-070 and VT-118 (both D12) were skipped again; nothing here depended on them.
+- **VT-057.** `billing-form.tsx` read neither query's `error`, and `ledgerData?.entries ?? []` turned both first paint and a failed fetch into "No transactions yet." Fix: Recent activity renders error (with Retry) → `Loading…` → empty → rows, and a failed balance adds "Couldn't load your balance." with Retry under the "—". This is the same shape as `spend-overview.tsx` on the same page. Stale data plus a revalidation error keeps the data.
+- **VT-058.** `UsageTable`'s dashed empty state checked only `!loading`, so it rendered under "Failed to load usage." It now also requires `!error`. `/admin/usage` shares the component, so it's fixed there too.
+- **VT-084.** `admin/prompts/flows/page.tsx` turned `loadImageCatalog()`'s `null` (no catalog configured) into `[]`. It now passes `null` through, and the Image-model select says "No image catalog is configured." (or "No image model is enabled." for a configured catalog with none enabled).
+- **VT-085.** `chatRunStats`/`userChatRuns` caught every error into empty buckets. The catch is gone, so an outage throws to `analytics/error.tsx` (and on the user Activity tab, the same way its six sibling reads in the same `Promise.all` already did).
+- **VT-024.** The ideas list's Cast + deal action row is `flex-wrap`. At 360 the deal button's nowrap "✦ 6 more suggestions · ~$0.04" (≈250 px) no longer fits beside Cast in the 296 px row, so it takes its own full-width line with the price intact. From phone up it's unchanged.
+- **S7 sweep.** Every `useApiQuery` site that doesn't read `error` was checked. None feeds an empty-state branch: the nav image dot and wallet chip are ambient, saved cards in the top-up sheet still allow a new card, studio sessions fall back to the server list, balance reads only gate a button, and the admin health badge. Listed under S7 in the triage doc.
+- **Tests.** `billing-form.test.tsx` (4) and `usage-table.test.tsx` (2) pin error → loading → empty. Both were proven to fail against the pre-fix components (3 of 4 and 1 of 2 fail).
+- **Fixed on the way:** `test:analytics-chatrun` (the suite for the function VT-085 touched) had been failing at setup since migration 0065 added `chat_lineage_fkey`/`chat_card_fkey`. Its comment still said "no FK". It now seeds a real per-user lineage + card through `seedLineage`. 15 pass, and `test:db-residue` is green. It isn't in `ci-db-suites.mjs`, which is why nobody saw it.
+- Docs: `visual-triage.md` (statuses, S7 marked fixed with the sweep, S2 note, counts).
+
+**Measured.**
+- Filtered re-crawl (`--grep " (ideas|billing|usage|usage-7d|admin-usage|admin-usage-7d|admin-prompt-flows|admin-analytics-engagement|admin-user)$" --no-deps`), all 5 viewports, 60 captures. 4 phone-sm captures failed on the first try and again on the first retry (see the Postgres note below). The second retry passed. Byte-compare against the pre-round crawl: only `rich/ideas@phone-sm` changed. The latent S7 fixes don't change a fixture render, as expected, since every fixture load succeeds.
+- Full crawl: 727 passed, 8 skipped, 27.0 min, side-effect check unchanged. Then `visual:report`: **7 changed cells** vs the pure pre-round crawl.
+  - 2 are this round's: `rich/ideas` and `rich/ideas-cast` (`/ideas?sort=cast`, the same list) at phone-sm. Same diff box (VT-024's card).
+  - 2 are `rich/studio` at desktop and tablet: the known lossy-WebP thumb residual, ≤2/255 on 150–215 px.
+  - 3 are `rich/chat-vischataazzz` at tablet, laptop and desktop: the VT-031 scroll-pin race (open item 19), with the same transcript stopped about 52 px short. A filtered re-crawl of that page alone, with no code change, put tablet and desktop back to byte-identical with pre-round and moved phone-sm and laptop instead. The report then read 6 changed.
+- Flags: 42 → 43 flagged captures. The one changed row is the race: a `targets` hit on a sender-name button (`button[data-attr="row-name"]`) cut at the transcript's top edge. It sat on `chat-vischataazzz@tablet` after the full crawl and moved to `@phone-sm` on the re-run. No other flag row changed. **New harness fact:** open item 19's race can flip a `targets` flag, not just pixels. 9a must fix the race before it baselines the chat room.
+- `npm run typecheck`, `npm run lint`, `npm run test:guards` (94 + drizzle check), vitest over `settings`, `components/usage`, `ideas` and `admin` (16 files, 187 tests), `test:analytics-chatrun` (15) and `test:db-residue`: all green.
+
+**Money.** $0: fakes only, no top-ups.
+
+**Left.** 28 open broken + degraded: **2 broken (VT-070, VT-118)**, both D12, + 26 degraded. "7." stays unticked.
+
+**Assumptions (decided, not asked).**
+- Batch: S7 was the largest open systemic cause that needs no owner answer (S5 is a shell decision, S10 is D12, S11/S12 need seed work first), and VT-024 is a one-class S2 fix.
+- The new failure lines (the billing error and Retry copy, and the two admin catalog lines) aren't a D7 copy change. Rules 7 and 13 require a failed load to be its own state, and each line mirrors the sibling component's wording ("Couldn't load your spending summary."). The admin lines are internal-tool text.
+- VT-085 throws rather than showing an inline "couldn't load" in the engagement tile. That matches every other analytics read ("missing, not zero"), and it adds no new UI.
+- The full crawl ran as ONE unfiltered run in a background shell, with this turn blocked on it in foreground wait calls. Split `--project` runs each pay the ~350 s warm-up (the helper wipes `.next-visual` on boot); the first attempt got 109 captures in a 595 s call. `crawl-prev` was reset to the pure pre-round snapshot before the run, so the rotation compares round 5 to pre-round.
+
+**Discrepancies (code beats docs).**
+- `scripts/analytics-chatrun-tests.ts` said `chat.lineage_id` has "no FK". It has had one since 0065 (and `character_id` → `character_card` too). Fixed as above.
+- **Environment, not product:** the shared `char-postgres` container crashed and ran recovery 6 times in 50 minutes, three of them before this session's first crawl. Each time the log shows "untracked child process … exited with exit code 2" → "terminating any other active server processes". The container runs postgres as PID 1 with no `init`, and a `pg_isready` healthcheck (5 s interval, 3 s timeout). Under load, the timed-out healthcheck's orphan is reaped by the postmaster, which treats its exit code 2 as a backend crash. This is very likely what earlier rounds logged as "pg connection timeouts" in warm-up. The fix is `init: true` on the compose service, but that recreates the user's dev DB container (D11), so it wasn't done here: **flagged for the owner.**
+
+**Next session must know.**
+- Candidates without escalation: S5 (VT-017, VT-018: the studio under `RailShell`, a shell decision, maybe plan mode), S11 with S12's seed items 1–3 first (VT-097, VT-098), S2's real-content rows (VT-099, VT-101, which need S12 seed items 4 and 6), VT-005, VT-027, VT-028, VT-031, VT-056.
+- Once only D12 findings are left, escalate VT-070 (S10 scope), VT-118 (auth `freshAge`) and VT-100 (the composed prompt in the viewer) together.
+- If a crawl dies with `HTTP 500` or `network never went quiet` in bursts, check `docker logs char-postgres` for "in recovery mode" before suspecting the code.
