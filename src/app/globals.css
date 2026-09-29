@@ -245,45 +245,47 @@
 @utility edge-fade-end {
   /* Horizontal scroll shelves fade whichever edge still hides cards, so a
      cut-off card reads as "there's more this way" instead of a hard crop. Only
-     the edge with hidden content fades — once you reach an end it goes solid. */
+     the edge with hidden content fades — once you reach an end it goes solid.
+     The fade floors at 20%, not 0, so an item that starts inside the last
+     3rem still peeks out instead of vanishing (a tab row's cue; visual S4). */
   -webkit-mask-image: linear-gradient(
     to right,
     #000 0,
     #000 calc(100% - 3rem),
-    transparent 100%
+    rgb(0 0 0 / 0.2) 100%
   );
   mask-image: linear-gradient(
     to right,
     #000 0,
     #000 calc(100% - 3rem),
-    transparent 100%
+    rgb(0 0 0 / 0.2) 100%
   );
 }
 
 @utility edge-fade-start {
   -webkit-mask-image: linear-gradient(
     to right,
-    transparent 0,
+    rgb(0 0 0 / 0.2) 0,
     #000 3rem,
     #000 100%
   );
-  mask-image: linear-gradient(to right, transparent 0, #000 3rem, #000 100%);
+  mask-image: linear-gradient(to right, rgb(0 0 0 / 0.2) 0, #000 3rem, #000 100%);
 }
 
 @utility edge-fade-both {
   -webkit-mask-image: linear-gradient(
     to right,
-    transparent 0,
+    rgb(0 0 0 / 0.2) 0,
     #000 3rem,
     #000 calc(100% - 3rem),
-    transparent 100%
+    rgb(0 0 0 / 0.2) 100%
   );
   mask-image: linear-gradient(
     to right,
-    transparent 0,
+    rgb(0 0 0 / 0.2) 0,
     #000 3rem,
     #000 calc(100% - 3rem),
-    transparent 100%
+    rgb(0 0 0 / 0.2) 100%
   );
 }
 
