@@ -71,6 +71,9 @@ it is counted now. The flow also filed VT-120 and VT-121 (degraded) and VT-122
 The chat-panels flow (session 8, 2026-09-29) filed VT-123 and VT-124
 (degraded) and VT-125 (cosmetic). Open now: **0 broken + 5 degraded = 5**
 (VT-099, VT-120, VT-121, VT-123, VT-124).
+The studio flow (session 8, 2026-09-29) filed VT-126 and VT-127 (degraded)
+and VT-128 and VT-129 (cosmetic). Open now: **0 broken + 7 degraded = 7**
+(VT-099, VT-120, VT-121, VT-123, VT-124, VT-126, VT-127).
 
 The real-content row counts VT-096…VT-117. Two of them (VT-096, VT-117) are
 fake-visible and were found in this pass, not real-content only. The real row's
@@ -1788,3 +1791,49 @@ Captures: `.visual/flows/chat-panels/<state>--<viewport>.png`, 63 of them (13 st
 - **H-8 (clipped `row-name`).** `history` at phone-sm and phone flags the topmost message's `row-name`, which is scrolled under the art header.
 - **VT-122.** The coachmark shows on every first-visit capture here too (`art-header`, `zen` at phones).
 - **H-28 (raster noise), two more cells.** Of 63 captures, 61 were byte-identical across two back-to-back runs. `image-result--desktop` differed by at most 2/255 on 77 px, inside the first freshly rendered result image. `art-header--phone` differed by at most 3/255 on 3 px. A third run pair showed `image-result--laptop` (at most 2/255 on 54 px, in the filmstrip thumbs) instead. All are the §4.4.1 decode class, and 9a's tolerance absorbs them.
+
+## 2026-09-29 · session 8 — flow: studio
+
+Captures: `.visual/flows/studio/<state>--<viewport>.png`, 65 of them (13 states × 5 viewports). The state inventory is the table at the top of `tests/visual/flows/studio.spec.ts`. Machine checks flagged 60 captures: `console` on every studio-room capture (H-9, Stripe's own iframe CSP), `requests` on the five `topup-card` rows (Stripe's hCaptcha logo, aborted inside Stripe's frame), and `targets` on the ten finder rows (see below). None is a new product fault. The deliberately aborted turn and image calls are dropped per shot by `expectFailed`.
+
+### Degraded
+
+**VT-126 · A new studio session can lose its first turn from the thread (opener vs first fetch race)**
+- Page: `/studio/<characterRef>/<sessionRef>`, a session with no turns · state: flow user · viewports: any (seen at desktop, 1 in about 30 runs)
+- Severity: **degraded** (the typed prompt vanishes from the thread; its image still lands in the canvas and library, and a reload shows the turn)
+- What: `useStudioThread` fires `POST …/opener` on mount while SWR's first `GET /api/studio/sessions/<ref>` is in flight. When the opener answers first, its `mutate(cur => cur ? … : cur)` runs on an EMPTY cache (only `fallbackData` exists), writes `undefined`, and marks a mutation newer than the in-flight GET, so SWR discards the GET. The cache stays empty for the page's life: the opener text is lost (the fallback shows), and the first send's `mutate(cur => cur ? {…turns: [...cur.turns, turn]} : cur)` is a no-op. `runTurnImages` still runs, so the image appears everywhere except the thread. Seen in the server log as `POST …/opener` completing before `GET …/<ref>`. With the fake opener (instant) the order flips now and then; a real LLM opener takes seconds, so production hits it rarely, but a fast or cached opener would hit it often.
+- Capture: none (the flow now holds the opener until the first GET answers, the order most loads have); the failing run's DOM is in the session log.
+- Source: flow run failure · Component: `src/components/studio/use-studio-thread.ts` (the opener effect and every `cur ? … : cur` updater: update from `data` when the cache is empty, or await the first revalidation before the opener's mutate).
+- Status: open
+
+**VT-127 · The top-up sheet's card step puts "Pay" below the fold**
+- Page: the studio's top-up sheet, card step · state: $0 flow user · viewports: phone-sm, phone, laptop, desktop (tablet, 1133 px tall, fits it)
+- Severity: **degraded** (the step's only action is off-screen, with no cue that the sheet scrolls)
+- What: the Payment Element's iframe is tall in this Stripe account's configuration (Dashboard-configured payment methods), and the CTA and "Back" follow it inside the modal's scroll body. At four viewports the capture shows the sheet filled by the masked Element and nothing else. The Element's height is Stripe's, so the fix is ours: a sticky footer for the CTA (the pattern the billing form would want too).
+- Capture: `topup-card--laptop.png`, `topup-card--phone.png` (the Element is masked, the sheet is not)
+- Source: visual review · Component: `src/components/studio/top-up-sheet.tsx` (`CardForm`)
+- Status: open
+
+### Cosmetic
+
+**VT-128 · The studio thread doesn't scroll a late "didn't finish" + Retry bubble into view**
+- Page: a studio session · state: flow user, a turn whose image calls failed · viewports: phone-sm (the Retry chip is cut in half by the composer's edge)
+- What: the thread pins to the bottom on `growthKey` (turn count + the sending/streaming text). The "This one didn't finish" bubble appears later, when the turn's pending count drops to 0, and changes none of those, so it can land partly below the fold.
+- Capture: `image-retry--phone-sm.png`
+- Source: visual review · Component: `src/components/studio/studio-thread.tsx:124-129` (count the retry bubbles, or `missing > 0 && pending === 0` turns, in `growthKey`)
+- Status: open
+
+**VT-129 · The studio composer doesn't grow with a multi-line draft**
+- Page: a studio session · state: rich, a send that failed (the draft is restored) · viewports: phone-sm, phone, laptop, desktop
+- What: the composer's `<Textarea rows={1}>` has `max-h-[160px]` but no auto-grow, so a restored two-line draft shows one line and the top half of the next ("river stones pinning the corners" cut through). The chat composer grows; this one only scrolls. VT-125's sibling.
+- Capture: `send-failed--desktop.png`, `send-failed--phone-sm.png` (the composer)
+- Source: visual review · Component: `src/components/studio/studio-composer.tsx` (the `Textarea`)
+- Status: open
+
+### Recurs (existing IDs and harness notes)
+
+- **H-9 (Stripe's iframe CSP).** Every studio-room capture (50 rows): importing `@stripe/stripe-js` (not `/pure`) injects Stripe.js on module load, so `m.stripe.network`'s frame raises its own `style-src` violations on every room, not just in the card step.
+- **H-27 (targets under an overlay).** `finder-mine` and `finder-community` at every viewport flag a "Try with …" starter link that the open listbox covers.
+- **Item 20 / H-28 (raster noise).** Of 65 captures, 63 were byte-identical across two back-to-back runs. `streaming--phone-sm` and `send-failed--phone-sm` differed by at most 185/255 on 1,117 px: the rich session strip's ✓ count pills (open item 20), plus 2 px of the frozen send spinner on `streaming`.
+- **H-29 · Stripe's test-mode "developer tools" badge.** Once the card step loads Stripe.js, test mode adds a counter badge in its own inline-styled iframe (`title="Stripe developer tools frame"`) that covers the composer's ✦ Top up. Live mode never shows it. The spec removes it with a `MutationObserver` init script; a future billing flow needs the same.
+

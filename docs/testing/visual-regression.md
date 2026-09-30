@@ -934,12 +934,14 @@ npm run test:visual:crawl -- --grep chat-core --no-deps --project=desktop:flows
 
 - **Files.** `tests/visual/flows/<flow>.spec.ts`, one per flow. Each opens with a comment table of state → how it is forced, which is the state inventory; there is no other doc.
 - **Projects.** `<viewport>:flows` (the config's `FLOWS` match) depend on the five crawl projects, and `<viewport>:last` now depends on them too. So in a full run the flows go after the crawl and before `/inbox`. Run alone with `--no-deps`, after global setup's reseed, they see the same seeded unread state. A `--grep <flow>` names no crawl row, so the warm-up warms nothing (0 s). The first capture pays the room's cold compile, and the spec's own `test.setTimeout` covers it.
-- **Output.** `.visual/flows/<flow>/<state>--<viewport>.png` plus `.visual/flows/report.json`, one test.step per state. An unfiltered run rotates `flows/` to `flows-prev/`, the same as the crawl.
+- **Output.** `.visual/flows/<flow>/<state>--<viewport>.png` plus `.visual/flows/report.json`, one test.step per state. An unfiltered run rotates `flows/` to `flows-prev/`, the same as the crawl. A filtered run (`--grep`) overwrites in place, so a two-run byte comparison copies `flows/<flow>/` aside between the runs.
+- **Fake inference answers `studio_turn`** (studio, 2026-09-29). The fake seam's generic prose reply fails the turn's JSON contract, so a fake-backed server could never complete a studio turn. `task-executor.ts` now serves the task's canned JSON from `src/lib/prompts/fake-task-outputs.ts` (shared with the flow playground), unless `CHAR_FAKE_INFERENCE` sets its own `reply=` (which `test:studio` always does).
+- **A shared row a flow moves is restored by that flow.** A funded user's first studio turn claims the free-first-image grant, which moves the `studio-first-free` campaign's total (the admin crawl renders it). The studio spec snapshots the row and restores it after deleting its user, so `seed:visual` has nothing to converge.
 - **`flowCamera(page, flow, viewport)`** (`capture.ts`). Create it before the first `goto`.
   - `shot(state, { settle?, expectFailed? })` runs the crawl's settle (hydration marker, network quiet, images, fonts), machine checks, mask CSS and full-page PNG, with no navigation. Events are those since the previous shot. `expectFailed` drops the failures a state provokes on purpose (an aborted send, a real 402) from check (c), for that shot only.
   - `settle()` does the same wait without the shot. Call it after a `goto` and before typing or clicking. Input that lands before hydration is wiped by it, and a Send button left disabled then hung the whole flow (found in this session).
   - `hold(match, method = "POST")` intercepts in the browser and never answers, which gives the in-flight state. Held requests don't count against network quiet.
-  - `release()` aborts every held request. The failure it causes is usually the next state. Always call it in `finally`.
+  - `release()` aborts every held request and drops every `hold` since the last release (a state may hold two calls at once, as the studio's `queued` + `topup-confirming` do). The failure it causes is usually the next state. Always call it in `finally`.
 - **Image wait cap.** `loadImages` now gives up after 15 s and fails, naming any connected `<img>` still loading. An `<img>` React detaches mid-load fires neither `load` nor `error`, and the uncapped wait could hang a test until its timeout. This applies to the crawl too.
 - **Flow-user setup** (`tests/visual/flows/flow-users.ts`, chat panels): `signInAs` (the user's cookies plus `char_consent`), and `createCharacter` / `newChat` through the real routes. The character carries a flat-colour portrait (VT-120). Import it; never copy it into a spec. A module under `flows/` that isn't `*.spec.ts` is never collected as a test.
 - **Stripe.** Global setup boots the server with `visualStripeWebhookSecret()`, so `fundUser`'s stripe rail can credit. It is undefined, and harmless, when no CLI or key is present.
@@ -2477,3 +2479,47 @@ Harness change made outside the program, at the round boundary after session 7. 
 - The rich hero chat shows "Older scenes are condensed into memory" (VT-037), so every fixture state here carries that strip. It isn't this flow's state.
 - A run of all five viewports for this flow fits one foreground call (about 3 min plus 1 min of setup).
 
+
+### 2026-09-29 · session 8 (studio) — the third flow spec
+
+**Landed.**
+- **`tests/visual/flows/studio.spec.ts`**: 13 states in 3 tests per viewport, 65 captures. The state table is at the top of the spec:
+  - fixture (rich, read-only): `home` (the starters and Recent work), `finder-mine`, `finder-community`, `streaming` (`POST …/turns?stream=1` held), `send-failed` (that POST aborted);
+  - a $0 flow user: `queued` (a real zero-balance turn: ghost tiles, "✦ Top up & generate", the ✦ Top up composer), `topup-pick`, `topup-card` (a real test-mode PaymentIntent, never confirmed; the Payment Element is masked, the sheet is not), `topup-confirming`;
+  - a funded flow user: `first-run` (the opener and the free-portrait CTA), `thread`, `reference` (↪ by hover at desktop, through the lightbox on touch), `image-retry` (every `/api/studio/turns/<turn>/images` aborted → "This one didn't finish" + Retry).
+- **A test seam: fake inference answers `studio_turn`** (§4.4.3). The generic fake reply fails the turn's JSON contract, so a fake-backed server could never complete a studio turn. The canned task outputs moved out of `playground.ts` into `src/lib/prompts/fake-task-outputs.ts` (pure data, no cycle), and `task-executor.ts` serves `studio_turn`'s unless the suite set its own `reply=`. `test:studio` always does, so its behaviour is unchanged.
+- **`data-visual="volatile"` on the Payment Element's wrapper** (`top-up-sheet.tsx`, D7's allowed test attribute): it masks Stripe's iframe and nothing else.
+- **`flowCamera.release()`** now drops every `hold` since the last release. It used to forget all but the last one.
+- **Triage:** filed VT-126 and VT-127 (degraded), VT-128 and VT-129 (cosmetic), and H-29. Open count 7.
+
+**Measured.**
+- Green at all five viewports: 15/15 tests per run, 3.2–3.4 min per run in one foreground call. There were nine runs in all; one failed (see VT-126 below), the rest passed.
+- **Two runs: 63 of 65 PNGs byte-identical.** `streaming--phone-sm` and `send-failed--phone-sm` differed by at most 185/255 on 1,117 px: the rich session strip's ✓ count pills (open item 20), plus 2 px of the frozen send spinner. The first pair of runs differed on 18 captures. Three causes were found and pinned:
+  - the room's default composer chips are seeded by the session ref, so the $0 user's session gets a fixed short id per viewport (`visstudz<a–e>zzz`, a write scoped to that user);
+  - two concurrent renders per turn land in either order, which moved the filmstrip's current ring, so the funded user is set to one image per turn (`PUT /api/settings`);
+  - the tablet finder shots were once taken with the window scrolled to the bottom (the open list makes the page taller), so those two shots scroll it to the top first.
+- Contact sheet: "Flows: 183 captures · 80 flagged". This flow's 60: `console` on every studio-room capture (H-9), `requests` on `topup-card` (Stripe's hCaptcha logo), and `targets` on the finder rows (H-27). There are no overflow or navigation flags.
+- **Fixtures unchanged.** The side-effect check was "unchanged" after every run (except the first, whose "before" still counted the killed attempt's leftover `studzero4` user, which that run then wiped). `.visual/dump.sh` gave 413 rows after the final pair and after a following `seed:visual` ("nothing to create"), differing only in `visual-rich.lastActiveAt`. `test:db-residue` was green on `char_visual` and on the dev database.
+- `npm run typecheck`, `npm run lint`, and vitest over `src/lib/prompts` and `src/components/studio` (240 tests) were clean.
+
+**Money.** Stripe test mode only: **45 top-ups × $2 = $90** in this session (`pm_card_visa`, the funded user in each of 9 runs × 5 viewports), plus 45 unconfirmed $12 PaymentIntents from the card step (nothing charged). The earlier, interrupted attempt at this session (stashed as "visual 8-r3 studio partial") had spent 14 × $2 = $28, so the studio flow's total is $118 across the two attempts. There was no real provider spend (fake inference, fake images).
+
+**Left.** Seven flows remain: ideas/creator, images, community, lists, navigation & shells, auth & onboarding, billing. Open for a fix round: VT-099, VT-120, VT-121, VT-123, VT-124, VT-126, VT-127.
+
+**States I could not pin deterministically, or pinned with a stand-in.**
+- **`topup-confirming`** answers two calls in the browser instead of holding or aborting them. Reaching "confirming" for real needs a card saved by an earlier payment, which a $0 user never made, and typing a card number into the Element is ruled out. So the saved-cards GET returns one test Visa, the intent POST returns `status: "succeeded"`, and `GET /api/billing/balance` is held, so the credit poll never resolves.
+- **`first-run`** pins an order rather than leaving it to chance: the opener POST waits for the session detail's first GET (VT-126). The other order is a real product race, not a capture state.
+
+**Assumptions (decided, not asked).**
+- Flow tags are `studzero<i>` / `studfund<i>`.
+- "A session thread" is the funded user's live thread (`thread`), not a second capture of the rich session, which the crawl already has.
+- The $0 user's free-first-image grant is recorded as spent (a 0/0 `promo_redemption` row for that user), so the room can't fund its queued turn.
+- The funded user's real grant claim moves the shared `studio-first-free` campaign total. The spec snapshots and restores that row (§4.4.3), rather than skipping the claim, because the free-portrait CTA is only reachable this way.
+- The funded user keeps `fundUser`'s default (stripe) rail. No balance is on screen in the studio, so the `direct` rail would render the same and cost nothing: a candidate for 9a, whose repeated runs cost $10 of test money each.
+
+**Discrepancies (code beats docs).** None in the prompt's facts. One naming note: the prompt calls the held-POST state "streaming", but the in-flight state a held POST gives is the "…" bubble, not a partial reply. `streamingReply` fills only as deltas arrive, and a held request sends none.
+
+**Next session must know.**
+- **Colima was down at the start** (the earlier attempt ended with it). `colima start` + `docker compose up -d postgres`; the Langfuse containers came up by themselves and were left alone.
+- `--grep studio.spec`, not `--grep studio`: the latter also selects the crawl's own studio rows.
+- Stripe's test mode adds a "developer tools" badge iframe once Stripe.js loads (H-29). The billing flow will meet it too.

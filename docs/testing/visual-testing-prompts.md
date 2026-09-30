@@ -1446,7 +1446,7 @@ FLOWS (tick the one you finish in THIS list, in visual-testing-prompts.md)
       · the filmstrip with its +N overflow tile;
       · the notice strip with "+N more";
       · the mobile art header.
-- [ ] studio:
+- [x] studio: (2026-09-29)
       · home: the finder opened on "mine" and on "community", the starters,
         Recent work;
       · a session thread;
