@@ -128,11 +128,54 @@ async function expectOk(res: Response, what: string): Promise<void> {
   if (!res.ok) throw new Error(`visual-flow: ${what} failed: ${res.status} ${await res.text()}`);
 }
 
-/** Delete the tag's flow user and everything it owns (the ONE delete list). */
+/** Every row that can point at a character_card (FK or not). A card is the
+ *  flow user's leftover only once none of these does. */
+const CARD_REFS = `
+  SELECT current_card_id FROM character_lineage
+  UNION SELECT card_id FROM character_lineage_history
+  UNION SELECT card_id FROM character_pointer
+  UNION SELECT card_id FROM character_card_label
+  UNION SELECT character_id FROM chat
+  UNION SELECT character_id FROM chat_active
+  UNION SELECT character_id FROM lorebook_character
+  UNION SELECT card_id FROM published_character
+  UNION SELECT card_id FROM published_character_version
+  UNION SELECT character_card_id FROM published_chat
+  UNION SELECT card_id FROM usage_event`;
+
+/** Delete the tag's flow user and everything it owns (the ONE delete list),
+ *  plus the cards and avatars it wrote. Those are content-addressed and shared
+ *  (no user_id, so the wipe can't key on them, and account erasure keeps them
+ *  by design): a creator build writes a fresh card per run, which piled up in
+ *  char_visual. They go only once nothing else references them. */
 export async function deleteFlowUser(tag: string): Promise<void> {
   const { email } = flowIdentity(tag);
-  const { failures } = await withPool((pool) => wipeTestFootprint(pool, { emailLike: email, keepUsers: false }));
-  if (failures.length) throw new Error(`visual-flow: cleanup failed for ${failures.join(", ")}`);
+  await withPool(async (pool) => {
+    const owned = await pool.query<{ card_id: string; avatar_hash: string | null }>(
+      `SELECT card_id, avatar_hash FROM character_card WHERE card_id IN (
+         SELECT l.current_card_id FROM character_lineage l JOIN "user" u ON u.id = l.user_id WHERE u.email = $1
+         UNION SELECT h.card_id FROM character_lineage_history h
+           JOIN character_lineage l ON l.id = h.lineage_id JOIN "user" u ON u.id = l.user_id WHERE u.email = $1
+         UNION SELECT p.card_id FROM character_pointer p JOIN "user" u ON u.id = p.user_id WHERE u.email = $1
+         UNION SELECT c.character_id FROM chat c JOIN "user" u ON u.id = c.user_id WHERE u.email = $1)`,
+      [email],
+    );
+    const { failures } = await wipeTestFootprint(pool, { emailLike: email, keepUsers: false });
+    if (failures.length) throw new Error(`visual-flow: cleanup failed for ${failures.join(", ")}`);
+    const cards = owned.rows.map((r) => r.card_id);
+    const hashes = owned.rows.flatMap((r) => (r.avatar_hash ? [r.avatar_hash] : []));
+    if (!cards.length) return;
+    await pool.query(
+      `DELETE FROM character_card WHERE card_id = ANY($1::text[])
+         AND card_id NOT IN (SELECT r FROM (${CARD_REFS}) refs(r) WHERE r IS NOT NULL)`,
+      [cards],
+    );
+    await pool.query(
+      `DELETE FROM character_avatar WHERE hash = ANY($1::text[])
+         AND hash NOT IN (SELECT avatar_hash FROM character_card WHERE avatar_hash IS NOT NULL)`,
+      [hashes],
+    );
+  });
 }
 
 async function signIn(base: string, email: string): Promise<Pick<FlowUser, "fetch" | "cookieHeader">> {
