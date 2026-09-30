@@ -1467,7 +1467,7 @@ FLOWS (tick the one you finish in THIS list, in visual-testing-prompts.md)
       · a failed section with retry (CHAR_FAKE_BUILD_FAIL);
       · the insufficient-balance state (a $0 flow user);
       · the ideas shelf with a search and a sort applied.
-- [ ] images:
+- [x] images: (2026-09-29)
       · /images with the sort, subject and status URL states;
       · the private viewer /images/<ref>, with the rail, reactions, share
         sheet (both its layouts) and the publish button;

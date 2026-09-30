@@ -29,8 +29,8 @@ section. 6b and 8 append their own sections.
 | empty | 2026-09-28 | 105 | 0 | 3 | 11 | 0 |
 | admin | 2026-09-28 | 135 | 1 | 15 | 10 | 0 |
 | real (6b) | 2026-09-29 | 80 (+30 scrolled) | 1 | 7 | 14 | 1 |
-| flows (8) | 2026-09-29 | 253 (chat core 55, chat panels 63, studio 65, ideas/creator 70) | 0 | 6 | 7 | 6 |
-| **total** | | **1053** | **6** | **54** | **72** | **7** |
+| flows (8) | 2026-09-29 | 344 (chat core 55, chat panels 63, studio 65, ideas/creator 70, images 91) | 0 | 7 | 8 | 7 |
+| **total** | | **1144** | **6** | **55** | **73** | **8** |
 
 The severity columns count every finding ever filed; **open** subtracts the
 fixed and won't-fix ones. Fix round 1 (session 7, 2026-09-28) fixed VT-001,
@@ -79,6 +79,9 @@ The chat-panels flow (session 8, 2026-09-29) filed VT-123 and VT-124
 The studio flow (session 8, 2026-09-29) filed VT-126 and VT-127 (degraded)
 and VT-128 and VT-129 (cosmetic). Open now: **0 broken + 7 degraded = 7**
 (VT-099, VT-120, VT-121, VT-123, VT-124, VT-126, VT-127).
+The images flow (session 8, 2026-09-29) filed VT-133 (degraded) and VT-134
+(cosmetic). Open now: **0 broken + 8 degraded = 8** (VT-099, VT-120, VT-121,
+VT-123, VT-124, VT-126, VT-127, VT-133).
 
 The real-content row counts VT-096…VT-117. Two of them (VT-096, VT-117) are
 fake-visible and were found in this pass, not real-content only. The real row's
@@ -1873,4 +1876,35 @@ Captures: `.visual/flows/ideas-creator/<state>--<viewport>.png`, 70 of them (14 
 
 - **H-2 / H-27 (sticky chrome in a full-page PNG).** `suggestions-arriving` at phone-sm and phone, and `deal-failed` at phone, flag the deck's sticky bar: "Drop all" and "Create from my sentence instead". Both carry `pointer-coarse:min-h-11`. In a full-page capture the bar is drawn at its first-viewport position, over the card buttons (the same captures show the tab bar mid-page), so the targets are measured against cards they never overlap on a real screen. This is not a product fault.
 - **Stand-ins, not findings.** `building` and `painting` show the finished portrait in the sidebar's "YOUR LATEST" tile, because the build under them really finished (the cast read is rewound in the browser; see the spec's table). `section-failed` prints its `FAKE_IMAGE_FAIL` marker in the idea sentence.
+
+## 2026-09-29 · session 8 — flow: images
+
+Captures: `.visual/flows/images/<state>--<viewport>.png`, 91 of them (17 states at every viewport, plus `viewer-sheet` and `lightbox-sheet` below lg). The state inventory is the table at the top of `tests/visual/flows/images.spec.ts`. Machine checks flagged 9 captures: `console` on the five `library-grid` rows (H-9), `targets` on three (see below), and `overflow` on `viewer-react--desktop` (VT-133). No request or navigation flags.
+
+### Degraded
+
+**VT-133 · The reaction palette runs off the right edge of the image rail**
+- Page: `/images/<ref>` (a published image), and very likely the signed-in `/i/<id>` lightbox, which mounts the same rail and bar · state: rich · viewports: desktop (the fine-pointer popover; touch viewports get the bottom sheet)
+- Severity: **degraded** (the palette's last glyph, 😶, sits past the viewport's right edge; reaching it takes a horizontal scroll the page shouldn't have)
+- What: the desktop palette is `absolute bottom-full left-0` on the "+" button. In the 300 px rail the "+" sits after two count pills, about 220 px from the right edge, and the five-glyph palette is wider than that: `scrollWidth` 1495 against a 1440 viewport. Anchoring it to the right (`right-0`) when the button sits in the right half, or clamping it to the rail, fixes it.
+- Capture: `viewer-react--desktop.png` (the page renders 1495 px wide)
+- Source: `overflow` · Component: `src/components/community/reaction-bar.tsx:245-248` (the `role="menu"` popover)
+- Status: open
+
+### Cosmetic
+
+**VT-134 · The image publish modal's preview caption starts with a bare "of"**
+- Page: `/images/<ref>` (an unpublished image) → Publish · state: rich · viewports: all
+- What: the preview beside the thumbnail reads "of Seraphina of the Ninth Archive" (`of {characterName}`), which looks like a word went missing. "Image of …" or just the name would read cleanly. It is a copy change (D7).
+- Capture: `viewer-publish--tablet.png`
+- Source: visual review · Component: `src/components/community/publish-image.tsx:383`
+- Status: open
+
+### Recurs (existing IDs and harness notes)
+
+- **H-9 (Stripe's iframe CSP).** `library-grid` at every viewport: the studio room loads Stripe.js.
+- **H-8 (labelled checkbox).** `viewer-publish` at phone-sm and phone flags the irreversibility modal's "I understand" checkbox, whose `<label>` is the 44 px target.
+- **H-27 (targets under an overlay).** `viewer-share--phone-sm` flags the rail's "View public page →" link behind the share sheet's scrim.
+- **H-2 (fixed chrome in a full-page PNG).** The My images captures at phone widths show the tab bar mid-page, and the portrait modal's scrim covers only the first viewport of `pending`.
+- **H-28 (raster noise).** Of 91 captures, 89 were byte-identical across two runs. `library-grid--laptop` and `library-grid--tablet` differed by at most 2/255 on 1,819 and 74 px, inside the grid's lower thumbnails.
 

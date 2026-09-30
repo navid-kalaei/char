@@ -937,6 +937,7 @@ npm run test:visual:crawl -- --grep chat-core --no-deps --project=desktop:flows
 - **Output.** `.visual/flows/<flow>/<state>--<viewport>.png` plus `.visual/flows/report.json`, one test.step per state. An unfiltered run rotates `flows/` to `flows-prev/`, the same as the crawl. A filtered run (`--grep`) overwrites in place, so a two-run byte comparison copies `flows/<flow>/` aside between the runs.
 - **Fake inference answers `studio_turn`** (studio, 2026-09-29). The fake seam's generic prose reply fails the turn's JSON contract, so a fake-backed server could never complete a studio turn. `task-executor.ts` now serves the task's canned JSON from `src/lib/prompts/fake-task-outputs.ts` (shared with the flow playground), unless `CHAR_FAKE_INFERENCE` sets its own `reply=` (which `test:studio` always does).
 - **A shared row a flow moves is restored by that flow.** A funded user's first studio turn claims the free-first-image grant, which moves the `studio-first-free` campaign's total (the admin crawl renders it). The studio spec snapshots the row and restores it after deleting its user, so `seed:visual` has nothing to converge.
+- **A fixture state may answer a metered call in the browser** (images, 2026-09-29). The images flow's `pending` state runs on visual-rich: the portrait modal's wand (`POST /api/tasks/generations`) and its outcome `PATCH` are answered with `route.fulfill`, and `POST /api/images` is held. The server sees none of them, so the fixture's wallet and run log stay untouched, and no flow user or top-up is needed. Use this only when the state is the UI around the call, not the call's result.
 - **`flowCamera(page, flow, viewport)`** (`capture.ts`). Create it before the first `goto`.
   - `shot(state, { settle?, expectFailed? })` runs the crawl's settle (hydration marker, network quiet, images, fonts), machine checks, mask CSS and full-page PNG, with no navigation. Events are those since the previous shot. `expectFailed` drops the failures a state provokes on purpose (an aborted send, a real 402) from check (c), for that shot only.
   - `settle()` does the same wait without the shot. Call it after a `goto` and before typing or clicking. Input that lands before hydration is wiped by it, and a Send button left disabled then hung the whole flow (found in this session).
@@ -2565,3 +2566,44 @@ Harness change made outside the program, at the round boundary after session 7. 
 **Next session must know.**
 - `deleteFlowUser` is shared: a flow that creates characters leaves no card rows behind now, so the dump comparison can be exact.
 - The flow for images, community and the rest can reuse `rewindCast`'s pattern (`route.fetch` → patch JSON → `route.fulfill`) for any server state that finishes too fast to hold.
+
+### 2026-09-29 · session 8 (images) — the fifth flow spec
+
+**Landed.**
+- **`tests/visual/flows/images.spec.ts`**: 19 states in 4 tests per viewport, 91 captures. Every state runs on visual-rich, read-only. The state table is at the top of the spec:
+  - My images: `images-sort` (the Oldest chip), `images-subject` (the Character select), `images-status` ("Not published"; a reload then re-seeds all three from the URL, asserted), `images-no-match` ("Nothing matches these filters");
+  - the private viewer: `viewer-unpublished`, `viewer-publish` (the irreversibility modal, never confirmed), `viewer-sheet` (below lg: the rail's sheet up), `viewer-react` (the palette: a popover on desktop, a sheet on touch), `viewer-share` (the popover at 744 px and up, the bottom-sheet Modal at phone-sm and phone);
+  - the gallery: `gallery-<sort>` for all six sorts (chip clicks, soft navigations), then `lightbox` (a click on the first tile: the signed-in `/i/<id>` with the gallery's shelf) and `lightbox-sheet` (below lg);
+  - tiles: `library-grid` (the studio filmstrip's "+N" → the library grid) and `pending` (the portrait modal generating, with the wand answered in the browser and `POST /api/images` held; at desktop the sidebar's "YOUR LATEST" leads with its pending tile).
+- A §4.4.3 note: a fixture state may answer a metered call in the browser.
+- **Triage:** filed VT-133 (degraded: the desktop reaction palette overflows the rail's right edge) and VT-134 (cosmetic: the publish modal's caption starts with a bare "of"). The open count is now 8.
+
+**Measured.**
+- Green at all five viewports: 20/20 tests in each of two full runs. Each run was split into two foreground calls: phone-sm/phone/tablet (2.3 min) and laptop/desktop (1.6 min). Two earlier desktop-only runs were used while writing it (the portrait modal's Generate is a tab, not a button).
+- **Two runs: 89 of 91 PNGs byte-identical.** `library-grid--laptop` (1,819 px) and `library-grid--tablet` (74 px) differed by at most 2/255, inside the grid's lower thumbnails (H-28).
+- Contact sheet: "Flows: 344 captures · 92 flagged". This flow's 9: `console` on `library-grid` ×5 (H-9), `targets` ×3 (H-8 and H-27), and `overflow` ×1 (VT-133).
+- **Fixtures unchanged.** The side-effect check read "unchanged" after all six runs. `.visual/dump.sh` gave 409 rows before the session and after the last run, and they differ only in `visual-rich.lastActiveAt`. `seed:visual` said "nothing to create". `test:db-residue` was green on `char_visual` and on the dev database.
+- `npm run typecheck` and `npm run lint` were clean.
+
+**Money.** None. No flow user and no top-up: $0 of Stripe test money. There was no real provider spend either; the only calls that would spend (the wand and the render) never left the browser.
+
+**Left.** Five flows remain: community, lists, navigation & shells, auth & onboarding, billing. Open for a fix round: VT-099, VT-120, VT-121, VT-123, VT-124, VT-126, VT-127, VT-133.
+
+**States I could not pin, or pinned with a stand-in.**
+- **My images' own pending tile** (`pending={inflight}` on its grid) cannot be reached. The in-flight counter is per tab and module-scoped, but every surface that starts a render (chat image mode, the portrait modal) aborts its requests on unmount, and the abort's `finally` drops the counter to 0. So it is always 0 by the time `/images` renders. The flow pins the pending tiles where they do render instead: the portrait modal, and the sidebar's "YOUR LATEST". The grid branch looks like dead UI. It is noted here, not filed, because it isn't a layout fault.
+- **`pending`'s prompt is a stand-in.** The wand's derive is answered in the browser with a fixed sentence, because a real derive is a metered task on the fixture's wallet.
+- **The "+N" tile** is a crawl capture already (the studio session's filmstrip). The flow pins what it opens (`library-grid`). The chat filmstrip's "+N" belongs to chat-panels, and the character hero strip's to community.
+
+**Assumptions (decided, not asked).**
+- Every state runs on visual-rich, not a flow user. None needs real server work: the popovers and modals are opened and closed, never used, and the two calls that would write are held or answered in the browser. That keeps the fixture read-only (proved above) and costs nothing.
+- The "URL states" of `/images` are driven by chip clicks, with the URL asserted after each. A reload then proves the URL re-seeds the state. The crawl already loads `?sort=az` directly.
+- "Both layouts" of the share sheet come from the viewport set: the Modal sheet below 640 px (phone-sm, phone), and the anchored popover at 744 px and up.
+- The lightbox is reached from the last sort clicked (Most commented), so its filmstrip is that shelf.
+- `viewer-sheet` and `lightbox-sheet` are captured below lg only. At lg+ the rail is static, and the crawl already captures it.
+
+**Discrepancies (code beats docs).** None in the prompt's facts. The gallery's "loading more…" row in every `gallery-*` capture is the masonry's auto-reveal sentinel (24 of 26 tiles until the sentinel nears the viewport), and it is stable. It is not an in-flight state.
+
+**Next session must know.**
+- The community flow's "reaction palette open" will meet VT-133 at desktop, if its "+" sits in a right-hand rail.
+- For a fixture-only flow, the side-effect check plus `.visual/dump.sh` is the whole read-only proof. No flow-user teardown is involved.
+
