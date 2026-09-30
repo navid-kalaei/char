@@ -1490,7 +1490,7 @@ FLOWS (tick the one you finish in THIS list, in visual-testing-prompts.md)
       · the /s toolbar: q, sort and time, including no results;
       · /characters sorts;
       · /ideas sorts.
-- [ ] navigation & shells:
+- [x] navigation & shells: (2026-09-29)
       · the guest sidebar;
       · the full sidebar collapsed (char:sidebar-collapsed);
       · the rail with its overlay open;

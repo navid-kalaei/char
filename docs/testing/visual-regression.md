@@ -2695,3 +2695,40 @@ Harness change made outside the program, at the round boundary after session 7. 
 - If a state's view lives in the URL, prefer one test per state (§4.4.3). It is also simpler to debug: a failure names the state.
 - Rich's `/chats` holds 2 conversations and 1 draft, and nothing archived. A flow that needs an archived chat has to create one on a flow user.
 
+
+### 2026-09-29 · session 8 (navigation & shells) — the eighth flow spec
+
+**Landed.**
+- **`tests/visual/flows/navigation-shells.spec.ts`**: 11 states and 39 captures, one test per state. Every state runs read-only on a persistent fixture: guest, or visual-rich. The state table is at the top of the spec:
+  - guest: `guest-more` (<lg: the tab bar's More → the guest sheet), `guest-collapsed` (lg+: `char:sidebar-collapsed=1` via addInitScript → the guest rail with its Sign in icon), `not-found` (`/u/<no such handle>` → `src/app/not-found.tsx` in the guest shell);
+  - rich on `/chats`: `collapsed` and `collapsed-account` (lg+: the same flag, then the rail's avatar → the account menu anchored above it), `account-menu` (all: the sidebar's at lg+, the mobile header's below), `more-sheet` (<lg);
+  - rich elsewhere: `rail-overlay` (lg+: the chat room's forced rail → "Open navigation"), `dialog-over-sheet` (Discover → the card → the intercepted /c overlay → "Share this character": the share popover or bottom-sheet Modal over the route overlay, asserted topmost with `elementFromPoint`), `dialog-escape` (ONE Escape: the share closes and the overlay stays), `not-found-signed-in` (an unmatched route → the same 404 in the full shell).
+- **Triage:** nothing new filed. Three by-design observations are recorded in the triage doc's section for this flow. The open count is unchanged at 9.
+
+**Measured.**
+- Green at all five viewports: 34 passed and 16 skipped per run (the viewport-gated states), 2.2 min per full run in one foreground call. There was one desktop-only run before them.
+- **Two runs: all 39 PNGs byte-identical.**
+- Contact sheet: "Flows: 506 captures · 105 flagged". This flow adds 39 captures and no flags.
+- **Fixtures unchanged.** The side-effect check read "unchanged" after every run. `.visual/dump.sh` gave 409 rows before the session and after the final run, differing only in `visual-rich.lastActiveAt`. A following `seed:visual` said "nothing to create". `test:db-residue` was green on `char_visual` and on the dev database.
+- `npm run typecheck` and `npm run lint` were clean.
+
+**Money.** None: no flow user and no top-up, so $0 of Stripe test money. No real provider spend.
+
+**Left.** Two flows remain: auth & onboarding, billing. Open for a fix round: VT-099, VT-120, VT-121, VT-123, VT-124, VT-126, VT-127, VT-133, VT-135.
+
+**States I could not pin deterministically.** None. Every state is a click or a localStorage flag over seeded rows.
+
+**Assumptions (decided, not asked).**
+- "The guest sidebar" is pinned as the two states no crawl reaches: the guest More sheet below lg, and the guest rail collapsed at lg+. The expanded guest sidebar is already in every guest crawl capture at laptop and desktop.
+- "A dialog opened over an open sheet" is the share dialog inside the Discover → /c route overlay. That is the case the z-ladder (`z-overlay` < `z-dialog`) and the dialog stack were built for, and rich, the character's author, can open Share without writing anything. The Remix/Report dialogs that exposed the original bug need a non-owner (a flow user), and the community flow already pins them on the /c page.
+- The rail overlay, the collapsed sidebar and the collapsed account menu are lg+ only (below lg the rail renders no chrome, and the full shell shows the mobile header). The More sheets are below lg only.
+- The More sheets, the rail overlay and the dialog states are viewport shots: they are fixed layers, and a full-page PNG would paint them over the first viewport only (H-2) and drop touch (H-21).
+- The guest 404 goes through a public prefix (`/u/…`), because a mistyped non-public path 307s a guest to `/login` in `proxy.ts`. The 404 document is passed as `expectFailed`, since it is the state.
+- `COLLAPSE_KEY` is hand-typed in the spec. The source constant sits in a client module a spec can't import, and a wrong key fails the spec's "Expand sidebar" assertion.
+
+**Discrepancies (code beats docs).**
+- CLAUDE.md rule 17 says Escape goes through `lib/hooks/dialog-stack` and never a new `document` keydown listener. But `app-nav.tsx` still owns three: the account menu, the More sheet and the rail overlay each add their own. Today that is harmless, because none of the three can open a dialog-stack layer over itself. It is not a layout fault, so it is noted here, not filed in triage.
+
+**Next session must know.**
+- The app-wide 404 has no crawl row (capture() throws on a 4xx). This flow owns it.
+- Opening the account menu or the More sheet writes nothing, and Sign out is never clicked, so shell states can run on the persistent fixtures.

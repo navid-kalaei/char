@@ -87,6 +87,8 @@ The community flow (session 8, 2026-09-29) filed VT-135 (degraded) and VT-136
 VT-123, VT-124, VT-126, VT-127, VT-133, VT-135).
 The lists flow (session 8, 2026-09-29) filed VT-137 (cosmetic). The open count
 is unchanged at 9.
+The navigation & shells flow (session 8, 2026-09-29) filed nothing. The open
+count is unchanged at 9.
 
 The real-content row counts VT-096…VT-117. Two of them (VT-096, VT-117) are
 fake-visible and were found in this pass, not real-content only. The real row's
@@ -1962,4 +1964,17 @@ Captures: `.visual/flows/lists/<state>--<viewport>.png`, 65 of them (13 states a
 
 - **H-21 (touch emulation dropped by a full-page capture).** The first version of this spec chained the states in three tests. At the touch viewports, each test's first shot was 42 device px taller than the rest (2,604 vs 2,562 at phone-sm): the later shots rendered and were checked in mouse mode. The spec now gives every state its own test, loading the URL the previous state left, so each capture's checks run in touch mode, as in the crawl. The PNGs still paint the mouse layout (H-21's own limit).
 - **H-2 (fixed chrome in a full-page PNG).** The mobile tab bar paints mid-page, above the footer, at phone-sm, phone and tablet.
+
+## 2026-09-29 · session 8 — flow: navigation & shells
+
+Captures: `.visual/flows/navigation-shells/<state>--<viewport>.png`, 39 of them (11 states; the sidebar states are lg+ only, the More sheets below lg only, the rest at every viewport). The state inventory is the table at the top of `tests/visual/flows/navigation-shells.spec.ts`. Every state is its own test, and the sheet, rail-overlay and dialog states are viewport shots, so every machine check ran under touch emulation. The machine checks flagged nothing: no console, overflow, request, target or navigation flags.
+
+No new findings. Reviewed and judged by design:
+- The rail overlay at laptop (820 px tall) has no "YOUR LATEST" card while desktop (900 px) has one: the card is `[@media(min-height:56rem)]:flex` on purpose.
+- The rail overlay floats over the chat room with no scrim; it closes on an outside click or Escape.
+- The More sheets have no Discord row: `SocialIconLink` renders nothing without an invite URL, and the visual env sets none. The sidebar agrees.
+
+### Recurs (existing IDs and harness notes)
+
+- **H-2 (fixed chrome in a full-page PNG).** `not-found` at phone-sm, phone and tablet paints the tab bar mid-page, above the guest footer.
 
