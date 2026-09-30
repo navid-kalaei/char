@@ -88,6 +88,21 @@ Decided 2026-09-27.
   - The reviewer may answer questions that fall inside the prompt's scope and these decisions.
   - It escalates only D12 questions.
 
+- **D17 · Session 9a runs on an x86 Linux server (owner decision, 2026-09-30).**
+  - The first 9a execution hit the orchestrator's 8 h timeout on the 16 GB Mac and never committed. Its gate work, everything except the baselines, is committed as a WIP commit: resume from it. Don't re-plan it from scratch.
+  - Scope: the **full gate**, every crawl row and flow at all five viewports. The arm64 baselines generated on the Mac were discarded on purpose: regenerate every baseline on this x86_64 host, so they match an x86 CI runner.
+  - The host has 16 vCPUs and 30 GB of RAM, with native Docker (no Colima). Use `--workers` above 1 and measure where it stops helping (2, 3, 4…). Stop raising it if memory or flakes rise.
+  - **Benchmark it (owner request).** Record in §6/§7 and the Session log:
+    - wall time and warm-up time per gate run, at each worker count tried;
+    - captures per minute;
+    - peak memory of the visual `next-server` and of the browser container;
+    - the flake count per run.
+  - `next.config.mjs` now turns Turbopack's filesystem cache off for the visual server (`turbopackFileSystemCacheForDev: false`). Writing that cache stalled requests for up to 85 s, which is what hung the Mac's warm-ups. Say whether the stalls are gone.
+  - Known open flakes from the Mac runs (fix their waits, don't mask the pages):
+    - `community` overlay and character page (the `/og/c/…` request never settles);
+    - `ideas-creator` funded (the `?watch=1` poller);
+    - `auth-onboarding` onboarding-dob.
+
 ## Answers to escalated questions
 
 When the orchestrator stops with a blocked session, it prints the questions. Answer them under a heading with that session's id, e.g. `### 4b`, then start the orchestrator again. It resumes the same session with your answer.
