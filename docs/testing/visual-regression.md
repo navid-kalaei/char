@@ -949,6 +949,8 @@ npm run test:visual:crawl -- --grep chat-core --no-deps --project=desktop:flows
   - the global teardown's side-effect snapshot was unchanged after every flow run (flow users are wiped in each test's `finally`, which takes their ledger, usage, sessions and analytics rows with them);
   - `.visual/dump.sh` gave the same 412 rows after run 1, after run 2, and after a following `npm run seed:visual` ("nothing to create"), apart from `visual-rich.lastActiveAt`, which is §5's presence column that every signed-in request touches;
   - `test:db-residue` was green on both `char_visual` and the dev database.
+- **`deleteFlowUser` also removes the user's cards and avatars** (ideas/creator, 2026-09-29). `character_card` and `character_avatar` are content-addressed and shared, with no `user_id`, so `wipeTestFootprint` can't key on them, and account erasure keeps them by design. A creator build writes a new card every run, so 30 cards and 15 avatars piled up in `char_visual` across the first runs of that flow. The teardown now collects the cards the user's lineages, history, pointers and chats point at before the wipe. After the wipe it deletes the ones nothing else references (`CARD_REFS` in `visual-flow.ts` lists every column that can), then the avatars no remaining card uses.
+- **In-flight server state a flow can't hold is answered in the browser from the real read.** A build runs server-side and finishes in seconds under the fakes, and `CHAR_FAKE_BUILD_FAIL` / `CHAR_FAKE_IMAGE_DELAY_MS` are env knobs of the ONE shared server. So the ideas/creator spec runs the build to completion for real, then answers the cast page's `GET …?watch=1` with that real payload, its member rewound to mid-build. A failed section comes from a real failure instead: an idea sentence carrying `FAKE_IMAGE_FAIL` fails the portrait.
 
 ### 4.5 What is *not* faked
 
@@ -2523,3 +2525,43 @@ Harness change made outside the program, at the round boundary after session 7. 
 - **Colima was down at the start** (the earlier attempt ended with it). `colima start` + `docker compose up -d postgres`; the Langfuse containers came up by themselves and were left alone.
 - `--grep studio.spec`, not `--grep studio`: the latter also selects the crawl's own studio rows.
 - Stripe's test mode adds a "developer tools" badge iframe once Stripe.js loads (H-29). The billing flow will meet it too.
+
+### 2026-09-29 · session 8 (ideas / creator) — the fourth flow spec
+
+**Landed.**
+- **`tests/visual/flows/ideas-creator.spec.ts`**: 14 states in 2 tests per viewport (a $0 flow user and a funded flow user), 70 captures. The state table is at the top of the spec:
+  - $0 user: `spark` (the "Try:" chips), `spark-chip` (a chip fills the box), `insufficient` (a real deal 402), `insufficient-build` (a real build 402);
+  - funded user: `suggestions` (a real 6-card fake deal), `suggestions-arriving` (`POST …/deal` held: six "writing…" cards), `deal-failed` (that POST aborted), `building` and `painting` (the cast read rewound in the browser, see below), `ready`, `ready-expanded` ("read more"), `section-failed` (a real portrait failure, "The portrait didn't render." + Retry), `shelf-search` (`?sort=opened` plus a search), `shelf-no-match`.
+- **`deleteFlowUser` now removes the flow user's content-addressed cards and avatars** once nothing else references them (§4.4.3). This fixed a real leak: the first runs of this flow left 30 `character_card` and 15 `character_avatar` rows in `char_visual`. They were removed by id (only this session's, taken from the dump diff) under the same "unreferenced" guard. The other three flows now clean up after themselves too. Their next desktop run swept 4 older leftovers that it recreated byte-for-byte (content-addressed ids).
+- **Triage:** filed VT-130, VT-131 and VT-132 (all cosmetic). The counts table was brought up to date for the chat-panels and studio flows too. The open count is unchanged at 7.
+
+**Measured.**
+- Green at all five viewports: 10/10 tests in each of three full runs (3.1–3.2 min per run in one foreground call), plus four partial runs while writing it.
+- **Three runs: all 70 PNGs byte-identical** (run 1 against run 2, and run 1 against run 3, which ran after the teardown change).
+- Contact sheet: "Flows: 253 captures · 83 flagged". This flow's 3 are the sticky deck bar's `targets` (H-2/H-27, see the triage section).
+- **Fixtures unchanged.** The side-effect check read "unchanged" after every run. `.visual/dump.sh` gave 413 rows before the session, after the leftover cleanup, and after run 3, all identical. `seed:visual` said "nothing to create". After the chat-core/chat-panels/studio desktop re-run, the dump gave 409: the 4 swept older leftovers, and `visual-rich.lastActiveAt`. `test:db-residue` was green on `char_visual` and on the dev database.
+- `npm run typecheck`, `npm run lint` and `npm run test:visual-flow` (9 passed) were clean.
+
+**Money.** Stripe test mode only: **23 top-ups × $2 = $46** (`pm_card_visa`, the exact-amount path). That was 20 for this flow's funded test (runs of 1, 1, 3, 5, 5 and 5 viewports), plus 3 for the chat-core, chat-panels and studio desktop re-run that checked the teardown change. The $0 user's deal and build 402'd, so nothing was charged. There was no real provider spend (fake inference, fake images).
+
+**Left.** Six flows remain: images, community, lists, navigation & shells, auth & onboarding, billing. Open for a fix round: VT-099, VT-120, VT-121, VT-123, VT-124, VT-126, VT-127.
+
+**States I could not pin deterministically, or pinned with a stand-in.**
+- **`building` and `painting`** are stand-ins. A build is server work that finishes in seconds under the fakes, and nothing per-user can hold it mid-flight: `CHAR_FAKE_BUILD_FAIL` and `CHAR_FAKE_IMAGE_DELAY_MS` are env knobs of the one shared visual server, and the fake portrait's `FAKE_IMAGE_PENDING` path is finished by the 5 s sweeper. So the build runs for real to `ready`, and the cast page's `GET …?watch=1` is answered in the browser from the real read with its member rewound (status draft, charge held, no avatar, the sections set). The card, strip and painting slot all render from that payload. The sidebar's "YOUR LATEST" still shows the finished portrait.
+- **"A failed section with retry"** is the portrait section, failed for real with an idea-text marker. A text section can only be failed by `CHAR_FAKE_BUILD_FAIL` on the shared server, which would fail every build in the run, including the one `ready` needs. The failure block is the same `SectionFailed` component either way.
+- **Suggestion order** is pinned: the deal's cards land in parallel and the deck sorts by `created_at`, so the flow rewrites the user's own suggestions' `created_at` by their fake index.
+
+**Assumptions (decided, not asked).**
+- Flow tags are `ideazero<i>` / `ideafund<i>`.
+- The shelf states run on the funded user's two ideas, not visual-rich's one: a search that filters rows needs more than one row. The crawl already captures rich's shelf and `?sort=cast`.
+- The spark chips come from the seeded example ideas (visual-rich's published idea comes first), then the fallback list. That is deterministic, so no stand-in was needed.
+- The funded user is funded with $2 through the stripe rail (the default), because the balance is on screen in the sidebar.
+- The older orphan cards the other flows didn't recreate ("Verra Solenne", "Marisol Ache" and others, from earlier sessions) were left in place. They reference no user and are outside this flow's footprint.
+
+**Discrepancies (code beats docs).**
+- The prompt's "a failed section with retry (CHAR_FAKE_BUILD_FAIL)": that knob is server-wide, so this flow uses the portrait failure instead (above).
+- The 402 UI's button reads "Top up", not "Add funds" (chat's wording).
+
+**Next session must know.**
+- `deleteFlowUser` is shared: a flow that creates characters leaves no card rows behind now, so the dump comparison can be exact.
+- The flow for images, community and the rest can reuse `rewindCast`'s pattern (`route.fetch` → patch JSON → `route.fulfill`) for any server state that finishes too fast to hold.

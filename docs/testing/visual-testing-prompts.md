@@ -1457,7 +1457,7 @@ FLOWS (tick the one you finish in THIS list, in visual-testing-prompts.md)
         Element is an iframe: mask its inside only, never the sheet.
       · the reference / img2img attach state;
       · the image retry chip: abort the /api/studio/turns/<turn>/images call.
-- [ ] ideas / creator:
+- [x] ideas / creator: (2026-09-29)
       · the spark page with its "Try:" chips;
       · suggestions arriving: hold POST /api/ideas/<ref>/deal;
       · the cast page waiting states (CHAR_FAKE_IMAGE_DELAY_MS, or hold the

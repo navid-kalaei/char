@@ -29,8 +29,8 @@ section. 6b and 8 append their own sections.
 | empty | 2026-09-28 | 105 | 0 | 3 | 11 | 0 |
 | admin | 2026-09-28 | 135 | 1 | 15 | 10 | 0 |
 | real (6b) | 2026-09-29 | 80 (+30 scrolled) | 1 | 7 | 14 | 1 |
-| flows (8) | 2026-09-29 | 118 (chat core 55, chat panels 63) | 0 | 4 | 2 | 4 |
-| **total** | | **918** | **6** | **52** | **67** | **5** |
+| flows (8) | 2026-09-29 | 253 (chat core 55, chat panels 63, studio 65, ideas/creator 70) | 0 | 6 | 7 | 6 |
+| **total** | | **1053** | **6** | **54** | **72** | **7** |
 
 The severity columns count every finding ever filed; **open** subtracts the
 fixed and won't-fix ones. Fix round 1 (session 7, 2026-09-28) fixed VT-001,
@@ -68,6 +68,11 @@ Session 8's chat-core flow (2026-09-29) pinned VT-099. It was always open
 (degraded), but it sat outside the open column while it waited for a capture;
 it is counted now. The flow also filed VT-120 and VT-121 (degraded) and VT-122
 (cosmetic). Open now: **0 broken + 3 degraded = 3** (VT-099, VT-120, VT-121).
+The chat-panels flow filed VT-123 and VT-124 (degraded) and VT-125 (cosmetic);
+the studio flow filed VT-126 and VT-127 (degraded) and VT-128 and VT-129
+(cosmetic). The ideas/creator flow (2026-09-29) filed VT-130, VT-131 and VT-132,
+all cosmetic. Open now: **0 broken + 7 degraded = 7** (VT-099, VT-120, VT-121,
+VT-123, VT-124, VT-126, VT-127).
 The chat-panels flow (session 8, 2026-09-29) filed VT-123 and VT-124
 (degraded) and VT-125 (cosmetic). Open now: **0 broken + 5 degraded = 5**
 (VT-099, VT-120, VT-121, VT-123, VT-124).
@@ -1836,4 +1841,36 @@ Captures: `.visual/flows/studio/<state>--<viewport>.png`, 65 of them (13 states 
 - **H-27 (targets under an overlay).** `finder-mine` and `finder-community` at every viewport flag a "Try with …" starter link that the open listbox covers.
 - **Item 20 / H-28 (raster noise).** Of 65 captures, 63 were byte-identical across two back-to-back runs. `streaming--phone-sm` and `send-failed--phone-sm` differed by at most 185/255 on 1,117 px: the rich session strip's ✓ count pills (open item 20), plus 2 px of the frozen send spinner on `streaming`.
 - **H-29 · Stripe's test-mode "developer tools" badge.** Once the card step loads Stripe.js, test mode adds a counter badge in its own inline-styled iframe (`title="Stripe developer tools frame"`) that covers the composer's ✦ Top up. Live mode never shows it. The spec removes it with a `MutationObserver` init script; a future billing flow needs the same.
+
+## 2026-09-29 · session 8 — flow: ideas / creator
+
+Captures: `.visual/flows/ideas-creator/<state>--<viewport>.png`, 70 of them (14 states × 5 viewports). The state inventory is the table at the top of `tests/visual/flows/ideas-creator.spec.ts`. Machine checks flagged 3 captures, all `targets` (see below). No console, overflow, request or navigation flags. The deliberate 402s and the aborted deal are dropped per shot by `expectFailed`. No broken or degraded finding.
+
+### Cosmetic
+
+**VT-130 · The deal's network-failure notice says "not charged" twice**
+- Page: `/ideas/<ref>` · state: a deal whose POST never reaches the server · viewports: all
+- What: the notice reads "Couldn't reach the server — nothing was charged. You were not charged." `creatorNotice`'s fallback message already carries "nothing was charged", and `GenerationFailed` appends its own green "You were not charged." Changing either string is a copy change (D7).
+- Capture: `deal-failed--desktop.png`
+- Source: visual review · Component: `src/app/(app)/ideas/creator-states.tsx` (`creatorNotice`'s fallback), `src/components/images/image-states.tsx:54-57`
+- Status: open
+
+**VT-131 · The deal's 402 quotes a four-decimal hold next to "under $0.01 each"**
+- Page: `/ideas/new` · state: a $0 user presses "See 6 suggestions first" · viewports: all
+- What: the notice says "1 suggestion needs $0.0455 — you have $0.00", a few lines under "Suggestions are short pitches, under $0.01 each" and a button priced "~$0.04" for six. The figure is the server's one-card hold (`requiredMicro`, by design), printed by `usdFromMicro` at four decimals. It reads as a contradiction: one card "needs" more than six cost. The wording or the rounding is a copy decision (D7).
+- Capture: `insufficient--phone-sm.png`, `insufficient--desktop.png`
+- Source: visual review · Component: `InsufficientBalance` in `src/components/images/image-states.tsx`, fed by `requiredMicroOf` in `creator-suggestions.tsx` / `creator-spark.tsx`
+- Status: open
+
+**VT-132 · The deck bar's price is green on the primary blue**
+- Page: `/ideas/<ref>` · state: a deck with picks · viewports: all
+- What: "Create 6 characters · ~$0.47 →" prints the estimate in `text-success` directly on `bg-primary`, green on blue with low contrast. Spark's "Or create this character" button puts its price in a dark chip, which reads fine. The deck bar should match it.
+- Capture: `suggestions--tablet.png`, `deal-failed--desktop.png`
+- Source: visual review · Component: `src/app/(app)/ideas/creator-suggestions.tsx:478` (`RoughPrice` inside the primary button)
+- Status: open
+
+### Recurs (existing IDs and harness notes)
+
+- **H-2 / H-27 (sticky chrome in a full-page PNG).** `suggestions-arriving` at phone-sm and phone, and `deal-failed` at phone, flag the deck's sticky bar: "Drop all" and "Create from my sentence instead". Both carry `pointer-coarse:min-h-11`. In a full-page capture the bar is drawn at its first-viewport position, over the card buttons (the same captures show the tab bar mid-page), so the targets are measured against cards they never overlap on a real screen. This is not a product fault.
+- **Stand-ins, not findings.** `building` and `painting` show the finished portrait in the sidebar's "YOUR LATEST" tile, because the build under them really finished (the cast read is rewound in the browser; see the spec's table). `section-failed` prints its `FAKE_IMAGE_FAIL` marker in the idea sentence.
 
