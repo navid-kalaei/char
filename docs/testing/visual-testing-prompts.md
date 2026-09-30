@@ -1498,7 +1498,7 @@ FLOWS (tick the one you finish in THIS list, in visual-testing-prompts.md)
       · the account menu;
       · a dialog opened over an open sheet: the z-ladder and dialog-stack case;
       · the app-wide 404.
-- [ ] auth & onboarding:
+- [x] auth & onboarding: (2026-09-29)
       · login and signup, each submitted with errors;
       · forgot / reset password;
       · /two-factor: the challenge and a wrong-code error (a fresh admin

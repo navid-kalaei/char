@@ -89,6 +89,8 @@ The lists flow (session 8, 2026-09-29) filed VT-137 (cosmetic). The open count
 is unchanged at 9.
 The navigation & shells flow (session 8, 2026-09-29) filed nothing. The open
 count is unchanged at 9.
+The auth & onboarding flow (session 8, 2026-09-29) filed VT-138 (cosmetic). The
+open count is unchanged at 9.
 
 The real-content row counts VT-096…VT-117. Two of them (VT-096, VT-117) are
 fake-visible and were found in this pass, not real-content only. The real row's
@@ -1977,4 +1979,22 @@ No new findings. Reviewed and judged by design:
 ### Recurs (existing IDs and harness notes)
 
 - **H-2 (fixed chrome in a full-page PNG).** `not-found` at phone-sm, phone and tablet paints the tab bar mid-page, above the guest footer.
+
+## 2026-09-29 · session 8 — flow: auth & onboarding
+
+Captures: `.visual/flows/auth-onboarding/<state>--<viewport>.png`, 70 of them (14 states at every viewport). The state inventory is the table at the top of `tests/visual/flows/auth-onboarding.spec.ts`. Every state is its own test, and the consent modal is a viewport shot, so every machine check ran under touch emulation. The machine checks flagged nothing: no console, overflow, request, target or navigation flags.
+
+### Cosmetic
+
+**VT-138 · The onboarding "Day" select clips its placeholder at phone-sm**
+- Page: `/onboarding` (the date-of-birth step) · state: a signed-in, not-onboarded user · viewport: phone-sm
+- What: the three selects share `grid-cols-[1.4fr_0.8fr_1fr]`. At 360 px the Day column is too narrow for "Day" plus the chevron, so it reads "Da" with the "y" cut under the chevron. Phone (430) and up fit. A wider Day track (or `1fr_auto_1fr` with a min width), or less right padding on this select, fixes it.
+- Capture: `onboarding-dob--phone-sm.png`
+- Source: visual review · Component: `src/app/onboarding/onboarding-form.tsx` (the `dob-day` Select in the date grid)
+- Status: open
+
+Reviewed and judged by design:
+- The consent modal at phone-sm is taller than the viewport, so its "By entering…" line sits below the fold. The overlay is `overflow-y-auto` and scrolls.
+- `/two-factor` shows the full guest footer, and `/onboarding` the signed-in micro-footer: `AppFooter` keys on `signedIn`, and a two-factor-pending visitor has no session yet.
+- The signed-in micro-footer on `/onboarding` keeps its 72 px tab-bar clearance below lg, although the page has no tab bar. That is `app-footer.tsx`'s documented trade-off ("over-reserving costs invisible blank space").
 

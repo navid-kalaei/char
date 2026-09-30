@@ -959,6 +959,8 @@ npm run test:visual:crawl -- --grep chat-core --no-deps --project=desktop:flows
 - **One test per state keeps touch for the machine checks** (lists, 2026-09-29). When a state's view state lives in the URL, give it its own test: load the URL the previous state left, make the one interaction, shoot. A fresh page per state means no earlier full-page capture has dropped touch emulation (H-21), so every capture's machine checks run in touch mode, as the crawl's do. Chained in one test, the lists flow's later shots at touch viewports rendered 42 device px shorter than its first, because they laid out in mouse mode.
 - **The direct funding rail doesn't load inside a Playwright spec.** `fundUser(…, { rail: "direct" })` imports `src/lib/billing/wallet.ts`, whose `@/` imports only `scripts/ts-register.mjs` resolves ("Cannot find module '@/db/index'"). Specs therefore fund through the stripe rail, which needs the Stripe CLI. 9b's CI has no CLI, so a funded flow fails there until this is solved (an in-process credit from global setup, or a small route-free credit helper without `@/` imports).
 
+- **A sign-in hand-off is done over HTTP, not through the form** (auth & onboarding, 2026-09-29). The login form ends in a hard `window.location` (to `/two-factor`) or a soft `router.push` that a gate redirects. Both left a request the tracker never saw end: a `get-session` cut by the navigation, or `?_rsc` bodies the router abandoned. Network quiet then timed out on some runs, not others. The spec signs in with `page.request.post("/api/auth/sign-in/email", { headers: { Origin } })`, which puts the cookies in the page's context, then `goto`s the page the hand-off would land on. The forms are still captured, submitted with errors. A new document does not clear the camera's pending set, so a leaked request stays pending for the rest of the test.
+
 ### 4.5 What is *not* faked
 
 Postgres is real, the HTTP routes are real, the billing ledger is real. The
@@ -2732,3 +2734,46 @@ Harness change made outside the program, at the round boundary after session 7. 
 **Next session must know.**
 - The app-wide 404 has no crawl row (capture() throws on a 4xx). This flow owns it.
 - Opening the account menu or the More sheet writes nothing, and Sign out is never clicked, so shell states can run on the persistent fixtures.
+
+
+### 2026-09-29 · session 8 (auth & onboarding) — the ninth flow spec
+
+**Landed.**
+- **`tests/visual/flows/auth-onboarding.spec.ts`**: 14 states, one test each per viewport, 70 captures. The state table is at the top of the spec:
+  - guest, real requests that write nothing: `login-error` (an address with no account → "Invalid email or password"), `signup-error` (visual-rich's address → "User already exists…"), `forgot-sent` (no account, so no mail → the neutral panel), `reset-mismatch` (client-side), `reset-invalid-token` (a bogus token → the real 400);
+  - visual-admin, a real password sign-in that stops at the challenge: `two-factor` (the code box focused) and `two-factor-error` (a code outside the current ±1 TOTP windows → "Invalid code");
+  - a not-onboarded flow user: `onboarding-dob` (then filled and continued, asserting the handle step follows), and the four handle states `handle-checking` (the GET held), `handle-available`, `handle-unavailable` (`visualrich`, with its suggestion chips; Confirm disabled) and `handle-uncheckable` (the GET aborted; Confirm asserted ENABLED, rule 13);
+  - `consent` (a context with no cookies at all → the root layout's modal, a viewport shot);
+  - `eighteen-plus` (a flow user with a stored minor birthdate signs in, opens `/chats`, and its layout's `isMinor` gate redirects).
+- A §4.4.3 note: sign-in hand-offs go over HTTP, because the form's navigation leaks requests the tracker never sees end.
+- **Triage:** filed VT-138 (cosmetic: the onboarding "Day" select clips at phone-sm). The open count is unchanged at 9.
+
+**Measured.**
+- Green at all five viewports: 70/70 tests in each of two full runs (3.7 and 3.8 min, each in one foreground call). Before them there were three desktop-only runs while writing it: the first two failed on locators and then on the two flaky sign-in hand-offs above.
+- **Two runs: all 70 PNGs byte-identical.**
+- Contact sheet: "Flows: 576 captures · 105 flagged". This flow adds 70 captures and no flags.
+- **Fixtures unchanged.** The side-effect check read "unchanged" after every run. `.visual/dump.sh` gave 409 rows before the session and after the final run, with no difference at all (not even `lastActiveAt`: no fixture completed a sign-in). A following `seed:visual` said "nothing to create", and the dump after it was identical too. No `visual-flow-*` user was left. `test:db-residue` was green on `char_visual` and on the dev database. The admin's challenges leave `2fa-*` rows in `verification`, which expire after 10 minutes and which the dump excludes as sign-in state.
+- `npm run typecheck` and `npm run lint` were clean.
+
+**Money.** None: the flow users are never funded, so $0 of Stripe test money. No real provider spend (nothing here calls a provider).
+
+**Left.** One flow remains: billing. Open for a fix round: VT-099, VT-120, VT-121, VT-123, VT-124, VT-126, VT-127, VT-133, VT-135.
+
+**States I could not pin deterministically, or pinned with a stand-in.**
+- **The form's own sign-in hand-offs.** For `two-factor` and `eighteen-plus`, the sign-in goes over HTTP on the page's context instead of through the login form. The form's hard or soft navigation leaked a request that never ended, so settling flaked (the §4.4.3 note). The pages captured are the ones the hand-off lands on.
+- **`two-factor-error`'s code is "000000"** unless that happens to be one of the three valid codes (about 1 in 333,000), in which case it is "000001" and the PNG differs. That is accepted.
+
+**Assumptions (decided, not asked).**
+- Each form's error state is one server-side refusal: the error class a real user hits. Native `required`/`minLength` validation is a browser bubble, which a screenshot doesn't paint.
+- The login error uses an address with no account, not a fixture's wrong password, so no fixture's sign-in path is touched. The signup error has to use a taken address: visual-rich's. The duplicate check writes nothing.
+- The admin's challenge is reached by a real password sign-in, as the prompt says. Better Auth deletes the half-made session, so the side-effect snapshot's `sessions` stays unchanged, and no session is ever issued to the fixture.
+- The minor's birthdate is set directly on the throwaway row. `validateBirthdate` guards every write path, so no route can store a minor (that is the invariant). The crawl already captures `/eighteen-plus` itself, so this flow pins the gate redirect into it.
+- The onboarding states run on flow users tagged `authonb<i>` and `authmin<i>` (i = viewport index), so the display name on screen is per viewport ("Flow Authonb0"…). Each test creates and wipes its own user. The handle tests post the date of birth through `/api/onboarding` (the route the form calls), so they start at the handle step.
+- `handle-checking` is left in flight and released (aborted) in `finally`. `handle-uncheckable` aborts on its own route, so each state has its own fresh test.
+
+**Discrepancies (code beats docs).** None in the prompt's facts. One note: the `CardTitle` on every auth page is a `div`, not a heading, so a spec finds titles by text.
+
+**Next session must know.**
+- If a flow needs a signed-in context mid-test, sign in over HTTP (`page.request.post` with an `Origin` header), not through the form (§4.4.3).
+- `getByRole("alert")` also matches Next's empty route announcer. Filter it on text.
+
