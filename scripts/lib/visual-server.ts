@@ -289,6 +289,13 @@ export function visualEnv(
     CHAR_VISUAL_SERVER: "1", // next.config.mjs → devIndicators: false (no "N" badge)
     CHAR_BLOB_DIR: VISUAL_BLOB_DIR,
     CHAR_FAKE_NOW: VISUAL_DISPLAY_NOW, // display clock only; business logic stays real
+    // The model catalogs, pinned to the COMMITTED examples. The defaults
+    // (data/{char,image}-models.yaml) are gitignored per-developer files, so an
+    // unpinned server rendered whatever one machine had: model lists and
+    // prices differed per host, and a fresh host (or CI) had none, so the seed
+    // failed "no standard-tier image model".
+    CHAR_MODELS_CONFIG: path.resolve("data", "char-models.example.yaml"),
+    CHAR_IMAGE_MODELS_CONFIG: path.resolve("data", "image-models.example.yaml"),
     // The SERVER's zone, pinned: a server-rendered `toLocaleDateString` /
     // `Intl.DateTimeFormat` without a timeZone formats in the process zone, so an
     // unpinned host renders the 00:00Z anchor as "Sep 4" west of UTC. The

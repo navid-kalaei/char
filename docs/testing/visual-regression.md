@@ -321,6 +321,7 @@ effect.
 | --- | --- | --- | --- |
 | `DATABASE_URL` | `char_visual` (§4.3) | pinned, **proved** | the program's own DB; the dev DB is refused |
 | `NEXT_DIST_DIR`, `PORT` | `.next-visual`, 3210 | pinned | above |
+| `CHAR_MODELS_CONFIG`, `CHAR_IMAGE_MODELS_CONFIG` | `data/{char,image}-models.example.yaml` | pinned | the defaults are gitignored per-developer YAML, so each host (and CI) rendered its own model lists, or none (2026-09-30) |
 | `APP_URL`, `BETTER_AUTH_URL` | the visual base URL | pinned | Stripe return URLs and Better Auth's `baseURL` land on this server, not :3000 |
 | `CHAR_FAKE_INFERENCE`, `CHAR_FAKE_IMAGE` | `1` | pinned | §4.2 |
 | `TURNSTILE_SECRET_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | `""` | pinned, **proved** | no widget on `/login`; headless sign-in |
