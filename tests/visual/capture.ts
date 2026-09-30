@@ -292,7 +292,7 @@ export interface FlowCamera {
    *  in-flight state. The server never sees the call. */
   hold(match: (url: URL) => boolean, method?: string): Promise<void>;
   /** Abort every held request (the failure state it leads to is the caller's
-   *  next shot) and stop holding. Always called before the test ends. */
+   *  next shot) and stop holding, for every `hold` since the last release. Always called before the test ends. */
   release(): Promise<void>;
 }
 
@@ -306,7 +306,7 @@ export function flowCamera(page: Page, flow: string, viewport: ViewportName): Fl
   const events = collectEvents(page);
   const held = new Set<Request>();
   const routes: Route[] = [];
-  let unroute: (() => Promise<void>) | null = null;
+  const unroutes: Array<() => Promise<void>> = [];
 
   return {
     async shot(state, opts = {}) {
@@ -347,13 +347,12 @@ export function flowCamera(page: Page, flow: string, viewport: ViewportName): Fl
         routes.push(route);
       };
       await page.route(match, handler);
-      unroute = () => page.unroute(match, handler);
+      unroutes.push(() => page.unroute(match, handler));
     },
     async release() {
       for (const r of routes.splice(0)) await r.abort().catch(() => undefined);
       held.clear();
-      if (unroute) await unroute();
-      unroute = null;
+      for (const u of unroutes.splice(0)) await u();
     },
   };
 }
