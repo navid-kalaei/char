@@ -29,8 +29,8 @@ section. 6b and 8 append their own sections.
 | empty | 2026-09-28 | 105 | 0 | 3 | 11 | 0 |
 | admin | 2026-09-28 | 135 | 1 | 15 | 10 | 0 |
 | real (6b) | 2026-09-29 | 80 (+30 scrolled) | 1 | 7 | 14 | 1 |
-| flows (8) | 2026-09-29 | 344 (chat core 55, chat panels 63, studio 65, ideas/creator 70, images 91) | 0 | 7 | 8 | 7 |
-| **total** | | **1144** | **6** | **55** | **73** | **8** |
+| flows (8) | 2026-09-29 | 402 (chat core 55, chat panels 63, studio 65, ideas/creator 70, images 91, community 58) | 0 | 8 | 9 | 8 |
+| **total** | | **1202** | **6** | **56** | **74** | **9** |
 
 The severity columns count every finding ever filed; **open** subtracts the
 fixed and won't-fix ones. Fix round 1 (session 7, 2026-09-28) fixed VT-001,
@@ -82,6 +82,9 @@ and VT-128 and VT-129 (cosmetic). Open now: **0 broken + 7 degraded = 7**
 The images flow (session 8, 2026-09-29) filed VT-133 (degraded) and VT-134
 (cosmetic). Open now: **0 broken + 8 degraded = 8** (VT-099, VT-120, VT-121,
 VT-123, VT-124, VT-126, VT-127, VT-133).
+The community flow (session 8, 2026-09-29) filed VT-135 (degraded) and VT-136
+(cosmetic). Open now: **0 broken + 9 degraded = 9** (VT-099, VT-120, VT-121,
+VT-123, VT-124, VT-126, VT-127, VT-133, VT-135).
 
 The real-content row counts VT-096…VT-117. Two of them (VT-096, VT-117) are
 fake-visible and were found in this pass, not real-content only. The real row's
@@ -1907,4 +1910,36 @@ Captures: `.visual/flows/images/<state>--<viewport>.png`, 91 of them (17 states 
 - **H-27 (targets under an overlay).** `viewer-share--phone-sm` flags the rail's "View public page →" link behind the share sheet's scrim.
 - **H-2 (fixed chrome in a full-page PNG).** The My images captures at phone widths show the tab bar mid-page, and the portrait modal's scrim covers only the first viewport of `pending`.
 - **H-28 (raster noise).** Of 91 captures, 89 were byte-identical across two runs. `library-grid--laptop` and `library-grid--tablet` differed by at most 2/255 on 1,819 and 74 px, inside the grid's lower thumbnails.
+
+## 2026-09-29 · session 8 — flow: community
+
+Captures: `.visual/flows/community/<state>--<viewport>.png`, 58 of them (12 states at every viewport, except `hero-viewer`, which is sm and up only). The state inventory is the table at the top of `tests/visual/flows/community.spec.ts`. Machine checks flagged 13 captures, all `targets` (see Recurs). No console, overflow, request or navigation flags.
+
+### Degraded
+
+**VT-135 · A failed comment post shows the browser's raw "Failed to fetch"**
+- Page: `/c/<id>` (the page and the Discover overlay), and every other `Comments` mount (`/s`, `/i`, the image rail) · state: rich · viewports: all
+- Severity: **degraded** (the typed text is kept and Post still works, but the only explanation is a browser-specific exception string: Chromium says "Failed to fetch", Safari says "Load failed")
+- What: `comment-forms.tsx` falls through to `err instanceof Error ? err.message : "Couldn't post your comment. Try again."`, and fetch's network `TypeError` is an `Error`, so its message wins over the written fallback. The same catch shape sits in about a dozen community components: the remix, report and fork modals, the reaction bar, the favorite star, image controls, persona use/publish, and the character publish flow. One shared "network error → our sentence" mapping (the chat composer already says "The connection was interrupted…") fixes the class. It's a copy change in what the user reads (D7).
+- Capture: `comment-error--desktop.png` (and every viewport)
+- Source: visual review · Component: `src/components/community/comment-forms.tsx:129` (and the siblings listed)
+- Status: open
+
+### Cosmetic
+
+**VT-136 · The hero strip's "+N" counts the 24 loaded images, not the gallery's 26**
+- Page: `/c/<id>` (the page and the overlay) · state: rich · viewports: tablet, laptop, desktop (the strip is `sm:` and up)
+- What: the strip reads 3 thumbs + "+21", and its label says "View all 24 gallery images", while the Gallery heading below says 26 ("Showing the 24 newest of 26."). The viewer then pages 25 images (the portrait + 24). `heroImages` is built from `listGalleryImages` (the page's first 24), not from `galleryTotal`. Either count the total in the tile and the label, or say "24 newest".
+- Capture: `hero-viewer--tablet.png` (the viewer's "5/25"), `overlay--desktop.png` (the "+21" tile)
+- Source: visual review · Component: `src/components/community/character-hero-art.tsx:160-162`, `src/app/(public)/c/[id]/[[...slug]]/character-profile.tsx:342`
+- Status: open
+
+### Recurs (existing IDs and harness notes)
+
+- **H-21 (touch emulation dropped by a full-page capture), two consequences for flows.**
+  - A JS pointer branch flips too. The reaction bar renders its touch sheet only while `useCoarsePointer()` is true, so the first full-page capture of the tall `/c` page re-rendered the open sheet as the fine-pointer popover, in the PNG and for the rest of the page. `react` is therefore taken FIRST and as a viewport shot (`shot(…, { viewportOnly: true })`), which keeps touch (a swatch probe: a viewport shot paints the `(pointer: coarse)` rule, a full-page shot doesn't).
+  - The drop persists across navigations for the rest of the test, so a flow's later machine checks also run in mouse mode. H-21's "the machine checks are right" holds only up to a test's first tall full-page capture. That is why `comment-error` at phone-sm and phone (after the full-page `share` shot) flags the footer links that VT-033 fixed with `pointer-coarse:` padding.
+- **H-8 (labelled radio / checkbox).** `report` at phone, tablet and laptop (a `h-4 w-4` radio in its `min-h-11` label); `publish-confirm` and `publish-agreed` at phone-sm, phone, tablet and laptop (the modal's "Let anyone generate…" and "I understand…" boxes in their labels).
+- **H-2 (fixed chrome in a full-page PNG).** Every modal state on a tall page paints its scrim over the first viewport only, and the overlay's Discover underlay shows below it.
+- **VT-039.** `publish-*` at phone-sm and phone show the `/characters` header split into "My / characters".
 

@@ -1474,7 +1474,7 @@ FLOWS (tick the one you finish in THIS list, in visual-testing-prompts.md)
       · /i with each of its six sorts;
       · the /i/<id> lightbox;
       · the pending and +N tiles.
-- [ ] community:
+- [x] community: (2026-09-29)
       · a Discover card → the /c overlay, including its loading frame (hold
         the RSC request);
       · the public character page's hero gallery strip;

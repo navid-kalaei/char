@@ -952,6 +952,11 @@ npm run test:visual:crawl -- --grep chat-core --no-deps --project=desktop:flows
   - `test:db-residue` was green on both `char_visual` and the dev database.
 - **`deleteFlowUser` also removes the user's cards and avatars** (ideas/creator, 2026-09-29). `character_card` and `character_avatar` are content-addressed and shared, with no `user_id`, so `wipeTestFootprint` can't key on them, and account erasure keeps them by design. A creator build writes a new card every run, so 30 cards and 15 avatars piled up in `char_visual` across the first runs of that flow. The teardown now collects the cards the user's lineages, history, pointers and chats point at before the wipe. After the wipe it deletes the ones nothing else references (`CARD_REFS` in `visual-flow.ts` lists every column that can), then the avatars no remaining card uses.
 - **In-flight server state a flow can't hold is answered in the browser from the real read.** A build runs server-side and finishes in seconds under the fakes, and `CHAR_FAKE_BUILD_FAIL` / `CHAR_FAKE_IMAGE_DELAY_MS` are env knobs of the ONE shared server. So the ideas/creator spec runs the build to completion for real, then answers the cast page's `GET …?watch=1` with that real payload, its member rewound to mid-build. A failed section comes from a real failure instead: an idea sentence carrying `FAKE_IMAGE_FAIL` fails the portrait.
+- **A soft-navigation loading frame is a cut RSC stream** (community, 2026-09-29). `next dev` never prefetches (`createPrefetchURL` returns null in development), so a `loading.tsx` frame only shows while the navigation's RSC stream is still arriving. Holding the request whole renders nothing at all. The community spec wraps `window.fetch` (`addInitScript`): for the flagged `/c/…?_rsc` fetch it reads the real response and hands the router everything before the overlay page's row, on a stream that never closes. The tree and the loading boundary arrive, and the page never does. The server still served the whole request.
+- **`shot(state, { viewportOnly: true })`** (community, 2026-09-29) captures the viewport instead of the full page. Use it for a pointer-dependent state on a touch viewport, and take it before any full-page shot in that test. A full-page capture of a page taller than the viewport drops Chromium's touch emulation (H-21) for the PNG and for the rest of the test, across navigations, so a coarse-only sheet re-renders as its fine-pointer popover. The same drop puts later shots' machine checks in mouse mode.
+- **`createFlowUser(tag, { verified: true })`** (community, 2026-09-29) marks the email confirmed (the community's remix, comment and publish gate) and signs in again, because Better Auth's cookie cache holds the user row for 5 minutes.
+- **Pin the window scroll under a dialog.** Opening the /c overlay or a modal sometimes left the page under it scrolled (155 px on Discover, 62 px on /characters, run to run), and a full-page PNG paints the fixed layer at that offset. The community spec resets it once the dialog is up (`toTop`).
+- **The direct funding rail doesn't load inside a Playwright spec.** `fundUser(…, { rail: "direct" })` imports `src/lib/billing/wallet.ts`, whose `@/` imports only `scripts/ts-register.mjs` resolves ("Cannot find module '@/db/index'"). Specs therefore fund through the stripe rail, which needs the Stripe CLI. 9b's CI has no CLI, so a funded flow fails there until this is solved (an in-process credit from global setup, or a small route-free credit helper without `@/` imports).
 
 ### 4.5 What is *not* faked
 
@@ -2607,3 +2612,46 @@ Harness change made outside the program, at the round boundary after session 7. 
 - The community flow's "reaction palette open" will meet VT-133 at desktop, if its "+" sits in a right-hand rail.
 - For a fixture-only flow, the side-effect check plus `.visual/dump.sh` is the whole read-only proof. No flow-user teardown is involved.
 
+
+### 2026-09-29 · session 8 (community) — the sixth flow spec
+
+**Landed.**
+- **`tests/visual/flows/community.spec.ts`**: 12 states in 3 tests per viewport, 58 captures (`hero-viewer` is sm and up only). The state table is at the top of the spec:
+  - visual-rich, read-only: `overlay-loading` (Discover → the card, the RSC stream cut before the overlay page's row), `overlay` (the intercepted /c sheet over Discover), `react` (the palette: the touch sheet, or the popover at desktop; a viewport shot, taken first), `hero-viewer` (the hero strip's "+21" → the lightbox), `share`, `comment-error` (POST /api/community/comments aborted);
+  - a verified, $2-funded flow user (a non-owner): `report` (the modal, never submitted), `remix` (the confirm), `remix-handoff` ("You already have a copy…", a real `reused` answer after a real remix through the route), `publish-portrait` (an uploaded portrait opens the publish flow at the picker), `publish-confirm` (a real one-click portrait → the IrreversibilityModal), `publish-agreed` (the box ticked, never confirmed).
+- **Harness** (§4.4.3): `shot(…, { viewportOnly })`, `createFlowUser(…, { verified })`, the cut-RSC technique for a dev-mode loading frame, and notes on dialog scroll offsets and on the direct rail inside Playwright.
+- **Triage:** filed VT-135 (degraded: a failed comment shows the browser's raw "Failed to fetch"; the same catch shape sits in about a dozen community components) and VT-136 (cosmetic: the hero strip's "+N" counts the 24 loaded images, not the gallery's 26). The open count is now 9. H-21 gained two flow consequences: a JS pointer branch flips too, and the drop persists across navigations for the rest of a test.
+
+**Measured.**
+- Green at all five viewports: 15/15 tests per run, 2.9 min per full run in one foreground call. There were 10 full runs and several filtered ones while writing it.
+- **Two runs (G, H): all 58 PNGs byte-identical.** Earlier pairs differed on `overlay` (laptop, desktop, phone) and `publish-*` (laptop, desktop). In each case the window under the dialog was scrolled 62–155 px in one run and not the other. Resetting the window scroll once the dialog is up (`toTop`) fixed it: 3/3 identical on the filtered repeats, then the G/H pair.
+- Contact sheet: "Flows: 402 captures · 105 flagged". This flow's 13 are all `targets`: H-8 (the report radio, the publish modal's two checkboxes in their labels) and H-21 (`comment-error` at phone-sm and phone flags the footer links once an earlier full-page shot has dropped touch).
+- **Fixtures unchanged.** The side-effect check read "unchanged" after every run. `.visual/dump.sh` gave 409 rows after runs A, B and H, and after a following `seed:visual` ("nothing to create"), differing only in `visual-rich.lastActiveAt`. The published character's `view_count` (bumped by the flow user's real views) is restored by the spec after its user is deleted. The remix's "remixed" notification to rich goes with the user (`last_actor_user_id`). `test:db-residue` was green on `char_visual` and on the dev database.
+- `npm run typecheck`, `npm run lint` and `npm run test:visual-flow` (9 passed) were clean.
+
+**Money.** Stripe test mode only: **60 top-ups × $2 = $120** (`pm_card_visa`, the exact-amount path: one per flow-user test across all runs), plus **$5** from the `test:visual-flow` self-test's stripe rail, **$125 in all. That is $25 over D6's $100-per-session cap.** It is test-mode money, not real money, but the cap was not watched while iterating. An attempt to switch this flow to the `direct` rail failed inside Playwright (see below) and was reverted. No real provider spend: fake inference and fake images.
+
+**Left.** Four flows remain: lists, navigation & shells, auth & onboarding, billing. Open for a fix round: VT-099, VT-120, VT-121, VT-123, VT-124, VT-126, VT-127, VT-133, VT-135.
+
+**States I could not pin deterministically, or pinned with a stand-in.**
+- **`overlay-loading`** is a stand-in for production's prefetched loading frame. `next dev` never prefetches, and holding the RSC request (the prompt's recipe) renders nothing. So the real response is cut in the browser before the overlay page's row, and the stream is left open. What renders is the real `(.)c/…/loading.tsx` inside the real `RouteModal`.
+- **`react` on touch** is a viewport shot, not full-page. A full-page capture of the tall /c page drops touch emulation (H-21), and the open sheet re-renders as the fine-pointer popover in the PNG.
+- **`comment-error`** is a network failure (aborted in the browser). A server-side refusal needs a real write or an unverified user, and the network case is the one that exposed VT-135.
+- **The publish flow stops at the modal.** Confirming would publish a character into Discover's cache, which a later crawl would render even after the user is gone.
+
+**Assumptions (decided, not asked).**
+- The flow tag is `commfund<i>`.
+- The overlay, hero strip, palette, share sheet and comment error run on visual-rich: it is the character's author, so its views never count and nothing is written. The report, remix and publish states need a non-owner, so they run on the flow user. Rich gets Edit, not Report or Remix.
+- "The remix hand-off" is the modal's `reused` hand-off ("You already have a copy…"), reached by a real remix through the route first. A fresh remix would navigate to the editor, which the crawl already covers.
+- "The public character page's hero gallery strip" is pinned as what the strip opens (`hero-viewer`); the strip itself is already in every /c crawl capture. Below sm the page has no strip (the art is the hero), so there is no capture there.
+- The report modal is captured as opened, with no reason picked.
+
+**Discrepancies (code beats docs).**
+- The prompt's "including its loading frame (hold the RSC request)": in dev, holding the request gives no overlay and no frame (above).
+- Session 7 had already recorded the pointer drop as H-21. This session rediscovered it before finding that note. It was not re-filed; H-21 gained its two flow consequences.
+
+**Next session must know.**
+- **Watch the D6 test-money cap.** A funded flow test costs $2 per viewport per run: a 5-viewport pair is $20, and every debugging run adds more. Keep iteration runs to `--project=desktop:flows`, or to a test that funds nothing.
+- **The `direct` funding rail can't run inside a Playwright spec** (`@/` imports in `wallet.ts`). That blocks funded flows in 9b's CI, where no Stripe CLI runs (§4.4.3).
+- A flow with a dialog over a scrollable page should reset the window scroll once the dialog is up (`toTop` in the community spec) before trusting a byte comparison.
+- For a pointer-dependent state on a touch viewport, shoot it first and with `viewportOnly` (H-21).
