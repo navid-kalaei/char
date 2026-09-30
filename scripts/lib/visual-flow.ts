@@ -188,17 +188,19 @@ async function signIn(base: string, email: string): Promise<Pick<FlowUser, "fetc
  * A fresh throwaway user for one flow: deletes any previous copy, signs up
  * over HTTP, and (if asked) onboards through the real routes — demographics,
  * then the handle claim with the display name. `balanceUsd` funds it through
- * fundUser (same rail rules).
+ * fundUser (same rail rules). `verified` marks the email confirmed (the
+ * community's remix/comment/publish gate) and signs in again, because the
+ * session cookie caches the user row for 5 minutes.
  */
 export async function createFlowUser(
   tag: string,
-  opts: { onboarded: boolean; balanceUsd?: number; rail?: FundRail; base?: string },
+  opts: { onboarded: boolean; verified?: boolean; balanceUsd?: number; rail?: FundRail; base?: string },
 ): Promise<FlowUser> {
   const { email, handle, name } = flowIdentity(tag);
   const base = opts.base ?? `http://localhost:${VISUAL_PORT}`;
   await deleteFlowUser(tag);
 
-  const c = signedClient(base);
+  let c = signedClient(base);
   await expectOk(await c.fetch("/api/auth/sign-up/email", post({ email, password: FLOW_PASSWORD, name })), `sign-up ${email}`);
   if (opts.onboarded) {
     await expectOk(await c.fetch("/api/onboarding", post({ birthdate: FLOW_BIRTHDATE, gender: FLOW_GENDER })), "onboarding");
@@ -209,6 +211,10 @@ export async function createFlowUser(
     return r.rows[0]?.id;
   });
   if (!userId) throw new Error(`visual-flow: no user row for ${email} after sign-up`);
+  if (opts.verified) {
+    await withPool((pool) => pool.query(`UPDATE "user" SET "emailVerified" = true WHERE id = $1`, [userId]));
+    c = await signIn(base, email);
+  }
 
   const user: FlowUser = { tag, userId, email, handle: opts.onboarded ? handle : null, name, password: FLOW_PASSWORD, base, ...c };
   if (opts.balanceUsd) await fundUser(userId, opts.balanceUsd, { rail: opts.rail, base });

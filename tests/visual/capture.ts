@@ -209,6 +209,8 @@ async function shoot(
     viewport: ViewportName;
     events: Pick<CheckRow, "console" | "requests">;
     navigation: CheckRow["navigation"];
+    /** The viewport only, not the full page (a flow's `viewportOnly`). */
+    viewportOnly?: boolean;
   },
 ): Promise<CaptureResult> {
   const { dir: root, state, name, viewport } = o;
@@ -221,7 +223,7 @@ async function shoot(
   const file = path.join(dir, `${name}--${viewport}.png`);
   const png = await page.screenshot({
     path: file,
-    fullPage: true,
+    fullPage: !o.viewportOnly,
     animations: "disabled",
     caret: "hide",
     style: MASK_CSS,
@@ -277,6 +279,11 @@ export interface FlowShotOpts {
   /** Failures this state provokes on purpose (an aborted send, a real 402):
    *  dropped from check (c) for THIS shot only. */
   expectFailed?: RegExp[];
+  /** Capture the viewport, not the full page. For a pointer-dependent state
+   *  on a touch viewport: a full-page capture of a page taller than the
+   *  viewport drops Chromium's touch emulation, so the PNG renders
+   *  `(pointer: fine)` and a coarse-only sheet re-renders as its popover (H-21). */
+  viewportOnly?: boolean;
 }
 
 export interface FlowCamera {
@@ -325,6 +332,7 @@ export function flowCamera(page: Page, flow: string, viewport: ViewportName): Fl
         viewport,
         events: current,
         navigation: null,
+        viewportOnly: opts.viewportOnly,
       });
       // The next shot reports only what happens after this one.
       events.console.errors.length = 0;
