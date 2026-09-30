@@ -67,7 +67,7 @@ const CREATOR_TASKS = [
 async function main(): Promise<void> {
   const { pgPool } = await import("../src/lib/auth/db.ts");
   const { startFlowRun, getFlowRun } = await import("../src/lib/prompts/flow-playground.ts");
-  const { FAKE_STUDIO_DECLINE_MARKER } = await import("../src/lib/prompts/playground.ts");
+  const { FAKE_STUDIO_DECLINE_MARKER } = await import("../src/lib/prompts/fake-task-outputs.ts");
   const store = await import("../src/lib/prompts/prompt-store.ts");
   const platformMod = await import("../src/lib/prompts/platform.ts");
   platformMod.setPromptPlatform(new platformMod.FakePlatform());

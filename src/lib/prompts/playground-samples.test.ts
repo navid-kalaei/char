@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { LLM_TASKS, TASK_DEFS, type LlmTask } from "@/lib/prompts/tasks";
 import { PLAYGROUND_SAMPLES } from "@/lib/prompts/playground-samples";
-import { CANNED_FAKE_OUTPUTS, FAKE_STUDIO_DECLINE_MARKER } from "@/lib/prompts/playground";
+import { CANNED_FAKE_OUTPUTS, FAKE_STUDIO_DECLINE_MARKER } from "@/lib/prompts/fake-task-outputs";
 
 describe("playground samples", () => {
   for (const task of LLM_TASKS) {

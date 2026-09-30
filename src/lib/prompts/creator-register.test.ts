@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { LLM_TASKS, REGISTER_LEVELS, REGISTER_RULE, TASK_DEFS, type LlmTask } from "@/lib/prompts/tasks";
 import { CREATOR_REGISTERS, creatorBlueprintResultSchema } from "@/lib/characters/creator-schema";
 import { pinnedCanonBlock, repairBlueprintForm } from "@/lib/characters/creator-build";
-import { CANNED_FAKE_OUTPUTS } from "@/lib/prompts/playground";
+import { CANNED_FAKE_OUTPUTS } from "@/lib/prompts/fake-task-outputs";
 
 // Flaws audit 2026-09 §4: "always wants to have sex with him" built a stepmother
 // who served breakfast, because not one creator prompt mentioned sexuality and
