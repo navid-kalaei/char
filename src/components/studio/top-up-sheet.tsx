@@ -482,9 +482,12 @@ function CardForm({
     <div className="flex flex-col gap-3">
       {/* Card only in practice (Dashboard config); wallets pinned OFF — no
           Apple/Google Pay merchant setup exists on this account. */}
-      <PaymentElement
-        options={{ wallets: { applePay: "never", googlePay: "never" } }}
-      />
+      {/* data-visual: the visual crawl masks Stripe's iframe, never the sheet. */}
+      <div data-visual="volatile">
+        <PaymentElement
+          options={{ wallets: { applePay: "never", googlePay: "never" } }}
+        />
+      </div>
       {error ? (
         <p role="alert" className="text-xs text-destructive">
           {error}
