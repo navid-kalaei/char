@@ -51,7 +51,7 @@ Progress tracker — each session ticks its own box:
 - [x] 6a. Triage review (repeatable, one state group per session) (2026-09-28)
 - [x] 6b. Real-content pass (2026-09-29)
 - [x] 7. Fix rounds (repeatable) (2026-09-29)
-- [ ] 8. Flow specs with pinned states (repeatable, one flow per session)
+- [x] 8. Flow specs with pinned states (repeatable, one flow per session) (2026-09-29)
 - [ ] 9a. Baselines & the local gate
 - [ ] 9b. CI wiring
 - [ ] 10. Real-device checklist & process wiring
@@ -1508,7 +1508,7 @@ FLOWS (tick the one you finish in THIS list, in visual-testing-prompts.md)
         is taken), and uncheckable (abort it; Confirm must stay enabled);
       · the consent modal (a context without char_consent);
       · /eighteen-plus.
-- [ ] billing:
+- [x] billing: (2026-09-29)
       · /settings/billing for visual-rich (the spend overview populated by
         the display clock) and for visual-empty ($0.00, never "couldn't
         load");

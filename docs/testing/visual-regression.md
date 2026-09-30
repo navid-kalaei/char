@@ -2777,3 +2777,56 @@ Harness change made outside the program, at the round boundary after session 7. 
 - If a flow needs a signed-in context mid-test, sign in over HTTP (`page.request.post` with an `Origin` header), not through the form (§4.4.3).
 - `getByRole("alert")` also matches Next's empty route announcer. Filter it on text.
 
+
+
+### 2026-09-29 · session 8 (billing) — the tenth and last flow spec
+
+**Landed.**
+- **`tests/visual/flows/billing.spec.ts`**: 11 states, one test each per viewport, 55 captures. The state table is at the top of the spec:
+  - visual-rich, read-only:
+    - `rich-overview` (the spend overview, asserted "$3.10");
+    - `load-failed` (GET balance, ledger and spend aborted: each card's own "Couldn't load…" + Retry);
+    - `topup-starting` (the $50 preset, then Add funds with POST `/api/billing/topups` HELD: "Starting…", disabled, so hosted Checkout is never reached);
+    - `topup-failed` (that POST aborted);
+    - `topup-min-error` (a custom $1, refused by the client);
+    - `topup-cancelled` (`?topup=cancelled`: the return banner);
+    - `topup-offers` (GET `/api/promo/offers` answered in the browser, a stand-in: see below);
+    - `redeem-failed` (POST `/api/promo/redeem` aborted: "Couldn't reach the server…", never "invalid code");
+    - `payments-expanded` (`/settings/billing/payments`, the Top-up row opened);
+  - visual-empty: `empty-overview` ("$0.00", "No spending in this period.", "No transactions yet.", and "Couldn't load" asserted absent);
+  - a verified, onboarded, unfunded flow user (`billred<i>`): `redeem-invalid` (a real redeem: the server's uniform "That code isn't valid or has expired.").
+- The spec holds POST `/api/billing/topups` in every rich test, so no state can reach Stripe Checkout, even by accident.
+- **Triage:** nothing new filed. The open count is unchanged at 9. The flow's section records the H-11, H-2 and S4 recurrences.
+- **Session 8 is complete: all ten flows are ticked, and so is "8." in the tracker.**
+
+**Measured.**
+- Green at all five viewports: 55/55 tests in each of three full runs (A, B and C, 2.8 min each, one foreground call each). Before them there was one desktop-only run, and one full run that failed only its assertion (see below).
+- **Runs A, B and C: all 55 PNGs byte-identical.**
+- Contact sheet: "Flows: 631 captures · 107 flagged". This flow adds 55 captures and 2 flags: `targets` on `empty-overview@tablet` and `redeem-invalid@tablet`. Both are H-11: the "Payments" link under the fixed tab bar at scroll 0, the same selector the crawl flags on `empty/billing@tablet`.
+- **Fixtures unchanged.** The side-effect check read "unchanged" after every run. `.visual/dump.sh` gave 409 rows before the session and after run C, differing only in `lastActiveAt` on visual-rich and visual-empty. A following `seed:visual` said "nothing to create", and the dump after it was identical to the one taken before the session. No `visual-flow-*` user was left. `test:db-residue` was green on `char_visual` and on the dev database.
+- `npm run typecheck` and `npm run lint` were clean.
+
+**Money.** None: no flow user is funded and no top-up runs, so $0 of Stripe test money. The only top-up request is held in the browser and never reaches the server or Stripe. No real provider spend.
+
+**Left.** Session 8 is done. Next is 9a (baselines and the local gate). Open for a fix round: VT-099, VT-120, VT-121, VT-123, VT-124, VT-126, VT-127, VT-133, VT-135.
+
+**States I could not pin deterministically, or pinned with a stand-in.**
+- **`topup-offers` is a stand-in.** Offers are live `topup_bonus` promo campaigns, and none is seeded. A campaign is instance-wide, so seeding one would change every billing crawl capture and the studio top-up sheet. So the GET is answered in the browser with two offers typed as the route's own `PromoOffersResponse`. The box, the gift icons and the line format are the real component.
+- **`?topup=success` is not pinned.** Its return poll re-reads the balance for up to 2 minutes (`useTopupReturnPoll`), so the network never goes quiet. Its banner uses the same markup as the cancelled one, which is pinned.
+- **The payments page's "Recent attempts" strip is not pinned.** It needs an unfinished `payment_topup` row, which would carry the real clock and render an absolute `toLocaleString()` time (not "just now"), so it would differ on every run.
+- **The hosted-Checkout redirect** is captured only as "Starting…", as the prompt asks. It is never followed.
+
+**Assumptions (decided, not asked).**
+- The two overview states repeat crawl captures, but here they carry assertions: rich's spend total, and empty's true-zero copy with "Couldn't load" absent. That covers the prompt's "never couldn't load" check.
+- The redeem error needs a real server refusal, so it runs on a flow user. A refused redeem still records a per-user rate-limit hit (`chat_rate_hit`), which would change rich's rows. The user must be verified, or the route refuses at the email gate before looking at the code.
+- **The per-IP rate-limit hit is deleted in the test's teardown.** `next dev` forwards the client IP, so each redeem also writes an `ip:<hash>` row that keys on no user, and `wipeTestFootprint` can't reach it. 16 had piled up after the first runs. The IP bucket allows 60 per day, so about 12 more runs would have turned `redeem-invalid` into "rate limited". The teardown deletes `promo_redeem` `ip:` rows in `char_visual`. Only this flow redeems, and it's the program's own database.
+- "The hosted-Checkout top-up button" is captured in its pressed state (the request held) and its failure state (aborted). The $1 client-side minimum is added as the form's own validation error.
+- "The payments table" is pinned with a row expanded. The table as loaded is already in the crawl (`billing-payments`).
+
+**Discrepancies (code beats docs).**
+- The prompt's "top-up offers, if any are seeded": none are seeded, so the state is a stand-in (above).
+- The prompt's "redeem card with an invalid code": the route checks the email gate first, so the "invalid code" message needs a VERIFIED account.
+
+**Next session must know.**
+- Any flow that makes a real rate-limited request (redeem, and others that call `checkRateLimit` with `ipSubject`) leaves an `ip:` row that the user wipe can't reach. Clean it up in the spec, or later runs hit the per-IP cap.
+- The first full run failed only at the touch viewports: `getByText("$0.00").first()` matched the hidden sidebar's wallet chip below lg. Add `filter({ visible: true })` to any text that the sidebar may also render.

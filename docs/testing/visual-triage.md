@@ -1998,3 +1998,18 @@ Reviewed and judged by design:
 - `/two-factor` shows the full guest footer, and `/onboarding` the signed-in micro-footer: `AppFooter` keys on `signedIn`, and a two-factor-pending visitor has no session yet.
 - The signed-in micro-footer on `/onboarding` keeps its 72 px tab-bar clearance below lg, although the page has no tab bar. That is `app-footer.tsx`'s documented trade-off ("over-reserving costs invisible blank space").
 
+
+## 2026-09-29 · session 8 — flow: billing
+
+Captures: `.visual/flows/billing/<state>--<viewport>.png`, 55 of them (11 states at every viewport). The state inventory is the table at the top of `tests/visual/flows/billing.spec.ts`. Every state is its own test, so every machine check ran under touch emulation. The machine checks flagged 2 captures: `targets` on `empty-overview@tablet` and `redeem-invalid@tablet`. Both are H-11 (below).
+
+No new findings. Reviewed and judged by design:
+- `load-failed` shows each card's own rule-13 failure: "Couldn't load your balance." (the figure reads "—"), "…spending summary." and "…recent activity.", each with its own Retry. The Add funds and Redeem cards stay usable, and the sidebar's Wallet row drops its figure rather than showing $0.00.
+- `payments-expanded`: the seeded top-up opens to "No further detail." The fixture's ledger row carries no Stripe meta. A real top-up lists its payment intent and receipt.
+- `topup-offers` at phone-sm wraps the long offer line to four lines inside its box. It reads cleanly.
+
+### Recurs (existing IDs and harness notes)
+
+- **H-11 (`targets` counts the fixed tab bar as a neighbour).** At tablet, on the two short $0 pages, the Recent-activity "Payments" link sits under the fixed tab bar at scroll 0. It is the same selector the crawl flags on `empty/billing@tablet`.
+- **H-2 (fixed chrome in a full-page PNG).** The tab bar paints mid-page at phone-sm, phone and tablet.
+- **S4 (hand-rolled scroll rows).** The settings tab strip at phone-sm starts mid-word ("onnection"), scrolled so the active Billing tab is in view.
