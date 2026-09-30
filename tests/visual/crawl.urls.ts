@@ -227,6 +227,6 @@ export const EXCLUDED: ExcludedPage[] = [
     page: "(public)/@modal/(.)c/[id]/[[...slug]]/page.tsx",
     reason: "intercepting overlay: renders only on a SOFT navigation from inside (public); a hard load is the /c page row — flow spec",
   },
-  { page: "two-factor/page.tsx", reason: "needs a mid-flow (password-verified, factor-pending) session — flow spec" },
-  { page: "onboarding/page.tsx", reason: "needs an authed-not-onboarded user — flow spec (createFlowUser onboarded:false)" },
+  { page: "two-factor/page.tsx", reason: "needs a mid-flow (password-verified, factor-pending) session — flows/auth-onboarding.spec.ts" },
+  { page: "onboarding/page.tsx", reason: "needs an authed-not-onboarded user — flows/auth-onboarding.spec.ts (createFlowUser onboarded:false)" },
 ];
