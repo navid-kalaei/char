@@ -1484,7 +1484,7 @@ FLOWS (tick the one you finish in THIS list, in visual-testing-prompts.md)
       · the remix hand-off;
       · the comment form's error state;
       · the report modal.
-- [ ] lists:
+- [x] lists: (2026-09-29)
       · /chats views: drafts and archived, a sort, a time window, and a
         search with no results;
       · the /s toolbar: q, sort and time, including no results;

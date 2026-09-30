@@ -29,8 +29,8 @@ section. 6b and 8 append their own sections.
 | empty | 2026-09-28 | 105 | 0 | 3 | 11 | 0 |
 | admin | 2026-09-28 | 135 | 1 | 15 | 10 | 0 |
 | real (6b) | 2026-09-29 | 80 (+30 scrolled) | 1 | 7 | 14 | 1 |
-| flows (8) | 2026-09-29 | 402 (chat core 55, chat panels 63, studio 65, ideas/creator 70, images 91, community 58) | 0 | 8 | 9 | 8 |
-| **total** | | **1202** | **6** | **56** | **74** | **9** |
+| flows (8) | 2026-09-29 | 467 (chat core 55, chat panels 63, studio 65, ideas/creator 70, images 91, community 58, lists 65) | 0 | 8 | 10 | 8 |
+| **total** | | **1267** | **6** | **56** | **75** | **9** |
 
 The severity columns count every finding ever filed; **open** subtracts the
 fixed and won't-fix ones. Fix round 1 (session 7, 2026-09-28) fixed VT-001,
@@ -85,6 +85,8 @@ VT-123, VT-124, VT-126, VT-127, VT-133).
 The community flow (session 8, 2026-09-29) filed VT-135 (degraded) and VT-136
 (cosmetic). Open now: **0 broken + 9 degraded = 9** (VT-099, VT-120, VT-121,
 VT-123, VT-124, VT-126, VT-127, VT-133, VT-135).
+The lists flow (session 8, 2026-09-29) filed VT-137 (cosmetic). The open count
+is unchanged at 9.
 
 The real-content row counts VT-096…VT-117. Two of them (VT-096, VT-117) are
 fake-visible and were found in this pass, not real-content only. The real row's
@@ -1942,4 +1944,22 @@ Captures: `.visual/flows/community/<state>--<viewport>.png`, 58 of them (12 stat
 - **H-8 (labelled radio / checkbox).** `report` at phone, tablet and laptop (a `h-4 w-4` radio in its `min-h-11` label); `publish-confirm` and `publish-agreed` at phone-sm, phone, tablet and laptop (the modal's "Let anyone generate…" and "I understand…" boxes in their labels).
 - **H-2 (fixed chrome in a full-page PNG).** Every modal state on a tall page paints its scrim over the first viewport only, and the overlay's Discover underlay shows below it.
 - **VT-039.** `publish-*` at phone-sm and phone show the `/characters` header split into "My / characters".
+
+## 2026-09-29 · session 8 — flow: lists
+
+Captures: `.visual/flows/lists/<state>--<viewport>.png`, 65 of them (13 states at every viewport). The state inventory is the table at the top of `tests/visual/flows/lists.spec.ts`. Every state is its own test (a fresh page), so every machine check ran under touch emulation (H-21 below). The machine checks flagged nothing: no console, overflow, request, target or navigation flags.
+
+### Cosmetic
+
+**VT-137 · The chats and stories search placeholders clip below desktop width**
+- Pages: `/chats` (every tab), `/s` · state: rich (and every signed-in state; guest too on `/s`) · viewports: phone-sm, phone, tablet, laptop
+- What: the placeholders are long sentences ("Search chats by character, title, or message…", "Search stories by title, description or character…"), and the box is full-width on a phone and `sm:min-w-[240px] sm:flex-1` beside two selects from `sm` up. They cut mid-word: "…title, (" at phone-sm, "…title, or" at tablet, "…description or char" at phone, "…descript" at tablet. The same class as VT-048's clipped placeholders. `/ideas` ("Search your ideas…") fits. A shorter placeholder ("Search chats", "Search stories"), with the fields in the accessible label, fixes it; that's a copy change (D7).
+- Capture: `chats-sort--tablet.png`, `chats-time--phone-sm.png`, `stories-sort--phone.png`, `stories-time-empty--tablet.png`
+- Source: visual review · Component: `src/app/chats/(index)/chats-view.tsx:202`, `src/components/community/stories-toolbar.tsx` (the `SearchField` placeholder)
+- Status: open
+
+### Recurs (existing IDs and harness notes)
+
+- **H-21 (touch emulation dropped by a full-page capture).** The first version of this spec chained the states in three tests. At the touch viewports, each test's first shot was 42 device px taller than the rest (2,604 vs 2,562 at phone-sm): the later shots rendered and were checked in mouse mode. The spec now gives every state its own test, loading the URL the previous state left, so each capture's checks run in touch mode, as in the crawl. The PNGs still paint the mouse layout (H-21's own limit).
+- **H-2 (fixed chrome in a full-page PNG).** The mobile tab bar paints mid-page, above the footer, at phone-sm, phone and tablet.
 

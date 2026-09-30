@@ -956,6 +956,7 @@ npm run test:visual:crawl -- --grep chat-core --no-deps --project=desktop:flows
 - **`shot(state, { viewportOnly: true })`** (community, 2026-09-29) captures the viewport instead of the full page. Use it for a pointer-dependent state on a touch viewport, and take it before any full-page shot in that test. A full-page capture of a page taller than the viewport drops Chromium's touch emulation (H-21) for the PNG and for the rest of the test, across navigations, so a coarse-only sheet re-renders as its fine-pointer popover. The same drop puts later shots' machine checks in mouse mode.
 - **`createFlowUser(tag, { verified: true })`** (community, 2026-09-29) marks the email confirmed (the community's remix, comment and publish gate) and signs in again, because Better Auth's cookie cache holds the user row for 5 minutes.
 - **Pin the window scroll under a dialog.** Opening the /c overlay or a modal sometimes left the page under it scrolled (155 px on Discover, 62 px on /characters, run to run), and a full-page PNG paints the fixed layer at that offset. The community spec resets it once the dialog is up (`toTop`).
+- **One test per state keeps touch for the machine checks** (lists, 2026-09-29). When a state's view state lives in the URL, give it its own test: load the URL the previous state left, make the one interaction, shoot. A fresh page per state means no earlier full-page capture has dropped touch emulation (H-21), so every capture's machine checks run in touch mode, as the crawl's do. Chained in one test, the lists flow's later shots at touch viewports rendered 42 device px shorter than its first, because they laid out in mouse mode.
 - **The direct funding rail doesn't load inside a Playwright spec.** `fundUser(…, { rail: "direct" })` imports `src/lib/billing/wallet.ts`, whose `@/` imports only `scripts/ts-register.mjs` resolves ("Cannot find module '@/db/index'"). Specs therefore fund through the stripe rail, which needs the Stripe CLI. 9b's CI has no CLI, so a funded flow fails there until this is solved (an in-process credit from global setup, or a small route-free credit helper without `@/` imports).
 
 ### 4.5 What is *not* faked
@@ -2655,3 +2656,42 @@ Harness change made outside the program, at the round boundary after session 7. 
 - **The `direct` funding rail can't run inside a Playwright spec** (`@/` imports in `wallet.ts`). That blocks funded flows in 9b's CI, where no Stripe CLI runs (§4.4.3).
 - A flow with a dialog over a scrollable page should reset the window scroll once the dialog is up (`toTop` in the community spec) before trusting a byte comparison.
 - For a pointer-dependent state on a touch viewport, shoot it first and with `viewportOnly` (H-21).
+
+
+### 2026-09-29 · session 8 (lists) — the seventh flow spec
+
+**Landed.**
+- **`tests/visual/flows/lists.spec.ts`**: 13 states, one test each per viewport, 65 captures. Every state runs on visual-rich, read-only. The state table is at the top of the spec:
+  - `/chats`: `chats-drafts` and `chats-archived` (tab clicks; rich has no archived chat, so "Nothing archived."), `chats-sort` ("Most messages"), `chats-time` ("Past week": "1 of 2 conversations · Clear filters", measured from the display clock), `chats-no-match` (a search for "quokka"; the URL is asserted to carry no search text);
+  - `/s`: `stories-sort` ("Most viewed"), `stories-time-empty` ("Past 24 hours": the one story is 48 h older than the display clock), `stories-search` ("blank quarter" + Enter, under "Past month"), `stories-no-match`;
+  - `/characters`: `characters-chatted` and `characters-az` (chip clicks: soft navigations);
+  - `/ideas`: `ideas-opened` and `ideas-cast`.
+- A §4.4.3 note: one test per state keeps touch emulation on for the machine checks.
+- **Triage:** filed VT-137 (cosmetic: the chats and stories search placeholders clip below desktop width). The open count is unchanged at 9.
+
+**Measured.**
+- Green at all five viewports: 65/65 tests in each of two full runs (3.2 min per run in one foreground call), plus four partial runs while writing it.
+- **Two runs: all 65 PNGs byte-identical.**
+- Contact sheet: "Flows: 467 captures · 105 flagged". This flow adds 65 captures and no flags.
+- **Fixtures unchanged.** The side-effect check read "unchanged" after the runs. `.visual/dump.sh` gave 409 rows before the session and after the final run, differing only in `visual-rich.lastActiveAt`. A following `seed:visual` said "nothing to create", and the dump after it differed again only in that column. `test:db-residue` was green on `char_visual` and on the dev database.
+- `npm run typecheck` and `npm run lint` were clean.
+
+**Money.** None: no flow user and no top-up, so $0 of Stripe test money. No real provider spend (nothing here calls a provider).
+
+**Left.** Three flows remain: navigation & shells, auth & onboarding, billing. Open for a fix round: VT-099, VT-120, VT-121, VT-123, VT-124, VT-126, VT-127, VT-133, VT-135.
+
+**States I could not pin deterministically.** None. Every state is URL or client state over seeded rows, and the time windows are measured from the display clock.
+
+**Assumptions (decided, not asked).**
+- Every state runs on visual-rich, not a flow user. None needs server work: the chats and ideas lists arrange rows the page already holds, and `/s` and `/characters` re-render from GETs. That keeps the flow free, and the fixture read-only (proved above).
+- One test per state, not one chained test per page (§4.4.3). Each test loads the URL the previous state left, which is the same view state a chained test would hold, because the view state is the URL. The one exception is the chats search text, which never enters the URL, and `chats-no-match` types it itself.
+- "A time window" for chats is "Past week" (it narrows 2 conversations to 1). For stories, the time state is the empty one ("Past 24 hours"), because the crawl already captures `/s?time=week` with its one story.
+- `characters-az` and `ideas-cast` are also crawl URLs. They are kept so each list has every non-default sort reached by its control.
+- The selects are found by their `data-attr`: a select inside its `<label>` gets an accessible name that includes its selected option ("Sort Recent activity"), so `getByLabel("Sort")` doesn't match.
+
+**Discrepancies (code beats docs).** None in the prompt's facts. For /s, the prompt says "q, sort and time": the URL carries them in that order (`?q=…&sort=…&time=…`, `storiesIndexUrl`).
+
+**Next session must know.**
+- If a state's view lives in the URL, prefer one test per state (§4.4.3). It is also simpler to debug: a failure names the state.
+- Rich's `/chats` holds 2 conversations and 1 draft, and nothing archived. A flow that needs an archived chat has to create one on a flow user.
+
