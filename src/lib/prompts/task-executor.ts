@@ -79,10 +79,12 @@ import { rejectsReasoningKnob, stripCodeFence, taskConnection } from "@/lib/prom
 import type { ConnectionSettings } from "@/lib/settings/settings";
 import { nonStreamNativeGenerate } from "@/lib/inference";
 import {
+  fakeReplyConfigured,
   fakeSummaryResponse,
   isFakeInferenceEnabled,
   resolveFakeConfig,
 } from "@/lib/billing/fake-inference";
+import { CANNED_FAKE_OUTPUTS } from "@/lib/prompts/fake-task-outputs";
 import { preloadTokenizer, type TokenizerId } from "@/lib/prompts/tokenizer";
 import { estimateMessagesTokens, estimateTokens } from "@/lib/prompts/tokens";
 import {
@@ -551,8 +553,8 @@ export async function runTask(args: RunTaskArgs): Promise<TaskRunResult> {
     try {
       raw =
         exec.kind === "byok"
-          ? await callModelByok(exec.connection, promptMessages, userId, def, timeoutMs, onText)
-          : await callModel(cm, promptMessages, def, timeoutMs, onText);
+          ? await callModelByok(exec.connection, promptMessages, userId, def, timeoutMs, onText, task)
+          : await callModel(cm, promptMessages, def, timeoutMs, onText, task);
     } catch (e) {
       if (emittedThisAttempt) deltasBroken = true;
       const failure: AttemptFailure = {
@@ -932,6 +934,22 @@ export function renderTemplate(
   return { system, user };
 }
 
+/** Tasks the fake seam answers with their canned JSON (fake-task-outputs.ts)
+ *  instead of the generic prose reply, which fails their output contract. Only
+ *  studio_turn: without it a fake-seam server can never complete a studio turn
+ *  (the visual flows need one). Other tasks keep the generic reply that their
+ *  suites were written against. */
+const FAKE_CANNED_TASKS: ReadonlySet<LlmTask> = new Set(["studio_turn"]);
+
+/** The fake seam's response for one task call. A suite's own `reply=` wins. */
+function fakeTaskResponse(task: LlmTask, messages: WireMessage[]): Response {
+  const cfg = resolveFakeConfig();
+  const canned = FAKE_CANNED_TASKS.has(task) && !fakeReplyConfigured() ? CANNED_FAKE_OUTPUTS[task] : undefined;
+  if (!canned) return fakeSummaryResponse(cfg);
+  const user = messages.filter((m) => m.role === "user").map((m) => m.content).join("\n");
+  return fakeSummaryResponse({ ...cfg, reply: JSON.stringify(canned(user)) });
+}
+
 /**
  * One managed inference call for a task (non-streaming). Mirrors the summariser's
  * managed branch: the fake-inference seam returns a synthetic response (zero spend,
@@ -951,7 +969,8 @@ async function callModel(
   messages: WireMessage[],
   def: TaskDef,
   timeoutMs: number,
-  onText?: (delta: string) => void,
+  onText: ((delta: string) => void) | undefined,
+  task: LlmTask,
 ): Promise<InferenceRaw> {
   const tokModel = model.backends[0]?.model ?? model.id;
   if (isFakeInferenceEnabled()) {
@@ -959,7 +978,7 @@ async function callModel(
     // the streaming code path (route encoding, client decode) is exercisable
     // in dev/test without a live provider.
     const raw = await parseInferenceResponse(
-      fakeSummaryResponse(resolveFakeConfig()),
+      fakeTaskResponse(task, messages),
       messages,
       tokModel,
       model.tokenizer ?? null,
@@ -1034,11 +1053,12 @@ async function callModelByok(
   userId: string,
   def: TaskDef,
   timeoutMs: number,
-  onText?: (delta: string) => void,
+  onText: ((delta: string) => void) | undefined,
+  task: LlmTask,
 ): Promise<InferenceRaw> {
   let res: Response;
   if (isFakeInferenceEnabled()) {
-    res = fakeSummaryResponse(resolveFakeConfig());
+    res = fakeTaskResponse(task, messages);
     const raw = await parseInferenceResponse(res, messages, conn.model, null);
     onText?.(raw.text);
     return raw;

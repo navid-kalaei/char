@@ -128,6 +128,12 @@ function parseEnvConfig(raw: string | undefined): FakeInferenceOverride {
   return out;
 }
 
+/** True when CHAR_FAKE_INFERENCE sets its own `reply=` — a suite that chose
+ *  the answer, which a canned task answer must never override. */
+export function fakeReplyConfigured(): boolean {
+  return Boolean(parseEnvConfig(process.env.CHAR_FAKE_INFERENCE).reply);
+}
+
 /**
  * Resolve the effective fake config: DEFAULTS < env string < per-request
  * override. The request override is honoured ONLY because the caller already
