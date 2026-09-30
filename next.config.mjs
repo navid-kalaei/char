@@ -71,7 +71,11 @@ const nextConfig = {
     // held them all and, beside Chromium and the Colima VM, OOM-reaped a 16 GB
     // dev machine twice (visual-regression session 5a). A cap makes it evict.
     // Visual server only (dev-only, like devIndicators above).
-    ...(visualServer ? { turbopackMemoryLimit: 1.5 * 1024 ** 3 } : {}),
+    // No filesystem compile cache either: the visual server wipes its dist dir
+    // every boot, so the cache is never read back, and writing it stalled
+    // requests for up to 85 s (compaction included), which is what hung the
+    // 9a warm-ups ("hung 90 s") on 2026-09-30.
+    ...(visualServer ? { turbopackMemoryLimit: 1.5 * 1024 ** 3, turbopackFileSystemCacheForDev: false } : {}),
   },
 
   // Dev-server heap guard — APPLIES ONLY TO `next dev --webpack`. Next 16 runs
