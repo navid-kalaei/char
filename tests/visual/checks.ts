@@ -230,6 +230,21 @@ export function flagsOf(row: Omit<CheckRow, "flags">): CheckName[] {
   return flags;
 }
 
+/** An `/api/auth/get-session` call aborted by a navigation or the page
+ *  closing: one or two per capture, on a handful of pages, in some runs and
+ *  not others (open item 21's storm is the same request in the hundreds). */
+const abortedGetSession = (r: CheckRow["requests"][number]): boolean =>
+  r.error === "net::ERR_ABORTED" && /\/api\/auth\/get-session([?#]|$)/.test(r.url);
+
+/** The flags the GATE asserts (§6.1) and known-flags.json stores: flagsOf()
+ *  minus a `requests` flag whose only entries are aborted get-session calls.
+ *  The report row keeps them (the contact sheet still shows a storm); the
+ *  gate does not, because the first compare run failed a pixel-identical
+ *  capture on a flag that had flapped between the baseline run and it. */
+export function gateFlagsOf(row: Omit<CheckRow, "flags">): CheckName[] {
+  return flagsOf({ ...row, requests: row.requests.filter((r) => !abortedGetSession(r)) });
+}
+
 /** Appended per capture (O_APPEND — safe across workers); the teardown
  *  compiles it into report.json. One pair per section dir (crawl, flows). */
 const reportLog = (dir: string): string => path.join(dir, "report.jsonl");

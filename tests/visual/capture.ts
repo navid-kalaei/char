@@ -10,14 +10,52 @@ import sharp from "sharp";
 
 import { ANALYTICS_EVENTS_API } from "../../src/lib/api-urls.ts";
 import { readManifest } from "../../scripts/lib/visual-manifest.ts";
+import { isGateMode } from "../../scripts/lib/visual-server.ts";
 import type { CrawlRow, State } from "./crawl.urls.ts";
-import { appendRow, collectEvents, domChecks, flagsOf, type CheckRow } from "./checks.ts";
+import { appendRow, collectEvents, domChecks, flagsOf, gateFlagsOf, type CheckName, type CheckRow } from "./checks.ts";
 import { VIEWPORTS, type ViewportName } from "./playwright.config.ts";
-import { CRAWL_DIR, FLOWS_DIR } from "./paths.ts";
+import { CRAWL_DIR, FLOWS_DIR, KNOWN_FLAGS_PATH, VISUAL_DIR, knownFlagsKey, readKnownFlags } from "./paths.ts";
 
 export const MASK_CSS_PATH = path.resolve("tests", "visual", "mask.css");
 const MASK_CSS = readFileSync(MASK_CSS_PATH, "utf8");
 const DISPLAY_NOW = readManifest().displayNow.iso;
+const GATE = isGateMode();
+/** The machine-check flags each capture is KNOWN to carry (§4.4.2), committed
+ *  beside the baselines and regenerated only by an update run. In gate mode a
+ *  capture's flags must equal its entry exactly: a new overflow or console
+ *  error fails the run even when the pixels match, and a flag that went away
+ *  fails too, until the file is regenerated. */
+const KNOWN_FLAGS: Record<string, CheckName[]> = GATE ? readKnownFlags() : {};
+/** `--update-snapshots` was given: the run that (re)writes baselines. Read
+ *  from the config, because a WORKER's process.argv is Playwright's own, not
+ *  the CLI's — an argv check here silently read "compare" on the first update
+ *  run and failed every flagged capture (9a). */
+const updating = (): boolean => {
+  const mode = test.info().config.updateSnapshots;
+  return mode === "all" || mode === "changed";
+};
+/** Every `<section>/<state>/<name>--<viewport>` this worker has shot → the
+ *  test that shot it. The baseline template carries no project suffix, so a
+ *  second capture under one name from ANOTHER test would silently overwrite
+ *  the first's baseline; the same test shooting it again is a retry. One
+ *  worker (the config's default); with `--workers=N` the check is per worker. */
+const SHOT_KEYS = new Map<string, string>();
+
+/** Served in place of Stripe.js (any js.stripe.com script). The studio room
+ *  loads it on EVERY page view — `top-up-sheet.tsx` imports `@stripe/stripe-js`,
+ *  whose loadStripe injects the script at import time (the `/pure` entry is the
+ *  lazy one) — so without this, every studio capture made a live request to
+ *  Stripe. The stub satisfies @stripe/react-stripe-js (`isStripe`) and the
+ *  methods Elements/PaymentElement call, all no-ops; it renders nothing. */
+const STRIPE_JS_STUB = `window.Stripe = function () {
+  const el = { mount() {}, unmount() {}, destroy() {}, on() { return el; }, off() { return el; }, once() { return el; },
+    update() {}, focus() {}, blur() {}, clear() {}, collapse() {} };
+  const elements = { create() { return el; }, getElement() { return null; }, update() {}, on() {}, off() {},
+    fetchUpdates() { return Promise.resolve({}); }, submit() { return Promise.resolve({}); } };
+  return { elements() { return elements; }, createToken() {}, createPaymentMethod() {}, confirmCardPayment() {},
+    confirmPayment() { return Promise.resolve({ error: { message: "visual stub" } }); },
+    handleNextAction() { return Promise.resolve({}); }, _registerWrapper() {}, registerAppInfo() {} };
+};`;
 
 /** Network quiet = no request in flight for this long… */
 const QUIET_MS = 500;
@@ -39,11 +77,29 @@ export const test = base.extend<{ visualPage: void }>({
   visualPage: [
     async ({ page }, use) => {
       await page.clock.setFixedTime(DISPLAY_NOW);
+      // Nothing may reach Stripe (session 9a): the gate's keys are a dummy
+      // pair, and a real key would make local and CI baselines differ. Stripe.js
+      // itself is served as a stub (above); a spec answers the API calls it
+      // needs in the browser (a route registered later runs first); anything
+      // else to *.stripe.com is aborted and fails the test.
+      const stripeLeaks: string[] = [];
+      await page.route(
+        (url) => /(^|\.)stripe\.com$/.test(url.hostname),
+        (route) => {
+          if (route.request().url().startsWith("https://js.stripe.com/")) {
+            void route.fulfill({ contentType: "application/javascript", body: STRIPE_JS_STUB });
+            return;
+          }
+          stripeLeaks.push(`${route.request().method()} ${route.request().url()}`);
+          void route.abort();
+        },
+      );
       await page.route(
         (url) => url.pathname === ANALYTICS_EVENTS_API,
         (route) => route.fulfill({ status: 204 }),
       );
       await use();
+      expect(stripeLeaks, "requests that would have reached Stripe").toEqual([]);
     },
     { auto: true },
   ],
@@ -214,6 +270,12 @@ async function shoot(
   },
 ): Promise<CaptureResult> {
   const { dir: root, state, name, viewport } = o;
+  const key = knownFlagsKey(root, state, name, viewport);
+  const owner = SHOT_KEYS.get(key);
+  if (owner !== undefined && owner !== test.info().testId) {
+    throw new Error(`visual: ${key} was already captured by another test in this run — two captures, one baseline`);
+  }
+  SHOT_KEYS.set(key, test.info().testId);
   const vpDef = VIEWPORTS.find((v) => v.name === viewport);
   const touch = Boolean(vpDef && "hasTouch" in vpDef.use && vpDef.use.hasTouch);
   const dom = await domChecks(page, touch);
@@ -221,13 +283,19 @@ async function shoot(
   const dir = path.join(root, state);
   mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `${name}--${viewport}.png`);
-  const png = await page.screenshot({
+  let png = await page.screenshot({
     path: file,
     fullPage: !o.viewportOnly,
     animations: "disabled",
     caret: "hide",
     style: MASK_CSS,
   });
+  // An update run stores the baseline re-encoded losslessly (measured 9a: 26 %
+  // smaller, decoded pixels identical; `palette` would quantise, so it stays
+  // off). A compare run passes Chromium's bytes straight to the comparator.
+  if (GATE && updating()) {
+    png = await sharp(png).png({ compressionLevel: 9, adaptiveFiltering: false, palette: false }).toBuffer();
+  }
 
   const vp = page.viewportSize();
   const meta = await sharp(png).metadata();
@@ -267,7 +335,20 @@ async function shoot(
     ...dom,
     navigation: o.navigation,
   };
-  appendRow({ ...report, flags: flagsOf(report) }, root);
+  const flags = flagsOf(report);
+  appendRow({ ...report, flags }, root);
+
+  // The gate (§6): the baseline, then the flags as an assertion of their own.
+  // A wrong page (check f) is reported by capture() itself, more readably than
+  // a pixel diff of whatever it landed on.
+  if (GATE && !o.navigation) {
+    expect(png).toMatchSnapshot([state, `${name}--${viewport}.png`]);
+    if (!updating()) {
+      expect(gateFlagsOf(report), `machine checks vs ${path.relative(VISUAL_DIR, KNOWN_FLAGS_PATH)} (${key})`).toEqual(
+        KNOWN_FLAGS[key] ?? [],
+      );
+    }
+  }
   return { file, height, tiles };
 }
 

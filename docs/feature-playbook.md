@@ -132,6 +132,12 @@ the rest are review/test conventions — follow them anyway:
 - Adding or changing routes → run `npm run test:route-guard`.
 - UI work → a `/browse` pass that includes **at least one error path** (e.g. a
   wrong code shows an inline error and does not navigate), not just success.
+- UI work → **`npm run test:visual`** (the visual-regression gate,
+  `docs/testing/visual-regression.md` §6.1: every page and pinned state at five
+  viewports in four auth states, compared with committed baselines in the
+  pinned Linux browser). An unintended diff is a regression: fix the code. An
+  intended change: `npm run test:visual:update`, and review the baseline diff
+  in the PR like code.
 
 ## 4. Verify before claiming done
 

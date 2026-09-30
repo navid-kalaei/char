@@ -15,20 +15,48 @@
 // tasks precede the load task), so the specs read the manifest this run wrote.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { chromium, request, type APIRequestContext } from "@playwright/test";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { chromium, request, type APIRequestContext, type Browser } from "@playwright/test";
 import pg from "pg";
 
 import { totp } from "../../scripts/totp.mjs";
 import { readManifest } from "../../scripts/lib/visual-manifest.ts";
 import { visualStripeWebhookSecret } from "../../scripts/lib/visual-flow.ts";
-import { ensureVisualDatabase, startVisualServer, visualDatabaseUrl } from "../../scripts/lib/visual-server.ts";
-import { compileReport } from "./checks.ts";
-import { AUTH_DIR, CRAWL_DIR, CRAWL_PREV_DIR, FLOWS_DIR, FLOWS_PREV_DIR, authFile } from "./paths.ts";
+import {
+  PINNED_BROWSER,
+  ensureVisualDatabase,
+  isGateMode,
+  resetVisualDatabase,
+  startVisualServer,
+  visualDatabaseUrl,
+} from "../../scripts/lib/visual-server.ts";
+import { compileReport, gateFlagsOf, type CheckName, type CheckRow } from "./checks.ts";
+import { VISUAL_BROWSER_WS } from "./playwright.config.ts";
+import {
+  AUTH_DIR,
+  CRAWL_DIR,
+  CRAWL_PREV_DIR,
+  FLOWS_DIR,
+  FLOWS_PREV_DIR,
+  KNOWN_FLAGS_PATH,
+  authFile,
+  isUpdateRun,
+  knownFlagsKey,
+  readKnownFlags,
+} from "./paths.ts";
 
 const TOTP_PERIOD_MS = 30_000;
 /** Per request; a cold route compiles in 2–60 s on `next dev`. */
 const WARM_TIMEOUT_MS = 180_000;
+/** A warm-up GET past this is a wedged server, not a slow compile: after the
+ *  dev Postgres's crash recovery (9a saw two, minutes apart), the app's pool
+ *  holds half-open sockets through Colima's port forward that never error, so
+ *  every request on them hangs. The server is rebooted once, for a fresh pool. */
+const WEDGED_MS = 90_000;
+/** How many times one run may reboot the server for that. The dev Postgres
+ *  crashed twice inside one warm-up (9a, compare run 2). */
+const MAX_REBOOTS = 3;
 
 /** A run narrowed by a CLI filter overwrites only its own files in crawl/, so
  *  rotating would leave crawl/ partial and crawl-prev/ misleading. */
@@ -65,6 +93,61 @@ export function titleFilter(argv: readonly string[]): (title: string) => boolean
   const g = grep === undefined ? null : re(grep);
   const gi = invert === undefined ? null : re(invert);
   return (title) => (!g || g.test(title)) && !gi?.test(title);
+}
+
+/** The crawl's own Chromium, or — in the gate — the pinned one in the
+ *  container, which is the only browser a clean checkout has. */
+async function launchBrowser(): Promise<Browser> {
+  return VISUAL_BROWSER_WS ? chromium.connect(VISUAL_BROWSER_WS, { exposeNetwork: "<loopback>" }) : chromium.launch();
+}
+
+/**
+ * The gate's guard (§6 rule 3): baselines are compared and written ONLY
+ * against the pinned Linux Chromium. It asks the connected browser, never
+ * process.platform: a macOS run with a remote browser is fine, a Linux host
+ * running its own Chromium is not.
+ */
+async function requirePinnedBrowser(): Promise<void> {
+  if (!VISUAL_BROWSER_WS) {
+    throw new Error("visual gate: VISUAL_BROWSER_WS is unset — the gate only runs against the pinned browser server (npm run test:visual)");
+  }
+  const browser = await launchBrowser();
+  try {
+    const version = browser.version();
+    const page = await browser.newPage();
+    const platform = await page.evaluate(() => navigator.platform);
+    await page.close();
+    if (version !== PINNED_BROWSER.chromium || !platform.startsWith("Linux")) {
+      throw new Error(
+        `visual gate: the browser at ${VISUAL_BROWSER_WS} is Chromium ${version} on "${platform}", not the pinned ${PINNED_BROWSER.chromium} on Linux (${PINNED_BROWSER.image})`,
+      );
+    }
+    console.log(`Gate browser: Chromium ${version} on ${platform} — the pinned ${PINNED_BROWSER.image}`);
+  } finally {
+    await browser.close();
+  }
+}
+
+/** Regenerate known-flags.json from this run's report rows, merged over the
+ *  existing entries so a filtered update run keeps the rest. Non-empty flag
+ *  lists only; the file is reviewed in the PR beside the baselines. */
+function writeKnownFlags(): void {
+  const known = readKnownFlags();
+  for (const dir of [CRAWL_DIR, FLOWS_DIR]) {
+    const report = path.join(dir, "report.json");
+    if (!existsSync(report)) continue;
+    const rows = JSON.parse(readFileSync(report, "utf8")) as CheckRow[];
+    for (const r of rows) {
+      const key = knownFlagsKey(dir, r.state, r.name, r.viewport);
+      const flags = gateFlagsOf(r);
+      if (flags.length) known[key] = flags;
+      else delete known[key];
+    }
+  }
+  const sorted: Record<string, CheckName[]> = {};
+  for (const k of Object.keys(known).sort()) sorted[k] = known[k] ?? [];
+  writeFileSync(KNOWN_FLAGS_PATH, `${JSON.stringify(sorted, null, 2)}\n`);
+  console.log(`Known flags: ${Object.keys(sorted).length} flagged captures → ${path.relative(process.cwd(), KNOWN_FLAGS_PATH)}`);
 }
 
 function rotate(dir: string, prev: string): void {
@@ -153,7 +236,12 @@ async function sideEffectSnapshot(): Promise<Record<string, string>> {
 /** GET every crawl URL this run will capture, once in its state: compiles the
  *  route, and fails fast on a redirect, 404 or 5xx — naming the row, before a
  *  single capture runs. */
-async function warmUp(base: string, wanted: (title: string) => boolean): Promise<number> {
+async function warmUp(
+  base: string,
+  wanted: (title: string) => boolean,
+  reboot: () => Promise<void>,
+  reboots = 0,
+): Promise<number> {
   // Imported here, after the seed: crawl.urls reads the manifest at load.
   const { CRAWL } = await import("./crawl.urls.ts");
   const captured = (state: string, name: string): boolean => wanted(`crawl.spec.ts ${state} ${state} ${name}`);
@@ -171,9 +259,25 @@ async function warmUp(base: string, wanted: (title: string) => boolean): Promise
         }
         // One retry: under memory pressure a first-hit Turbopack compile has
         // stalled past the timeout, then served the next request normally
-        // (measured on /admin/promo, session 5a).
-        const get = (c: APIRequestContext) => c.get(row.path, { maxRedirects: 0, timeout: WARM_TIMEOUT_MS });
-        const res = await get(ctx).catch(() => get(ctx));
+        // (measured on /admin/promo, session 5a). A request past WEDGED_MS
+        // gets the server rebooted (once) and the warm-up started over: the
+        // new server has compiled nothing, and every page warmed before the
+        // reboot would otherwise pay its cold compile inside a capture
+        // (measured 9a: 40–56 s captures, and two network-quiet failures).
+        const get = (c: APIRequestContext, timeout: number) => c.get(row.path, { maxRedirects: 0, timeout });
+        let res: Awaited<ReturnType<typeof get>>;
+        try {
+          res = await get(ctx, WEDGED_MS);
+        } catch {
+          if (reboots < MAX_REBOOTS) {
+            console.log(`  ${state} ${row.path} hung ${WEDGED_MS / 1000} s — rebooting the visual server and warming again (${reboots + 1}/${MAX_REBOOTS})`);
+            for (const c of contexts.values()) await c.dispose();
+            contexts.clear();
+            await reboot();
+            return warmUp(base, wanted, reboot, reboots + 1);
+          }
+          res = await get(ctx, WARM_TIMEOUT_MS);
+        }
         if (res.status() >= 300) {
           failures.push(`${state} ${row.name} ${row.path} → ${res.status()} ${res.headers()["location"] ?? ""}`);
         }
@@ -188,11 +292,15 @@ async function warmUp(base: string, wanted: (title: string) => boolean): Promise
   // Guest view counts: /c, /s and /i/<id> count one view per viewer per 24 h in
   // their own render. The captures are real Chromium, so the first one must not
   // be the one that counts — a Chromium visit here takes that view first.
+  // In the gate every public page gets its first view whatever the filter: a
+  // /c overlay's stats row renders "1 VIEW" in a full run, and a filtered run
+  // that skipped the visit would capture the row without it (measured 9a).
   const guestRows = CRAWL.filter(
-    (r) => r.states.includes("guest") && captured("guest", r.name) && /^\/(c|s|i)\/[^/?]+/.test(r.path),
+    (r) =>
+      r.states.includes("guest") && (isGateMode() || captured("guest", r.name)) && /^\/(c|s|i)\/[^/?]+/.test(r.path),
   );
   if (!guestRows.length) return warmed;
-  const browser = await chromium.launch();
+  const browser = await launchBrowser();
   try {
     const page = await browser.newPage({ baseURL: base, storageState: authFile("guest") });
     // The first page load also compiles the client bundles: the warm timeout, not 30 s.
@@ -204,6 +312,7 @@ async function warmUp(base: string, wanted: (title: string) => boolean): Promise
 }
 
 export default async function globalSetup(): Promise<() => Promise<void>> {
+  const gate = isGateMode();
   if (!isFilteredRun(process.argv)) {
     rotate(CRAWL_DIR, CRAWL_PREV_DIR);
     rotate(FLOWS_DIR, FLOWS_PREV_DIR);
@@ -211,10 +320,19 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   mkdirSync(CRAWL_DIR, { recursive: true });
   mkdirSync(AUTH_DIR, { recursive: true });
 
-  await ensureVisualDatabase();
+  if (gate) {
+    // The gate (§6, §4.3): the pinned browser, then a FRESH world — a baseline
+    // never depends on a database's history. The direct rail is the one CI has.
+    await requirePinnedBrowser();
+    process.env.VISUAL_FUND_RAIL ??= "direct";
+    await resetVisualDatabase();
+  } else {
+    await ensureVisualDatabase();
+  }
   // The flow specs fund throwaway users through the real test-mode top-up,
   // whose credit lands only through `stripe listen`'s signed webhook.
-  const server = await startVisualServer({ stripeWebhookSecret: visualStripeWebhookSecret() });
+  const boot = () => startVisualServer({ stripeWebhookSecret: visualStripeWebhookSecret() });
+  let server = await boot();
   try {
     const seed = spawnSync("npm", ["run", "seed:visual"], {
       env: { ...process.env, CHAR_BASE: server.base },
@@ -252,7 +370,10 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
 
     console.log("Warming the crawl routes this run captures…");
     const t0 = Date.now();
-    const warmed = await warmUp(server.base, titleFilter(process.argv));
+    const warmed = await warmUp(server.base, titleFilter(process.argv), async () => {
+      await server.stop();
+      server = await boot();
+    });
     console.log(`  warm in ${Math.round((Date.now() - t0) / 1000)} s (${warmed} page-states)`);
 
     const before = await sideEffectSnapshot();
@@ -269,6 +390,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
           );
         }
         console.log(`Side-effect check: unchanged (${Object.entries(after).map(([k, v]) => `${k}=${v}`).join(" ")})`);
+        if (gate && isUpdateRun()) writeKnownFlags();
       } finally {
         await server.stop();
       }

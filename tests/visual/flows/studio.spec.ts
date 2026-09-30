@@ -18,7 +18,7 @@
 // | send-failed       | the same                                | that held POST aborted in the browser → "Couldn't reach the studio — your message wasn't sent." with the draft kept |
 // | queued            | a $0 flow user's session                | its short id pinned per viewport (the composer's default chips are seeded by it), then a real zero-balance turn (POST …/turns, before the page loads) → ghost tiles + "✦ Top up & generate", and the composer's ✦ Top up. The free-first-image grant is recorded as already spent, so the room's lazy grant can't fund the turn. GET of the session detail is held, so a queue-runner lease can never flip the tiles to spinners |
 // | topup-pick        | the same                                | a click on the composer's ✦ Top up: the sheet's amount step ("Pay $12 — generate now") |
-// | topup-card        | the same                                | "Pay $12 — generate now": a real test-mode PaymentIntent (never confirmed, nothing charged) → the Payment Element. Stripe's iframe is masked (data-visual="volatile" on its wrapper); the sheet is not |
+// | topup-card        | the same                                | "Pay $12 — generate now": the intent POST answered in the browser and Stripe.js replaced by a stub (nothing reaches Stripe, see below) → the card step's chrome. The Element's wrapper is masked (data-visual="volatile"); the sheet is not |
 // | topup-confirming  | the same                                | reopened with the saved-cards GET and the intent POST answered in the browser (one test Visa; status "succeeded") and GET /api/billing/balance held: a tap on the card → "Confirming your payment…" that never resolves |
 // | first-run         | a funded flow user's new session        | one image per turn (PUT /api/settings: two concurrent renders land in either order, which moved the filmstrip's current ring), the opener POST held until the session detail's first GET answers (VT-126), then load: the opener (fake inference) + the suggestion stack with the free-portrait CTA |
 // | thread            | the same                                | a real turn (fake inference, fake images) → the reply, its ✨ chips and delivered tiles |
@@ -54,7 +54,7 @@ import { createCharacter, ok, signInAs } from "./flow-users.ts";
 
 const FLOW = "studio";
 /** A cold `next dev` compiles the studio on first hit; a funded user also
- *  waits for a Stripe test-mode webhook, and the card step loads Stripe.js. */
+ *  waits for a Stripe test-mode webhook. */
 const FLOW_TIMEOUT_MS = 600_000;
 // Unanchored at the start: matched against a pathname(+search) when routing,
 // and against the full URL by the shot's `expectFailed`.
@@ -69,6 +69,7 @@ const RICH_SESSION = m.privateUrls.studio[1] ?? "";
 
 const tagFor = (kind: "zero" | "fund", viewport: string): string =>
   `stud${kind}${VIEWPORTS.findIndex((v) => v.name === viewport)}`;
+
 
 const PROMPT = "Ines at the chart table by lamplight, river stones pinning the corners";
 /** The top-up sheet's preselected pack (top-up-sheet.tsx PRESELECTED). */
@@ -243,15 +244,16 @@ test.describe(FLOW, () => {
         const turn = (await res.json()) as { queued?: unknown };
         if (turn.queued !== true) throw new Error(`${FLOW}: the $0 turn was not queued`);
         await signInAs(page, u);
-        // Stripe.js adds a test-mode-only "developer tools" badge (a counter in
-        // its own iframe, inline-styled so CSS can't hide it) once the card
-        // step loads it. Live mode never shows it, and left in place it covers
-        // the composer's ✦ Top up, so it is removed as it arrives.
-        await page.addInitScript(() => {
-          new MutationObserver(() => {
-            document.querySelector('iframe[title="Stripe developer tools frame"]')?.remove();
-          }).observe(document, { childList: true, subtree: true });
-        });
+        // Nothing reaches Stripe (session 9a): the gate's keys are a dummy pair,
+        // capture.ts serves Stripe.js as a stub (elements/create/mount are
+        // no-ops, so the masked wrapper stays empty) and fails any other
+        // *.stripe.com request. The intent POST is answered with a fake client
+        // secret and the saved-cards GET with none, so the card step is the
+        // sheet's own chrome around an empty Element.
+        await page.route((url) => url.pathname === BILLING_TOPUP_INTENT_API, (route) =>
+          route.fulfill({ json: { clientSecret: "pi_visual_secret_visual", status: "requires_payment_method" } }));
+        await page.route((url) => url.pathname === BILLING_PAYMENT_METHODS_API, (route) =>
+          route.fulfill({ json: { cards: [] } }));
 
         const detail = studioSessionApi(sessionRef);
         await cam.hold((url) => url.pathname === detail, "GET");
@@ -273,10 +275,10 @@ test.describe(FLOW, () => {
 
         await test.step("topup-card", async () => {
           await sheet.getByRole("button", { name: PAY_CTA }).click();
-          // Stripe.js is loaded from js.stripe.com on this step only; the
-          // Element is ready once its card-number field renders.
-          const element = sheet.frameLocator('[data-visual="volatile"] iframe').first();
-          await expect(element.locator('input[name="number"]')).toBeVisible({ timeout: 60_000 });
+          // The card step is up once its own chrome (Back) renders; the stub
+          // mounts nothing inside the masked wrapper.
+          await expect(sheet.getByRole("button", { name: "Back" })).toBeVisible();
+          await expect(sheet.locator('[data-visual="volatile"]')).toBeAttached();
           await cam.shot("topup-card");
           await sheet.getByRole("button", { name: "Back" }).click();
           await expect(sheet.getByRole("button", { name: PAY_CTA })).toBeVisible();

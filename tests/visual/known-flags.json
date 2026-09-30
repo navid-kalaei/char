@@ -1,0 +1,221 @@
+{
+  "crawl/admin/admin-analytics-character--phone-sm": [
+    "targets"
+  ],
+  "crawl/empty/billing--tablet": [
+    "targets"
+  ],
+  "crawl/empty/personas-new--tablet": [
+    "targets"
+  ],
+  "crawl/empty/settings--tablet": [
+    "targets"
+  ],
+  "crawl/rich/cast-member-viscastaazzz--phone-sm": [
+    "targets"
+  ],
+  "crawl/rich/character-editor-vischaraazzz--laptop": [
+    "targets"
+  ],
+  "crawl/rich/character-editor-vischaraazzz--tablet": [
+    "targets"
+  ],
+  "crawl/rich/lorebook-editor-visbkaazzzzz--laptop": [
+    "targets"
+  ],
+  "crawl/rich/lorebook-editor-visbkaazzzzz--phone": [
+    "targets"
+  ],
+  "crawl/rich/lorebook-editor-visbkaazzzzz--phone-sm": [
+    "targets"
+  ],
+  "crawl/rich/lorebook-editor-visbkaazzzzz--tablet": [
+    "targets"
+  ],
+  "crawl/rich/persona-editor-vispersaazzz--tablet": [
+    "targets"
+  ],
+  "crawl/rich/persona-editor-vispersabzzz--tablet": [
+    "targets"
+  ],
+  "crawl/rich/persona-editor-vispersaczzz--tablet": [
+    "targets"
+  ],
+  "crawl/rich/personas-new--tablet": [
+    "targets"
+  ],
+  "crawl/rich/settings--tablet": [
+    "targets"
+  ],
+  "flows/billing/empty-overview--tablet": [
+    "targets"
+  ],
+  "flows/billing/redeem-invalid--tablet": [
+    "targets"
+  ],
+  "flows/chat-core/collapsed-no-persona--phone": [
+    "targets"
+  ],
+  "flows/chat-core/collapsed-no-persona--phone-sm": [
+    "targets"
+  ],
+  "flows/chat-core/collapsed-no-persona--tablet": [
+    "targets"
+  ],
+  "flows/chat-core/error--phone": [
+    "targets"
+  ],
+  "flows/chat-core/long-press--laptop": [
+    "targets"
+  ],
+  "flows/chat-core/long-press--phone": [
+    "targets"
+  ],
+  "flows/chat-core/long-press--phone-sm": [
+    "targets"
+  ],
+  "flows/chat-core/long-press--tablet": [
+    "targets"
+  ],
+  "flows/chat-core/scrolled-mid--phone": [
+    "targets"
+  ],
+  "flows/chat-core/scrolled-mid--phone-sm": [
+    "targets"
+  ],
+  "flows/chat-core/scrolled-mid--tablet": [
+    "targets"
+  ],
+  "flows/chat-panels/history--phone": [
+    "targets"
+  ],
+  "flows/chat-panels/history--phone-sm": [
+    "targets"
+  ],
+  "flows/chat-panels/history--tablet": [
+    "targets"
+  ],
+  "flows/chat-panels/image-mode--laptop": [
+    "targets"
+  ],
+  "flows/chat-panels/image-pending--laptop": [
+    "targets"
+  ],
+  "flows/chat-panels/image-pending--tablet": [
+    "targets"
+  ],
+  "flows/chat-panels/image-result--laptop": [
+    "targets"
+  ],
+  "flows/chat-panels/memory--phone": [
+    "targets"
+  ],
+  "flows/chat-panels/notices--laptop": [
+    "targets"
+  ],
+  "flows/chat-panels/notices-expanded--laptop": [
+    "targets"
+  ],
+  "flows/chat-panels/sheet--laptop": [
+    "targets"
+  ],
+  "flows/chat-panels/sheet--phone": [
+    "targets"
+  ],
+  "flows/chat-panels/sheet--phone-sm": [
+    "targets"
+  ],
+  "flows/chat-panels/sheet--tablet": [
+    "targets"
+  ],
+  "flows/community/comment-error--phone": [
+    "targets"
+  ],
+  "flows/community/comment-error--phone-sm": [
+    "targets"
+  ],
+  "flows/community/publish-agreed--laptop": [
+    "targets"
+  ],
+  "flows/community/publish-agreed--phone": [
+    "targets"
+  ],
+  "flows/community/publish-agreed--phone-sm": [
+    "targets"
+  ],
+  "flows/community/publish-agreed--tablet": [
+    "targets"
+  ],
+  "flows/community/publish-confirm--laptop": [
+    "targets"
+  ],
+  "flows/community/publish-confirm--phone": [
+    "targets"
+  ],
+  "flows/community/publish-confirm--phone-sm": [
+    "targets"
+  ],
+  "flows/community/publish-confirm--tablet": [
+    "targets"
+  ],
+  "flows/community/report--laptop": [
+    "targets"
+  ],
+  "flows/community/report--phone": [
+    "targets"
+  ],
+  "flows/community/report--tablet": [
+    "targets"
+  ],
+  "flows/ideas-creator/deal-failed--phone": [
+    "targets"
+  ],
+  "flows/ideas-creator/suggestions-arriving--phone": [
+    "targets"
+  ],
+  "flows/ideas-creator/suggestions-arriving--phone-sm": [
+    "targets"
+  ],
+  "flows/images/viewer-publish--phone": [
+    "targets"
+  ],
+  "flows/images/viewer-publish--phone-sm": [
+    "targets"
+  ],
+  "flows/images/viewer-react--desktop": [
+    "overflow"
+  ],
+  "flows/images/viewer-share--phone-sm": [
+    "targets"
+  ],
+  "flows/studio/finder-community--laptop": [
+    "targets"
+  ],
+  "flows/studio/finder-community--phone": [
+    "targets"
+  ],
+  "flows/studio/finder-community--phone-sm": [
+    "targets"
+  ],
+  "flows/studio/finder-community--tablet": [
+    "targets"
+  ],
+  "flows/studio/finder-mine--laptop": [
+    "targets"
+  ],
+  "flows/studio/finder-mine--phone": [
+    "targets"
+  ],
+  "flows/studio/finder-mine--phone-sm": [
+    "targets"
+  ],
+  "flows/studio/finder-mine--tablet": [
+    "targets"
+  ],
+  "flows/studio/topup-card--phone": [
+    "targets"
+  ],
+  "flows/studio/topup-card--phone-sm": [
+    "targets"
+  ]
+}

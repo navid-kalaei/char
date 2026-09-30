@@ -219,6 +219,8 @@
     "test:visual-server": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/visual-server-tests.ts",
     "test:visual-crawl-guard": "node scripts/visual-crawl-guard.mjs",
     "test:visual:crawl": "playwright test -c tests/visual/playwright.config.ts",
+    "test:visual": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/visual-gate.mjs",
+    "test:visual:update": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/visual-gate.mjs --update",
     "visual:report": "node scripts/visual-report.mjs",
     "test:visual-flow": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/visual-flow-selftest.ts"
   },

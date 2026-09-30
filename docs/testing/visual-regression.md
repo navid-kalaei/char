@@ -957,7 +957,7 @@ npm run test:visual:crawl -- --grep chat-core --no-deps --project=desktop:flows
 - **`createFlowUser(tag, { verified: true })`** (community, 2026-09-29) marks the email confirmed (the community's remix, comment and publish gate) and signs in again, because Better Auth's cookie cache holds the user row for 5 minutes.
 - **Pin the window scroll under a dialog.** Opening the /c overlay or a modal sometimes left the page under it scrolled (155 px on Discover, 62 px on /characters, run to run), and a full-page PNG paints the fixed layer at that offset. The community spec resets it once the dialog is up (`toTop`).
 - **One test per state keeps touch for the machine checks** (lists, 2026-09-29). When a state's view state lives in the URL, give it its own test: load the URL the previous state left, make the one interaction, shoot. A fresh page per state means no earlier full-page capture has dropped touch emulation (H-21), so every capture's machine checks run in touch mode, as the crawl's do. Chained in one test, the lists flow's later shots at touch viewports rendered 42 device px shorter than its first, because they laid out in mouse mode.
-- **The direct funding rail doesn't load inside a Playwright spec.** `fundUser(…, { rail: "direct" })` imports `src/lib/billing/wallet.ts`, whose `@/` imports only `scripts/ts-register.mjs` resolves ("Cannot find module '@/db/index'"). Specs therefore fund through the stripe rail, which needs the Stripe CLI. 9b's CI has no CLI, so a funded flow fails there until this is solved (an in-process credit from global setup, or a small route-free credit helper without `@/` imports).
+- **The direct funding rail works inside a Playwright spec since 9a.** It used to fail with "Cannot find module '@/db/index'", which was misread as the `@/` alias: Playwright's resolve hook maps `@/` fine, but on Node 24 it installs `module.registerHooks`, and a *dynamic* `import()` of a CJS-formatted TS file is resolved by the CJS shim, which never consults that hook. `fundUser`'s direct branch now loads `wallet.ts` through `require()` (Module._load, which the hook patches). `VISUAL_FUND_RAIL=direct|stripe` overrides `defaultFundRail()`; the gate pins `direct`, the rail CI has, and it credits the same amount, so on-screen balances match either way (only `/settings/billing/payments`'s record differs, and the gate's baselines come from the direct rail alone — open item 17).
 
 - **A sign-in hand-off is done over HTTP, not through the form** (auth & onboarding, 2026-09-29). The login form ends in a hard `window.location` (to `/two-factor`) or a soft `router.push` that a gate redirects. Both left a request the tracker never saw end: a `get-session` cut by the navigation, or `?_rsc` bodies the router abandoned. Network quiet then timed out on some runs, not others. The spec signs in with `page.request.post("/api/auth/sign-in/email", { headers: { Origin } })`, which puts the cookies in the page's context, then `goto`s the page the hand-off would land on. The forms are still captured, submitted with errors. A new document does not clear the camera's pending set, so a leaked request stays pending for the rest of the test.
 
@@ -1032,13 +1032,138 @@ The rules:
 2. Locally the container runs under **Colima** (the repo's container runtime —
    `colima start`, 8 GB RAM floor). CI runs the same image tag.
 3. A **macOS host may execute** the suite — for iterating on a spec, for a quick
-   look — but **never writes baselines**. `test:visual:update` refuses to run
-   outside the container (guard on a marker the image provides, e.g. the
-   `PLAYWRIGHT_BROWSERS_PATH` the image sets, or an explicit
-   `VISUAL_IN_CONTAINER=1` set only by the container entrypoint). A silent
-   macOS-written baseline is the failure mode this rule exists to prevent.
+   look (`test:visual:crawl`, the local Chromium) — but **never writes or
+   compares baselines**. The gate (`test:visual`, `test:visual:update`) refuses
+   unless it is connected to a remote browser whose `browser.version()` equals
+   the pinned Chromium (read from `playwright-core/browsers.json`, never a
+   re-typed literal) AND whose `navigator.platform` is Linux. It never guards
+   on `process.platform`: a macOS host driving the container's browser is the
+   normal case, a Linux host running its own Chromium is not the pinned one.
+   A silent macOS-written baseline is the failure mode this rule exists to prevent.
 4. `--ipc=host` on the container run (Chromium OOMs in the default 64 MB
    `/dev/shm`), and the app server is reachable from the container.
+
+### 6.1 The gate as built (session 9a)
+
+```
+docker pull mcr.microsoft.com/playwright:v1.63.0-noble   # once (D11)
+npm run test:visual                                       # the gate: compare every capture with its baseline
+npm run test:visual -- --grep "guest discover" --project=desktop --no-deps
+npm run test:visual:update                                # rewrite the baselines + known-flags.json
+```
+
+- **The browser runs in the container; the tests and the server don't.**
+  `scripts/visual-gate.mjs` starts the pinned image as a browser server —
+  `docker run --rm --init --ipc=host --name char-visual-browser -p 127.0.0.1:3211:3211
+  --user pwuser <image> npx -y playwright@<X> run-server --port 3211 --host 0.0.0.0 --unsafe`
+  — waits for the port, runs `playwright test` with `VISUAL_GATE=1`,
+  `VISUAL_BROWSER_WS=ws://127.0.0.1:3211/` and `VISUAL_FUND_RAIL=direct`, and
+  removes the container in `finally`. The config sets
+  `connectOptions: { wsEndpoint, exposeNetwork: "<loopback>" }` when
+  `VISUAL_BROWSER_WS` is set, so the container's browser reaches the host's
+  `localhost:3210` and cookies and base URLs stay `localhost`. Only rasterisation
+  is OS-sensitive, so only the browser needs Linux; macOS `node_modules` (sharp
+  is native) never enter the container. The image tag and the Chromium version
+  come from the installed `@playwright/test` (`PINNED_BROWSER` in
+  `scripts/lib/visual-server.ts`). Verified under Colima: `exposeNetwork`
+  worked as documented, no fallback was needed.
+- **`--unsafe` is required, and the prompt's recipe lacked it.** `run-server`
+  silently DROPS a client's `launchOptions.args` unless started with `--unsafe`
+  (`filterLaunchOptions` in playwright-core) — the raster flags of §4.4.1 would
+  never reach the container's Chromium. Because `--unsafe` accepts arbitrary
+  launch options (`executablePath` included), the port is published on
+  loopback only, and the container has a fixed name so a stale one from an
+  aborted run is removed (only that name — D11).
+- **The image must be pulled beforehand.** `docker run` would pull it, but a
+  pull consults the credential helper, and `docker-credential-desktop` hangs in a
+  headless session when Docker Desktop is not running (measured 9a: a
+  `docker pull` sat 40 min on "error getting credentials"). The gate checks
+  `docker image inspect` and names the pull command. To pull without the helper:
+  `DOCKER_CONFIG=<dir with {}> DOCKER_HOST=unix://$HOME/.colima/default/docker.sock docker pull …`.
+- **`VISUAL_GATE=1` is the ONE switch** (`isGateMode()`). It changes:
+  - global setup: the guard above, then `resetVisualDatabase()` — `DROP DATABASE
+    … WITH (FORCE)`, the blob dir wiped, create + `db:setup`, then the seed from
+    scratch (§4.3). Every gate run is a fresh world; a baseline never depends on
+    a database's history;
+  - the server env: the Stripe keys are the dummy test-mode pair
+    `VISUAL_STRIPE_KEYS` (`sk_test_visualgatefake…`/`pk_test_visualgatefake…`,
+    the shared 16-char fingerprint `check:env` requires), never `.env.local`'s.
+    A blank key hides the top-up UI the billing flow pins; a real key would make
+    local and CI baselines differ. No page load calls Stripe with it (open item 7);
+  - funding: the direct rail (`VISUAL_FUND_RAIL=direct`), the one CI has;
+  - `shoot()`: the assertions below.
+- **The assertion seam is `shoot()`**, the ONE function every crawl, `/inbox`
+  and flow capture already goes through, so no spec changed:
+  `expect(png).toMatchSnapshot([state, "<name>--<viewport>.png"])` on the buffer
+  it already took (same mask CSS, `animations: "disabled"`, `caret: "hide"`, full
+  page). **This deviates from the prompt's `toHaveScreenshot()`** on purpose:
+  the comparator, the tolerance options and the `-actual/-expected/-diff` triplet
+  are the same code path, but there is one screenshot per capture instead of two
+  on a ~70-minute run, and our explicit settle (hydration marker, network
+  quiet, images, fonts) replaces `toHaveScreenshot`'s wait for two identical
+  frames. The flake budget below is the proof that wait isn't needed; a
+  capture class that flakes moves to `toHaveScreenshot`.
+- **The machine checks are an assertion of their own.**
+  `tests/visual/known-flags.json` maps `<section>/<state>/<name>--<viewport>` to
+  the flags that capture is known to carry (non-empty entries only). The gate
+  requires exact equality: a new overflow or console error fails the run even
+  when the pixels match, and a flag that went away fails too, until an update
+  run regenerates the file (its teardown merges the run's report rows over the
+  existing keys, so a filtered update keeps the rest). Review its diff in the PR
+  like the baselines. One class is excluded from the gate's flags
+  (`gateFlagsOf`, `checks.ts`): a `requests` flag whose only entries are
+  `/api/auth/get-session` calls aborted by a navigation or the page closing.
+  Six baseline rows carried one or two of them, in some runs and not others,
+  and the first compare run failed `rich/usage-7d@phone-sm` — pixel-identical —
+  because the flag had gone away. The report row and the contact sheet keep
+  them, so open item 21's storms stay visible.
+- **Nothing reaches Stripe.** The capture fixture serves every `js.stripe.com`
+  script as a stub (what `@stripe/react-stripe-js` validates plus the methods
+  Elements calls, all no-ops) and aborts + FAILS the test on any other
+  `*.stripe.com` request. Found by that check: the studio room loads Stripe.js
+  on every page view, because `top-up-sheet.tsx` imports `@stripe/stripe-js`
+  (whose `loadStripe` injects the script at import time; `/pure` is the lazy
+  entry) despite its comment — so every studio capture used to make a live
+  request. The studio flow answers the intent POST and the saved-cards GET in
+  the browser; its `topup-card` state is the sheet's chrome around an empty,
+  masked Element.
+- **Two captures, one baseline is refused.** The baseline template has no
+  project suffix (the viewport is in the name), so `shoot()` throws on a
+  duplicate `<section>/<state>/<name>--<viewport>` within a run.
+- **Update runs re-encode losslessly.** sharp PNG `compressionLevel 9,
+  adaptiveFiltering false, palette false` (palette would quantise): measured on
+  30 crawl and flow PNGs, 26 % smaller with decoded pixels byte-identical
+  (`.raw()` buffers `equals`). The planning figure of 57 % was `effort`, which
+  turns `palette` on — lossy, and rejected. Compare runs pass Chromium's bytes
+  straight to the comparator.
+- **Tolerance (D15), measured.** Two full update runs from two fresh worlds
+  (run 2 and run 3, each dropping every schema and reseeding) were compared
+  byte for byte: **1342 of 1345 baselines identical**; the 3 that differed are
+  `rich/studio-visstudaazzz@phone-sm`, `rich/studio-visstudabzzz@phone-sm` and
+  `@tablet` — the studio strip's ✓ count pills re-rastered a pixel off (open
+  item 20), at most **496 differing pixels per capture** (ratio 5.9e-4, max
+  channel delta 185/255), of which at most 167 exceed Playwright's default
+  YIQ `threshold` 0.2. Run 1's crawl (712 files) against run 3 agreed on 705
+  and differed on the same two studio pages at more viewports (7 files, same
+  class). `SNAPSHOT_TOLERANCE` in `playwright.config.ts` is therefore
+  `threshold: 0.2, maxDiffPixels: 600, maxDiffPixelRatio: 0.001`: the pixel
+  cap is just above the measured maximum and is the bound that decides (a
+  24×24 icon at DPR 1 is 576 px, so a change that size still fails); the ratio
+  is only tighter for a capture under 600 000 px. The WebP-thumbnail rescale
+  of §4.4.1 (≤3/255) never crosses `threshold`.
+- **Flake budget: «FLAKE»**
+- **The 1 px experiment: «EXPERIMENT»**
+- **Architecture: «ARCH»**
+
+### 6.2 The two workflows
+
+- **(a) An unintended diff is a regression.** `npm run test:visual` fails with
+  `<name>-actual.png`, `-expected.png` and `-diff.png` under
+  `.visual/test-results/<test>/`. Fix the code, re-run, never re-baseline.
+- **(b) An intended change.** Run `npm run test:visual:update`, then review the
+  changed PNGs and `known-flags.json` in the PR like code — a reviewer sees
+  exactly which captures moved, and a baseline that moved for a page the change
+  didn't touch is a regression wearing an update's clothes.
 
 Locale and timezone are pinned in the Playwright config (`locale: 'en-US'`,
 `timezoneId: 'UTC'`) — `formatRelativeTime`'s fallback calls
@@ -1053,30 +1178,40 @@ dates format in the process zone, not the browser's.
 
 ```
 tests/visual/
-  *.spec.ts                       specs (crawl + pinned flows)
+  *.spec.ts, flows/*.spec.ts      specs (crawl + pinned flows)
   playwright.config.ts            Playwright config: the 5 viewports of §1 as projects
-  __screenshots__/                baselines — COMMITTED to git
-    <spec>/<test>-<viewport>.png
+  known-flags.json                the machine-check flags each capture is known to carry — COMMITTED (§6.1)
+  __screenshots__/                baselines — COMMITTED to git, written only by an update run in the container
+    crawl.spec.ts/<state>/<name>--<viewport>.png
+    inbox-last.spec.ts/rich/inbox--<viewport>.png
+    flows/<flow>.spec.ts/<flow>/<state>--<viewport>.png
 .visual/                          run artifacts — GITIGNORED (line already in place)
   fixtures.json                   the seed's manifest — URLs, refs, TOTP secret (§4.3)
-  crawl/                          Phase-1 raw crawl output
+  crawl/, flows/                  the run's PNGs + tiles + report.json (the same files the gate asserts)
   real/                           6b's real-content pass (capture() with VISUAL_CAPTURE_DIR=.visual/real) — never baselines
   report/                         contact sheets + the HTML report
-  diffs/                          actual/expected/diff triplets from failures
+  test-results/                   Playwright's output: the -actual/-expected/-diff triplets of a failed compare
+  logs/                           the visual server's per-boot log
 ```
 
-- **Baselines carry no platform suffix** (session 4b). They are written only
-  inside the pinned Linux container (§6), so Playwright's default
-  `-<platform>` suffix could only ever say `linux`. Worse, a macOS run would
-  look for a separate `-darwin` set and report every capture as missing instead
-  of as a diff. The config sets `snapshotPathTemplate` to
-  `{testDir}/__screenshots__/{testFilePath}/{arg}-{projectName}{ext}`, with no
-  `{platform}`. The project name is the viewport name.
-- **Baselines are committed to git as plain PNGs.** Revisit Git LFS only if the
-  repo measurably bloats — ~500 dark-theme PNGs compress well, and LFS adds a
-  checkout dependency for every contributor and every CI job to solve a problem
-  we do not yet have. Record the repo size before and after the first baseline
-  commit so the "measurably" in that sentence has a number behind it.
+- **Baselines carry no platform or project suffix** (sessions 4b, 9a). They
+  are written only inside the pinned Linux container (§6), so Playwright's
+  default `-<platform>` suffix could only ever say `linux`. Worse, a macOS run
+  would look for a separate `-darwin` set and report every capture as missing
+  instead of as a diff. The config sets `snapshotPathTemplate` to
+  `{testDir}/__screenshots__/{testFilePath}/{arg}{ext}`; the viewport is
+  already in `{arg}` (`<state>/<name>--<viewport>.png`, the `.visual/` layout),
+  and `shoot()` refuses a duplicate name within a run.
+- **Baselines are committed to git as plain PNGs (D14), and the numbers say
+  LFS should be proposed.** 1351 PNGs (715 crawl + 5 `/inbox` + 631 flow
+  states), **229 MB** in the working tree after the lossless re-encode (§6.1;
+  phone-sm and phone at DPR 2.6–3 are two thirds of it). `git count-objects -vH`
+  before staging: 5870 loose objects / 62.34 MiB, pack 171.28 MiB. After
+  `git add`: 7136 loose / 258.01 MiB, pack unchanged — the baselines add
+  **195.7 MiB (205 MB) of git objects**, at D14's 200 MB line. Every update run
+  that moves a page adds that page's PNGs again. **Proposal, not done (D14):**
+  track `tests/visual/__screenshots__/**/*.png` with Git LFS before the second
+  baseline commit; until then the repo grows by the changed PNGs per update.
 - `.visual/` is gitignored (the line landed with the seed script — it writes
   `fixtures.json`, which carries a password and a TOTP secret). It is not
   folded into the existing `screenshots/` entry — that directory has other
@@ -1095,8 +1230,8 @@ tests/visual/
 | `test:visual:crawl` | Phase 1 — **built (5a)**: `playwright test -c tests/visual/playwright.config.ts`. It boots the server, reseeds, signs in, warms, then crawls §2's matrix at §1's viewports into `.visual/crawl/` (the previous full run rotates to `.visual/crawl-prev/`). No assertions; this is the "look at everything once" pass. Filters: `-- --grep "<state> <name>" --no-deps`, `-- --project=<viewport> --no-deps`. §4.4.1 has the recipe and the sha256 compare. |
 | `visual:report` | **Built (5b)**: `node scripts/visual-report.mjs` — `.visual/report/index.html`, the contact sheet: state → page × viewport thumbnails with machine-check badges from `.visual/crawl/report.json`, and the "flagged only" / "changed since the previous crawl" (sha256 vs `.visual/crawl-prev`) filters. §4.4.2. |
 | `test:visual-crawl-guard` | **Built (5b)**: static; fails when a `src/app` page is neither crawled nor excluded in `tests/visual/crawl.urls.ts`. In `test:guards`. §4.4.2. |
-| `test:visual` | Phase 3 — the assertion suite: `toHaveScreenshot()` against `tests/visual/__screenshots__/`. This is what CI runs. |
-| `test:visual:update` | Rewrite baselines (`--update-snapshots`). Container-only, per §6 rule 3. |
+| `test:visual` | Phase 3 — **built (9a)**: `scripts/visual-gate.mjs` starts the pinned browser server, then runs the suite with `VISUAL_GATE=1`: fresh database, `toMatchSnapshot` against `tests/visual/__screenshots__/`, the flags against `known-flags.json`. Takes the crawl's filters. This is what CI runs (9b). §6.1. |
+| `test:visual:update` | **Built (9a)**: the same with `--update-snapshots` — rewrites the baselines (re-encoded losslessly) and regenerates `known-flags.json`. Container-only, per §6 rule 3. |
 
 `test:visual` is **not** added to `test:guards` — the guards are the fast static
 checks that run on every Stop hook, and a 500-capture browser suite is neither
@@ -1151,9 +1286,9 @@ depends on someone remembering this list.
 | 2 | ~~Pin `@playwright/test` exact and fill in §6 rule 1~~ — **done** (5a): `1.63.0`, `mcr.microsoft.com/playwright:v1.63.0-noble`. | 5a | §6 |
 | 3 | ~~Add `data-visual="volatile"` to §5's masked elements~~ — **done** (5a); §5 lists each element. | 4a / 5a | §5 |
 | 4 | ~~Wire `tests/**/*.ts` into typecheck + lint; create the config~~ — **done** (5a). `tsconfig.scripts.json` and `tsconfig.lint.json` include `tests/**/*.ts`; the root `tsconfig.json` excludes `tests` (it needs `allowImportingTsExtensions`); `eslint.config.mjs` gives `tests/**` the type-aware rules and the scripts carve-outs. | 5a | §7 |
-| 5 | Record the repo size before/after the first baseline commit, here in §7 | prompt 7, step 3 | §7 |
+| 5 | ~~Record the repo size before/after the first baseline commit~~ — **done (9a)**, §7: +195.7 MiB of objects for 1351 PNGs; LFS proposed. | 9a | §7 |
 | 6 | ~~One server helper + dedicated DB~~ — **done** (session 3a): `scripts/lib/visual-server.ts`, `char_visual`, `.visual/blobs`. | 3a | §4.1, §4.3 |
-| 7 | Billing surfaces render differently with and without Stripe test keys (§4.3 "Stripe in CI"). Choose one: blank the keys for every baseline run, or keep `/settings/billing` and the top-up sheet out of the CI gate. | 9a / 9b | §4.3, §6 |
+| 7 | ~~Billing surfaces render differently with and without Stripe test keys~~ — **closed (9a)**: the gate pins the dummy test-mode pair `VISUAL_STRIPE_KEYS` (§6.1), so the top-up UI renders configured everywhere, and nothing reaches Stripe (the stub + the leak check). Local and CI baselines agree. | 9a | §4.3, §6.1 |
 | 8 | The session-2 copies of `visual-rich` / `visual-empty` / `visual-admin` (and their content) still sit in the **dev** database, unused. Remove them only if the user wants to; the program never touches the dev DB. | user | §4.3 |
 | 9 | ~~Generated images are the 1×1 fake PNG~~ — **done** (session 4a): real-shaped flat-colour PNGs, a shape mix in the seed. | 4a | §4.2 |
 | 10 | ~~The crawl pins the browser clock~~ — **done** (5a) in the `capture.ts` fixture, plus `timezoneId: 'UTC'` in the config; the crawl reseeds in its own setup. Still open for 8: flows run after the crawl, or reseed first. | 5a (and 8 for flow ordering) | §4.4 |
@@ -1163,11 +1298,11 @@ depends on someone remembering this list.
 | 14 | ~~A signed-in browser writes `analytics_event` rows as it crawls~~ — **done** (5a): the capture fixture answers the beacon locally, and the setup/teardown row check fails the run if `analytics_event` moves. Flow specs (8) that use `capture.ts` inherit it. | 5a | §4.4 |
 | 15 | Another `stripe listen` on the machine (a developer's, forwarding to the dev server on :3000) also receives every test event a flow's top-up emits. The dev server then writes `webhook_event` rows for a user id the dev DB never had, and `test:db-residue` goes red on the DEV database. Session 4b hit this twice and removed its own 6 rows, scoped by user id. `warnOtherStripeListeners()` now warns. A session that funds through the stripe rail runs `npm run test:db-residue` against the dev DB afterwards and removes only rows keyed to its own flow users' ids. | 6b, 8 | §4.3 |
 | 16 | ~~Verify `hasTouch: true` makes `(pointer: coarse)` match~~ — **done** (5a): `hydration.spec.ts` asserts it true on phone-sm, phone, tablet and laptop, false on desktop, on every crawl. | 5a | §1 |
-| 17 | The two funding rails render `/settings/billing/payments` differently: only the stripe rail writes a `payment_topup` row. Any flow capture that shows the payments record pins `rail: "direct"`, the only rail CI can run. Local and CI baselines then agree. | 8, 9a | §4.3 |
+| 17 | ~~The two funding rails render `/settings/billing/payments` differently~~ — **closed (9a)**: the gate runs every flow on the direct rail (`VISUAL_FUND_RAIL=direct`), so the baselines never carry a `payment_topup` row, locally or in CI. | 9a | §4.3 |
 | 18 | **Harness defect, found by 5b's check (c):** `/settings/account` (rich and empty, all 5 viewports) captures the red "session is not fresh" error instead of the sessions list. `GET /api/auth/list-sessions` returns 403: Better Auth's `freshSessionMiddleware` rejects a session whose `createdAt` is older than `freshAge` on the REAL clock, and 5a's global setup restamps `createdAt` to the anchor (2026-09-05). Fix in `global-setup.ts`: restamp `updatedAt` only (the admin "Last seen" pin), leave `createdAt` real, and mask the list's "Signed in <createdAt>" line (`data-visual="volatile"`, §5 proof bar). Never set `freshAge: 0` on the visual server: that is auth posture (D12). **6a (rich):** still open, and it hides a real product fault: on a failed `listSessions()` the card shows the raw error AND "Loading sessions…" forever (VT-030). Fix the harness and the product separately. | 6a / 7 | §4.4.1, §5 |
 | 19 | `rich/chat-vischatabzzz` at phone-sm differed between crawls 1 and 2: the transcript's initial scroll-to-bottom stopped ~70 px short of the last reply's action row (›, ↻) in one run and reached it in the other. It is a race in the chat room's own scroll pinning (content grows after the scroll), so a user can see it too. Triage it as a product finding (6a), not a mask. **6a (rich): triaged as VT-031** (degraded). In the 6a crawl the last reply's action row was hidden at phone-sm on `chat-latest` and `chat-vischataazzz`, the long thread. | 6a | §4.4.1 |
-| 20 | `rich/studio-visstudabzzz` at phone-sm: the ✓ count pills on the session's image strip re-raster about 1 px differently between runs (max 185/255 on ~1.1 k px, edges only). This is the same "not bit-stable" class as §4.4.1's WebP thumbnails. 9a's tolerance absorbs it or masks the pills. | 9a | §4.4.1 |
-| 21 | Intermittent: in crawl 3 (not 1 or 2), `guest/character-comments-new` at phone-sm fired **534** `GET /api/auth/get-session` requests, every one `net::ERR_ABORTED`, inside one capture that still went network-quiet. A guest client re-requesting the session in a tight loop would be a real bug (load, battery) on a public page. Reproduce by re-running `-- --grep "guest character-comments-new" --project=phone-sm --no-deps` several times and watching the row's `requests`; then find the loop (a session hook remounting under the `?comments=new` sheet is the first suspect). **6a (guest): not reproduced.** It happened in 0 of 27 loads: the 5 captures of the 6a crawl, 12 plain guest loads at phone-sm, and 10 that repeated the capture's eager-image flip and full-page screenshot. Each load made exactly 1 `get-session` request, and none failed. It is left open as intermittent. If it reappears in a crawl, capture the row's `requests` and the server log together. **Round 8: it reappeared** in the full crawl on `guest/character@tablet` (219 aborted `get-session` requests) and `rich/chat-vischataazzz@phone-sm` (2). A filtered re-crawl of both cells was clean. Its server log was overwritten by the next boot before anyone read it (`.visual/logs/server-3210.log` is per-boot): copy it aside before re-running. Still intermittent, and still unexplained. **Round 9: three cells in one crawl.** `guest/character-comments-new@phone-sm` (378), `rich/studio@phone` (63), `guest/character@desktop` (9). All three were clean on re-crawl, and none of those pages was touched. It is getting more frequent, and 9a's baselines will need it gone (or the harness must re-capture a row whose only flag is aborted `get-session` requests). | whoever sees it again | §4.4.2 |
+| 20 | ~~`rich/studio-visstudabzzz` at phone-sm: the ✓ count pills re-raster about 1 px differently~~ — **absorbed (9a)**: it was the only run-to-run difference across three fresh-world update runs (≤496 px, max 185/255, on the two studio session pages), and `maxDiffPixels: 600` covers it (§6.1). Not masked. | 9a | §6.1 |
+| 21 | **9a:** the gate no longer asserts on this class (`gateFlagsOf`, §6.1) — a single aborted `get-session` flapped between the baseline run and a compare run on six cells; the storm itself is still recorded and shown on the contact sheet. Intermittent: in crawl 3 (not 1 or 2), `guest/character-comments-new` at phone-sm fired **534** `GET /api/auth/get-session` requests, every one `net::ERR_ABORTED`, inside one capture that still went network-quiet. A guest client re-requesting the session in a tight loop would be a real bug (load, battery) on a public page. Reproduce by re-running `-- --grep "guest character-comments-new" --project=phone-sm --no-deps` several times and watching the row's `requests`; then find the loop (a session hook remounting under the `?comments=new` sheet is the first suspect). **6a (guest): not reproduced.** It happened in 0 of 27 loads: the 5 captures of the 6a crawl, 12 plain guest loads at phone-sm, and 10 that repeated the capture's eager-image flip and full-page screenshot. Each load made exactly 1 `get-session` request, and none failed. It is left open as intermittent. If it reappears in a crawl, capture the row's `requests` and the server log together. **Round 8: it reappeared** in the full crawl on `guest/character@tablet` (219 aborted `get-session` requests) and `rich/chat-vischataazzz@phone-sm` (2). A filtered re-crawl of both cells was clean. Its server log was overwritten by the next boot before anyone read it (`.visual/logs/server-3210.log` is per-boot): copy it aside before re-running. Still intermittent, and still unexplained. **Round 9: three cells in one crawl.** `guest/character-comments-new@phone-sm` (378), `rich/studio@phone` (63), `guest/character@desktop` (9). All three were clean on re-crawl, and none of those pages was touched. It is getting more frequent, and 9a's baselines will need it gone (or the harness must re-capture a row whose only flag is aborted `get-session` requests). | whoever sees it again | §4.4.2 |
 
 Cross-cutting reminders that live in the prompts rather than here: the capture
 must wait for **hydration** (§1) and pass `animations: 'disabled'` explicitly

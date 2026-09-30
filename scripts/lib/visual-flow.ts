@@ -21,6 +21,8 @@
 // Relative imports only (loads under scripts/ts-register.mjs and Playwright alike).
 
 import crypto from "node:crypto";
+import { createRequire } from "node:module";
+import path from "node:path";
 import pg from "pg";
 
 import { MICRO_PER_USD } from "../../src/lib/billing/usage-pricing.ts";
@@ -73,8 +75,13 @@ function stripeKey(): string {
   return process.env.STRIPE_SECRET_KEY ?? envLocal().STRIPE_SECRET_KEY ?? "";
 }
 
-/** The rail fundUser uses when none is named: the real one whenever it can run. */
+/** The rail fundUser uses when none is named: `VISUAL_FUND_RAIL` when set
+ *  (the gate pins "direct" — CI has no Stripe CLI, and local and CI baselines
+ *  must agree), else the real one whenever it can run. */
 export function defaultFundRail(): FundRail {
+  const forced = process.env.VISUAL_FUND_RAIL;
+  if (forced === "stripe" || forced === "direct") return forced;
+  if (forced) throw new Error(`visual-flow: VISUAL_FUND_RAIL must be "stripe" or "direct" (got "${forced}")`);
   return stripeCliReady(stripeKey()) ? "stripe" : "direct";
 }
 
@@ -253,7 +260,14 @@ export async function fundUser(
     }
     process.env.DATABASE_URL = url;
     loadEnvFile(".env.local"); // CHAR_SECRETS_KEY etc.; never clobbers a set key
-    const { credit } = await import("../../src/lib/billing/wallet.ts");
+    // `require`, not a dynamic `import()`: under Playwright's loader on Node 24
+    // (module.registerHooks), a dynamic import of a CJS-formatted TS file is
+    // resolved by the CJS shim, which never sees the `@/` alias hook — so
+    // wallet.ts's `@/db/index` failed with "Cannot find module". Static imports
+    // and require() go through Module._load, which the hook patches.
+    const { credit } = createRequire(path.resolve("package.json"))(
+      path.resolve("src/lib/billing/wallet.ts"),
+    ) as typeof import("../../src/lib/billing/wallet.ts");
     const refId = `visual-direct-${crypto.randomUUID()}`;
     // The webhook's row shape (source, meta.kind), so the ledger renders
     // "Top-up" exactly as the stripe rail's row does. There is no

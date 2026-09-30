@@ -28,16 +28,57 @@
 
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createWriteStream, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { parseEnv } from "node:util";
 import pg from "pg";
+import { z } from "zod";
 
-import { numEnv } from "../../src/lib/env-flags.ts";
+import { numEnv, truthyEnv } from "../../src/lib/env-flags.ts";
 import { testModerationEnv } from "../test-support.ts";
 
 export const VISUAL_PORT = numEnv(process.env.VISUAL_PORT, 3210);
 export const VISUAL_DIST_DIR = ".next-visual";
 export const VISUAL_DB = "char_visual";
+
+// ── The gate (session 9a, §6) ────────────────────────────────────────────────
+/** `VISUAL_GATE=1`: the assertion suite (`test:visual`, `test:visual:update`),
+ *  as opposed to the capture-only crawl. Gate mode drops and reseeds the
+ *  database, funds flow users through the direct rail, pins the Stripe keys to
+ *  a dummy test-mode pair, requires the pinned Linux browser, and asserts every
+ *  capture against its committed baseline. */
+export const isGateMode = (): boolean => truthyEnv(process.env.VISUAL_GATE);
+/** The Playwright browser server's port (D11's 3200 range; the app is 3210). */
+export const VISUAL_BROWSER_PORT = 3211;
+/** The container the gate starts (`docker rm -f` clears a stale one). */
+export const VISUAL_BROWSER_CONTAINER = "char-visual-browser";
+
+// Anchored on the repo root, not import.meta.url: Playwright compiles this file
+// to CommonJS (no "type": "module"), where import.meta is a syntax error.
+const require = createRequire(path.resolve("package.json"));
+const playwrightVersion = z.object({ version: z.string() }).parse(require("@playwright/test/package.json")).version;
+// browsers.json is not in playwright-core's `exports`, so it is read beside its package.json.
+const browsersJson = z
+  .object({ browsers: z.array(z.object({ name: z.string(), browserVersion: z.string().optional() })) })
+  .parse(JSON.parse(readFileSync(path.join(path.dirname(require.resolve("playwright-core/package.json")), "browsers.json"), "utf8")));
+/** The pinned browser, derived from the installed `@playwright/test` — the
+ *  image tag and the Chromium version the update guard compares against are
+ *  never re-typed literals (§6 rule 1). */
+export const PINNED_BROWSER = {
+  playwright: playwrightVersion,
+  image: `mcr.microsoft.com/playwright:v${playwrightVersion}-noble`,
+  chromium: browsersJson.browsers.find((b) => b.name === "chromium")?.browserVersion ?? "",
+};
+if (!PINNED_BROWSER.chromium) throw new Error("visual-server: playwright-core/browsers.json names no chromium");
+/** A syntactically valid test-mode pair that check-env's mode and 16-char
+ *  account-fingerprint rules accept. It configures the top-up UI (a blank key
+ *  hides it) and is what CI sets as a plain literal (D13: no new secrets).
+ *  Nothing renders through Stripe: no page load calls it, and the flows answer
+ *  every intent/card call in the browser and fail on any *.stripe.com request. */
+export const VISUAL_STRIPE_KEYS = {
+  STRIPE_SECRET_KEY: "sk_test_visualgatefake0000000000000000",
+  NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_visualgatefake0000000000000000",
+};
 /** The ONE display instant (decision D4, §4.4). The server renders every
  *  "3d ago", window and chart against it (CHAR_FAKE_NOW → src/lib/now.ts
  *  displayNowMs), the seed anchors its rows to it, and the crawl pins the
@@ -115,6 +156,41 @@ export async function ensureVisualDatabase(): Promise<string> {
   } finally {
     await client.end();
   }
+  await dbSetup(url, name);
+  return url;
+}
+
+/**
+ * Gate mode's fresh world (§4.3): every schema in `char_visual` dropped (its
+ * tables, the vector extension, drizzle's migration log) and the program's
+ * blob dir wiped, then migrated again from nothing. A baseline must never
+ * depend on a database's history. The database itself is kept rather than
+ * dropped: the dev Postgres (pgvector pg18) went into crash recovery minutes
+ * after each `DROP DATABASE … WITH (FORCE)` in 9a's first two gate runs, and
+ * a schema drop leaves nothing a page can render either. Refuses the dev
+ * database through visualDatabaseUrl(), like every other reader.
+ */
+export async function resetVisualDatabase(): Promise<string> {
+  const url = await ensureVisualDatabase();
+  const name = decodeURIComponent(new URL(url).pathname.slice(1));
+  const client = new pg.Client({ connectionString: url });
+  await client.connect();
+  try {
+    const { rows } = await client.query<{ nspname: string }>(
+      `SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg\_%' AND nspname <> 'information_schema'`,
+    );
+    for (const { nspname } of rows) await client.query(`DROP SCHEMA "${nspname}" CASCADE`);
+    await client.query(`CREATE SCHEMA public`);
+    console.log(`  reset database ${name}: dropped ${rows.map((r) => r.nspname).join(", ")}`);
+  } finally {
+    await client.end();
+  }
+  rmSync(VISUAL_BLOB_DIR, { recursive: true, force: true });
+  await dbSetup(url, name);
+  return url;
+}
+
+async function dbSetup(url: string, name: string): Promise<void> {
   const setup = spawnSync("npm", ["run", "db:setup"], {
     env: { ...process.env, DATABASE_URL: url },
     encoding: "utf8",
@@ -123,7 +199,6 @@ export async function ensureVisualDatabase(): Promise<string> {
     console.error(setup.stdout, setup.stderr);
     throw new Error(`visual-server: db:setup failed on ${name} (exit ${setup.status})`);
   }
-  return url;
 }
 
 /**
@@ -139,9 +214,13 @@ export function visualEnv(
   const local = envLocal();
 
   // Stripe is test mode only. Absent keys are fine (CI has none — D13); a
-  // live key is not.
-  const sk = process.env.STRIPE_SECRET_KEY ?? local.STRIPE_SECRET_KEY ?? "";
-  const pk = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY ?? local.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY ?? "";
+  // live key is not. The gate renders against the dummy pair, never a
+  // developer's own, so local and CI baselines agree.
+  const gate = isGateMode();
+  const sk = gate ? VISUAL_STRIPE_KEYS.STRIPE_SECRET_KEY : (process.env.STRIPE_SECRET_KEY ?? local.STRIPE_SECRET_KEY ?? "");
+  const pk = gate
+    ? VISUAL_STRIPE_KEYS.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
+    : (process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY ?? local.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY ?? "");
   if (sk && !sk.startsWith("sk_test_")) throw new Error("visual-server: STRIPE_SECRET_KEY is not sk_test_… — refusing");
   if (pk && !pk.startsWith("pk_test_")) {
     throw new Error("visual-server: NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is not pk_test_… — refusing");

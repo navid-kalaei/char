@@ -84,6 +84,11 @@ const transcript = (page: Page): Locator =>
 /** The header collapses only on a downward scroll that ends more than 280 px
  *  above the bottom (use-chat-scroll.ts COLLAPSE_BEYOND_PX). */
 const COLLAPSE_CLEARANCE_PX = 320;
+/** useChatScroll's COLLAPSE_BEYOND_PX (280) plus a margin: the header only
+ *  collapses once the reader is that far from the bottom. "mid" is capped to
+ *  keep that distance — at tablet in the pinned Linux browser the long thread's
+ *  scroll range is under 560 px, so its exact midpoint never collapsed (9a). */
+const COLLAPSE_MIN_DIST_PX = 300;
 
 /** Scroll to the top, then down to `target` — half the range, or just past
  *  the collapse point for a short thread. A downward move inside history, which collapses the header. Retried until the
@@ -93,7 +98,7 @@ async function scrollDown(page: Page, target: "mid" | "collapse"): Promise<void>
   const scroller = transcript(page);
   const topAtRest = await scroller.evaluate((el) => el.getBoundingClientRect().top);
   await expect(async () => {
-    await scroller.evaluate(async (el, { to, clearance }) => {
+    await scroller.evaluate(async (el, { to, clearance, minDist }) => {
       const scrolled = (): Promise<void> =>
         new Promise((resolve) => el.addEventListener("scroll", () => resolve(), { once: true }));
       const frames = (): Promise<void> =>
@@ -105,14 +110,14 @@ async function scrollDown(page: Page, target: "mid" | "collapse"): Promise<void>
         await frames();
       }
       const range = el.scrollHeight - el.clientHeight;
-      const top = to === "mid" ? Math.round(range / 2) : range - clearance;
+      const top = to === "mid" ? Math.min(Math.round(range / 2), range - minDist) : range - clearance;
       // No move, no scroll event: fail here rather than wait forever.
       if (top < 1) throw new Error(`thread too short to scroll: range ${range}px`);
       const s = scrolled();
       el.scrollTop = top;
       await s;
       await frames();
-    }, { to: target, clearance: COLLAPSE_CLEARANCE_PX });
+    }, { to: target, clearance: COLLAPSE_CLEARANCE_PX, minDist: COLLAPSE_MIN_DIST_PX });
     // The collapsed header gives the transcript its height: its top moves up.
     expect(await scroller.evaluate((el) => el.getBoundingClientRect().top)).toBeLessThan(topAtRest - 20);
   }).toPass({ timeout: 10_000 });

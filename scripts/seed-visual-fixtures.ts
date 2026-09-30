@@ -237,9 +237,10 @@ const fixture = (key: Fixture["key"]): Fixture => {
  * Private tables' `short_id` is only a UNIQUE column — nothing FKs it — so the
  * app's stores can mint a random one and this rewrites it afterwards, which is
  * what makes `/characters/<ref>` and friends stable across a `--reset`.
- * `published_*.public_id` deliberately keeps its minted value: it IS a primary
- * key with version rows hanging off it, so rewriting it would need the FK
- * dropped. Those ids go in the manifest instead.
+ * `published_*.public_id` is a primary key with version/message rows hanging
+ * off it, so pinPublicId() renames the parent and its children in ONE statement
+ * (session 9a: the story id renders on its page and on the moderation item
+ * page, so a fresh database must mint the same one).
  */
 const ID_LETTERS = "abcdefghijkmnpqrstuvwxyz"; // the §7.1 alphabet's letter half
 const fixedId = (kind: string, i: number): string => {
@@ -256,6 +257,31 @@ const fixedId = (kind: string, i: number): string => {
   }
   return id;
 };
+
+/** The four published tables' children that FK the public id (NO ACTION,
+ *  non-deferrable — checked at the end of the statement, so parent and child
+ *  rename in one writable CTE; measured 9a). Copying the parent instead would
+ *  violate each table's unique source index. Every other holder of a public id
+ *  (reactions, reports, `character_public_id`, …) is written AFTER the pin. */
+const PUBLIC_ID_CHILDREN = {
+  published_character: { table: "published_character_version", column: "public_id" },
+  published_persona: { table: "published_persona_version", column: "public_id" },
+  published_chat: { table: "published_chat_message", column: "published_chat_id" },
+  published_image: null,
+} as const;
+
+async function pinPublicId(table: keyof typeof PUBLIC_ID_CHILDREN, from: string, to: string): Promise<string> {
+  if (from === to) return to;
+  const child = PUBLIC_ID_CHILDREN[table];
+  const res = child
+    ? await db.execute(sql`WITH p AS (UPDATE ${sql.raw(table)} SET public_id = ${to} WHERE public_id = ${from} RETURNING 1),
+        c AS (UPDATE ${sql.raw(child.table)} SET ${sql.raw(child.column)} = ${to} WHERE ${sql.raw(child.column)} = ${from} RETURNING 1)
+        SELECT (SELECT count(*) FROM p)::int AS parents`)
+    : await db.execute(sql`WITH p AS (UPDATE ${sql.raw(table)} SET public_id = ${to} WHERE public_id = ${from} RETURNING 1)
+        SELECT (SELECT count(*) FROM p)::int AS parents`);
+  if (res.rows[0]?.parents !== 1) throw new Error(`pinPublicId(${table}, ${from} → ${to}): ${String(res.rows[0]?.parents)} rows`);
+  return to;
+}
 
 // ── The clock anchor (determinism rule a) ────────────────────────────────────
 // Derived from the display instant, never from today, so a reseed on any day
@@ -1101,14 +1127,19 @@ async function seedRich(richId: string, adminId: string, emptyId: string): Promi
   // 6. Publish. Order matters: the character's catalog entry is the landing page
   //    the gallery images attach to, and the chat publish gate needs BOTH a live
   //    catalog entry for its pinned card and a published active persona.
+  //    Each public id is pinned right after its publish, before anything copies
+  //    it (publishChat/publishImage take the character's; the social rows below
+  //    take all of them).
   const pubPersona = await publishPersona(richId, activePersona.id);
   if (!pubPersona.ok) throw new Error(`publishPersona failed: ${pubPersona.code}`);
+  await pinPublicId("published_persona", pubPersona.publicId, fixedId("pper", 0));
 
   const pubChar = await publishCharacter(richId, hero.lineageId, {
     avatarGate: true,
     allowImageGeneration: true,
   });
   if (!pubChar.ok) throw new Error(`publishCharacter failed: ${pubChar.code} — ${pubChar.message}`);
+  const charPublicId = await pinPublicId("published_character", pubChar.publicId, fixedId("pchr", 0));
 
   const firstChat = (
     await db
@@ -1124,6 +1155,7 @@ async function seedRich(richId: string, adminId: string, emptyId: string): Promi
     anonymous: false,
   });
   if (!pubStory.ok) throw new Error(`publishChat failed: ${pubStory.code} — ${pubStory.message}`);
+  const storyPublicId = await pinPublicId("published_chat", pubStory.publicId, fixedId("psty", 0));
 
   // Gallery images. GALLERY_NAV_MIN_IMAGES is 24, and GALLERY_LIMIT pages at 24
   // — 26 clears the nav threshold with real content and gives /i a second page,
@@ -1156,7 +1188,7 @@ async function seedRich(richId: string, adminId: string, emptyId: string): Promi
     galleryImageIds.push(img.id);
     const res = await publishImage(richId, img.shortId);
     if (!res.ok) throw new Error(`publishImage(${img.shortId}) failed: ${res.code}`);
-    galleryPublicIds.push(res.publicId);
+    galleryPublicIds.push(await pinPublicId("published_image", res.publicId, fixedId("pimg", i)));
   }
   log(`published: character, persona, story, ${GALLERY_COUNT} gallery images`);
 
@@ -1171,14 +1203,14 @@ async function seedRich(richId: string, adminId: string, emptyId: string): Promi
 
   // 7. The social layer — the admin and the empty account act ON rich's work, so
   //    rich's /inbox has rows and the public pages show non-zero counts.
-  const charTarget = { kind: "character", id: pubChar.publicId } as const;
-  const storyTarget = { kind: "chat", id: pubStory.publicId } as const;
+  const charTarget = { kind: "character", id: charPublicId } as const;
+  const storyTarget = { kind: "chat", id: storyPublicId } as const;
   await toggleReaction(adminId, charTarget, "❤️");
   await toggleReaction(emptyId, charTarget, "😢");
   // A story reacts per MESSAGE (`chat` is deliberately not a reaction kind) —
   // the id is `<publicId>:<seq>`, and seq 2 is the first reply in the frozen
   // transcript.
-  await toggleReaction(adminId, { kind: "chat_message", id: `${pubStory.publicId}:2` }, "😮");
+  await toggleReaction(adminId, { kind: "chat_message", id: `${storyPublicId}:2` }, "😮");
   // Image reactions, so /i?sort=trending ranks by something: plate 1 gets two,
   // plate 2 one. spreadRecent() moves them inside the 7-day trending window.
   const [plate1, plate2] = galleryPublicIds;
@@ -1190,19 +1222,19 @@ async function seedRich(richId: string, adminId: string, emptyId: string): Promi
   await toggleFavorite(richId, storyTarget);
   await createComment(adminId, {
     targetKind: "character",
-    targetId: pubChar.publicId,
+    targetId: charPublicId,
     body: "The forty-one map fragments detail is the kind of thing I steal for my own cards. Beautifully done.",
   });
   await createComment(emptyId, {
     targetKind: "chat",
-    targetId: pubStory.publicId,
+    targetId: storyPublicId,
     body: "Read this twice.",
   });
 
   // A report, so /admin/moderation has a queue rather than an empty state.
   const reported = await createReport(emptyId, {
     targetKind: "chat",
-    targetId: pubStory.publicId,
+    targetId: storyPublicId,
     reason: "spam",
     note: "Seeded fixture report — visual-regression queue state.",
   });

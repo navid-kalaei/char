@@ -14,8 +14,8 @@
 import { randomUUID } from "crypto";
 import { z } from "zod";
 import { sql, and, desc, eq, lt, inArray, isNull, type SQL } from "drizzle-orm";
-// Relative + explicit /index (not "@/db"): also loaded by the strip-only script
-// loader (scripts/ts-register.mjs), which honours neither alias nor dir import.
+// Also loaded outside Next by scripts/ts-register.mjs (the `@/` alias resolves
+// there) and by the visual flows through require() — see visual-flow.ts.
 import {
   db,
   wallet as walletTable,
