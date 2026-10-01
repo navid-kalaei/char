@@ -1231,18 +1231,20 @@ npm run test:visual:update                                # rewrite the baseline
   and the pixel cap — six times tighter than the Mac's 600 — is the bound
   that decides: a 10×10 block still fails, a 24×24 icon (576 px) fails by a
   wide margin. The ratio only matters for a capture under 500 000 px (the
-  360×800 phone-sm viewport shot: 58 px). Re-measure with
-  `.visual/bench/pixdiff.mjs <runA> <runB>` (uncommitted; decodes both trees
-  with sharp and reports pixels, max channel delta and pixels past 0.2).
+  360×800 phone-sm viewport shot: 58 px). A second pair (streak runs 2 and
+  3, 1351 raw captures each: crawl 710 of 720 identical, flows 615 of 631)
+  agreed — at most 285 px apart, ≤3/255, none past the threshold. Re-measure
+  with `.visual/bench/pixdiff.mjs <runA> <runB>` (uncommitted; decodes both
+  trees with sharp and reports pixels, max channel delta and pixels past 0.2).
 - **Flake budget (x86, 4 workers, the committed baselines).** Three
   consecutive full compare runs with **zero pixel diffs**:
   | run | wall | result | pixel diffs |
   | --- | --- | --- | --- |
   | 1 (cmp3, 2026-10-01 00:05Z) | 55.2 min | 1016 passed, 0 flaky; 3 failed — the community flow at phone-sm had NO baseline yet (every earlier full run had skipped it, see the cascade above), so Playwright wrote the actuals and failed | 0 of 1016 compared |
   | 2 (cmp4, 01:08Z) | 60.3 min | **1036 passed, 0 failed, 0 flaky**, community and `/inbox` included, 0 retries | 0 of 1036 |
-  | 3 (cmp5, 02:12Z) | in progress when this was committed — its row lands in the follow-up commit; if that commit is missing, the run was cut by the clock and counts as not run |
-  Run 3 started from a clean checkout (Required 5): the docs committed,
-  `git status` clean, `.next-visual` removed, the database dropped and
+  | 3 (cmp5, 02:12Z, clean checkout) | 61.1 min | **1036 passed, 0 failed, 0 flaky**, 0 retries | 0 of 1036 |
+  Run 3 started from a clean checkout (Required 5): the docs committed
+  (`ce3a8ebe5`), `git status` clean, `.next-visual` removed, the database dropped and
   reseeded as every gate run does. Run 1 is counted for its diffs, not as a
   green run: the streak of fully green runs on the committed set is runs 2
   and 3. A fourth run did not fit the session's 8 h clock; the next session
@@ -1305,7 +1307,7 @@ npm run test:visual:update                                # rewrite the baseline
   | compare 2 | 8 | 24.9 min (crawl only) | 188 s | 35.3 (crawl) | 2922 MiB | 1957 MiB | 115 MiB | 4.9 GB | **rejected (D17: flakes rose)** — 6 crawl rows flaky and 1 failed, all `network never went quiet` on `/img/<hash>` fetches under eight Chromiums; the flows never ran |
   | compare 3 (streak 1) | 4 | 55.2 min | 190 s | 25.5 | 1960 MiB | 1827 MiB | 120 MiB | 3.8 GB | 1016 passed, 0 flaky, 3 failed on missing community baselines (then generated) |
   | compare 4 (streak 2) | 4 | 60.3 min | 190 s | 23.2 | 2009 MiB | 2009 MiB | 119 MiB | 3.9 GB | **1036 passed, 0 failed, 0 flaky** |
-  | compare 5 (streak 3, clean checkout) | 4 | in progress at commit time — filled by the follow-up commit | | | | | | | |
+  | compare 5 (streak 3, clean checkout) | 4 | 61.1 min | 188 s | 22.9 | 1921 MiB | 1952 MiB | 117 MiB | 3.6 GB | **1036 passed, 0 failed, 0 flaky** |
 
   **Recommended N on this class of host: 4.** It stops helping between 4 and
   8 — the crawl is bound by the one `next dev` process, and at 8 the image
