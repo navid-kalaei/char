@@ -30,7 +30,9 @@ name: Visual regression
 # CI — see §6.3). After the first real run, tune from its log, in this order:
 #   1. VISUAL_WORKERS=1 if the runner loses contact or Chromium is OOM-killed
 #      (.visual/logs/browser.log in the artifact says `oomKilled=true`): the
-#      browser cap is 2 + workers GiB, next dev's heap 4 GiB, on an 8 GB box;
+#      browser cap is 2 + workers GiB beside a next dev whose server process
+#      measured 5–6 GB RSS per shard (9b) — a private-repo runner's 8 GB is
+#      below that, and the teardown's "restarted itself" error is the sign;
 #   2. timeout-minutes (job and step) from the measured wall;
 #   3. VISUAL_WEDGED_MS if the warm-up reboots on slow cold compiles.
 #
@@ -112,9 +114,16 @@ jobs:
       # seam and the display clock guard on `!== "production"` and the seed
       # relies on NODE_ENV unset, exactly as the local gate runs.
       #
-      # next dev keeps every compiled route resident; cap the heap so V8 GCs
-      # under pressure instead of ballooning (nightly.yml's lesson).
-      NODE_OPTIONS: "--max-old-space-size=4096"
+      # NO NODE_OPTIONS heap cap, unlike nightly.yml's 4 GiB. `next dev`
+      # RESTARTS its server process when the V8 heap passes 80 % of its limit
+      # (start-server.js), and the restarted server serves 404 for deep routes
+      # — every later capture then diffs (measured 9b: one viewport's crawl
+      # under a 4 GiB cap restarted at the 3.4 GiB threshold; the rehearsal
+      # passed under 8 GiB, which is what Next's own rule — 50 % of the host's
+      # RAM when NODE_OPTIONS sets nothing (next-dev.js) — gives a 16 GB
+      # public-repo runner). A private-repo runner (8 GB) gets a 4 GiB heap
+      # and will restart; the teardown fails the run naming it (§6.3). The
+      # browser container is capped separately (2 + workers GiB).
       # Two Chromiums per shard (the gate sizes the browser container to
       # 2 + N GiB). First knob to turn down — see the header.
       VISUAL_WORKERS: "2"
