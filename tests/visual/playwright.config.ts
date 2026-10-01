@@ -7,6 +7,12 @@
 // The server is NOT a `webServer` entry: global-setup.ts boots it through the
 // ONE helper (scripts/lib/visual-server.ts), seeds, signs in, and warms every
 // route before the first capture.
+//
+// CI shards the gate by viewport (session 9b, §6.3): `VISUAL_VIEWPORTS=phone`
+// narrows the PROJECTS to one viewport's chain (crawl → flows → the serial
+// community flow → /inbox), a fresh world per shard. `VIEWPORTS` itself never
+// narrows: the flow specs derive their flow-user tags from its index, and
+// `viewportOf` resolves a project's metadata against it.
 
 import { defineConfig, devices, type Project } from "@playwright/test";
 
@@ -45,6 +51,21 @@ export const VIEWPORTS = [
 
 export type ViewportName = (typeof VIEWPORTS)[number]["name"];
 
+/** The viewports this run defines projects for: `VISUAL_VIEWPORTS` as a comma
+ *  list (CI's shard seam), in `VIEWPORTS` order; blank or unset is all five.
+ *  An unknown name THROWS — a typo must not pass as a run with zero tests. */
+export function activeViewports(raw: string | undefined = process.env.VISUAL_VIEWPORTS): readonly (typeof VIEWPORTS)[number][] {
+  const wanted = (raw ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (!wanted.length) return VIEWPORTS;
+  const known = new Set<string>(VIEWPORTS.map((v) => v.name));
+  const unknown = wanted.filter((w) => !known.has(w));
+  if (unknown.length) {
+    throw new Error(`VISUAL_VIEWPORTS names no viewport of §1: ${unknown.join(", ")} (known: ${[...known].join(", ")})`);
+  }
+  return VIEWPORTS.filter((v) => wanted.includes(v.name));
+}
+const ACTIVE = activeViewports();
+
 /** Specs that must run after EVERY other capture. `/inbox` calls
  *  markAllRead() in its own render, which zeroes the bell badge on anything
  *  captured after it (§2). */
@@ -63,7 +84,7 @@ const FLOWS = /flows\/[^/]+\.spec\.ts$/;
  *  rich capture. */
 const SERIAL_FLOWS = /flows\/community\.spec\.ts$/;
 
-const viewportProjects: Project[] = VIEWPORTS.map((v) => ({
+const viewportProjects: Project[] = ACTIVE.map((v) => ({
   name: v.name,
   testIgnore: [LAST, FLOWS],
   // The dev Postgres goes into crash recovery about once per full run (9a),
@@ -75,11 +96,11 @@ const viewportProjects: Project[] = VIEWPORTS.map((v) => ({
   metadata: { viewport: v.name },
 }));
 
-const flowProjects: Project[] = VIEWPORTS.map((v) => ({
+const flowProjects: Project[] = ACTIVE.map((v) => ({
   name: `${v.name}:flows`,
   testMatch: FLOWS,
   testIgnore: SERIAL_FLOWS,
-  dependencies: VIEWPORTS.map((d) => d.name),
+  dependencies: ACTIVE.map((d) => d.name),
   // The tests of ONE flow file run in order, in one worker: they share a flow
   // user per viewport (`createFlowUser` starts by deleting that tag's user, so
   // a parallel sibling would lose its session mid-state), and a later state
@@ -103,17 +124,17 @@ const flowProjects: Project[] = VIEWPORTS.map((v) => ({
   metadata: { viewport: v.name },
 }));
 
-/** SERIAL_FLOWS, one viewport after another, after EVERY `<viewport>:flows`.
+/** SERIAL_FLOWS, one ACTIVE viewport after another, after EVERY `<viewport>:flows`.
  *  Playwright SKIPS a project whose dependency had a failure, so one failed
  *  flow test skips the community flow and `/inbox` for every viewport — the
  *  run is red anyway, but their captures are neither compared nor, in an
  *  update run, written (9a: three full runs with one ideas failure each left
  *  both without baselines until a filtered update,
  *  `-- --grep community --no-deps --workers=1`, then `--grep "rich inbox"`). */
-const serialFlowProjects: Project[] = VIEWPORTS.map((v, i) => ({
+const serialFlowProjects: Project[] = ACTIVE.map((v, i) => ({
   name: `${v.name}:flows-serial`,
   testMatch: SERIAL_FLOWS,
-  dependencies: [...VIEWPORTS.map((d) => `${d.name}:flows`), ...(i > 0 ? [`${VIEWPORTS[i - 1]?.name}:flows-serial`] : [])],
+  dependencies: [...ACTIVE.map((d) => `${d.name}:flows`), ...(i > 0 ? [`${ACTIVE[i - 1]?.name}:flows-serial`] : [])],
   fullyParallel: false,
   retries: 1,
   expect: { timeout: 20_000 },
@@ -121,13 +142,13 @@ const serialFlowProjects: Project[] = VIEWPORTS.map((v, i) => ({
   metadata: { viewport: v.name },
 }));
 
-const lastProjects: Project[] = VIEWPORTS.map((v) => ({
+const lastProjects: Project[] = ACTIVE.map((v) => ({
   name: `${v.name}:last`,
   testMatch: LAST,
   dependencies: [
-    ...VIEWPORTS.map((d) => d.name),
-    ...VIEWPORTS.map((d) => `${d.name}:flows`),
-    ...VIEWPORTS.map((d) => `${d.name}:flows-serial`),
+    ...ACTIVE.map((d) => d.name),
+    ...ACTIVE.map((d) => `${d.name}:flows`),
+    ...ACTIVE.map((d) => `${d.name}:flows-serial`),
   ],
   use: { ...v.use, browserName: "chromium" },
   metadata: { viewport: v.name },

@@ -14,7 +14,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { titleFilter } from "../tests/visual/global-setup.ts";
+import { isFilteredRun, titleFilter } from "../tests/visual/global-setup.ts";
+import { VIEWPORTS, activeViewports } from "../tests/visual/playwright.config.ts";
 import { VISUAL_DISPLAY_NOW, browserMemoryGiB, visualDatabaseUrl, visualEnv } from "./lib/visual-server.ts";
 
 const DEV = "postgresql://char:pw@127.0.0.1:55432/char";
@@ -98,4 +99,16 @@ assert.equal(browserMemoryGiB(4), 6, "one GiB per extra worker");
 assert.equal(browserMemoryGiB(0), 3, "never below one worker's cap");
 n += 3;
 
-console.log(`✓ visual-server: ${n} database-URL, check-env, display-clock, warm-filter and container-memory checks pass`);
+// ── CI's shard seam: VISUAL_VIEWPORTS narrows the projects, never VIEWPORTS (9b, §6.3)
+assert.equal(VIEWPORTS.length, 5, "the §1 five");
+assert.deepEqual(activeViewports(undefined), VIEWPORTS, "unset → all");
+assert.deepEqual(activeViewports(" "), VIEWPORTS, "blank → all");
+assert.deepEqual(activeViewports("phone-sm").map((v) => v.name), ["phone-sm"], "one shard");
+assert.deepEqual(activeViewports("desktop, phone").map((v) => v.name), ["phone", "desktop"], "VIEWPORTS order, spaces tolerated");
+assert.throws(() => activeViewports("nope"), /names no viewport/, "a typo must not pass as zero tests");
+assert.ok(isFilteredRun([], "phone"), "a shard never rotates crawl-prev");
+assert.ok(!isFilteredRun([], undefined) && !isFilteredRun([], " "), "unset/blank: an unfiltered run");
+assert.ok(isFilteredRun(["--grep", "x"], undefined), "a CLI filter still counts");
+n += 9;
+
+console.log(`✓ visual-server: ${n} database-URL, check-env, display-clock, warm-filter, container-memory and viewport-shard checks pass`);

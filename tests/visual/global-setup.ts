@@ -20,6 +20,7 @@ import path from "node:path";
 import { chromium, request, type APIRequestContext, type Browser } from "@playwright/test";
 import pg from "pg";
 
+import { numEnv } from "../../src/lib/env-flags.ts";
 import { totp } from "../../scripts/totp.mjs";
 import { readManifest } from "../../scripts/lib/visual-manifest.ts";
 import { visualStripeWebhookSecret } from "../../scripts/lib/visual-flow.ts";
@@ -52,15 +53,20 @@ const WARM_TIMEOUT_MS = 180_000;
 /** A warm-up GET past this is a wedged server, not a slow compile: after the
  *  dev Postgres's crash recovery (9a saw two, minutes apart), the app's pool
  *  holds half-open sockets through Colima's port forward that never error, so
- *  every request on them hangs. The server is rebooted once, for a fresh pool. */
-const WEDGED_MS = 90_000;
+ *  every request on them hangs. The server is rebooted once, for a fresh pool.
+ *  Calibrated on the 16-vCPU x86 host (slowest cold compile 14 s, 9a); a
+ *  2-vCPU CI runner raises it through `VISUAL_WEDGED_MS` (§6.3), or a slow
+ *  compile reads as a wedge and the warm-up restarts from nothing. */
+const WEDGED_MS = numEnv(process.env.VISUAL_WEDGED_MS, 90_000);
 /** How many times one run may reboot the server for that. The dev Postgres
  *  crashed twice inside one warm-up (9a, compare run 2). */
 const MAX_REBOOTS = 3;
 
-/** A run narrowed by a CLI filter overwrites only its own files in crawl/, so
- *  rotating would leave crawl/ partial and crawl-prev/ misleading. */
-function isFilteredRun(argv: readonly string[]): boolean {
+/** A run narrowed by a CLI filter — or to one viewport's projects by
+ *  `VISUAL_VIEWPORTS` (CI's shard, §6.3) — overwrites only its own files in
+ *  crawl/, so rotating would leave crawl/ partial and crawl-prev/ misleading. */
+export function isFilteredRun(argv: readonly string[], viewports: string | undefined = process.env.VISUAL_VIEWPORTS): boolean {
+  if (viewports?.trim()) return true;
   return argv.some((a) =>
     /^(-g|--grep|--grep-invert|--project|--last-failed|--only-changed)(=|$)/.test(a),
   );

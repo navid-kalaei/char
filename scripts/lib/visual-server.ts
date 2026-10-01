@@ -254,6 +254,12 @@ export function visualEnv(
     NEXT_PUBLIC_DISCORD_AUTH_ENABLED: "0",
     DISCORD_CLIENT_ID: "",
     DISCORD_CLIENT_SECRET: "",
+    // The settings footer's social links (settings/layout.tsx reads these at
+    // render): off, so a developer's .env.local cannot add a row to every
+    // /settings/* baseline that CI (which has none) would then fail.
+    NEXT_PUBLIC_SOCIAL_X_URL: "",
+    NEXT_PUBLIC_SOCIAL_REDDIT_URL: "",
+    NEXT_PUBLIC_SOCIAL_GITHUB_URL: "",
     // Browse-surface gates: the gallery on at the product threshold (the seed
     // publishes 26 ≥ 24), the Stories nav at 1 (the seed publishes one story).
     CHAR_GALLERY: "on",

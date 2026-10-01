@@ -3,6 +3,7 @@
 //   npm run test:visual                       # compare every capture with its baseline
 //   npm run test:visual -- --grep "guest discover" --project=desktop --no-deps
 //   npm run test:visual:update                # rewrite the baselines (container-only)
+//   VISUAL_VIEWPORTS=phone npm run test:visual -- --pull   # CI: one viewport's shard, image pulled if absent (§6.3)
 //
 // The BROWSER runs in the pinned Linux Playwright image as a browser server;
 // the tests and the app server stay on the host. Only rasterisation is
@@ -17,14 +18,21 @@
 // ONE declaration in lib/visual-server.ts.
 
 import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
 import net from "node:net";
+import path from "node:path";
 
 import { numEnv } from "../src/lib/env-flags.ts";
 import { PINNED_BROWSER, VISUAL_BROWSER_CONTAINER, VISUAL_BROWSER_PORT, browserMemoryGiB } from "./lib/visual-server.ts";
 
 const args = process.argv.slice(2);
 const update = args.includes("--update");
-const passthrough = args.filter((a) => a !== "--update");
+/** `--pull`: fetch the pinned image when it is absent. Only CI passes it — a
+ *  developer box pulls by hand (§6.1: the credential helper hangs headless). */
+const pull = args.includes("--pull");
+// Every gate-only flag is stripped here: Playwright rejects an unknown option.
+const GATE_FLAGS = new Set(["--update", "--pull"]);
+const passthrough = args.filter((a) => !GATE_FLAGS.has(a));
 /** `--workers=N` / `--workers N` on the command line, else `VISUAL_WORKERS`,
  *  else 1. Read here (not only by Playwright) so the browser container is
  *  sized for N Chromiums, and handed to the config as VISUAL_WORKERS. */
@@ -56,12 +64,20 @@ async function startBrowserServer() {
   // pull consults the credential helper, which hangs in a headless session
   // (measured 9a: docker-credential-desktop with Docker Desktop not running).
   if (docker("image", "inspect", "--format", "ok", PINNED_BROWSER.image).status !== 0) {
-    throw new Error(`visual-gate: pull the pinned image first — docker pull ${PINNED_BROWSER.image}`);
+    if (!pull) throw new Error(`visual-gate: pull the pinned image first — docker pull ${PINNED_BROWSER.image}`);
+    const t0 = Date.now();
+    console.log(`Pulling ${PINNED_BROWSER.image}…`);
+    const pulled = spawnSync("docker", ["pull", PINNED_BROWSER.image], { stdio: "inherit" });
+    if (pulled.status !== 0) throw new Error(`visual-gate: docker pull ${PINNED_BROWSER.image} failed (exit ${pulled.status})`);
+    console.log(`  pulled in ${Math.round((Date.now() - t0) / 1000)} s`);
   }
   // A stale container from an aborted run: ONLY the program's own name (D11).
   docker("rm", "-f", VISUAL_BROWSER_CONTAINER);
+  // No `--rm`: a container that dies (Chromium OOM-killed at the cap) would be
+  // auto-removed with its logs, and the post-mortem below would find nothing in
+  // the one case it exists for. Both ends of a run `docker rm -f` it by name.
   const run = docker(
-    "run", "-d", "--rm", "--init", "--ipc=host",
+    "run", "-d", "--init", "--ipc=host",
     "--name", VISUAL_BROWSER_CONTAINER,
     // The VM is shared with the database and other projects' containers. If
     // memory runs out, the OOM killer takes THIS container first, never a
@@ -91,6 +107,20 @@ async function startBrowserServer() {
   throw new Error(`visual-gate: the browser server never listened on :${port}\n${docker("logs", VISUAL_BROWSER_CONTAINER).stdout}`);
 }
 
+/** The container's last words, for a run that failed on the browser side —
+ *  "Target closed" names nothing; `State.OOMKilled` does. Written beside the
+ *  server log so CI's artifact upload takes both (§6.3). */
+function browserPostMortem() {
+  const state = docker("inspect", "-f", "{{.State.Status}} exit={{.State.ExitCode}} oomKilled={{.State.OOMKilled}}", VISUAL_BROWSER_CONTAINER);
+  if (state.status !== 0) return;
+  const logs = docker("logs", VISUAL_BROWSER_CONTAINER);
+  mkdirSync(path.resolve(".visual", "logs"), { recursive: true });
+  writeFileSync(
+    path.resolve(".visual", "logs", "browser.log"),
+    `# ${VISUAL_BROWSER_CONTAINER} ${PINNED_BROWSER.image}: ${state.stdout.trim()}\n${logs.stdout}${logs.stderr}`,
+  );
+}
+
 const ws = process.env.VISUAL_BROWSER_WS?.trim() || (await startBrowserServer());
 try {
   const child = spawn(
@@ -104,5 +134,8 @@ try {
   const code = await new Promise((resolve) => child.once("exit", (c) => resolve(c ?? 1)));
   process.exitCode = code;
 } finally {
-  if (!process.env.VISUAL_BROWSER_WS?.trim()) docker("rm", "-f", VISUAL_BROWSER_CONTAINER);
+  if (!process.env.VISUAL_BROWSER_WS?.trim()) {
+    browserPostMortem();
+    docker("rm", "-f", VISUAL_BROWSER_CONTAINER);
+  }
 }
