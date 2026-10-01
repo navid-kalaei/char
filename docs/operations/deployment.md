@@ -321,7 +321,12 @@ any volume (§11 destructive), or anything a release note flags as manual.
 `staging` is a deploy *pointer*, not a merge station: `git push origin
 main:staging` (or any branch → `staging`, force-push fine) means "run this on
 the staging host now". Auth-surface PRs additionally trigger the nightly
-workflow's security-gate steps (2FA + onboarding) per-PR.
+workflow's security-gate steps (2FA + onboarding) per-PR. UI PRs (`src/app`,
+`src/components`, `globals.css`, the visual harness) and a nightly cron also
+run `visual.yml`, the screenshot gate: five `ubuntu-latest` jobs (one per
+viewport) comparing every page against `tests/visual/__screenshots__/`, with
+the diff triplets uploaded as artifacts on failure
+(`docs/testing/visual-regression.md` §6.3; never the self-hosted runner).
 
 ### Env-file custody (SOPS + age)
 

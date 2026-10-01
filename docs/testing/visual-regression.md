@@ -696,11 +696,13 @@ dev-only override of the local fallback's root. Verified:
 - The pre-3a fixture bytes the old seed wrote into `data/blobs` stay there; the
   dev DB may reference the same hashes.
 
-**What CI will need (session 9b), with no new secrets (D13):**
+**What CI needs (session 9b built it — §6.3), with no new secrets (D13):**
 - a `pgvector/pgvector:pg18` service container, and
   `VISUAL_DATABASE_URL=postgresql://…/char_visual`;
-- throwaway `BETTER_AUTH_SECRET` and `CHAR_SECRETS_KEY`, generated in the job;
-- the moderation keys are already pinned by the helper;
+- a throwaway `BETTER_AUTH_SECRET` (a job-env literal; `CHAR_SECRETS_KEY` is
+  not needed — the secret box falls back to `BETTER_AUTH_SECRET`);
+- the moderation keys are already pinned by the helper (the job repeats them
+  for the in-process halves);
 - filesystem blobs via `CHAR_BLOB_DIR`, the default. No R2 and no bucket.
 
 **Stripe in CI.** With no Stripe keys, and NOWPayments blanked by the helper, no
@@ -711,7 +713,8 @@ payment rail is configured. `anyProviderConfigured()` is false, so
 - A local run with test keys renders those surfaces differently.
 - 9a/9b must choose one: take baselines with Stripe keys blanked everywhere (pass
   `""` through `extraEnv`), or keep billing-surface baselines out of the CI gate.
-  This is recorded in the open items.
+  This is recorded in the open items. **Chosen (9a, open item 7):** the gate
+  pins a dummy test-mode pair everywhere, so local and CI render the same.
 
 **Old fixtures in the dev DB.** Session 2 seeded the three accounts into the dev
 database, and they are still there. Nothing reads them any more. They are left
@@ -1276,8 +1279,8 @@ npm run test:visual:update                                # rewrite the baseline
   --no-deps --workers=1` (one worker keeps the viewports serial), then
   `--grep "rich inbox" --no-deps` — or re-run the full update.
 - **Workers (D17).** `npm run test:visual -- --workers=N` (or `VISUAL_WORKERS=N`)
-  raises the worker count; the config default stays 1, and CI picks its own
-  (9b). The gate reads N itself and sizes the browser container to
+  raises the worker count; the config default stays 1, and CI runs 2 per
+  viewport shard (§6.3). The gate reads N itself and sizes the browser container to
   `browserMemoryGiB(N)` = 2 + 1·N GiB (`visual-server.ts`, pinned by
   `test:visual-server`): `run-server` launches one Chromium per connecting
   worker, so the fixed 3 GiB of the first build would OOM at 4+. The crawl
@@ -1315,7 +1318,17 @@ npm run test:visual:update                                # rewrite the baseline
   container formula held: 1.8–2.0 GiB measured at N=4 against a 6 GiB cap,
   2.9 GiB at N=8 against 10 GiB. `turbopackMemoryLimit` stays at 1.5 GiB
   (the next-server peak is RSS across the process group, not the Turbopack
-  heap, and no request stalled). **The N=1 reference row was not run**: at ~55 min per 4-worker run, the
+  heap, and no request stalled).
+  **Correction (9b): the "peak next-server" column above UNDERCOUNTS.** The
+  sampler summed the processes whose command line matched `next (dev|-server)`,
+  `.next-visual` or `3210` — the launcher and the Turbopack route workers —
+  and never the server process itself, whose title is `next-server (v16.2.9)`
+  (no space). Re-sampled in 9b with the title included, one viewport's shard
+  at 2 workers under an 8 GiB heap cap peaked at 20–21 GB of RSS in the
+  server process group; the same process stood at 11 GB under 9a's conditions
+  (no cap, so Next's own rule gave it a 15 GB heap and V8 collected lazily).
+  The columns' relative ordering stands; the absolute number for the server
+  is §6.3's. **The N=1 reference row was not run**: at ~55 min per 4-worker run, the
   update run, the flake-budget runs and the fixes between them used the
   session's 8 h, and a 1-worker full run (estimated ~2 h: the crawl alone
   is 715 captures) did not fit (Required 4: sweep points go before DoD
@@ -1341,6 +1354,193 @@ Locale and timezone are pinned in the Playwright config (`locale: 'en-US'`,
 unpinned locale would reformat every seeded date. The SERVER's zone is pinned
 separately (`TZ=UTC` in the visual-server helper, §4.1): server-rendered
 dates format in the process zone, not the browser's.
+
+### 6.3 CI (session 9b)
+
+**Where.** `.github/workflows/visual.yml`, on `ubuntu-latest` only — nothing
+PR-triggered may ever run on the self-hosted runner (its users stay
+`deploy-prod.yml`, `host-fingerprint.yml` and the second job of
+`deploy-staging.yml`). Its own workflow, not a job in `nightly.yml`: that
+file's `pull_request.paths` is workflow-level and is the auth-surface filter,
+so a UI path there would run the security gates on every UI PR; `ci.yml` has
+neither a schedule nor a path filter. It is not in `scripts/ci-db-suites.mjs`
+either — that list feeds the per-PR `database` job and `ci:local` (minutes,
+no docker), and nothing is copied, so the single-source rule is untouched.
+
+**Triggers.** Nightly at 05:00 UTC (two hours before `nightly.yml`),
+`workflow_dispatch`, and `pull_request` on D13's UI surface (`src/app/**`,
+`src/components/**`, `src/app/globals.css`) plus the gate's own inputs
+(`tests/visual/**` — the baselines included — `scripts/visual-gate.mjs`,
+`scripts/seed-visual-fixtures.ts`, `scripts/lib/visual-*.ts`, the workflow
+itself). Deliberately NOT in the filter (an assumption the owner can widen):
+`src/lib/**`, `package-lock.json`, `next.config.mjs`, `postcss.config.*`,
+`public/**` — each PR push costs ~5 shard-hours of hosted minutes, and the
+nightly run catches a change through those inputs within a day. Concurrency
+per PR ref, superseded runs cancelled.
+
+**Shape: five shards, one per §1 viewport.** A full run is 53–57 min at 4
+workers on a 16-vCPU host (§6.1); a hosted runner has 2 vCPUs (private repo)
+or 4 (public), so one job would approach the 6 h hosted ceiling. The matrix
+sets `VISUAL_VIEWPORTS=<viewport>` (`activeViewports()` in
+`playwright.config.ts`), which narrows the PROJECTS to that viewport's chain —
+`<v>` (crawl) → `<v>:flows` → `<v>:flows-serial` (community) → `<v>:last`
+(`/inbox`) — the same per-viewport order a full run has, with the same
+dependency semantics (a failed crawl still skips that viewport's flows). The
+config's `VIEWPORTS` list itself never narrows: the flow specs derive their
+flow-user tags from its index and `viewportOf` resolves a project against it,
+so names, tags and baselines are those of the full run. Every shard is a fresh
+world (the gate's reset + `db:setup` + seed + sign-in + warm-up in global
+setup), so the YAML has ONE test step — separate `db:setup` and seed steps, as
+the 9b prompt listed, would be thrown away by that reset. `/inbox` converges
+on its read state (`inbox-last.spec.ts`), so a per-shard `/inbox` matches the
+full run's baseline. `fail-fast: false`: every viewport reports.
+
+**The job's env**, beyond what `visualEnv()` pins (§4.1): `VISUAL_DATABASE_URL`
+→ `char_visual` on the `pgvector/pgvector:pg18` service (the helper creates
+it; there is no `DATABASE_URL` and no `.env.local`), a throwaway
+`BETTER_AUTH_SECRET` (the secret box falls back to it), the moderation posture
+(for `db:setup`'s Better Auth CLI import chain and the specs' in-process
+direct-rail credit — the server takes its own from the helper),
+`CHAR_ALLOW_NO_OBSERVABILITY=1`, `NODE_OPTIONS=--max-old-space-size=4096`
+(nightly's `next dev` lesson), `VISUAL_WORKERS=2`, `VISUAL_WEDGED_MS=180000`
+(the warm-up's wedge threshold, 90 s on the 16-vCPU host, doubled for a slow
+runner's cold compiles), and the html reporter's `PLAYWRIGHT_HTML_OUTPUT_DIR`
+(absolute — the reporter resolves a relative dir against `tests/visual`).
+NOT `NODE_ENV=test` (ci.yml's database job sets it): every `CHAR_FAKE_*` seam
+and the display clock guard on `!== "production"` and the seed relies on it
+unset. Image bytes are the filesystem blob dir (`CHAR_BLOB_DIR`, §4.3); Stripe
+is the gate's dummy pair and nothing reaches it (§6.1); flow users are funded
+through the direct rail. **No new secrets (D13)**; the one referenced,
+`DISCORD_OPS_WEBHOOK_URL`, already exists and is optional.
+
+**The one step:** `npm run test:visual -- --pull --reporter=list,html`.
+`--pull` fetches the pinned image when `docker image inspect` fails (a hosted
+runner has no credential helper to hang on — §6.1's reason the gate refuses
+to pull by default); it is a gate-only flag, stripped before Playwright sees
+the arguments. The step has its own `timeout-minutes: 165` under the job's
+180, so a wedge ends as a LOGGED step failure with time left for the
+diagnostics and the upload (nightly once lost a wedged run's evidence to the
+job-level cancel).
+
+**Reading a failure.** The `visual-<viewport>` artifact (uploaded on
+`failure() || cancelled()` — a job timeout ends cancelled; never on green, to
+spare a private repo's artifact quota; 14-day retention) holds:
+- `report/playwright/index.html` — Playwright's HTML report: every failed
+  capture with its expected / actual / diff images and the slider; a FLAKY
+  pass (a retry) is listed too. Open it from a local unzip, no server needed.
+- `test-results/<test>/<state>/<name>--<viewport>-actual.png`, `-expected.png`,
+  `-diff.png` — the §6.2(a) triplet, plus a flow test's `trace.zip`
+  (`retain-on-failure`): `npx playwright show-trace <zip>`.
+- `crawl/report.json`, `flows/report.json` — the machine-check rows (§4.4.2);
+  a flag that moved against `known-flags.json` is named in the assertion.
+- `logs/server-3210.log` — the visual `next dev`'s output for the WHOLE shard
+  (a reboot appends), the first place to look for a 500 or a dead-deep-routes
+  boot (open item 23); `logs/browser.log` — the browser container's status
+  (`exit=`, `oomKilled=`) and its logs, written by the gate before it removes
+  the container (no `--rm`, so a container Chromium killed is still there to
+  be read).
+The "Diagnostics" step before the upload prints `free -m`, `docker ps` /
+`docker stats`, any kernel OOM lines, and both logs' tails into the job log.
+Never in the artifact: `.visual/fixtures.json` (the fixture password and the
+admin's TOTP secret), `.visual/auth/` (signed-in cookies), `.visual/mail.log`
+— the globs name files, not the directory, and the rehearsal below checked
+the negative. An unintended diff is §6.2(a): fix the code; an intended one is
+§6.2(b): `test:visual:update` locally in the container, and the PR carries
+the PNGs.
+
+**Status: defined and rehearsed locally, never run in CI (D3).** This host has
+no git remote, so the workflow could not be pushed or dispatched; the owner
+pushes later. What was proven, and how (2026-10-01, x86 host, native Docker):
+- The YAML parses, `actionlint` 1.7.7 is clean on every workflow, and
+  `node-version-guard` passes.
+- **The CI rehearsal:** a clean detached worktree of the committed tree
+  (`git worktree add --detach`, `npm ci --ignore-scripts`, **no `.env.local`**),
+  each shard run under `env -i HOME PATH` plus the job's env block verbatim
+  (`VISUAL_DATABASE_URL` → `char_visual` on the local `char-postgres`, asserted
+  to name `char_visual` before the first run: without `.env.local` the helper's
+  dev-DB refusal is inert and the gate DROPs every schema of the database the
+  URL names), against the committed baselines, at 2 workers, `--pull` and the
+  html reporter on:
+
+  | shard | wall | warm-up | boots lost deep routes (item 23) | result | peak next-server group RSS | peak browser container | min host free |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | phone-sm | 18.4 min | 189 s | 0 | **208 passed, 0 failed, 0 flaky** | 20.6 GB | 1.07 GiB | 7.4 GB |
+  | phone | 19.5 min | 191 s | 0 | **206 passed, 0 failed, 0 flaky** | 20.6 GB | 1.10 GiB | 7.4 GB |
+  | tablet | 17.8 min | 188 s | 0 | **206 passed, 0 failed, 0 flaky** | 20.2 GB | 1.08 GiB | 8.0 GB |
+  | laptop | 23.4 min | 515 s | 2 (rebooted, then clean) | **208 passed, 0 failed, 0 flaky** | 20.9 GB | 1.05 GiB | 7.1 GB |
+  | desktop | 18.1 min | 191 s | 0 | **208 passed, 0 failed, 0 flaky** | 20.7 GB | 1.17 GiB | 7.3 GB |
+  | tablet, `taskset -c 0-1` (a 2-CPU signal; the browser container was NOT constrained) | 24.3 min | 453 s | 1 (rebooted, then clean) | **206 passed, 0 failed, 0 flaky** | 20.0 GB | 1.21 GiB | 8.0 GB |
+
+  1036 tests across the five shards — the full run's count (§6.1) — against
+  the committed baselines, zero diffs, zero retries: the per-viewport order is
+  the full run's. Each shard ran on the host of D17 (16 vCPU, 30 GB) with an
+  explicit `--max-old-space-size=8192`, the heap Next's own rule gives a 16 GB
+  public-repo runner (see the memory paragraph below). The first rehearsal
+  attempt, under nightly.yml's 4 GiB cap, went red on `phone-sm` after
+  `next dev` restarted itself at the 3.4 GiB threshold mid-crawl (5 failed:
+  the cast pages lost their portraits, the admin chat page 404'd — the
+  restarted server's dead deep routes, open item 23's symptom); that is why
+  the workflow sets no heap cap and the teardown now fails on the restart line.
+  Sampled every 5 s (the 9a sampler with the `next-server` title added — see
+  the correction in §6.1).
+
+- **The artifact proof.** In the same worktree and env, `src/app/terms/page.tsx`'s
+  `<main>` got `pt-[49px]` beside its `py-12` (§6.1's 1 px experiment), then
+  `VISUAL_VIEWPORTS=desktop npm run test:visual -- --pull --reporter=list,html
+  --grep "guest terms" --no-deps`: **exit 1** in 1.1 min, "Expected an image
+  1440px by 2073px, received 1440px by 2074px. 46247 pixels (ratio 0.02 of all
+  image pixels) are different", twice (the crawl project's one retry). The
+  workflow's five upload globs were then evaluated with `fast-glob` on the
+  run's tree: they match the `-actual`, `-expected` and `-diff` PNGs of both
+  attempts (the diff: every shifted text line outlined in red, legible at a
+  glance), `error-context.md`, `report/playwright/index.html` with its `data/`
+  images, `crawl/report.json`, `flows/report.json`, `logs/server-3210.log` and
+  `logs/browser.log` (`running exit=0 oomKilled=false`, then the container's
+  log) — and do NOT match `.visual/fixtures.json`, `.visual/auth/*.json` or
+  `.visual/mail.log`, all of which were present on disk, so the negative was a
+  real test. The file was reverted (`git checkout`), the worktree left clean
+  and removed; nothing from it was committed.
+- **The 2-CPU signal** (`taskset -c 0-1` on the node side only — the browser
+  container ran unconstrained): 24.3 min against 17.8 min for the same shard
+  on 16 CPUs, warm-up 453 s with one dead-deep-routes reboot (open item 23;
+  the laptop shard had two on 16 CPUs, so the reboot is not the CPU's), zero
+  flakes, no wedge reboot under `VISUAL_WEDGED_MS=180000`. A hosted 2-vCPU
+  runner also has a slower CPU and disk, so read it as a floor, not a forecast.
+- **Memory — the finding that decides whether `ubuntu-latest` can host this
+  at all.** The visual `next-server` process reaches **~18 GB of anonymous,
+  private, dirty memory** (`/proc/<pid>/status`: RssAnon 17.9 GB, RssFile
+  0.14 GB — not reclaimable file pages) inside ONE viewport's crawl, under an
+  8 GiB V8 heap cap; the process group peaks at 20–21 GB (table). The V8 heap
+  is at most the cap; the rest is Turbopack's native memory, and the config's
+  `turbopackMemoryLimit` of 1.5 GiB does not bound it: the same tablet shard
+  with the budget cut to 256 MiB (`CHAR_VISUAL_TURBOPACK_MEMORY_MIB=256`,
+  the seam added for this) peaked at 20.9 GB in the group — the same as at
+  1.5 GiB (20.2 GB) — and was green in 20.5 min, so the budget is not the
+  lever, and the footprint is Turbopack's compiled module graphs for 143
+  page-states, resident for the dev server's life.
+  A hosted `ubuntu-latest` runner has 8 GB (private repo) or 16 GB (public):
+  **the first real run is expected to fail on memory**, in one of two
+  legible ways — the teardown's "next dev restarted itself … on its memory
+  threshold" error (the 80 % heap rule fires first on a small heap), or the
+  runner losing contact (the kernel OOM-killer; the Diagnostics step and
+  `browser.log` are the evidence if the job survives). The 9a benchmark's
+  "peak next-server" column hid this (its sampler missed the server process,
+  §6.1), which is why 9b's design assumed a hosted runner could carry it.
+  What the owner can do, in order of cost: a larger GitHub-hosted runner
+  (`runs-on: ubuntu-latest-16-cores` class, 64 GB — a billing decision, so
+  escalated, not taken), or reducing the server's footprint (a product-level
+  change to how the dev server keeps routes resident — outside D7). The
+  workflow is left on `ubuntu-latest` as D13 states, with this paragraph as
+  the expected outcome of its first run.
+- **Unmeasured, because never run in CI:** the hosted runner's wall time and
+  memory ceiling (above), and the image pull time (3.5 GB). **Every knob is
+  untuned until the first real run**; from its log, in this order: the
+  memory outcome above; `VISUAL_WORKERS=1` if Chromium is OOM-killed
+  (`browser.log` says `oomKilled=true`); `timeout-minutes` (job and step)
+  from the measured wall; `VISUAL_WEDGED_MS` if the warm-up reboots on slow
+  cold compiles. If a shard flakes on the first flow project's cold compiles
+  (§6.1's "first project pays"), that is the class `retries: 1` absorbs, and a
+  FLAKY line in the list reporter's log is the signal.
 
 ---
 
@@ -1405,7 +1605,7 @@ tests/visual/
 | `test:visual:crawl` | Phase 1 — **built (5a)**: `playwright test -c tests/visual/playwright.config.ts`. It boots the server, reseeds, signs in, warms, then crawls §2's matrix at §1's viewports into `.visual/crawl/` (the previous full run rotates to `.visual/crawl-prev/`). No assertions; this is the "look at everything once" pass. Filters: `-- --grep "<state> <name>" --no-deps`, `-- --project=<viewport> --no-deps`. §4.4.1 has the recipe and the sha256 compare. |
 | `visual:report` | **Built (5b)**: `node scripts/visual-report.mjs` — `.visual/report/index.html`, the contact sheet: state → page × viewport thumbnails with machine-check badges from `.visual/crawl/report.json`, and the "flagged only" / "changed since the previous crawl" (sha256 vs `.visual/crawl-prev`) filters. §4.4.2. |
 | `test:visual-crawl-guard` | **Built (5b)**: static; fails when a `src/app` page is neither crawled nor excluded in `tests/visual/crawl.urls.ts`. In `test:guards`. §4.4.2. |
-| `test:visual` | Phase 3 — **built (9a)**: `scripts/visual-gate.mjs` starts the pinned browser server, then runs the suite with `VISUAL_GATE=1`: fresh database, `toMatchSnapshot` against `tests/visual/__screenshots__/`, the flags against `known-flags.json`. Takes the crawl's filters. This is what CI runs (9b). §6.1. |
+| `test:visual` | Phase 3 — **built (9a)**: `scripts/visual-gate.mjs` starts the pinned browser server, then runs the suite with `VISUAL_GATE=1`: fresh database, `toMatchSnapshot` against `tests/visual/__screenshots__/`, the flags against `known-flags.json`. Takes the crawl's filters, and `VISUAL_VIEWPORTS=<viewport>` for one viewport's shard. This is what CI runs, one shard per viewport (§6.3). §6.1. |
 | `test:visual:update` | **Built (9a)**: the same with `--update-snapshots` — rewrites the baselines (re-encoded losslessly) and regenerates `known-flags.json`. Container-only, per §6 rule 3. |
 
 `test:visual` is **not** added to `test:guards` — the guards are the fast static
@@ -1479,8 +1679,8 @@ depends on someone remembering this list.
 | 20 | ~~`rich/studio-visstudabzzz` at phone-sm: the ✓ count pills re-raster about 1 px differently~~ — **absorbed (9a)**: it was the only run-to-run difference across three fresh-world update runs (≤496 px, max 185/255, on the two studio session pages), and `maxDiffPixels: 600` covers it (§6.1). Not masked. | 9a | §6.1 |
 | 21 | **9a:** the gate no longer asserts on this class (`gateFlagsOf`, §6.1) — a single aborted `get-session` flapped between the baseline run and a compare run on six cells; the storm itself is still recorded and shown on the contact sheet. Intermittent: in crawl 3 (not 1 or 2), `guest/character-comments-new` at phone-sm fired **534** `GET /api/auth/get-session` requests, every one `net::ERR_ABORTED`, inside one capture that still went network-quiet. A guest client re-requesting the session in a tight loop would be a real bug (load, battery) on a public page. Reproduce by re-running `-- --grep "guest character-comments-new" --project=phone-sm --no-deps` several times and watching the row's `requests`; then find the loop (a session hook remounting under the `?comments=new` sheet is the first suspect). **6a (guest): not reproduced.** It happened in 0 of 27 loads: the 5 captures of the 6a crawl, 12 plain guest loads at phone-sm, and 10 that repeated the capture's eager-image flip and full-page screenshot. Each load made exactly 1 `get-session` request, and none failed. It is left open as intermittent. If it reappears in a crawl, capture the row's `requests` and the server log together. **Round 8: it reappeared** in the full crawl on `guest/character@tablet` (219 aborted `get-session` requests) and `rich/chat-vischataazzz@phone-sm` (2). A filtered re-crawl of both cells was clean. Its server log was overwritten by the next boot before anyone read it (`.visual/logs/server-3210.log` is per-boot): copy it aside before re-running. Still intermittent, and still unexplained. **Round 9: three cells in one crawl.** `guest/character-comments-new@phone-sm` (378), `rich/studio@phone` (63), `guest/character@desktop` (9). All three were clean on re-crawl, and none of those pages was touched. It is getting more frequent, and 9a's baselines will need it gone (or the harness must re-capture a row whose only flag is aborted `get-session` requests). | whoever sees it again | §4.4.2 |
 
-| 23 | **9a (x86, Next 16 dev):** in 2 of 8 boots a fresh `next dev` served its HTML 404 page for every route below a certain depth (`/c/<id>/<slug>`, `/u/<handle>`, `/settings/billing/payments` — a STATIC page — `/admin/prompts/flows`, `POST /api/ideas/<ref>/deal`) while their parents and the shallow routes were fine, for the whole life of the boot; a reboot cleared it. Global setup now probes a deep API route right after boot (`deepRoutesAlive`, expecting `withUser`'s 401 JSON) and reboots once, and an all-404 warm-up reboots too. Root cause unknown (the dist dir is wiped every boot; both bad boots followed another run's stop by seconds). If it reappears in CI (9b), keep the probe and capture `next dev`'s log. | 9b | §4.4 |
-| 22 | **9a:** `onboarding-form.tsx` builds its year list from `new Date().getFullYear()` (the server's real clock); the browser is frozen at 2026-09-15. From **2027-01-01** the SSR and hydrated lists differ, React reports a hydration mismatch, the dev overlay's never-ending request appears, and the gate goes red on `auth-onboarding/onboarding-dob`. Fix through the display-clock seam (`displayNowMs`, §4.4) — a D7-allowed test seam, so a fix round or 9b can take it without escalating. | 9b / next fix round | §4.4.3 |
+| 23 | **9a (x86, Next 16 dev):** in 2 of 8 boots a fresh `next dev` served its HTML 404 page for every route below a certain depth (`/c/<id>/<slug>`, `/u/<handle>`, `/settings/billing/payments` — a STATIC page — `/admin/prompts/flows`, `POST /api/ideas/<ref>/deal`) while their parents and the shallow routes were fine, for the whole life of the boot; a reboot cleared it. Global setup now probes a deep API route right after boot (`deepRoutesAlive`, expecting `withUser`'s 401 JSON) and reboots once, and an all-404 warm-up reboots too. Root cause unknown (the dist dir is wiped every boot; both bad boots followed another run's stop by seconds). **9b:** CI keeps the probe, and a red shard's artifact carries `logs/server-3210.log` for the whole shard plus `logs/browser.log` (§6.3); none of the rehearsal's boots lost its deep routes. Still open: the root cause. | whoever sees it again | §4.4, §6.3 |
+| 22 | **9a:** `onboarding-form.tsx` builds its year list from `new Date().getFullYear()` (the server's real clock); the browser is frozen at 2026-09-15. From **2027-01-01** the SSR and hydrated lists differ, React reports a hydration mismatch, the dev overlay's never-ending request appears, and the gate goes red on `auth-onboarding/onboarding-dob`. ~~Fix through the display-clock seam~~ — **done (9b):** `new Date(displayNowMs()).getFullYear()`; the SSR list reads the pin, the hydrated one the browser's frozen clock, both 2026, and in production (or unpinned) the seam is `Date.now()`, so nothing user-visible changed and no baseline moved (`auth-onboarding` green in every rehearsal shard). | 9b | §4.4.3 |
 
 Cross-cutting reminders that live in the prompts rather than here: the capture
 must wait for **hydration** (§1) and pass `animations: 'disabled'` explicitly
@@ -3280,3 +3480,123 @@ the direct rail funds flow users), no top-ups.
 - The orchestrator's 8 h clock is the binding constraint of a full-gate
   session on this host: a flake-budget streak alone is ~2 h 45 min. Plan a
   resume point (a checkpoint commit) before the streak.
+
+### 2026-10-01 · session 9b — CI wiring
+
+**Landed.**
+- **`.github/workflows/visual.yml`** (§6.3): its own workflow on
+  `ubuntu-latest` only — nightly 05:00 UTC, `workflow_dispatch`, and PRs
+  touching D13's UI surface or the gate's own inputs; five matrix jobs, one
+  per §1 viewport, each `npm run test:visual -- --pull --reporter=list,html`
+  against a `pgvector/pgvector:pg18` service with ONE test step (the gate's
+  own reset + `db:setup` + seed + warm-up — separate steps would be thrown
+  away); a step-level timeout under the job's; a diagnostics step and the
+  `visual-<viewport>` artifact on `failure() || cancelled()` (the triplets,
+  the HTML report, the machine-check rows, server and browser logs; never
+  `fixtures.json`, `auth/` or `mail.log`); one Discord notify job. No new
+  secrets. Not in `ci-db-suites.mjs` / `ci:local` (docker-bound, hour-class).
+- **The shard seam** (`playwright.config.ts`): `VISUAL_VIEWPORTS=<list>` →
+  `activeViewports()` narrows the PROJECTS; `VIEWPORTS` never narrows (flow
+  tags, `viewportOf`). A shard is a filtered run (no `crawl-prev` rotation);
+  `VISUAL_WEDGED_MS` tunes the warm-up wedge threshold. Pinned in
+  `test:visual-server` (37 checks).
+- **The gate** (`visual-gate.mjs`): `--pull` (CI only), no `--rm` on the
+  browser container, and `.visual/logs/browser.log` (status, `oomKilled`,
+  logs) written before removal.
+- **Next's self-restart is a named failure.** `next dev` restarts its server
+  when the V8 heap passes 80 % of its limit; the restarted server 404s deep
+  routes (open item 23's symptom). Global teardown now fails the run on that
+  log line. The heap limit is 50 % of RAM unless `NODE_OPTIONS` caps it
+  (`next-dev.js`): 9a ran under ~15 GB and never saw it; nightly's 4 GiB cap
+  restarts within one viewport's crawl (the first rehearsal attempt).
+- `visualEnv()` pins `NEXT_PUBLIC_SOCIAL_*` to `""`;
+  `CHAR_VISUAL_TURBOPACK_MEMORY_MIB` (next.config.mjs, visual server only)
+  for the memory measurement.
+- **Open item 22 closed:** the onboarding year list reads `displayNowMs()`.
+- Docs: §6.3 (where, triggers, the shard, reading a failure, status, memory),
+  the §6.1 sampler correction, §7 row, open items 22/23, deployment.md §0b.
+
+**Measured (x86 host, D17; CI itself never ran — D3).**
+- **Rehearsal, §6.3:** a clean detached worktree, no `.env.local`, `env -i`
+  plus the job's env verbatim (database name asserted `char_visual` first),
+  `--max-old-space-size=8192` as the 16 GB-runner model. **All five shards
+  green against the committed baselines: 208 + 206 + 206 + 208 + 208 = 1036
+  passed, 0 failed, 0 flaky, 0 retries** — the full run's count — 17.8–23.4
+  min each at 2 workers (warm-up 188–191 s; laptop 515 s with two
+  dead-deep-routes reboots). A sixth run, tablet under `taskset -c 0-1`:
+  24.3 min, green.
+- **The first attempt (4 GiB heap cap) failed by design of Next, not ours:**
+  `phone-sm` 139 passed / 5 failed / 2 flaky / 66 skipped after the restart
+  (cast pages without portraits, admin chat 404).
+- **Memory:** `next-server` reaches ~18 GB of anonymous private memory per
+  shard (RssAnon 17.9 GB, RssFile 0.14 GB); the group 20–21 GB; the browser
+  container 1.05–1.24 GiB at 2 workers; host free never under 7.1 GB of 30.
+  `CHAR_VISUAL_TURBOPACK_MEMORY_MIB=256` on the tablet shard: 20.9 GB peak,
+  no different from 1.5 GiB (20.2 GB), green in 20.5 min — the Turbopack
+  budget is not the lever.
+- **Artifact proof:** the 1 px `/terms` diff exits 1 with the triplet, the
+  HTML report, `report.json` and both logs under the upload globs; the three
+  secret-bearing files are not under them (checked with the files present).
+- `typecheck`, `lint`, `test:guards`, `actionlint` 1.7.7 on every workflow,
+  `node-version-guard`: clean. `test:db-residue` on `char_visual` after the
+  eight runs: green ("no test residue").
+
+**Money.** $0: fakes on, the gate's dummy Stripe pair, the direct rail; no
+provider spend, no top-ups.
+
+**Left.**
+- **Running the workflow** (D3: the owner pushes; this host has no remote).
+  Expect the first run to fail on memory (§6.3): a hosted runner has 8 or
+  16 GB against a ~20 GB server. Escalated as a question, not decided here:
+  a larger hosted runner (billing) or a product-level footprint reduction.
+- Open item 23's root cause (the dead-deep-routes boot: 3 of 7 rehearsal
+  boots in attempt 2 — laptop twice, the 2-CPU tablet once — all cleared by
+  the probe's reboot). A new fact: an in-process `next dev` restart produces
+  the same 404s deterministically.
+- The N=1 full compare run (9a), still not run.
+- `git lfs` for the baselines at the second full re-baseline (§7).
+
+**Assumptions (decided, not asked).**
+- Separate `visual.yml`, not a job in `nightly.yml`; five viewport shards,
+  `VISUAL_WORKERS=2`, 180/165-minute job/step timeouts, `VISUAL_WEDGED_MS`
+  180 s — all untuned until a real run.
+- The PR path filter is D13's three paths plus the gate's inputs; NOT
+  `src/lib/**`, `package-lock.json`, `next.config.mjs`, `postcss.config.*`,
+  `public/**` (nightly covers them within a day; widen if wanted).
+- Artifacts on `failure() || cancelled()` only, 14-day retention.
+- No `NODE_OPTIONS` heap cap in the job (Next's 50 % rule), after measuring
+  that a 4 GiB cap restarts the server mid-shard.
+- The worktree lived on disk at `/home/navid/loob-ci` (not `/tmp`, a 16 GB
+  tmpfs that would have charged `node_modules` and `.next-visual` to RAM
+  during a memory measurement); it was removed at the end. The rehearsal
+  runner scripts stayed outside the repo; their logs and memory samples are
+  left in `/home/navid/loob-ci-run/` on this host for the owner (the scripts
+  themselves, which carried the local database password, were deleted).
+- `taskset` constrained only the node side; the browser container is a
+  separate daemon's child.
+- `git-committer` is not installed here (as in 9a); a general-purpose agent
+  took the same brief. Checkpoint commits landed before the rehearsal, the
+  docs in a final commit after it.
+- The 9a bench sampler (`.visual/bench/sample.sh`, uncommitted) got the
+  `next-server` title added; its 9a numbers are corrected in §6.1, not
+  re-run.
+
+**Discrepancies (code beats docs / the prompt).**
+- The prompt's `db:setup` and seed steps: the gate does both in global setup;
+  the YAML has one test step.
+- The prompt's "upload on failure": also on `cancelled()`, the job-timeout
+  case where nightly lost its evidence.
+- 9a's "peak next-server 1.8–2.3 GiB" was the launcher + route workers only;
+  the server process is ~18 GB (§6.1 correction).
+- 3a's "What CI will need" (§4.3) listed `CHAR_SECRETS_KEY` as a throwaway
+  the job generates; the secret box falls back to `BETTER_AUTH_SECRET`, so
+  the job sets only that.
+
+**Next session must know.**
+- The gate is proven shard-by-shard on this host; nothing is proven on a
+  hosted runner. The first CI run's log decides the memory question before
+  any timing knob matters.
+- A run that leaves `.visual/test-results/` is a red one: Playwright deletes
+  the directory on green, so `if-no-files-found: ignore` is load-bearing.
+- `docker ps` must show no `char-visual-browser` and nothing on :3210/:3211
+  before a run; the gate refuses a busy port.
