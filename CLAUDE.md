@@ -515,6 +515,14 @@ route is auth-guarded or allowlisted), `npm run test:e2e:smoke` (storage
 round-trip), `npm run test:billing`, and the many `test:*` scripts in
 `package.json`. Verify type safety with **`npm run typecheck`** and `npm run lint`.
 
+**UI changes also need `npm run test:visual`** — the visual-regression gate
+(screenshots every page/state at five viewports in four auth states against
+committed baselines; `npm run seed:visual` seeds the fixture accounts it
+reads from `.visual/fixtures.json`). Docs: `docs/testing/visual-regression.md`
+(the contract), `docs/testing/visual-triage.md` (the fix list) and
+`docs/testing/device-checklist.md` (the real-device pass for what emulation
+can't see — run before a release).
+
 **`scripts/**/*.ts` is checked exactly like `src/`.** `npm run typecheck` runs
 BOTH projects (`tsconfig.json` + `tsconfig.scripts.json`) and is the single
 command CI, `ci:local`, and the post-edit hook all call — never `npx tsc

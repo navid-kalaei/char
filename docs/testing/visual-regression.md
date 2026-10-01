@@ -1687,6 +1687,35 @@ must wait for **hydration** (§1) and pass `animations: 'disabled'` explicitly
 (§4.4); `/inbox` is crawled **last** (§2); `CHAR_ALLOW_NO_OBSERVABILITY=1` is
 needed for the boot (§4.2); the container runs with `--ipc=host` (§6).
 
+### Open visual-triage findings (as of session 10, 2026-10-01)
+
+The program's fix rounds (prompt 7) and flow specs (prompt 8) are done, so
+`docs/testing/visual-triage.md` is no longer being actively worked — this is
+the consolidated pointer so a future session doesn't have to read all ~2000
+lines of it. **9 broken + degraded findings are still open**, all `degraded`
+(no `broken` rows remain). Full detail — page, viewports, component, capture
+path — is in the triage doc under each ID:
+
+| ID | one-line summary |
+| --- | --- |
+| VT-099 | Collapsed mobile chat header squeezes the character name for a user with no persona (the `+ persona` pill starves it). |
+| VT-120 | A character with no avatar shows a broken-image glyph in the chat room (portrait panel + art header). |
+| VT-121 | The collapsed chat header's name button is a ~22px touch target, crowding the Back button. |
+| VT-123 | The chat scene chip is a ~16px touch target next to the 44px history trigger. |
+| VT-124 | The character sheet's footer and origin-idea links are caption-sized touch targets. |
+| VT-126 | A new studio session can lose its first turn from the thread on an opener/first-fetch race (SWR cache clobbered). |
+| VT-127 | The studio top-up sheet's card step puts the "Pay" CTA below the fold (Stripe Element is tall). |
+| VT-133 | The image-rail reaction palette's last emoji runs off the right edge of the viewport at desktop. |
+| VT-135 | A failed comment post shows the browser's raw "Failed to fetch" instead of an app-written error (D7: copy change, escalates). |
+
+Dozens of **cosmetic** findings also remain open (D9: optional, fixed
+opportunistically, never blocking) — see the triage doc's per-group
+"Cosmetic" sections and its counts table for the full list; they are not
+repeated here. The triage doc itself is kept as the detailed ledger (VT IDs,
+capture paths, component lines, suspected systemic causes) rather than
+drained or deleted — these 9 are the only rows a future fix round needs to
+act on.
+
 ---
 
 ## Session log
@@ -3600,3 +3629,102 @@ provider spend, no top-ups.
   the directory on green, so `if-no-files-found: ignore` is load-bearing.
 - `docker ps` must show no `char-visual-browser` and nothing on :3210/:3211
   before a run; the gate refuses a busy port.
+
+### 2026-10-01 · session 10 — real-device checklist & process wiring
+
+**Landed.**
+- **`docs/testing/device-checklist.md`** (new, one page): iPhone Safari (11
+  items — `dvh` on URL-bar collapse, keyboard pushing the chat/studio/
+  onboarding composers, safe-area insets, scroll lock behind the character
+  sheet/More sheet/top-up sheet, the long-press message sheet, filmstrip/
+  gallery/lightbox momentum scroll, lightbox swipe+pinch, icon-rail tap
+  targets, zen mode in/out, the consent modal, the Stripe Payment Element on
+  real Safari with a named test card), a shorter Android Chrome pass (repeats
+  1–10, plus keyboard-resize mode and back-gesture-vs-sheet), and a short
+  iPad Safari pass (split view, lightbox gestures, confirming the character
+  sheet's side-panel layout needs no scroll lock, pointer-hover with a
+  trackpad/Pencil). Each item states where/what/pass. Findings are logged as
+  `VT-NNN` with `[device]` in Source, through the same §8 rubric and D7
+  escalation rule as a crawl finding.
+- **`docs/feature-playbook.md` §3** now states the three things this session
+  was asked to wire in: a new `src/app` page needs a crawl-manifest row
+  (`test:visual-crawl-guard` in `test:guards` fails without one); new UI
+  states go into the matching flow spec (not just the crawl, which only sees
+  a page's default state); a viewport/real-device-adjacent change should also
+  run through the device checklist. `npm run test:visual` /
+  `test:visual:update` were already there (prompt 8 wired that line).
+- **`docs/README.md`** links `device-checklist.md` under `testing/`.
+  `visual-triage.md` was already linked (session 8 or earlier) — the prompt's
+  "already links the other two" undercounted by one; nothing to fix there.
+- **`CLAUDE.md` § Tests** gets one new paragraph: `test:visual`,
+  `seed:visual`, and where the three testing docs (`visual-regression.md`,
+  `visual-triage.md`, `device-checklist.md`) live.
+- **Housekeeping:** `.visual/`, `/.next-*/` (covers `.next-visual`) and the
+  `storageState` files (`.visual/auth/*.json`, under the already-ignored
+  `.visual/`) were already gitignored — nothing to add. `git status` was
+  clean at session start and stayed clean; no stray artifacts to remove.
+
+**RECONCILE.** Nothing moved either direction.
+- **Flow specs → checklist:** none of the existing flow-spec states
+  (`docs/testing/visual-regression.md` §4.4.3) describe a real-touch-only
+  failure mode that a screenshot can't already pin — they're all static DOM
+  states (sheet open, menu open, error shown), which Playwright captures
+  fine. The checklist's 11 items are genuinely new coverage (real browser
+  chrome, real keyboard, real multitouch), not duplicates of something a flow
+  spec already asserts.
+- **Checklist → spec state:** considered promoting "background scroll lock
+  behind a sheet" to a Playwright assertion (scroll position behind an open
+  sheet is mechanically testable, not hardware-only), but the prompt's own
+  item list names it explicitly as a checklist item, so it's kept there as
+  specified rather than re-scoped unilaterally; flagged here as the one item
+  worth a follow-up spec assertion if a future session wants one less
+  checklist line.
+
+**Open visual-triage findings** are now consolidated in
+`visual-regression.md`'s new "Open visual-triage findings" section, just
+above this Session log: the 9 open `degraded` rows (VT-099, VT-120, VT-121,
+VT-123, VT-124, VT-126, VT-127, VT-133, VT-135) with a one-line summary each.
+`visual-triage.md` is kept (not drained or deleted) as the detailed ledger —
+draining it would mean fixing or closing ~9 findings plus triaging dozens of
+open cosmetic rows, which is fix-round work (prompt 7, already run to
+completion per D9), not this session's scope.
+
+**Left unfinished on purpose (carried from 9a/9b, unchanged by this
+session).** Per the precondition, 9b is ticked, so these were read, not
+redone: running the CI workflow on GitHub (D3: the owner pushes; this host
+has no remote), the hosted-runner memory question (a ~20GB visual server vs
+an 8–16GB runner), open item 23's dead-deep-routes root cause, the N=1 full
+compare run, and Git LFS for the baselines at the second re-baseline. The 9
+open triage findings above are also unfixed — this session only wrote the
+consolidated pointer to them, per the housekeeping instruction, and fixing
+them was never in this session's brief (the fix-round program, D9, is done).
+
+**Assumptions.**
+- "At most one page" for the device checklist is read as roughly a page's
+  worth of dense checklist content, not a literal single-screen artifact — it
+  needed 11 iPhone items plus two shorter device passes to cover the 10
+  PRECONDITION bullets without merging unrelated checks together.
+- The checklist tells testers to use `visual-rich`'s seeded credentials where
+  available (`.visual/fixtures.json`) but doesn't require the visual-regression
+  database/server stack to run it — a real-device pass is meant to run against
+  whatever signed-in account a release candidate build has handy (e.g.
+  staging), not only the gate's own fixtures.
+- VT-127's "Pay below the fold" note in the Stripe checklist item cross-
+  references the existing triage finding rather than treating it as new;
+  confirming it on real Safari is the checklist's job, not re-filing it.
+- No new VT-NNN findings were filed by this session — it didn't run a capture
+  or a device pass itself (no real iPhone/Android/iPad was available in this
+  environment); the checklist is written for a human (or a future session
+  with device access) to execute before each release.
+
+**Money.** $0. No server booted, no fixtures seeded, no Stripe calls.
+
+**Next session must know.**
+- The device checklist has never been executed against a real device yet —
+  it's a new artifact, not a passed gate. The first real run should both
+  validate the checklist's items and confirm/refile VT-127 and VT-099 against
+  real hardware.
+- `visual-testing-prompts.md`'s tracker is now fully ticked (1 through 10).
+  Any further visual-regression work is either a new ad-hoc session (fix one
+  of the 9 open findings, push the CI workflow once authorised) or a repeat of
+  the repeatable prompts (6a/7/8) if a future crawl reopens findings.

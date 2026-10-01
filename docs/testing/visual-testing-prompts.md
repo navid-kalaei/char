@@ -54,7 +54,7 @@ Progress tracker — each session ticks its own box:
 - [x] 8. Flow specs with pinned states (repeatable, one flow per session) (2026-09-29)
 - [x] 9a. Baselines & the local gate (2026-10-01)
 - [x] 9b. CI wiring (2026-10-01)
-- [ ] 10. Real-device checklist & process wiring
+- [x] 10. Real-device checklist & process wiring (2026-10-01)
 
 ---
 

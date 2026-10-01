@@ -138,6 +138,17 @@ the rest are review/test conventions — follow them anyway:
   pinned Linux browser). An unintended diff is a regression: fix the code. An
   intended change: `npm run test:visual:update`, and review the baseline diff
   in the PR like code.
+- **A new `src/app` page needs a crawl-manifest row** in
+  `tests/visual/crawl.urls.ts` (or an explicit exclusion there) — the
+  `test:visual-crawl-guard` static check in `test:guards` fails without one.
+- **New UI states** (a sheet, a modal, a loading/empty/error variant, anything
+  pinned rather than incidental) go into the matching flow spec under
+  `tests/visual/flows/` — see `docs/testing/visual-regression.md` §4.4.3 —
+  not just into the crawl, which only sees a page's default state.
+- A change that touches the smallest emulated viewport's real-device
+  equivalents (keyboard, safe-area, momentum scroll, pinch/swipe, long-press)
+  should also be run through `docs/testing/device-checklist.md` before
+  release — the emulated gate cannot see those.
 
 ## 4. Verify before claiming done
 
