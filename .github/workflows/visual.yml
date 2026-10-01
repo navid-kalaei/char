@@ -1,0 +1,202 @@
+name: Visual regression
+
+# The visual-regression GATE (docs/testing/visual-regression.md §6.3, session
+# 9b): every page and pinned UI state of the app, screenshotted at the five §1
+# viewports in four auth states inside the pinned Playwright container, and
+# compared with the committed baselines under tests/visual/__screenshots__/.
+#
+# Runs on ubuntu-latest ONLY. Nothing PR-triggered may ever run on the
+# self-hosted runner (deploy-prod.yml, host-fingerprint.yml and the second job
+# of deploy-staging.yml are its only users).
+#
+# Its own workflow, not a job in nightly.yml: nightly's pull_request.paths is
+# workflow-level and is the AUTH-surface filter, so a UI path there would run
+# the security gates on every UI PR; ci.yml has neither a schedule nor paths.
+# Not in scripts/ci-db-suites.mjs either — that list is the per-PR database
+# job and ci:local (minutes, no docker); this is an hour-class browser suite.
+#
+# SHARDED BY VIEWPORT: one job per §1 viewport (VISUAL_VIEWPORTS narrows the
+# Playwright projects to that viewport's chain — crawl → flows → the serial
+# community flow → /inbox — the same per-viewport order a full run has; the
+# config's VIEWPORTS list itself never narrows). A full run is 53–57 min at 4
+# workers on a 16-vCPU host (§6.1); a hosted runner has 2 (private repo) or 4
+# (public) vCPUs, so one job would approach the 6 h hosted ceiling. Each shard
+# is a fresh world: the gate drops and reseeds the database in its own global
+# setup, so there are NO separate db:setup / seed steps here — they would be
+# thrown away (the display clock, the fakes, the catalogs, the moderation
+# posture and the dummy Stripe pair are pinned by scripts/lib/visual-server.ts).
+#
+# UNTUNED (D3: this workflow was defined and rehearsed locally, never run in
+# CI — see §6.3). After the first real run, tune from its log, in this order:
+#   1. VISUAL_WORKERS=1 if the runner loses contact or Chromium is OOM-killed
+#      (.visual/logs/browser.log in the artifact says `oomKilled=true`): the
+#      browser cap is 2 + workers GiB, next dev's heap 4 GiB, on an 8 GB box;
+#   2. timeout-minutes (job and step) from the measured wall;
+#   3. VISUAL_WEDGED_MS if the warm-up reboots on slow cold compiles.
+#
+# No new secrets (D13): the database is the service container, image bytes
+# are the filesystem blob dir, Stripe is the gate's dummy test-mode pair and
+# nothing reaches it. DISCORD_OPS_WEBHOOK_URL is the existing optional one.
+on:
+  schedule:
+    - cron: "0 5 * * *" # 05:00 UTC daily, two hours before nightly.yml
+  workflow_dispatch: {}
+  pull_request:
+    paths:
+      # D13: the UI surface.
+      - "src/app/**"
+      - "src/components/**"
+      - "src/app/globals.css"
+      # The gate's own inputs: the specs, the baselines, the seed, the helper.
+      - "tests/visual/**"
+      - "scripts/visual-gate.mjs"
+      - "scripts/seed-visual-fixtures.ts"
+      - "scripts/lib/visual-*.ts"
+      - ".github/workflows/visual.yml"
+      # Deliberately NOT here (assumption, 9b — widen if wanted): src/lib/**,
+      # package-lock.json, next.config.mjs, postcss.config.*, public/**. Each
+      # PR push costs ~5 shard-hours of hosted minutes; the nightly run catches
+      # a change through those inputs within a day.
+
+concurrency:
+  group: visual-${{ github.event_name == 'pull_request' && github.ref || 'scheduled' }}
+  cancel-in-progress: true
+
+jobs:
+  visual:
+    runs-on: ubuntu-latest
+    # Generous: a 2-vCPU runner is ~6–8× slower than the host the 55-minute
+    # full run was measured on, and a shard is a fifth of it plus its own
+    # warm-up (~190 s on 16 vCPU). The STEP below ends first (see there).
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        viewport: [phone-sm, phone, tablet, laptop, desktop]
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # The program's own database (visual-server.ts: ensureVisualDatabase()
+      # creates it on the service's server). NOT DATABASE_URL: the helper
+      # derives every URL from this one, and there is no .env.local to refuse.
+      VISUAL_DATABASE_URL: postgresql://ci:ci@localhost:5432/char_visual
+      # Better Auth's secret; the secret box falls back to it (CHAR_SECRETS_KEY
+      # is optional). Throwaway, like ci.yml's.
+      BETTER_AUTH_SECRET: ci-not-a-real-secret-ci-not-a-real-secret
+      # SENTRY_DSN is boot-required (observability-gate); the runner has no
+      # error backend, so the server opts out EXPLICITLY (the helper pins it
+      # too; this copy is for the in-process halves).
+      CHAR_ALLOW_NO_OBSERVABILITY: "1"
+      # Moderation config is MANDATORY (src/lib/moderation-config.ts) — a
+      # missing value refuses the boot, on purpose. The SERVER gets its posture
+      # from visualEnv(); this copy is for db:setup's Better Auth CLI import
+      # chain and the specs' in-process imports (the direct funding rail).
+      CHAR_PUBLISH_SCREEN: "on"
+      CHAR_IMAGE_SCREEN: "on"
+      CHAR_CARD_SCREEN: "on"
+      CHAR_MODERATION_POLICY: config/moderation-policy.yaml
+      CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS: "12"
+      # NOT NODE_ENV=test (ci.yml's database job sets it): every CHAR_FAKE_*
+      # seam and the display clock guard on `!== "production"` and the seed
+      # relies on NODE_ENV unset, exactly as the local gate runs.
+      #
+      # next dev keeps every compiled route resident; cap the heap so V8 GCs
+      # under pressure instead of ballooning (nightly.yml's lesson).
+      NODE_OPTIONS: "--max-old-space-size=4096"
+      # Two Chromiums per shard (the gate sizes the browser container to
+      # 2 + N GiB). First knob to turn down — see the header.
+      VISUAL_WORKERS: "2"
+      # The shard: this job's viewport only (tests/visual/playwright.config.ts).
+      VISUAL_VIEWPORTS: ${{ matrix.viewport }}
+      # A warm-up GET past this reboots the server as "wedged" — 90 s on the
+      # 16-vCPU host; doubled for a slow runner's cold compiles.
+      VISUAL_WEDGED_MS: "180000"
+      # Playwright's HTML report (the per-capture diff slider) beside the
+      # triplets, inside the artifact. Absolute: the html reporter resolves a
+      # relative dir against the CONFIG's directory (tests/visual).
+      PLAYWRIGHT_HTML_OUTPUT_DIR: ${{ github.workspace }}/.visual/report/playwright
+      PLAYWRIGHT_HTML_OPEN: never
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts # scripts were never run in CI (allow-scripts skipped them); explicit + silent
+
+      # ONE step: the gate pulls the pinned browser image (--pull — a hosted
+      # runner has no credential helper to hang on), starts it as a browser
+      # server, resets + migrates + seeds char_visual, boots next dev with the
+      # pinned env, signs the fixtures in, warms every route, then compares
+      # every capture of this viewport with its baseline and the machine-check
+      # flags with known-flags.json. A missing baseline FAILS (Playwright
+      # writes the actual): a new capture needs `test:visual:update` first.
+      #
+      # Its own ceiling, below the job's: a wedge then ends as a LOGGED step
+      # failure with time left for the diagnostics and the upload (nightly.yml
+      # once lost a wedged run's evidence to the job-level cancel).
+      - name: Visual gate (${{ matrix.viewport }})
+        timeout-minutes: 165
+        run: npm run test:visual -- --pull --reporter=list,html
+
+      # The runner is the tight resource: name what ran out before the logs
+      # are packed. browser.log carries the container's OOMKilled flag.
+      - name: Diagnostics (on failure)
+        if: failure() || cancelled()
+        run: |
+          echo "── free -m ──"; free -m || true
+          echo "── docker ──"; docker ps -a --format '{{.Names}} {{.Status}}' || true
+          docker stats --no-stream --format '{{.Name}} cpu={{.CPUPerc}} mem={{.MemUsage}}' || true
+          echo "── OOM lines (dmesg/journal) ──"
+          (sudo dmesg 2>/dev/null || true) | grep -i -E 'out of memory|oom-kill|killed process' | tail -20 || true
+          (sudo journalctl -k --no-pager 2>/dev/null || true) | grep -i -E 'out of memory|oom-kill|killed process' | tail -20 || true
+          echo "── .visual/logs/browser.log (tail) ──"; tail -40 .visual/logs/browser.log 2>/dev/null || true
+          echo "── .visual/logs/server-*.log (tail) ──"; tail -100 .visual/logs/server-*.log 2>/dev/null || true
+
+      # Reviewable evidence of a red shard (§6.2a): for every failed capture
+      # the -actual / -expected / -diff triplet (plus a flow's trace),
+      # Playwright's HTML report with the diff slider, the machine-check rows
+      # and both logs. `cancelled()` covers the job timeout, where nightly.yml
+      # once lost everything. NEVER .visual/fixtures.json (the fixture password
+      # and the admin's TOTP secret) nor .visual/auth/ (signed-in cookies) —
+      # the globs below name files, not the directory.
+      - name: Upload failure artifacts
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-${{ matrix.viewport }}
+          retention-days: 14
+          if-no-files-found: ignore
+          path: |
+            .visual/test-results/**
+            .visual/report/playwright/**
+            .visual/crawl/report.json
+            .visual/flows/report.json
+            .visual/logs/*.log
+
+  # One message for the run, not one per shard. Nightly runs unwatched — a
+  # silent failure means up to 24h of blind spot. No-ops when the
+  # DISCORD_OPS_WEBHOOK_URL repo secret is unset (deployment.md §13.6).
+  notify:
+    needs: visual
+    if: failure() && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5 # notify-discord.sh is a repo script
+      - name: Notify Discord on failure
+        env:
+          DISCORD_OPS_WEBHOOK_URL: ${{ secrets.DISCORD_OPS_WEBHOOK_URL }}
+        run: ./scripts/notify-discord.sh "❌ ${{ github.workflow }} failed (${{ github.event_name }}) — ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
