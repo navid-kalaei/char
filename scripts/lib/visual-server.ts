@@ -52,6 +52,11 @@ export const isGateMode = (): boolean => truthyEnv(process.env.VISUAL_GATE);
 export const VISUAL_BROWSER_PORT = 3211;
 /** The container the gate starts (`docker rm -f` clears a stale one). */
 export const VISUAL_BROWSER_CONTAINER = "char-visual-browser";
+/** The browser container's memory cap for N Playwright workers: `run-server`
+ *  launches one Chromium per connecting worker, so a fixed cap OOMs as N
+ *  grows (3 GiB was measured fine at 1 worker, 9a). 2 GiB of headroom plus
+ *  1 GiB per worker; the measured peaks per N are in §6.1. */
+export const browserMemoryGiB = (workers: number): number => 2 + 1 * Math.max(1, Math.floor(workers));
 
 // Anchored on the repo root, not import.meta.url: Playwright compiles this file
 // to CommonJS (no "type": "module"), where import.meta is a syntax error.
@@ -277,6 +282,13 @@ export function visualEnv(
     CHAR_REALIZED_MARGIN_INTERVAL_MS: "0",
     CHAR_PAYMENT_WATCH_INTERVAL_MS: "0",
     CHAR_OBS_HEARTBEAT_INTERVAL_MS: "0",
+    // The per-provider image breaker (failure-watch.ts) opens after 3
+    // consecutive render failures, fakes included, and refuses every render
+    // for 5 min. A flow's DELIBERATE fake failure is not a provider outage,
+    // and there is no provider under CHAR_FAKE_IMAGE to protect: three
+    // viewports' failing-idea builds in a row left the next viewport's real
+    // portrait with "model_unavailable" (9a). 0 = off.
+    CHAR_IMAGE_BREAKER_THRESHOLD: "0",
 
     // Always on, deliberately (a GlitchTip outage must not block a capture
     // boot). It skips only the BOOT probe: an inherited SENTRY_DSN still reports.

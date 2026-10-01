@@ -19,11 +19,24 @@
 import { spawn, spawnSync } from "node:child_process";
 import net from "node:net";
 
-import { PINNED_BROWSER, VISUAL_BROWSER_CONTAINER, VISUAL_BROWSER_PORT } from "./lib/visual-server.ts";
+import { numEnv } from "../src/lib/env-flags.ts";
+import { PINNED_BROWSER, VISUAL_BROWSER_CONTAINER, VISUAL_BROWSER_PORT, browserMemoryGiB } from "./lib/visual-server.ts";
 
 const args = process.argv.slice(2);
 const update = args.includes("--update");
 const passthrough = args.filter((a) => a !== "--update");
+/** `--workers=N` / `--workers N` on the command line, else `VISUAL_WORKERS`,
+ *  else 1. Read here (not only by Playwright) so the browser container is
+ *  sized for N Chromiums, and handed to the config as VISUAL_WORKERS. */
+function workersArg() {
+  const i = passthrough.findIndex((a) => a === "--workers" || a === "-j");
+  const eq = passthrough.find((a) => /^--workers=/.test(a));
+  const raw = i >= 0 ? passthrough[i + 1] : eq ? eq.slice("--workers=".length) : process.env.VISUAL_WORKERS;
+  const n = numEnv(raw, 1);
+  if (!Number.isInteger(n) || n < 1) throw new Error(`visual-gate: --workers must be a positive integer (got "${raw}")`);
+  return n;
+}
+const WORKERS = workersArg();
 const BOOT_TIMEOUT_MS = 180_000;
 
 const docker = (...a) => spawnSync("docker", a, { encoding: "utf8" });
@@ -54,14 +67,16 @@ async function startBrowserServer() {
     // memory runs out, the OOM killer takes THIS container first, never a
     // Postgres backend (measured 9a: a backend was killed mid-warm-up and the
     // database went into crash recovery), and the browser is capped.
-    "--oom-score-adj", "1000", "--memory", "3g",
+    "--oom-score-adj", "1000", "--memory", `${browserMemoryGiB(WORKERS)}g`,
     "-p", `127.0.0.1:${port}:${port}`,
     "--user", "pwuser", "--workdir", "/home/pwuser",
     PINNED_BROWSER.image,
     "/bin/sh", "-c", `npx -y playwright@${PINNED_BROWSER.playwright} run-server --port ${port} --host 0.0.0.0 --unsafe`,
   );
   if (run.status !== 0) throw new Error(`visual-gate: docker run failed:\n${run.stderr}`);
-  console.log(`Browser server: ${PINNED_BROWSER.image} (Chromium ${PINNED_BROWSER.chromium}) as ${VISUAL_BROWSER_CONTAINER} on :${port}`);
+  console.log(
+    `Browser server: ${PINNED_BROWSER.image} (Chromium ${PINNED_BROWSER.chromium}) as ${VISUAL_BROWSER_CONTAINER} on :${port}, ${browserMemoryGiB(WORKERS)} GiB for ${WORKERS} worker(s)`,
+  );
   // Readiness comes from the server's own "Listening on" line: docker-proxy
   // accepts the published port before anything listens behind it (a TCP probe
   // passed, then the WebSocket connect hung up — measured 9a).
@@ -83,7 +98,7 @@ try {
     ["playwright", "test", "-c", "tests/visual/playwright.config.ts", ...(update ? ["--update-snapshots"] : []), ...passthrough],
     {
       stdio: "inherit",
-      env: { ...process.env, VISUAL_GATE: "1", VISUAL_BROWSER_WS: ws, VISUAL_FUND_RAIL: "direct" },
+      env: { ...process.env, VISUAL_GATE: "1", VISUAL_BROWSER_WS: ws, VISUAL_FUND_RAIL: "direct", VISUAL_WORKERS: String(WORKERS) },
     },
   );
   const code = await new Promise((resolve) => child.once("exit", (c) => resolve(c ?? 1)));

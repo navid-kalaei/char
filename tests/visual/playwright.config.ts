@@ -10,6 +10,7 @@
 
 import { defineConfig, devices, type Project } from "@playwright/test";
 
+import { numEnv } from "../../src/lib/env-flags.ts";
 import { VISUAL_PORT } from "../../scripts/lib/visual-server.ts";
 
 /** The gate's browser server (session 9a, §6): `ws://…` of the pinned Linux
@@ -18,17 +19,18 @@ import { VISUAL_PORT } from "../../scripts/lib/visual-server.ts";
 export const VISUAL_BROWSER_WS = process.env.VISUAL_BROWSER_WS?.trim() || undefined;
 
 /**
- * Screenshot tolerance (D15), measured in session 9a — §6.1 has the numbers.
- * Two fresh-world update runs differed on 3 of 1345 baselines, all the studio
- * strip's ✓ count pills re-rastered a pixel off (open item 20): at most 496
- * pixels per capture, 167 of them past `threshold` 0.2 (the per-pixel YIQ
- * distance below which a pixel counts as equal; Playwright's default, and it
- * absorbs the ±3/255 raster noise of §4.4.1). `maxDiffPixels` sits just above
- * that and is the bound that decides: a 24×24 icon at DPR 1 is 576 px, so a
- * change that size still fails. `maxDiffPixelRatio` only matters for a
- * capture under 600 000 px, where it is the tighter of the two.
+ * Screenshot tolerance (D15), measured on x86 in session 9a — §6.1 has the
+ * numbers. A full compare run's raw captures against the update run's: 1246
+ * of 1272 byte-identical in decoded pixels; the rest differed on at most 366
+ * pixels by at most 6/255 on one channel, and NOT ONE pixel crossed
+ * `threshold` 0.2 (the per-pixel YIQ distance below which a pixel counts as
+ * equal; Playwright's default, and it absorbs the ±3/255 raster noise of
+ * §4.4.1). So the comparator's noise on x86 is zero. `maxDiffPixels` is the
+ * bound that decides: a 10×10 block still fails, a 24×24 icon at DPR 1
+ * (576 px) by a wide margin. `maxDiffPixelRatio` is only tighter for a
+ * capture under 500 000 px (a 360×800 viewport shot: 58 px).
  */
-export const SNAPSHOT_TOLERANCE = { threshold: 0.2, maxDiffPixels: 600, maxDiffPixelRatio: 0.001 } as const;
+export const SNAPSHOT_TOLERANCE = { threshold: 0.2, maxDiffPixels: 100, maxDiffPixelRatio: 0.0002 } as const;
 
 /** The five §1 viewports — the ONE list. Phones are full device descriptors
  *  (isMobile, hasTouch, deviceScaleFactor, mobile UA) with only the viewport
@@ -52,6 +54,14 @@ const LAST = /inbox-last\.spec\.ts$/;
  *  capture, they see the seeded UNREAD state whether they run in a full crawl
  *  or alone after global setup's reseed (`--grep <flow> --no-deps`). */
 const FLOWS = /flows\/[^/]+\.spec\.ts$/;
+/** The ONE flow whose user's writes are visible on the FIXTURES' pages while
+ *  it runs (9a, §4.4.3): its remix notifies visual-rich (the bell badge on
+ *  every full-shell capture) and its real views move the published
+ *  character's `view_count` (the "N views" stat on the /c overlay and page),
+ *  both until the test's teardown. It therefore runs after every other flow
+ *  and one viewport at a time (`<viewport>:flows-serial`), never beside a
+ *  rich capture. */
+const SERIAL_FLOWS = /flows\/community\.spec\.ts$/;
 
 const viewportProjects: Project[] = VIEWPORTS.map((v) => ({
   name: v.name,
@@ -68,7 +78,13 @@ const viewportProjects: Project[] = VIEWPORTS.map((v) => ({
 const flowProjects: Project[] = VIEWPORTS.map((v) => ({
   name: `${v.name}:flows`,
   testMatch: FLOWS,
+  testIgnore: SERIAL_FLOWS,
   dependencies: VIEWPORTS.map((d) => d.name),
+  // The tests of ONE flow file run in order, in one worker: they share a flow
+  // user per viewport (`createFlowUser` starts by deleting that tag's user, so
+  // a parallel sibling would lose its session mid-state), and a later state
+  // often loads what an earlier one left. Files still spread across workers.
+  fullyParallel: false,
   // A flow's own routes (the OG image, a studio opener, an idea's ?watch=1)
   // are not in the crawl's warm-up, so the first project to run a flow pays
   // their cold compiles — and on `next dev` a compile can outlast the 20 s
@@ -87,10 +103,32 @@ const flowProjects: Project[] = VIEWPORTS.map((v) => ({
   metadata: { viewport: v.name },
 }));
 
+/** SERIAL_FLOWS, one viewport after another, after EVERY `<viewport>:flows`.
+ *  Playwright SKIPS a project whose dependency had a failure, so one failed
+ *  flow test skips the community flow and `/inbox` for every viewport — the
+ *  run is red anyway, but their captures are neither compared nor, in an
+ *  update run, written (9a: three full runs with one ideas failure each left
+ *  both without baselines until a filtered update,
+ *  `-- --grep community --no-deps --workers=1`, then `--grep "rich inbox"`). */
+const serialFlowProjects: Project[] = VIEWPORTS.map((v, i) => ({
+  name: `${v.name}:flows-serial`,
+  testMatch: SERIAL_FLOWS,
+  dependencies: [...VIEWPORTS.map((d) => `${d.name}:flows`), ...(i > 0 ? [`${VIEWPORTS[i - 1]?.name}:flows-serial`] : [])],
+  fullyParallel: false,
+  retries: 1,
+  expect: { timeout: 20_000 },
+  use: { ...v.use, browserName: "chromium", trace: "retain-on-failure" },
+  metadata: { viewport: v.name },
+}));
+
 const lastProjects: Project[] = VIEWPORTS.map((v) => ({
   name: `${v.name}:last`,
   testMatch: LAST,
-  dependencies: [...VIEWPORTS.map((d) => d.name), ...VIEWPORTS.map((d) => `${d.name}:flows`)],
+  dependencies: [
+    ...VIEWPORTS.map((d) => d.name),
+    ...VIEWPORTS.map((d) => `${d.name}:flows`),
+    ...VIEWPORTS.map((d) => `${d.name}:flows-serial`),
+  ],
   use: { ...v.use, browserName: "chromium" },
   metadata: { viewport: v.name },
 }));
@@ -108,10 +146,12 @@ export default defineConfig({
   reporter: [["list"]],
   globalSetup: "./global-setup.ts",
   fullyParallel: true,
-  // ONE worker: `next dev` plus several Chromiums OOM-reaped a 16 GB dev box
-  // (session 5a). Raise it with `--workers=N` on a bigger machine; ordering
-  // does not matter — every side effect is settled in global setup.
-  workers: 1,
+  // ONE worker by default: `next dev` plus several Chromiums OOM-reaped a
+  // 16 GB dev box (session 5a). `VISUAL_WORKERS=N` (what `test:visual --
+  // --workers=N` sets, so the gate can size the browser container to match)
+  // or `--workers=N` raises it. The crawl's order does not matter — every
+  // side effect is settled in global setup; the flows are ordered above.
+  workers: numEnv(process.env.VISUAL_WORKERS, 1),
   retries: 0,
   // A first-hit compile can land here if a route was missed by the warm-up;
   // generous, so that shows up as a slow capture rather than a flake.
@@ -148,5 +188,5 @@ export default defineConfig({
       ],
     },
   },
-  projects: [...viewportProjects, ...flowProjects, ...lastProjects],
+  projects: [...viewportProjects, ...flowProjects, ...serialFlowProjects, ...lastProjects],
 });

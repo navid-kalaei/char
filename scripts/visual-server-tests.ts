@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { titleFilter } from "../tests/visual/global-setup.ts";
-import { VISUAL_DISPLAY_NOW, visualDatabaseUrl, visualEnv } from "./lib/visual-server.ts";
+import { VISUAL_DISPLAY_NOW, browserMemoryGiB, visualDatabaseUrl, visualEnv } from "./lib/visual-server.ts";
 
 const DEV = "postgresql://char:pw@127.0.0.1:55432/char";
 let n = 0;
@@ -92,4 +92,10 @@ assert.ok(titleFilter(["--grep", "/RICH CHAT/i", "--no-deps"])(t("rich", "chat")
 assert.ok(titleFilter(["--grep", "rich "])(t("admin", "admin-users")), "without --no-deps (H-7) everything warms");
 n += 7;
 
-console.log(`✓ visual-server: ${n} database-URL, check-env, display-clock and warm-filter checks pass`);
+// ── The gate sizes the browser container by worker count (9a, §6.1) ─────────
+assert.equal(browserMemoryGiB(1), 3, "one worker keeps the measured 3 GiB");
+assert.equal(browserMemoryGiB(4), 6, "one GiB per extra worker");
+assert.equal(browserMemoryGiB(0), 3, "never below one worker's cap");
+n += 3;
+
+console.log(`✓ visual-server: ${n} database-URL, check-env, display-clock, warm-filter and container-memory checks pass`);
