@@ -4,9 +4,15 @@ import { withSentryConfig } from "@sentry/nextjs";
 // with env-flags semantics. Imported ONLY when the var is present: Node prints a
 // MODULE_TYPELESS_PACKAGE_JSON warning for a .ts import from this .mjs, and no
 // other boot (the user's dev server, the prod build) should pay for it.
-const visualServer = process.env.CHAR_VISUAL_SERVER
-  ? (await import("./src/lib/env-flags.ts")).truthyEnv(process.env.CHAR_VISUAL_SERVER)
-  : false;
+const envFlags = process.env.CHAR_VISUAL_SERVER ? await import("./src/lib/env-flags.ts") : null;
+const visualServer = envFlags ? envFlags.truthyEnv(process.env.CHAR_VISUAL_SERVER) : false;
+// Turbopack's in-memory cache budget for the visual server, MiB. 9a's 1.5 GiB
+// is the default; `CHAR_VISUAL_TURBOPACK_MEMORY_MIB` lets a CI-sizing
+// experiment lower it (9b: one viewport's crawl grew next-server to ~18 GB of
+// anonymous memory under this budget — docs/testing/visual-regression.md
+// §6.3). Honoured only under CHAR_VISUAL_SERVER, which check:env refuses in
+// a prod env file, so it needs no rule of its own.
+const visualTurbopackMemoryMiB = envFlags ? envFlags.numEnv(process.env.CHAR_VISUAL_TURBOPACK_MEMORY_MIB, 1536) : 1536;
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -75,7 +81,7 @@ const nextConfig = {
     // every boot, so the cache is never read back, and writing it stalled
     // requests for up to 85 s (compaction included), which is what hung the
     // 9a warm-ups ("hung 90 s") on 2026-09-30.
-    ...(visualServer ? { turbopackMemoryLimit: 1.5 * 1024 ** 3, turbopackFileSystemCacheForDev: false } : {}),
+    ...(visualServer ? { turbopackMemoryLimit: visualTurbopackMemoryMiB * 1024 ** 2, turbopackFileSystemCacheForDev: false } : {}),
   },
 
   // Dev-server heap guard — APPLIES ONLY TO `next dev --webpack`. Next 16 runs
