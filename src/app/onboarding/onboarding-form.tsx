@@ -9,6 +9,7 @@ import { Select } from "@/components/ui/select";
 import { ButtonSpinner, ErrorBanner } from "@/components/auth/auth-ui";
 import { GENDER_OPTIONS } from "@/lib/auth/demographics";
 import { ONBOARDING_API } from "@/lib/api-urls";
+import { displayNowMs } from "@/lib/now";
 
 const MONTHS = [
   "January", "February", "March", "April", "May", "June",
@@ -42,7 +43,12 @@ export function OnboardingForm({ next }: { next: string }) {
 
   // Year list: newest offered year is 18 years ago (18+ platform — an under-18
   // date can't even be picked; the server still re-validates), back ~120 years.
-  const currentYear = new Date().getFullYear();
+  // The DISPLAY clock, not `new Date()`: the SSR list is built on the server
+  // (CHAR_FAKE_NOW under the visual gate), the hydrated one in the browser
+  // (page.clock pins it) — both must name the same year or React reports a
+  // hydration mismatch (visual-regression.md open item 22). In production the
+  // seam is Date.now().
+  const currentYear = new Date(displayNowMs()).getFullYear();
   const years = useMemo(
     () => Array.from({ length: 103 }, (_, i) => currentYear - 18 - i),
     [currentYear]
