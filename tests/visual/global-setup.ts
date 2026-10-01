@@ -61,6 +61,15 @@ const WEDGED_MS = numEnv(process.env.VISUAL_WEDGED_MS, 90_000);
 /** How many times one run may reboot the server for that. The dev Postgres
  *  crashed twice inside one warm-up (9a, compare run 2). */
 const MAX_REBOOTS = 3;
+/** `next dev` restarts its own server process when the V8 heap passes 80 % of
+ *  its limit (start-server.js, every request's `finally`). The restarted
+ *  server serves 404 for deep routes — the cast portrait API, the admin chat
+ *  page (9b; open item 23's symptom) — so every later capture diffs for no
+ *  reason the diff images show. The teardown names it instead. The limit is
+ *  50 % of the host's RAM unless NODE_OPTIONS sets `--max-old-space-size`
+ *  (next-dev.js): 9a ran under ~15 GB on a 30 GB host and never restarted;
+ *  the 4 GiB cap CI's nightly uses restarts within one viewport's crawl. */
+const NEXT_RESTART_LINE = "Server is approaching the used memory threshold, restarting";
 
 /** A run narrowed by a CLI filter — or to one viewport's projects by
  *  `VISUAL_VIEWPORTS` (CI's shard, §6.3) — overwrites only its own files in
@@ -426,6 +435,12 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
           );
         }
         console.log(`Side-effect check: unchanged (${Object.entries(after).map(([k, v]) => `${k}=${v}`).join(" ")})`);
+        const restarts = readFileSync(server.logFile, "utf8").split(NEXT_RESTART_LINE).length - 1;
+        if (restarts) {
+          throw new Error(
+            `visual server: next dev restarted itself ${restarts}× on its memory threshold (${path.relative(process.cwd(), server.logFile)}) — every capture after it is suspect; raise --max-old-space-size (NODE_OPTIONS) or lower the worker count`,
+          );
+        }
         if (gate && isUpdateRun()) writeKnownFlags();
       } finally {
         await server.stop();
