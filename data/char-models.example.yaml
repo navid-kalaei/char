@@ -132,6 +132,35 @@ catalog:
       # fail check:catalog: this model's `content` defaults to "adult" and OpenAI
       # is `sfw_only`. Adult traffic may only ride adult_ok providers.
 
+  # The fast reasoning model every wand task (`image_prompt_from_*`,
+  # `enhance_description`, `generate_*`) and `studio_turn` are PINNED to at
+  # seed time (src/lib/prompts/task-model-pins.test.ts PINNED). A catalog
+  # without this id 503s every wand call with "Task model \"char-flash\" is
+  # not available" — the fallbacks apply only after a backend error, never to
+  # a missing primary. The visual-regression server renders against THIS file
+  # (docs/testing/visual-regression.md §4.1), and its chat-panels flow found
+  # the id missing here (session 9a, 2026-09-30). Mirrors the staging entry.
+  - id: char-flash
+    name: "DeepSeek: DeepSeek V4 Flash"
+    version: "0423"
+    description: Runs on deepseek/deepseek-v4-flash.
+    enabled: true
+    showToUsers: true
+    # 3x the worst PINNED host's list rate (siliconflow $0.13/$0.28).
+    price:
+      inputPerMillion: 0.4
+      outputPerMillion: 0.9
+    # 1000000 — the MINIMUM across every reachable host, so the window cannot
+    # 502 on any of them.
+    contextWindow: 1000000
+    reasoning: true
+    reasoningReserveMultiplier: 3
+    defaultSampling:
+      temperature: 1
+      topP: 1
+    backends:
+      - { credential: or-primary, model: deepseek/deepseek-v4-flash, priority: 1, cost: { inputPerMillion: 0.13, outputPerMillion: 0.28 } }
+
 # The flagship chat model. REQUIRED in any real catalog: the prompt-task
   # registry (src/lib/prompts/tasks.ts) seeds every wand/creator task pinned to
   # "char-prime", and the task executor fails LOUD (503 prompt_unavailable) when
