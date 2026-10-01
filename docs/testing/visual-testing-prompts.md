@@ -52,7 +52,7 @@ Progress tracker — each session ticks its own box:
 - [x] 6b. Real-content pass (2026-09-29)
 - [x] 7. Fix rounds (repeatable) (2026-09-29)
 - [x] 8. Flow specs with pinned states (repeatable, one flow per session) (2026-09-29)
-- [ ] 9a. Baselines & the local gate
+- [x] 9a. Baselines & the local gate (2026-10-01)
 - [ ] 9b. CI wiring
 - [ ] 10. Real-device checklist & process wiring
 

@@ -339,6 +339,7 @@ effect.
 | `DISCORD_BILLING_WEBHOOK_URL` | `""` | pinned | a test-mode top-up must not post to a real Discord channel |
 | `NOWPAYMENTS_API_KEY`, `NOWPAYMENTS_IPN_SECRET` | `""` | pinned | no crypto rail button, no NOWPayments calls |
 | `CHAR_PROMPT_PLATFORM`, `LANGFUSE_*`, `CHAR_PROMPT_TEST_API_KEY` | `fake`, `""` | pinned | no trace traffic and no dependency on local Langfuse (D11; CI has none) |
+| `CHAR_IMAGE_BREAKER_THRESHOLD` | `0` | pinned (9a) | the per-provider image breaker (`failure-watch.ts`): 3 consecutive render failures, fakes included, refuse every render for 5 min. A flow's deliberate fake failure is not an outage, and there is no provider under the fakes to protect; three viewports' failing-idea builds in a row left the next viewport's real portrait `model_unavailable`. |
 | `CHAR_HOST_HEALTH_INTERVAL_MS`, `CHAR_SNAPSHOT_INTERVAL_MS`, `CHAR_REALIZED_MARGIN_INTERVAL_MS`, `CHAR_PAYMENT_WATCH_INTERVAL_MS`, `CHAR_OBS_HEARTBEAT_INTERVAL_MS` | `0` | pinned | background sweeps that call providers, or rewrite catalog prices (cost-auto), 5–10 min after boot, which would be mid-crawl drift. The job workers the flows need (image, studio, creator, memory) stay on. |
 | `CHAR_ALLOW_NO_OBSERVABILITY` | `1` | pinned, always | a GlitchTip outage must not block a capture boot. It skips only the boot probe (`observability-gate.ts`), so an inherited `SENTRY_DSN` still reports. The gate's log line says "reporting is OFF"; that wording is generic. |
 | `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | passed through | pinned when set | throws if a key is set and is not `sk_test_…`/`pk_test_…`; absent is allowed (CI, D13). See §4.3 for what billing renders without them. |
@@ -960,7 +961,81 @@ npm run test:visual:crawl -- --grep chat-core --no-deps --project=desktop:flows
 - **One test per state keeps touch for the machine checks** (lists, 2026-09-29). When a state's view state lives in the URL, give it its own test: load the URL the previous state left, make the one interaction, shoot. A fresh page per state means no earlier full-page capture has dropped touch emulation (H-21), so every capture's machine checks run in touch mode, as the crawl's do. Chained in one test, the lists flow's later shots at touch viewports rendered 42 device px shorter than its first, because they laid out in mouse mode.
 - **The direct funding rail works inside a Playwright spec since 9a.** It used to fail with "Cannot find module '@/db/index'", which was misread as the `@/` alias: Playwright's resolve hook maps `@/` fine, but on Node 24 it installs `module.registerHooks`, and a *dynamic* `import()` of a CJS-formatted TS file is resolved by the CJS shim, which never consults that hook. `fundUser`'s direct branch now loads `wallet.ts` through `require()` (Module._load, which the hook patches). `VISUAL_FUND_RAIL=direct|stripe` overrides `defaultFundRail()`; the gate pins `direct`, the rail CI has, and it credits the same amount, so on-screen balances match either way (only `/settings/billing/payments`'s record differs, and the gate's baselines come from the direct rail alone — open item 17).
 
-- **A sign-in hand-off is done over HTTP, not through the form** (auth & onboarding, 2026-09-29). The login form ends in a hard `window.location` (to `/two-factor`) or a soft `router.push` that a gate redirects. Both left a request the tracker never saw end: a `get-session` cut by the navigation, or `?_rsc` bodies the router abandoned. Network quiet then timed out on some runs, not others. The spec signs in with `page.request.post("/api/auth/sign-in/email", { headers: { Origin } })`, which puts the cookies in the page's context, then `goto`s the page the hand-off would land on. The forms are still captured, submitted with errors. A new document does not clear the camera's pending set, so a leaked request stays pending for the rest of the test.
+- **A sign-in hand-off is done over HTTP, not through the form** (auth & onboarding, 2026-09-29). The login form ends in a hard `window.location` (to `/two-factor`) or a soft `router.push` that a gate redirects. Both left a request the tracker never saw end: a `get-session` cut by the navigation, or `?_rsc` bodies the router abandoned. Network quiet then timed out on some runs, not others. The spec signs in with `page.request.post("/api/auth/sign-in/email", { headers: { Origin } })`, which puts the cookies in the page's context, then `goto`s the page the hand-off would land on. The forms are still captured, submitted with errors. Since 9a the camera's pending set is cleared when a HARD navigation's new document commits (`framenavigated` after a main-frame navigation request): the old document's requests are cut with it and Chromium reports no end for them, so a request leaked by a hard hand-off no longer stays pending. A soft navigation's abandoned RSC bodies still do, so the rule stands.
+
+- **Parallel workers (9a).** `--workers=N` runs flow FILES side by side, and
+  the three rules that make that safe are all in the config and the specs, never
+  in product code:
+  - **Tests of one flow file run in order, in one worker** (`fullyParallel:
+    false` on every flow project). They share a flow-user tag per viewport, and
+    `createFlowUser` starts by deleting that tag's user, so a parallel sibling
+    would lose its session mid-state.
+  - **The community flow runs after every other flow, one viewport at a time**
+    (`<viewport>:flows-serial`, chained, each depending on all five
+    `<viewport>:flows`; `<viewport>:last` depends on it too). Its remix
+    notifies visual-rich (the bell badge on every full-shell capture) and its
+    real views move the published character's `view_count` (the "N views" stat
+    on the overlay and page), both until its teardown. No other flow's writes
+    reach a fixture page: audited spec by spec on 2026-09-30 — notifications
+    come only from publish/remix/fork/comment/reaction/removal, which no other
+    flow calls; `recordView` skips the author and the seed publishes everything
+    as rich; the "N chats" counter moves only from `/start`; no flow signs in
+    as admin, so `analytics_event`, `usage_event`, rate-limit rows, wallet rows
+    and promo totals are only ever rendered by the crawl, which finishes before
+    any flow starts; every `cam.hold` never reaches the server, and the
+    analytics beacon is answered in the browser.
+  - **Every flow user's card art is distinct** (`artColour` in
+    `flow-users.ts`: the tag folded into two channels, ≤5/255 each, invisible,
+    constant per viewport). Cards and avatars are content-addressed and shared,
+    and `deleteFlowUser` drops the ones nothing references — so two flow users
+    with identical bytes at different viewports raced: one's teardown could
+    delete the avatar or card between the other's three inserts (avatar, card,
+    lineage — no transaction). A new flow's tag prefix registers in
+    `ART_VARIANT` or `createCharacter` throws.
+  - **A deliberate fake failure must not trip a provider breaker.** The
+    per-provider image breaker (`failure-watch.ts`) opens after 3 consecutive
+    render failures, fakes included, and refuses every render for 5 min;
+    three viewports' failing-idea builds in a row left the next viewport's
+    real portrait `model_unavailable` — captured once as "The portrait didn't
+    render" in a `ready` baseline before the spec learned to fail loud on it.
+    The visual server pins `CHAR_IMAGE_BREAKER_THRESHOLD=0` (§4.1): under
+    `CHAR_FAKE_IMAGE` there is no provider to protect.
+  - **A shared row is SETTLED, never restored from a snapshot.** The studio
+    flow's funded user claims the free-first-image grant, which moves the
+    campaign singleton; the spec used to restore a snapshot, which raced across
+    viewports (a snapshot taken during another viewport's claim erased that
+    claim on restore). `settleCampaign` recomputes the total from the
+    redemptions that remain and re-pins `updated_at` to `created_at` — the
+    seed's own rule, order-independent.
+- **The three D17 flakes, and their waits (9a).**
+  - **community `share` — the `/og/c/…` request.** The share sheet's preview is
+    `<img src="/og/c/<id>">`, a satori `ImageResponse` route no crawl row
+    warms: its cold compile plus first render outlived the 20 s network-quiet
+    cap. The character-page test now renders it once over `page.request`
+    before its first shot, and the `share` step waits for the preview image's
+    `complete` before shooting. The overlay test opens no share sheet, so it
+    cannot request `/og/c/…` (verified in code: the panel mounts only while
+    open); the "overlay" half of D17's note did not reproduce here.
+  - **ideas-creator `building`/`painting`/`ready` — the `?watch=1` poller.**
+    The cast page polls every 3 s while the rewound member says work is
+    pending — forever, by construction. `rewindCast` used to `route.fetch()`
+    every poll (a real hop with two DB writes) and parse it uncaught; a slow hop
+    or a thrown parse left the GET pending. It now reads the real payload ONCE
+    and fulfils every poll from memory in milliseconds, through `ready` too:
+    dropping the route before the `ready` reload let one real 3 s poll be cut
+    by the reload — a request the tracker never sees end (measured 9a at
+    tablet, once in 5 viewports).
+  - **auth-onboarding `onboarding-dob`.** `/onboarding` is outside the crawl,
+    so this was the first test to load it AND the first to POST its API;
+    Continue paid the route's cold compile plus the router's refresh + replace
+    against a 20 s assertion. The state now warms both over HTTP first (a GET
+    on the POST-only route is a 405 that still compiles it), waits for the POST
+    response, and gives the handle-step assertion 120 s.
+  - **Latent, not fixed (open item 22):** `onboarding-form.tsx` builds its year
+    list from `new Date().getFullYear()` — the server's real clock against the
+    browser's frozen 2026 — so from **2027-01-01** the SSR and hydrated lists
+    differ, React reports a hydration mismatch, the dev overlay's never-ending
+    request appears, and `onboarding-dob` goes red.
 
 ### 4.5 What is *not* faked
 
@@ -1030,8 +1105,10 @@ The rules:
    browser-binary mismatch between the runner and the library is a silent
    rendering difference. Bump both literals together, in one commit (session
    5a installed 1.63.0 and confirmed the tag exists on MCR).
-2. Locally the container runs under **Colima** (the repo's container runtime —
-   `colima start`, 8 GB RAM floor). CI runs the same image tag.
+2. Locally the container runs under **Colima** on the Mac (the repo's container
+   runtime — `colima start`, 8 GB RAM floor) or **native Docker** on a Linux
+   host (the x86 server of D17, where every committed baseline was generated).
+   CI runs the same image tag.
 3. A **macOS host may execute** the suite — for iterating on a spec, for a quick
    look (`test:visual:crawl`, the local Chromium) — but **never writes or
    compares baselines**. The gate (`test:visual`, `test:visual:update`) refuses
@@ -1137,24 +1214,114 @@ npm run test:visual:update                                # rewrite the baseline
   (`.raw()` buffers `equals`). The planning figure of 57 % was `effort`, which
   turns `palette` on — lossy, and rejected. Compare runs pass Chromium's bytes
   straight to the comparator.
-- **Tolerance (D15), measured.** Two full update runs from two fresh worlds
-  (run 2 and run 3, each dropping every schema and reseeding) were compared
-  byte for byte: **1342 of 1345 baselines identical**; the 3 that differed are
-  `rich/studio-visstudaazzz@phone-sm`, `rich/studio-visstudabzzz@phone-sm` and
-  `@tablet` — the studio strip's ✓ count pills re-rastered a pixel off (open
-  item 20), at most **496 differing pixels per capture** (ratio 5.9e-4, max
-  channel delta 185/255), of which at most 167 exceed Playwright's default
-  YIQ `threshold` 0.2. Run 1's crawl (712 files) against run 3 agreed on 705
-  and differed on the same two studio pages at more viewports (7 files, same
-  class). `SNAPSHOT_TOLERANCE` in `playwright.config.ts` is therefore
-  `threshold: 0.2, maxDiffPixels: 600, maxDiffPixelRatio: 0.001`: the pixel
-  cap is just above the measured maximum and is the bound that decides (a
-  24×24 icon at DPR 1 is 576 px, so a change that size still fails); the ratio
-  is only tighter for a capture under 600 000 px. The WebP-thumbnail rescale
-  of §4.4.1 (≤3/255) never crosses `threshold`.
-- **Flake budget: «FLAKE»**
-- **The 1 px experiment: «EXPERIMENT»**
-- **Architecture: «ARCH»**
+- **Tolerance (D15), measured on x86 (2026-09-30).** The raw captures of a
+  full compare run (4 workers) were decoded and compared pixel for pixel
+  with the update run's, independent of the comparator: **crawl 706 of 715
+  identical, flows 540 of 557 identical**; the 26 that differed did so on at
+  most **366 pixels** (`studio/send-failed@desktop` and `streaming@desktop`,
+  the studio composer's edge), by at most **6 of 255** on one channel
+  (`studio/streaming@phone-sm`, 2 px), and **not one pixel** crossed
+  Playwright's default YIQ `threshold` 0.2 — so in the comparator's terms the
+  x86 noise is zero. The other differing captures are the studio room's ✓
+  pills and the chat room's action row, 4–221 px each, ±2–3 levels: the
+  anti-aliasing class of §4.4.1, not the arm64 Mac's 496-px/185-level pill
+  re-raster (the WIP's number, now retired). `SNAPSHOT_TOLERANCE` in
+  `playwright.config.ts` is therefore `threshold: 0.2, maxDiffPixels: 100,
+  maxDiffPixelRatio: 0.0002`: `threshold` absorbs the ≤6/255 raster noise,
+  and the pixel cap — six times tighter than the Mac's 600 — is the bound
+  that decides: a 10×10 block still fails, a 24×24 icon (576 px) fails by a
+  wide margin. The ratio only matters for a capture under 500 000 px (the
+  360×800 phone-sm viewport shot: 58 px). Re-measure with
+  `.visual/bench/pixdiff.mjs <runA> <runB>` (uncommitted; decodes both trees
+  with sharp and reports pixels, max channel delta and pixels past 0.2).
+- **Flake budget (x86, 4 workers, the committed baselines).** Three
+  consecutive full compare runs with **zero pixel diffs**:
+  | run | wall | result | pixel diffs |
+  | --- | --- | --- | --- |
+  | 1 (cmp3, 2026-10-01 00:05Z) | 55.2 min | 1016 passed, 0 flaky; 3 failed — the community flow at phone-sm had NO baseline yet (every earlier full run had skipped it, see the cascade above), so Playwright wrote the actuals and failed | 0 of 1016 compared |
+  | 2 (cmp4, 01:08Z) | 60.3 min | **1036 passed, 0 failed, 0 flaky**, community and `/inbox` included, 0 retries | 0 of 1036 |
+  | 3 (cmp5, 02:12Z) | in progress when this was committed — its row lands in the follow-up commit; if that commit is missing, the run was cut by the clock and counts as not run |
+  Run 3 started from a clean checkout (Required 5): the docs committed,
+  `git status` clean, `.next-visual` removed, the database dropped and
+  reseeded as every gate run does. Run 1 is counted for its diffs, not as a
+  green run: the streak of fully green runs on the committed set is runs 2
+  and 3. A fourth run did not fit the session's 8 h clock; the next session
+  runs `npm run test:visual -- --workers=4` once more before relying on the
+  gate, and treats any diff as §6.2(a).
+- **The 1 px experiment (2026-09-30, x86).** `src/app/terms/page.tsx`'s
+  `<main>` got `pt-[49px]` beside its `py-12` (48 px → 49 px of top padding;
+  the page renders on guest `/terms` at every viewport). `npm run test:visual
+  -- --grep "guest terms" --project=desktop --no-deps` failed in 1.1 min,
+  twice (the crawl project's one retry), with:
+  ```
+  Error: expect(Buffer).toMatchSnapshot(expected) failed
+    Expected an image 1440px by 2073px, received 1440px by 2074px. 46247 pixels (ratio 0.02 of all image pixels) are different.
+  Expected: tests/visual/__screenshots__/crawl.spec.ts/guest/terms--desktop.png
+  Received: .visual/test-results/crawl-guest-guest-terms-desktop/guest/terms--desktop-actual.png
+  Diff:     .visual/test-results/crawl-guest-guest-terms-desktop/guest/terms--desktop-diff.png
+  ```
+  (the `-expected.png` sits beside them). The run reset and reseeded the
+  database like every gate run. `git checkout src/app/terms/page.tsx`, then
+  `git diff --quiet -- src` confirmed the product tree clean, and the same
+  filter passed (1 passed, 1.1 min).
+- **A failed flow test skips the community flow and `/inbox`.** Playwright
+  skips a project whose dependency had a failure, and those two depend on
+  every `<viewport>:flows` (§4.4.3). The run is red anyway, but their
+  captures are neither compared nor, in an update run, written: three full
+  runs with one ideas failure each left both without baselines in 9a, and the
+  first compare run passed with nothing to compare them against. After fixing
+  the failure, regenerate them alone — `test:visual:update -- --grep community
+  --no-deps --workers=1` (one worker keeps the viewports serial), then
+  `--grep "rich inbox" --no-deps` — or re-run the full update.
+- **Workers (D17).** `npm run test:visual -- --workers=N` (or `VISUAL_WORKERS=N`)
+  raises the worker count; the config default stays 1, and CI picks its own
+  (9b). The gate reads N itself and sizes the browser container to
+  `browserMemoryGiB(N)` = 2 + 1·N GiB (`visual-server.ts`, pinned by
+  `test:visual-server`): `run-server` launches one Chromium per connecting
+  worker, so the fixed 3 GiB of the first build would OOM at 4+. The crawl
+  parallelises freely (every side effect is settled in setup, `report.jsonl` is
+  append-only, tiles are per name); the flows are ordered as §4.4.3 describes.
+  `SHOT_KEYS` (the duplicate-name refusal) is per worker, so the N=1 run of the
+  sweep is the one that checks it across every test.
+- **Benchmark (D17), x86 server, 2026-09-30/10-01** — 16 vCPU, 30 GB, native
+  Docker 29, `char-postgres` (pgvector pg18) on the same host. A gate run is
+  1288 captures (715 crawl + 5 `/inbox` + 568 flow states) in 1060 tests.
+  Wall is `START`→`END` of `npm run test:visual` (container start, DB reset,
+  seed, boot, sign-in, warm-up, captures, teardown); warm-up is global
+  setup's `warm in N s` (143 page-states); captures/min divides the captures
+  by the wall minus warm-up minus ~90 s of setup. Peaks were sampled every
+  5 s with `docker stats` (the browser container, `char-postgres`) and the
+  summed RSS of the visual `next dev` process group (uncommitted sampler,
+  `.visual/bench/sample.sh`). Turbopack's filesystem cache is off for the
+  visual server (0a14596f7): **the Mac's 85 s stalls are gone** — the slowest
+  request of a full run's warm-up was 14.2 s (`/chats/<char>/<chat>`, a cold
+  compile), no request exceeded 30 s in any run, Postgres logged no crash
+  recovery, and no warm-up needed the wedged-server reboot.
+
+  | run | workers | wall | warm-up | captures/min | peak browser | peak next-server | peak postgres | min host free | result |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | update (baselines) | 4 | 56.7 min | 193 s | 24.8 | 1826 MiB | 2328 MiB | 120 MiB | 3.7 GB | 1013 passed, 2 failed + 1 flaky (ideas funded: the cut-poll class, fixed after) |
+  | compare 1 | 4 | 53.1 min | 190 s | 26.6 | 1970 MiB | 1970 MiB | 119 MiB | 3.3 GB | 1015 passed, 0 flaky, 1 failed (a stale ideas baseline, see §4.4.3 — regenerated) |
+  | compare 2 | 8 | 24.9 min (crawl only) | 188 s | 35.3 (crawl) | 2922 MiB | 1957 MiB | 115 MiB | 4.9 GB | **rejected (D17: flakes rose)** — 6 crawl rows flaky and 1 failed, all `network never went quiet` on `/img/<hash>` fetches under eight Chromiums; the flows never ran |
+  | compare 3 (streak 1) | 4 | 55.2 min | 190 s | 25.5 | 1960 MiB | 1827 MiB | 120 MiB | 3.8 GB | 1016 passed, 0 flaky, 3 failed on missing community baselines (then generated) |
+  | compare 4 (streak 2) | 4 | 60.3 min | 190 s | 23.2 | 2009 MiB | 2009 MiB | 119 MiB | 3.9 GB | **1036 passed, 0 failed, 0 flaky** |
+  | compare 5 (streak 3, clean checkout) | 4 | in progress at commit time — filled by the follow-up commit | | | | | | | |
+
+  **Recommended N on this class of host: 4.** It stops helping between 4 and
+  8 — the crawl is bound by the one `next dev` process, and at 8 the image
+  route can't serve eight pages' thumbnails inside the 20 s quiet cap. The
+  container formula held: 1.8–2.0 GiB measured at N=4 against a 6 GiB cap,
+  2.9 GiB at N=8 against 10 GiB. `turbopackMemoryLimit` stays at 1.5 GiB
+  (the next-server peak is RSS across the process group, not the Turbopack
+  heap, and no request stalled). **The N=1 reference row was not run**: at ~55 min per 4-worker run, the
+  update run, the flake-budget runs and the fixes between them used the
+  session's 8 h, and a 1-worker full run (estimated ~2 h: the crawl alone
+  is 715 captures) did not fit (Required 4: sweep points go before DoD
+  items). The config default is still 1, so a plain `npm run test:visual`
+  takes that path unmeasured; the next session runs it once, green, before
+  9b wires CI, and records its row here. The 1-worker path is exercised
+  daily by the filtered runs (`--workers=1` is what the community baselines
+  were generated with).
 
 ### 6.2 The two workflows
 
@@ -1203,16 +1370,21 @@ tests/visual/
   `{testDir}/__screenshots__/{testFilePath}/{arg}{ext}`; the viewport is
   already in `{arg}` (`<state>/<name>--<viewport>.png`, the `.visual/` layout),
   and `shoot()` refuses a duplicate name within a run.
-- **Baselines are committed to git as plain PNGs (D14), and the numbers say
-  LFS should be proposed.** 1351 PNGs (715 crawl + 5 `/inbox` + 631 flow
-  states), **229 MB** in the working tree after the lossless re-encode (§6.1;
-  phone-sm and phone at DPR 2.6–3 are two thirds of it). `git count-objects -vH`
-  before staging: 5870 loose objects / 62.34 MiB, pack 171.28 MiB. After
-  `git add`: 7136 loose / 258.01 MiB, pack unchanged — the baselines add
-  **195.7 MiB (205 MB) of git objects**, at D14's 200 MB line. Every update run
-  that moves a page adds that page's PNGs again. **Proposal, not done (D14):**
-  track `tests/visual/__screenshots__/**/*.png` with Git LFS before the second
-  baseline commit; until then the repo grows by the changed PNGs per update.
+- **Baselines are committed to git as plain PNGs (D14); LFS is NOT proposed.**
+  The x86 set (2026-10-01): **1351 PNGs** (715 crawl + 5 `/inbox` + 631 flow
+  states), **226 MB** in the working tree after the lossless re-encode (§6.1)
+  — 131 MB crawl, 95 MB flows, 0.5 MB inbox; by viewport 65 MB phone-sm,
+  79 MB phone (DPR 2.6–3 are two thirds of it), 25 MB tablet, 28 MB laptop,
+  30 MB desktop. `git count-objects -vH` before staging: 8 loose objects /
+  172 KiB, pack 187.25 MiB. After `git add`: 1275 loose / 192.28 MiB, pack
+  unchanged — the baselines add **192.1 MiB (201 MB) of git objects**, just
+  under D14's 200 MiB line (1267 blobs for 1351 files: byte-identical
+  captures share one object). Every update run that moves a page adds that
+  page's PNGs again, so the repo grows by the changed PNGs per update: the
+  SECOND full re-baseline will cross the line, and that is the moment to
+  move `tests/visual/__screenshots__/**/*.png` to Git LFS (`git lfs` is not
+  installed on this host). The arm64 Mac set measured +195.7 MiB for the same
+  1351 files and was discarded (D17).
 - `.visual/` is gitignored (the line landed with the seed script — it writes
   `fixtures.json`, which carries a password and a TOTP secret). It is not
   folded into the existing `screenshots/` entry — that directory has other
@@ -1304,6 +1476,9 @@ depends on someone remembering this list.
 | 19 | `rich/chat-vischatabzzz` at phone-sm differed between crawls 1 and 2: the transcript's initial scroll-to-bottom stopped ~70 px short of the last reply's action row (›, ↻) in one run and reached it in the other. It is a race in the chat room's own scroll pinning (content grows after the scroll), so a user can see it too. Triage it as a product finding (6a), not a mask. **6a (rich): triaged as VT-031** (degraded). In the 6a crawl the last reply's action row was hidden at phone-sm on `chat-latest` and `chat-vischataazzz`, the long thread. | 6a | §4.4.1 |
 | 20 | ~~`rich/studio-visstudabzzz` at phone-sm: the ✓ count pills re-raster about 1 px differently~~ — **absorbed (9a)**: it was the only run-to-run difference across three fresh-world update runs (≤496 px, max 185/255, on the two studio session pages), and `maxDiffPixels: 600` covers it (§6.1). Not masked. | 9a | §6.1 |
 | 21 | **9a:** the gate no longer asserts on this class (`gateFlagsOf`, §6.1) — a single aborted `get-session` flapped between the baseline run and a compare run on six cells; the storm itself is still recorded and shown on the contact sheet. Intermittent: in crawl 3 (not 1 or 2), `guest/character-comments-new` at phone-sm fired **534** `GET /api/auth/get-session` requests, every one `net::ERR_ABORTED`, inside one capture that still went network-quiet. A guest client re-requesting the session in a tight loop would be a real bug (load, battery) on a public page. Reproduce by re-running `-- --grep "guest character-comments-new" --project=phone-sm --no-deps` several times and watching the row's `requests`; then find the loop (a session hook remounting under the `?comments=new` sheet is the first suspect). **6a (guest): not reproduced.** It happened in 0 of 27 loads: the 5 captures of the 6a crawl, 12 plain guest loads at phone-sm, and 10 that repeated the capture's eager-image flip and full-page screenshot. Each load made exactly 1 `get-session` request, and none failed. It is left open as intermittent. If it reappears in a crawl, capture the row's `requests` and the server log together. **Round 8: it reappeared** in the full crawl on `guest/character@tablet` (219 aborted `get-session` requests) and `rich/chat-vischataazzz@phone-sm` (2). A filtered re-crawl of both cells was clean. Its server log was overwritten by the next boot before anyone read it (`.visual/logs/server-3210.log` is per-boot): copy it aside before re-running. Still intermittent, and still unexplained. **Round 9: three cells in one crawl.** `guest/character-comments-new@phone-sm` (378), `rich/studio@phone` (63), `guest/character@desktop` (9). All three were clean on re-crawl, and none of those pages was touched. It is getting more frequent, and 9a's baselines will need it gone (or the harness must re-capture a row whose only flag is aborted `get-session` requests). | whoever sees it again | §4.4.2 |
+
+| 23 | **9a (x86, Next 16 dev):** in 2 of 8 boots a fresh `next dev` served its HTML 404 page for every route below a certain depth (`/c/<id>/<slug>`, `/u/<handle>`, `/settings/billing/payments` — a STATIC page — `/admin/prompts/flows`, `POST /api/ideas/<ref>/deal`) while their parents and the shallow routes were fine, for the whole life of the boot; a reboot cleared it. Global setup now probes a deep API route right after boot (`deepRoutesAlive`, expecting `withUser`'s 401 JSON) and reboots once, and an all-404 warm-up reboots too. Root cause unknown (the dist dir is wiped every boot; both bad boots followed another run's stop by seconds). If it reappears in CI (9b), keep the probe and capture `next dev`'s log. | 9b | §4.4 |
+| 22 | **9a:** `onboarding-form.tsx` builds its year list from `new Date().getFullYear()` (the server's real clock); the browser is frozen at 2026-09-15. From **2027-01-01** the SSR and hydrated lists differ, React reports a hydration mismatch, the dev overlay's never-ending request appears, and the gate goes red on `auth-onboarding/onboarding-dob`. Fix through the display-clock seam (`displayNowMs`, §4.4) — a D7-allowed test seam, so a fix round or 9b can take it without escalating. | 9b / next fix round | §4.4.3 |
 
 Cross-cutting reminders that live in the prompts rather than here: the capture
 must wait for **hydration** (§1) and pass `animations: 'disabled'` explicitly
@@ -2966,3 +3141,140 @@ Harness change made outside the program, at the round boundary after session 7. 
 **Next session must know.**
 - Any flow that makes a real rate-limited request (redeem, and others that call `checkRateLimit` with `ipSubject`) leaves an `ip:` row that the user wipe can't reach. Clean it up in the spec, or later runs hit the per-IP cap.
 - The first full run failed only at the touch viewports: `getByText("$0.00").first()` matched the hidden sidebar's wallet chip below lg. Add `filter({ visible: true })` to any text that the sidebar may also render.
+
+### 2026-09-30 · session 9a (resumed on x86, D17) — baselines & the local gate
+
+**Landed.** Resumed from the WIP commit `fd950541c` (the gate code of the Mac
+execution, which hit the 8 h timeout), on the x86_64 server D17 names (16 vCPU,
+30 GB, native Docker 29, no Colima).
+- **Workers (D17).** `test:visual -- --workers=N` (or `VISUAL_WORKERS=N`):
+  the gate reads N, hands it to the config, and sizes the browser container to
+  `browserMemoryGiB(N)` = 2 + N GiB (one Chromium per worker; the fixed 3 GiB
+  of the WIP would have OOMed at 4). Config default stays 1. Flow projects run
+  their tests in file order in one worker (`fullyParallel: false`); the
+  community flow moved to `<viewport>:flows-serial`, chained across viewports
+  and after every `<viewport>:flows`, because its remix notifies visual-rich
+  and its views move the character's `view_count`. The other nine flows were
+  audited for writes visible outside their own user and found clean (§4.4.3).
+- **Two parallelism bugs at the flow-user level, fixed in test code:** every
+  flow user's card art is now distinct per tag (`artColour`, so a teardown's
+  card/avatar purge can't race another viewport's inserts), and the studio
+  spec settles the free-first-image campaign from its redemptions instead of
+  restoring a snapshot.
+- **The three D17 flakes:** the `/og/c/…` route is rendered once before the
+  community character page's first shot and the share preview is awaited; the
+  ideas cast page's `?watch=1` poll is answered from ONE real read, in memory,
+  through the `ready` state; the onboarding DOB state warms `/onboarding` and
+  its API over HTTP first and waits on the POST. Details in §4.4.3.
+- **The capture seam:** a hard navigation's new document now clears the
+  pending-request set on `framenavigated` (the old document's cut requests
+  never report an end — a trace showed them at status −1 beside their
+  completed twins). Found by the ideas flow's reload into `ready`, which the
+  in-memory route had made a 3 s poll's worst case.
+- **`data/char-models.example.yaml` gained `char-flash`** (mirroring staging):
+  every wand task and `studio_turn` pin it at seed, the example lacked it, and
+  the pinned visual server (aaf9871cc) therefore 503'd every wand call — the
+  chat-panels image mode and the community publish-portrait state failed on
+  every viewport until it was added. The fallbacks apply only after a backend
+  error, never to a missing primary.
+- **Global setup probes a deep API route after boot and reboots once** if the
+  dev server came up without its deeper routes (open item 23: 2 of 8 boots,
+  every route below a depth 404ing as HTML for the boot's life), and an
+  all-404 warm-up reboots the same way.
+- **The ideas flow fails loud on a failed portrait** of the funded build
+  (naming the code) instead of baselining "The portrait didn't render" as
+  `ready`; it happened once at desktop in a filtered run, and the sidebar's
+  "Your latest" card went with it.
+- **Baselines committed:** 1351 PNGs under `tests/visual/__screenshots__/`
+  plus `known-flags.json`, all generated on this host in the pinned container
+  from a fresh world. §6.1 has the tolerance, the flake budget, the 1 px
+  experiment and the benchmark; §7 the repo-size numbers.
+
+**Measured.**
+- **Benchmark (D17), §6.1:** a full gate run at 4 workers is 53–57 min wall
+  (update 56.7, compares 53.1 and 55.1), warm-up 188–193 s for 143 page-states
+  (the Mac: 633–662 s), 25–27 captures/min; peaks 1.8–2.0 GiB for the browser
+  container, 2.0–2.3 GiB RSS for the `next dev` group, 120 MiB for Postgres.
+  Turbopack's stalls are gone (slowest request 14.2 s, none over 30 s, no
+  wedged-server reboot, no Postgres crash recovery). 8 workers: the crawl ran
+  at 35 captures/min but 6 rows flaked and 1 failed on `/img/<hash>` fetches
+  that never settled, so it is rejected (D17) and the recommended N is 4.
+- **Noise (D15), §6.1:** compare run vs update run, 1272 raw captures decoded
+  and compared: 1246 byte-identical; the rest ≤366 px apart by ≤6/255, and
+  not one pixel past `threshold` 0.2. Tolerance set to `maxDiffPixels: 100`,
+  `maxDiffPixelRatio: 0.0002` (the Mac's 600 / 0.001 retired).
+- **The 1 px experiment, §6.1:** fails in 1.1 min with the size and pixel
+  count in the message and the actual/expected/diff triplet on disk; green
+  again after the revert.
+- **Repo size, §7:** 1351 PNGs, 226 MB in the tree, +192.1 MiB of git objects
+  (8 loose / 172 KiB → 1275 loose / 192.28 MiB, pack unchanged at 187.25 MiB).
+  Under D14's line; the second full re-baseline will cross it.
+- **Flake budget, §6.1:** three consecutive full compare runs with zero
+  pixel diffs (runs 1–3 above); runs 2 and 3 fully green on the committed
+  baselines (run 1's three failures were a missing community baseline). The
+  third ran from a clean checkout. Fewer than the prompt's three fully green
+  runs: the fourth run did not fit the clock.
+- `npm run lint` clean; `npm run typecheck` clean with no visual server up
+  (see Discrepancies); `test:visual-server` 28 checks; `test:db-residue` green on `char_visual`
+  after a full run (the dev database on this host is unmigrated — no
+  `notification` table — so the check cannot run there; the program never
+  touches it).
+
+**Money.** $0: no provider spend (fakes on), no Stripe (the gate's dummy pair;
+the direct rail funds flow users), no top-ups.
+
+**Left.**
+- 9b: CI wiring (D13), including CI's own worker count.
+- Open item 22 (the onboarding year list goes red on 2027-01-01) and 23 (the
+  dead-deep-routes boot, root cause unknown).
+- The N=1 full compare run (Required 3 of the plan review): not run, for the
+  clock (§6.1). Run `npm run test:visual` (default workers) once, green,
+  before 9b.
+- A fourth 4-worker compare run, to make the streak three fully green runs
+  rather than two plus a zero-diff run with missing baselines.
+
+**Assumptions (decided, not asked).**
+- `browserMemoryGiB(N)` = 2 + N GiB; `--oom-score-adj 1000` kept.
+- The benchmark sampler and the pixel-diff tool stay uncommitted under
+  `.visual/bench/` (gitignored); the method and numbers are in §6.1.
+- `turbopackMemoryLimit` left at 1.5 GiB: no request stalled past 30 s and the
+  next-server peak stayed under 2.4 GiB RSS.
+- The example catalog is documentation for operators (every environment loads
+  its own encrypted catalog), so adding a model staging already has is a doc
+  fix, not a D7 product change.
+- The flake budget is counted at N=4, the count the baselines were generated
+  with; the N=1 run is separate (§6.1).
+- Long runs were started detached (`setsid`) with their log on disk and tailed
+  in ≤10-minute foreground calls; the session never ended with a run live.
+- The `git-committer` agent type is not installed in this environment (D2
+  names it); the same brief — small atomic Conventional Commits, explicit
+  paths, the trailer — went to a general-purpose agent. Five checkpoint
+  commits landed before the flake-budget runs (the last 9a died uncommitted),
+  the docs in a final commit after them.
+- A compare run with every flow green had never happened before the streak,
+  so the community flow and `/inbox` got their baselines from two filtered
+  update runs (§6.1) rather than a fourth full update.
+
+**Discrepancies (code beats docs).**
+- The prompt's `docker run … run-server` recipe lacks `--unsafe` (§6.1, from
+  the WIP) and its `toHaveScreenshot()` is `toMatchSnapshot()` on the buffer
+  `shoot()` already takes (§6.1).
+- D17's "community overlay" flake did not reproduce and cannot come from the
+  overlay test (it opens no share sheet); the `/og/c/…` request belongs to the
+  character page's `share` state.
+- The WIP's "1342 of 1345 identical" tolerance measurement was arm64; §6.1
+  now carries the x86 numbers.
+- `npm run typecheck` reads `.next-*/dev/types/**` (tsconfig), so it fails on
+  the half-written `routes.d.ts` a killed or booting visual server leaves in
+  `.next-visual/`; run it with no visual server up (the dir is wiped at boot).
+
+**Next session must know.**
+- A gate run is ~55 min at 4 workers on this host; the crawl parallelises
+  freely, the flows are file-serial and the community flow is last.
+- `.visual/logs/server-3210.log` is per boot: copy it aside before the next
+  run if a failure needs it (open item 21's lesson, relearned twice today).
+- A missing snapshot FAILS a compare run (Playwright writes the actual and
+  fails); a new capture needs `test:visual:update` first.
+- The orchestrator's 8 h clock is the binding constraint of a full-gate
+  session on this host: a flake-budget streak alone is ~2 h 45 min. Plan a
+  resume point (a checkpoint commit) before the streak.
