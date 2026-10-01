@@ -129,39 +129,68 @@ async function pinSuggestionOrder(userId: string): Promise<void> {
 }
 
 /** The cast page's idea read (GET …?watch=1), answered in the browser from
- *  the real read with its member rewound to a build still in flight. The build
- *  itself ran for real and finished; only what this page is told is pinned. */
-async function rewindCast(page: Page, ref: string, stage: () => "building" | "painting"): Promise<() => Promise<void>> {
+ *  ONE real read with its member rewound to a build still in flight. The build
+ *  itself ran for real and finished; only what this page is told is pinned.
+ *  The page polls every 3 s while the rewound member says work is pending —
+ *  forever, by construction — so every poll is fulfilled from memory in
+ *  milliseconds. The first version did a `route.fetch()` per poll (a real
+ *  server hop with two DB writes) and an uncaught `res.json()`: a slow hop or
+ *  a thrown parse left that GET pending, and network quiet never came (D17's
+ *  "?watch=1 poller" flake). */
+async function rewindCast(
+  page: Page,
+  real: IdeaDetail,
+  ref: string,
+  stage: () => "building" | "painting" | "ready",
+): Promise<() => Promise<void>> {
   const match = (url: URL): boolean => url.pathname === ideaApi(ref) && url.searchParams.get("watch") === "1";
-  const handler = async (route: Parameters<Parameters<Page["route"]>[1]>[0]): Promise<void> => {
-    const res = await route.fetch();
-    const body = (await res.json()) as IdeaDetail;
+  const rewound = (): IdeaDetail => {
+    // "ready" answers the real payload unchanged, still from memory: the route
+    // stays on through the reload into the ready state, because dropping it
+    // first let a 3 s poll reach the server and be cut by the reload — a
+    // request the tracker never sees end, so quiet never came (measured 9a
+    // at tablet). The failed idea's page is another ref, unmatched: it polls
+    // the server at the idle interval, and nothing navigates away from it.
+    if (stage() === "ready") return real;
     const painting = stage() === "painting";
-    body.cast = body.cast.map((m) => {
-      const at = m.sections.identity?.at ?? 0;
-      const s = (state: string): Section => ({ state, error: null, at, ms: null });
-      const text = painting
-        ? Object.fromEntries(TEXT_SECTIONS.map((k) => [k, s("done")]))
-        : {
-            identity: s("done"),
-            description: s("done"),
-            personality: s("running"),
-            story: s("pending"),
-            lore: s("pending"),
-            voice: s("pending"),
-          };
-      return {
-        ...m,
-        status: "draft",
-        charge: "held",
-        avatarHash: null,
-        avatarPath: null,
-        sections: { ...text, portrait: s(painting ? "running" : "pending") },
-      };
-    });
-    await route.fulfill({ response: res, json: body });
+    return {
+      ...real,
+      cast: real.cast.map((m) => {
+        const at = m.sections.identity?.at ?? 0;
+        const s = (state: string): Section => ({ state, error: null, at, ms: null });
+        const text = painting
+          ? Object.fromEntries(TEXT_SECTIONS.map((k) => [k, s("done")]))
+          : {
+              identity: s("done"),
+              description: s("done"),
+              personality: s("running"),
+              story: s("pending"),
+              lore: s("pending"),
+              voice: s("pending"),
+            };
+        return {
+          ...m,
+          status: "draft",
+          charge: "held",
+          avatarHash: null,
+          avatarPath: null,
+          sections: { ...text, portrait: s(painting ? "running" : "pending") },
+        };
+      }),
+    };
+  };
+  const handler = async (route: Parameters<Parameters<Page["route"]>[1]>[0]): Promise<void> => {
+    try {
+      await route.fulfill({ status: 200, json: rewound() });
+    } catch {
+      // The page is navigating away or closing: never leave the GET pending.
+      await route.fallback().catch(() => undefined);
+    }
   };
   await page.route(match, handler);
+  // Only this route: `unrouteAll` would also drop the capture fixture's Stripe
+  // stub and analytics 204. An in-flight handler completes on its own (its
+  // catch falls back, never leaves the GET pending).
   return () => page.unroute(match, handler);
 }
 
@@ -256,10 +285,19 @@ test.describe(FLOW, () => {
       const detail = await readIdea(u, ref);
       const pick = detail.suggestions.find((s) => s.name === "Maren Voss");
       if (!pick) throw new Error(`${FLOW}: the deal dealt no Maren Voss`);
-      await buildAndWait(u, ref, { suggestionRefs: [pick.id] });
+      const built = await buildAndWait(u, ref, { suggestionRefs: [pick.id] });
+      // The ready states are THE portrait done: settled() also accepts a
+      // failed one (the failing idea below needs that), and a failed portrait
+      // here rendered "The portrait didn't render" as `ready` and dropped the
+      // sidebar's "Your latest" card from every later shot (9a, once at
+      // desktop). Fail loud, naming the reason, instead of baselining it.
+      const portrait = built.sections.portrait;
+      if (portrait?.state !== "done") {
+        throw new Error(`${FLOW}: the build's portrait ${portrait?.state ?? "missing"} (${portrait?.error ?? "no error"})`);
+      }
 
-      let stage: "building" | "painting" = "building";
-      unrewind = await rewindCast(page, ref, () => stage);
+      let stage: "building" | "painting" | "ready" = "building";
+      unrewind = await rewindCast(page, await readIdea(u, ref), ref, () => stage);
       await test.step("building", async () => {
         await page.goto(creatorIdeaCastUrl(ref));
         await cam.settle();
@@ -276,8 +314,7 @@ test.describe(FLOW, () => {
       });
 
       await test.step("ready", async () => {
-        await unrewind();
-        unrewind = async () => undefined;
+        stage = "ready";
         await page.reload();
         await cam.settle();
         await expect(page.getByRole("link", { name: /^Start chat/ })).toBeVisible();

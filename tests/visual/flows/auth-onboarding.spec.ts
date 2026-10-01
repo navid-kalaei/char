@@ -280,6 +280,15 @@ const STATES: readonly State[] = [
       const tag = tagFor("authonb", viewport);
       tags.push(tag);
       const u = await createFlowUser(tag, { onboarded: false });
+      // /onboarding is deliberately outside the crawl (its gate redirects the
+      // fixtures), so this is the first test to load it AND the first to POST
+      // its API: Continue then paid the route's cold compile plus the
+      // router's refresh + replace against a 20 s assertion (D17's
+      // "onboarding-dob" flake). Both compile here, over HTTP: a GET on the
+      // POST-only API is a 405 that still compiles the module, and changes
+      // nothing.
+      await u.fetch("/onboarding");
+      await u.fetch(ONBOARDING_API);
       await signInAs(page, u);
       await page.goto("/onboarding");
       await cam.settle();
@@ -291,8 +300,13 @@ const STATES: readonly State[] = [
       await page.getByLabel("Day of birth").selectOption(ADULT_DOB.day);
       await page.getByLabel("Year of birth").selectOption(ADULT_DOB.year);
       await page.getByLabel("Gender").selectOption("female");
+      const saved = page.waitForResponse(
+        (r) => new URL(r.url()).pathname === ONBOARDING_API && r.request().method() === "POST",
+        { timeout: 120_000 },
+      );
       await page.getByRole("button", { name: "Continue" }).click();
-      await expect(title(page, "Choose your handle")).toBeVisible();
+      expect((await saved).ok()).toBe(true);
+      await expect(title(page, "Choose your handle")).toBeVisible({ timeout: 120_000 });
     },
   },
   {

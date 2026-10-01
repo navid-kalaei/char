@@ -27,11 +27,28 @@ export async function ok(res: Response, what: string): Promise<Response> {
   return res;
 }
 
+/** The card art's colour, DISTINCT per flow user (9a). Cards and avatars are
+ *  content-addressed and shared (no user_id), and `deleteFlowUser` drops the
+ *  ones nothing references — so two flow users with identical bytes, running
+ *  at different viewports in parallel workers, raced: one's teardown could
+ *  delete the avatar or the card between the other's three inserts (avatar,
+ *  card, lineage — no transaction). The tag is folded into two channels,
+ *  at most 5/255 each: invisible, and constant per viewport, so a baseline is
+ *  as stable as before. A new flow's prefix registers here, or this throws. */
+const ART_VARIANT: Record<string, number> = { chatzero: 0, chatfund: 1, panfund: 2, studzero: 3, studfund: 4, commfund: 5 };
+function artColour(tag: string): { r: number; g: number; b: number } {
+  const m = /^([a-z]+)(\d)$/.exec(tag);
+  const variant = m ? ART_VARIANT[m[1] ?? ""] : undefined;
+  if (!m || variant === undefined) throw new Error(`flow: tag "${tag}" has no ART_VARIANT entry (flow-users.ts)`);
+  return { r: 0x5d, g: 0x7f + variant, b: 0x8f + Number(m[2]) };
+}
+
 /** A character owned by the flow user; returns its ref. It carries a portrait
- *  (a flat-colour card-art PNG, same bytes every run): without one the room's
- *  portrait is a 404 and a broken image (VT-120), not the state a flow is for. */
+ *  (a flat-colour card-art PNG, the same bytes every run for one tag): without
+ *  one the room's portrait is a 404 and a broken image (VT-120), not the state
+ *  a flow is for. */
 export async function createCharacter(u: FlowUser, alternateGreetings: string[] = []): Promise<string> {
-  const art = await sharp({ create: { width: 832, height: 1216, channels: 3, background: "#5d7f8f" } })
+  const art = await sharp({ create: { width: 832, height: 1216, channels: 3, background: artColour(u.tag) } })
     .png()
     .toBuffer();
   const form = new FormData();

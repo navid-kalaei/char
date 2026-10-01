@@ -36,6 +36,7 @@ import pg from "pg";
 
 import { COMMUNITY_COMMENTS_API, communityCharacterRemixApi } from "../../../src/lib/api-urls.ts";
 import { CHARACTERS_PATH } from "../../../src/lib/app-urls.ts";
+import { ogImageUrl } from "../../../src/lib/community/urls.ts";
 import { readManifest } from "../../../scripts/lib/visual-manifest.ts";
 import { createFlowUser, deleteFlowUser } from "../../../scripts/lib/visual-flow.ts";
 import { visualDatabaseUrl } from "../../../scripts/lib/visual-server.ts";
@@ -180,6 +181,12 @@ test.describe(FLOW, () => {
       const viewport = viewportOf(testInfo);
       const cam = flowCamera(page, FLOW, viewport);
       try {
+        // The share sheet's preview is `<img src="/og/c/<id>">`, a satori
+        // ImageResponse route that no crawl row warms: on a cold `next dev` its
+        // compile + first render outlived the 20 s network-quiet cap (D17's
+        // "/og/c/… never settles" flake). Rendered once here, off-page, so the
+        // sheet's own request is served warm. The route is public (guest).
+        await page.request.get(ogImageUrl("c", PUBLIC_ID), { timeout: 180_000 });
         await page.goto(CHARACTER);
         await cam.settle();
 
@@ -213,6 +220,8 @@ test.describe(FLOW, () => {
           await visible(page, "Share this character").click();
           const sheet = page.getByRole("dialog", { name: /Share/ });
           await expect(sheet).toBeVisible();
+          // The preview image, decoded, before the shot (the OG route above).
+          await expect(sheet.locator("img").first()).toHaveJSProperty("complete", true);
           await cam.shot("share");
           await page.keyboard.press("Escape");
           await expect(sheet).toHaveCount(0);

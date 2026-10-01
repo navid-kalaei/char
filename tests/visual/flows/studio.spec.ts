@@ -95,31 +95,26 @@ async function spendFreeGrant(userId: string): Promise<void> {
   }
 }
 
-/** The free-first-image campaign's running total and clock. A funded flow
- *  user's first turn claims the grant for real, which moves this shared
- *  singleton (the admin crawl renders it); the test puts it back once its
- *  user and that user's redemption row are gone. */
-async function campaignSnapshot(): Promise<() => Promise<void>> {
+/** The free-first-image campaign's running total, settled once this test's
+ *  user (and its redemption row) is gone: recomputed from the redemptions
+ *  that remain — the seed's own rule — and its clock re-pinned to its
+ *  created_at, which no claim touches. A funded flow user's first turn claims
+ *  the grant for real, which moves this shared singleton (the admin crawl
+ *  renders it). The first version restored a snapshot, which raced across
+ *  parallel viewports: a snapshot taken while another viewport's claim was in
+ *  flight erased that claim on restore, or left a total no redemption backs
+ *  (9a). This is order-independent. */
+async function settleCampaign(): Promise<void> {
   const pool = new pg.Pool({ connectionString: visualDatabaseUrl(), max: 1 });
   try {
-    const r = await pool.query<{ granted_micro: string; updated_at: Date }>(
-      `SELECT granted_micro, updated_at FROM promo_campaign WHERE id = $1`,
+    const r = await pool.query(
+      `UPDATE promo_campaign
+          SET granted_micro = (SELECT coalesce(sum(amount_micro), 0) FROM promo_redemption WHERE campaign_id = $1),
+              updated_at = created_at
+        WHERE id = $1`,
       [STUDIO_FREE_CAMPAIGN],
     );
-    const row = r.rows[0];
-    if (!row) throw new Error(`${FLOW}: no ${STUDIO_FREE_CAMPAIGN} campaign (run seed:visual)`);
-    return async () => {
-      const p = new pg.Pool({ connectionString: visualDatabaseUrl(), max: 1 });
-      try {
-        await p.query(`UPDATE promo_campaign SET granted_micro = $2, updated_at = $3 WHERE id = $1`, [
-          STUDIO_FREE_CAMPAIGN,
-          row.granted_micro,
-          row.updated_at,
-        ]);
-      } finally {
-        await p.end();
-      }
-    };
+    if (!r.rowCount) throw new Error(`${FLOW}: no ${STUDIO_FREE_CAMPAIGN} campaign (run seed:visual)`);
   } finally {
     await pool.end();
   }
@@ -319,7 +314,6 @@ test.describe(FLOW, () => {
       const tag = tagFor("fund", viewport);
       const cam = flowCamera(page, FLOW, viewport);
       const abortImages = (url: URL): boolean => TURN_IMAGES_API.test(url.pathname);
-      const restoreCampaign = await campaignSnapshot();
       try {
         // $2 is the top-up floor; the room's free-first-image grant pays the
         // first turn, and two fake turns cost well under it. No balance is on
@@ -392,7 +386,7 @@ test.describe(FLOW, () => {
         await page.unroute(abortImages).catch(() => undefined);
         await cam.release();
         await deleteFlowUser(tag);
-        await restoreCampaign();
+        await settleCampaign();
       }
     });
   });
