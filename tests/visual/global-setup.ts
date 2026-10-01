@@ -233,6 +233,23 @@ async function sideEffectSnapshot(): Promise<Record<string, string>> {
   });
 }
 
+/** A deep route every healthy boot serves: `withUser` answers 401 JSON before
+ *  any lookup. Twice on 2026-09-30 (2 of 8 boots, x86, Next 16 dev) a fresh
+ *  `next dev` came up serving its HTML 404 page for every route below a
+ *  certain depth — `/c/<id>/<slug>`, `/u/<handle>`, `/settings/billing/
+ *  payments` (static!), `/admin/prompts/flows`, `POST /api/ideas/<ref>/deal`
+ *  — while their parents and the shallow routes were fine, and stayed that
+ *  way for the boot's life (open item 23). A reboot cleared it. */
+const DEEP_ROUTE_PROBE = "/api/ideas/__visual_probe__/deal";
+async function deepRoutesAlive(base: string): Promise<boolean> {
+  try {
+    const r = await fetch(`${base}${DEEP_ROUTE_PROBE}`, { method: "POST", signal: AbortSignal.timeout(WARM_TIMEOUT_MS) });
+    return r.status === 401 && (r.headers.get("content-type") ?? "").includes("json");
+  } catch {
+    return false;
+  }
+}
+
 /** GET every crawl URL this run will capture, once in its state: compiles the
  *  route, and fails fast on a redirect, 404 or 5xx — naming the row, before a
  *  single capture runs. */
@@ -242,6 +259,12 @@ async function warmUp(
   reboot: () => Promise<void>,
   reboots = 0,
 ): Promise<number> {
+  if (!(await deepRoutesAlive(base))) {
+    if (reboots >= MAX_REBOOTS) throw new Error(`visual setup: ${DEEP_ROUTE_PROBE} is not served after ${reboots} reboots — the dev server's deep routes are dead`);
+    console.log(`  ${DEEP_ROUTE_PROBE} is not served (the boot lost its deep routes) — rebooting the visual server (${reboots + 1}/${MAX_REBOOTS})`);
+    await reboot();
+    return warmUp(base, wanted, reboot, reboots + 1);
+  }
   // Imported here, after the seed: crawl.urls reads the manifest at load.
   const { CRAWL } = await import("./crawl.urls.ts");
   const captured = (state: string, name: string): boolean => wanted(`crawl.spec.ts ${state} ${state} ${name}`);
@@ -286,6 +309,13 @@ async function warmUp(
     // rich's /inbox (captured last) compiles through empty's row above.
   } finally {
     for (const ctx of contexts.values()) await ctx.dispose();
+  }
+  // Every failure a 404: the same dead-deep-routes boot, caught past the probe
+  // (a real missing page fails again after the reboot, with the same list).
+  if (failures.length && failures.every((f) => /→ 404 /.test(f)) && reboots < MAX_REBOOTS) {
+    console.log(`  ${failures.length} warm-up rows 404 — rebooting the visual server and warming again (${reboots + 1}/${MAX_REBOOTS})`);
+    await reboot();
+    return warmUp(base, wanted, reboot, reboots + 1);
   }
   if (failures.length) throw new Error(`visual setup: warm-up found non-200 pages:\n  ${failures.join("\n  ")}`);
 

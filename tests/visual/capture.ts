@@ -116,10 +116,30 @@ export function viewportOf(testInfo: TestInfo): ViewportName {
 }
 
 /** The requests in flight, from the moment it is attached. Keyed by the
- *  Request itself: two identical GETs in flight are two entries. */
+ *  Request itself: two identical GETs in flight are two entries. A hard
+ *  navigation (a reload, a goto, a `window.location` hand-off) swaps the
+ *  document, and every request still pending when the NEW document commits
+ *  (`framenavigated` on the main frame, after its navigation request) was
+ *  issued by the old one — including what it issued AFTER the navigation
+ *  request, while it still ran — and is cut with it: Chromium reports neither
+ *  `requestfinished` nor `requestfailed` for those, so they used to stay
+ *  pending for the rest of the test (9a: a cast page's member-detail and
+ *  portrait polls, issued 10 ms after `page.reload()` began, failed network
+ *  quiet on every later shot; a trace showed them at status −1 beside their
+ *  completed twins from the new document). A soft navigation issues no
+ *  navigation request, so its RSC fetches stay tracked. */
 function trackRequests(page: Page): Set<Request> {
   const pending = new Set<Request>();
-  page.on("request", (r) => pending.add(r));
+  let navigating = false;
+  page.on("request", (r) => {
+    if (r.isNavigationRequest() && r.frame() === page.mainFrame()) navigating = true;
+    pending.add(r);
+  });
+  page.on("framenavigated", (frame) => {
+    if (frame !== page.mainFrame() || !navigating) return;
+    navigating = false;
+    pending.clear();
+  });
   page.on("requestfinished", (r) => pending.delete(r));
   page.on("requestfailed", (r) => pending.delete(r));
   return pending;
