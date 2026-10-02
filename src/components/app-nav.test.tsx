@@ -1,5 +1,5 @@
 // Guest-shell regression guard (2026-08-26): logged-out visitors get the SAME
-// sidebar (public destinations + flagship teasers + auth CTAs), and none of the
+// sidebar (public destinations only + auth CTAs), and none of the
 // per-user chrome. The dangerous drift directions are (a) private rows leaking
 // into the guest render and (b) the authed data hooks firing for guests — every
 // public page view would then 401 into the error tracker.
@@ -71,9 +71,12 @@ describe("AppNav guest mode", () => {
   it("renders public destinations, teasers and auth CTAs — no private chrome", () => {
     renderNav({ guest: true, userName: "", userEmail: "" });
 
-    // Public destinations + the flagship teasers stay visible.
-    for (const label of ["Discover", "Chats", "My characters", "Studio", "Gallery", "Stories"]) {
+    // Only the public destinations — no signed-in teasers.
+    for (const label of ["Discover", "Gallery", "Stories"]) {
       expect(screen.getAllByText(label).length, label).toBeGreaterThan(0);
+    }
+    for (const label of ["Chats", "My characters", "Characters", "Studio"]) {
+      expect(screen.queryByText(label), label).toBeNull();
     }
     // The conversion CTAs (desktop sidebar + mobile header at least).
     expect(screen.getAllByText("Sign in").length).toBeGreaterThan(0);

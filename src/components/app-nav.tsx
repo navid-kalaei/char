@@ -392,10 +392,9 @@ export function AppNav({
 }: {
   isAdmin: boolean;
   /** Logged-out visitor (AppShell resolves it from the session). The SAME
-   *  sidebar renders with the public destinations only — the signed-in flagship
-   *  entries (Chats, My characters, Studio) stay VISIBLE as teasers (the proxy
-   *  bounces them to /login?next=…), and the account cluster becomes the
-   *  Sign in / Create account CTAs. Per-user chrome (bell, wallet, My images,
+   *  sidebar renders with the public destinations ONLY — Discover, Stories,
+   *  Gallery (owner call 2026-10-01: no Chats/My characters/Studio teasers) —
+   *  and the account cluster becomes the Sign in / Create account CTAs. Per-user chrome (bell, wallet, My images,
    *  workshop, settings) is absent, and the per-user data hooks never fire. */
   guest?: boolean;
   userName: string;
@@ -558,14 +557,16 @@ export function AppNav({
       : `Join the Char Discord — ${discordOnline.toLocaleString()} online`;
 
   const tailItems = guest ? [] : isAdmin ? [ADMIN_ITEM, SETTINGS_ITEM] : [SETTINGS_ITEM];
+  // Guests get Discover only from the primary loop — the signed-in sections
+  // are not shown as teasers.
+  const primaryItems = guest ? PRIMARY.slice(0, 1) : PRIMARY;
 
   // The browse extras close the primary run (after My images), ordered below
   // the daily loop rather than interleaved into it: the top slots go to the
   // habit surfaces (Chats, Studio), and Discover already IS the browse front
   // door at `/`. One array feeds the sidebar, the More sheet and `moreActive`.
   // Guests keep the PUBLIC browse surfaces (Gallery `/i`, Stories `/s`) but not
-  // Favorites — that page is per-user, and unlike the flagship teasers above it
-  // sells nothing a visitor can picture.
+  // Favorites — that page is per-user.
   const browseItems: NavItem[] = [
     ...(showGallery ? [GALLERY_ITEM] : []),
     ...(showStories ? [STORIES_ITEM] : []),
@@ -586,7 +587,7 @@ export function AppNav({
   // standing on the gallery lit no tab at all.
   const moreActive =
     moreOpen ||
-    [...browseItems, MY_IMAGES_ITEM, ...WORKSHOP, WALLET_ITEM, ...tailItems].some((item) =>
+    [...(guest ? [] : browseItems), MY_IMAGES_ITEM, ...WORKSHOP, WALLET_ITEM, ...tailItems].some((item) =>
       isActive(item),
     );
 
@@ -659,7 +660,7 @@ export function AppNav({
       >
         {/* Both variants open with the PRIMARY loop; the rail carries ONLY
             these — no browse extras, no WORKSHOP, no chrome cluster. */}
-        {PRIMARY.map((item) => (
+        {primaryItems.map((item) => (
           <SidebarLink
             key={item.href}
             item={item}
@@ -1063,7 +1064,7 @@ export function AppNav({
         style={{ paddingBottom: "max(14px, env(safe-area-inset-bottom))" }}
         className="fixed inset-x-0 bottom-0 z-40 flex border-t border-sidebar-border bg-sidebar px-1.5 pt-0.5 lg:hidden"
       >
-        {TABS.map((item) => {
+        {(guest ? [...primaryItems, ...browseItems] : TABS).map((item) => {
           const Icon = item.icon;
           const active = isActive(item);
           return (
@@ -1120,7 +1121,7 @@ export function AppNav({
                 are fixed, so the sheet is where the browse entries live —
                 without this Gallery and Favorites would be unreachable from the
                 phone chrome. Same array the sidebar and `moreActive` read. */}
-            {browseItems.map((item) => (
+            {(guest ? [] : browseItems).map((item) => (
               <SheetLink
                 key={item.href}
                 item={item}
@@ -1152,8 +1153,6 @@ export function AppNav({
 
                 <div className="mx-2.5 my-2 h-px bg-sidebar-border" aria-hidden />
               </>
-            ) : browseItems.length > 0 ? (
-              <div className="mx-2.5 my-2 h-px bg-sidebar-border" aria-hidden />
             ) : null}
 
             <SocialIconLink

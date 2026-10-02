@@ -59,10 +59,11 @@ studio's rail copy, `PublicShell`'s signed-in copy). The mounts:
 `PublicShell` — since the guest-sidebar change (2026-08-26) a thin named door
 straight to `<AppShell>`, which resolves the session itself. Signed in →
 the full sidebar; logged out → the **GUEST shell**: the SAME `AppNav` with
-`guest` set — public destinations (Discover, Gallery, Stories) plus the
-flagship teasers (Chats, My characters, Studio — the proxy bounces them to
-`/login?next=…`, and login/signup consume `next` via `safeNextPath`), auth
-CTAs in the account slot / mobile header / More sheet, NO per-user chrome
+`guest` set — ONLY the public destinations (Discover, Stories, Gallery; on
+mobile they are the tab bar itself — the flagship teasers Chats/My
+characters/Studio were dropped 2026-10-01), auth CTAs in the account slot /
+mobile header / More sheet (login/signup consume `?next=` via
+`safeNextPath`), NO per-user chrome
 (bell, Wallet, My images, WORKSHOP, Settings), and the authed data hooks
 (`useNavImages`, `useWalletBalance`) disabled so public pages never fire
 401ing fetches. The old logged-out `PublicHeader` bar is deleted. Guarded by
