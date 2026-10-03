@@ -211,6 +211,7 @@ async function cleanup() {
 
 /** Every blob tag the suite writes — cleanup removes exactly these. */
 const BLOB_TAGS = [
+  "guest",
   "a",
   "b",
   "c",
@@ -910,6 +911,62 @@ async function run(pool) {
     ).rows[0];
     check("…which tombstones its publication too", after?.removed_at !== null);
     check("…and purges the now-unreferenced bytes", !blobExists(holderImg.hash));
+  }
+
+  console.log("\n— guest studio: sign in at the first send, not at the door —");
+  {
+    // A live publication for the "what you'd get" strip (image A is gone by now).
+    const guestImg = await seedImage(pool, creatorId, hero.lineageId, "guest");
+    const guestPub = await publishImage(creator, guestImg.ref);
+    check("(an image is published on the character)", guestPub.status === 200, JSON.stringify(guestPub.body));
+    // Logged out, the studio door RENDERS the guest composer (no bounce).
+    const res = await anon.fetch(`/start/${heroPublicId}?to=images`);
+    const html = await text(res);
+    check("logged-out /start?to=images renders the guest studio (200)", res.status === 200, `got ${res.status}`);
+    check("…with the character's name", html.includes(`Seraphine ${RUN}`));
+    check("…and the composer", html.includes("<textarea"));
+    check("…and the public gallery strip", html.includes(`/i/${guestPub.body.publicId}`));
+    check("…under the GUEST shell (Create account CTA)", html.includes('data-attr="nav:create-account"'));
+    check("…and is noindex (an action URL, not a canonical page)", /<meta name="robots" content="noindex/.test(html));
+    // The chat door is untouched: still the historical bounce.
+    const chat = await anon.fetch(`/start/${heroPublicId}`);
+    check("logged-out bare /start (chat) still 307s to /login", chat.status === 307 && (chat.headers.get("location") ?? "").includes("/login?next="), `got ${chat.status}`);
+    // An id the catalog doesn't have never gets a page that says it exists.
+    const unknown = await anon.fetch(`/start/charimg-${RUN}-nope?to=images`);
+    check("logged-out /start?to=images for an unknown id 307s to /login", unknown.status === 307 && (unknown.headers.get("location") ?? "").includes("/login"), `got ${unknown.status}`);
+    // The private character is not public → same bounce, no leak.
+    const secretRef = await shortIdOf(pool, "character_lineage", secret.lineageId);
+    const priv = await anon.fetch(`/start/${secretRef}?to=images`);
+    check("…and a PRIVATE character's ref leaks nothing", priv.status === 307, `got ${priv.status}`);
+    // A draft over the turn cap is clamped server-side, not a 500.
+    const long = await anon.fetch(`/start/${heroPublicId}?to=images&prompt=${"x".repeat(10_000)}`);
+    check("a 10k-char ?prompt= is clamped, not a 500", long.status === 200, `got ${long.status}`);
+
+    // Signed in + onboarded: the door clones and lands in the studio with the
+    // draft forwarded as the session composer's seed.
+    const hops = [];
+    let url = `/start/${heroPublicId}?to=images&prompt=${encodeURIComponent("a knight at dawn")}`;
+    let last = null;
+    for (let i = 0; i < 6; i++) {
+      last = await third.fetch(url);
+      if (last.status < 300 || last.status >= 400) break;
+      const loc = last.headers.get("location") ?? "";
+      url = loc.startsWith("http") ? loc.slice(BASE.length) : loc;
+      hops.push(url);
+    }
+    const studioHop = hops.find((h) => h.startsWith("/studio/"));
+    check("signed-in /start?to=images&prompt= lands in the studio", Boolean(studioHop), hops.join(" → "));
+    check("…with the draft forwarded as ?prompt=", hops.every((h) => !h.startsWith("/studio/") || h.includes("prompt=a+knight+at+dawn") || h.includes("prompt=a%20knight%20at%20dawn")), hops.join(" → "));
+    check("…and the final room renders", last?.status === 200, `got ${last?.status} at ${url}`);
+
+    // Signed in but NOT onboarded: the draft survives the onboarding hop too.
+    const fresh = client();
+    const su = await fresh.fetch("/api/auth/sign-up/email", json({ email: `charimg-${RUN}-guest@local.dev`, password: PASSWORD, name: "Guest" }));
+    check("(a fresh, un-onboarded account signs up)", su.status === 200, `got ${su.status}`);
+    const ob = await fresh.fetch(`/start/${heroPublicId}?to=images&prompt=hello`);
+    const obLoc = ob.headers.get("location") ?? "";
+    check("un-onboarded → 307 /onboarding?next=", ob.status === 307 && obLoc.includes("/onboarding?next="), `got ${ob.status} ${obLoc}`);
+    check("…whose next still carries the draft", decodeURIComponent(obLoc).includes("prompt=hello"), obLoc);
   }
 
   console.log("\n— §5 cascade: the character takes its images with it —");

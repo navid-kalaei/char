@@ -47,6 +47,7 @@ import {
   publishedImageUrl,
   slugify,
   startChatUrl,
+  startUrl,
 } from "@/lib/community/urls";
 import type { EntityViewProps } from "@/lib/community/analytics";
 import { CharacterHeroArt, type GenerateDoor } from "@/components/community/character-hero-art";
@@ -346,9 +347,14 @@ export async function CharacterProfile({
   // Studio for a holder, otherwise the chat that creates a copy. The hero's ✨
   // tile, its viewer pill and the Gallery empty state all use this object, so
   // they cannot name three different doors.
+  // A non-holder (a guest included) takes the `/start?to=images` door — the
+  // same one `/i/[id]`'s "Open in Studio" uses: logged-out it renders the guest
+  // studio (the composer, sign-in at the first send), signed-in it clones and
+  // lands in the studio. It used to point at the CHAT door, which asked a
+  // visitor to start a chat in order to make an image.
   const generateDoor: GenerateDoor = studioPath
     ? { href: studioPath, label: "Generate an image" }
-    : { href: startChatUrl(row.publicId), label: "Start chat to generate images" };
+    : { href: startUrl(row.publicId, { to: "images" }), label: "Generate an image" };
   const overlay = presentation === "overlay";
 
   const entity: EntityViewProps = {

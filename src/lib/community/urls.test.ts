@@ -10,9 +10,22 @@ import {
   isPublicGroupPage,
   profileUrl,
   startChatUrl,
+  startUrl,
   storiesIndexUrl,
   tagUrl,
 } from "@/lib/community/urls";
+
+describe("startUrl", () => {
+  it("carries the guest studio's draft only when given, URL-encoded", () => {
+    expect(startUrl("abc")).toBe("/start/abc");
+    expect(startUrl("abc", { to: "images" })).toBe("/start/abc?to=images");
+    expect(startUrl("abc", { to: "images", prompt: "a cat & a hat" })).toBe(
+      "/start/abc?to=images&prompt=a+cat+%26+a+hat",
+    );
+    // A blank draft is no draft — the key never appears.
+    expect(startUrl("abc", { to: "images", prompt: "" })).toBe("/start/abc?to=images");
+  });
+});
 
 describe("isCharacterPage", () => {
   it("matches only /c/<id>…", () => {

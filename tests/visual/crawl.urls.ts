@@ -28,6 +28,7 @@ import {
   chatUrl,
   studioUrl,
 } from "../../src/lib/app-urls.ts";
+import { startUrl } from "../../src/lib/community/urls.ts";
 import { withParam } from "../../src/lib/url-params.ts";
 import { readManifest } from "../../scripts/lib/visual-manifest.ts";
 
@@ -110,6 +111,9 @@ export const CRAWL: CrawlRow[] = [
   { name: "tag", path: tag, states: PUBLIC, page: "(public)/t/[tag]/page.tsx" },
   { name: "tag-images", path: withParam(tag, "tab", "images"), states: PUBLIC, page: "(public)/t/[tag]/page.tsx" },
   { name: "profile", path: profile, states: PUBLIC, page: "(public)/u/[handle]/page.tsx" },
+  // The guest studio: logged-out ONLY. Signed in, /start is redirect-only and a
+  // visit CLONES the character (a write), so no signed-in state is crawled.
+  { name: "start-images-guest", path: startUrl(character.split("/")[2] ?? "", { to: "images" }), states: GUEST, page: "start/[id]/page.tsx" },
   { name: "profile-images", path: withParam(profile, "tab", "images"), states: PUBLIC, page: "(public)/u/[handle]/page.tsx" },
   { name: "terms", path: "/terms", states: PUBLIC, page: "terms/page.tsx" },
   { name: "eighteen-plus", path: "/eighteen-plus", states: PUBLIC, page: "eighteen-plus/page.tsx" },
@@ -222,7 +226,6 @@ export const EXCLUDED: ExcludedPage[] = [
     page: "studio/[characterRef]/page.tsx",
     reason: "redirect-only: 307 → the active session, and may CREATE one (activeOrNewSession) — the crawl captures the session URLs instead",
   },
-  { page: "start/[id]/page.tsx", reason: "redirect-only, and a visit CLONES the character (a write)" },
   {
     page: "(public)/@modal/(.)c/[id]/[[...slug]]/page.tsx",
     reason: "intercepting overlay: renders only on a SOFT navigation from inside (public); a hard load is the /c page row — flow spec",

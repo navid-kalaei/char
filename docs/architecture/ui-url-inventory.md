@@ -93,7 +93,7 @@ with `replaceState` (`/chats`, `/ideas`, `/images`).
 | `/onboarding` | First-run (handle + demographics) | `?next=<path>` |
 | `/forgot-password` | Request a reset email | — |
 | `/reset-password` | Complete a reset | `?token=<token>`ᶜ `?error=<any>`ᶜ |
-| `/start/<short>` | Clone-then-go (redirect only) | `?version=<seq>` `?to=chat\|images` |
+| `/start/<short>` | Clone-then-go (redirect only; `?to=images` logged-out = the guest studio) | `?version=<seq>` `?to=chat\|images` `?prompt=<draft>` |
 
 **Chats** — `src/app/chats/`: one gate layout, two shells
 
@@ -214,7 +214,7 @@ sit in `proxy.ts`'s `PUBLIC_PATHS` and must self-gate.
 | `/onboarding` | **First-run** — handle claim + birthdate/gender | `next` (sanitized) | **redirect matrix:** nothing left to collect → `redirect(next)` · admin still needing 2FA → `/settings/account?enroll=2fa` · stored minor → `/eighteen-plus` · no session → `/login` |
 | `/forgot-password` | **Request a reset email** | none | — |
 | `/reset-password` | **Complete a reset** (email link target) | `token` · `error` | read **client-side** via `useSearchParams` · no `token` → "invalid link" state · any non-empty `error` → link marked invalid/expired |
-| `/start/[id]` | **Clone-then-go** — renders nothing; clones published `[id]` into the visitor's library, then lands in chat or studio | `[id]` = catalog short · `version` = published version seq · `to` = `images` (anything else = chat) | `?version=` also **skips the "already owned" fast path** · logged-out → `/login?next=<this URL>` · minor → `/eighteen-plus` · un-onboarded → `/onboarding?next=<this URL>` · unknown/unpublished → 404 · counts a real start before redirecting |
+| `/start/[id]` | **Clone-then-go** — renders nothing signed-in; clones published `[id]` into the visitor's library, then lands in chat or studio. **Logged-out `?to=images` renders the GUEST STUDIO** (`components/studio/guest-studio.tsx`): the real composer over the public card + its public gallery, sign-in asked at the first SEND, never at the door | `[id]` = catalog short · `version` = published version seq · `to` = `images` (anything else = chat) · `prompt` = the guest's draft (trimmed, clamped to `STUDIO_TURN_TEXT_MAX`) | `?version=` also **skips the "already owned" fast path** · logged-out chat → `/login?next=<this URL>`; logged-out images + live id → 200 guest studio (`noindex`), unknown id → the same `/login` bounce (never a page that says the id exists) · a guest send → `/login?next=/start/<id>?to=images&prompt=<draft>` · minor → `/eighteen-plus` · un-onboarded → `/onboarding?next=<this URL>` (the draft rides along) · unknown/unpublished → 404 · counts a real start before redirecting · the studio landing forwards `?prompt=` as the session composer's seed (never auto-sent) |
 
 ## 5. Chats & Studio
 
@@ -476,6 +476,7 @@ Each rule is falsifiable: point at a URL and check it.
    | `version` | persona version seq (identity-bearing) | int seq |
    | `next` | post-auth destination | `safeNextPath` only |
    | `to` | `/start` landing | `chat\|images` |
+   | `prompt` | `/start` (guest draft → studio seed) and `/studio/<ref>[/<session>]` composer seed | free text ≤ `STUDIO_TURN_TEXT_MAX`, never auto-sent |
    | `from` | the SHELF `/i/<id>` was opened from — its ‹ ›, filmstrip and ✕ answer from it | `g:<sort>` · `t:<tagKey>` · `u:<handle>:<sort>` · `m` (absent = the character's gallery; `imageOriginParam` / `parseImageOrigin`) |
    | `enroll` | settings/account prompt | `2fa` |
    | `stories` `comments` `highlights` `chats` | per-section sort on multi-list pages | per-section enum |
@@ -592,7 +593,7 @@ stories index; `/p` `/u` 404 (rule 2).
 | `/onboarding` | First-run | `?next=<path>` |
 | `/forgot-password` | Request a reset email | — |
 | `/reset-password` | Complete a reset | `?token=`ᶜ `?error=`ᶜ |
-| `/start/<short>` | Clone-then-go (the one action URL) | `?version=<seq>` `?to=chat\|images` |
+| `/start/<short>` | Clone-then-go (the one action URL; `?to=images` logged-out = the guest studio) | `?version=<seq>` `?to=chat\|images` `?prompt=<draft>` |
 
 **Chat & Studio** — `chats/layout.tsx` carries the auth/18+/onboarding gates
 for the whole `/chats` tree; the index + import get the standard `AppNav`

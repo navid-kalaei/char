@@ -282,6 +282,29 @@ fresh session): [`feature-prompts.md`](../archive/studio/feature-prompts.md).
    (`lib/images/urls.ts` — content-hash prefix as the machine-derived dedup
    trait), used by the canvas, batch download, and chat gallery menu.
 
+## Guest entry (2026-10-01) — sign in at the first send, not at the door
+
+Every studio door a logged-out visitor can reach (`/c/[id]`'s "Generate an
+image", `/i/[id]`'s "Open in Studio") is `/start/<publicId>?to=images`. It used
+to bounce straight to `/login`; now, for a LIVE catalog id, it renders the
+**guest studio** in place (`components/studio/guest-studio.tsx`, mounted by
+`app/start/[id]/page.tsx` under `PublicShell`): the public card, the character's
+public gallery as "what you'd get", and the real `StudioComposer` (reused
+unchanged — the guest sees exactly the surface they are signing up for). A send
+never generates: it navigates to `/login?next=/start/<id>?to=images&prompt=<draft>`.
+The draft rides `next` through `/login` and `/onboarding` (both already carry
+it), `/start` clones as before and lands on `studioUrl(ref)?prompt=…`, and the
+session composer seeds from `?prompt=` — never auto-sent (a paid generation
+must not fire off a redirect). The draft is clamped to `STUDIO_TURN_TEXT_MAX`
+(`studio-schema.ts`, also the turns route's zod `max`) on both ends. Posture:
+no clone, no generation, no user row for a guest; an unknown/private id gets
+the historical `/login` bounce, never a page that says the id exists; the page
+is `noindex` (an action URL, not the character's canonical home). The chat
+door (`/start/<id>` without `to=images`) is unchanged. Analytics:
+`guest_prompt_submitted` (character id only). Suite: `test:community-images`
+"guest studio"; component: `guest-studio.test.tsx`. Visual crawl row
+`start-images-guest` (guest state only — signed-in, a visit clones).
+
 ## Data model (`src/db/schema/studio.ts`, migration 0044)
 
 - `studio_session` — per-character conversation: `short_id` (humane URL ref),

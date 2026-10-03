@@ -8,6 +8,11 @@
 
 import { z } from "zod";
 
+/** The ceiling on one turn's user text — the turns route's zod `max`, AND the
+ *  clamp on a guest's draft (`/start?to=images&prompt=`), so a draft that
+ *  survives sign-in is one the session will accept. One source (rule 3). */
+export const STUDIO_TURN_TEXT_MAX = 4_000;
+
 /** Closed status set for studio_turn.status — also the DB CHECK source. */
 export const STUDIO_TURN_STATUSES = [
   "queued",

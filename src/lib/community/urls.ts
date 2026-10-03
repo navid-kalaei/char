@@ -133,17 +133,22 @@ export function startChatUrl(publicId: string, seq?: number): string {
   return startUrl(publicId, { version: seq });
 }
 
-/** The general form of {@link startChatUrl} — same entry, explicit landing. */
+/** The general form of {@link startChatUrl} — same entry, explicit landing.
+ *  `prompt` is the guest studio's draft (the composer text a logged-out visitor
+ *  typed before signing in): it rides this URL through `/login?next=` and
+ *  `/onboarding?next=` and is forwarded to the studio session as its `?prompt=`
+ *  seed — never auto-sent. Only meaningful with `to: "images"`. */
 export function startUrl(
   publicId: string,
-  opts?: { version?: number | undefined; to?: StartDestination },
+  opts?: { version?: number | undefined; to?: StartDestination; prompt?: string | undefined },
 ): string {
   const base = `/start/${encodeURIComponent(publicId)}`;
   const query = buildSearchParams(
-    [{ key: "version" }, { key: "to", default: "chat" }],
+    [{ key: "version" }, { key: "to", default: "chat" }, { key: "prompt" }],
     {
       version: opts?.version,
       to: opts?.to,
+      prompt: opts?.prompt,
     },
   );
   return query ? `${base}?${query}` : base;

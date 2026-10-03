@@ -19,6 +19,7 @@ import { FINAL_MARKER, encodeError } from "@/lib/inference/protocol";
 import { reportError } from "@/lib/report-error";
 import { createReplyExtractor } from "@/lib/studio/reply-stream";
 import { resolveStudioSession } from "@/lib/studio/sessions";
+import { STUDIO_TURN_TEXT_MAX } from "@/lib/studio/studio-schema";
 import { createStudioTurn, type CreateTurnResult } from "@/lib/studio/turns";
 
 export const runtime = "nodejs";
@@ -37,7 +38,7 @@ type Ctx = { params: Promise<{ ref: string }> };
  */
 const BodySchema = z
   .object({
-    text: z.string().trim().min(1).max(4_000),
+    text: z.string().trim().min(1).max(STUDIO_TURN_TEXT_MAX),
     /** ↪ Reference (img2img): an owned image by its humane SHORT ref — the only
      *  client-sent reference datum; ownership is re-verified server-side
      *  (foreign/refused ≡ absent). It was a uuid before §10 A2. */
