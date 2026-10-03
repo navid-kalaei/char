@@ -1,7 +1,7 @@
 credentials:
     or-primary:
-        provider: ENC[AES256_GCM,data:p78X9SiG1S2X0A==,iv:s1Jdkyyni6MHq2Hzyi7qDr1qLz/DGHdE1vVsLY6tSUI=,tag:I9oqV1s2zAgIO1uwPyBoug==,type:str]
-        apiKey: ENC[AES256_GCM,data:tCN1lI6heo0AA8geYP0tAqwD4/FwYGOQZwxWwOFQCfDR8nA1mg0V6WVMUv3am5hwfTZaV9LQHzhrOHJjh5ffVWj/PzWbD3OnaA==,iv:Fw3GCe0bmF7tS/M1BEy/zwvgoyz2m/bSusGUCaaamSU=,tag:xiriVgZZW+QFbycumldTxw==,type:str]
+        provider: ENC[AES256_GCM,data:tbu0SZhSfNp/IA==,iv:fnZTMdDB+pxf/wrDVwYj3fp4mXDgRpf7laI1eBTfarw=,tag:qDv0JB/Z05sIzb4ZpH9WhQ==,type:str]
+        apiKey: ENC[AES256_GCM,data:lue8XoN0L5OR7/kJTGCWlowp+fStO8KKo2beijQR6JZSvkt0aijmd2/OwmsYgKHPgOqIr+l7LDOKyistGgugIl9yivPk/RN/6Q==,iv:Kbf0m+GZysyV0NEVRMRs+Ux3ZIycrFzoV4RKPDYtMsk=,tag:IkLi7Tkb7CnvcYsBhSXjOg==,type:str]
 defaultModelId: char-mimo-pro
 extractionModelId: char-extract
 catalog:
@@ -821,18 +821,29 @@ catalog:
             # ceiling derived from the estimate now decide the host per request, and the
             # nightly host-health sweep quarantines outliers. The previous pin and its
             # measurements are in git history.
+          # Measured 2026-10-01 (docs/operations/creator-build-together-host-2026-10-01.md):
+          # OpenRouter's latency sort put this backend on Together (55 s p90) and
+          # DigitalOcean (58 s p90) against Friendli's 9 s — into the build's 60 s
+          # stage timeout — and BOTH returned glm's JSON with the paragraph breaks and
+          # quote marks stripped (0/3 openers intact vs 90/92 on Friendli). A denylist,
+          # so every other host stays available; the sweep's durationP90Ms metric is
+          # the automatic version of this block.
+          providerPrefs:
+            ignore:
+                - together
+                - digitalocean
 sops:
     age:
         - enc: |
             -----BEGIN AGE ENCRYPTED FILE-----
-            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBvUEFDT3hicDBrY3ZFOTZL
-            L0owSW42blE2ZnhVZUwwcjlSSnFCTURiSVJNClhMNGhRaTVmb3U5b1AxVTFKMUl2
-            WDgvZDFmTE9wWXB2cm5UUlpuOGFOUW8KLS0tIDZMVXI5dTl2aHBpS3FhZ2N4UXRh
-            Myt3VFA5NVBTVDU0SWNvbE93MzdpSkEKgmLbf+OfnUOL7EgVh5BUglb/FvhacUQL
-            xCy2839XcXW6rZt5M29N3U+bHT47yefrm8loLIBT+V2MURYeqTO+7g==
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSAwQUdXTE1oejFBZEFsUEd3
+            Q2hLUGdEZkdVQmtKb1lxSXZrMXRpWTQ1aUYwClp1T0FZZlVxMUN4MlhzdXdhYjZ2
+            S2NUakpFQ29ucVlNeDZXczlCVHNXNWcKLS0tIENIcVFGYWQ0bitIMlo1cks0K0pi
+            RTB1ZzY0bVhRRWtHeWNiTW5uYXhwNUkKHBVm+q03Ud2Ea9eu9zmmgC4c3N1XdRoG
+            WPiBCcKgkjoEB0qfgcV2Xr4EFRQ0Z27XNJ3Czu1NiRiTQSIGH78uqQ==
             -----END AGE ENCRYPTED FILE-----
           recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
     encrypted_regex: ^credentials$
-    lastmodified: "2026-09-19T03:58:43Z"
-    mac: ENC[AES256_GCM,data:z7hY0D2DR1/mYDuc6TjthjpcCxaXs4DrN57+UESgk5mFcxCv3k+6uG48DvM2G/+8dDyvqiwu4NKQ24qzQxC342cXFkSjKKsezoTXWE0EVDZDGJ+lgD7aXMXbtdXJc8UMuFGVqpNVinTiTYjBdhvc/FA2tqc1UwvZnb6egO9aJjE=,iv:SR2VhpRU3KDOF99cD8ceBzmbl/PTexHCajQWO5mtpeU=,tag:4zbo6E8O8pgY5+nMbqqwlQ==,type:str]
+    lastmodified: "2026-10-01T08:40:00Z"
+    mac: ENC[AES256_GCM,data:dk08OSwcQCsSXPN0/IkZKJBUeheyVaTDrFS/UJBysMT0RO/JZ44PG9X/kK8i7F+2drK84X1uFJoGXM12bZyDmt1b7/SU2i/Zxp0VGtQBilYA1tNt4Mk3D9Z6L7jrNzNH6F7Ls0V5BanMJ99ufxHpWvjlWCSODId/hzp2z/yGvzk=,iv:IF/q0Mi58ox8C3rWQTzA6M+yOC6+nLfRbD6BLiXcRmA=,tag:Iwnn4/V5sqcBjzekwEQ0Vw==,type:str]
     version: 3.13.3

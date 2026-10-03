@@ -276,6 +276,13 @@ function asPrice(v: unknown, what: string): CatalogPrice {
   const output = Number(o.outputPerMillion);
   if (!Number.isFinite(input) || input < 0) fail(`${what}.inputPerMillion must be a number ≥ 0`);
   if (!Number.isFinite(output) || output < 0) fail(`${what}.outputPerMillion must be a number ≥ 0`);
+  // A price block has exactly two keys. Anything else is almost certainly a
+  // sibling that YAML indentation parked under it — a `providerPrefs` nested
+  // under `cost` parsed clean and routed nothing (2026-10-01, the encrypted
+  // catalogs: sops re-emits comments two columns deeper than the keys, so an
+  // edit that copies a comment's indent lands one level too deep).
+  const extra = Object.keys(o).filter((k) => k !== "inputPerMillion" && k !== "outputPerMillion");
+  if (extra.length > 0) fail(`${what} has unknown key(s) ${extra.join(", ")} — a mis-indented sibling?`);
   return { inputPerMillion: input, outputPerMillion: output };
 }
 

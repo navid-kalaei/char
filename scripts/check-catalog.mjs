@@ -886,6 +886,14 @@ async function main() {
       for (const b of backends) {
         const cred = credentials[b?.credential];
         const bm = b?.model ?? "";
+        // A cost block has exactly two keys; a third is a sibling YAML parked
+        // under it. 2026-10-01: a `providerPrefs` nested under `cost` passed
+        // this gate and routed nothing (sops re-emits comments two columns
+        // deeper than keys, so copying a comment's indent lands one level deep).
+        const extra = b?.cost && typeof b.cost === "object" ? Object.keys(b.cost).filter((k) => k !== "inputPerMillion" && k !== "outputPerMillion") : [];
+        if (extra.length > 0) {
+          errors.push(`"${id}" backend "${bm}" cost has unknown key(s) ${extra.join(", ")} — a mis-indented sibling (providerPrefs?) under cost is silently inert.`);
+        }
         let costIn = Number(b?.cost?.inputPerMillion);
         let costOut = Number(b?.cost?.outputPerMillion);
         let declared = true;

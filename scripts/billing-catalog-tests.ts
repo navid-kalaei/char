@@ -170,6 +170,24 @@ catalog:
     backends:
       - { credential: a, model: x, priority: 1 }
 `);
+    // 2026-10-01: a providerPrefs block mis-indented under a backend's cost
+    // parsed clean and routed nothing — the price shape is now closed.
+    await expectThrows("an unknown key inside a cost block throws (mis-indented sibling)", `
+credentials:
+  a: { provider: openrouter, apiKey: k }
+catalog:
+  - id: m
+    name: M
+    price: { inputPerMillion: 1, outputPerMillion: 2 }
+    backends:
+      - credential: a
+        model: x
+        priority: 1
+        cost:
+          inputPerMillion: 1
+          outputPerMillion: 2
+          providerPrefs: { ignore: [together] }
+`);
     await expectThrows("no backends throws", `
 credentials:
   a: { provider: openrouter, apiKey: k }
