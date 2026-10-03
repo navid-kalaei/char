@@ -108,12 +108,12 @@ async function main() {
   await cat.reimportCatalogFromFile();
 
   /** One usage row exactly as the chat route writes it. */
-  const seed = async (host: string, over: { completion?: number; finish?: string | null; attempts?: number; ttft?: number } = {}) => {
+  const seed = async (host: string, over: { completion?: number; finish?: string | null; attempts?: number; ttft?: number; duration?: number } = {}) => {
     await pool.query(
       `INSERT INTO usage_event (id, user_id, kind, provider, model, served_model, served_credential, served_host, finish_reason, attempts,
-                                prompt_tokens, completion_tokens, total_tokens, token_source, ttft_ms, cost_usd, price_known, metered, created_at)
-       VALUES ($1, $2, 'chat', 'char', $3, $4, 'or-primary', $5, $6, $7, 800, $8, $9, 'provider', $10, 0.001, true, $11, now() - interval '1 hour')`,
-      [randomUUID(), USER, MODEL, BACKEND, host, over.finish ?? "stop", over.attempts ?? 1, over.completion ?? 200, 800 + (over.completion ?? 200), over.ttft ?? 700, (over.completion ?? 200) > 0]
+                                prompt_tokens, completion_tokens, total_tokens, token_source, ttft_ms, generation_duration_ms, cost_usd, price_known, metered, created_at)
+       VALUES ($1, $2, 'chat', 'char', $3, $4, 'or-primary', $5, $6, $7, 800, $8, $9, 'provider', $10, $12, 0.001, true, $11, now() - interval '1 hour')`,
+      [randomUUID(), USER, MODEL, BACKEND, host, over.finish ?? "stop", over.attempts ?? 1, over.completion ?? 200, 800 + (over.completion ?? 200), over.ttft ?? 700, (over.completion ?? 200) > 0, over.duration ?? 6_000]
     );
   };
 
@@ -126,7 +126,7 @@ async function main() {
     // majority clean.
     for (let i = 0; i < 40; i++) {
       await seed("good");
-      await seed("fine", { ttft: 650 });
+      await seed("fine", { ttft: 650, duration: 5_500 });
       await seed("pinned", i % 10 < 3 ? { completion: 0, finish: "stop", attempts: 2 } : {});
       await seed("bad", i % 5 < 2 ? { completion: 0, finish: "stop", attempts: 2 } : {});
       await seed("worse", i % 5 === 0 ? { completion: 0, finish: "content_filter" } : {});
@@ -141,6 +141,11 @@ async function main() {
     const worse = rows.find((r) => r.host === "worse");
     check("content_filter rate counted from finish_reason", worse?.contentFilterRate === 0.2, JSON.stringify(worse));
     check("p90 TTFT is read from ttft_ms", rows.find((r) => r.host === "fine")?.ttftP90Ms === 650, JSON.stringify(rows.map((r) => [r.host, r.ttftP90Ms])));
+    check(
+      "p90 duration is read from generation_duration_ms",
+      rows.find((r) => r.host === "fine")?.durationP90Ms === 5_500,
+      JSON.stringify(rows.map((r) => [r.host, r.durationP90Ms])),
+    );
 
     console.log("\nSQL → findHostOutliers");
     const outliers = hh.findHostOutliers(rows);

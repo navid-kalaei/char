@@ -109,6 +109,7 @@ import { normalizeCharacterCard, type CharacterCardInput } from "@/lib/character
 import { normalizeDialogueQuotes } from "@/lib/prompts/dialogue-quotes";
 import { normalizePlaceholders } from "@/lib/prompts/templating";
 import { rejectsReasoningKnob } from "@/lib/prompts/task-call";
+import { isTimeoutError } from "@/lib/inference/upstream-error";
 import { getLineage } from "@/lib/characters/character-store";
 import {
   createCastMember,
@@ -204,6 +205,15 @@ const STAGE_ATTEMPTS = 3;
  *  quiesces the build (blocking section → failed) for a human retry. */
 const MAX_BUILD_ATTEMPTS = 3;
 const STAGE_TIMEOUT_MS = 60_000;
+/** The PIN's budget (attempt 1). The healthy host for every build stage
+ *  answers in ~6 s (Friendli p99 19 s over 7 days, 4 070 calls); a host that
+ *  needs more is the one OpenRouter should not have picked — and what a dead
+ *  pin costs is paid once per stage per member, before the fallback even
+ *  starts. 2026-10-01: glm-5.2 routed to Together at a 55 s p90 burned the
+ *  full 60 s on 13 of 16 members' every stage. Only the pin is shortened — a
+ *  fallback that is itself slow still gets the whole budget, because after it
+ *  there is nothing. */
+const PIN_TIMEOUT_MS = STAGE_TIMEOUT_MS / 2;
 /** A `running` mark FRESHER than this belongs to a live writer (a reroll in
  *  flight, this pass's own portrait) — never reset it; older is a dead runner's
  *  orphan. Comfortably above runTask's 150 s chain budget. */
@@ -502,8 +512,10 @@ function fakeStageResult(
         : {
             story:
               "The Vess Point light was decommissioned four years ago. Maren stayed anyway — someone has to answer when the storms call {{user}} by name. (fake story padded to clear the completeness floor.)",
+            // Two paragraphs + a quoted line: the opener guard's bar
+            // (creatorOpeningResultSchema), same as the real template asks.
             firstMessage:
-              'The lamp room smells of salt and hot metal. "Third visit this week, {{user}}." (fake first message padded to clear the completeness floor.)',
+              '*The lamp room smells of salt and hot metal.*\n\n"Third visit this week, {{user}}." (fake first message padded to clear the completeness floor.)',
           };
     case "creator_build_greetings":
       return failFor("voice")
@@ -515,8 +527,8 @@ function fakeStageResult(
               // ever emits the compliant shape proves the path and not the
               // payload — creator-build-tests.ts asserts this comes back
               // double-quoted.
-              "Fake alternate greeting one, padded out to clear the floor. 'You came back,' she says.",
-              "Fake alternate greeting two, padded out to clear the completeness floor of the greetings schema.",
+              "*Fake alternate greeting one, padded out to clear the floor.*\n\n'You came back,' she says.",
+              "*Fake alternate greeting two, padded out to clear the completeness floor of the greetings schema.*\n\n'Sit down,' she says.",
             ],
           };
     case "creator_build_dialogue":
@@ -867,6 +879,7 @@ async function generateStageOnce<T>(
     // endpoint hard-rejects the knob ("Reasoning is mandatory", aion-2.0,
     // measured live 2026-08-12; the char-prime FALLBACK model in the chain is
     // exactly that endpoint, so the retry path is load-bearing, not defensive).
+    const timeoutMs = attempt === 1 ? PIN_TIMEOUT_MS : STAGE_TIMEOUT_MS;
     const attemptOnce = (disableReasoning: boolean) => {
       const languageModel = buildModel(
         cred.provider,
@@ -895,13 +908,40 @@ async function generateStageOnce<T>(
         // not a spread of pitches to dedupe. The value lives in the registry (audit
         // F2), so a section REROLL through runTask samples the stage identically.
         temperature: def.temperature,
-        signal: AbortSignal.timeout(STAGE_TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     };
     let result;
     try {
       result = await attemptOnce(def.disableReasoning === true);
     } catch (err) {
+      if (isTimeoutError(err)) {
+        // The abort fires BEFORE the provider answers, so there is no usage,
+        // no host and no finish reason — but there must be a ROW. Without one
+        // a timed-out pin is invisible in `usage_event` (the retry mark lands
+        // on the fallback host's row, and `host-health-watch` reads a 60 s host
+        // as healthy); 65 of these in one cast showed up only as GlitchTip
+        // noise (2026-10-01). `durationMs` is the budget, which is what it cost.
+        recordInternalTaskUsage({
+          kind: "task",
+          userId,
+          model: model.id,
+          realModel: primary.model,
+          task,
+          credential: primary.credential,
+          backendCost: primary.cost ?? null,
+          promptTokens: 0,
+          completionTokens: 0,
+          hasProviderUsage: false,
+          costUsd: null,
+          durationMs: timeoutMs,
+          servedHost: null,
+          finishReason: null,
+          attempts: attempt,
+          failureCode: "timeout",
+        });
+        console.warn(`[creator-build] ${task} timed out after ${timeoutMs} ms (model=${model.id}, attempt ${attempt})`);
+      }
       // NARROW on purpose: only an endpoint refusing the "don't think" knob is
       // worth a second paid call. A blanket catch doubled the spend of every
       // timeout, 429 and upstream 5xx, and doubled the real per-stage wall clock

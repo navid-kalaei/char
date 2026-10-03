@@ -10,6 +10,7 @@ import { z } from "zod";
 import { MARGIN_TARGET } from "@/lib/billing/margin-policy";
 import { visualIdentitySchema } from "@/lib/images/visual-identity";
 import { ADULT_ONLY, CharacterCardInputSchema, adultAge } from "@/lib/characters/character-card";
+import { missingDialogueQuotes, normalizeDialogueQuotes } from "@/lib/prompts/dialogue-quotes";
 
 /**
  * Guard-rail ceiling on an idea sentence, in characters. Not a product limit —
@@ -796,18 +797,40 @@ export const creatorProfileResultSchema = z.object({
 });
 export type CreatorProfileResult = z.infer<typeof creatorProfileResultSchema>;
 
+/** An OPENER (first message, alternate greeting): `proseField` plus spoken
+ *  lines in quotes — the half of `OPENER_SHAPE` (tasks.ts) the chat runtime
+ *  depends on and nothing downstream can repair. Measured 2026-10-01
+ *  (docs/operations/creator-build-together-host-2026-10-01.md): glm-5.2 served
+ *  from Together/DigitalOcean/Inceptron returned openers with the paragraph
+ *  breaks AND the quote marks stripped, and the deepseek-v4-flash fallback
+ *  closed the JSON string right before the first quoted line — one-paragraph,
+ *  quote-less openers that `proseField` accepted because they ended on `*`.
+ *  Rejecting them costs ONE fallback call instead of a shipped card.
+ *
+ *  Quotes are judged AFTER `normalizeDialogueQuotes`, because single-quoted
+ *  dialogue is the glm miss the card write already repairs — only speech with
+ *  no marks at all is unrepairable.
+ *
+ *  Paragraph breaks are deliberately NOT required, although the template asks
+ *  for them: measured the same day, the fallback writes greetings as one
+ *  paragraph 10 times in 14 even on a healthy host, so a `\n` rule made the
+ *  voice section fail all three attempts the moment the pin's host was bad —
+ *  a gate the fallback cannot pass is an outage, not a quality bar. */
+const openerField = (max: number) =>
+  proseField(max).refine((s) => missingDialogueQuotes(normalizeDialogueQuotes(s)).length === 0, "opener has no quoted dialogue");
+
 /** story + firstMessage from ONE writer — the opener can't contradict its own
  *  scenario (and must not restate it; the template owns that rule). */
 export const creatorOpeningResultSchema = z.object({
   story: proseField(6000),
-  firstMessage: proseField(6000),
+  firstMessage: openerField(6000),
 });
 export type CreatorOpeningResult = z.infer<typeof creatorOpeningResultSchema>;
 
 /** Exactly 2 alternate greetings, angle-pinned by the blueprint (the near-twin
  *  guard that lets this run parallel with the firstMessage writer). */
 export const creatorGreetingsResultSchema = z.object({
-  alternateGreetings: z.array(proseField(6000)).length(2),
+  alternateGreetings: z.array(openerField(6000)).length(2),
 });
 export type CreatorGreetingsResult = z.infer<typeof creatorGreetingsResultSchema>;
 

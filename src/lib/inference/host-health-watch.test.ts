@@ -8,6 +8,7 @@ import {
   MAD_MULT,
   MIN_SAMPLES,
   releaseCommand,
+  DURATION_RATIO_FLOOR,
   TTFT_RATIO_FLOOR,
   type HostHealthRow,
 } from "@/lib/inference/host-health-watch";
@@ -25,6 +26,7 @@ const row = (host: string, over: Partial<HostHealthRow> = {}): HostHealthRow => 
   contentFilterRate: 0,
   retryRate: 0.01,
   ttftP90Ms: 900,
+  durationP90Ms: 8_000,
   ...over,
 });
 
@@ -72,6 +74,18 @@ describe("findHostOutliers", () => {
     expect(findHostOutliers([...fast, row("meh", { ttftP90Ms: 800 })])).toEqual([]);
   });
 
+  it("judges wall-clock duration by the ratio to the peers' median — the slow-host case TTFT and the rates cannot see", () => {
+    // 2026-10-01: glm-5.2 on Together ran every creator-build stage at a 55 s
+    // p90 against Friendli's 9 s and read as healthy on every other metric —
+    // a timed-out call writes no row, non-stream calls have no TTFT, and the
+    // retry mark lands on the fallback host's row.
+    const fast = [row("a", { durationP90Ms: 8_000 }), row("b", { durationP90Ms: 9_000 }), row("c", { durationP90Ms: 8_500 })];
+    expect(findHostOutliers([...fast, row("slow", { durationP90Ms: 8_500 * DURATION_RATIO_FLOOR + 1 })]).map((o) => o.host)).toEqual(["slow"]);
+    expect(findHostOutliers([...fast, row("meh", { durationP90Ms: 8_500 * DURATION_RATIO_FLOOR - 1 })])).toEqual([]);
+    // A host with no duration rows (older data) is simply not judged on it.
+    expect(findHostOutliers([...fast, row("unknown", { durationP90Ms: null })])).toEqual([]);
+  });
+
   it("groups by (model, backend): a host is only compared with peers on the same model", () => {
     const out = findHostOutliers([
       row("a"),
@@ -102,7 +116,7 @@ describe("findHostOutliers", () => {
   });
 
   it("every metric the SQL produces is judged", () => {
-    expect([...HOST_METRICS].sort()).toEqual(["contentFilterRate", "emptyRate", "lengthRate", "retryRate", "ttftP90Ms"]);
+    expect([...HOST_METRICS].sort()).toEqual(["contentFilterRate", "durationP90Ms", "emptyRate", "lengthRate", "retryRate", "ttftP90Ms"]);
   });
 });
 

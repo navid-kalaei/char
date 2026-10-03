@@ -8,6 +8,7 @@ import {
   buildSectionsSchema,
   creatorDealEstimate,
   creatorGreetingsResultSchema,
+  creatorOpeningResultSchema,
   creatorIdentityResultSchema,
 } from "@/lib/characters/creator-schema";
 
@@ -53,9 +54,11 @@ describe("finishedProse — the truncation guard", () => {
   // greeting's last character is the italic marker. The guard read that as a
   // cut-off paragraph and burned a fallback call on a perfect greeting (live
   // 2026-09-07, creator_build_greetings 07:19:49).
-  const greeting = (tail: string) =>
+  // Two paragraphs and a quoted line: the opener shape the template asks for,
+  // so these cases isolate the truncation guard from the opener guard below.
+  const greeting = (tail: string, body = `*She waits by the door, saying nothing at all.*\n\n"You came back," she says. `) =>
     creatorGreetingsResultSchema.safeParse({
-      alternateGreetings: [`${"She waits by the door, saying nothing at all. ".repeat(2)}${tail}`, `${"She waits by the door, saying nothing at all. ".repeat(2)}${tail}`],
+      alternateGreetings: [`${body}${tail}`, `${body}${tail}`],
     }).success;
 
   it("accepts prose that closes an italic action block", () => {
@@ -68,6 +71,34 @@ describe("finishedProse — the truncation guard", () => {
   });
   it("still rejects prose cut off mid-sentence", () => {
     expect(greeting("she reaches for the door and then")).toBe(false);
+  });
+
+  // 2026-10-01 (creator-build-together-host-2026-10-01.md): the shapes two
+  // off-hosts shipped onto 21 of 24 cards, each of which `proseField` accepted.
+  describe("the opener guard — quoted dialogue", () => {
+    const opening = (firstMessage: string) =>
+      creatorOpeningResultSchema.safeParse({ story: "She stayed at the light after it was decommissioned, and someone has to answer.", firstMessage }).success;
+
+    it("rejects an opener cut before its first spoken line (flash closing the JSON string on `*`)", () => {
+      expect(opening("*Click. Click. Click.* Nadia stops tapping the pen the second you settle into the chair across from her. Her eyes run over you once.*")).toBe(false);
+    });
+    it("rejects speech run into the narration with no marks (glm on an off-host)", () => {
+      expect(opening("*The clipboard meets the table with a flat clap.* The paperwork's fine. I've heard enough talking. *She leans back in the chair and waits.*")).toBe(false);
+    });
+    it("accepts the single-quoted miss the card write repairs", () => {
+      expect(opening("*The clipboard meets the table with a flat clap.*\n\n'The paperwork's fine. I've heard enough talking.'\n\n*She leans back in the chair and waits.*")).toBe(true);
+    });
+    it("accepts the shape the template asks for", () => {
+      expect(opening("*The clipboard meets the table with a flat clap.*\n\n\"Strip from the waist down and show me what I'm working with.\"\n\n*She leans back in the chair and waits.*")).toBe(true);
+      expect(opening("*The clipboard meets the table with a flat clap.*\n\n“Strip from the waist down and show me what I'm working with.”\n\n*She leans back.*")).toBe(true);
+    });
+    it("does NOT require paragraph breaks — the fallback writes one-paragraph greetings 10 times in 14, so that rule was an outage", () => {
+      expect(opening("*The clipboard meets the table with a flat clap.* \"Strip from the waist down.\" *She leans back in the chair and waits.*")).toBe(true);
+    });
+    it("holds alternate greetings to the same bar", () => {
+      expect(greeting("and she means it.", "*She waits by the door, saying nothing at all.* You came back, she says. ")).toBe(false);
+      expect(greeting("and she means it.", `*She waits by the door.* "You came back," she says. `)).toBe(true);
+    });
   });
 });
 

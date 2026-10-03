@@ -55,6 +55,15 @@ export const LENGTH_RATE_FLOOR = 0.1;
 export const RETRY_RATE_FLOOR = 0.05;
 /** p90 TTFT must be at least this × the peers' median to count. */
 export const TTFT_RATIO_FLOOR = 2;
+/** p90 wall-clock duration must be at least this × the peers' median. Higher
+ *  than TTFT's because a host's duration mix includes the reply length it was
+ *  dealt. The case this exists for was 6×: glm-5.2 on Together/DigitalOcean at
+ *  a 55 s p90 against Friendli's 9 s, running every creator-build stage into
+ *  its timeout — and a timed-out call writes no row, non-stream calls carry
+ *  no TTFT, and the retry mark lands on the FALLBACK host's row, so the four
+ *  metrics above read the host as healthy (2026-10-01,
+ *  docs/operations/creator-build-together-host-2026-10-01.md). */
+export const DURATION_RATIO_FLOOR = 3;
 /** Hosts that must remain eligible AFTER a quarantine (P1: two hosts, always). */
 export const MIN_ELIGIBLE_AFTER = 2;
 
@@ -70,9 +79,11 @@ export interface HostHealthRow {
   retryRate: number;
   /** p90 first-byte latency, ms; null when no row carried one. */
   ttftP90Ms: number | null;
+  /** p90 wall-clock call duration, ms; null when no row carried one. */
+  durationP90Ms: number | null;
 }
 
-export const HOST_METRICS = ["emptyRate", "contentFilterRate", "lengthRate", "retryRate", "ttftP90Ms"] as const;
+export const HOST_METRICS = ["emptyRate", "contentFilterRate", "lengthRate", "retryRate", "ttftP90Ms", "durationP90Ms"] as const;
 export type HostMetric = (typeof HOST_METRICS)[number];
 
 export interface OutlierReason {
@@ -112,6 +123,8 @@ function floorFor(metric: HostMetric, med: number): number {
       return RETRY_RATE_FLOOR;
     case "ttftP90Ms":
       return med * TTFT_RATIO_FLOOR;
+    case "durationP90Ms":
+      return med * DURATION_RATIO_FLOOR;
     default: {
       const never: never = metric;
       return never;
@@ -119,8 +132,12 @@ function floorFor(metric: HostMetric, med: number): number {
   }
 }
 
+/** The two latency metrics are judged as a RATIO to the peers' median (a p90 in
+ *  ms has no absolute floor that fits every model); the rates have a fixed one. */
+const RATIO_METRICS: ReadonlySet<HostMetric> = new Set(["ttftP90Ms", "durationP90Ms"]);
+
 function metricValue(h: HostHealthRow, metric: HostMetric): number | null {
-  return metric === "ttftP90Ms" ? h.ttftP90Ms : h[metric];
+  return h[metric];
 }
 
 /** Is `value` an outlier against its peers' values on this metric? */
@@ -132,7 +149,7 @@ export function isOutlier(metric: HostMetric, value: number, peers: readonly num
   // 1e-9: `0.12 + 3 × 0.02` is 0.17999999999999997 in binary; a value AT the
   // threshold is not over it.
   const over = value > med + MAD_MULT * mad + 1e-9;
-  if (metric === "ttftP90Ms") return med > 0 && over && value >= floor;
+  if (RATIO_METRICS.has(metric)) return med > 0 && over && value >= floor;
   return over && value >= floor && value - med >= floor;
 }
 
@@ -189,6 +206,7 @@ export async function loadHostHealthRows(): Promise<HostHealthRow[]> {
     filtered: string;
     retries: string;
     ttft_p90: string | null;
+    duration_p90: string | null;
   }>(
     sql`SELECT model,
                served_model AS backend_model,
@@ -198,7 +216,8 @@ export async function loadHostHealthRows(): Promise<HostHealthRow[]> {
                COUNT(*) FILTER (WHERE finish_reason = 'length') AS lengths,
                COUNT(*) FILTER (WHERE finish_reason = 'content_filter') AS filtered,
                COUNT(*) FILTER (WHERE attempts > 1) AS retries,
-               percentile_cont(0.9) WITHIN GROUP (ORDER BY ttft_ms) AS ttft_p90
+               percentile_cont(0.9) WITHIN GROUP (ORDER BY ttft_ms) AS ttft_p90,
+               percentile_cont(0.9) WITHIN GROUP (ORDER BY generation_duration_ms) AS duration_p90
           FROM usage_event
          WHERE provider = ${MANAGED_SOURCE}
            AND served_host IS NOT NULL
@@ -218,6 +237,7 @@ export async function loadHostHealthRows(): Promise<HostHealthRow[]> {
       contentFilterRate: n ? Number(r.filtered) / n : 0,
       retryRate: n ? Number(r.retries) / n : 0,
       ttftP90Ms: r.ttft_p90 == null ? null : Number(r.ttft_p90),
+      durationP90Ms: r.duration_p90 == null ? null : Number(r.duration_p90),
     };
   });
 }
