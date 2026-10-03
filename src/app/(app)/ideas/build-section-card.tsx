@@ -177,9 +177,12 @@ export function retryCostSentence(charge: CreatorChargeState | null): string {
 function failureHeadline(section: CreatorBuildSection, error: string | null | undefined): string {
   if (section !== "portrait") return `${CREATOR_STAGE_LABEL[section]} couldn’t be written.`;
   // Platform-failure framing, never a violation (studio-thread.tsx's line).
-  return error === "screen_refused"
-    ? "The portrait didn’t come out usable."
-    : "The portrait didn’t render.";
+  if (error === "screen_refused") return "The portrait didn’t come out usable.";
+  // A build portrait is platform-paid and skips the tap bucket, so the ONLY
+  // `rate_limited` it can get is the refusal-strike pause (generate.ts §2.7).
+  // "Didn’t render" + a retry that re-fails in 10 ms hid that for a whole cast.
+  if (error === "rate_limited") return "Portraits are paused until tomorrow — too many came out unusable today.";
+  return "The portrait didn’t render.";
 }
 
 /** The ONE failure block (audit B4): names the section, carries the one-tap

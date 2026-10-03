@@ -51,12 +51,18 @@ export function castMemberKey(ideaRef: string, memberRef: string): string {
  * `creator_deal_live_uq` invariant), so cards are on their way and the caller
  * should open the screen exactly as if it had started one.
  */
-export async function dealIdea(ref: string, signal?: AbortSignal): Promise<void> {
+/** Per-press hand sizes for "More" — rendered as pills, filtered to the cap.
+ *  A pick is LOCAL to the screen and rides the deal request as `{ count }`;
+ *  it never writes the sticky settings cap (that stays the account ceiling the
+ *  server clamps against). ONE list for the idea page and the cast page. */
+export const MORE_COUNTS = [1, 2, 4, 6, 8] as const;
+
+export async function dealIdea(ref: string, signal?: AbortSignal, count?: number): Promise<void> {
   try {
     await apiSend(
       "POST",
       ideaDealApi(ref),
-      undefined,
+      count == null ? undefined : { count },
       creatorDealAcceptedWireSchema,
       signal ? { signal } : undefined,
     );

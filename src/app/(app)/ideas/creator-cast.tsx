@@ -23,7 +23,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Loader2, Sparkles } from "lucide-react";
+import { Loader2, Pencil } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { buttonVariants } from "@/components/ui/button";
@@ -32,7 +32,7 @@ import {
   buildRunningPhrase,
   buildStageWord,
 } from "@/components/creator/build-stage-strip";
-import { castMemberUrl, creatorIdeaUrl, creatorIdeasUrl } from "@/lib/app-urls";
+import { castMemberUrl, creatorIdeaSparkUrl, creatorIdeaUrl, creatorIdeasUrl } from "@/lib/app-urls";
 import { ideaWatchApi } from "@/lib/api-urls";
 import { setActivity } from "@/lib/analytics/analytics-client";
 import { cn } from "@/lib/utils";
@@ -45,12 +45,13 @@ import {
   type CreatorBuildSections,
   type CreatorCastMemberWire,
   type CreatorChargeState,
-  type CreatorDealEstimateWire,
 } from "@/lib/characters/creator-schema";
 import {
   CreatorCrumbs,
   CreatorNoticeView,
   DealMoreLabel,
+  MORE_COUNTS,
+  SuggestionDeal,
   creatorNotice,
   dealIdea,
   type CreatorNotice,
@@ -101,6 +102,9 @@ export function CreatorCast({
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<CreatorNotice | null>(null);
+  // How many the NEXT "More" press asks for; null = the full settings cap.
+  // Local on purpose — see MORE_COUNTS.
+  const [count, setCount] = useState<number | null>(null);
 
   // Rule 12: the deal this screen starts dies with the screen.
   const aborts = useRef(new Set<AbortController>());
@@ -139,7 +143,7 @@ export function CreatorCast({
     const controller = new AbortController();
     aborts.current.add(controller);
     try {
-      await dealIdea(ideaRef, controller.signal);
+      await dealIdea(ideaRef, controller.signal, count ?? undefined);
       // The new cards land on the idea page — that is where picking (and the
       // priced Build bar) lives; this page only shows what was already built.
       // The button's caption says so BEFORE the tap (audit §3.7).
@@ -156,7 +160,7 @@ export function CreatorCast({
       aborts.current.delete(controller);
       setBusy(false);
     }
-  }, [busy, data?.estimate.priceMicro, ideaRef, router]);
+  }, [busy, count, data?.estimate.priceMicro, ideaRef, router]);
 
   if (!data) {
     // "Couldn't load" is its own state, never an empty cast (fragility rule 13).
@@ -192,18 +196,52 @@ export function CreatorCast({
                 · {data.idea.castCount}
               </span>
             </h1>
-            <span
-              title={data.idea.text || undefined}
-              className="ph-no-capture line-clamp-2 text-pretty text-sm leading-relaxed text-muted-foreground"
-            >
-              {data.idea.text ? (
-                <IdeaSentence text={data.idea.text} userName={viewer.personaName} from />
-              ) : (
-                <em>from pure inspiration — no words</em>
-              )}
-            </span>
+            {/* The sentence and its edit door sit together: the idea crumb is a
+                link to the idea page, which nobody reads as "edit this". Same
+                destination and label as the idea page's own button. */}
+            <div className="flex items-start gap-2">
+              <span
+                title={data.idea.text || undefined}
+                className="ph-no-capture line-clamp-2 min-w-0 text-pretty text-sm leading-relaxed text-muted-foreground"
+              >
+                {data.idea.text ? (
+                  <IdeaSentence text={data.idea.text} userName={viewer.personaName} from />
+                ) : (
+                  <em>from pure inspiration — no words</em>
+                )}
+              </span>
+              <Link
+                href={creatorIdeaSparkUrl(ideaRef)}
+                className={cn(
+                  buttonVariants({ variant: "outline", size: "sm" }),
+                  "-mt-0.5 h-7 shrink-0 gap-1.5 px-2 text-xs pointer-coarse:h-11 pointer-coarse:px-3",
+                )}
+              >
+                <Pencil className="size-3" aria-hidden />
+                Edit idea
+              </Link>
+            </div>
           </div>
-          <MoreSuggestionsCard estimate={data.estimate} busy={busy} onDeal={() => void dealMore()} />
+          {/* The idea page's split control: the picker sets only this press's
+              hand size, and the label prices exactly that hand (audit §3.7). */}
+          <SuggestionDeal
+            counts={MORE_COUNTS.filter((n) => n <= data.estimate.cap)}
+            value={count ?? data.estimate.cap}
+            onChange={setCount}
+            onPress={() => void dealMore()}
+            busy={busy}
+            pickerLabel="How many more suggestions"
+            label={
+              busy ? (
+                "Writing suggestions…"
+              ) : (
+                <DealMoreLabel
+                  micro={data.estimate.priceMicro * (count ?? data.estimate.cap)}
+                  count={count ?? data.estimate.cap}
+                />
+              )
+            }
+          />
         </div>
       </header>
 
@@ -520,49 +558,6 @@ function WritingMemberBody({
           </span>
         </Link>
       </div>
-    </div>
-  );
-}
-
-/** The "deal more" CTA — a real button in the HEADER row beside the cast
- *  count, not buried under N full-width member cards. It spends (a hand of
- *  suggestions, cost-plus) and then opens the idea page, so it says both BEFORE
- *  the tap, in the idea page's words (audit §3.7) — and it shows the ONE price
- *  it charges, nothing else's. */
-function MoreSuggestionsCard({
-  estimate,
-  busy,
-  onDeal,
-}: {
-  estimate: CreatorDealEstimateWire;
-  busy: boolean;
-  onDeal: () => void;
-}) {
-  return (
-    <div className="flex max-w-full shrink-0 items-start sm:justify-end">
-      <button
-        type="button"
-        disabled={busy}
-        onClick={onDeal}
-        className={cn(
-          "inline-flex items-center gap-2 rounded-full border border-remix/60 bg-remix/15 px-5 py-2.5 text-sm font-semibold text-remix shadow-[0_0_0_3px_hsl(var(--remix)/0.08)] transition-[background-color,border-color,box-shadow] pointer-coarse:min-h-11",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-remix/50",
-          busy ? "opacity-60" : "hover:border-remix hover:bg-remix/25 hover:shadow-[0_0_0_5px_hsl(var(--remix)/0.12)]",
-        )}
-      >
-        {busy ? (
-          <Loader2 className="size-4 animate-spin" aria-hidden />
-        ) : (
-          <Sparkles className="size-4" aria-hidden />
-        )}
-        <span className="text-left">
-          {busy ? (
-            "Writing suggestions…"
-          ) : (
-            <DealMoreLabel micro={estimate.priceMicro * estimate.cap} count={estimate.cap} />
-          )}
-        </span>
-      </button>
     </div>
   );
 }

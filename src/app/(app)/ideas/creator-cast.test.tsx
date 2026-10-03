@@ -384,6 +384,15 @@ describe("the cast page — cards grow in place", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
+  it("offers a labelled Edit idea door beside the sentence — not only the crumb", () => {
+    wireIdea([member()]);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    expect(screen.getByRole("link", { name: "Edit idea" })).toHaveAttribute(
+      "href",
+      `/ideas/${IDEA}/spark`,
+    );
+  });
+
   it("keeps the workbench as its own, honestly-labelled door", () => {
     const failedPortrait = { sections: { ...allDone(), portrait: { state: "failed", error: "generation_failed", at: 1 } } };
     wireIdea([member(failedPortrait)]);
@@ -620,6 +629,23 @@ describe("more suggestions on this idea", () => {
       "POST",
       `${IDEA_KEY}/deal`,
       undefined,
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it("deals the picked hand size, priced on the button, not the fixed cap", async () => {
+    wireReadyMaren();
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    fireEvent.click(screen.getByRole("radio", { name: "2" }));
+    const deal = screen.getByRole("button", { name: /2 more suggestions/ });
+    expect(deal).toHaveTextContent(usdRoughFromMicro(1_400 * 2));
+    fireEvent.click(deal);
+    await waitFor(() => expect(push).toHaveBeenCalledWith(`/ideas/${IDEA}`));
+    expect(apiSend).toHaveBeenCalledWith(
+      "POST",
+      `${IDEA_KEY}/deal`,
+      { count: 2 },
       expect.anything(),
       expect.anything(),
     );

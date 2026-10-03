@@ -43,6 +43,7 @@ import {
   CreatorNoticeView,
   CreatorPriceNote,
   DealMoreLabel,
+  MORE_COUNTS,
   RoughPrice,
   SuggestionDeal,
   creatorIdeaKey,
@@ -56,12 +57,6 @@ import {
  *  Tight, because the whole hand generates in parallel server-side: a slow poll
  *  is what made a parallel deal LOOK sequential. */
 const POLL_MS = 1_500;
-
-/** Per-press hand sizes for "More" — rendered as pills, filtered to the cap.
- *  A pick is LOCAL to this screen and rides the deal request as `{ count }`;
- *  it never writes the sticky settings cap (that stays the account ceiling the
- *  server clamps to). */
-const MORE_COUNTS = [1, 2, 4, 6, 8] as const;
 
 /** How many cast names the strip spells out before "and N more". */
 const CAST_NAMES_SHOWN = 3;
