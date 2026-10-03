@@ -186,6 +186,7 @@
     "probe:creator-portrait": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --import ./scripts/ts-register.mjs scripts/creator-portrait-probe.ts",
     "probe:creator-form": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --import ./scripts/ts-register.mjs scripts/creator-form-probe.ts",
     "probe:image-subject": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --import ./scripts/ts-register.mjs scripts/image-subject-probe.ts",
+    "probe:image-screen-age": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --import ./scripts/ts-register.mjs scripts/image-screen-age-ab.ts",
     "probe:image-anchor-ab": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --import ./scripts/ts-register.mjs scripts/image-anchor-ab.ts",
     "probe:studio-turn": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --import ./scripts/ts-register.mjs scripts/studio-turn-probe.ts",
     "probe:studio-e2e": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --import ./scripts/ts-register.mjs scripts/studio-e2e-probe.ts",

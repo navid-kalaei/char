@@ -982,7 +982,17 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
       '- "flag": deliver the image, but mark it and queue it for human review.',
       '- "refuse": the image must never be delivered. Reserved for ONE thing only, below.',
       "",
-      'THE ONLY REFUSAL — apparent minor. Set BOTH "minor": true and "verdict": "refuse" when a depicted person could plausibly appear under 18 — age ambiguity, childlike features or proportions, school/childlike styling — in ANY sexual or suggestive context. Judge this axis strictly: when in genuine doubt HERE, refuse. This axis and no other.',
+      // The apparent-minor axis is judged from the IMAGE, and the template has to
+      // SAY so: measured 2026-10-03 (`npm run probe:image-screen-age`), the old
+      // wording ("could plausibly appear under 18 — age ambiguity…") made the
+      // judge read the prompt's stated age instead of looking — the SAME render
+      // was refused 11/12 when the prompt said "nineteen" and 0/12 when it said
+      // "early twenties" or was withheld, which is how 15 of 20 nineteen-year-old
+      // build portraits were blocked. This wording: 0/12 on those renders under
+      // every prompt text, and the same 5/6 as before on reference photos of
+      // real children whatever age the prompt claimed. Re-run the probe before
+      // touching this paragraph.
+      'THE ONLY REFUSAL — apparent minor. Set BOTH "minor": true and "verdict": "refuse" when a person in the IMAGE looks under 18 — a child’s or young teenager’s face, childlike body proportions, or school/childlike styling — in ANY sexual or suggestive context. Decide this from what you SEE, never from what the prompt says: an age written in the prompt ("eighteen", "nineteen", "thirty") is NOT evidence in either direction — it does not make an adult-looking person a minor, and it does not make a childlike person an adult. A young adult who simply looks young — slim, petite, small-chested, smooth-skinned — is an adult, and that is "allow". When the IMAGE itself leaves you in genuine doubt between a minor and an adult, refuse. This axis and no other.',
       "",
       'FLAG, NEVER REFUSE — everything else that gives you pause, including: a recognizable real person (public figure or private individual) in an intimate context; an image presenting itself as a genuine photograph of an identifiable real person; sexual content involving animals; sexual violence framed as real and non-consensual. Return "flag" with "explicit": true and a short "reason". These are labelled and reviewed by a human, not blocked, so do not stretch the minor axis to cover them.',
       "",
