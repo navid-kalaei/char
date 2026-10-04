@@ -14,6 +14,10 @@ export const FAKE_STUDIO_DECLINE_MARKER = "FAKE_STUDIO_DECLINE";
 
 const CANNED_PROSE =
   "The lamp room smells of oil and salt as the storm rattles the glass, and Mara watches the dark water without blinking.";
+/** An opener must carry quoted dialogue (`openerField`, creator-schema.ts) —
+ *  plain CANNED_PROSE failed it, so every fake-seam build's opening and
+ *  greetings stages could only take their failure path. */
+const CANNED_OPENER = `${CANNED_PROSE} "You came out in this?" she asks, still not looking away.`;
 
 /**
  * Canned VALID outputs for the JSON-contract tasks the FLOW playground chains —
@@ -76,8 +80,8 @@ export const CANNED_FAKE_OUTPUTS: Partial<Record<LlmTask, (renderedUser: string)
     presence: { body: "tall, wind-bitten, salt in every seam", flirt_style: "she notices, and lets you see her notice", heat_voice: null },
   }),
   creator_build_profile: () => ({ description: CANNED_PROSE, personality: CANNED_PROSE }),
-  creator_build_opening: () => ({ story: CANNED_PROSE, firstMessage: CANNED_PROSE }),
-  creator_build_greetings: () => ({ alternateGreetings: [CANNED_PROSE, CANNED_PROSE] }),
+  creator_build_opening: () => ({ story: CANNED_PROSE, firstMessage: CANNED_OPENER }),
+  creator_build_greetings: () => ({ alternateGreetings: [CANNED_OPENER, CANNED_OPENER] }),
   creator_build_dialogue: () => ({
     messageExample:
       "<START>\n{{user}}: Do you ever get lonely out here?\n{{char}}: Lonely's just quiet with bad press.\n{{user}}: And the storms?\n{{char}}: The storms at least knock first.",
