@@ -39,7 +39,6 @@ import {
 } from "@/lib/characters/creator-schema";
 import {
   CREATOR_IDEAS_KEY,
-  CreatorCrumbs,
   CreatorNoticeView,
   CreatorPriceNote,
   DealMoreLabel,
@@ -326,10 +325,9 @@ export function CreatorSuggestions({
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Same shape as the cast page: crumbs, then the title row with its one
-          action at the right (an outline button, not a bare pencil link). */}
+      {/* Same shape as the cast page: the title row with its action at the
+          right (an outline button, not a bare pencil link). */}
       <header className="flex flex-col gap-2">
-        <CreatorCrumbs ideaRef={ideaRef} ideaText={idea?.text ?? ""} userName={userName} ideaIsPage />
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
           <h1 className="ph-no-capture min-w-0 flex-[1_1_320px] text-pretty text-[26px] font-bold leading-tight tracking-tight">
             {idea?.text ? (

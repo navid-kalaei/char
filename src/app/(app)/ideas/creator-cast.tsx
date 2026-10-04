@@ -47,7 +47,6 @@ import {
   type CreatorChargeState,
 } from "@/lib/characters/creator-schema";
 import {
-  CreatorCrumbs,
   CreatorNoticeView,
   DealMoreLabel,
   MORE_COUNTS,
@@ -186,63 +185,52 @@ export function CreatorCast({
   // card SHOWS, never where it sits.
   return (
     <div className="flex flex-col gap-5">
-      <header className="flex flex-col gap-2">
-        <CreatorCrumbs ideaRef={ideaRef} ideaText={data.idea.text} userName={viewer.personaName} />
-        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
-          <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-1">
-            <h1 className="text-[26px] font-bold leading-tight tracking-tight">
-              Your cast{" "}
-              <span className="font-normal tabular-nums text-muted-foreground">
-                · {data.idea.castCount}
-              </span>
-            </h1>
-            {/* The sentence and its edit door sit together: the idea crumb is a
-                link to the idea page, which nobody reads as "edit this". Same
-                destination and label as the idea page's own button. */}
-            <div className="flex items-start gap-2">
-              <span
-                title={data.idea.text || undefined}
-                className="ph-no-capture line-clamp-2 min-w-0 text-pretty text-sm leading-relaxed text-muted-foreground"
-              >
-                {data.idea.text ? (
-                  <IdeaSentence text={data.idea.text} userName={viewer.personaName} from />
+      {/* No breadcrumb: the subtitle IS the way up (it links to the idea), and
+          the sidebar owns the way to the index. The cards are the count. */}
+      <header className="flex flex-col gap-1">
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          <h1 className="text-[26px] font-bold leading-tight tracking-tight">Your cast</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Same size, icon and label as the idea page's own button. */}
+            <Link
+              href={creatorIdeaSparkUrl(ideaRef)}
+              className={cn(buttonVariants({ variant: "outline", size: "sm" }), "shrink-0 gap-1.5 pointer-coarse:h-11")}
+            >
+              <Pencil className="size-3.5" aria-hidden />
+              Edit idea
+            </Link>
+            {/* The idea page's split control: the picker sets only this press's
+                hand size, and the label prices exactly that hand (audit §3.7). */}
+            <SuggestionDeal
+              counts={MORE_COUNTS.filter((n) => n <= data.estimate.cap)}
+              value={count ?? data.estimate.cap}
+              onChange={setCount}
+              onPress={() => void dealMore()}
+              busy={busy}
+              pickerLabel="How many more suggestions"
+              label={
+                busy ? (
+                  "Writing suggestions…"
                 ) : (
-                  <em>from pure inspiration — no words</em>
-                )}
-              </span>
-              <Link
-                href={creatorIdeaSparkUrl(ideaRef)}
-                className={cn(
-                  buttonVariants({ variant: "outline", size: "sm" }),
-                  "-mt-0.5 h-7 shrink-0 gap-1.5 px-2 text-xs pointer-coarse:h-11 pointer-coarse:px-3",
-                )}
-              >
-                <Pencil className="size-3" aria-hidden />
-                Edit idea
-              </Link>
-            </div>
+                  <DealMoreLabel
+                    micro={data.estimate.priceMicro * (count ?? data.estimate.cap)}
+                    count={count ?? data.estimate.cap}
+                  />
+                )
+              }
+            />
           </div>
-          {/* The idea page's split control: the picker sets only this press's
-              hand size, and the label prices exactly that hand (audit §3.7). */}
-          <SuggestionDeal
-            counts={MORE_COUNTS.filter((n) => n <= data.estimate.cap)}
-            value={count ?? data.estimate.cap}
-            onChange={setCount}
-            onPress={() => void dealMore()}
-            busy={busy}
-            pickerLabel="How many more suggestions"
-            label={
-              busy ? (
-                "Writing suggestions…"
-              ) : (
-                <DealMoreLabel
-                  micro={data.estimate.priceMicro * (count ?? data.estimate.cap)}
-                  count={count ?? data.estimate.cap}
-                />
-              )
-            }
-          />
         </div>
+        <Link
+          href={creatorIdeaUrl(ideaRef)}
+          className="ph-no-capture w-fit text-pretty text-sm leading-relaxed text-muted-foreground underline-offset-[3px] hover:text-foreground hover:underline"
+        >
+          {data.idea.text ? (
+            <IdeaSentence text={data.idea.text} userName={viewer.personaName} from />
+          ) : (
+            <em>From pure inspiration — no words</em>
+          )}
+        </Link>
       </header>
 
       {data.cast.map((member) => (

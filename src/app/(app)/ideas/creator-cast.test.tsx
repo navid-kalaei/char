@@ -18,7 +18,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CreatorCast, IDLE_POLL_MS } from "./creator-cast";
-import { castMemberUrl, creatorIdeaUrl, creatorIdeasUrl } from "@/lib/app-urls";
+import { castMemberUrl, creatorIdeaUrl } from "@/lib/app-urls";
 import { ApiError } from "@/lib/api-client";
 import {
   CREATOR_BUILD_HOLD_MICRO,
@@ -540,16 +540,15 @@ describe("one failure block in one slot (audit B4/B6/B7)", () => {
 });
 
 describe("navigation + ONE poller (audit §3.6, §3.11, B11)", () => {
-  it("breadcrumbs up the URL tree: Ideas › the idea › Cast (current)", () => {
+  it("no breadcrumb: the idea subtitle is the one way up, and the title carries no count", () => {
     wireReadyMaren();
     render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
-    const crumbs = within(screen.getByRole("navigation", { name: "Breadcrumb" }));
-    expect(crumbs.getByRole("link", { name: "Ideas" })).toHaveAttribute("href", creatorIdeasUrl());
-    expect(crumbs.getByRole("link", { name: /melancholy lighthouse keeper/ })).toHaveAttribute(
+    expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/^Your cast$/);
+    expect(screen.getByRole("link", { name: /melancholy lighthouse keeper/ })).toHaveAttribute(
       "href",
       creatorIdeaUrl(IDEA),
     );
-    expect(crumbs.getByText("Cast")).toHaveAttribute("aria-current", "page");
     // The old back link LEFT the idea.
     expect(screen.queryByRole("link", { name: /new idea/i })).not.toBeInTheDocument();
   });
@@ -817,9 +816,9 @@ describe("the Ready card — a character card, not a chat teaser", () => {
       },
     };
     render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
-    // Subtitle + breadcrumb both resolve {{user}}; neither carries the literal.
+    // ONE copy (the subtitle — no breadcrumb repeating it), {{user}} resolved.
     const sentences = screen.getAllByText("a keeper stuck in an elevator with Nav");
-    expect(sentences.length).toBeGreaterThanOrEqual(2);
+    expect(sentences).toHaveLength(1);
     expect(screen.queryByText(/\{\{user\}\}/)).not.toBeInTheDocument();
     // The decoration lives in pseudo-elements (class), not in the text a
     // selection would copy — the `from “from “…””` idea came from copying it.

@@ -9,12 +9,10 @@
 // (insufficient balance, rate brake), red = the failure moment.
 
 import { z } from "zod";
-import Link from "next/link";
 import { Loader2, Sparkles } from "lucide-react";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { assertNever, cn } from "@/lib/utils";
 import { applyTemplating } from "@/lib/prompts/templating";
-import { creatorIdeaCastUrl, creatorIdeaUrl, creatorIdeasUrl } from "@/lib/app-urls";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import {
   creatorDealAcceptedWireSchema,
@@ -220,11 +218,6 @@ export function CreatorPriceNote({ estimate }: { estimate: CreatorDealEstimateWi
   );
 }
 
-/**
- * Where am I in the creator's URL tree — Ideas › “the idea” › Cast › member —
- * one vocabulary on every surface (audit §3.6). The last crumb is the current
- * page; every crumb before it is a real link built from app-urls.
- */
 /** An idea's sentence, templated for display: `{{user}}` → the resolved name
  *  (hygiene rule 3 — never the literal placeholder on a screen); `{{char}}`
  *  stays literal because an idea has no character yet. */
@@ -282,74 +275,6 @@ export function IdeaQuote({
     >
       {children}
     </span>
-  );
-}
-
-export function CreatorCrumbs({
-  ideaRef,
-  ideaText,
-  userName,
-  member,
-  ideaIsPage = false,
-}: {
-  ideaRef: string;
-  ideaText: string;
-  /** The resolved {{user}} for the idea crumb (see `IdeaSentence`). */
-  userName: string;
-  /** Set on the member sheet: Cast becomes a link and this is the page. */
-  member?: string;
-  /** Set on the idea page itself: the idea crumb is the current page and the
-   *  trail stops there (no Cast crumb — that surface is a door below). */
-  ideaIsPage?: boolean;
-}) {
-  const link = "rounded-sm hover:text-foreground hover:underline underline-offset-[3px] pointer-coarse:py-2.5";
-  const ideaLabel = ideaText ? <IdeaSentence text={ideaText} userName={userName} /> : <em>pure inspiration</em>;
-  return (
-    <nav aria-label="Breadcrumb" className="min-w-0 text-[12.5px] text-muted-foreground">
-      <ol className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-        <li>
-          <Link href={creatorIdeasUrl()} className={link}>
-            Ideas
-          </Link>
-        </li>
-        <li aria-hidden>›</li>
-        <li className="ph-no-capture min-w-0 max-w-[min(60vw,32ch)]">
-          {ideaIsPage ? (
-            <span aria-current="page" className="block truncate text-foreground">
-              {ideaLabel}
-            </span>
-          ) : (
-            <Link href={creatorIdeaUrl(ideaRef)} className={cn(link, "block truncate")}>
-              {ideaLabel}
-            </Link>
-          )}
-        </li>
-        {ideaIsPage ? null : (
-          <>
-        <li aria-hidden>›</li>
-        <li>
-          {member == null ? (
-            <span aria-current="page" className="text-foreground">
-              Cast
-            </span>
-          ) : (
-            <Link href={creatorIdeaCastUrl(ideaRef)} className={link}>
-              Cast
-            </Link>
-          )}
-        </li>
-        {member == null ? null : (
-          <>
-            <li aria-hidden>›</li>
-            <li aria-current="page" className="ph-no-capture min-w-0 truncate text-foreground">
-              {member}
-            </li>
-          </>
-        )}
-          </>
-        )}
-      </ol>
-    </nav>
   );
 }
 

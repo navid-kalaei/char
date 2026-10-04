@@ -29,7 +29,7 @@ import {
   type CreatorBuildSections,
   type CreatorChargeState,
 } from "@/lib/characters/creator-schema";
-import { CreatorCrumbs, CreatorNoticeView } from "./creator-states";
+import { CreatorNoticeView } from "./creator-states";
 import { useBuildSheet } from "./use-build-sheet";
 import { BuildIdentityBlock } from "./build-identity-block";
 import { BuildSectionCard, retryCostSentence } from "./build-section-card";
@@ -110,16 +110,14 @@ export function CreatorBuildPanel({
 
   return (
     <div className="flex flex-col gap-2">
-      {/* Where am I: one member of the idea's cast. The cast page is one click
-          up — the URL tree made real in the chrome. */}
-      <div className="px-1">
-        <CreatorCrumbs
-          ideaRef={ideaRef}
-          ideaText={detail.ideaText}
-          userName={userName}
-          member={c.name || "New character"}
-        />
-      </div>
+      {/* The way up: one member of the idea's cast, the cast page one click
+          away (a back link, not a breadcrumb — owner call 2026-10-03). */}
+      <Link
+        href={creatorIdeaCastUrl(ideaRef)}
+        className="w-fit rounded-sm px-1 text-[12.5px] text-muted-foreground underline-offset-[3px] hover:text-foreground hover:underline pointer-coarse:py-2.5"
+      >
+        ← Your cast
+      </Link>
 
       <div className="rounded-2xl border bg-card shadow-lg">
         {/* Progress line — plain language, zero pipeline vocabulary, and
