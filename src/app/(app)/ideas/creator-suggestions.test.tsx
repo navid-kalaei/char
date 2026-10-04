@@ -104,7 +104,7 @@ beforeEach(() => {
 describe("the bar counts your picks, honestly", () => {
   it("is disabled once every card is unpicked, and quotes no price", () => {
     wire([card("s1", "Maren"), card("s2", "Ilya")]);
-    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
+    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
     fireEvent.click(screen.getByText("Maren"));
     fireEvent.click(screen.getByText("Ilya"));
     expect(bar()).toBeDisabled();
@@ -118,7 +118,7 @@ describe("the bar counts your picks, honestly", () => {
   // exact, and this test pinned the absence of `~` on it.)
   it("quotes both prices in one money format", () => {
     wire([card("s1", "Maren"), card("s2", "Ilya")]);
-    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
+    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
     const hatch = screen.getByRole("button", { name: /create from my sentence/i });
     for (const el of [bar(), hatch]) {
       expect(el).not.toHaveTextContent(/est\.|✦/);
@@ -129,7 +129,7 @@ describe("the bar counts your picks, honestly", () => {
 
   it("names the character at one pick and prices one build", () => {
     wire([card("s1", "Maren"), card("s2", "Ilya")]);
-    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
+    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
     fireEvent.click(screen.getByText("Ilya")); // unpick one of the two
     expect(bar()).toBeEnabled();
     expect(bar()).toHaveTextContent(/Create Maren/);
@@ -138,7 +138,7 @@ describe("the bar counts your picks, honestly", () => {
 
   it("counts every dealt card by default and multiplies the price", () => {
     wire([card("s1", "Maren"), card("s2", "Ilya")]);
-    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
+    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
     expect(bar()).toHaveTextContent(/Create 2 characters/);
     expect(bar()).toHaveTextContent(usdRoughFromMicro(BUILD_PRICE * 2));
   });
@@ -150,7 +150,7 @@ describe("the bar counts your picks, honestly", () => {
     wire([card("s1", "Maren")]);
     const payload = responses[KEY]?.data as { estimate?: unknown };
     delete payload.estimate;
-    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
+    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
     expect(bar()).toHaveTextContent(/Create Maren/);
     expect(bar()).not.toHaveTextContent("$");
     expect(screen.getByRole("button", { name: /create from my sentence/i })).not.toHaveTextContent("$");
@@ -166,11 +166,11 @@ describe("the bar counts your picks, honestly", () => {
 describe("cards stream in", () => {
   it("shows one writing card for a deal it didn't start, and none once done", () => {
     wire([card("s1", "Maren")], { dealing: true });
-    const { rerender } = render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
+    const { rerender } = render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
     expect(screen.getAllByLabelText(/suggestion writing/i)).toHaveLength(1);
 
     wire([card("s1", "Maren"), card("s2", "Ilya")], { dealing: false });
-    rerender(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
+    rerender(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
     expect(screen.queryByLabelText(/suggestion writing/i)).not.toBeInTheDocument();
   });
 
@@ -179,19 +179,19 @@ describe("cards stream in", () => {
   it("holds a seat for every card of the hand it dealt, freeing each as one lands", async () => {
     wire([], { dealing: false });
     apiSend.mockResolvedValue({ deal: { id: "d1", cap: 6 }, estimate: {} });
-    const { rerender } = render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
+    const { rerender } = render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
     fireEvent.click(more());
 
     // All six seats are there from the tap — before the poll even reports dealing.
     await waitFor(() => expect(screen.getAllByLabelText(/suggestion writing/i)).toHaveLength(6));
 
     wire([card("s1", "Maren"), card("s2", "Ilya")], { dealing: true });
-    rerender(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
+    rerender(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
     expect(screen.getAllByLabelText(/suggestion writing/i)).toHaveLength(4);
 
     // Near-twins were dropped, so the hand ends short — the seats go with it.
     wire([card("s1", "Maren"), card("s2", "Ilya")], { dealing: false });
-    rerender(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
+    rerender(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
     expect(screen.queryByLabelText(/suggestion writing/i)).not.toBeInTheDocument();
   });
 
@@ -200,7 +200,7 @@ describe("cards stream in", () => {
   it("a count pill narrows the next hand, locally only", async () => {
     wire([card("s1", "Maren")]);
     apiSend.mockResolvedValue({ deal: { id: "d2", cap: 2 }, estimate: {} });
-    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
+    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
     fireEvent.click(screen.getByRole("radio", { name: "2" }));
     fireEvent.click(more());
 
@@ -214,7 +214,7 @@ describe("cards stream in", () => {
   it("the default press still deals the full cap, body-less", async () => {
     wire([]);
     apiSend.mockResolvedValue({ deal: { id: "d3", cap: 6 }, estimate: {} });
-    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
+    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
     fireEvent.click(more());
 
     await waitFor(() => expect(screen.getAllByLabelText(/suggestion writing/i)).toHaveLength(6));
@@ -229,14 +229,14 @@ describe("cards stream in", () => {
   it("says how much of the hand didn't land when seats end without cards", async () => {
     wire([card("s1", "Maren")]);
     apiSend.mockResolvedValue({ deal: { id: "d4", cap: 4 }, estimate: {} });
-    const { rerender } = render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
+    const { rerender } = render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
     fireEvent.click(more());
     await waitFor(() => expect(screen.getAllByLabelText(/suggestion writing/i)).toHaveLength(4));
 
     wire([card("s1", "Maren"), card("s2", "Ilya")], { dealing: true });
-    rerender(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
+    rerender(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
     wire([card("s1", "Maren"), card("s2", "Ilya")], { dealing: false });
-    rerender(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
+    rerender(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
 
     const note = await screen.findByRole("status");
     expect(note).toHaveTextContent(/3 of those suggestions didn’t land/);
@@ -248,13 +248,13 @@ describe("cards stream in", () => {
   it("says ADD CREDIT when the wallet — not the cards — cut the hand short", async () => {
     wire([card("s1", "Maren")]);
     apiSend.mockResolvedValue({ deal: { id: "d4b", cap: 4 }, estimate: {} });
-    const { rerender } = render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
+    const { rerender } = render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
     fireEvent.click(more());
     await waitFor(() => expect(screen.getAllByLabelText(/suggestion writing/i)).toHaveLength(4));
     wire([card("s1", "Maren"), card("s2", "Ilya")], { dealing: true });
-    rerender(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
+    rerender(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
     wire([card("s1", "Maren"), card("s2", "Ilya")], { dealing: false, lastDealFailure: "insufficient_balance" });
-    rerender(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
+    rerender(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
     const note = await screen.findByRole("status");
     expect(note).toHaveTextContent(/3 of those suggestions didn’t land/);
     expect(note).toHaveTextContent(/add credit/i);
@@ -262,21 +262,21 @@ describe("cards stream in", () => {
 
   it("links to the idea's cast once it has one (audit §3.6)", () => {
     wire([card("s1", "Maren")], { castCount: 2 });
-    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
+    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
     expect(screen.getByRole("link", { name: /Cast · 2/ })).toHaveAttribute("href", `/ideas/${IDEA_REF}/cast`);
   });
 
   it("says so plainly when NONE of the hand landed", async () => {
     wire([card("s1", "Maren")]);
     apiSend.mockResolvedValue({ deal: { id: "d5", cap: 2 }, estimate: {} });
-    const { rerender } = render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
+    const { rerender } = render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
     fireEvent.click(more());
     await waitFor(() => expect(screen.getAllByLabelText(/suggestion writing/i)).toHaveLength(2));
 
     wire([card("s1", "Maren")], { dealing: true });
-    rerender(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
+    rerender(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
     wire([card("s1", "Maren")], { dealing: false });
-    rerender(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
+    rerender(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
 
     expect(await screen.findByRole("status")).toHaveTextContent(/None of those suggestions landed/);
     // And the card that was already there never moved.
@@ -288,7 +288,7 @@ describe("cards stream in", () => {
   // inverted set), so a card that lands later is still picked by default.
   it("Drop all unpicks the deck; Keep all restores it", () => {
     wire([card("s1", "Maren"), card("s2", "Ilya"), card("s3", "Edda")]);
-    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
+    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
     expect(screen.getByText(/3 of 3 picked/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /drop all/i }));
     expect(screen.getByText(/0 of 3 picked/)).toBeInTheDocument();
@@ -302,13 +302,13 @@ describe("cards stream in", () => {
 
   it("picks a card that lands mid-deal, and keeps an unpick unpicked", () => {
     wire([card("s1", "Maren")], { dealing: true });
-    const { rerender } = render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
+    const { rerender } = render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
     fireEvent.click(screen.getByText("Maren")); // deliberately out
     expect(bar()).toBeDisabled();
 
     // The poll returns a bigger hand — the new card is in, the unpick stands.
     wire([card("s1", "Maren"), card("s2", "Ilya")], { dealing: false });
-    rerender(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
+    rerender(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
     expect(bar()).toHaveTextContent(/Create Ilya/);
     expect(bar()).toHaveTextContent(usdRoughFromMicro(BUILD_PRICE));
   });
@@ -322,7 +322,7 @@ describe("committing to a build", () => {
         ? Promise.resolve({ members: [{ memberRef: "mbr-1" }], estimate: {} })
         : Promise.resolve({}),
     );
-    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
+    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
     fireEvent.click(screen.getByText("Ilya")); // unpick the two we don't want
     fireEvent.click(screen.getByText("Edda"));
     fireEvent.click(bar());
@@ -346,7 +346,7 @@ describe("committing to a build", () => {
         ? Promise.resolve({ members: [{ memberRef: "mbr-raw" }], estimate: {} })
         : Promise.resolve({}),
     );
-    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
+    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
     const hatch = screen.getByRole("button", { name: /create from my sentence/i });
     expect(hatch).toHaveTextContent(/^Create from my sentence/);
     expect(hatch).not.toHaveTextContent("←");
@@ -366,7 +366,7 @@ describe("committing to a build", () => {
     const { ApiError } = await import("@/lib/api-client");
     wire([card("s1", "Maren")]);
     apiSend.mockRejectedValue(new ApiError(402, "Add credit to build characters."));
-    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
+    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
     fireEvent.click(bar());
 
     const notice = await screen.findByText(/nothing was charged/i);
@@ -390,7 +390,7 @@ describe("committing to a build", () => {
 describe("an empty deck changes costume instead of disabling the bar", () => {
   it("all built: no Build bar, the title says so, the cast is the way forward", () => {
     wire([card("s1", "Maren", "picked")], { castCount: 1 });
-    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
+    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
     expect(screen.queryByRole("button", { name: /^create(?! from)/i })).toBeNull();
     // The h1 is the IDEA (the page's hero); the deck's state is the section title.
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/melancholy lighthouse keeper/);
@@ -416,7 +416,7 @@ describe("an empty deck changes costume instead of disabling the bar", () => {
 
   it("never dealt: no bar, no cast door, the as-written build still offered", () => {
     wire([]);
-    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
+    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
     expect(screen.queryByRole("button", { name: /^create(?! from)/i })).toBeNull();
     expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(/no suggestions on this idea yet/i);
     expect(screen.queryByRole("link", { name: /cast ·/i })).toBeNull();
@@ -425,8 +425,59 @@ describe("an empty deck changes costume instead of disabling the bar", () => {
 
   it("a deal in flight is not an empty deck — the placeholder and the bar stay", () => {
     wire([], { dealing: true });
-    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" />);
+    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
     expect(screen.getByLabelText("suggestion writing")).toBeInTheDocument();
     expect(bar()).toBeDisabled();
+  });
+});
+
+describe("create directly — the cast page's same mode menu", () => {
+  it("prices both charges, deals with autoBuild, and lands on the cast page", async () => {
+    wire([card("s1", "Maren")]);
+    apiSend.mockResolvedValue({ deal: { cap: 6 } });
+    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild />);
+    const create = screen.getByRole("button", { name: /^create 6 more/i });
+    expect(create).toHaveTextContent(usdRoughFromMicro((PRICE + BUILD_PRICE) * 6));
+    fireEvent.click(create);
+    await waitFor(() => expect(push).toHaveBeenCalledWith(`/ideas/${IDEA_REF}/cast`));
+    expect(apiSend).toHaveBeenCalledWith("POST", `${KEY}/deal`, { autoBuild: true }, expect.anything(), expect.anything());
+  });
+
+  it("a 402 quotes the whole-press requirement and stays put", async () => {
+    wire([card("s1", "Maren")]);
+    const { ApiError } = await import("@/lib/api-client");
+    apiSend.mockRejectedValue(new ApiError(402, "Add credit to create characters.", undefined, { requiredMicro: 300_000 }));
+    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild />);
+    fireEvent.click(screen.getByRole("radio", { name: "2" }));
+    fireEvent.click(screen.getByRole("button", { name: /^create 2 more/i }));
+    await waitFor(() => expect(screen.getByText(/2 characters need/i)).toHaveTextContent(usdFromMicro(300_000)));
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("waits while a hand is still landing (a press would 409)", () => {
+    wire([], { dealing: true });
+    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild />);
+    expect(screen.getByRole("button", { name: /^create 6 more/i })).toBeDisabled();
+  });
+
+  it("the empty deck's copy follows the mode — never promises picking on a Create press", () => {
+    wire([card("s1", "Maren", "picked")]);
+    const { rerender } = render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild />);
+    expect(screen.getByText(/create more to grow the cast/i)).toBeInTheDocument();
+    expect(screen.queryByText(/get more suggestions/i)).toBeNull();
+    wire([]);
+    rerender(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild />);
+    expect(screen.getByText(/create characters straight from this idea/i)).toBeInTheDocument();
+    expect(screen.queryByText(/suggestions to pick from/i)).toBeNull();
+  });
+
+  it("switching the mode remembers it", async () => {
+    wire([card("s1", "Maren")]);
+    apiSend.mockResolvedValue(undefined);
+    render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
+    fireEvent.keyDown(screen.getByRole("button", { name: /choose what this button does/i }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: /create directly/i }));
+    expect(apiSend).toHaveBeenCalledWith("PUT", SETTINGS_API, { creatorAutoBuild: true });
+    expect(screen.getByRole("button", { name: /^create 6 more/i })).toBeInTheDocument();
   });
 });

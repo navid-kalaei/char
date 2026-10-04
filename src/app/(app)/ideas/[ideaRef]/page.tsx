@@ -3,6 +3,7 @@ import { accountDisplayName, requireUserId } from "@/lib/auth/current-user";
 import { listPersonas } from "@/lib/personas/personas";
 import { resolveUserName } from "@/lib/prompts/speaker-names";
 import { resolveIdeaRef } from "@/lib/characters/creator-store";
+import { readSettings } from "@/lib/settings/settings";
 import { CreatorSuggestions } from "../creator-suggestions";
 import { CreatorChrome } from "@/app/(app)/characters/creator-chrome";
 
@@ -20,10 +21,11 @@ export const dynamic = "force-dynamic";
 export default async function IdeaPage(props: { params: Promise<{ ideaRef: string }> }) {
   const ideaRef = decodeURIComponent((await props.params).ideaRef);
   const userId = await requireUserId();
-  const [resolved, personas, accountName] = await Promise.all([
+  const [resolved, personas, accountName, settings] = await Promise.all([
     resolveIdeaRef(userId, ideaRef),
     listPersonas(userId),
     accountDisplayName(userId),
+    readSettings(userId),
   ]);
   if (!resolved) notFound();
   // {{user}} for the idea's sentence — resolved HERE like every other creator
@@ -34,7 +36,7 @@ export default async function IdeaPage(props: { params: Promise<{ ideaRef: strin
   );
   return (
     <CreatorChrome wide>
-      <CreatorSuggestions ideaRef={resolved.shortId} userName={userName} />
+      <CreatorSuggestions ideaRef={resolved.shortId} userName={userName} autoBuild={settings.creatorAutoBuild} />
     </CreatorChrome>
   );
 }

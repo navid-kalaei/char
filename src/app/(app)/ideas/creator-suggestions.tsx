@@ -28,7 +28,7 @@ import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { creatorIdeaCastUrl, creatorIdeaSparkUrl, creatorIdeasUrl } from "@/lib/app-urls";
 import { cn } from "@/lib/utils";
-import { ideaCastApi, ideaDealApi, suggestionSkipApi } from "@/lib/api-urls";
+import { SETTINGS_API, ideaCastApi, ideaDealApi, suggestionSkipApi } from "@/lib/api-urls";
 import {
   creatorBuildAcceptedWireSchema,
   creatorDealAcceptedWireSchema,
@@ -41,11 +41,14 @@ import {
   CREATOR_IDEAS_KEY,
   CreatorNoticeView,
   CreatorPriceNote,
+  CreateMoreLabel,
+  DealModeMenu,
   DealMoreLabel,
   MORE_COUNTS,
   RoughPrice,
   SuggestionDeal,
   creatorIdeaKey,
+  dealIdea,
   creatorNotice,
   type CreatorNotice,
   requiredMicroOf,
@@ -89,13 +92,24 @@ function shortfallSentence(s: { missing: number; of: number }, failure: string |
 export function CreatorSuggestions({
   ideaRef,
   userName,
+  autoBuild: savedAutoBuild,
 }: {
   ideaRef: string;
+  /** The deal button's remembered mode (settings `creatorAutoBuild`), server-read. */
+  autoBuild: boolean;
   /** The resolved {{user}} (`resolveUserName`, on the server page) for the
    *  idea's sentence — REQUIRED so no surface prints the placeholder. */
   userName: string;
 }) {
   const router = useRouter();
+  // The cast page's and Spark's same menu and setting: deal to PICK here, or
+  // deal and BUILD every card on the cast page. A lost save only forgets a
+  // default — every press sends its mode explicitly.
+  const [autoBuild, setAutoBuild] = useState(savedAutoBuild);
+  const chooseMode = (next: boolean) => {
+    setAutoBuild(next);
+    void apiSend("PUT", SETTINGS_API, { creatorAutoBuild: next }).catch(() => {});
+  };
   // Selection is stored INVERTED: every dealt card is picked by default (cards
   // that stream in later included, with no seeding effect), and this holds only
   // the ones the user deliberately unpicked.
@@ -193,7 +207,28 @@ export function CreatorSuggestions({
     });
   }
 
+  /** Create directly: deal and build every card, then follow them to the cast
+   *  page where they grow — nothing lands here to pick. */
+  async function createMore() {
+    if (busy) return;
+    setBusy(true);
+    setNotice(null);
+    const n = count ?? estimate?.cap ?? 1;
+    try {
+      await withAbort((signal) => dealIdea(ideaRef, signal, count ?? undefined, true));
+      void globalMutate(CREATOR_IDEAS_KEY);
+      router.push(creatorIdeaCastUrl(ideaRef));
+    } catch (err) {
+      // All-or-nothing: requiredMicro is the TOTAL, shared out per character
+      // (the cast page's same mapping).
+      setNotice(creatorNotice(err, { count: n, priceMicro: Math.ceil(requiredMicroOf(err, 0) / n), noun: "character" }));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function dealMore() {
+    if (autoBuild) return createMore();
     if (busy) return;
     setBusy(true);
     setNotice(null);
@@ -302,9 +337,20 @@ export function CreatorSuggestions({
       onChange={setCount}
       onPress={() => void dealMore()}
       busy={busy}
-      disabled={dealMicro == null}
-      pickerLabel="How many more suggestions"
-      label={busy ? "Writing suggestions…" : <DealMoreLabel micro={dealMicro} count={handSize ?? undefined} />}
+      // A Create press while a hand is still landing would 409 — the button
+      // waits for the cards it already asked for.
+      disabled={dealMicro == null || (autoBuild && dealing)}
+      pickerLabel={autoBuild ? "How many more characters" : "How many more suggestions"}
+      menu={<DealModeMenu autoBuild={autoBuild} onChange={chooseMode} disabled={busy} />}
+      label={
+        busy ? (
+          autoBuild ? "Starting…" : "Writing suggestions…"
+        ) : autoBuild && estimate && handSize != null ? (
+          <CreateMoreLabel estimate={estimate} count={handSize} />
+        ) : (
+          <DealMoreLabel micro={dealMicro} count={handSize ?? undefined} />
+        )
+      }
     />
   );
 
@@ -361,6 +407,7 @@ export function CreatorSuggestions({
       {deckEmpty ? (
         <EmptyDeck
           built={built}
+          autoBuild={autoBuild}
           estimate={estimate}
           busy={busy}
           dealControl={dealControl}
@@ -578,12 +625,15 @@ function CastStrip({
  */
 function EmptyDeck({
   built,
+  autoBuild,
   estimate,
   busy,
   dealControl,
   onBuildAsWritten,
 }: {
   built: number;
+  /** The deal control's mode — the copy says what ITS press does. */
+  autoBuild: boolean;
   estimate: CreatorDealEstimateWire | undefined;
   busy: boolean;
   dealControl: React.ReactNode;
@@ -603,8 +653,10 @@ function EmptyDeck({
         </h2>
         <p className="text-pretty text-sm leading-relaxed text-muted-foreground">
           {built > 0
-            ? `${built.toLocaleString("en-US")} ${built === 1 ? "character was" : "characters were"} created from this idea. Get more suggestions to meet someone new.`
-            : "Get a few suggestions to pick from, or create a character straight from your sentence."}
+            ? `${built.toLocaleString("en-US")} ${built === 1 ? "character was" : "characters were"} created from this idea. ${autoBuild ? "Create more to grow the cast." : "Get more suggestions to meet someone new."}`
+            : autoBuild
+              ? "Create characters straight from this idea, or one from your sentence as written."
+              : "Get a few suggestions to pick from, or create a character straight from your sentence."}
         </p>
       </div>
       {dealControl}
