@@ -23,7 +23,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ChevronDown, Loader2, Pencil } from "lucide-react";
+import { ChevronDown, Loader2, Pencil, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { buttonVariants } from "@/components/ui/button";
@@ -41,7 +41,13 @@ import {
   buildRunningPhrase,
   buildStageWord,
 } from "@/components/creator/build-stage-strip";
-import { castMemberUrl, creatorIdeaSparkUrl, creatorIdeaUrl, creatorIdeasUrl } from "@/lib/app-urls";
+import {
+  IDEA_NEW_PATH,
+  castMemberUrl,
+  creatorIdeaSparkUrl,
+  creatorIdeaUrl,
+  creatorIdeasUrl,
+} from "@/lib/app-urls";
 import { SETTINGS_API, ideaWatchApi } from "@/lib/api-urls";
 import { setActivity } from "@/lib/analytics/analytics-client";
 import { cn } from "@/lib/utils";
@@ -310,6 +316,22 @@ export function CreatorCast({
       ))}
 
       {data.autoDealing ? <ArrivingCharacters /> : null}
+
+      {/* The finish line's way onward: a DIFFERENT idea. Below the cast, not in
+          the header — up there it would compete with More, the page's one
+          primary action, and "start over" is decided after the cards, not
+          before them. */}
+      <footer className="flex flex-col items-center gap-2 border-t pt-6 text-center">
+        <p className="text-sm text-muted-foreground">Want someone completely different?</p>
+        <Link
+          href={IDEA_NEW_PATH}
+          data-attr="cast:new-idea"
+          className={cn(buttonVariants({ variant: "outline", size: "sm" }), "gap-1.5 pointer-coarse:h-11")}
+        >
+          <Plus className="size-4" aria-hidden />
+          New idea
+        </Link>
+      </footer>
     </div>
   );
 }

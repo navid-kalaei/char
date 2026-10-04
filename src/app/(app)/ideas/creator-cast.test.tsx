@@ -18,7 +18,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CreatorCast, IDLE_POLL_MS } from "./creator-cast";
-import { castMemberUrl, creatorIdeaUrl } from "@/lib/app-urls";
+import { IDEA_NEW_PATH, castMemberUrl, creatorIdeaUrl } from "@/lib/app-urls";
 import { ApiError } from "@/lib/api-client";
 import {
   CREATOR_BUILD_HOLD_MICRO,
@@ -549,8 +549,17 @@ describe("navigation + ONE poller (audit §3.6, §3.11, B11)", () => {
       "href",
       creatorIdeaUrl(IDEA),
     );
-    // The old back link LEFT the idea.
-    expect(screen.queryByRole("link", { name: /new idea/i })).not.toBeInTheDocument();
+    // The old back link LEFT the idea — the header still has no way out of it.
+    expect(within(screen.getByRole("banner")).queryByRole("link", { name: /new idea/i })).not.toBeInTheDocument();
+  });
+
+  it("offers a NEW idea once, below the cast — never in the header beside More", () => {
+    wireReadyMaren();
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
+    const links = screen.getAllByRole("link", { name: /new idea/i });
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute("href", IDEA_NEW_PATH);
+    expect(links[0]?.closest("footer")).not.toBeNull();
   });
 
   it("a load failure offers the idea and the index — not only a NEW idea", () => {
