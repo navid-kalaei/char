@@ -13,20 +13,10 @@ import {
   secretFlags,
   type AppSettings,
 } from "@/lib/settings/settings";
-import { AppSettingsSchema, ConnectionSchema } from "@/lib/settings/settings-schema";
+import { SettingsPatchSchema } from "@/lib/settings/settings-schema";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-// A settings save is a PARTIAL update — every top-level key optional, and the
-// nested `connection` ALSO deep-partial (NOT the full ConnectionSchema, whose
-// per-field `.default()`s would otherwise resurrect dropped fields and let a
-// single changed knob silently reset the user's saved model/source/proxy via the
-// merge in writeSettings). Unknown keys are stripped; a wrong-TYPED value 400s at
-// the edge instead of throwing a 500 deep inside writeSettings' parseOrThrow.
-const PutSchema = AppSettingsSchema.partial().extend({
-  connection: ConnectionSchema.partial().optional(),
-});
 
 /**
  * Per-user settings, with the admin-only keys split out to the instance-wide
@@ -66,7 +56,7 @@ export async function PUT(req: Request) {
   const who = await requireUser();
   if (!who) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (who === "minor") return ageRestrictedResponse();
-  const parsed = await readJsonBody(req, PutSchema);
+  const parsed = await readJsonBody(req, SettingsPatchSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   const body = parsed.data as Partial<AppSettings>;
   // Admin-only keys never enter the per-user file; admins route them to the

@@ -203,6 +203,11 @@ export const AppSettingsSchema = z.object({
   creatorMaxSuggestions: z
     .union([z.literal(4), z.literal(6), z.literal(8)])
     .default(DEFAULT_SUGGESTION_CAP),
+  // The cast page's "More" button mode, remembered as last used: false =
+  // "Suggest first" (deal, then pick on the idea page), true = "Create
+  // directly" (deal and build every card, no picking). Only a UI default —
+  // the deal route takes the mode explicitly per press, never from here.
+  creatorAutoBuild: z.boolean().default(false),
   trimIncompleteSentences: z.boolean().default(true),
   collapseNewlines: z.boolean().default(false),
   namesAsStopStrings: z.boolean().default(true),
@@ -270,3 +275,28 @@ export type AppSettings = z.infer<typeof AppSettingsSchema>;
 // Defaults are the schema applied to an empty object — single source of truth.
 export const DEFAULT_CONNECTION: ConnectionSettings = ConnectionSchema.parse({});
 export const DEFAULT_SETTINGS: AppSettings = AppSettingsSchema.parse({});
+
+/** Every field optional with its `.default()` REMOVED — what a partial patch
+ *  must be. Zod 4's `.partial()` does NOT do this: an optional field wrapping a
+ *  default still parses an ABSENT key to the default, so
+ *  `AppSettingsSchema.partial().parse({ creatorAutoBuild: true })` returned
+ *  the whole settings doc at defaults, and the merge in writeSettings reset
+ *  every saved setting — task bindings, favourites, the creator cap — on each
+ *  one-knob save (Spark's cap pill, the studio pills, the cast mode menu). */
+function patchShape<T extends z.ZodRawShape>(shape: T) {
+  const out: Record<string, z.ZodType> = {};
+  for (const [key, field] of Object.entries(shape)) {
+    out[key] = z.optional(field instanceof z.ZodDefault ? field.unwrap() : field);
+  }
+  // The loop above builds exactly this mapping; TS can't follow a key-mapped
+  // Object.entries, so the shape's type is stated once here.
+  return out as { [K in keyof T]: z.ZodOptional<T[K] extends z.ZodDefault<infer I> ? I : T[K]> };
+}
+
+/** PUT /api/settings — a PARTIAL update. Absent keys stay absent (so the merge
+ *  keeps the saved value), and the nested `connection` is a partial too, so one
+ *  changed knob can't resurrect defaults over the saved model/source/proxy.
+ *  Unknown keys are stripped; a wrong-typed value fails the parse. */
+export const SettingsPatchSchema = z.object(patchShape(AppSettingsSchema.shape)).extend({
+  connection: z.object(patchShape(ConnectionSchema.shape)).optional(),
+});

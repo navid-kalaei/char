@@ -96,6 +96,11 @@ noise; fix the code, don't disable the rule (a genuine exception uses a scoped
    name to the model verbatim. Drift guard: `prompts/speaker-names.test.ts`.
 4. **zod `safeParse` at EVERY external boundary** — not just request bodies:
    stored JSONB, provider/API responses, `localStorage`. Never `as T` a raw shape.
+   **A PATCH body is never `Schema.partial()` over fields with `.default()`** — Zod 4
+   still applies the default to an ABSENT key, so a one-knob save parses to the
+   whole doc at defaults and the merge resets everything (it reset every user's
+   settings on each pill tap until 2026-10-03). Strip defaults first, the way
+   `SettingsPatchSchema` (`settings-schema.ts`) does.
 5. **Closed sets are discriminated unions / derived types, not parallel string
    lists** compared with `===` (`ProviderDef` → derived `Source`). One list.
 6. **Isolation is a data-layer property.** Every read/mutation of user data is
