@@ -21,6 +21,10 @@ import { chromium, request, type APIRequestContext, type Browser } from "@playwr
 import pg from "pg";
 
 import { numEnv } from "../../src/lib/env-flags.ts";
+// Preloaded for its `@/` imports: Playwright maps tsconfig paths only while it
+// loads this file, so warmUp's later `import("./crawl.urls.ts")` (which reaches
+// this module) would fail to resolve them. Cached here, it never has to.
+import "../../src/lib/community/urls.ts";
 import { totp } from "../../scripts/totp.mjs";
 import { readManifest } from "../../scripts/lib/visual-manifest.ts";
 import { visualStripeWebhookSecret } from "../../scripts/lib/visual-flow.ts";
