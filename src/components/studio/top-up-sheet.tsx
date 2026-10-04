@@ -495,10 +495,13 @@ function CardForm({
           screen, and the Element sliding under the border says "scroll". It
           can't be the Modal's `footer` — that sits outside <Elements>, and
           submit needs useStripe(). The -mx-5/-mb-4 bleed matches the body's
-          px-5/py-4 so the bar spans the sheet edge to edge. */}
+          px-5/py-4 so the bar spans the sheet edge to edge, and -bottom-4
+          pins it over the body's bottom padding: at bottom-0 a 16px strip of
+          the live Element showed scrolling past under the bar (the harness
+          stub's empty Element hid it). */}
       <div
         data-testid="topup-card-actions"
-        className="sticky bottom-0 -mx-5 -mb-4 flex flex-col gap-3 border-t bg-card px-5 pb-4 pt-3"
+        className="sticky -bottom-4 -mx-5 -mb-4 flex flex-col gap-3 border-t bg-card px-5 pb-4 pt-3"
       >
         {error ? (
           <p role="alert" className="text-xs text-destructive">
