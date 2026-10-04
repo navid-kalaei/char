@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CreatorSpark } from "./creator-spark";
 import { usdFromMicro, usdRoughFromMicro } from "@/components/images/price";
 import { ApiError } from "@/lib/api-client";
-import { IDEAS_API, ideaCastApi } from "@/lib/api-urls";
+import { IDEAS_API, SETTINGS_API, ideaDealApi } from "@/lib/api-urls";
 import { creatorIdeaCastUrl } from "@/lib/app-urls";
 import { START_FROM_IDEA_KEY } from "@/lib/start-from-idea";
 
@@ -46,9 +46,9 @@ function shelfLoaded(cap: 4 | 6 | 8, rest: Record<string, unknown> = {}) {
 
 const BUILD_PRICE = 34_000; // the ESTIMATE the button shows
 const BUILD_MAX = 120_000; // the hold — what a 402 quotes
-// The two paid buttons. Create's label follows the box ("this" / "a surprise").
-const create = () => screen.getByRole("button", { name: /^or create /i });
+// The ONE paid button; its label follows the mode menu.
 const suggest = () => screen.getByRole("button", { name: /suggestions first/i });
+const createDirectly = () => screen.getByRole("button", { name: /^create \d+ characters/i });
 
 beforeEach(() => {
   responses = {};
@@ -60,7 +60,7 @@ describe("Start from this idea: the one-shot handoff seeds the box", () => {
   it("prefills the stashed sentence ONCE (cleared on read) and a keystroke still wins", () => {
     shelfLoaded(4);
     sessionStorage.setItem(START_FROM_IDEA_KEY, "a ranger who bands {{user}}'s birds");
-    const { unmount } = render(<CreatorSpark editRef={null} />);
+    const { unmount } = render(<CreatorSpark editRef={null} autoBuild={false} />);
     const box = screen.getByRole("textbox");
     expect(box).toHaveValue("a ranger who bands {{user}}'s birds");
     expect(sessionStorage.getItem(START_FROM_IDEA_KEY)).toBeNull();
@@ -68,27 +68,25 @@ describe("Start from this idea: the one-shot handoff seeds the box", () => {
     expect(box).toHaveValue("a ranger who bands gulls");
     unmount();
     // A later visit starts blank — the handoff was about the arrival.
-    render(<CreatorSpark editRef={null} />);
+    render(<CreatorSpark editRef={null} autoBuild={false} />);
     expect(screen.getByRole("textbox")).toHaveValue("");
   });
 });
 
 describe("the cap pills never guess the setting", () => {
   it("checks NO pill while the shelf read is still in flight", () => {
-    render(<CreatorSpark editRef={null} />);
+    render(<CreatorSpark editRef={null} autoBuild={false} />);
     for (const pill of screen.getAllByRole("radio")) {
       expect(pill).toHaveAttribute("aria-checked", "false");
     }
-    // Both paid buttons are equally honest: no price, not pressable.
-    for (const button of [create(), suggest()]) {
-      expect(button).toBeDisabled();
-      expect(button).not.toHaveTextContent("$");
-    }
+    // The paid button is honest: no price, not pressable.
+    expect(suggest()).toBeDisabled();
+    expect(suggest()).not.toHaveTextContent("$");
   });
 
   it("checks the SERVER's cap once the estimate lands, not the default", () => {
     shelfLoaded(4);
-    render(<CreatorSpark editRef={null} />);
+    render(<CreatorSpark editRef={null} autoBuild={false} />);
     expect(screen.getByRole("radio", { name: "4" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByRole("radio", { name: "6" })).toHaveAttribute("aria-checked", "false");
   });
@@ -125,7 +123,7 @@ describe("Try: shows real ideas, the static pool only as padding", () => {
       ideas: [ideaRow("my own lighthouse keeper"), ideaRow("")],
       examples: ["{{user}}'s flower-shop villain", "my own lighthouse keeper"],
     });
-    render(<CreatorSpark editRef={null} />);
+    render(<CreatorSpark editRef={null} autoBuild={false} />);
     // Own first, the blank shelf row skipped, the duplicate collapsed, nothing
     // static — and {{user}} shown LITERALLY, as stored (owner decision 2026-09-26).
     expect(chips()).toEqual(["my own lighthouse keeper", "{{user}}'s flower-shop villain"]);
@@ -141,7 +139,7 @@ describe("Try: shows real ideas, the static pool only as padding", () => {
       ideas: [ideaRow("my own lighthouse keeper")],
       examples: ["{{user}}'s flower-shop villain", "the ship's AI that lies for {{user}}"],
     });
-    render(<CreatorSpark editRef={null} />);
+    render(<CreatorSpark editRef={null} autoBuild={false} />);
     expect(screen.getByRole("textbox", { name: /your idea/i })).toHaveAttribute(
       "placeholder",
       "the ship's AI that lies for {{user}} — or leave it blank and we'll surprise you",
@@ -150,7 +148,7 @@ describe("Try: shows real ideas, the static pool only as padding", () => {
 
   it("pads from the static pool while fewer than two real sentences exist", () => {
     shelfLoaded(4, { ideas: [ideaRow("my only idea")], examples: [] });
-    render(<CreatorSpark editRef={null} />);
+    render(<CreatorSpark editRef={null} autoBuild={false} />);
     const shown = chips();
     expect(shown).toHaveLength(2);
     expect(shown[0]).toBe("my only idea");
@@ -161,7 +159,7 @@ describe("Try: shows real ideas, the static pool only as padding", () => {
 describe("the two doors and the one money line", () => {
   it("offers the blank editor as a button-styled peer link, not a footnote", () => {
     shelfLoaded(4);
-    render(<CreatorSpark editRef={null} />);
+    render(<CreatorSpark editRef={null} autoBuild={false} />);
     const door = screen.getByRole("link", { name: /write it yourself/i });
     expect(door).toHaveAttribute("href", "/characters/new");
     // A real outline button (not an underlined text link), but NOT a third
@@ -171,76 +169,65 @@ describe("the two doors and the one money line", () => {
     expect(screen.queryByText(/skip AI/i)).toBeNull();
   });
 
-  // Owner report 2026-09-18: two prices side by side with no reason given. Each
-  // button says what it buys, and ONE sentence says why they differ.
-  it("prices both buttons and explains the difference exactly once", () => {
+  it("prices the button and explains the money exactly once", () => {
     shelfLoaded(4);
-    render(<CreatorSpark editRef={null} />);
-    // Both doors are cost-plus (builds since 2026-09-23) ⇒ both quote an
-    // ESTIMATE: the rough figure, and only that marker.
-    expect(create()).toHaveTextContent(`Or create a surprise character ${usdRoughFromMicro(BUILD_PRICE)} →`);
+    render(<CreatorSpark editRef={null} autoBuild={false} />);
     expect(suggest()).toHaveTextContent(`4 suggestions first · ${usdRoughFromMicro(2_100 * 4)}`);
-    for (const button of [create(), suggest()]) expect(button).not.toHaveTextContent(/✦|est\./);
+    expect(suggest()).not.toHaveTextContent(/✦|est\./);
+    expect(screen.queryByRole("button", { name: /^or create /i })).toBeNull();
     expect(screen.getAllByText(/suggestions are short pitches/i)).toHaveLength(1);
-    expect(screen.queryByText(/charged per suggestion dealt/i)).toBeNull();
-  });
-
-  it("names the character once a sentence is typed", () => {
-    shelfLoaded(4);
-    render(<CreatorSpark editRef={null} />);
-    fireEvent.change(screen.getByRole("textbox", { name: /your idea/i }), {
-      target: { value: "a knight who lost her god" },
-    });
-    expect(create()).toHaveTextContent(/^Or create this character/);
   });
 
   it("keeps the manual door open when the shelf read fails (rule 13)", () => {
     responses[IDEAS_API] = { error: new Error("boom") };
-    render(<CreatorSpark editRef={null} />);
+    render(<CreatorSpark editRef={null} autoBuild={false} />);
     expect(screen.getByRole("status")).toHaveTextContent(/couldn.t load your creator settings/i);
-    expect(create()).toBeDisabled();
     expect(suggest()).toBeDisabled();
     expect(screen.getByRole("link", { name: /write it yourself/i })).toBeVisible();
   });
 });
 
-describe("create this character — straight from the sentence", () => {
-  it("stores the idea, creates ONE character as written, and opens the cast", async () => {
+describe("Create directly — the mode menu's other press", () => {
+  it("prices both charges per character, deals with autoBuild, and opens the cast", async () => {
     shelfLoaded(4);
     apiSend
       .mockResolvedValueOnce({ idea: { ref: "idea-1", dealing: false } })
-      .mockResolvedValueOnce({ members: [{ memberRef: "m-1" }] });
-    render(<CreatorSpark editRef={null} />);
+      .mockResolvedValueOnce({ dealt: true });
+    render(<CreatorSpark editRef={null} autoBuild />);
+    expect(createDirectly()).toHaveTextContent(`Create 4 characters · ${usdRoughFromMicro((2_100 + BUILD_PRICE) * 4)}`);
     fireEvent.change(screen.getByRole("textbox", { name: /your idea/i }), {
       target: { value: "a knight who lost her god" },
     });
-    fireEvent.click(create());
+    fireEvent.click(createDirectly());
     await waitFor(() => expect(push).toHaveBeenCalledWith(creatorIdeaCastUrl("idea-1")));
     const calls = apiSend.mock.calls as [string, string, unknown][];
     expect(calls.map(([m, url, body]) => [m, url, body])).toEqual([
       ["POST", IDEAS_API, { text: "a knight who lost her god" }],
-      ["POST", ideaCastApi("idea-1"), { asWritten: true }],
+      ["POST", ideaDealApi("idea-1"), { autoBuild: true }],
     ]);
   });
 
-  // A failed create stays on the screen as a notice, and its Retry
-  // repeats the CREATE — never the suggest press.
-  it("a refused create is a notice here, and Retry creates again", async () => {
+  // A 409 means a hand dealt to be PICKED is still landing — none of the
+  // builds this press asked for would happen, so it is a notice, not success.
+  it("a deal already in flight is a refusal here, never a silent navigation", async () => {
     shelfLoaded(4);
     apiSend
-      .mockResolvedValueOnce({ idea: { ref: "idea-1", dealing: false } })
-      .mockRejectedValueOnce(new ApiError(503, "The writer is unavailable right now."));
-    render(<CreatorSpark editRef={null} />);
-    fireEvent.click(create());
-    await screen.findByText(/the writer is unavailable/i);
+      .mockResolvedValueOnce({ idea: { ref: "idea-1", dealing: true } })
+      .mockRejectedValueOnce(new ApiError(409, "Suggestions are already on their way."));
+    render(<CreatorSpark editRef={null} autoBuild />);
+    fireEvent.click(createDirectly());
+    await screen.findByText(/already on their way/i);
     expect(push).not.toHaveBeenCalled();
+  });
 
-    apiSend
-      .mockResolvedValueOnce({ idea: { ref: "idea-1", dealing: false } })
-      .mockResolvedValueOnce({ members: [{ memberRef: "m-1" }] });
-    fireEvent.click(screen.getByRole("button", { name: /retry|try again/i }));
-    await waitFor(() => expect(push).toHaveBeenCalledWith(creatorIdeaCastUrl("idea-1")));
-    const urls = (apiSend.mock.calls as [string, string][]).map(([, url]) => url);
-    expect(urls.filter((u) => u.endsWith("/deal"))).toHaveLength(0);
+  it("the menu switches the press and saves the setting", async () => {
+    shelfLoaded(4);
+    apiSend.mockResolvedValue({});
+    render(<CreatorSpark editRef={null} autoBuild={false} />);
+    const trigger = screen.getByRole("button", { name: /choose what this button does/i });
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: /create directly/i }));
+    expect(createDirectly()).toBeInTheDocument();
+    expect(apiSend).toHaveBeenCalledWith("PUT", SETTINGS_API, { creatorAutoBuild: true });
   });
 });

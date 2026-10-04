@@ -1,6 +1,7 @@
 import { CreatorSpark } from "../creator-spark";
 import { CreatorCard, CreatorChrome } from "@/app/(app)/characters/creator-chrome";
 import { requireUserId } from "@/lib/auth/current-user";
+import { readSettings } from "@/lib/settings/settings";
 
 export const dynamic = "force-dynamic";
 
@@ -16,11 +17,11 @@ export const dynamic = "force-dynamic";
 // identity in a query (§11.1). The blank full editor lives at /characters/new;
 // the shelf lives at /ideas.
 export default async function NewIdeaPage() {
-  await requireUserId();
+  const settings = await readSettings(await requireUserId());
   return (
     <CreatorChrome>
       <CreatorCard>
-        <CreatorSpark editRef={null} />
+        <CreatorSpark editRef={null} autoBuild={settings.creatorAutoBuild} />
       </CreatorCard>
     </CreatorChrome>
   );

@@ -1,6 +1,7 @@
 import { CreatorSpark } from "../../creator-spark";
 import { CreatorCard, CreatorChrome } from "@/app/(app)/characters/creator-chrome";
 import { requireUserId } from "@/lib/auth/current-user";
+import { readSettings } from "@/lib/settings/settings";
 
 export const dynamic = "force-dynamic";
 
@@ -17,11 +18,11 @@ export default async function EditIdeaSparkPage(props: {
   params: Promise<{ ideaRef: string }>;
 }) {
   const { ideaRef } = await props.params;
-  await requireUserId();
+  const settings = await readSettings(await requireUserId());
   return (
     <CreatorChrome>
       <CreatorCard>
-        <CreatorSpark editRef={decodeURIComponent(ideaRef)} />
+        <CreatorSpark editRef={decodeURIComponent(ideaRef)} autoBuild={settings.creatorAutoBuild} />
       </CreatorCard>
     </CreatorChrome>
   );

@@ -1,14 +1,14 @@
 "use client";
 
-// SPARK (design §01) — "the only mandatory input". One box, one violet
-// secondary FIRST ("See N suggestions first" — the browse path), one blue
-// primary under it ("Create this character" — straight from the sentence), one
-// outline peer ("Write it yourself" → the blank editor), the money rule said
-// ONCE at the bottom, and the idea shelf linked beside the title. Everything
-// else on this screen is a nudge, never a step. Create keeps the primary WEIGHT
-// because most people who type a sentence want THAT character (owner decision
-// 2026-09-18); suggestions lead the READING ORDER so the cheaper look-first
-// path is met before the commit (owner decision 2026-09-25).
+// SPARK (design §01) — "the only mandatory input". One box, ONE priced split
+// button whose mode menu says what a press does — "See N suggestions first"
+// (deal, then pick) or "Create N characters" (deal and build every card, the
+// cast page's same `creatorAutoBuild` setting) — one outline peer ("Write it
+// yourself" → the blank editor), the money rule said ONCE at the bottom, and
+// the idea shelf linked beside the title. Everything else on this screen is a
+// nudge, never a step. The separate "Create this character" button (one
+// character built straight from the sentence) was replaced by the mode menu
+// (owner decision 2026-10-03).
 //
 // The three contracts the annotations make load-bearing here:
 //   • the idea is stored VERBATIM and an exact re-type REOPENS it (the server's
@@ -23,7 +23,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { RotateCw } from "lucide-react";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { apiSend } from "@/lib/api-client";
 import { takeStartFromIdea } from "@/lib/start-from-idea";
@@ -38,7 +38,6 @@ import { cn } from "@/lib/utils";
 import {
   CREATOR_SUGGESTION_CAPS,
   MAX_IDEA_CHARS,
-  creatorBuildAcceptedWireSchema,
   creatorIdeaCreatedWireSchema,
   creatorIdeaListWireSchema,
   type CreatorSuggestionCap,
@@ -47,7 +46,7 @@ import {
   CREATOR_IDEAS_KEY,
   CreatorNoticeView,
   CreatorPriceNote,
-  Price,
+  DealModeMenu,
   RoughPrice,
   SuggestionDeal,
   creatorNotice,
@@ -55,7 +54,7 @@ import {
   type CreatorNotice,
   requiredMicroOf,
 } from "./creator-states";
-import { SETTINGS_API, ideaCastApi } from "@/lib/api-urls";
+import { SETTINGS_API } from "@/lib/api-urls";
 
 /** "Try:" — REAL sentences: the user's own shelf first, then other accounts'
  *  ideas that became a live published character (`examples` on the shelf
@@ -86,20 +85,30 @@ const BUILD_TAIL_MS = 3 * 60_000;
  *  and simply deals fewer when the wallet is thin, so it 402s only at zero. */
 const DEAL_PRESS = (priceMicro: number) => ({ count: 1, priceMicro, noun: "suggestion" });
 
-/** The two paid buttons on this screen. */
-type Press = "create" | "suggest";
-
-export function CreatorSpark({ editRef }: { editRef: string | null }) {
+export function CreatorSpark({
+  editRef,
+  autoBuild: savedAutoBuild,
+}: {
+  editRef: string | null;
+  /** The button's remembered mode (settings `creatorAutoBuild`), server-read. */
+  autoBuild: boolean;
+}) {
   const router = useRouter();
+  // Same setting, same optimistic save as the cast page's menu: a lost save
+  // only forgets a default — every press sends its mode explicitly.
+  const [autoBuild, setAutoBuild] = useState(savedAutoBuild);
+  const chooseMode = (next: boolean) => {
+    setAutoBuild(next);
+    void apiSend("PUT", SETTINGS_API, { creatorAutoBuild: next }).catch(() => {});
+  };
   // What the user has typed, or null while the box still shows what it was
   // seeded with. Derived rather than copied into state by an effect: "edit idea"
   // seeds from the shelf read, and a typed character must always win over it.
   const [typed, setTyped] = useState<string | null>(null);
   const [capOverride, setCapOverride] = useState<CreatorSuggestionCap | null>(null);
   const [exampleOffset, setExampleOffset] = useState(0);
-  const [pressing, setPressing] = useState<Press | null>(null);
-  // Which button the notice belongs to, so its Retry repeats THAT press.
-  const [notice, setNotice] = useState<{ press: Press; view: CreatorNotice } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<CreatorNotice | null>(null);
 
   // Stamped after mount (not during render — Date.now() is impure there).
   const mountedAt = useRef(0);
@@ -198,43 +207,40 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
     router.push(creatorIdeaUrl(ref));
   }
 
-  /** Store the sentence (an exact re-type REOPENS its idea), then either
-   *  create one character from it as written, or deal suggestions. A retry
-   *  after a failed create re-posts the same text, reopens the same idea, and
-   *  only then creates — the failed create charged nothing. */
-  async function submit(press: Press) {
-    if (pressing !== null) return;
-    setPressing(press);
+  /** Store the sentence (an exact re-type REOPENS its idea), then deal: to
+   *  pick on the idea page, or — Create directly — to build every card, on the
+   *  cast page where they grow. Retry re-posts the same text and reopens the
+   *  same idea, so it never forks one. */
+  async function submit() {
+    if (busy) return;
+    const mode = autoBuild;
+    setBusy(true);
     setNotice(null);
     try {
       const created = await withAbort((signal) =>
         apiSend("POST", CREATOR_IDEAS_KEY, { text }, creatorIdeaCreatedWireSchema, { signal }),
       );
       const ref = created.idea.ref;
-      if (press === "suggest") {
+      if (!mode) {
         await dealAndOpen(ref, created.idea.dealing);
         return;
       }
-      await withAbort((signal) =>
-        apiSend("POST", ideaCastApi(ref), { asWritten: true }, creatorBuildAcceptedWireSchema, { signal }),
-      );
+      await withAbort((signal) => dealIdea(ref, signal, undefined, true));
       void mutate();
-      // Same landing as every other create: the cast page, where the card grows.
       router.push(creatorIdeaCastUrl(ref));
     } catch (err) {
-      setNotice({
-        press,
-        view:
-          press === "suggest"
-            ? creatorNotice(err, DEAL_PRESS(requiredMicroOf(err, estimate?.priceMicro ?? 0)))
-            : creatorNotice(err, { count: 1, priceMicro: estimate?.buildMaxMicro ?? 0, noun: "character" }),
-      });
+      const n = cap ?? 1;
+      setNotice(
+        mode
+          ? // All-or-nothing: requiredMicro is the TOTAL, shared out per
+            // character (the cast page's same mapping).
+            creatorNotice(err, { count: n, priceMicro: Math.ceil(requiredMicroOf(err, 0) / n), noun: "character" })
+          : creatorNotice(err, DEAL_PRESS(requiredMicroOf(err, estimate?.priceMicro ?? 0))),
+      );
     } finally {
-      setPressing(null);
+      setBusy(false);
     }
   }
-
-  const busy = pressing !== null;
 
   return (
     <div className="flex flex-col gap-5">
@@ -299,29 +305,37 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
         </button>
       </div>
 
-      {/* Three paths, three weights — never three equal slabs (owner report
-          2026-09-18): a TONAL secondary on top, a FILLED primary half again its
-          visual mass under it, and the manual door as an outline below a
-          labelled divider. Order ≠ weight: suggestions read first, Create
-          still looks like the main act. The price note sits with the two paid
-          actions it explains. */}
+      {/* Two paths, two weights: the TONAL paid split button, and the manual
+          door as an outline below a labelled divider. The price note sits
+          with the paid action it explains. */}
       <div className="flex flex-col gap-3">
-        {/* The browse path leads: violet (AI generation), the blue is Create's.
-            ONE split control, so the count visibly belongs to the button it prices.
-            The pills are the user's sticky CAP — the server re-reads it on
-            every deal, so the button's count and price can never disagree. */}
+        {/* ONE split control, so the count visibly belongs to the button it
+            prices. The pills are the user's sticky CAP — the server re-reads
+            it on every deal, so the button's count and price can never
+            disagree; the chevron menu picks what a press does. */}
         <SuggestionDeal
           block
           counts={CREATOR_SUGGESTION_CAPS}
           value={cap}
           onChange={setCap}
-          onPress={() => void submit("suggest")}
+          onPress={() => void submit()}
           busy={busy}
           disabled={!estimate}
-          pickerLabel="How many suggestions"
+          pickerLabel={autoBuild ? "How many characters" : "How many suggestions"}
+          menu={<DealModeMenu autoBuild={autoBuild} onChange={chooseMode} disabled={busy} />}
           label={
-            pressing === "suggest" ? (
-              "Writing suggestions…"
+            busy ? (
+              autoBuild ? "Starting…" : "Writing suggestions…"
+            ) : autoBuild ? (
+              <>
+                Create {cap == null ? "" : `${cap} `}characters
+                {estimate && cap != null ? (
+                  <>
+                    {" · "}
+                    <RoughPrice micro={(estimate.priceMicro + estimate.buildPriceMicro) * cap} />
+                  </>
+                ) : null}
+              </>
             ) : (
               <>
                 See {cap == null ? "" : `${cap} `}suggestions first
@@ -336,36 +350,6 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
           }
         />
 
-        <Button
-          type="button"
-          onClick={() => void submit("create")}
-          disabled={busy || !estimate}
-          className="h-auto min-h-13 w-full whitespace-normal rounded-xl px-5 py-3 text-[15.5px] font-semibold shadow-[0_10px_30px_hsl(var(--primary)/0.3)]"
-        >
-          {/* ONE inline child: the Button is a flex container. The label follows
-              the box — an empty sentence is valid and means "surprise me". The
-              green price sits on a dark chip: green on the blue fill failed
-              contrast. */}
-          <span>
-            {pressing === "create" ? (
-              "Creating…"
-            ) : (
-              <>
-                {text.trim() ? "Or create this character" : "Or create a surprise character"}
-                {estimate ? (
-                  <>
-                    {" "}
-                    <span className="ml-1 whitespace-nowrap rounded-md bg-black/30 px-1.5 py-0.5 text-[14px]">
-                      <RoughPrice micro={estimate.buildPriceMicro} />
-                    </span>
-                  </>
-                ) : null}{" "}
-                →
-              </>
-            )}
-          </span>
-        </Button>
-
         <CreatorPriceNote estimate={estimate} />
         {!data && error ? (
           // "Couldn't load" is its own state (rule 13): the priced buttons stay
@@ -378,8 +362,8 @@ export function CreatorSpark({ editRef }: { editRef: string | null }) {
 
       {notice ? (
         <CreatorNoticeView
-          notice={notice.view}
-          onRetry={() => void submit(notice.press)}
+          notice={notice}
+          onRetry={() => void submit()}
           onDismiss={() => setNotice(null)}
         />
       ) : null}

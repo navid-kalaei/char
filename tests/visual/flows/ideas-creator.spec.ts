@@ -12,7 +12,7 @@
 // | spark                | /ideas/new, a $0 flow user             | load: the "Try:" chips (the published example ideas, then the fallback list, in a fixed order) and the priced buttons once the estimate lands |
 // | spark-chip           | the same                               | a click on the first "Try:" chip: the sentence fills the box |
 // | insufficient         | the same                               | "See N suggestions first": a real POST /api/ideas, then a real deal → 402 → "1 suggestion needs $… — you have $0.00" + Top up |
-// | insufficient-build   | the same                               | "Or create this character": the same idea reopened, then a real build → 402 → "1 character needs $0.12" |
+// | insufficient-build   | the same                               | the mode menu → "Create directly", then "Create N characters": the same idea reopened, then a real autoBuild deal → 402 → "N characters need $…" |
 // | suggestions          | /ideas/<ref>, a funded flow user       | a real deal (fake inference, 6 cards) made over HTTP before the page loads; the cards' created_at pinned by their fake index (scoped to the user), because parallel cards land in any order and the deck sorts by it |
 // | suggestions-arriving | the same                               | POST …/deal held in the browser, then "6 more suggestions": the 6 optimistic "writing…" cards under the dealt ones |
 // | deal-failed          | the same                               | that held POST aborted → the "Couldn't reach the server" notice |
@@ -46,7 +46,6 @@ const FLOW_TIMEOUT_MS = 600_000;
 const BUILD_WAIT_MS = 120_000;
 // Unanchored at the start: matched against the full URL by `expectFailed`.
 const DEAL_API = /\/api\/ideas\/[^/]+\/deal$/;
-const CAST_API = /\/api\/ideas\/[^/]+\/cast$/;
 
 const IDEA = "a tide-surveyor who keeps the only honest chart of a coast that keeps moving";
 /** The fake image provider throws on this marker (images/providers/dispatch.ts);
@@ -207,7 +206,7 @@ test.describe(FLOW, () => {
       const u = await createFlowUser(tag, { onboarded: true });
       await signInAs(page, u);
       const suggest = page.getByRole("button", { name: /^See \d suggestions first/ });
-      const create = page.getByRole("button", { name: /^Or create this character/ });
+      const create = page.getByRole("button", { name: /^Create \d characters/ });
       const box = page.getByRole("textbox", { name: "Your idea" });
 
       await test.step("spark", async () => {
@@ -223,7 +222,7 @@ test.describe(FLOW, () => {
         const sentence = await chip.getAttribute("title");
         await chip.click();
         await expect(box).toHaveValue(sentence ?? "");
-        await expect(create).toBeEnabled();
+        await expect(suggest).toBeEnabled();
         await cam.shot("spark-chip");
       });
 
@@ -234,9 +233,11 @@ test.describe(FLOW, () => {
       });
 
       await test.step("insufficient-build", async () => {
+        await page.getByRole("button", { name: "Choose what this button does" }).click();
+        await page.getByRole("menuitemradio", { name: /Create directly/ }).click();
         await create.click();
-        await expect(page.getByText(/^1 character needs/)).toBeVisible();
-        await cam.shot("insufficient-build", { expectFailed: [CAST_API] });
+        await expect(page.getByText(/^\d characters? needs?/)).toBeVisible();
+        await cam.shot("insufficient-build", { expectFailed: [DEAL_API] });
       });
     } finally {
       await cam.release();
