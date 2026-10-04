@@ -205,3 +205,40 @@ describe("ReactionBar picker inside a modal overlay", () => {
     expect(closeOverlay).not.toHaveBeenCalled();
   });
 });
+
+// ── VT-133: the desktop palette stays inside the viewport ───────────────────
+//
+// It hangs off "+" (left-0). In the image rail "+" sits after two pills, about
+// 220px from the right edge, and the palette is wider than that: the page grew
+// to 1495px on a 1440 viewport. Once open, it is shifted back inside.
+
+describe("ReactionBar popover stays on screen (VT-133)", () => {
+  function layout(viewportWidth: number, menu: { left: number; right: number }) {
+    Object.defineProperty(document.documentElement, "clientWidth", { configurable: true, value: viewportWidth });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const r = this.getAttribute("role") === "menu" ? menu : { left: 0, right: 0 };
+      return { ...r, top: 0, bottom: 0, x: r.left, y: 0, width: r.right - r.left, height: 0, toJSON: () => ({}) };
+    });
+  }
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(document.documentElement, "clientWidth");
+  });
+
+  it("a palette past the right edge is pulled back inside, 8px from the edge", () => {
+    stubPointer(false);
+    layout(1440, { left: 1260, right: 1495 });
+    render(<ReactionBar {...props} counts={{ "❤️": 2, "😂": 1 }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Add a reaction" }));
+    // 1495 − (1440 − 8) = 63
+    expect(screen.getByRole("menu").style.transform).toBe("translateX(-63px)");
+  });
+
+  it("a palette that fits is left where it is", () => {
+    stubPointer(false);
+    layout(1440, { left: 200, right: 435 });
+    render(<ReactionBar {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Add a reaction" }));
+    expect(screen.getByRole("menu").style.transform).toBe("");
+  });
+});

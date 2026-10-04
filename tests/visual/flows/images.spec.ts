@@ -170,6 +170,8 @@ test.describe(FLOW, () => {
         await page.getByRole("button", { name: "Add a reaction" }).first().click();
         const palette = page.getByRole("button", { name: /^React with / }).or(page.getByRole("menuitem", { name: /^React with / }));
         await expect(palette.first()).toBeVisible();
+        // VT-133: the whole palette is on screen, its last glyph included.
+        await expect(palette.last()).toBeInViewport({ ratio: 1 });
         await cam.shot("viewer-react");
         await page.keyboard.press("Escape");
         await expect(palette).toHaveCount(0);

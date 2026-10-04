@@ -73,6 +73,9 @@ export interface ReactionBarProps {
   className?: string;
 }
 
+/** The room the desktop palette keeps from the viewport's edge. */
+const MENU_EDGE_GUTTER_PX = 8;
+
 type Prompt = null | { kind: "signin" } | { kind: "message"; text: string };
 
 export function ReactionBar({
@@ -102,6 +105,20 @@ export function ReactionBar({
   // a behavioural difference (a portal vs. an anchored div), so it needs the
   // pointer query, not a CSS variant.
   const coarse = useCoarsePointer();
+  // The popover hangs off "+", which can sit anywhere in a mount's row (after
+  // two pills in the 300px image rail, in a grid tile's corner). Anchored
+  // left-0 it ran past the viewport's right edge (VT-133), so once it opens it
+  // is nudged back inside — every mount, without each one picking a side.
+  const menuRef = React.useRef<HTMLDivElement>(null);
+  const [menuShift, setMenuShift] = React.useState(0);
+  React.useLayoutEffect(() => {
+    const menu = menuRef.current;
+    if (!picking || !menu) return setMenuShift(0);
+    const { left, right } = menu.getBoundingClientRect();
+    const over = right - (document.documentElement.clientWidth - MENU_EDGE_GUTTER_PX);
+    // Never push the left edge off-screen to save the right one.
+    setMenuShift(over > 0 ? -Math.min(over, Math.max(0, left - MENU_EDGE_GUTTER_PX)) : 0);
+  }, [picking, coarse]);
 
   async function toggle(emoji: ReactionEmoji) {
     setPicking(false);
@@ -244,7 +261,9 @@ export function ReactionBar({
             </button>
             {picking && !coarse ? (
               <div
+                ref={menuRef}
                 role="menu"
+                style={menuShift ? { transform: `translateX(${menuShift}px)` } : undefined}
                 className="absolute bottom-full left-0 z-30 mb-2 flex gap-1.5 rounded-xl border border-accent bg-card p-2 text-card-foreground shadow-lg"
               >
                 {palette.map((emoji) => (
