@@ -5,7 +5,7 @@
 
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
-import { test as base, type Page, type Request, type Route, type TestInfo } from "@playwright/test";
+import { test as base, type CDPSession, type Page, type Request, type Route, type TestInfo } from "@playwright/test";
 import sharp from "sharp";
 
 import { ANALYTICS_EVENTS_API } from "../../src/lib/api-urls.ts";
@@ -273,6 +273,23 @@ async function settlePage(
   }
 }
 
+/** A full-page screenshot drops Chromium's touch emulation for the REST of the
+ *  page (H-21; measured: `(pointer: coarse)` true → false, a `pointer-coarse:`
+ *  24px link → 16px), and Playwright re-applying its viewport doesn't bring it
+ *  back. So the next shot's checks ran as a mouse and flagged every S6 fix as a
+ *  small target. Re-enabled here through a CDP session that stays attached —
+ *  an emulation override lives only as long as its session. The PNG just taken
+ *  still renders `(pointer: fine)`; that half of H-21 is `viewportOnly`'s. */
+const touchSessions = new WeakMap<Page, CDPSession>();
+async function restoreTouch(page: Page): Promise<void> {
+  let cdp = touchSessions.get(page);
+  if (!cdp) {
+    cdp = await page.context().newCDPSession(page);
+    touchSessions.set(page, cdp);
+  }
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+}
+
 /** Machine checks, the full-page PNG `<dir>/<state>/<name>--<viewport>.png`,
  *  tiles for a page taller than 3 viewports, and the report row. */
 async function shoot(
@@ -310,6 +327,7 @@ async function shoot(
     caret: "hide",
     style: MASK_CSS,
   });
+  if (touch && !o.viewportOnly) await restoreTouch(page);
   // An update run stores the baseline re-encoded losslessly (measured 9a: 26 %
   // smaller, decoded pixels identical; `palette` would quantise, so it stays
   // off). A compare run passes Chromium's bytes straight to the comparator.

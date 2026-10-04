@@ -184,13 +184,26 @@ export async function domChecks(
       };
       let targets = null;
       if (touch) {
+        // While a modal is open, only its own controls can be tapped: what is
+        // behind its backdrop is not a target. Last in DOM order = the most
+        // recently portalled = the top one. (A message's action sheet once
+        // flagged the transcript's buttons underneath it.)
+        const modal = [...document.querySelectorAll('[aria-modal="true"]')].at(-1) ?? null;
         const all = [
           ...document.querySelectorAll(
             'a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="link"], [role="tab"], [role="checkbox"], [role="switch"], [role="menuitem"], [tabindex]:not([tabindex="-1"])',
           ),
         ]
-          .map((el) => ({ el, r: el.getBoundingClientRect() }))
-          .filter(({ el, r }) => visible(el, r) && !scrolledOut(el, r));
+          // A checkbox/radio wrapped in its <label> is hit through the label
+          // (a tap anywhere on it toggles the input), so the label IS the
+          // target, per WCAG 2.5.8. Measured bare, every 16px box in a 44px
+          // `min-h-11` row was flagged once the touch checks ran under touch.
+          .map((el) => {
+            const label = el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio") ? el.closest("label") : null;
+            const hit = label ?? el;
+            return { el: hit, r: hit.getBoundingClientRect() };
+          })
+          .filter(({ el, r }) => visible(el, r) && !scrolledOut(el, r) && !(modal && !modal.contains(el)));
         const small = all.filter(
           ({ el, r }) =>
             (r.width < minPx || r.height < minPx) && !(el.tagName === "A" && getComputedStyle(el).display === "inline"),

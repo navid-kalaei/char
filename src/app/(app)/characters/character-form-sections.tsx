@@ -46,7 +46,8 @@ export function Checkbox({
   onChange: (v: boolean) => void;
 }) {
   return (
-    <label className="flex items-center gap-2 text-sm">
+    // The label is the hit area (it toggles the box): 44px on touch (S6).
+    <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-11">
       <input
         type="checkbox"
         checked={checked}
