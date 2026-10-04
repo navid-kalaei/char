@@ -28,9 +28,9 @@ section. 6b and 8 append their own sections.
 | rich | 2026-09-28 | 365 | 2 | 17 | 22 | 0 |
 | empty | 2026-09-28 | 105 | 0 | 3 | 11 | 0 |
 | admin | 2026-09-28 | 135 | 1 | 15 | 10 | 0 |
-| real (6b) | 2026-09-29 | 80 (+30 scrolled) | 1 | 7 | 14 | 1 |
-| flows (8) | 2026-09-29 | 467 (chat core 55, chat panels 63, studio 65, ideas/creator 70, images 91, community 58, lists 65) | 0 | 8 | 10 | 4 |
-| **total** | | **1267** | **6** | **56** | **75** | **5** |
+| real (6b) | 2026-09-29 | 80 (+30 scrolled) | 1 | 7 | 14 | 0 |
+| flows (8) | 2026-09-29 | 467 (chat core 55, chat panels 63, studio 65, ideas/creator 70, images 91, community 58, lists 65) | 0 | 8 | 10 | 0 |
+| **total** | | **1267** | **6** | **56** | **75** | **0** |
 
 The severity columns count every finding ever filed; **open** subtracts the
 fixed and won't-fix ones. Fix round 1 (session 7, 2026-09-28) fixed VT-001,
@@ -95,6 +95,12 @@ A follow-up on 2026-10-04 fixed VT-121, VT-123, VT-124 (S6) and VT-126. Open now
 **0 broken + 5 degraded = 5** (VT-099, VT-120, VT-127, VT-133, VT-135). The
 touch-viewport baselines of the chat room and the sheet change with it and are
 not regenerated yet (x86 only).
+A second follow-up on 2026-10-04 fixed the last five: VT-099, VT-120, VT-127,
+VT-133 and VT-135. Open now: **0 broken + 0 degraded = 0.** The flows gained a
+`no-avatar` chat-core state (VT-120), and `topup-card`, `viewer-react` and
+`comment-error` now assert their fix. Baselines that change with it
+(chat-core, studio, images, community, plus Discover cards only where art
+fails) are not regenerated yet (x86 only).
 
 The real-content row counts VT-096…VT-117. Two of them (VT-096, VT-117) are
 fake-visible and were found in this pass, not real-content only. The real row's
@@ -1513,7 +1519,7 @@ what make the fake crawl show the same faults.
 - Source: visual review
 - Component: `src/app/chats/[id]/chat-header.tsx:317-328`, `persona-picker.tsx:74-87` (systemic **S2**)
 - Seed change: a chat owned by a fixture user with 0 personas (e.g. give `visual-empty` one character and one chat, or drop Wren's active flag on a second rich chat).
-- Status: open — reproduced and pinned by session 8's chat-core flow (`collapsed-no-persona`: "Ine…" at phone-sm beside "+ persona", `.visual/flows/chat-core/collapsed-no-persona--phone-sm.png`). It moved to 8 for its capture (owner, 2026-09-29); the fix is fix-round work.
+- Status: fixed — on the mobile art header the zero-persona door is a 44 px `UserPlus` icon button ("Create a persona") like its row-mates, not a never-shrinking text pill; the desktop header keeps the labelled pill (`persona-picker.tsx`)
 
 **VT-100 · Private image viewer: "made with" shows the machine-composed provider prompt, and "Reuse this prompt" pastes it into Studio**
 - Page: `/images/<ref>` (all three real rows) · state: real · viewports: all
@@ -1743,7 +1749,7 @@ Captures: `.visual/flows/chat-core/<state>--<viewport>.png`, 55 of them (11 stat
 - What: `POST /api/characters` accepts a card with no `avatar`. The room still sets `avatarPath` to `/api/avatars/<cardId>`, which returns 404, so the portrait panel and the art header show the browser's broken-image glyph over a black band. Check (c) flagged the 404 on every capture of such a chat.
 - Reproduce: create a character through the API without the `avatar` field, then open a chat with it. The first desktop runs of this flow did exactly that, before the flow gave its character a portrait.
 - Source: machine check (c) plus visual review · Component: `src/app/chats/chat-room.tsx` (`avatarPath: character.avatarPath`), `chat-panel.tsx:596` (`portraitSrc`). The room needs the same no-avatar fallback the rest of the app uses.
-- Status: open
+- Status: fixed — the room passes a null `avatarPath` when the pinned card has no avatar, and `FadeInImage` takes a `fallback` (also used on a failed or pre-hydration-failed load) that renders the shared `InitialsArt`; portrait panel, art header, sheet, row avatars, zen backdrop and the gallery's card-art segment all handle it, and Discover cards use the same fallback
 
 **VT-121 · The collapsed chat header's name button is a ~22 px touch target**
 - Page: the chat room, collapsed header (scrolled into history) · state: rich, flow user · viewports: phone-sm, phone, tablet (below `lg`)
@@ -1833,7 +1839,7 @@ Captures: `.visual/flows/studio/<state>--<viewport>.png`, 65 of them (13 states 
 - What: the Payment Element's iframe is tall in this Stripe account's configuration (Dashboard-configured payment methods), and the CTA and "Back" follow it inside the modal's scroll body. At four viewports the capture shows the sheet filled by the masked Element and nothing else. The Element's height is Stripe's, so the fix is ours: a sticky footer for the CTA (the pattern the billing form would want too).
 - Capture: `topup-card--laptop.png`, `topup-card--phone.png` (the Element is masked, the sheet is not)
 - Source: visual review · Component: `src/components/studio/top-up-sheet.tsx` (`CardForm`)
-- Status: open
+- Status: fixed — the card step's error, Pay and Back sit in a sticky bar at the bottom of the Modal's scroll body, so Pay is always on screen and the Element scrolls under it; layout only, payment behaviour unchanged (the `topup-card` flow state now stands in a 640 px Element and asserts Pay is fully in the viewport)
 
 ### Cosmetic
 
@@ -1902,7 +1908,7 @@ Captures: `.visual/flows/images/<state>--<viewport>.png`, 91 of them (17 states 
 - What: the desktop palette is `absolute bottom-full left-0` on the "+" button. In the 300 px rail the "+" sits after two count pills, about 220 px from the right edge, and the five-glyph palette is wider than that: `scrollWidth` 1495 against a 1440 viewport. Anchoring it to the right (`right-0`) when the button sits in the right half, or clamping it to the rail, fixes it.
 - Capture: `viewer-react--desktop.png` (the page renders 1495 px wide)
 - Source: `overflow` · Component: `src/components/community/reaction-bar.tsx:245-248` (the `role="menu"` popover)
-- Status: open
+- Status: fixed — the shared `ReactionBar` measures its open desktop palette and shifts it back inside the viewport (8 px gutter), so every mount (rail, lightbox, `/s`, `/c`, `/p`, tiles) is covered; `viewer-react` asserts the last glyph is fully in the viewport
 
 ### Cosmetic
 
@@ -1933,7 +1939,7 @@ Captures: `.visual/flows/community/<state>--<viewport>.png`, 58 of them (12 stat
 - What: `comment-forms.tsx` falls through to `err instanceof Error ? err.message : "Couldn't post your comment. Try again."`, and fetch's network `TypeError` is an `Error`, so its message wins over the written fallback. The same catch shape sits in about a dozen community components: the remix, report and fork modals, the reaction bar, the favorite star, image controls, persona use/publish, and the character publish flow. One shared "network error → our sentence" mapping (the chat composer already says "The connection was interrupted…") fixes the class. It's a copy change in what the user reads (D7).
 - Capture: `comment-error--desktop.png` (and every viewport)
 - Source: visual review · Component: `src/components/community/comment-forms.tsx:129` (and the siblings listed)
-- Status: open
+- Status: fixed — `api-client` turns fetch's network `TypeError` into a `NetworkError` whose message is the app's existing "Couldn't reach the server — check your internet connection and try again." (`NETWORK_ERROR_MESSAGE`), so the comment composer and the ~46 other `err.message` sites read it; aborts pass through, and the draft is still kept
 
 ### Cosmetic
 
