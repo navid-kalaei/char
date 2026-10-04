@@ -8,7 +8,7 @@ import { listPublishedSourceIds } from "@/lib/characters/public-library";
 import { livePublishedByLineage } from "@/lib/characters/published-catalog";
 import { avatarProvenanceByLineage } from "@/lib/community/published-characters";
 import { listPersonas } from "@/lib/personas/personas";
-import { getResumeChatMap, lastActivityAt, listChats } from "@/lib/chat/chats";
+import { getResumeChatMap, listChats } from "@/lib/chat/chats";
 import { listIdeas, originIdeasByLineage } from "@/lib/characters/creator-store";
 import { pickShelfIdeas, type ShelfPreview } from "@/lib/characters/idea-shelf";
 import {
@@ -20,10 +20,8 @@ import {
   creatorIdeasUrl,
 } from "@/lib/app-urls";
 import { firstValue, withParam } from "@/lib/url-params";
-import { previewFor } from "@/lib/chat/chat-preview";
 import { applyTemplating } from "@/lib/prompts/templating";
 import { resolveUserName } from "@/lib/prompts/speaker-names";
-import { ContinueStrip, type ContinueRow } from "./continue-strip";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { FilterChip } from "@/components/community/filter-chip";
 import { CharacterPortrait } from "@/components/character-portrait";
@@ -259,28 +257,6 @@ export default async function CharactersPage(props: {
   // the entry point belongs in this header.
   const archivedCount = characters.length - owned.length;
 
-  // "Continue your story": the freshest real conversations (a user turn
-  // exists) for characters still in the roster. listChats is already sorted
-  // by last activity, so the first matches are the most recent.
-  const ownedById = new Map(owned.map((c) => [c.id, c]));
-  const picked: { chat: (typeof allChats)[number]; char: Character }[] = [];
-  for (const chat of allChats) {
-    if (picked.length >= 4) break;
-    const char = ownedById.get(refOf.get(chat.lineageId) ?? "");
-    if (!char) continue;
-    if (!chat.messages.some((m) => m.role === "user")) continue;
-    picked.push({ chat, char });
-  }
-  const continueRows: ContinueRow[] = picked.map(({ chat, char }) => ({
-    characterRef: char.id,
-    chatRef: chat.shortId,
-    characterName: char.name,
-    avatarPath: char.avatarPath,
-    title: chat.title || "New chat",
-    preview: previewFor(chat, char.name, userName).preview,
-    activityAt: lastActivityAt(chat),
-  }));
-
   return (
     <main className="container mx-auto max-w-list py-8">
       <header className="mb-8 flex items-start justify-between gap-4">
@@ -327,7 +303,6 @@ export default async function CharactersPage(props: {
         </div>
       ) : (
         <>
-          <ContinueStrip rows={continueRows} />
           <CastShelf shelf={shelf} />
           {/* The heading now always renders: it anchors the sort chips, which
               are plain links carrying server state (see LIBRARY_SORTS). */}
