@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, useState } from "react";
-import { apiSend, ApiError } from "@/lib/api-client";
+import { apiSend, ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api-client";
 import { ConnectionTestResponseSchema } from "@/lib/validators";
 import type { ProviderDef } from "@/lib/connection/providers";
 import type { ConnectionSettings } from "@/lib/settings/settings";
@@ -129,9 +129,7 @@ export function useConnectionTest({
       setTest({
         kind: "error",
         message:
-          err instanceof ApiError
-            ? err.message
-            : "Couldn't reach the server — check your internet connection and try again.",
+          err instanceof ApiError ? err.message : NETWORK_ERROR_MESSAGE,
       });
     }
   }

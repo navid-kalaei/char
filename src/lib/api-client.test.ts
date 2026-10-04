@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, apiSend } from "@/lib/api-client";
+import { ApiError, apiBlob, apiGet, apiSend, NETWORK_ERROR_MESSAGE, NetworkError } from "@/lib/api-client";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -41,5 +41,31 @@ describe("apiSend", () => {
       message: "nope",
     });
     await expect(apiSend("DELETE", "/api/x")).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
+// VT-135: a request that never got a response rejected with the browser's own
+// TypeError ("Failed to fetch" / "Load failed"), and ~46 sites show
+// `err.message`, so a failed comment post read "Failed to fetch".
+describe("network failure", () => {
+  it("rejects with a NetworkError that says something a user can act on", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+    const err: unknown = await apiSend("POST", "/api/x", { a: 1 }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(NetworkError);
+    expect(err).not.toBeInstanceOf(ApiError);
+    expect((err as Error).message).toBe(NETWORK_ERROR_MESSAGE);
+    expect((err as Error).message).not.toMatch(/fetch/i);
+  });
+
+  it("apiGet and apiBlob map it the same way", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Load failed")));
+    await expect(apiGet("/api/x")).rejects.toBeInstanceOf(NetworkError);
+    await expect(apiBlob("/api/x")).rejects.toBeInstanceOf(NetworkError);
+  });
+
+  it("an abort passes through untouched — it is the caller's own doing", async () => {
+    const abort = new DOMException("The operation was aborted.", "AbortError");
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(abort));
+    await expect(apiSend("POST", "/api/x")).rejects.toBe(abort);
   });
 });

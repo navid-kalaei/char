@@ -55,6 +55,40 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * What a request that never got a response says. The browser's own rejection
+ * is a TypeError whose text is plumbing and differs by engine ("Failed to
+ * fetch", "Load failed", "NetworkError when attempting to fetch resource"), and
+ * ~46 catch sites show `err.message` — a failed comment post read "Failed to
+ * fetch" (VT-135). Same sentence the connection screens already used.
+ */
+export const NETWORK_ERROR_MESSAGE = "Couldn't reach the server — check your internet connection and try again.";
+
+/**
+ * The request never got a response (offline, DNS, a dropped connection). Not an
+ * `ApiError` — there is no status — but its `.message` is a sentence a user can
+ * act on, so every `err instanceof Error ? err.message : …` site reads right.
+ * @public — callers may narrow on it.
+ */
+export class NetworkError extends Error {
+  constructor(cause: unknown) {
+    super(NETWORK_ERROR_MESSAGE, { cause });
+    this.name = "NetworkError";
+  }
+}
+
+/** `fetch`, with a network failure turned into a `NetworkError`. An abort is
+ *  NOT one (it rejects with a DOMException, not a TypeError) and passes through
+ *  untouched, so callers' `signal.aborted` / `AbortError` checks still hold. */
+async function send(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (err) {
+    if (err instanceof TypeError) throw new NetworkError(err);
+    throw err;
+  }
+}
+
 /** Parse a JSON body tolerantly — an empty/non-JSON body becomes `{}` rather than throwing. */
 async function parseJson(res: Response): Promise<unknown> {
   return res.json().catch(() => ({}));
@@ -90,7 +124,7 @@ async function request<T>(
     h["Content-Type"] = "application/json";
     payload = JSON.stringify(body);
   }
-  const res = await fetch(url, { method, headers: h, body: payload, signal, cache });
+  const res = await send(url, { method, headers: h, body: payload, signal, cache });
   const json = await parseJson(res);
   if (!res.ok) {
     const errBody = parseApiErrorBody(json);
@@ -140,7 +174,7 @@ export async function apiBlob(
   url: string,
   opts?: ApiOptions,
 ): Promise<{ blob: Blob; filename: string | null }> {
-  const res = await fetch(url, {
+  const res = await send(url, {
     method: "GET",
     headers: { Accept: "application/json", ...opts?.headers },
     signal: opts?.signal,

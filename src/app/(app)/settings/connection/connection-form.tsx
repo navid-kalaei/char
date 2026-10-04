@@ -8,7 +8,7 @@ import { PROVIDERS, getProvider } from "@/lib/connection/providers";
 import type { ProviderDef } from "@/lib/connection/providers";
 import type { ConnectionProfile, ConnectionSettings } from "@/lib/settings/settings";
 import type { InitialCharPanel, ModelInfo, SecretState } from "@/lib/connection/connection-types";
-import { apiSend, ApiError } from "@/lib/api-client";
+import { apiSend, ApiError, NETWORK_ERROR_MESSAGE } from "@/lib/api-client";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { useOpenRouterOAuth } from "@/lib/hooks/use-openrouter-oauth";
 import { useConnectionTest } from "@/lib/hooks/use-connection-test";
@@ -234,7 +234,7 @@ export function ConnectionForm({
       const message =
         err instanceof Error && !(err instanceof TypeError)
           ? err.message
-          : "Couldn't reach the server — check your internet connection and try again.";
+          : NETWORK_ERROR_MESSAGE;
       setTest({ kind: "error", message });
     }
   });
@@ -253,9 +253,7 @@ export function ConnectionForm({
       setTest({
         kind: "error",
         message:
-          err instanceof ApiError
-            ? err.message
-            : "Couldn't reach the server — check your internet connection and try again.",
+          err instanceof ApiError ? err.message : NETWORK_ERROR_MESSAGE,
       });
     }
   }

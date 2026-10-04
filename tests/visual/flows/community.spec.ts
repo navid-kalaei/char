@@ -235,7 +235,10 @@ test.describe(FLOW, () => {
           const comments = page.getByRole("region", { name: "Comments" });
           await comments.getByRole("textbox", { name: "Add a comment…" }).fill("The ninth archive's index is the best part.");
           await comments.getByRole("button", { name: "Post", exact: true }).click();
-          await expect(comments.getByRole("alert")).toBeVisible();
+          // VT-135: our sentence (never the browser's "Failed to fetch"), draft kept.
+          await expect(comments.getByRole("alert")).toHaveText(/reach the server/);
+          await expect(comments.getByRole("alert")).not.toHaveText(/fetch|load failed/i);
+          await expect(comments.getByRole("textbox", { name: "Add a comment…" })).toHaveValue("The ninth archive's index is the best part.");
           await cam.shot("comment-error", { expectFailed: [/\/api\/community\/comments/] });
           await page.unroute(isPost);
         });
