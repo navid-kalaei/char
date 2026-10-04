@@ -55,17 +55,26 @@ export function castMemberKey(ideaRef: string, memberRef: string): string {
  *  server clamps against). ONE list for the idea page and the cast page. */
 export const MORE_COUNTS = [1, 2, 4, 6, 8] as const;
 
-export async function dealIdea(ref: string, signal?: AbortSignal, count?: number): Promise<void> {
+export async function dealIdea(
+  ref: string,
+  signal?: AbortSignal,
+  count?: number,
+  /** "Create directly": build every card the moment the hand lands. A 409 is
+   *  NOT a success here — the hand already in flight was dealt to be PICKED,
+   *  so nothing this press asked for (the builds) would happen. */
+  autoBuild = false,
+): Promise<void> {
+  const body = { ...(count == null ? {} : { count }), ...(autoBuild ? { autoBuild } : {}) };
   try {
     await apiSend(
       "POST",
       ideaDealApi(ref),
-      count == null ? undefined : { count },
+      Object.keys(body).length > 0 ? body : undefined,
       creatorDealAcceptedWireSchema,
       signal ? { signal } : undefined,
     );
   } catch (err) {
-    if (!(err instanceof ApiError && err.status === 409)) throw err;
+    if (autoBuild || !(err instanceof ApiError && err.status === 409)) throw err;
   }
 }
 
@@ -108,6 +117,19 @@ export function DealMoreLabel({ micro, count }: { micro: number | null; count?: 
   );
 }
 
+/** The cast page's "Create directly" label. The figure is BOTH estimates per
+ *  character — its suggestion and its build — because both are charged; a
+ *  label quoting only the build would understate the press. */
+export function CreateMoreLabel({ estimate, count }: { estimate: CreatorDealEstimateWire; count: number }) {
+  return (
+    <>
+      {`Create ${count} more`}
+      {" · "}
+      <RoughPrice micro={(estimate.priceMicro + estimate.buildPriceMicro) * count} />
+    </>
+  );
+}
+
 /**
  * The ONE deal control — Spark's "See N suggestions first" and the idea page's
  * "N more suggestions" are the same spend, so they wear the same costume: a
@@ -128,6 +150,7 @@ export function SuggestionDeal<N extends number>({
   busy = false,
   disabled = false,
   block = false,
+  menu,
 }: {
   counts: readonly N[];
   value: number | null;
@@ -140,7 +163,43 @@ export function SuggestionDeal<N extends number>({
   busy?: boolean;
   disabled?: boolean;
   block?: boolean;
+  /** A trailing segment (the cast page's mode menu). It shares the picker's
+   *  row on a phone instead of stacking a third row under the button. */
+  menu?: React.ReactNode;
 }) {
+  const picker = (
+    <span
+      role="radiogroup"
+      aria-label={pickerLabel}
+      className={cn(
+        "flex shrink-0 items-center justify-center gap-0.5 px-1.5 py-1 sm:py-0",
+        menu ? "flex-1 sm:flex-none" : "border-t border-remix/30 sm:border-l sm:border-t-0",
+      )}
+    >
+      <span className="mr-1.5 text-xs text-muted-foreground sm:hidden" aria-hidden>
+        How many
+      </span>
+      {counts.map((n) => (
+        <button
+          key={n}
+          type="button"
+          role="radio"
+          aria-checked={value === n}
+          disabled={busy}
+          onClick={() => onChange(n)}
+          className={cn(
+            "min-w-8 rounded-md px-2 py-1 text-xs tabular-nums transition-colors touch-manipulation pointer-coarse:min-h-11 disabled:opacity-50",
+            "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-remix/60",
+            value === n
+              ? "bg-remix/30 font-semibold text-foreground"
+              : "text-muted-foreground hover:bg-remix/15 hover:text-foreground",
+          )}
+        >
+          {n}
+        </button>
+      ))}
+    </span>
+  );
   return (
     <div
       className={cn(
@@ -165,36 +224,14 @@ export function SuggestionDeal<N extends number>({
         )}
         <span>{label}</span>
       </button>
-      <span
-        role="radiogroup"
-        aria-label={pickerLabel}
-        className={cn(
-          "flex shrink-0 items-center justify-center gap-0.5 border-t border-remix/30 px-1.5 py-1 sm:border-l sm:border-t-0 sm:py-0",
-        )}
-      >
-        <span className="mr-1.5 text-xs text-muted-foreground sm:hidden" aria-hidden>
-          How many
-        </span>
-        {counts.map((n) => (
-          <button
-            key={n}
-            type="button"
-            role="radio"
-            aria-checked={value === n}
-            disabled={busy}
-            onClick={() => onChange(n)}
-            className={cn(
-              "min-w-8 rounded-md px-2 py-1 text-xs tabular-nums transition-colors touch-manipulation pointer-coarse:min-h-11 disabled:opacity-50",
-              "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-remix/60",
-              value === n
-                ? "bg-remix/30 font-semibold text-foreground"
-                : "text-muted-foreground hover:bg-remix/15 hover:text-foreground",
-            )}
-          >
-            {n}
-          </button>
-        ))}
-      </span>
+      {menu ? (
+        <div className="flex items-stretch border-t border-remix/30 sm:border-l sm:border-t-0">
+          {picker}
+          {menu}
+        </div>
+      ) : (
+        picker
+      )}
     </div>
   );
 }

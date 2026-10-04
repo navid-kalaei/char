@@ -227,7 +227,7 @@ beforeEach(() => {
 describe("the cast page — cards grow in place", () => {
   it("shows a WRITING member as a progress body with the door to its sheet", () => {
     wireWritingEdda();
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(screen.getByText("Old Edda")).toBeInTheDocument();
     // The stage strip + the portrait slot's stage word.
     expect(screen.getAllByText("Writing their story…")).toHaveLength(2);
@@ -259,17 +259,17 @@ describe("the cast page — cards grow in place", () => {
       };
     };
     wireWritingEdda();
-    const writing = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    const writing = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     const a = shape();
     writing.unmount();
     responses = {};
     wireIdea([member()]); // ready on the idea read, detail not landed yet
-    const landing = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    const landing = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     const b = shape();
     landing.unmount();
     responses = {};
     wireReadyMaren();
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     const c = shape();
     expect(a.grid).toContain("300px");
     expect(b).toEqual(a);
@@ -280,7 +280,7 @@ describe("the cast page — cards grow in place", () => {
 
   it("renders a READY member as the full Ready card, chat one click away — and never navigates itself", () => {
     wireReadyMaren();
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(screen.getByRole("heading", { name: "Maren Voss" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /start chat/i })).toHaveAttribute(
       "href",
@@ -299,7 +299,7 @@ describe("the cast page — cards grow in place", () => {
         firstMessage: 'The lamp room smells of salt. "Third visit this week, {{user}}."',
       },
     });
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(screen.getByText(/Third visit this week, Nav\./)).toBeInTheDocument();
     expect(screen.queryByText(/\{\{user\}\}/)).not.toBeInTheDocument();
   });
@@ -322,7 +322,7 @@ describe("the cast page — cards grow in place", () => {
         ...stale,
       }),
     );
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(screen.getByText("Draft — open the sheet to finish it.")).toBeInTheDocument();
     expect(screen.queryByText(/fills in as sections land/)).not.toBeInTheDocument();
   });
@@ -345,7 +345,7 @@ describe("the cast page — cards grow in place", () => {
         ...stalled,
       }),
     );
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(screen.getByText("Story couldn’t be written.")).toBeInTheDocument();
     // The retry is ON the card now. It posts for the FAILED section specifically
     // (`story` here) — a `pending` one would 400 `invalid_section`, which is why
@@ -371,7 +371,7 @@ describe("the cast page — cards grow in place", () => {
     const failedPortrait = { sections: { ...allDone(), portrait: { state: "failed", error: "model_unavailable", at: 1 } } };
     wireIdea([member(failedPortrait)]);
     wireMember("mbr-maren", detail("mbr-maren", failedPortrait));
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     fireEvent.click(screen.getByRole("button", { name: /^retry$/i }));
     await waitFor(() => expect(apiSend).toHaveBeenCalledTimes(1));
     expect(apiSend).toHaveBeenCalledWith(
@@ -386,7 +386,7 @@ describe("the cast page — cards grow in place", () => {
 
   it("offers a labelled Edit idea door beside the sentence — not only the crumb", () => {
     wireIdea([member()]);
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(screen.getByRole("link", { name: "Edit idea" })).toHaveAttribute(
       "href",
       `/ideas/${IDEA}/spark`,
@@ -397,7 +397,7 @@ describe("the cast page — cards grow in place", () => {
     const failedPortrait = { sections: { ...allDone(), portrait: { state: "failed", error: "generation_failed", at: 1 } } };
     wireIdea([member(failedPortrait)]);
     wireMember("mbr-maren", detail("mbr-maren", failedPortrait));
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     // A real link (open-in-new-tab works), not a button that pushes.
     expect(screen.getByRole("link", { name: /change portrait in the workbench/i })).toHaveAttribute(
       "href",
@@ -439,7 +439,7 @@ function wireBothFailures(charge: string = "settled") {
 describe("one failure block in one slot (audit B4/B6/B7)", () => {
   it("renders the SAME block in the SAME slot for a draft and a ready card, naming the section", () => {
     wireBothFailures();
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     const alerts = screen.getAllByRole("alert");
     expect(alerts.map((a) => a.textContent)).toEqual([
       expect.stringContaining("Story couldn’t be written."),
@@ -466,7 +466,7 @@ describe("one failure block in one slot (audit B4/B6/B7)", () => {
 
   it("a retry tap posts ONE retry for that card's section and never navigates", async () => {
     wireBothFailures();
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     const [, portraitRetry] = screen.getAllByRole("button", { name: /^retry$/i });
     if (!portraitRetry) throw new Error("expected two retry buttons");
     fireEvent.click(portraitRetry);
@@ -484,7 +484,7 @@ describe("one failure block in one slot (audit B4/B6/B7)", () => {
   it("says a REFUSED retry inside the failure slot, full width — not in the portrait column", async () => {
     wireBothFailures();
     apiSend.mockRejectedValue(new ApiError(409, "The build is still working — try in a moment.", undefined));
-    const { container } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    const { container } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     const [, portraitRetry] = screen.getAllByRole("button", { name: /^retry$/i });
     if (!portraitRetry) throw new Error("expected two retry buttons");
     fireEvent.click(portraitRetry);
@@ -496,13 +496,13 @@ describe("one failure block in one slot (audit B4/B6/B7)", () => {
 
   it("derives the cost sentence from the charge — free when settled, re-reserves when refunded", () => {
     wireBothFailures("settled");
-    const { unmount } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    const { unmount } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(screen.getAllByText("Retry is free — the build price covers it.")).toHaveLength(2);
     expect(screen.queryByText(/re-reserves/)).not.toBeInTheDocument();
     unmount();
     responses = {};
     wireBothFailures("refunded");
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(
       screen.getAllByText(`Retry holds up to ${usdFromMicro(CREATOR_BUILD_HOLD_MICRO)} again and charges what the build costs.`),
     ).toHaveLength(2);
@@ -527,7 +527,7 @@ describe("one failure block in one slot (audit B4/B6/B7)", () => {
         character: { ...detail("mbr-odd").character, name: "Odd", avatarUrl: null, avatarHash: null },
       }),
     );
-    const { container } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    const { container } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t read this build.");
     expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
     // The readable sections still paint: Identity … Lore landed.
@@ -542,7 +542,7 @@ describe("one failure block in one slot (audit B4/B6/B7)", () => {
 describe("navigation + ONE poller (audit §3.6, §3.11, B11)", () => {
   it("no breadcrumb: the idea subtitle is the one way up, and the title carries no count", () => {
     wireReadyMaren();
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/^Your cast$/);
     expect(screen.getByRole("link", { name: /melancholy lighthouse keeper/ })).toHaveAttribute(
@@ -555,20 +555,20 @@ describe("navigation + ONE poller (audit §3.6, §3.11, B11)", () => {
 
   it("a load failure offers the idea and the index — not only a NEW idea", () => {
     responses[IDEA_READ] = { error: new Error("boom") };
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(screen.getByRole("alert")).toHaveTextContent(/couldn’t load this cast/i);
     expect(screen.getByRole("link", { name: /back to the idea/i })).toHaveAttribute("href", creatorIdeaUrl(IDEA));
   });
 
   it("polls ONE read: a draft card asks for no detail, a ready card for its own, nobody for the plain idea read", () => {
     wireWritingEdda();
-    const { unmount } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    const { unmount } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(Object.keys(queries)).toEqual([IDEA_READ]);
     unmount();
 
     queries = {};
     wireReadyMaren();
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(Object.keys(queries).sort()).toEqual(
       [IDEA_READ, `${IDEA_KEY}/cast/mbr-maren`, `${IDEA_KEY}/cast/mbr-maren/portraits`].sort(),
     );
@@ -581,7 +581,7 @@ describe("navigation + ONE poller (audit §3.6, §3.11, B11)", () => {
 
   it("follows a build fast, idles slow, and revalidates on focus — never stops (B11)", () => {
     wireReadyMaren();
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     const q = queries[IDEA_READ];
     expect(q?.revalidateOnFocus).toBe(true);
     expect(q?.refreshInterval?.(responses[IDEA_READ]?.data)).toBe(IDLE_POLL_MS);
@@ -591,13 +591,13 @@ describe("navigation + ONE poller (audit §3.6, §3.11, B11)", () => {
 
   it("a member built elsewhere appears as a new card on the next read — no reload", () => {
     wireReadyMaren();
-    const view = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    const view = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(screen.queryByText("Old Edda")).not.toBeInTheDocument();
     wireIdea([
       member(),
       member({ memberRef: "mbr-edda", characterRef: null, name: "Old Edda", status: "draft", charge: "held", avatarHash: null, avatarPath: null, sections: writingSections() }),
     ]);
-    view.rerender(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    view.rerender(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(screen.getByText("Old Edda")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Maren Voss" })).toBeInTheDocument();
   });
@@ -605,7 +605,7 @@ describe("navigation + ONE poller (audit §3.6, §3.11, B11)", () => {
   it("a member-detail failure keeps the failure slot and its retry (rule 13)", () => {
     wireIdea([member({ sections: { ...allDone(), portrait: { state: "failed", error: "generation_failed", at: 1 } } })]);
     responses[`${IDEA_KEY}/cast/mbr-maren`] = { error: new Error("500") };
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(screen.getByText(/couldn’t load maren voss/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /retry/i })).toBeInTheDocument();
   });
@@ -614,7 +614,7 @@ describe("navigation + ONE poller (audit §3.6, §3.11, B11)", () => {
 describe("more suggestions on this idea", () => {
   it("deals through the shared path and lands on the idea page, where picking is priced", async () => {
     wireReadyMaren();
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     // The tap spends and then leaves — the button itself says both BEFORE the
     // tap (audit §3.7): how many cards and what they cost (1_400 × 6), and
     // where they land. ONE price on the button, no second figure beside it.
@@ -635,7 +635,7 @@ describe("more suggestions on this idea", () => {
 
   it("deals the picked hand size, priced on the button, not the fixed cap", async () => {
     wireReadyMaren();
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     fireEvent.click(screen.getByRole("radio", { name: "2" }));
     const deal = screen.getByRole("button", { name: /2 more suggestions/ });
     expect(deal).toHaveTextContent(usdRoughFromMicro(1_400 * 2));
@@ -653,7 +653,7 @@ describe("more suggestions on this idea", () => {
   it("treats a deal already in flight (409) as cards on their way", async () => {
     wireReadyMaren();
     apiSend.mockRejectedValue(new ApiError(409, "A deal is already running.", undefined));
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     fireEvent.click(screen.getByRole("button", { name: /6 more/ }));
     await waitFor(() => expect(push).toHaveBeenCalledWith(`/ideas/${IDEA}`));
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
@@ -664,12 +664,109 @@ describe("more suggestions on this idea", () => {
     apiSend.mockRejectedValue(
       new ApiError(402, "Insufficient balance", undefined, { requiredMicro: 1_400 }),
     );
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     fireEvent.click(screen.getByRole("button", { name: /6 more/ }));
     await waitFor(() => expect(screen.getByText(/1 suggestion needs/i)).toBeInTheDocument());
     // The cast it refused to grow is still on screen (fragility rules 7 + 13).
     expect(screen.getByRole("heading", { name: "Maren Voss" })).toBeInTheDocument();
     expect(push).not.toHaveBeenCalled();
+  });
+});
+
+describe("create directly — deal and build every card, no picking", () => {
+  /** The idea read with an explicit estimate (incl. the build ceiling) plus
+   *  whatever the case needs on top. */
+  function wireAuto(over: { dealing?: boolean; autoDealing?: boolean; suggestions?: unknown[] } = {}) {
+    wireReadyMaren();
+    const read = responses[IDEA_READ]?.data as Record<string, Record<string, unknown>>;
+    responses[IDEA_READ] = {
+      data: {
+        ...read,
+        idea: { ...read.idea, dealing: over.dealing ?? false },
+        suggestions: over.suggestions ?? [],
+        estimate: { cap: 6, priceMicro: 1_400, maxMicro: 8_400, buildPriceMicro: 34_000, buildMaxMicro: CREATOR_BUILD_HOLD_MICRO },
+        autoDealing: over.autoDealing ?? false,
+      },
+    };
+  }
+
+  it("prices BOTH charges per character on the button and stays on the cast page", async () => {
+    wireAuto();
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild />);
+    fireEvent.click(screen.getByRole("radio", { name: "2" }));
+    const create = screen.getByRole("button", { name: /create 2 more/i });
+    // Suggestion estimate + build estimate, × the hand — never the build alone.
+    expect(create).toHaveTextContent(usdRoughFromMicro((1_400 + 34_000) * 2));
+    // The ceiling is said before the tap too.
+    expect(screen.getByText(/never costs more than/i)).toHaveTextContent(usdFromMicro(CREATOR_BUILD_HOLD_MICRO));
+    fireEvent.click(create);
+    await waitFor(() =>
+      expect(apiSend).toHaveBeenCalledWith(
+        "POST",
+        `${IDEA_KEY}/deal`,
+        { count: 2, autoBuild: true },
+        expect.anything(),
+        expect.anything(),
+      ),
+    );
+    // No redirect to the picker: the cards are built where the user stands.
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("a 402 quotes the server's whole-press requirement, shared per character", async () => {
+    wireAuto();
+    apiSend.mockRejectedValue(
+      new ApiError(402, "Add credit to create characters.", undefined, { requiredMicro: 300_000 }),
+    );
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild />);
+    fireEvent.click(screen.getByRole("radio", { name: "2" }));
+    fireEvent.click(screen.getByRole("button", { name: /create 2 more/i }));
+    // 2 × 150_000 = the server's 300_000 — the total, never one card's hold.
+    await waitFor(() => expect(screen.getByText(/2 characters need/i)).toHaveTextContent(usdFromMicro(300_000)));
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("a 409 is NOT success in this mode — the hand in flight won't be built", async () => {
+    wireAuto();
+    apiSend.mockRejectedValue(new ApiError(409, "This idea is already dealing.", undefined));
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild />);
+    fireEvent.click(screen.getByRole("button", { name: /create 6 more/i }));
+    await waitFor(() => expect(screen.getByText(/already dealing/i)).toBeInTheDocument());
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("switching the mode remembers it, and the press follows the menu", async () => {
+    wireAuto();
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
+    // Radix opens on pointerdown; keyboard Enter is the portable way in jsdom.
+    const trigger = screen.getByRole("button", { name: /choose what this button does/i });
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: /create directly/i }));
+    expect(apiSend).toHaveBeenCalledWith("PUT", "/api/settings", { creatorAutoBuild: true });
+    expect(screen.getByRole("button", { name: /create 6 more/i })).toBeInTheDocument();
+  });
+
+  it("shows ONE arriving card while the hand is written — no promised count", () => {
+    wireAuto({ dealing: true, autoDealing: true });
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild />);
+    expect(screen.getByText(/writing new characters/i)).toBeInTheDocument();
+    // A second press while the first is landing would 409 — the button waits.
+    expect(screen.getByRole("button", { name: /create 6 more/i })).toBeDisabled();
+  });
+
+  it("cards nobody built are never silently lost — the page points at the picker", () => {
+    const card = (id: string, status: string) => ({ id, name: id, hook: "", blurb: "", tags: [], status });
+    wireAuto({ suggestions: [card("s1", "dealt"), card("s2", "dealt"), card("s3", "picked")] });
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild />);
+    expect(screen.getByText(/2 suggestions are waiting/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /pick who to create/i })).toHaveAttribute("href", `/ideas/${IDEA}`);
+  });
+
+  it("…but not while a hand is still landing", () => {
+    const card = (id: string) => ({ id, name: id, hook: "", blurb: "", tags: [], status: "dealt" });
+    wireAuto({ dealing: true, autoDealing: true, suggestions: [card("s1")] });
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild />);
+    expect(screen.queryByText(/waiting for you to pick/i)).not.toBeInTheDocument();
   });
 });
 
@@ -794,7 +891,7 @@ describe("the Ready card — a character card, not a chat teaser", () => {
         description: "Keeper of the light. She warms slowly toward {{user}}.\n\nSecond paragraph stays in the editor.",
       }),
     );
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(screen.getByText("34 · she/her")).toBeInTheDocument();
     expect(screen.getByText("melancholy")).toBeInTheDocument();
     expect(screen.getByText(/She warms slowly toward Nav\./)).toBeInTheDocument();
@@ -815,7 +912,7 @@ describe("the Ready card — a character card, not a chat teaser", () => {
         },
       },
     };
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     // ONE copy (the subtitle — no breadcrumb repeating it), {{user}} resolved.
     const sentences = screen.getAllByText("a keeper stuck in an elevator with Nav");
     expect(sentences).toHaveLength(1);
@@ -838,7 +935,7 @@ describe("the Ready card — a character card, not a chat teaser", () => {
         scenario: "The light was decommissioned. {{char}} stayed.",
       }),
     );
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     const toggle = screen.getByRole("button", { name: "read more" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText(/Second paragraph/)).not.toBeInTheDocument();
@@ -866,7 +963,7 @@ describe("the Ready card — a character card, not a chat teaser", () => {
     wireReadyMaren(
       withCharacter({ desire: { kinks: ["confined spaces"], turnOns: ["being cornered"], turnOffs: ["cruelty"] } }),
     );
-    const { unmount } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    const { unmount } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     const into = screen.getByRole("list", { name: "Into" });
     expect(within(into).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["confined spaces", "being cornered"]);
     expect(within(screen.getByRole("list", { name: "Not into" })).getByText("cruelty")).toBeInTheDocument();
@@ -876,20 +973,20 @@ describe("the Ready card — a character card, not a chat teaser", () => {
     unmount();
 
     wireReadyMaren();
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(screen.queryByRole("list", { name: "Into" })).not.toBeInTheDocument();
   });
 
   it("offers no 'read more' when the paragraph IS the whole sheet", () => {
     wireReadyMaren(withCharacter({ description: "Keeper of the light.", personality: "", scenario: " " }));
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(screen.getByText("Keeper of the light.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "read more" })).not.toBeInTheDocument();
   });
 
   it("the name is the door to the member's own sheet page — a link, not the editor", () => {
     wireReadyMaren();
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     const name = screen.getByRole("link", { name: "Maren Voss" });
     expect(name).toHaveAttribute("href", castMemberUrl(IDEA, "mbr-maren"));
     expect(name.closest("h2")).not.toBeNull();
@@ -899,14 +996,14 @@ describe("the Ready card — a character card, not a chat teaser", () => {
 
   it("drops the facts line and the tag list when the card has neither", () => {
     wireReadyMaren(withCharacter({ age: "", pronouns: " ", tags: [] }));
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(screen.queryByText(/she\/her/)).not.toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Tags" })).not.toBeInTheDocument();
   });
 
   it("clamps a long opening line behind a disclosure — never a navigation", () => {
     wireReadyMaren(withCharacter({ firstMessage: LONG_OPENING }));
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     const toggle = screen.getByRole("button", { name: "read the opening" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     const region = document.getElementById(toggle.getAttribute("aria-controls") ?? "");
@@ -921,14 +1018,14 @@ describe("the Ready card — a character card, not a chat teaser", () => {
 
   it("shows a short opening line whole, with no expander", () => {
     wireReadyMaren();
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(screen.getByText("The radio crackles.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "read the opening" })).not.toBeInTheDocument();
   });
 
   it("has ONE primary action — a link, not a button inside a link", () => {
     wireReadyMaren();
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     const starts = screen.getAllByRole("link", { name: /start chat/i });
     expect(starts).toHaveLength(1);
     expect(starts[0]?.querySelector("button")).toBeNull();
@@ -936,7 +1033,7 @@ describe("the Ready card — a character card, not a chat teaser", () => {
 
   it("has ONE edit door; lore is a badge on it only when there is lore", () => {
     wireReadyMaren();
-    const { unmount } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    const { unmount } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     const edit = screen.getByRole("link", { name: "Edit" });
     expect(edit).toHaveAttribute("href", expect.stringContaining("chr-maren"));
     expect(screen.queryByText(/lore/i)).not.toBeInTheDocument();
@@ -944,7 +1041,7 @@ describe("the Ready card — a character card, not a chat teaser", () => {
 
     const entry = (id: string) => ({ id, title: id, keys: [], content: "…" });
     wireReadyMaren({ lore: { bookRef: "bk-1", entries: [entry("a"), entry("b"), entry("c")] } });
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(screen.getByRole("link", { name: "Edit — 3 lore entries" })).toHaveTextContent("3 lore");
     // No separate Lore door — lore lives inside the editor.
     expect(screen.queryByRole("link", { name: /^lore/i })).not.toBeInTheDocument();
@@ -952,13 +1049,13 @@ describe("the Ready card — a character card, not a chat teaser", () => {
 
   it("keeps the Studio off the card — it lives on the portrait's lightbox only", () => {
     wireReadyMaren();
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(screen.queryByRole("link", { name: /studio/i })).not.toBeInTheDocument();
   });
 
   it("labels Publish with visible text at every width", () => {
     wireReadyMaren();
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     const publish = screen.getByRole("button", { name: "Publish…" });
     expect(publish).toHaveTextContent("Publish…");
     expect(publish.querySelector(".hidden")).toBeNull();
@@ -968,7 +1065,7 @@ describe("the Ready card — a character card, not a chat teaser", () => {
   it("shows every candidate as a strip tile and marks the live one", async () => {
     wireReadyMaren();
     wirePortraits(3);
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     // The picker is VISIBLE — three candidates, three tiles, no "3 portraits ›"
     // pill to discover first.
     expect(screen.getByRole("button", { name: "Portrait 1 of 3 — the current one" })).toBeInTheDocument();
@@ -982,7 +1079,7 @@ describe("the Ready card — a character card, not a chat teaser", () => {
   it("opens the viewer ON the tile tapped, so a pick is one tap and no paging", async () => {
     wireReadyMaren();
     wirePortraits(3);
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     fireEvent.click(screen.getByRole("button", { name: "Portrait 2 of 3" }));
     // Straight to img-2: the old chip landed on the current avatar and made
     // every pick a tap plus one "next" per candidate.
@@ -1001,7 +1098,7 @@ describe("the Ready card — a character card, not a chat teaser", () => {
   it("folds the tail into ONE +N tile that opens on the first candidate it hides", async () => {
     wireReadyMaren();
     wirePortraits(10);
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     // Three tiles + the overflow — the count the old pill carried survives on it.
     expect(screen.getByRole("button", { name: "Portrait 3 of 10" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Portrait 4 of 10" })).not.toBeInTheDocument();
@@ -1021,7 +1118,7 @@ describe("the Ready card — a character card, not a chat teaser", () => {
   it("keeps the strip row for a single portrait — one tile — so ordering more never reshapes the card", () => {
     wireReadyMaren();
     wirePortraits(1);
-    const { container } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    const { container } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(screen.getByRole("button", { name: "Portrait 1 of 1 — the current one" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /See all/ })).not.toBeInTheDocument();
     // The strip used to mount on the first "↻ 2 more" tap, growing the
@@ -1031,13 +1128,13 @@ describe("the Ready card — a character card, not a chat teaser", () => {
 
   it("prices the +2 tile or omits it — never “n/a”, never a promised duration", () => {
     wireReadyMaren();
-    const { unmount } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    const { unmount } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(screen.getByRole("button", { name: /^Render 2 more portraits/ })).toHaveTextContent(
       usdFromMicro(20_000),
     );
     unmount();
     wireReadyMaren({ estimate: { portraitBatchMicro: null } });
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(screen.queryByRole("button", { name: /^Render 2 more portraits/ })).not.toBeInTheDocument();
     expect(screen.queryByText("n/a")).not.toBeInTheDocument();
     expect(screen.queryByText(/~15s/)).not.toBeInTheDocument();
@@ -1079,7 +1176,7 @@ describe("honest waiting (audit §3.4/§3.5)", () => {
 
   it("(a) says the portrait is painting and the character is written — never 'draft'", () => {
     wirePainting(NOW - 5_000);
-    const { container } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    const { container } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(screen.getByText("Painting the portrait…")).toBeInTheDocument();
     expect(screen.getByText(/^Written — /)).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/draft/i);
@@ -1114,7 +1211,7 @@ describe("honest waiting (audit §3.4/§3.5)", () => {
 
   it("(c) past 60 s the sentence says it is taking longer — without offering a chat an unborn draft can't start", () => {
     wirePainting(NOW - 55_000);
-    const { container } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    const { container } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(container.textContent).not.toMatch(/longer than usual/);
     act(() => vi.advanceTimersByTime(6_000));
     expect(screen.getByText("Taking longer than usual…")).toBeInTheDocument();
@@ -1127,7 +1224,7 @@ describe("honest waiting (audit §3.4/§3.5)", () => {
       sections: { ...allDone(), portrait: { state: "running", at: NOW - 90_000 } },
       character: { ...detail("mbr-maren").character, avatarUrl: null, avatarHash: null },
     });
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(
       screen.getByText("Taking longer than usual — you can start chatting meanwhile"),
     ).toBeInTheDocument();
@@ -1135,7 +1232,7 @@ describe("honest waiting (audit §3.4/§3.5)", () => {
 
   it("(d) a ready member whose detail hasn't landed wears the Ready silhouette, not the draft body", () => {
     wireIdea([member()]);
-    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(screen.getByText("Maren Voss")).toBeInTheDocument();
     expect(screen.queryByText(/watch & edit/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/draft/i)).not.toBeInTheDocument();
@@ -1143,7 +1240,7 @@ describe("honest waiting (audit §3.4/§3.5)", () => {
   });
 
   it("(d') the page itself shows a skeleton, not a bare 'Loading…'", () => {
-    const { container } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    const { container } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Loading your cast…");
     expect(container.querySelectorAll(".animate-pulse").length).toBeGreaterThan(3);
@@ -1151,7 +1248,7 @@ describe("honest waiting (audit §3.4/§3.5)", () => {
 
   it("(e) unmount clears the timer", () => {
     wirePainting(NOW - 5_000);
-    const { unmount } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} />);
+    const { unmount } = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(vi.getTimerCount()).toBeGreaterThan(0);
     unmount();
     expect(vi.getTimerCount()).toBe(0);

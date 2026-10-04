@@ -1,5 +1,6 @@
 import { getSession } from "@/lib/auth/current-user";
 import { listPersonas } from "@/lib/personas/personas";
+import { readSettings } from "@/lib/settings/settings";
 import { resolveUserName } from "@/lib/prompts/speaker-names";
 import { resolveIdeaRef } from "@/lib/characters/creator-store";
 import { CreatorCast } from "@/app/(app)/ideas/creator-cast";
@@ -27,9 +28,10 @@ export default async function CastPage(props: { params: Promise<{ ideaRef: strin
   // ponytail: resolveIdeaRef runs twice (layout + page) — one indexed lookup;
   // React.cache it if it ever shows up in a trace.
   if (!session?.user) return null;
-  const [resolved, personas] = await Promise.all([
+  const [resolved, personas, settings] = await Promise.all([
     resolveIdeaRef(session.user.id, ideaRef),
     listPersonas(session.user.id),
+    readSettings(session.user.id),
   ]);
   if (!resolved) return null;
   const viewer = {
@@ -42,7 +44,7 @@ export default async function CastPage(props: { params: Promise<{ ideaRef: strin
   };
   return (
     <CreatorChrome wide>
-      <CreatorCast ideaRef={resolved.shortId} viewer={viewer} />
+      <CreatorCast ideaRef={resolved.shortId} viewer={viewer} autoBuild={settings.creatorAutoBuild} />
     </CreatorChrome>
   );
 }

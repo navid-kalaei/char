@@ -23,17 +23,26 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Loader2, Pencil } from "lucide-react";
+import { ChevronDown, Loader2, Pencil } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { buttonVariants } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { apiSend } from "@/lib/api-client";
 import {
   BuildStageStrip,
   buildRunningPhrase,
   buildStageWord,
 } from "@/components/creator/build-stage-strip";
 import { castMemberUrl, creatorIdeaSparkUrl, creatorIdeaUrl, creatorIdeasUrl } from "@/lib/app-urls";
-import { ideaWatchApi } from "@/lib/api-urls";
+import { SETTINGS_API, ideaWatchApi } from "@/lib/api-urls";
 import { setActivity } from "@/lib/analytics/analytics-client";
 import { cn } from "@/lib/utils";
 import {
@@ -47,8 +56,11 @@ import {
   type CreatorChargeState,
 } from "@/lib/characters/creator-schema";
 import {
+  CreateMoreLabel,
   CreatorNoticeView,
   DealMoreLabel,
+  Price,
+  RoughPrice,
   MORE_COUNTS,
   SuggestionDeal,
   creatorNotice,
@@ -91,13 +103,25 @@ export const IDLE_POLL_MS = 15_000;
 export function CreatorCast({
   ideaRef,
   viewer,
+  autoBuild: savedAutoBuild,
 }: {
   ideaRef: string;
   /** Server-resolved facts about who is looking, for the Ready cards:
    *  `name`/`handle` attribute the publish side door, `personaName`
    *  substitutes {{user}} in the first message. */
   viewer: { name: string; handle: string | null; personaName: string };
+  /** The "More" button's remembered mode (settings `creatorAutoBuild`). */
+  autoBuild: boolean;
 }) {
+  // What the "More" press does: deal and PICK (false) or deal and BUILD every
+  // card (true). Seeded from the server-read setting, remembered as last chosen.
+  const [autoBuild, setAutoBuild] = useState(savedAutoBuild);
+  const chooseMode = (next: boolean) => {
+    setAutoBuild(next);
+    // Optimistic, like Spark's cap pill. A lost save only forgets a default —
+    // every press sends its mode explicitly, so money never follows it.
+    void apiSend("PUT", SETTINGS_API, { creatorAutoBuild: next }).catch(() => {});
+  };
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<CreatorNotice | null>(null);
@@ -113,7 +137,7 @@ export function CreatorCast({
   }, []);
 
   const ideaKey = ideaWatchApi(ideaRef);
-  const { data, error } = useApiQuery(ideaKey, creatorIdeaDetailWireSchema, {
+  const { data, error, mutate } = useApiQuery(ideaKey, creatorIdeaDetailWireSchema, {
     revalidateOnFocus: true,
     // Something is still being written into this cast — follow it. `status`
     // alone is NOT that question: a build flips `ready` when Voice lands and
@@ -141,25 +165,41 @@ export function CreatorCast({
     setNotice(null);
     const controller = new AbortController();
     aborts.current.add(controller);
+    const n = count ?? data?.estimate.cap ?? 1;
     try {
-      await dealIdea(ideaRef, controller.signal, count ?? undefined);
+      await dealIdea(ideaRef, controller.signal, count ?? undefined, autoBuild);
+      if (autoBuild) {
+        // Create directly: the cards are built where the user is standing —
+        // the poll picks up the "writing" placeholder, then the new members.
+        void mutate();
+        return;
+      }
       // The new cards land on the idea page — that is where picking (and the
       // priced Build bar) lives; this page only shows what was already built.
       // The button's caption says so BEFORE the tap (audit §3.7).
       router.push(creatorIdeaUrl(ideaRef));
     } catch (err) {
       setNotice(
-        creatorNotice(err, {
-          count: 1,
-          priceMicro: requiredMicroOf(err, data?.estimate.priceMicro ?? 0),
-          noun: "suggestion",
-        }),
+        autoBuild
+          ? // All-or-nothing over the whole press: the server's requiredMicro
+            // is the TOTAL (every suggestion + every build hold), so the
+            // banner's "N characters need $X" shares it out per character.
+            creatorNotice(err, {
+              count: n,
+              priceMicro: Math.ceil(requiredMicroOf(err, 0) / n),
+              noun: "character",
+            })
+          : creatorNotice(err, {
+              count: 1,
+              priceMicro: requiredMicroOf(err, data?.estimate.priceMicro ?? 0),
+              noun: "suggestion",
+            }),
       );
     } finally {
       aborts.current.delete(controller);
       setBusy(false);
     }
-  }, [busy, count, data?.estimate.priceMicro, ideaRef, router]);
+  }, [autoBuild, busy, count, data?.estimate.cap, data?.estimate.priceMicro, ideaRef, mutate, router]);
 
   if (!data) {
     // "Couldn't load" is its own state, never an empty cast (fragility rule 13).
@@ -207,10 +247,16 @@ export function CreatorCast({
               onChange={setCount}
               onPress={() => void dealMore()}
               busy={busy}
-              pickerLabel="How many more suggestions"
+              // A Create press while a hand is still landing would 409 —
+              // the button waits for the cards it already asked for.
+              disabled={autoBuild && data.idea.dealing}
+              pickerLabel={autoBuild ? "How many more characters" : "How many more suggestions"}
+              menu={<DealModeMenu autoBuild={autoBuild} onChange={chooseMode} disabled={busy} />}
               label={
                 busy ? (
-                  "Writing suggestions…"
+                  autoBuild ? "Starting…" : "Writing suggestions…"
+                ) : autoBuild ? (
+                  <CreateMoreLabel estimate={data.estimate} count={count ?? data.estimate.cap} />
                 ) : (
                   <DealMoreLabel
                     micro={data.estimate.priceMicro * (count ?? data.estimate.cap)}
@@ -231,7 +277,27 @@ export function CreatorCast({
             <em>From pure inspiration — no words</em>
           )}
         </Link>
+        {autoBuild ? (
+          // The press's price, said BEFORE the tap: both charges, and the
+          // ceiling a build can never exceed.
+          <p className="text-pretty text-xs leading-relaxed text-muted-foreground">
+            No picking — every suggestion becomes a character.{" "}
+            <RoughPrice micro={data.estimate.priceMicro + data.estimate.buildPriceMicro} /> per
+            character; you pay what it costs, and a character never costs more than{" "}
+            <Price micro={data.estimate.buildMaxMicro} /> plus its suggestion.
+          </p>
+        ) : null}
       </header>
+
+      {notice ? (
+        <CreatorNoticeView
+          notice={notice}
+          onRetry={() => void dealMore()}
+          onDismiss={() => setNotice(null)}
+        />
+      ) : null}
+
+      <WaitingSuggestions ideaRef={ideaRef} data={data} />
 
       {data.cast.map((member) => (
         <CastMemberCard
@@ -243,14 +309,95 @@ export function CreatorCast({
         />
       ))}
 
-      {notice ? (
-        <CreatorNoticeView
-          notice={notice}
-          onRetry={() => void dealMore()}
-          onDismiss={() => setNotice(null)}
-        />
-      ) : null}
+      {data.autoDealing ? <ArrivingCharacters /> : null}
     </div>
+  );
+}
+
+/** The split button's third segment: what a press DOES. A menu, not a hidden
+ *  setting — the label and the price on the button always say which mode is
+ *  on, so a paid build can never start from a press that looked like a deal. */
+function DealModeMenu({
+  autoBuild,
+  onChange,
+  disabled,
+}: {
+  autoBuild: boolean;
+  onChange: (autoBuild: boolean) => void;
+  disabled: boolean;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        disabled={disabled}
+        aria-label="Choose what this button does"
+        className="flex min-w-10 items-center justify-center border-l border-remix/30 px-2 text-remix transition-colors touch-manipulation hover:bg-remix/15 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-remix/60 disabled:opacity-50 pointer-coarse:min-w-11"
+      >
+        <ChevronDown className="size-4" aria-hidden />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-72">
+        <DropdownMenuLabel>When I press it</DropdownMenuLabel>
+        <DropdownMenuRadioGroup
+          value={autoBuild ? "create" : "suggest"}
+          onValueChange={(v) => onChange(v === "create")}
+        >
+          <DropdownMenuRadioItem value="suggest">
+            <span className="flex flex-col gap-0.5">
+              <span className="font-medium">Suggest first</span>
+              <span className="text-xs text-muted-foreground">
+                Write suggestions, then pick who to create.
+              </span>
+            </span>
+          </DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="create">
+            <span className="flex flex-col gap-0.5">
+              <span className="font-medium">Create directly</span>
+              <span className="text-xs text-muted-foreground">
+                Write suggestions and create every one. No picking.
+              </span>
+            </span>
+          </DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** A "Create directly" hand on its way. ONE card, never N: the dealer
+ *  promises no count (creator-deal.ts contract 1), so neither does this. */
+function ArrivingCharacters() {
+  return (
+    <div role="status" className={cn(CAST_CARD, "flex items-center gap-3 border-dashed text-sm text-muted-foreground")}>
+      <Loader2 className="size-4 shrink-0 animate-spin text-remix" aria-hidden />
+      <span>Writing new characters — they’ll appear here and start building on their own.</span>
+    </div>
+  );
+}
+
+/**
+ * Cards dealt under this idea that nobody built: a "Suggest first" hand left
+ * unpicked, or a "Create directly" hand whose builds were refused (the wallet
+ * was spent elsewhere in between). Said here so they are never silently lost —
+ * the idea page is where they are picked.
+ */
+function WaitingSuggestions({
+  ideaRef,
+  data,
+}: {
+  ideaRef: string;
+  data: { idea: { dealing: boolean }; suggestions: { status: string }[] };
+}) {
+  if (data.idea.dealing) return null;
+  const waiting = data.suggestions.filter((s) => s.status === "dealt").length;
+  if (waiting === 0) return null;
+  return (
+    <p role="status" className="rounded-lg border bg-muted/40 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
+      {waiting === 1 ? "1 suggestion is" : `${waiting.toLocaleString("en-US")} suggestions are`} waiting
+      for you to pick.{" "}
+      <Link href={creatorIdeaUrl(ideaRef)} className="font-medium text-primary hover:underline">
+        Pick who to create →
+      </Link>
+    </p>
   );
 }
 
