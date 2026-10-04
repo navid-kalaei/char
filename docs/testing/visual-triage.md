@@ -29,8 +29,8 @@ section. 6b and 8 append their own sections.
 | empty | 2026-09-28 | 105 | 0 | 3 | 11 | 0 |
 | admin | 2026-09-28 | 135 | 1 | 15 | 10 | 0 |
 | real (6b) | 2026-09-29 | 80 (+30 scrolled) | 1 | 7 | 14 | 1 |
-| flows (8) | 2026-09-29 | 467 (chat core 55, chat panels 63, studio 65, ideas/creator 70, images 91, community 58, lists 65) | 0 | 8 | 10 | 8 |
-| **total** | | **1267** | **6** | **56** | **75** | **9** |
+| flows (8) | 2026-09-29 | 467 (chat core 55, chat panels 63, studio 65, ideas/creator 70, images 91, community 58, lists 65) | 0 | 8 | 10 | 4 |
+| **total** | | **1267** | **6** | **56** | **75** | **5** |
 
 The severity columns count every finding ever filed; **open** subtracts the
 fixed and won't-fix ones. Fix round 1 (session 7, 2026-09-28) fixed VT-001,
@@ -91,6 +91,10 @@ The navigation & shells flow (session 8, 2026-09-29) filed nothing. The open
 count is unchanged at 9.
 The auth & onboarding flow (session 8, 2026-09-29) filed VT-138 (cosmetic). The
 open count is unchanged at 9.
+A follow-up on 2026-10-04 fixed VT-121, VT-123, VT-124 (S6) and VT-126. Open now:
+**0 broken + 5 degraded = 5** (VT-099, VT-120, VT-127, VT-133, VT-135). The
+touch-viewport baselines of the chat room and the sheet change with it and are
+not regenerated yet (x86 only).
 
 The real-content row counts VT-096…VT-117. Two of them (VT-096, VT-117) are
 fake-visible and were found in this pass, not real-content only. The real row's
@@ -1747,7 +1751,7 @@ Captures: `.visual/flows/chat-core/<state>--<viewport>.png`, 55 of them (11 stat
 - What: the collapsed bar's `<name> — view character sheet` button is 15 px text with no padding. That makes it about 22 px tall, and it touches the 44 px Back button and the controls beside it. Check (e) flags it on `scrolled-mid` and `collapsed-no-persona` at all three viewports. At phone-sm the message rows' `row-name` buttons next to it are flagged too.
 - Capture: `scrolled-mid--phone.png`, `collapsed-no-persona--tablet.png`
 - Source: machine check (e) · Component: `src/app/chats/[id]/chat-header.tsx:316-328`. The fix is `pointer-coarse:min-h-11` (or `h-11`), like the Back button.
-- Status: open
+- Status: fixed — the collapsed name button is `pointer-coarse:min-h-11` like Back; the message rows' `row-name` and the zen strip's `zen-name` buttons are `pointer-coarse:min-h-6`
 
 ### Cosmetic
 
@@ -1783,7 +1787,7 @@ Captures: `.visual/flows/chat-panels/<state>--<viewport>.png`, 63 of them (13 st
 - What: `SceneChip` is 11 px text in a `rounded-full` button with no padding or min-height, and it sits right under the 44 px history chip / "+" (laptop) or beside the history trigger (tablet). Check (e) flags it on every laptop flow-user capture (`image-mode`, `image-result`, `image-pending`, `notices`, `notices-expanded`) and on `image-pending--tablet`. 6b saw the same element on a real chat and noted it under VT-032, but VT-032 was already fixed for the history triggers only, and the fake-backed crawl never renders a scene. This flow is the first fake-backed capture of it.
 - Capture: `image-result--laptop.png` (under "Untitled chat"), `image-pending--tablet.png`
 - Source: machine check (e) · Component: `src/app/chats/[id]/chat-header.tsx:444-457` (`SceneChip`). The fix is the VT-032 idiom, `pointer-coarse:min-h-6` (or `-my-2 min-h-11` with a hit box that doesn't grow the row).
-- Status: open
+- Status: fixed — `SceneChip` is `pointer-coarse:min-h-6` (the VT-032 idiom)
 
 **VT-124 · The character sheet's footer and origin-idea links are caption-sized touch targets**
 - Page: the chat room's character sheet · state: rich · viewports: phone-sm, phone, tablet, laptop (every touch viewport)
@@ -1791,7 +1795,7 @@ Captures: `.visual/flows/chat-panels/<state>--<viewport>.png`, 63 of them (13 st
 - What: the sheet's "Open in editor →" footer link is `text-xs` with no padding (about 16 px tall), and it sits beside "Full details & prompt fields". At tablet, the origin-idea block's "Make more from this idea →" and "Edit idea" links are flagged too (adjacent, text-sized). The sheet is where touch users read the character, so these are its only exits.
 - Capture: `sheet--tablet.png` (the footer and the "ORIGINAL IDEA" row), `sheet--phone-sm.png`
 - Source: machine check (e) · Component: `src/app/chats/[id]/character-sheet.tsx:201-209` (footer), `src/components/creator/origin-idea.tsx` (the two links)
-- Status: open
+- Status: fixed — the footer link and both origin-idea links are `pointer-coarse:py-1` (24 px rows, like the app footer)
 
 ### Cosmetic
 
@@ -1821,7 +1825,7 @@ Captures: `.visual/flows/studio/<state>--<viewport>.png`, 65 of them (13 states 
 - What: `useStudioThread` fires `POST …/opener` on mount while SWR's first `GET /api/studio/sessions/<ref>` is in flight. When the opener answers first, its `mutate(cur => cur ? … : cur)` runs on an EMPTY cache (only `fallbackData` exists), writes `undefined`, and marks a mutation newer than the in-flight GET, so SWR discards the GET. The cache stays empty for the page's life: the opener text is lost (the fallback shows), and the first send's `mutate(cur => cur ? {…turns: [...cur.turns, turn]} : cur)` is a no-op. `runTurnImages` still runs, so the image appears everywhere except the thread. Seen in the server log as `POST …/opener` completing before `GET …/<ref>`. With the fake opener (instant) the order flips now and then; a real LLM opener takes seconds, so production hits it rarely, but a fast or cached opener would hit it often.
 - Capture: none (the flow now holds the opener until the first GET answers, the order most loads have); the failing run's DOM is in the session log.
 - Source: flow run failure · Component: `src/components/studio/use-studio-thread.ts` (the opener effect and every `cur ? … : cur` updater: update from `data` when the cache is empty, or await the first revalidation before the opener's mutate).
-- Status: open
+- Status: fixed — every cache edit in `use-studio-thread.ts` goes through `patchDetail`: an empty cache is patched from the SSR snapshot, and each patch re-reads until a GET has landed. Pinned by `use-studio-thread.race.test.tsx`
 
 **VT-127 · The top-up sheet's card step puts "Pay" below the fold**
 - Page: the studio's top-up sheet, card step · state: $0 flow user · viewports: phone-sm, phone, laptop, desktop (tablet, 1133 px tall, fits it)
