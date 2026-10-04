@@ -31,6 +31,11 @@ const nextConfig = {
   // so build/dev compile is slower — kept on deliberately (benchmarked).
   reactCompiler: true,
 
+  // Dev-only: let a phone on the LAN (or a 127.0.0.1 tab) load `next dev`'s
+  // internal resources. Next blocks them cross-origin by default, which leaves
+  // the page painted but never hydrated — buttons do nothing. Ignored in prod.
+  allowedDevOrigins: ["127.0.0.1", "10.*.*.*", "192.168.*.*", "172.*.*.*"],
+
   // Emit a self-contained server (.next/standalone) so the Docker image can run
   // `node server.js` without the full node_modules tree. Keeps the image small.
   //
