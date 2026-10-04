@@ -9,7 +9,15 @@
 // (insufficient balance, rate brake), red = the failure moment.
 
 import { z } from "zod";
-import { Loader2, Sparkles } from "lucide-react";
+import { ChevronDown, Loader2, Sparkles } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { assertNever, cn } from "@/lib/utils";
 import { applyTemplating } from "@/lib/prompts/templating";
@@ -443,4 +451,55 @@ export function CreatorNoticeView({
     default:
       return assertNever(notice);
   }
+}
+
+/** The split button's third segment: what a press DOES. A menu, not a hidden
+ *  setting — the label and the price on the button always say which mode is
+ *  on, so a paid build can never start from a press that looked like a deal.
+ *  ONE menu for Spark and the cast page — the mode is one setting
+ *  (`creatorAutoBuild`), so it is one control. */
+export function DealModeMenu({
+  autoBuild,
+  onChange,
+  disabled,
+}: {
+  autoBuild: boolean;
+  onChange: (autoBuild: boolean) => void;
+  disabled: boolean;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        disabled={disabled}
+        aria-label="Choose what this button does"
+        className="flex min-w-10 items-center justify-center border-l border-remix/30 px-2 text-remix transition-colors touch-manipulation hover:bg-remix/15 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-remix/60 disabled:opacity-50 pointer-coarse:min-w-11"
+      >
+        <ChevronDown className="size-4" aria-hidden />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-72">
+        <DropdownMenuLabel>When I press it</DropdownMenuLabel>
+        <DropdownMenuRadioGroup
+          value={autoBuild ? "create" : "suggest"}
+          onValueChange={(v) => onChange(v === "create")}
+        >
+          <DropdownMenuRadioItem value="suggest">
+            <span className="flex flex-col gap-0.5">
+              <span className="font-medium">Suggest first</span>
+              <span className="text-xs text-muted-foreground">
+                Write suggestions, then pick who to create.
+              </span>
+            </span>
+          </DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="create">
+            <span className="flex flex-col gap-0.5">
+              <span className="font-medium">Create directly</span>
+              <span className="text-xs text-muted-foreground">
+                Write suggestions and create every one. No picking.
+              </span>
+            </span>
+          </DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }
