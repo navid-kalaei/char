@@ -3,10 +3,10 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check } from "lucide-react";
+import { Check, UserPlus } from "lucide-react";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { IconButton } from "@/components/ui/icon-button";
+import { IconButton, iconButtonClass } from "@/components/ui/icon-button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,6 +15,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { PERSONA_ACTIVE_API } from "@/lib/api-urls";
+
+const NEW_PERSONA_LABEL = "Create a persona";
 
 /** The slim persona view the chat header needs — never the full Persona
  * (its prompt-side fields don't belong in this component's props). */
@@ -72,6 +74,21 @@ export function PersonaPicker({
   }
 
   if (personas.length === 0) {
+    // On the mobile art header it is an icon like its row-mates (H4): a text
+    // pill there is 44px tall and never shrinks, so the collapsed bar gave it
+    // the room the character's name needed — "Se…" at phone-sm (VT-099).
+    if (scrim) {
+      return (
+        <Link
+          href="/personas/new"
+          aria-label={NEW_PERSONA_LABEL}
+          title={NEW_PERSONA_LABEL}
+          className={iconButtonClass("scrim")}
+        >
+          <UserPlus className="h-4 w-4" aria-hidden />
+        </Link>
+      );
+    }
     return (
       <Link
         href="/personas/new"
@@ -79,8 +96,6 @@ export function PersonaPicker({
           // nowrap: in the centred header grid (B3) the controls column is only
           // as wide as its content's min, which wrapped "+ persona" to two lines.
           "flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-dashed px-2.5 py-1 text-xs text-muted-foreground hover:bg-accent",
-          // 44px hit box on touch without growing the scrim row (-my-2.5).
-          scrim && "border-border/80 bg-background/75 backdrop-blur-xs pointer-coarse:-my-2.5 pointer-coarse:min-h-11"
         )}
       >
         + persona

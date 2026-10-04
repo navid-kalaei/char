@@ -58,4 +58,20 @@ describe("PersonaPicker", () => {
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   });
+
+  // VT-099: on the mobile art header the zero-persona door was a 44px text pill
+  // that never shrinks, so the collapsed bar truncated the character's name to
+  // "Se…". It is an icon there now, the same square as its row-mates.
+  it("no personas, mobile scrim: an icon door the size of the row's other buttons", () => {
+    render(<PersonaPicker personas={[]} activeId={null} scrim />);
+    const door = screen.getByRole("link", { name: "Create a persona" });
+    expect(door).toHaveAttribute("href", "/personas/new");
+    expect(door).not.toHaveTextContent("persona");
+    expect(door).toHaveClass("h-9", "w-9", "pointer-coarse:h-11", "pointer-coarse:w-11", "shrink-0");
+  });
+
+  it("no personas, desktop header: keeps the labelled pill (it has the room)", () => {
+    render(<PersonaPicker personas={[]} activeId={null} />);
+    expect(screen.getByRole("link", { name: "+ persona" })).toHaveAttribute("href", "/personas/new");
+  });
 });

@@ -30,11 +30,17 @@ const VARIANT: Record<Variant, string> = {
     "h-8 w-8 rounded-full bg-black/55 text-white opacity-80 backdrop-blur-xs transition-all hover:bg-black/80 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70",
 };
 
+/** The same look for a non-button element (a `<Link>` that must sit in an
+ *  icon-button row). */
+export function iconButtonClass(variant: Variant = "muted"): string {
+  return cn(BASE, VARIANT[variant]);
+}
+
 export function IconButton({
   variant = "muted",
   className,
   type = "button",
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
-  return <button type={type} className={cn(BASE, VARIANT[variant], className)} {...props} />;
+  return <button type={type} className={cn(iconButtonClass(variant), className)} {...props} />;
 }
