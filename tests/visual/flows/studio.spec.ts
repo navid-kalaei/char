@@ -18,7 +18,7 @@
 // | send-failed       | the same                                | that held POST aborted in the browser → "Couldn't reach the studio — your message wasn't sent." with the draft kept |
 // | queued            | a $0 flow user's session                | its short id pinned per viewport (the composer's default chips are seeded by it), then a real zero-balance turn (POST …/turns, before the page loads) → ghost tiles + "✦ Top up & generate", and the composer's ✦ Top up. The free-first-image grant is recorded as already spent, so the room's lazy grant can't fund the turn. GET of the session detail is held, so a queue-runner lease can never flip the tiles to spinners |
 // | topup-pick        | the same                                | a click on the composer's ✦ Top up: the sheet's amount step ("Pay $12 — generate now") |
-// | topup-card        | the same                                | "Pay $12 — generate now": the intent POST answered in the browser and Stripe.js replaced by a stub (nothing reaches Stripe, see below) → the card step's chrome. The Element's wrapper is masked (data-visual="volatile"); the sheet is not |
+// | topup-card        | the same                                | "Pay $12 — generate now": the intent POST answered in the browser and Stripe.js replaced by a stub (nothing reaches Stripe, see below) → the card step's chrome. The Element's wrapper is masked (data-visual="volatile") and given a 640px stand-in of the live Element's height; Pay must be fully in the viewport (VT-127) |
 // | topup-confirming  | the same                                | reopened with the saved-cards GET and the intent POST answered in the browser (one test Visa; status "succeeded") and GET /api/billing/balance held: a tap on the card → "Confirming your payment…" that never resolves |
 // | first-run         | a funded flow user's new session        | one image per turn (PUT /api/settings: two concurrent renders land in either order, which moved the filmstrip's current ring), the opener POST held until the session detail's first GET answers (VT-126), then load: the opener (fake inference) + the suggestion stack with the free-portrait CTA |
 // | thread            | the same                                | a real turn (fake inference, fake images) → the reply, its ✨ chips and delivered tiles |
@@ -74,6 +74,8 @@ const tagFor = (kind: "zero" | "fund", viewport: string): string =>
 const PROMPT = "Ines at the chart table by lamplight, river stones pinning the corners";
 /** The top-up sheet's preselected pack (top-up-sheet.tsx PRESELECTED). */
 const PAY_CTA = "Pay $12 — generate now";
+/** The live Payment Element's height, stood in for on the stub's empty one (VT-127). */
+const STRIPE_ELEMENT_STANDIN_PX = 640;
 /** The studio free-first-image promo's singleton campaign id. */
 const STUDIO_FREE_CAMPAIGN = "studio-first-free";
 
@@ -273,7 +275,16 @@ test.describe(FLOW, () => {
           // The card step is up once its own chrome (Back) renders; the stub
           // mounts nothing inside the masked wrapper.
           await expect(sheet.getByRole("button", { name: "Back" })).toBeVisible();
-          await expect(sheet.locator('[data-visual="volatile"]')).toBeAttached();
+          const element = sheet.locator('[data-visual="volatile"]');
+          await expect(element).toBeAttached();
+          // VT-127: the stub mounts nothing, but the live Element is tall (this
+          // account's Dashboard-configured methods) — it filled the sheet and
+          // pushed Pay below the fold at four viewports. A STAND-IN of its
+          // height (Pay was off-screen at laptop's 820px and fit at tablet's
+          // 1133px, so ~550–750px) makes the state show what users get.
+          await element.evaluate((el, h) => { el.style.minHeight = `${h}px`; }, STRIPE_ELEMENT_STANDIN_PX);
+          // The CTA is always on screen: sticky to the sheet's bottom edge.
+          await expect(sheet.getByRole("button", { name: PAY_CTA })).toBeInViewport({ ratio: 1 });
           await cam.shot("topup-card");
           await sheet.getByRole("button", { name: "Back" }).click();
           await expect(sheet.getByRole("button", { name: PAY_CTA })).toBeVisible();

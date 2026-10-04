@@ -488,30 +488,43 @@ function CardForm({
           options={{ wallets: { applePay: "never", googlePay: "never" } }}
         />
       </div>
-      {error ? (
-        <p role="alert" className="text-xs text-destructive">
-          {error}
+      {/* The Element's height is Stripe's (Dashboard-configured methods), and
+          at most viewports it filled the sheet and pushed Pay below the fold
+          with no cue that the body scrolls (VT-127). The action block sticks to
+          the bottom of the Modal's scroll body instead: Pay is always on
+          screen, and the Element sliding under the border says "scroll". It
+          can't be the Modal's `footer` — that sits outside <Elements>, and
+          submit needs useStripe(). The -mx-5/-mb-4 bleed matches the body's
+          px-5/py-4 so the bar spans the sheet edge to edge. */}
+      <div
+        data-testid="topup-card-actions"
+        className="sticky bottom-0 -mx-5 -mb-4 flex flex-col gap-3 border-t bg-card px-5 pb-4 pt-3"
+      >
+        {error ? (
+          <p role="alert" className="text-xs text-destructive">
+            {error}
+          </p>
+        ) : null}
+        <Button
+          type="button"
+          onClick={() => void submit()}
+          disabled={!stripe || !elements || submitting}
+          className="min-h-11 w-full"
+        >
+          {submitting ? "Paying…" : ctaLabel}
+        </Button>
+        <button
+          type="button"
+          onClick={onBack}
+          disabled={submitting}
+          className="text-center text-xs text-muted-foreground underline-offset-2 hover:underline pointer-coarse:min-h-11"
+        >
+          Back
+        </button>
+        <p className="text-center text-[11px] text-success">
+          Failed generations are never charged.
         </p>
-      ) : null}
-      <Button
-        type="button"
-        onClick={() => void submit()}
-        disabled={!stripe || !elements || submitting}
-        className="min-h-11 w-full"
-      >
-        {submitting ? "Paying…" : ctaLabel}
-      </Button>
-      <button
-        type="button"
-        onClick={onBack}
-        disabled={submitting}
-        className="text-center text-xs text-muted-foreground underline-offset-2 hover:underline"
-      >
-        Back
-      </button>
-      <p className="text-center text-[11px] text-success">
-        Failed generations are never charged.
-      </p>
+      </div>
     </div>
   );
 }
