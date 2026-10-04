@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { getSession, requireUserId } from "@/lib/auth/current-user";
 import { findUserImage, listUserImages } from "@/lib/images/library";
 import { imagePath } from "@/lib/images/urls";
-import { getCharacterById, type Character } from "@/lib/characters/characters";
+import { avatarPathOrNull, getCharacterById, type Character } from "@/lib/characters/characters";
 import { getPersonaById } from "@/lib/personas/personas";
 import { publicCharacterForLineage } from "@/lib/community/published-images";
 import { readReactions } from "@/lib/community/reactions";
@@ -210,7 +210,7 @@ export default async function MyImagePage(props: PageProps) {
             description: subject.character.description,
             personality: subject.character.personality ?? "",
             tags: subject.character.tags,
-            avatarPath: subject.character.avatarPath,
+            avatarPath: avatarPathOrNull(subject.character),
           },
         }
       : undefined;
@@ -340,7 +340,7 @@ export default async function MyImagePage(props: PageProps) {
                         images and ✕ lands back in My images. */}
                     <Link
                       href={publishedImageUrl(published.id, { kind: "mine" })}
-                      className="font-mono text-[10px] text-primary hover:underline"
+                      className="font-mono text-[10px] text-primary hover:underline pointer-coarse:min-h-11 pointer-coarse:leading-[44px]"
                     >
                       View public page →
                     </Link>

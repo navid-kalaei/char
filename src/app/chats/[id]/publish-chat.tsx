@@ -54,14 +54,16 @@ import type { EntityViewProps } from "@/lib/community/analytics";
 import { ogImageUrl } from "@/lib/community/urls";
 import { COMMUNITY_CHATS_API, communityChatApi, imageAvatarApi } from "@/lib/api-urls";
 import { cn } from "@/lib/utils";
+import { FadeInImage } from "@/components/fade-in-image";
 
 /** Server-derived publish state, computed in chat-room.tsx (RSC) and refreshed
  *  by router.refresh() — no client effects re-derive any of it. */
 export interface ChatPublishInfo {
   chatId: string;
   characterName: string;
-  /** Card art — the mini transcript preview (§01) shows who is speaking. */
-  characterAvatar: string;
+  /** Card art — the mini transcript preview (§01) shows who is speaking.
+   *  Null = the character has no portrait (the initial shows instead). */
+  characterAvatar: string | null;
   /** The first visible turns, exactly as they'd freeze (§01's preview card). */
   previewMessages: Array<{ role: StoredRole; content: string }>;
   /** Messages that would freeze (visible only — hidden excluded). */
@@ -330,7 +332,7 @@ function Flows({
         }}
         reason="Publishing needs a generated portrait."
         title={`A portrait for ${info.characterName}`}
-        portrait={{ url: avatarPath, uploaded: !avatarOk }}
+        portrait={avatarPath ? { url: avatarPath, uploaded: !avatarOk } : undefined}
         // One click, server-side: prompt from the card → render → screen →
         // applied. The picked path below is the client-side crossover.
         create={{
@@ -935,10 +937,9 @@ function PreviewAvatar({
       className={`relative flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-secondary text-[9px] font-semibold text-muted-foreground ${className}`}
     >
       {name.slice(0, 1).toUpperCase()}
-      {src ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={src} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
-      ) : null}
+      {/* A failed load falls back to nothing, so the initial underneath shows
+          instead of a broken-image glyph. */}
+      <FadeInImage src={src} alt="" loading="lazy" fallback={null} className="absolute inset-0 h-full w-full object-cover" />
     </span>
   );
 }

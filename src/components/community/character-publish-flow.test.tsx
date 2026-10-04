@@ -139,3 +139,22 @@ describe("CharacterPublishFlow — §10.2 answered up front", () => {
     expect(screen.queryByTestId("avatar-modal")).toBeNull();
   });
 });
+
+// VT-120's publish half: a character created with NO avatar. The gate must not
+// call a missing portrait "uploaded" (its why-card would say so over a broken
+// image), and the confirm's preview shows initials, never a broken <img>.
+describe("CharacterPublishFlow — a character with no portrait", () => {
+  const bare = { ref: "mrl3kx9qte2f", name: "Mirelle", description: "desc", personality: "p", tags: [], avatarPath: null };
+
+  it("the gate opens WITHOUT the uploaded why-card", () => {
+    flow({ character: bare, avatarGenerated: false });
+    expect(screen.getByTestId("avatar-modal")).toHaveAttribute("data-uploaded", "");
+    expect(modalProps?.portrait).toBeUndefined();
+  });
+
+  it("the confirm preview shows initials and requests no image", () => {
+    const { container } = flow({ character: bare });
+    expect(container.ownerDocument.querySelector('img[src="null"], img:not([src])')).toBeNull();
+    expect(screen.getByText("MI")).toBeInTheDocument();
+  });
+});

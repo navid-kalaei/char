@@ -180,7 +180,7 @@ export function BuildReady({
           description: c.description,
           personality: c.personality,
           tags: c.tags,
-          avatarPath: c.avatarUrl ?? "",
+          avatarPath: c.avatarUrl,
         }}
         publisher={{ name: viewer.name, handle: viewer.handle }}
         nextSeq={detail.published?.nextSeq ?? 1}

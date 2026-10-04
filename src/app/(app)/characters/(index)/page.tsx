@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Archive, ArrowRight } from "lucide-react";
 import { accountDisplayName, getSession, isActiveAdmin } from "@/lib/auth/current-user";
-import { listCharacters, type Character } from "@/lib/characters/characters";
+import { avatarPathOrNull, listCharacters, type Character } from "@/lib/characters/characters";
 import { lineageRefsById } from "@/lib/characters/character-store";
 import { listPublishedSourceIds } from "@/lib/characters/public-library";
 import { livePublishedByLineage } from "@/lib/characters/published-catalog";
@@ -365,7 +365,7 @@ export default async function CharactersPage(props: {
                       description: c.description,
                       personality: c.personality ?? "",
                       tags: c.tags,
-                      avatarPath: c.avatarPath,
+                      avatarPath: avatarPathOrNull(c),
                       originIdea: applyTemplating(
                         origins.get(lineageOfRef.get(c.id) ?? "")?.text,
                         c.name,

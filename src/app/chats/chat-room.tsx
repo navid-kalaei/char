@@ -8,7 +8,7 @@ import {
 import { publishedStateForPersona } from "@/lib/community/published-personas";
 import { forkProvenanceForChat } from "@/lib/community/forks";
 import { publishedChatUrl } from "@/lib/community/urls";
-import { getCharacterById, getCharacterSnapshot, getVersionInfo } from "@/lib/characters/characters";
+import { avatarPathOrNull, getCharacterById, getCharacterSnapshot, getVersionInfo } from "@/lib/characters/characters";
 import { listPersonas } from "@/lib/personas/personas";
 import {
   getOrCreateActiveChat,
@@ -103,6 +103,10 @@ export async function ChatRoom({ lineageId, requestedChatId }: ChatRoomProps) {
   // when the lineage's current snapshot has moved past what this chat is pinned to.
   const character =
     (await getCharacterSnapshot(userId, lineageId, chat.characterId)) ?? current;
+  // A card created without an avatar has no bytes behind `avatarPath` (it 404s),
+  // so the room gets null and every portrait surface shows its placeholder
+  // instead of a broken image (VT-120).
+  const avatarPath = avatarPathOrNull(character);
   // `?keep=chats` tombstoned the character: the conversation stays readable but
   // nothing new can be composed against it. Every "move this chat forward"
   // affordance below is suppressed rather than left to fail — a version banner
@@ -212,14 +216,14 @@ export async function ChatRoom({ lineageId, requestedChatId }: ChatRoomProps) {
               description: current.description,
               personality: current.personality ?? "",
               tags: current.tags,
-              avatarPath: current.avatarPath,
+              avatarPath: avatarPathOrNull(current),
               originIdea: origin ? tmpl(origin.text) : null,
             },
           };
   const publishInfo = {
     chatId: chat.id,
     characterName: character.name,
-    characterAvatar: character.avatarPath,
+    characterAvatar: avatarPath,
     // The publish modal's "what becomes visible" card shows the real opening
     // turns (§01), macros already resolved — clipped, because the card is a
     // taste of the transcript, not the transcript.
@@ -278,10 +282,6 @@ export async function ChatRoom({ lineageId, requestedChatId }: ChatRoomProps) {
   // The curated character sheet — a WHITELIST by design. Prompt-side fields
   // (first message, greetings, example dialogs, system prompt, post-history
   // instructions, notes) never cross to the chat client; they live in the editor.
-  // A card created without an avatar has no bytes behind `avatarPath` (it 404s),
-  // so the room gets null and every portrait surface shows its placeholder
-  // instead of a broken image (VT-120).
-  const avatarPath = character.avatarHash === null ? null : character.avatarPath;
   const sheet = {
     name: character.name,
     avatarPath,

@@ -103,6 +103,8 @@ export interface Character {
   desire?: CharacterDesire;
   /** Group-chat eagerness (`data.extensions.talkativeness`, 0–1). Default 0.5. */
   talkativeness: number;
+  /** Always a URL, even for a card with no avatar (it 404s then) — a surface
+   *  that renders it goes through `avatarPathOrNull`. */
   avatarPath: string;
   /** sha256 of the current avatar bytes (null = no avatar). Because the §10.3
    *  crossover COPIES a generated image's bytes, this equals that image's
@@ -482,6 +484,13 @@ function buildCardJson(input: CharacterCardInput): cstore.CardRecord["card"] {
  * boot backfill for older rows — never in SQL, which can't see the canonical
  * shape.
  */
+/** The avatar URL a surface may render, or null when the card has no avatar —
+ *  `avatarPath` is built from the card id and 404s then (VT-120). An absent
+ *  hash (an ST-entry view) keeps the URL; the client fallback covers it. */
+export function avatarPathOrNull(c: Pick<Character, "avatarPath" | "avatarHash">): string | null {
+  return c.avatarHash === null ? null : c.avatarPath;
+}
+
 export function cardBodyHash(card: unknown, avatarHash: string | null): string | null {
   const parsed = parseStoredCard(card);
   if (!parsed) return null;

@@ -39,6 +39,7 @@ import { Modal } from "@/components/ui/modal";
 import { characterEditorUrl } from "@/lib/app-urls";
 import { IrreversibilityModal } from "@/components/community/irreversibility-modal";
 import { AvatarGenerationModal } from "@/components/images/avatar-generation-modal";
+import { FadeInImage, InitialsArt } from "@/components/fade-in-image";
 import {
   ADMIN_COMMUNITY_CHARACTERS_API,
   COMMUNITY_IMAGES_API,
@@ -59,7 +60,9 @@ export interface CharacterPublishTarget {
   description: string;
   personality: string;
   tags: string[];
-  avatarPath: string;
+  /** Null = the character has no portrait yet (VT-120): the previews show its
+   *  initials and the portrait gate asks for a first one. */
+  avatarPath: string | null;
   /** The idea the character was built under — it goes public WITH the card
    *  (2026-09-26), so the confirm step says so. Templated for display by the
    *  caller. Absent/null: not built from an idea (or the mount can't know). */
@@ -275,14 +278,14 @@ function Flow({
   const preview = (
     <>
       <div className="flex items-start gap-3 rounded-lg border bg-muted/30 p-3">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={avatarPath}
-          alt=""
-          width={48}
-          height={64}
-          className="h-16 w-12 shrink-0 rounded-md border border-border object-cover"
-        />
+        <span className="relative block h-16 w-12 shrink-0 overflow-hidden rounded-md border border-border">
+          <FadeInImage
+            src={avatarPath}
+            alt=""
+            fallback={<InitialsArt name={name} className="text-sm" />}
+            className="h-full w-full object-cover"
+          />
+        </span>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold">{name}</p>
           <p className="line-clamp-3 text-xs leading-relaxed text-muted-foreground">
@@ -524,7 +527,9 @@ function Flow({
         }}
         // The why-card + "start from the current portrait" belong to the §10.2
         // entry only; the H2 entry's portrait may well be generated already.
-        portrait={{ url: avatarPath, uploaded: !avatarOk }}
+        // No portrait at all is not "uploaded": the why-card would say so over
+        // a broken image. The gate's own `reason` covers a first portrait.
+        portrait={avatarPath ? { url: avatarPath, uploaded: !avatarOk } : undefined}
         // A publish flow has no free-text lever: one click, server-side.
         create={{
           characterRef: character.ref,
@@ -596,7 +601,7 @@ function DistinctnessStep({
   onClose: () => void;
   hit: DistinctnessHit;
   name: string;
-  avatarPath: string;
+  avatarPath: string | null;
   characterRef: string;
   onPickAvatar: () => void;
   onPublish: () => Promise<boolean>;
@@ -783,7 +788,7 @@ function Side({
 }: {
   label: string;
   name: string;
-  avatarPath: string;
+  avatarPath: string | null;
   href?: string;
   /** §06: the "yours" card carries the amber tint while it still matches. */
   pending?: boolean;
@@ -796,14 +801,14 @@ function Side({
           : "flex min-w-0 items-center gap-2.5 rounded-lg border bg-muted/30 p-2.5 opacity-90"
       }
     >
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={avatarPath}
-        alt=""
-        width={36}
-        height={48}
-        className="h-12 w-9 shrink-0 rounded-md border border-border object-cover"
-      />
+      <span className="relative block h-12 w-9 shrink-0 overflow-hidden rounded-md border border-border">
+        <FadeInImage
+          src={avatarPath}
+          alt=""
+          fallback={<InitialsArt name={name} className="text-xs" />}
+          className="h-full w-full object-cover"
+        />
+      </span>
       <span className="flex min-w-0 flex-col">
         <span
           className={
