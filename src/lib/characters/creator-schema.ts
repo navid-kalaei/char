@@ -531,6 +531,9 @@ export const creatorIdeaDetailWireSchema = z.object({
    *  wallet couldn't hold must say "add credit", not blame the cards.
    *  Optional-with-default so a cached pre-field payload still parses. */
   lastDealFailure: z.string().nullable().default(null),
+  /** The live deal is a "Create directly" hand: its cards will be built, not
+   *  offered — the cast page shows them arriving instead of a deck to pick. */
+  autoDealing: z.boolean().default(false),
 });
 export type CreatorIdeaDetailWire = z.infer<typeof creatorIdeaDetailWireSchema>;
 

@@ -1,0 +1,1 @@
+ALTER TABLE "creator_deal" ADD COLUMN "auto_build" boolean DEFAULT false NOT NULL;

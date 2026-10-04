@@ -921,7 +921,7 @@ export async function getIdeaDetail(
     // ceiling the dealer won't honour.
     readDealEstimate(userId),
     db
-      .select({ failure: creatorDeal.failure })
+      .select({ failure: creatorDeal.failure, status: creatorDeal.status, autoBuild: creatorDeal.autoBuild })
       .from(creatorDeal)
       .where(and(eq(creatorDeal.userId, userId), eq(creatorDeal.ideaId, ideaId)))
       .orderBy(desc(creatorDeal.createdAt))
@@ -929,7 +929,16 @@ export async function getIdeaDetail(
   ]);
   const row = shelf[0];
   if (!row) return null;
-  return { idea: row, suggestions, cast, estimate, lastDealFailure: lastDeal[0]?.failure ?? null };
+  const latest = lastDeal[0];
+  return {
+    idea: row,
+    suggestions,
+    cast,
+    estimate,
+    lastDealFailure: latest?.failure ?? null,
+    // The newest deal IS the live one when there is one (one live per idea).
+    autoDealing: latest?.status === "queued" && latest.autoBuild,
+  };
 }
 
 /** The per-card estimate + the user's sticky cap, as the buttons render it.

@@ -38,7 +38,13 @@ const STATUS: Record<Extract<EnqueueDealResult, { ok: false }>["code"], number> 
  *  and the Cast grid deal body-less at the settings cap), so an empty/missing
  *  body parses as {} rather than 400ing. The dealer clamps `count` to the
  *  settings cap server-side — this can narrow a hand, never widen one. */
-const dealBodySchema = z.object({ count: z.number().int().min(1).max(8).optional() });
+const dealBodySchema = z.object({
+  count: z.number().int().min(1).max(8).optional(),
+  /** "Create directly" (the cast page): build every card the moment the hand
+   *  lands. Explicit per press — never read from the remembered setting, so a
+   *  paid build can only start from a press that asked for one. */
+  autoBuild: z.boolean().optional(),
+});
 
 export const POST = withUser(async (req, { params }: Ctx, userId) => {
   const ref = decodeURIComponent((await params).ideaRef);
@@ -54,7 +60,9 @@ export const POST = withUser(async (req, { params }: Ctx, userId) => {
     return NextResponse.json({ error }, { status: 400 });
   }
 
-  const result = await enqueueDeal(userId, resolved.id, body.data.count);
+  const result = await enqueueDeal(userId, resolved.id, body.data.count, {
+    autoBuild: body.data.autoBuild,
+  });
   if (!result.ok) {
     const headers = result.retryAfterSec ? { "Retry-After": String(result.retryAfterSec) } : undefined;
     return NextResponse.json(

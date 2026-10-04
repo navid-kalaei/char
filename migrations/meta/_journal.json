@@ -666,6 +666,13 @@
       "when": 1790704836481,
       "tag": "0094_image_user_prompt",
       "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1791083050153,
+      "tag": "0095_creator_deal_auto_build",
+      "breakpoints": true
     }
   ]
 }

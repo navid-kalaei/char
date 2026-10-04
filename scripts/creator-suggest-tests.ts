@@ -48,6 +48,7 @@ const USER_A = "creator-suggest-a";
 const USER_B = "creator-suggest-b";
 const USER_C = "creator-suggest-c";
 const USER_D = "creator-suggest-d";
+const USER_G = "creator-suggest-g";
 const IDEA = "a melancholy lighthouse keeper who talks to storms";
 
 async function main() {
@@ -66,7 +67,7 @@ async function main() {
   const costPlus = await import("../src/lib/billing/cost-plus.ts");
   const { MARGIN_TARGET } = await import("../src/lib/billing/margin-policy.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
-  await wipeUsers(pgPool, [USER_A, USER_B, USER_C, USER_D]);
+  await wipeUsers(pgPool, [USER_A, USER_B, USER_C, USER_D, USER_G]);
 
   // The dealer reads the ACTIVE prompt row even on the fake path (the row is
   // what pins the model), so the task must be seeded. Absent-only.
@@ -608,6 +609,166 @@ async function main() {
     await wipeUsers(pgPool, [USER_F]);
   }
 
+  // --- 19. "Create directly": deal AND build every card, no picking ---------
+  // The money contract: the enqueue gate is all-or-nothing over the WHOLE press
+  // (every card's hold + every card's build hold); the deal is charged exactly
+  // as a plain deal; the builds go through the Build bar's own enqueue (frozen
+  // CREATOR_BUILD_HOLD_MICRO, nothing debited until the runner settles); and a
+  // build refused after the hand lands charges nothing and loses no card.
+  {
+    const { CREATOR_BUILD_HOLD_MICRO } = schema;
+    await settings.writeSettings(USER_G, { creatorMaxSuggestions: 4 });
+    const enqueueHold = await holdFor("", 0);
+    const REQUIRED = dealer.autoBuildRequiredMicro(2, enqueueHold);
+    check(
+      "auto: the requirement is every card's hold + every build hold",
+      REQUIRED === 2 * enqueueHold + 2 * CREATOR_BUILD_HOLD_MICRO,
+      `${REQUIRED}`,
+    );
+    const castOf = async (ideaId: string) =>
+      (
+        await pgPool.query<{ id: string; price_micro: number | null; suggestion_id: string | null }>(
+          "SELECT id, price_micro, suggestion_id FROM creator_cast_member WHERE user_id = $1 AND idea_id = $2",
+          [USER_G, ideaId],
+        )
+      ).rows;
+    const dealsOf = async (ideaId: string) =>
+      (
+        await pgPool.query<{ auto_build: boolean }>(
+          "SELECT auto_build FROM creator_deal WHERE idea_id = $1",
+          [ideaId],
+        )
+      ).rows;
+    /** Run the one due deal WITHOUT the detached build kicks (runDueCreatorDeals
+     *  fires them) — then park what it queued, so the dev server's build loop
+     *  on this same DB can't run a real build for a test user. */
+    const runAutoDeal = async (): Promise<number> => {
+      const leased = await dealer.leaseDueDeal();
+      if (!leased) return -1;
+      const queued = await dealer.runDeal(leased);
+      await pgPool.query("UPDATE creator_cast_member SET next_attempt_at = NULL WHERE user_id = $1", [USER_G]);
+      return queued;
+    };
+    const picked = async (ideaId: string) =>
+      (await store.listSuggestions(USER_G, ideaId, { statuses: ["picked"] })).length;
+
+    // 19a. one µUSD short of the whole press is refused, and nothing happens.
+    const autoIdea = (await store.createOrReopenIdea(USER_G, "a ferryman who owes the river")).idea;
+    await fund(USER_G, REQUIRED - 1);
+    const short = await dealer.enqueueDeal(USER_G, autoIdea.id, 2, { autoBuild: true });
+    check(
+      "auto gate: one µUSD short of suggestions + builds is a 402 quoting the whole press",
+      short.ok === false &&
+        short.code === "insufficient_balance" &&
+        short.requiredMicro === REQUIRED &&
+        short.availableMicro === REQUIRED - 1,
+      JSON.stringify(short),
+    );
+    check("auto gate: no deal row was written", (await dealsOf(autoIdea.id)).length === 0);
+    check(
+      "auto gate: nothing was charged or held",
+      (await wallet.getBalance(USER_G)).availableMicro === REQUIRED - 1,
+    );
+    // The same wallet still covers a plain hand — the gate is the mode's, not a
+    // new floor on dealing.
+    check("auto gate: …while a plain deal's one-card gate is unchanged", REQUIRED - 1 >= enqueueHold);
+
+    // 19b. exactly enough: the hand deals, every card is picked and queued.
+    await fund(USER_G, 1);
+    const before = await wallet.getBalance(USER_G);
+    const ok = await dealer.enqueueDeal(USER_G, autoIdea.id, 2, { autoBuild: true });
+    check("auto: exactly the requirement is accepted", ok.ok === true && ok.cap === 2, JSON.stringify(ok));
+    check("auto: the mode is frozen on the row", (await dealsOf(autoIdea.id))[0]?.auto_build === true);
+    const live = await store.getIdeaDetail(USER_G, autoIdea.id);
+    check(
+      "auto: the wire says a Create-directly hand is landing",
+      live?.autoDealing === true && live.idea.dealing,
+    );
+    const queued = await runAutoDeal();
+    check("auto: both dealt cards were queued as builds", queued === 2, `queued ${queued}`);
+    check("auto: no card is left to pick", (await dealt(USER_G, autoIdea.id)) === 0);
+    check("auto: every card is `picked`", (await picked(autoIdea.id)) === 2);
+    const members = await castOf(autoIdea.id);
+    check(
+      "auto: one cast member per card, each frozen at the build hold",
+      members.length === 2 &&
+        members.every((m) => m.price_micro === CREATOR_BUILD_HOLD_MICRO && m.suggestion_id !== null),
+      JSON.stringify(members),
+    );
+    const after = await wallet.getBalance(USER_G);
+    check(
+      "auto money: the deal charged exactly dealt × cost-plus — the builds nothing yet",
+      before.balanceMicro - after.balanceMicro === 2 * CHARGE,
+      `moved ${before.balanceMicro - after.balanceMicro}, expected ${2 * CHARGE}`,
+    );
+    check("auto money: no hold left behind by the deal", after.heldMicro === 0, `held ${after.heldMicro}`);
+    check(
+      "auto money: what remains covers both build holds (the gate's promise)",
+      after.availableMicro >= 2 * CREATOR_BUILD_HOLD_MICRO,
+      `${after.availableMicro}`,
+    );
+    const landed = await store.getIdeaDetail(USER_G, autoIdea.id);
+    check(
+      "auto: the hand is over and its cards are cast, not deck",
+      landed?.autoDealing === false && landed.idea.dealing === false && landed.cast.length === 2,
+    );
+
+    // 19c. the wallet is spent elsewhere between the gate and the landing: the
+    // builds are refused all-or-nothing, the cards stay pickable, and only the
+    // suggestions are charged.
+    const RACE = "a lamplighter on the last street";
+    const raceIdea = (await store.createOrReopenIdea(USER_G, RACE)).idea;
+    const topUp = REQUIRED - (await wallet.getBalance(USER_G)).availableMicro;
+    if (topUp > 0) await fund(USER_G, topUp);
+    const raced = await dealer.enqueueDeal(USER_G, raceIdea.id, 2, { autoBuild: true });
+    check("auto race: accepted at enqueue", raced.ok === true);
+    // Another surface holds everything but room for the two cards — generous
+    // (2 × PRICE = four holds), because the run-time hold is sized with the
+    // user's library in the avoid list, which the hand above just grew. Still
+    // far below one build hold, so the builds MUST be refused.
+    const cardHolds = 2 * PRICE;
+    check(
+      "auto race: after the two charges, the room left can't fit both builds",
+      cardHolds - 2 * CHARGE < 2 * CREATOR_BUILD_HOLD_MICRO,
+      `${cardHolds}`,
+    );
+    const spentElsewhere = await wallet.reserveForTurn({
+      userId: USER_G,
+      maxCostMicro: (await wallet.getBalance(USER_G)).availableMicro - cardHolds,
+      priceKnown: true,
+      model: "test:elsewhere",
+    });
+    check("auto race: the other surface's hold landed", spentElsewhere.ok === true);
+    const beforeRace = await wallet.getBalance(USER_G);
+    const raceQueued = await runAutoDeal();
+    check("auto race: no build was queued", raceQueued === 0, `queued ${raceQueued}`);
+    check("auto race: no cast member was minted", (await castOf(raceIdea.id)).length === 0);
+    check("auto race: both cards stay pickable on the idea page", (await dealt(USER_G, raceIdea.id)) === 2);
+    const afterRace = await wallet.getBalance(USER_G);
+    check(
+      "auto race: only the suggestions were charged",
+      beforeRace.balanceMicro - afterRace.balanceMicro === 2 * CHARGE,
+      `moved ${beforeRace.balanceMicro - afterRace.balanceMicro}`,
+    );
+    if (spentElsewhere.ok) await wallet.releaseReserve(USER_G, spentElsewhere.reserveId);
+    check("auto race: no stranded hold", (await wallet.getBalance(USER_G)).heldMicro === 0);
+
+    // 19d. a plain hand from the same user is untouched by the mode.
+    const plainIdea = (await store.createOrReopenIdea(USER_G, "a cartographer of dreams")).idea;
+    await fund(USER_G, PRICE * 4);
+    await dealer.enqueueDeal(USER_G, plainIdea.id, 2);
+    check("plain: the row is not auto", (await dealsOf(plainIdea.id))[0]?.auto_build === false);
+    const plainQueued = await runAutoDeal();
+    check("plain: nothing is built", plainQueued === 0 && (await castOf(plainIdea.id)).length === 0);
+    check("plain: the cards wait to be picked", (await dealt(USER_G, plainIdea.id)) === 2);
+
+    // 19e. isolation: another user can't auto-deal this idea.
+    await fund(USER_B, REQUIRED * 2);
+    const foreign = await dealer.enqueueDeal(USER_B, autoIdea.id, 2, { autoBuild: true });
+    check("auto isolation: a foreign idea is not_found", foreign.ok === false && foreign.code === "not_found");
+    check("auto isolation: no row under the owner's idea from the stranger", (await dealsOf(autoIdea.id)).length === 1);
+  }
+
   // --- 18. no money anomaly on a realistic-cost deal ------------------------
   // The B13 regression proper: GlitchTip 173 was `negative-margin` on exactly
   // this card's usage. Cost-plus must also never fall back to the estimate or
@@ -619,7 +780,7 @@ async function main() {
   );
   console.error = origError;
 
-  await wipeUsers(pgPool, [USER_A, USER_B, USER_C, USER_D]);
+  await wipeUsers(pgPool, [USER_A, USER_B, USER_C, USER_D, USER_G]);
   await pgPool.end().catch(() => {});
   console.log(`\n=== ${pass} passed, ${fail} failed ===`);
   if (fail > 0) process.exit(1);

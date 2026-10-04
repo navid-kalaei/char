@@ -8,6 +8,7 @@ import {
   integer,
   jsonb,
   bigint,
+  boolean,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { characterLineage } from "./character";
@@ -188,6 +189,11 @@ export const creatorDeal = pgTable(
     nextAttemptAt: bigint("next_attempt_at", { mode: "number" }),
     /** Why nothing could be dealt — classified, never a raw provider string. */
     failure: text(),
+    /** "Create directly" (the cast page): every card this hand deals is picked
+     *  and built the moment the hand lands, with no picking step. Frozen at
+     *  enqueue like `cap`, because the enqueue gate already checked the wallet
+     *  against the suggestions AND their builds. */
+    autoBuild: boolean("auto_build").default(false).notNull(),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
     updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
   },

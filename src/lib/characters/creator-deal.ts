@@ -27,9 +27,9 @@
 // from a request.
 
 import { randomUUID } from "crypto";
-import { and, eq, lt, sql } from "drizzle-orm";
+import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
 import { db } from "@/db/index";
-import { creatorDeal } from "@/db/schema/creator";
+import { creatorDeal, creatorSuggestion } from "@/db/schema/creator";
 import {
   cogsFromQuote,
   getBalance,
@@ -58,11 +58,13 @@ import { reportError } from "@/lib/report-error";
 import { nowMs } from "@/lib/now";
 import { emitJobEvent } from "@/lib/analytics/job-lifecycle";
 import {
+  CREATOR_BUILD_HOLD_MICRO,
   creatorSuggestionConceptSchema,
   type CreatorSuggestionConcept,
 } from "@/lib/characters/creator-schema";
 import { dealCardQuote, type DealCardQuote } from "@/lib/characters/creator-deal-price";
 import { managedChargeMicro } from "@/lib/billing/cost-plus";
+import { enqueueBuilds, runDueCreatorBuilds } from "@/lib/characters/creator-build";
 import { estimateTokens } from "@/lib/prompts/tokens";
 import { CHARGE_BASIS_KEY } from "@/lib/billing/margin-sql";
 import { resolveTaskExecution } from "@/lib/prompts/task-binding";
@@ -500,6 +502,14 @@ async function generateConcept(
 
 // ── Enqueue ──────────────────────────────────────────────────────────────────
 
+/** What a "Create directly" press must find AVAILABLE before anything starts:
+ *  every card's suggestion hold plus every card's build hold. The most the
+ *  press can cost, so the wallet can never run dry between the hand landing
+ *  and its builds starting on account of this press. Pure, for the suite. */
+export function autoBuildRequiredMicro(cap: number, cardHoldMicro: number): number {
+  return cap * (cardHoldMicro + CREATOR_BUILD_HOLD_MICRO);
+}
+
 export type EnqueueDealResult =
   | { ok: true; dealId: string; cap: number }
   | {
@@ -527,7 +537,9 @@ export async function enqueueDeal(
   userId: string,
   ideaId: string,
   requestedCount?: number,
+  opts: { autoBuild?: boolean } = {},
 ): Promise<EnqueueDealResult> {
+  const autoBuild = opts.autoBuild === true;
   if (!(await getIdea(userId, ideaId))) {
     return { ok: false, code: "not_found", message: "Idea not found." };
   }
@@ -577,12 +589,18 @@ export async function enqueueDeal(
   }
 
   const { availableMicro } = await getBalance(userId);
-  if (availableMicro < quote.holdMicro) {
+  // A plain hand gates on ONE card (the reserve loop then deals what the wallet
+  // covers). "Create directly" is all-or-nothing over the WHOLE press, like the
+  // Build bar it replaces: every card's hold plus every card's build hold, so a
+  // wallet that can't finish the job never starts it — no half-dealt hand of
+  // characters that then can't be built.
+  const requiredMicro = autoBuild ? autoBuildRequiredMicro(cap, quote.holdMicro) : quote.holdMicro;
+  if (availableMicro < requiredMicro) {
     return {
       ok: false,
       code: "insufficient_balance",
-      message: "Add credit to deal suggestions.",
-      requiredMicro: quote.holdMicro,
+      message: autoBuild ? "Add credit to create characters." : "Add credit to deal suggestions.",
+      requiredMicro,
       availableMicro,
     };
   }
@@ -600,6 +618,7 @@ export async function enqueueDeal(
       priceMicro: quote.estimateMicro,
       dealt: 0,
       attempts: 0,
+      autoBuild,
       nextAttemptAt: now,
       createdAt: now,
       updatedAt: now,
@@ -630,6 +649,11 @@ interface DealRow {
    *  subtracts — without it a re-lease deals a second full hand. */
   dealt: number;
   attempts: number;
+  /** FROZEN at enqueue: build every dealt card the moment the hand lands. */
+  autoBuild: boolean;
+  /** The hand's own cards are the idea's `dealt` cards created since this —
+   *  one live deal per idea (creator_deal_live_uq) makes that exact. */
+  createdAt: number;
 }
 
 /** Lease ONE due deal (fleet-safe): pushes its wake time out by the lease window
@@ -665,6 +689,8 @@ export async function leaseDueDeal(): Promise<DealRow | null> {
         modelId: row.modelId,
         dealt: row.dealt,
         attempts: row.attempts,
+        autoBuild: row.autoBuild,
+        createdAt: row.createdAt,
       }
     : null;
 }
@@ -831,8 +857,16 @@ async function runCardUnguarded(
  * terminal status, because `status='queued'` is what the client polls on and
  * what the per-idea unique index keys on.
  */
-export async function runDeal(deal: DealRow): Promise<void> {
+export async function runDeal(deal: DealRow): Promise<number> {
   let dealtNow = 0;
+  let queued = 0;
+  /** Terminal `done`. A "Create directly" hand builds its cards FIRST, so the
+   *  idea reads `dealing` until the cast members exist — the cast page never
+   *  shows a gap where the cards are neither coming nor building. */
+  const done = async (dealt: number, failure: string | null = null) => {
+    if (deal.autoBuild && dealt > 0) queued = await autoBuildHand(deal);
+    await finishDeal(deal, { status: "done", dealt, failure });
+  };
   // Holds taken but not yet handed to a card: if the hold loop throws midway
   // (a quote render, a wallet blip) these are released here — at the cost-plus
   // ceiling a stranded hold is ~$0.05 of the user's balance until the TTL sweep.
@@ -842,15 +876,15 @@ export async function runDeal(deal: DealRow): Promise<void> {
   const remaining = deal.cap - deal.dealt;
   try {
     if (remaining <= 0) {
-      await finishDeal(deal, { status: "done", dealt: deal.dealt });
-      return;
+      await done(deal.dealt);
+      return queued;
     }
 
     const idea = await getIdea(deal.userId, deal.ideaId);
     if (!idea) {
       // Idea deleted under us; the row is about to cascade away anyway.
       await finishDeal(deal, { status: "failed", dealt: deal.dealt, failure: "idea_gone" });
-      return;
+      return queued;
     }
 
     const [ideaSubjects, librarySubjects] = await Promise.all([
@@ -902,13 +936,14 @@ export async function runDeal(deal: DealRow): Promise<void> {
     if (holds.length === 0) {
       // A resumed hand whose wallet has since emptied is DONE, not failed —
       // cards already landed, and `failed` is reserved for "nothing dealt".
-      await finishDeal(
-        deal,
-        deal.dealt > 0
-          ? { status: "done", dealt: deal.dealt }
-          : { status: "failed", dealt: 0, failure: unpriceable ? "unavailable" : "insufficient_balance" },
-      );
-      return;
+      if (deal.dealt > 0) await done(deal.dealt);
+      else
+        await finishDeal(deal, {
+          status: "failed",
+          dealt: 0,
+          failure: unpriceable ? "unavailable" : "insufficient_balance",
+        });
+      return queued;
     }
 
     // From here every hold belongs to a card, and `runCard` gives it back itself.
@@ -924,11 +959,8 @@ export async function runDeal(deal: DealRow): Promise<void> {
     // Zero dealt is a legitimate hand (every card a near-twin) — `done`, not a
     // failure. `failed` is reserved for "we could not deal at all".
     const gotSomething = total > 0 || outcomes.some((o) => o === "dropped");
-    await finishDeal(deal, {
-      status: gotSomething ? "done" : "failed",
-      dealt: total,
-      failure: gotSomething ? (thin ? "insufficient_balance" : null) : "generation_failed",
-    });
+    if (gotSomething) await done(total, thin ? "insufficient_balance" : null);
+    else await finishDeal(deal, { status: "failed", dealt: total, failure: "generation_failed" });
   } catch (err) {
     reportError("creator.deal/run", err, { userId: deal.userId });
     for (const id of unstarted) await releaseReserve(deal.userId, id).catch(() => {});
@@ -937,6 +969,48 @@ export async function runDeal(deal: DealRow): Promise<void> {
       dealt: deal.dealt + dealtNow,
       failure: "generation_failed",
     }).catch(() => {});
+  }
+  return queued;
+}
+
+/**
+ * "Create directly": pick every card this hand dealt and start its build,
+ * through `enqueueBuilds` — the SAME core the Build bar calls, so the build's
+ * money is untouched by this feature: its own balance gate, the frozen
+ * `CREATOR_BUILD_HOLD_MICRO` hold, cost-plus settle, refund on total failure.
+ * Returns how many builds were queued. Never throws.
+ *
+ * A refusal (the wallet was spent elsewhere between the enqueue gate and now,
+ * or the build brake) builds NOTHING — `enqueueBuilds` is all-or-nothing — and
+ * the cards stay `dealt`: pickable on the idea page, and the cast page says
+ * they are waiting. Nothing is lost and no build is charged.
+ */
+async function autoBuildHand(deal: DealRow): Promise<number> {
+  try {
+    const cards = await db
+      .select({ ref: creatorSuggestion.shortId })
+      .from(creatorSuggestion)
+      .where(
+        and(
+          eq(creatorSuggestion.userId, deal.userId),
+          eq(creatorSuggestion.ideaId, deal.ideaId),
+          eq(creatorSuggestion.status, "dealt"),
+          gte(creatorSuggestion.createdAt, deal.createdAt),
+        ),
+      )
+      .orderBy(asc(creatorSuggestion.createdAt));
+    if (cards.length === 0) return 0;
+    const result = await enqueueBuilds(deal.userId, deal.ideaId, {
+      suggestionRefs: cards.map((c) => c.ref),
+    });
+    if (!result.ok) {
+      console.warn(`[creator] auto-build refused for deal ${deal.id}: ${result.code}`);
+      return 0;
+    }
+    return result.members.length;
+  } catch (err) {
+    reportError("creator.deal/auto-build", err, { userId: deal.userId });
+    return 0;
   }
 }
 
@@ -947,7 +1021,12 @@ export async function runDeal(deal: DealRow): Promise<void> {
 export async function runDueCreatorDeals(): Promise<boolean> {
   const deal = await leaseDueDeal();
   if (!deal) return false;
-  await runDeal(deal);
+  const queued = await runDeal(deal);
+  // An auto-built hand starts building NOW, one detached kick per build (the
+  // cast route's shape); the build loop is the restart-durability backstop.
+  for (let i = 0; i < queued; i++) {
+    void runDueCreatorBuilds().catch((err) => reportError("creator.build/kick", err, { userId: deal.userId }));
+  }
   return true;
 }
 
