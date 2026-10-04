@@ -320,7 +320,7 @@ export function MobileArtHeader({
           inert={!collapsed || undefined}
           aria-label={`${name} — view character sheet`}
           className={cn(
-            "flex min-w-0 flex-1 items-center gap-1 text-[15px] font-semibold text-foreground transition-opacity duration-300 motion-reduce:transition-none",
+            "flex min-w-0 flex-1 items-center gap-1 text-[15px] font-semibold text-foreground pointer-coarse:min-h-11 transition-opacity duration-300 motion-reduce:transition-none",
             collapsed ? "opacity-100" : "opacity-0",
           )}
         >
@@ -448,7 +448,7 @@ export function SceneChip({ line, onClick }: { line: string; onClick: () => void
       onClick={onClick}
       title={`Scene: ${line} — open memory`}
       data-attr="chat:scene-chip"
-      className="flex min-w-0 max-w-full items-center gap-1 rounded-full text-[11px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+      className="flex min-w-0 max-w-full items-center gap-1 rounded-full text-[11px] text-muted-foreground pointer-coarse:min-h-6 transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
     >
       <MapPin className="h-3 w-3 shrink-0" aria-hidden />
       <span className="truncate">{line}</span>

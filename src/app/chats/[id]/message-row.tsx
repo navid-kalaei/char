@@ -455,7 +455,7 @@ export function MessageRow({
             disabled={!onOpenSheet}
             aria-label={`${characterName} — view character sheet`}
             data-testid="row-name"
-            className={cn(MESSAGE_SPEAKER_TEXT, "text-left enabled:hover:underline")}
+            className={cn(MESSAGE_SPEAKER_TEXT, "text-left enabled:hover:underline pointer-coarse:min-h-6")}
           >
             {characterName}
           </button>

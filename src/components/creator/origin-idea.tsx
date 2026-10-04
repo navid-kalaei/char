@@ -25,7 +25,8 @@ export function OriginIdeaBlock({ origin, className }: { origin: OriginIdea; cla
       ) : (
         <em className="text-muted-foreground">pure inspiration — no words</em>
       )}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+      {/* Adjacent text-sized links: 24px rows on touch (S6, like app-footer). */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs pointer-coarse:gap-y-0 pointer-coarse:*:py-1">
         <Link
           href={creatorIdeaUrl(origin.ideaRef)}
           className="inline-flex items-center gap-1 font-medium text-primary hover:underline"

@@ -165,7 +165,7 @@ function ZenStrip({
           onClick={onOpenSheet}
           aria-label={`${name} — view character sheet`}
           data-testid="zen-name"
-          className="min-w-0 flex-1 truncate text-left text-xs font-medium text-foreground/80 transition-colors hover:text-foreground"
+          className="min-w-0 flex-1 truncate text-left text-xs font-medium text-foreground/80 transition-colors hover:text-foreground pointer-coarse:min-h-6"
         >
           {name}
           {/* Zen hides the "Speaking as" hint row, so the persona rides here. */}

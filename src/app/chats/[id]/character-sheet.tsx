@@ -202,7 +202,7 @@ export function CharacterSheet({
           Full details & prompt fields
           <Link
             href={data.editHref}
-            className="ml-auto font-medium text-primary hover:underline"
+            className="ml-auto font-medium text-primary hover:underline pointer-coarse:py-1"
           >
             Open in editor →
           </Link>
