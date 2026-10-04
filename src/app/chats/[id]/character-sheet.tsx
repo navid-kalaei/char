@@ -6,7 +6,7 @@ import Link from "next/link";
 import { Maximize2, X } from "lucide-react";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
 import { IconButton } from "@/components/ui/icon-button";
-import { FadeInImage } from "@/components/fade-in-image";
+import { FadeInImage, InitialsArt } from "@/components/fade-in-image";
 import { useDialogChrome } from "@/lib/hooks/use-dialog-chrome";
 import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
 import { cn } from "@/lib/utils";
@@ -21,7 +21,8 @@ import { OriginIdeaBlock } from "@/components/creator/origin-idea";
  * the character editor. */
 export interface CharacterSheetData {
   name: string;
-  avatarPath: string;
+  /** Null = no avatar: the header shows the initials placeholder, no lightbox. */
+  avatarPath: string | null;
   tags: string[];
   /** Description, templated for display ("" hides the section). */
   description: string;
@@ -105,29 +106,36 @@ export function CharacterSheet({
             matter the art's aspect ratio or the sheet's width (the same
             blur-fill pattern as the Discover hero). */}
         <div className="relative h-44 shrink-0 overflow-hidden">
-          <button
-            type="button"
-            onClick={() => setLightbox(true)}
-            aria-label={`View ${data.name}'s full image`}
-            className="absolute inset-0 h-full w-full focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={data.avatarPath}
-              alt=""
-              aria-hidden
-              className="absolute inset-0 h-full w-full scale-110 object-cover opacity-50 blur-lg"
-            />
-            <FadeInImage
-              src={data.avatarPath}
-              alt={data.name}
-              className="relative h-full w-full object-contain"
-            />
-          </button>
+          {data.avatarPath ? (
+            <button
+              type="button"
+              onClick={() => setLightbox(true)}
+              aria-label={`View ${data.name}'s full image`}
+              className="absolute inset-0 h-full w-full focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={data.avatarPath}
+                alt=""
+                aria-hidden
+                className="absolute inset-0 h-full w-full scale-110 object-cover opacity-50 blur-lg"
+              />
+              <FadeInImage
+                src={data.avatarPath}
+                alt={data.name}
+                fallback={<InitialsArt name={data.name} className="text-5xl" />}
+                className="relative h-full w-full object-contain"
+              />
+            </button>
+          ) : (
+            <InitialsArt name={data.name} className="text-5xl" />
+          )}
           <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-card to-transparent px-4 pb-2 pt-10">
             <span className="text-lg font-semibold">{data.name}</span>
             {/* Affordance only — the whole header is the button. */}
-            <Maximize2 className="mb-1.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            {data.avatarPath ? (
+              <Maximize2 className="mb-1.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            ) : null}
           </div>
           <IconButton
             aria-label="Close"
@@ -209,13 +217,15 @@ export function CharacterSheet({
         </footer>
       </aside>
 
-      <ImageLightbox
-        src={data.avatarPath}
-        alt={data.name}
-        caption={data.name}
-        open={lightbox}
-        onClose={() => setLightbox(false)}
-      />
+      {data.avatarPath ? (
+        <ImageLightbox
+          src={data.avatarPath}
+          alt={data.name}
+          caption={data.name}
+          open={lightbox}
+          onClose={() => setLightbox(false)}
+        />
+      ) : null}
     </>
   );
 }

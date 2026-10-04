@@ -278,9 +278,13 @@ export async function ChatRoom({ lineageId, requestedChatId }: ChatRoomProps) {
   // The curated character sheet — a WHITELIST by design. Prompt-side fields
   // (first message, greetings, example dialogs, system prompt, post-history
   // instructions, notes) never cross to the chat client; they live in the editor.
+  // A card created without an avatar has no bytes behind `avatarPath` (it 404s),
+  // so the room gets null and every portrait surface shows its placeholder
+  // instead of a broken image (VT-120).
+  const avatarPath = character.avatarHash === null ? null : character.avatarPath;
   const sheet = {
     name: character.name,
-    avatarPath: character.avatarPath,
+    avatarPath,
     tags: character.tags,
     description: tmpl(character.description),
     personality: tmpl(character.personality),
@@ -315,7 +319,7 @@ export async function ChatRoom({ lineageId, requestedChatId }: ChatRoomProps) {
         chatRef={chat.shortId}
         replyTokens={{ override: chat.replyTokensOverride, default: settings.connection.maxTokens }}
         characterName={character.name}
-        avatarPath={character.avatarPath}
+        avatarPath={avatarPath}
         avatarFocalY={character.avatarFocalY ?? null}
         shortDescription={tmpl(character.shortDescription)}
         tags={character.tags}

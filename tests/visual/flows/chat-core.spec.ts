@@ -19,7 +19,8 @@
 // | insufficient         | the same chat                         | a real send → the server's 402 insufficient_credit → "Add funds →" |
 // | openings             | a funded flow user's fresh chat       | the character has 2 alternate greetings → the "Opening 1 2 3" picker |
 // | swipe-pill           | a funded flow user's chat             | 6 real turns + a real swipe (fake inference) → "2 / 2" on the last reply |
-// | collapsed-no-persona | the same chat                         | as scrolled-mid, for a user with NO persona (the "+ persona" pill; VT-099) |
+// | collapsed-no-persona | the same chat                         | as scrolled-mid, for a user with NO persona (the persona door is an icon; VT-099) |
+// | no-avatar            | the $0 user's second character        | a card created through the API with NO avatar, then its fresh chat → the initials placeholder in the portrait / art header (VT-120) |
 //
 // Nothing here writes to a persistent fixture: the rich chat's send is held
 // and aborted in the browser, so the server never sees it. Server work (a 402,
@@ -219,6 +220,16 @@ test.describe(FLOW, () => {
           await page.getByRole("button", { name: "Send message" }).click();
           await expect(page.getByRole("link", { name: "Add funds →" })).toBeVisible();
           await cam.shot("insufficient", { expectFailed: [MESSAGES_API] });
+        });
+
+        await test.step("no-avatar", async () => {
+          const bareRef = await createCharacter(u, [], { avatar: false });
+          const bareChat = await newChat(u, bareRef);
+          await page.goto(chatUrl(bareRef, bareChat));
+          await cam.settle();
+          // The initials placeholder, and no request for an avatar that 404s.
+          await expect(page.getByText("IN", { exact: true }).first()).toBeAttached();
+          await cam.shot("no-avatar");
         });
       } finally {
         await cam.release();

@@ -296,7 +296,8 @@ export function MessageRow({
   disabled,
 }: {
   message: Message;
-  avatarPath: string;
+  /** Null = no avatar; the initials fallback shows. */
+  avatarPath: string | null;
   characterName: string;
   editing: boolean;
   editDraft: string;
@@ -437,7 +438,7 @@ export function MessageRow({
         className={cn("mt-0.5 shrink-0 rounded-full lg:hidden zen:lg:flex", ZEN_FADE_LABEL)}
       >
         <Avatar className="h-6 w-6">
-          <AvatarImage src={avatarPath} alt={characterName} />
+          {avatarPath ? <AvatarImage src={avatarPath} alt={characterName} /> : null}
           <AvatarFallback>{characterName.slice(0, 2).toUpperCase()}</AvatarFallback>
         </Avatar>
       </button>

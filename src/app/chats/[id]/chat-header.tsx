@@ -4,7 +4,7 @@ import { ArrowLeft, Brain, ChevronRight, MapPin, Sparkles } from "lucide-react";
 import type { GeneratedImageView } from "@/lib/validators";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { FadeInImage } from "@/components/fade-in-image";
+import { FadeInImage, InitialsArt } from "@/components/fade-in-image";
 import { OverflowTile, PendingImageTile } from "@/components/images/image-states";
 import { IconButton } from "@/components/ui/icon-button";
 import { avatarObjectPosition } from "@/lib/characters/avatar-focal";
@@ -28,7 +28,8 @@ export function PortraitPanel({
   filmstrip,
 }: {
   name: string;
-  avatarPath: string;
+  /** Null = the character has no avatar (initials placeholder, VT-120). */
+  avatarPath: string | null;
   /** Where the face sits (0–1 from the top); null = the shared default. */
   avatarFocalY: number | null;
   summary: string;
@@ -56,6 +57,7 @@ export function PortraitPanel({
           src={avatarPath}
           alt=""
           fetchPriority="high"
+          fallback={<InitialsArt name={name} className="text-6xl" />}
           className="absolute inset-0 h-full w-full object-cover"
           style={{ objectPosition: avatarObjectPosition(avatarFocalY) }}
         />
@@ -246,7 +248,8 @@ export function MobileArtHeader({
   collapsed = false,
 }: {
   name: string;
-  avatarPath: string;
+  /** Null = the character has no avatar (initials placeholder, VT-120). */
+  avatarPath: string | null;
   /** Where the face sits (0–1 from the top); null = the shared default (M1). */
   avatarFocalY: number | null;
   onOpenSheet: () => void;
@@ -280,6 +283,7 @@ export function MobileArtHeader({
         src={avatarPath}
         alt=""
         fetchPriority="high"
+        fallback={<InitialsArt name={name} className="text-5xl" />}
         // A 210px strip of tall card art: anchor on the character's saved focal
         // point (editor slider), else the default — a fixed 20% cut most cards
         // at the forehead (audit M1).

@@ -66,3 +66,48 @@ describe("FadeInImage — an image that loaded before hydration still shows", ()
     expect(skeleton(container)).toBeNull();
   });
 });
+
+// VT-120: a character created without an avatar rendered the browser's
+// broken-image glyph in the chat room. `fallback` replaces the image when there
+// is no src (no request at all), when the load errors, and when it ALREADY
+// failed before hydration — the case no onError will ever report.
+describe("FadeInImage — fallback for missing art", () => {
+  function setNaturalWidth(value: number): void {
+    Object.defineProperty(HTMLImageElement.prototype, "naturalWidth", {
+      configurable: true,
+      get: () => value,
+    });
+  }
+  afterEach(() => setNaturalWidth(0));
+
+  const fallback = <span data-testid="fallback">AD</span>;
+
+  it("renders the fallback, and no <img>, when src is null", () => {
+    const { container } = render(<FadeInImage src={null} alt="Ada" fallback={fallback} />);
+    expect(screen.getByTestId("fallback")).toBeInTheDocument();
+    expect(container.querySelector("img")).toBeNull();
+  });
+
+  it("swaps to the fallback when the load errors", () => {
+    setComplete(false);
+    render(<FadeInImage src="/api/avatars/gone" alt="Ada" fallback={fallback} />);
+    fireEvent.error(screen.getByAltText("Ada"));
+    expect(screen.getByTestId("fallback")).toBeInTheDocument();
+    expect(screen.queryByAltText("Ada")).toBeNull();
+  });
+
+  it("swaps to the fallback when the load failed BEFORE hydration (complete, no pixels)", () => {
+    setComplete(true);
+    setNaturalWidth(0);
+    render(<FadeInImage src="/api/avatars/gone" alt="Ada" fallback={fallback} />);
+    expect(screen.getByTestId("fallback")).toBeInTheDocument();
+  });
+
+  it("keeps an image that loaded before hydration (complete, has pixels)", () => {
+    setComplete(true);
+    setNaturalWidth(640);
+    render(<FadeInImage src="/api/avatars/x" alt="Ada" fallback={fallback} />);
+    expect(screen.getByAltText("Ada").className).toContain("opacity-100");
+    expect(screen.queryByTestId("fallback")).toBeNull();
+  });
+});

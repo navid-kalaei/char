@@ -188,3 +188,23 @@ describe("character sheet doors (audit S1/C1)", () => {
     expect(onOpenSheet).toHaveBeenCalledTimes(1);
   });
 });
+
+// VT-120: a character created without an avatar has a null avatarPath. The
+// portrait surfaces show the initials placeholder and never request the 404.
+describe("no avatar (VT-120)", () => {
+  it("desktop portrait shows initials, not an <img>", () => {
+    const { container } = render(
+      <PortraitPanel name="Ines Arda" avatarPath={null} avatarFocalY={null} summary="" tags={[]} onOpenSheet={vi.fn()} />,
+    );
+    expect(container.querySelector("img")).toBeNull();
+    expect(container).toHaveTextContent("IN");
+  });
+
+  it("mobile art header shows initials, not an <img>", () => {
+    const { container } = render(
+      <MobileArtHeader name="Ines Arda" avatarPath={null} avatarFocalY={null} onOpenSheet={vi.fn()} controls={null} titleSlot={null} />,
+    );
+    expect(container.querySelector("img")).toBeNull();
+    expect(container).toHaveTextContent("IN");
+  });
+});

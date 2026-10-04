@@ -94,10 +94,10 @@ export function GalleryPanel({
   onClose: () => void;
   characterName: string;
   characterRef: string;
-  /** The character's card art — display-only, always present. */
-  cardArt: string;
+  /** The character's card art — display-only; null = the character has none. */
+  cardArt: string | null;
   /** What the portrait panel currently shows (session override or card art). */
-  currentPortrait: string;
+  currentPortrait: string | null;
   /** Session-only portrait swap (10a caption). */
   onUsePortrait: (src: string) => void;
   /** Flip the composer bar into image mode from the scene (`visualize`). */

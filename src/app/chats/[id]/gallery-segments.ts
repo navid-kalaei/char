@@ -4,7 +4,8 @@
 // "+1" that silently lies the day the character ships more than one image.
 
 /** The "Card art" segment — today exactly the one card image a character ships
- *  with (frame 10's character_image plumbing hasn't shipped). */
-export function cardArtImages(cardArt: string): { src: string }[] {
-  return [{ src: cardArt }];
+ *  with (frame 10's character_image plumbing hasn't shipped), or none for a
+ *  character created without an avatar (VT-120). */
+export function cardArtImages(cardArt: string | null): { src: string }[] {
+  return cardArt ? [{ src: cardArt }] : [];
 }

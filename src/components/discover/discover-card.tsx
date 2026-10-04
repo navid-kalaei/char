@@ -31,7 +31,7 @@ import * as React from "react";
 import Link from "next/link";
 import { Check, ScrollText } from "lucide-react";
 import { cn, initialsFrom } from "@/lib/utils";
-import { FadeInImage } from "@/components/fade-in-image";
+import { FadeInImage, InitialsArt } from "@/components/fade-in-image";
 import { characterGalleryUrl, profileUrl } from "@/lib/community/urls";
 import { type Attribution } from "@/components/community/attribution-chip";
 import { RemixGlyph, type RemixBadgeSource } from "@/components/community/remix-badge";
@@ -114,8 +114,6 @@ export function DiscoverCard({
   variantsExpanded?: boolean;
   onToggleVariants?: () => void;
 }) {
-  const [errored, setErrored] = React.useState(false);
-
   // The carousel: the character's own art leads, then the newest gallery shots.
   // One list, so "no gallery yet" is simply a one-frame carousel with no pill.
   const frames = React.useMemo(
@@ -205,20 +203,14 @@ export function DiscoverCard({
           by the cards beside it, so a spotlight with no neighbours (a new
           instance's one-card catalog) collapsed its art to 0px (VT-005). */}
       <div className={cn("relative aspect-3/4 w-full overflow-hidden bg-muted", spotlight && "flex-1")}>
-        {errored ? (
-          <div className="flex h-full w-full items-center justify-center bg-linear-to-br from-muted to-accent text-3xl font-semibold text-muted-foreground">
-            {name.slice(0, 2).toUpperCase()}
-          </div>
-        ) : (
-          <FadeInImage
-            key={shown}
-            src={shown}
-            alt={name}
-            loading="lazy"
-            onError={() => setErrored(true)}
-            className="absolute inset-0 h-full w-full object-cover object-top"
-          />
-        )}
+        <FadeInImage
+          key={shown}
+          src={shown}
+          alt={name}
+          loading="lazy"
+          fallback={<InitialsArt name={name} className="text-3xl" />}
+          className="absolute inset-0 h-full w-full object-cover object-top"
+        />
 
         {/* Saved state, top-right (the common unsaved case shows nothing). */}
         {saved ? (

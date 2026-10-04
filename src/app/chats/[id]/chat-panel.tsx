@@ -275,7 +275,9 @@ interface ChatPanelProps {
   /** Reply length: this chat's override (null = inherit) + the user's default, for the ⋯ menu. */
   replyTokens: ReplyTokensInfo;
   characterName: string;
-  avatarPath: string;
+  /** Null = the character has no avatar (VT-120): every portrait surface
+   *  shows the initials placeholder and nothing requests a 404. */
+  avatarPath: string | null;
   /** Where the face sits in the avatar (0–1 from the top; null = default). */
   avatarFocalY: number | null;
   /** One-line trait/scenario summary for the portrait scrim. */
@@ -1060,7 +1062,7 @@ export function ChatPanel({
           zen && cinematic && "relative isolate overflow-hidden",
         )}
       >
-        {zen && cinematic ? (
+        {zen && cinematic && portraitSrc ? (
           // eslint-disable-next-line @next/next/no-img-element -- authorizing route
           <img
             src={portraitSrc}

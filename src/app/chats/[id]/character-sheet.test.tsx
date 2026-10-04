@@ -147,4 +147,12 @@ describe("CharacterSheet", () => {
     expect(screen.getByText("Letter 848 arrived today.")).toBeInTheDocument();
     expect(screen.queryByText(/SECRET_/)).not.toBeInTheDocument();
   });
+
+  it("no avatar (VT-120): initials in the header, no image and no lightbox door", () => {
+    viewport(true);
+    render(<CharacterSheet data={{ ...data, avatarPath: null }} open onClose={vi.fn()} />);
+    expect(sheet().querySelector("img")).toBeNull();
+    expect(screen.queryByRole("button", { name: /full image/ })).toBeNull();
+    expect(sheet()).toHaveTextContent("SA");
+  });
 });

@@ -14,25 +14,37 @@ import { cn } from "@/lib/utils";
  *
  * The skeleton is `absolute inset-0`, so the caller's box must be positioned
  * (`relative`) — every fill site here already is; wrap fixed-size thumbnails in
- * a `relative` box. On error the skeleton is cleared (no eternal pulse) and the
- * caller's own `onError` fallback, if any, takes over.
+ * a `relative` box. On error the skeleton is cleared (no eternal pulse) and
+ * `fallback`, if given, replaces the image — also when `src` is null (a
+ * character with no avatar, VT-120), so no request is made for bytes that don't
+ * exist. Without a fallback a failed load leaves the browser's broken glyph.
  */
 export function FadeInImage({
   className,
   onLoad,
   onError,
+  src,
+  fallback,
   ...props
-}: React.ComponentProps<"img">) {
+}: Omit<React.ComponentProps<"img">, "src"> & {
+  src: string | null | undefined;
+  fallback?: React.ReactNode;
+}) {
   const [loaded, setLoaded] = React.useState(false);
+  const [failed, setFailed] = React.useState(false);
   const ref = React.useRef<HTMLImageElement>(null);
   // The image is fetched while the SSR'd HTML parses, so it is frequently
   // ALREADY complete by the time React hydrates and attaches onLoad below — that
   // event then never fires and the skeleton pulses forever over an opacity-0
-  // image. Re-check on mount. `complete` is also true for a failed load, which is
-  // the same outcome we want: clear the skeleton and let onError's fallback show.
+  // image. Re-check on mount. `complete` is also true for a failed load (with no
+  // pixels), and onError never fires for that one either: mark it failed here.
   React.useEffect(() => {
-    if (ref.current?.complete) setLoaded(true);
+    const img = ref.current;
+    if (!img?.complete) return;
+    setLoaded(true);
+    if (img.naturalWidth === 0) setFailed(true);
   }, []);
+  if ((!src || failed) && fallback !== undefined) return fallback;
   return (
     <>
       {loaded ? null : (
@@ -44,6 +56,7 @@ export function FadeInImage({
       {/* eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text */}
       <img
         {...props}
+        src={src ?? undefined}
         ref={ref}
         decoding="async"
         onLoad={(e) => {
@@ -52,6 +65,7 @@ export function FadeInImage({
         }}
         onError={(e) => {
           setLoaded(true);
+          setFailed(true);
           onError?.(e);
         }}
         className={cn(
@@ -61,5 +75,24 @@ export function FadeInImage({
         )}
       />
     </>
+  );
+}
+
+/**
+ * The no-art placeholder: the name's first two letters over the muted wash —
+ * the look the Discover card's failed-art state already had, now shared with
+ * the chat room's portrait surfaces. Fills its (positioned) box.
+ */
+export function InitialsArt({ name, className }: { name: string; className?: string }) {
+  return (
+    <div
+      aria-hidden
+      className={cn(
+        "absolute inset-0 flex items-center justify-center bg-linear-to-br from-muted to-accent font-semibold text-muted-foreground",
+        className,
+      )}
+    >
+      {name.slice(0, 2).toUpperCase()}
+    </div>
   );
 }

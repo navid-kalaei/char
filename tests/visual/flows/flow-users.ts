@@ -47,12 +47,20 @@ function artColour(tag: string): { r: number; g: number; b: number } {
  *  (a flat-colour card-art PNG, the same bytes every run for one tag): without
  *  one the room's portrait is a 404 and a broken image (VT-120), not the state
  *  a flow is for. */
-export async function createCharacter(u: FlowUser, alternateGreetings: string[] = []): Promise<string> {
-  const art = await sharp({ create: { width: 832, height: 1216, channels: 3, background: artColour(u.tag) } })
-    .png()
-    .toBuffer();
+export async function createCharacter(
+  u: FlowUser,
+  alternateGreetings: string[] = [],
+  { avatar = true }: { avatar?: boolean } = {},
+): Promise<string> {
   const form = new FormData();
-  form.set("avatar", new File([new Uint8Array(art)], "avatar.png", { type: "image/png" }));
+  // `avatar: false` is a card created with no portrait at all (VT-120) — the
+  // API accepts one, and the room must show a placeholder, not a broken image.
+  if (avatar) {
+    const art = await sharp({ create: { width: 832, height: 1216, channels: 3, background: artColour(u.tag) } })
+      .png()
+      .toBuffer();
+    form.set("avatar", new File([new Uint8Array(art)], "avatar.png", { type: "image/png" }));
+  }
   form.set(
     "payload",
     JSON.stringify({
