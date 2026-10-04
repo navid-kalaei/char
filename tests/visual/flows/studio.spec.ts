@@ -332,9 +332,10 @@ test.describe(FLOW, () => {
 
         await test.step("first-run", async () => {
           // The opener POST waits for the room's first GET of the session
-          // detail. In the other order its cache update lands on an empty SWR
-          // cache, SWR then drops the GET, and the thread never shows a turn
-          // (VT-126): the flow pins the order most loads have.
+          // detail: the flow pins the order most loads have. The other order
+          // used to lose the first turn (VT-126, fixed in use-studio-thread's
+          // `patchDetail`); it now costs one extra GET, so the hold only keeps
+          // the request sequence the same from run to run.
           let detailLoaded = (): void => undefined;
           const detailSeen = new Promise<void>((resolve) => (detailLoaded = resolve));
           page.on("response", (r) => {

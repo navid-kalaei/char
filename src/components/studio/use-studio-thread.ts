@@ -113,6 +113,8 @@ export function useStudioThread(args: {
   const [streamingReply, setStreamingReply] = useState<string | null>(null);
   const [pendingByTurn, setPendingByTurn] = useState<Readonly<Record<string, number>>>({});
 
+  /** A GET of the detail has landed in SWR's cache (see `patchDetail`). */
+  const loadedRef = useRef(false);
   const {
     data,
     error,
@@ -120,6 +122,9 @@ export function useStudioThread(args: {
   } = useApiQuery(detailKey(sessionRef), DetailSchema, {
     fallbackData: { session: args.fallback.session, turns: args.fallback.turns },
     revalidateOnFocus: false,
+    onSuccess: () => {
+      loadedRef.current = true;
+    },
     // Poll while a queued turn waits on payment, and while the server is still
     // producing a turn's images (`filling`: the queue runner's lease or a live
     // durable render task) — the wire says so, no tail-window guessing.
@@ -138,9 +143,31 @@ export function useStudioThread(args: {
   );
 
   const onDeliveredRef = useRef(args.onImageDelivered);
+  const fallbackRef = useRef<Detail>(args.fallback);
   useEffect(() => {
     onDeliveredRef.current = args.onImageDelivered;
+    fallbackRef.current = args.fallback;
   });
+
+  /**
+   * Apply a local change to the cached session detail — the ONE way this hook
+   * edits it. `fallbackData` renders but is never written to SWR's cache, so
+   * until a GET lands (or when it failed) an updater receives `undefined`.
+   * Returning that used to wipe the change AND make SWR discard the in-flight
+   * GET as older than the mutation, leaving the cache empty for the page's
+   * life: the first turn never reached the thread (VT-126). So an empty cache
+   * is patched from the server snapshot the page is showing, and — since a
+   * mutation drops any load it races — every patch re-reads until one GET has
+   * actually landed, which also heals a stale snapshot.
+   */
+  const patchDetail = useCallback(
+    (update: (detail: Detail) => Detail) => {
+      void mutate((cur: Detail | undefined) => update(cur ?? fallbackRef.current), {
+        revalidate: !loadedRef.current,
+      });
+    },
+    [mutate],
+  );
 
   // Images can also arrive SERVER-side (the zero-balance queue runner fills a
   // fired turn while we merely poll) — when the polled thread grows images,
@@ -188,36 +215,25 @@ export function useStudioThread(args: {
     })
       .then((res) => {
         if (!res.opener) return;
-        void mutate(
-          (cur: Detail | undefined) =>
-            cur ? { ...cur, session: { ...cur.session, openerText: res.opener } } : cur,
-          { revalidate: false },
-        );
+        const { opener } = res;
+        patchDetail((cur) => ({ ...cur, session: { ...cur.session, openerText: opener } }));
       })
       .catch(() => {}) // silent — the deterministic fallback stays
       .finally(() => abortsRef.current.delete(controller));
-  }, [data, mutate, sessionRef]);
+  }, [data, patchDetail, sessionRef]);
 
   /** Append one delivered image to its turn in the cached detail (no refetch). */
   const attachImage = useCallback(
     (turnId: string, image: { id: string; url: string }) => {
-      void mutate(
-        (cur: Detail | undefined) =>
-          cur
-            ? {
-                ...cur,
-                turns: cur.turns.map((t) =>
-                  t.id === turnId ? { ...t, images: [...t.images, image] } : t,
-                ),
-              }
-            : cur,
-        { revalidate: false },
-      );
+      patchDetail((cur) => ({
+        ...cur,
+        turns: cur.turns.map((t) => (t.id === turnId ? { ...t, images: [...t.images, image] } : t)),
+      }));
       // The filmstrip/canvas/grid all share the library key.
       void globalMutate(imageListKey({ kind: "character", lineageRef }));
       onDeliveredRef.current?.(image);
     },
-    [mutate, lineageRef],
+    [patchDetail, lineageRef],
   );
 
   const generateOne = useCallback(
@@ -373,11 +389,7 @@ export function useStudioThread(args: {
           return { ok: false, message: "The studio's answer got cut off — check the thread." };
         }
         const { turn, queued } = parsed;
-        void mutate(
-          (cur: Detail | undefined) =>
-            cur ? { ...cur, turns: [...cur.turns, turn] } : cur,
-          { revalidate: false },
-        );
+        patchDetail((cur) => ({ ...cur, turns: [...cur.turns, turn] }));
         if (!queued && turn.status === "ready" && turn.imagesRequested > 0) {
           runTurnImages(turn);
         }
@@ -398,7 +410,7 @@ export function useStudioThread(args: {
         setActivity(null);
       }
     },
-    [sessionRef, mutate, runTurnImages],
+    [sessionRef, mutate, patchDetail, runTurnImages],
   );
 
   const retryTurnImages = useCallback(
