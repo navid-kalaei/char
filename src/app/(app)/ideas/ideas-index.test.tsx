@@ -4,16 +4,29 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { IdeasIndex } from "./ideas-index";
 import { creatorIdeaCastUrl, creatorIdeaUrl } from "@/lib/app-urls";
 import { usdRoughFromMicro } from "@/components/images/price";
 
+const push = vi.fn();
+const apiSend = vi.fn();
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: (url: string) => push(url) }),
   useSearchParams: () => new URLSearchParams(),
 }));
+
+vi.mock("@/lib/api-client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api-client")>();
+  return { ...actual, apiSend: (...args: unknown[]) => apiSend(...args) };
+});
+
+beforeEach(() => {
+  push.mockReset();
+  apiSend.mockReset();
+  apiSend.mockResolvedValue({ deal: { cap: 4 } });
+});
 
 const idea = (ref: string, castCount: number) => ({
   ref,
@@ -33,7 +46,7 @@ vi.mock("@/lib/hooks/use-api-query", () => ({
   useApiQuery: () => ({
     data: {
       ideas: [idea("with", 2), idea("without", 0)],
-      estimate: { cap: 4, priceMicro: 5_000, maxMicro: 20_000, buildPriceMicro: 49_500 },
+      estimate: { cap: 4, priceMicro: 5_000, maxMicro: 20_000, buildPriceMicro: 49_500, buildMaxMicro: 150_000 },
     },
     error: undefined,
     mutate: vi.fn(),
@@ -42,7 +55,7 @@ vi.mock("@/lib/hooks/use-api-query", () => ({
 
 describe("the ideas index", () => {
   it("shows the Cast door only on an idea that HAS a cast (B10)", () => {
-    render(<IdeasIndex userName="Nav" />);
+    render(<IdeasIndex userName="Nav" autoBuild={false} />);
     const rows = screen.getAllByRole("link", { name: /^idea / }).map((a) => a.closest("li") as HTMLElement);
     const [withCast, without] = rows;
     expect(within(withCast as HTMLElement).getByRole("link", { name: "Cast" })).toHaveAttribute(
@@ -57,7 +70,7 @@ describe("the ideas index", () => {
   });
 
   it("quotes the hand's estimate (price × cap) on every row", () => {
-    render(<IdeasIndex userName="Nav" />);
+    render(<IdeasIndex userName="Nav" autoBuild={false} />);
     for (const b of screen.getAllByRole("button", { name: /4 more/ })) {
       expect(b).toHaveTextContent(usdRoughFromMicro(5_000 * 4));
     }
@@ -70,5 +83,42 @@ describe("the ideas index", () => {
       expect(src, file).not.toMatch(/more · est\./);
       expect(src, file).not.toMatch(/free to (meet|look)/i);
     }
+  });
+});
+
+describe("create directly off a row", () => {
+  it("prices both charges, deals with autoBuild, and opens the cast", async () => {
+    render(<IdeasIndex userName="Nav" autoBuild />);
+    const [first] = screen.getAllByRole("button", { name: /^create 4 more/i });
+    expect(first).toHaveTextContent(usdRoughFromMicro((5_000 + 49_500) * 4));
+    fireEvent.click(first as HTMLElement);
+    await waitFor(() => expect(push).toHaveBeenCalledWith(creatorIdeaCastUrl("with")));
+    expect(apiSend).toHaveBeenCalledWith(
+      "POST",
+      "/api/ideas/with/deal",
+      { autoBuild: true },
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it("a 402 quotes the whole-press requirement and stays put", async () => {
+    const { ApiError } = await import("@/lib/api-client");
+    apiSend.mockRejectedValue(new ApiError(402, "Add credit.", undefined, { requiredMicro: 400_000 }));
+    render(<IdeasIndex userName="Nav" autoBuild />);
+    const [first] = screen.getAllByRole("button", { name: /^create 4 more/i });
+    fireEvent.click(first as HTMLElement);
+    await waitFor(() => expect(screen.getByText(/4 characters need/i)).toBeInTheDocument());
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("one mode for every row: switching it on one relabels all and saves it", async () => {
+    apiSend.mockResolvedValue(undefined);
+    render(<IdeasIndex userName="Nav" autoBuild={false} />);
+    const [trigger] = screen.getAllByRole("button", { name: /choose what this button does/i });
+    fireEvent.keyDown(trigger as HTMLElement, { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: /create directly/i }));
+    expect(apiSend).toHaveBeenCalledWith("PUT", "/api/settings", { creatorAutoBuild: true });
+    expect(screen.getAllByRole("button", { name: /^create 4 more/i })).toHaveLength(2);
   });
 });

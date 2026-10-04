@@ -42,7 +42,9 @@ import {
 import { withParam } from "@/lib/url-params";
 import {
   CREATOR_IDEAS_KEY,
+  CreateMoreLabel,
   CreatorNoticeView,
+  DealModeMenu,
   DealMoreLabel,
   creatorNotice,
   dealIdea,
@@ -51,6 +53,8 @@ import {
   IdeaSentence,
 } from "./creator-states";
 import { CastAvatars } from "@/components/creator/cast-avatars";
+import { apiSend } from "@/lib/api-client";
+import { SETTINGS_API } from "@/lib/api-urls";
 
 /** Same live-update cadence as every creator surface. */
 const POLL_MS = 3_000;
@@ -64,12 +68,23 @@ const pill = "inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5
 
 export function IdeasIndex({
   userName,
+  autoBuild: savedAutoBuild,
 }: {
+  /** Every row's deal button's remembered mode (settings `creatorAutoBuild`),
+   *  server-read — the idea page's, cast page's and Spark's same setting. */
+  autoBuild: boolean;
   /** The resolved {{user}} (`resolveUserName`, on the server page) for each
    *  row's sentence — REQUIRED so no surface prints the placeholder. */
   userName: string;
 }) {
   const router = useRouter();
+  // ONE mode for every row: switching it on any row relabels them all. A lost
+  // save only forgets a default — every press sends its mode explicitly.
+  const [autoBuild, setAutoBuild] = useState(savedAutoBuild);
+  const chooseMode = (next: boolean) => {
+    setAutoBuild(next);
+    void apiSend("PUT", SETTINGS_API, { creatorAutoBuild: next }).catch(() => {});
+  };
   const [busyRef, setBusyRef] = useState<string | null>(null);
   const [notice, setNotice] = useState<CreatorNotice | null>(null);
 
@@ -116,33 +131,41 @@ export function IdeasIndex({
   const dealMicro =
     data?.estimate != null ? data.estimate.priceMicro * data.estimate.cap : null;
 
-  /** "More" straight off a row — deal a hand and open the idea. A deal
-   *  already in flight (409) is a SUCCESS: cards are on their way. */
+  /** "More" straight off a row — deal a hand and open the idea (to pick) or,
+   *  Create directly, its cast (where every card is built). In Suggest mode a
+   *  deal already in flight (409) is a SUCCESS: cards are on their way. */
   const dealMore = useCallback(
     async (idea: CreatorIdeaWire) => {
       if (busyRef !== null) return;
+      const mode = autoBuild;
       setBusyRef(idea.ref);
       setNotice(null);
       const controller = new AbortController();
       aborts.current.add(controller);
+      const n = data?.estimate.cap ?? 1;
       try {
-        if (!idea.dealing) await dealIdea(idea.ref, controller.signal);
+        if (mode) await dealIdea(idea.ref, controller.signal, undefined, true);
+        else if (!idea.dealing) await dealIdea(idea.ref, controller.signal);
         void mutate();
-        router.push(creatorIdeaUrl(idea.ref));
+        router.push(mode ? creatorIdeaCastUrl(idea.ref) : creatorIdeaUrl(idea.ref));
       } catch (err) {
         setNotice(
-          creatorNotice(err, {
-            count: 1,
-            priceMicro: requiredMicroOf(err, data?.estimate.priceMicro ?? 0),
-            noun: "suggestion",
-          }),
+          mode
+            ? // All-or-nothing: requiredMicro is the TOTAL, shared out per
+              // character (the cast page's same mapping).
+              creatorNotice(err, { count: n, priceMicro: Math.ceil(requiredMicroOf(err, 0) / n), noun: "character" })
+            : creatorNotice(err, {
+                count: 1,
+                priceMicro: requiredMicroOf(err, data?.estimate.priceMicro ?? 0),
+                noun: "suggestion",
+              }),
         );
       } finally {
         aborts.current.delete(controller);
         setBusyRef(null);
       }
     },
-    [busyRef, data?.estimate.priceMicro, mutate, router],
+    [autoBuild, busyRef, data?.estimate.cap, data?.estimate.priceMicro, mutate, router],
   );
 
   // Derived during render — arithmetic over rows we hold, no effect to sync.
@@ -313,25 +336,39 @@ export function IdeasIndex({
                         </Link>
                       ) : null}
                       {/* Violet = AI generation, the same colour law as the deal
-                          control on the idea page. */}
-                      <button
-                        type="button"
-                        disabled={busyRef !== null}
-                        onClick={() => void dealMore(idea)}
-                        className={cn(
-                          buttonVariants({ variant: "outline", size: "sm" }),
-                          "flex-1 gap-1.5 border-remix/40 bg-remix/10 text-remix hover:bg-remix/15 hover:text-remix pointer-coarse:h-11 sm:flex-none",
-                        )}
-                      >
-                        {busy ? (
-                          <Loader2 className="size-4 animate-spin" aria-hidden />
-                        ) : (
-                          <Sparkles className="size-4" aria-hidden />
-                        )}
-                        <span>
-                          {busy ? "Writing…" : <DealMoreLabel micro={dealMicro} count={data.estimate.cap} />}
-                        </span>
-                      </button>
+                          control on the idea page. A split button: the chevron
+                          is the idea page's same mode menu. min-w-fit: overflow-hidden
+                          would otherwise let it SHRINK beside Cast at 360 (clipping
+                          the price and the chevron) instead of wrapping. */}
+                      <div className="flex min-w-fit flex-1 items-stretch overflow-hidden rounded-md border border-remix/40 bg-remix/10 sm:flex-none">
+                        <button
+                          type="button"
+                          // A Create press while a hand is still landing would
+                          // 409 — the row waits for the cards it already asked for.
+                          disabled={busyRef !== null || (autoBuild && idea.dealing)}
+                          onClick={() => void dealMore(idea)}
+                          className={cn(
+                            buttonVariants({ variant: "ghost", size: "sm" }),
+                            "h-auto min-h-9 flex-1 gap-1.5 whitespace-normal rounded-none px-2.5 py-1.5 text-remix hover:bg-remix/15 hover:text-remix pointer-coarse:min-h-11",
+                          )}
+                        >
+                          {busy ? (
+                            <Loader2 className="size-4 animate-spin" aria-hidden />
+                          ) : (
+                            <Sparkles className="size-4" aria-hidden />
+                          )}
+                          <span>
+                            {busy ? (
+                              autoBuild ? "Starting…" : "Writing…"
+                            ) : autoBuild ? (
+                              <CreateMoreLabel estimate={data.estimate} count={data.estimate.cap} />
+                            ) : (
+                              <DealMoreLabel micro={dealMicro} count={data.estimate.cap} />
+                            )}
+                          </span>
+                        </button>
+                        <DealModeMenu autoBuild={autoBuild} onChange={chooseMode} disabled={busyRef !== null} />
+                      </div>
                     </div>
                   </li>
                 );

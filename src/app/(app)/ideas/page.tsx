@@ -2,6 +2,7 @@ import { IdeasIndex } from "./ideas-index";
 import { accountDisplayName, requireUserId } from "@/lib/auth/current-user";
 import { listPersonas } from "@/lib/personas/personas";
 import { resolveUserName } from "@/lib/prompts/speaker-names";
+import { readSettings } from "@/lib/settings/settings";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +13,11 @@ export const dynamic = "force-dynamic";
 // …/<ideaRef> → HERE).
 export default async function IdeasIndexPage() {
   const userId = await requireUserId();
-  const [personas, accountName] = await Promise.all([listPersonas(userId), accountDisplayName(userId)]);
+  const [personas, accountName, settings] = await Promise.all([
+    listPersonas(userId),
+    accountDisplayName(userId),
+    readSettings(userId),
+  ]);
   // {{user}} for each row's sentence — resolved like every other creator page.
   const userName = resolveUserName(
     personas.personas.find((p) => p.id === personas.activeId)?.name,
@@ -22,7 +27,7 @@ export default async function IdeasIndexPage() {
   // the list container, not the 760px creator card.
   return (
     <main className="container mx-auto max-w-list py-8">
-      <IdeasIndex userName={userName} />
+      <IdeasIndex userName={userName} autoBuild={settings.creatorAutoBuild} />
     </main>
   );
 }
