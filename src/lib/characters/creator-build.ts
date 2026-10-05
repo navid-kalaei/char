@@ -77,7 +77,7 @@ import {
 } from "@/lib/billing/char-catalog";
 import { recordInternalTaskUsage } from "@/lib/billing/usage-log";
 import { isFakeInferenceEnabled, resolveFakeConfig } from "@/lib/billing/fake-inference";
-import { buildModel, structuredGenerateWithModel } from "@/lib/inference/provider";
+import { buildModel, markedTextGenerateWithModel, structuredGenerateWithModel } from "@/lib/inference/provider";
 import { getActivePrompt } from "@/lib/prompts/prompt-store";
 import { traceGeneration } from "@/lib/prompts/platform";
 import type { ActivePrompt } from "@/lib/prompts/platform";
@@ -895,11 +895,9 @@ async function generateStageOnce<T>(
           routing: primary.routing,
         },
       );
-      return structuredGenerateWithModel(languageModel, {
+      const call = {
         messages,
         schema,
-        schemaName: task,
-        schemaDescription: def.description,
         // With reasoning on, a thinking model bills its chain of thought as
         // completion tokens; the operator's declared multiplier is the headroom
         // that keeps the JSON closing inside the cap.
@@ -909,7 +907,13 @@ async function generateStageOnce<T>(
         // F2), so a section REROLL through runTask samples the stage identically.
         temperature: def.temperature,
         signal: AbortSignal.timeout(timeoutMs),
-      });
+      };
+      // A `textParse` task answers in marker text, not a json_schema response —
+      // the openers, whose `"` JSON mode cannot carry (creator-schema.ts
+      // `markedSections`). Same result shape either way.
+      return def.textParse
+        ? markedTextGenerateWithModel(languageModel, { ...call, parse: def.textParse })
+        : structuredGenerateWithModel(languageModel, { ...call, schemaName: task, schemaDescription: def.description });
     };
     let result;
     try {

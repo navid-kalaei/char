@@ -20,6 +20,11 @@ import {
   creatorDescriptionResultSchema,
   creatorDialogueResultSchema,
   creatorGreetingsResultSchema,
+  GREETING_MARKERS,
+  markerLine,
+  OPENING_MARKERS,
+  parseGreetingsText,
+  parseOpeningText,
   creatorIdentityResultSchema,
   creatorLoreResultSchema,
   creatorOpeningResultSchema,
@@ -251,6 +256,17 @@ export interface TaskDef {
    * deploy gate does not keep a parallel list of "which tasks are structured".
    */
   structured?: boolean;
+  /**
+   * The call site runs a PLAIN-TEXT generation and parses the reply's marker
+   * lines into the object its schema judges (`markedTextGenerateWithModel`) —
+   * the alternative to `structured` for output that is full of `"`, which JSON
+   * mode truncates and mangles (creator-schema.ts `markedSections` has the
+   * measurement). The task's canonical output stays the JSON of that object, so
+   * `output`, the playground and the evals are unchanged. Never set with
+   * `structured`: the request carries no `response_format`, and `check:catalog`
+   * must judge the pin's hosts in the text shape.
+   */
+  textParse?: (text: string) => unknown;
   /** An internal task is executed by a dedicated server flow (its cost is
    *  platform-paid, its inputs are server-assembled) and must NOT be invocable
    *  through the public /api/tasks/generations route — which would meter it to the
@@ -525,6 +541,13 @@ const blueprintVar = z.string().min(2).max(20_000);
 const angleVar = z.string().max(300).default("");
 const jsonOnly = (keys: string): string =>
   `Respond with ONLY a JSON object — no markdown fence, no commentary — with EXACTLY these keys: ${keys}.`;
+/** `jsonOnly`'s twin for a `textParse` task: name each part's marker line, in
+ *  order. "Not finished until…" is load-bearing — without it char-flash stopped
+ *  after the first of two greetings 5 times in 24 (2026-10-04); with it, 1 in 32. */
+const markedOnly = (parts: readonly (readonly [marker: string, what: string])[]): string =>
+  `Respond in PLAIN TEXT — no JSON, no markdown fence, no commentary. Your reply has EXACTLY ${parts.length} parts and is not finished until every one is written: ${parts
+    .map(([marker, what], i) => `${i ? "then " : ""}the line "${markerLine(marker)}" on its own, then ${what}`)
+    .join("; ")}. Never stop after the first.`;
 /** The user's idea — "" is pure inspiration mode, so blank is legitimate. */
 const ideaVar = z.string().max(MAX_IDEA_CHARS).default("");
 /** Server-rendered "Name — hook / blurb / tags" block of the picked suggestion. */
@@ -1891,20 +1914,23 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     cogsClass: "ledger",
   },
   creator_build_opening: {
-    structured: true,
+    textParse: parseOpeningText,
     template: [
       BLUEPRINT_EXPANSION_RULE,
       "",
       `Write TWO sections that must fit each other exactly WITHOUT overlapping. (1) "story": the character's STORY & SCENARIO, grown from the blueprint's scenario_seed — where they are, what has just happened or hangs unresolved, where the reader ("you") fits, and, stated plainly because the chat re-reads this every turn, what the character IS to the reader (frame.relationship) and what they want from them (desire.want); one or two short paragraphs ending on the open tension a first conversation walks into. (2) "firstMessage": the opening message of a fresh chat, set INSIDE that story at the opening angle below — ${OPENER_SHAPE}, one concrete detail of their body taken from presence.body (in the blueprint's own words, as it shows in this moment — worn, moving, or noticed), and at least one line of spoken dialogue; at any register above wholesome it opens on a charged moment where the want is already in the room. The firstMessage must NEVER restate or paraphrase the story text — the story explains the situation, the firstMessage lives one concrete moment of it. Write {{user}} literally wherever the reader's name belongs. ${QUOTE_RULE}`,
       "",
-      jsonOnly('"story", "firstMessage"'),
+      markedOnly([
+        [OPENING_MARKERS[0], "the story"],
+        [OPENING_MARKERS[1], "the firstMessage"],
+      ]),
       "",
       BLUEPRINT_HEAD,
       "",
       "The opening angle for firstMessage:",
       "{{angle_main}}",
       "",
-      closing("opening JSON"),
+      closing("story and firstMessage, in that plain-text format,"),
     ].join("\n"),
     model: "char-concept",
     fallbackModels: ["char-flash"],
@@ -1934,13 +1960,16 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     cogsClass: "ledger",
   },
   creator_build_greetings: {
-    structured: true,
+    textParse: parseGreetingsText,
     template: [
       BLUEPRINT_EXPANSION_RULE,
       "",
-      `Write "alternateGreetings": exactly 2 alternate opening messages for a fresh chat — the first at ANGLE ONE below, the second at ANGLE TWO. Each is a DIFFERENT beat from the main opening angle (also below) and from each other — never rewordings — and, at any register above wholesome, each carries the character's standing want and escalates the heat rather than restating the same charge. Same rules as any opener: ${OPENER_SHAPE} (never past-tense storytelling ABOUT the character), one concrete detail of their body taken from presence.body (in the blueprint's own words, as it shows in this moment), {{user}} for the reader. ${QUOTE_RULE}`,
+      `Write exactly 2 alternate opening messages for a fresh chat — the first at ANGLE ONE below, the second at ANGLE TWO. Each is a DIFFERENT beat from the main opening angle (also below) and from each other — never rewordings — and, at any register above wholesome, each carries the character's standing want and escalates the heat rather than restating the same charge. Same rules as any opener: ${OPENER_SHAPE} (never past-tense storytelling ABOUT the character), one concrete detail of their body taken from presence.body (in the blueprint's own words, as it shows in this moment), at least one line the character speaks aloud, {{user}} for the reader. ${QUOTE_RULE}`,
       "",
-      jsonOnly('"alternateGreetings"'),
+      markedOnly([
+        [GREETING_MARKERS[0], "the first greeting (ANGLE ONE)"],
+        [GREETING_MARKERS[1], "the second greeting (ANGLE TWO)"],
+      ]),
       "",
       BLUEPRINT_HEAD,
       "",
@@ -1953,7 +1982,7 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
       "ANGLE TWO:",
       "{{angle_alt2}}",
       "",
-      closing("greetings JSON"),
+      closing("two greetings, in that plain-text format,"),
     ].join("\n"),
     model: "char-concept",
     fallbackModels: ["char-flash"],

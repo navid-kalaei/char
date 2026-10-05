@@ -822,6 +822,69 @@ export type CreatorProfileResult = z.infer<typeof creatorProfileResultSchema>;
 const openerField = (max: number) =>
   proseField(max).refine((s) => missingDialogueQuotes(normalizeDialogueQuotes(s)).length === 0, "opener has no quoted dialogue");
 
+/**
+ * The WIRE FORMAT of the two opener stages: plain text cut by `=== NAME ===`
+ * marker lines, parsed into the object the schemas below judge. NOT JSON,
+ * because an opener is the one output whose content is full of `"` — and JSON
+ * ends a string on the same character. Measured 2026-10-04 on the prompts that
+ * had failed that day (Langfuse replays; n=16–32 per cell, pass = the schema):
+ *
+ *                              JSON      marker text
+ *   char-concept (the pin)     31/32     56/56
+ *   char-flash (the fallback)   9/32     28/32   (Alibaba excluded, see below)
+ *
+ * The fallback's JSON misses were all the collision: the string closed right
+ * before the first spoken line (a 40-word stub), the speech emitted as a second
+ * array element, or the marks dropped. Since the `openerField` quote gate
+ * (2026-10-03) rejects exactly those, a pin miss + two fallback misses failed
+ * the Story/Voice section in ~1 build of 7 — the "Retry" the owner kept seeing.
+ *
+ * A SEPARATE fault the format cannot fix: Alibaba, one of char-flash's hosts,
+ * cuts explicit openers mid-sentence (`finish_reason: other`, 11/24) in either
+ * format. That is a routing `ignore`, not a prompt change.
+ *
+ * Returns the text under each marker, in `markers` order (undefined = marker
+ * absent — the schema then names the missing field), or null when the reply
+ * carries NO marker at all. Only the task's own names split, so a `===` rule
+ * inside the prose is prose.
+ */
+export function markedSections(text: string, markers: readonly string[]): (string | undefined)[] | null {
+  const names = markers.map((m) => m.replace(/ /g, "\\s+")).join("|");
+  // Tolerates the decorations a chat model adds to a "heading": case, `**`/`#`.
+  const parts = text.split(new RegExp(`^[ \\t*#]*={2,}[ \\t]*(${names})[ \\t]*={2,}[ \\t*]*$`, "gim"));
+  if (parts.length < 3) return null;
+  const key = (s: string): string => s.toUpperCase().replace(/\s+/g, " ");
+  return markers.map((m) => {
+    const i = parts.findIndex((part, at) => at % 2 === 1 && key(part) === m);
+    return i < 0 ? undefined : parts[i + 1]?.trim();
+  });
+}
+export const markerLine = (name: string): string => `=== ${name} ===`;
+export const OPENING_MARKERS = ["STORY", "FIRST MESSAGE"] as const;
+export const GREETING_MARKERS = ["GREETING 1", "GREETING 2"] as const;
+/** A reply with NO markers, read as the JSON object the pre-2026-10-04 template
+ *  asked for (fence or preamble tolerated). Not nostalgia: `syncPrompts` never
+ *  clobbers an admin-edited ACTIVE prompt row, so an environment can run this
+ *  code against a template that still says "JSON" until an operator activates
+ *  the held draft — and without this every Story/Voice section there would fail. */
+function legacyJsonReply(text: string): unknown {
+  try {
+    return JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+  } catch {
+    return null;
+  }
+}
+/** Marker text → the candidate `creatorOpeningResultSchema` judges. */
+export function parseOpeningText(text: string): unknown {
+  const s = markedSections(text, OPENING_MARKERS);
+  return s ? { story: s[0], firstMessage: s[1] } : legacyJsonReply(text);
+}
+/** Marker text → the candidate `creatorGreetingsResultSchema` judges. */
+export function parseGreetingsText(text: string): unknown {
+  const s = markedSections(text, GREETING_MARKERS);
+  return s ? { alternateGreetings: s } : legacyJsonReply(text);
+}
+
 /** story + firstMessage from ONE writer — the opener can't contradict its own
  *  scenario (and must not restate it; the template owns that rule). */
 export const creatorOpeningResultSchema = z.object({

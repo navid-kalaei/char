@@ -58,7 +58,7 @@ import {
 } from "@/lib/billing/fake-inference";
 import { recordInternalTaskUsage } from "@/lib/billing/usage-log";
 import { quoteBaseCostMicro } from "@/lib/billing/usage-pricing";
-import { buildModel, nonStreamNativeGenerate, structuredGenerateWithModel } from "@/lib/inference/provider";
+import { buildModel, markedTextGenerateWithModel, nonStreamNativeGenerate, structuredGenerateWithModel } from "@/lib/inference/provider";
 import { redactSecrets } from "@/lib/inference/upstream-error";
 import { buildGenerateBody, type WireMessage } from "@/lib/connection/connection";
 import { rejectsReasoningKnob, stripCodeFence, taskConnection } from "@/lib/prompts/task-call";
@@ -411,17 +411,23 @@ async function callProvider(
           routing: primary.routing,
         },
       );
-      return structuredGenerateWithModel(lm, {
+      const call = {
         messages,
         schema: structured.schema,
-        schemaName: structured.name,
-        ...(structured.description ? { schemaDescription: structured.description } : {}),
         // The with-reasoning retry needs the catalog's headroom: a thinking
         // model bills its chain of thought as completion tokens.
         maxOutputTokens: disableReasoning ? def.outputTokenCap : reasoningOutputCap(model, def.outputTokenCap),
         temperature: def.temperature,
         signal: AbortSignal.timeout(timeoutMs),
-      });
+      };
+      // Production's call shape, per task: marker text for a `textParse` task.
+      return def.textParse
+        ? markedTextGenerateWithModel(lm, { ...call, parse: def.textParse })
+        : structuredGenerateWithModel(lm, {
+            ...call,
+            schemaName: structured.name,
+            ...(structured.description ? { schemaDescription: structured.description } : {}),
+          });
     };
     let result;
     if (def.disableReasoning) {

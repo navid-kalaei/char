@@ -1,6 +1,7 @@
 import {
   streamText,
   generateObject,
+  generateText,
   NoObjectGeneratedError,
   type LanguageModel,
   type LanguageModelUsage,
@@ -784,6 +785,53 @@ export async function structuredGenerateWithModel<T>(
     // free-text path's non-ok Response. Re-throw so it isn't misread as a refusal.
     throw err;
   }
+}
+
+/**
+ * {@link structuredGenerateWithModel}'s twin for a task whose model answers in
+ * marker-delimited PLAIN TEXT (`TaskDef.textParse`) instead of a json_schema
+ * `response_format` — same messages, same knobs, same result shape, so a call
+ * site swaps one function for the other and nothing downstream changes.
+ *
+ * `text` stays what every consumer of the structured result expects: the JSON
+ * of the validated object, or — on a miss — the JSON of the REJECTED candidate,
+ * so the failure code can still name the field. Only a reply with no markers at
+ * all (`parse` → null) comes back raw.
+ */
+export async function markedTextGenerateWithModel<T>(
+  model: LanguageModel,
+  opts: {
+    messages: ModelMessage[];
+    temperature?: number;
+    maxOutputTokens?: number;
+    schema: z.ZodType<T>;
+    parse: (text: string) => unknown;
+    signal?: AbortSignal;
+  },
+): Promise<StructuredGenerateResult<T>> {
+  const startedAt = Date.now();
+  const result = await generateText({
+    model,
+    allowSystemInMessages: true,
+    messages: opts.messages,
+    temperature: opts.temperature,
+    maxOutputTokens: opts.maxOutputTokens,
+    abortSignal: opts.signal,
+  });
+  const candidate = opts.parse(result.text);
+  const parsed = opts.schema.safeParse(candidate);
+  const u = usageTokens(result.usage);
+  return {
+    object: parsed.success ? parsed.data : null,
+    finishReason: normalizeFinishReason(result.finishReason),
+    promptTokens: u.prompt,
+    completionTokens: u.completion,
+    hasProviderUsage: u.ok,
+    costUsd: readOpenRouterCost(result.providerMetadata),
+    text: parsed.success ? JSON.stringify(parsed.data) : candidate == null ? result.text : JSON.stringify(candidate),
+    durationMs: Date.now() - startedAt,
+    servedHost: parseOpenRouterUsage(result.providerMetadata).servedHost,
+  };
 }
 
 /** Base URL for a source's OpenAI-compatible `/models` listing — the SAME

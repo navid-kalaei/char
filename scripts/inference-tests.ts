@@ -12,6 +12,7 @@ import {
   partsToJsonResponse,
   fullStreamToParts,
   structuredGenerateWithModel,
+  markedTextGenerateWithModel,
   resolveBaseUrl,
   buildModel,
   type GenPart,
@@ -397,6 +398,39 @@ async function main() {
     );
     check("structured: length truncation → object null", sg.object === null);
     check("structured: length finishReason preserved", sg.finishReason === "length");
+  }
+
+  {
+    // The marker-text twin (creator openers, 2026-10-04): text full of `"`
+    // parses into the object, and `text` is that object's JSON — the contract
+    // every consumer of the structured result already relies on.
+    const openerSchema = z.object({ story: z.string().min(1), firstMessage: z.string().min(1) });
+    const parse = (t: string): unknown => {
+      const m = /^=== STORY ===\n([\s\S]*?)\n=== FIRST MESSAGE ===\n([\s\S]*)$/.exec(t);
+      return m && { story: m[1], firstMessage: m[2] };
+    };
+    const call = { messages: [{ role: "user" as const, content: "write" }], schema: openerSchema, parse };
+    const ok = await markedTextGenerateWithModel(
+      genModel({
+        content: [{ type: "text", text: '=== STORY ===\nShe waits.\n=== FIRST MESSAGE ===\n*She looks up.* "You came back."' }],
+        usage: usage(40, 12),
+        providerMetadata: { openrouter: { provider: "Friendli", usage: { cost: 0.0003 } } },
+      }),
+      call,
+    );
+    check("marked text: object parsed with its double quotes intact", ok.object?.firstMessage === '*She looks up.* "You came back."');
+    check("marked text: text is the object's JSON", ok.text === JSON.stringify(ok.object));
+    check("marked text: usage, cost and served host pass through", ok.promptTokens === 40 && ok.completionTokens === 12 && ok.costUsd === 0.0003 && ok.servedHost === "Friendli");
+
+    const half = await markedTextGenerateWithModel(
+      genModel({ content: [{ type: "text", text: "=== STORY ===\nShe waits.\n=== FIRST MESSAGE ===\n" }], finishReason: "length" }),
+      call,
+    );
+    check("marked text: schema miss → object null, finishReason kept", half.object === null && half.finishReason === "length");
+    check("marked text: schema miss → text is the REJECTED candidate's JSON (the failure code can name the field)", half.text === '{"story":"She waits.","firstMessage":""}');
+
+    const none = await markedTextGenerateWithModel(genModel({ content: [{ type: "text", text: "I cannot help with that." }] }), call);
+    check("marked text: no markers → object null, raw text kept for the trace", none.object === null && none.text === "I cannot help with that.");
   }
 
   // normalizeFinishReason directly — the ONE canonical normalizer (Tier-1 #3).

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MARGIN_TARGET, MARGIN_WARN } from "@/lib/billing/margin-policy";
+import { TASK_DEFS } from "@/lib/prompts/tasks";
 import {
   CREATOR_BUILD_COST_MICRO,
   CREATOR_BUILD_ESTIMATE_MICRO,
@@ -10,6 +11,11 @@ import {
   creatorGreetingsResultSchema,
   creatorOpeningResultSchema,
   creatorIdentityResultSchema,
+  GREETING_MARKERS,
+  markedSections,
+  OPENING_MARKERS,
+  parseGreetingsText,
+  parseOpeningText,
 } from "@/lib/characters/creator-schema";
 
 // The drift guard fragility rule 3 prescribes, for the build's hand-measured
@@ -144,5 +150,82 @@ describe("buildSectionsSchema — per-section readback (audit B7)", () => {
 
   it("keeps a watcher watching an unreadable build", () => {
     expect(buildHasWorkPending({ unreadable: true }, "settled")).toBe(true);
+  });
+});
+
+// 2026-10-04: the opener stages left JSON mode, because an opener is full of
+// `"` and JSON ends a string on it — char-flash closed the string before the
+// first spoken line, and the quote gate above then failed the section. These
+// pin the wire format that replaced it (measurement: `markedSections`).
+describe("the opener wire format — marker text, not JSON", () => {
+  const STORY = "She stayed at the light after it was decommissioned, and someone has to answer.";
+  const OPENER = `*The clipboard meets the table with a flat clap.*\n\n"Strip from the waist down," she says, "and don't make me ask twice."\n\n*She leans back in the chair and waits.*`;
+
+  it("round-trips an opening whose firstMessage is full of double quotes", () => {
+    const parsed = creatorOpeningResultSchema.safeParse(parseOpeningText(`=== STORY ===\n${STORY}\n\n=== FIRST MESSAGE ===\n${OPENER}\n`));
+    expect(parsed.success && parsed.data).toEqual({ story: STORY, firstMessage: OPENER });
+  });
+  it("round-trips two greetings, in marker order", () => {
+    const parsed = creatorGreetingsResultSchema.safeParse(parseGreetingsText(`=== GREETING 1 ===\n\n${OPENER}\n\n=== GREETING 2 ===\n\n${OPENER} *Again.*`));
+    expect(parsed.success && parsed.data.alternateGreetings).toEqual([OPENER, `${OPENER} *Again.*`]);
+  });
+  it("tolerates the decorations a chat model puts on a heading", () => {
+    expect(markedSections(`**=== Greeting 1 ===**\na\n## ==  GREETING  2 ==\nb`, GREETING_MARKERS)).toEqual(["a", "b"]);
+  });
+  it("names the missing field when the model stops after the first greeting (flash, 5 in 24 before the prompt said not to)", () => {
+    const parsed = creatorGreetingsResultSchema.safeParse(parseGreetingsText(`=== GREETING 1 ===\n${OPENER}`));
+    expect(parsed.success).toBe(false);
+    expect(!parsed.success && parsed.error.issues[0]?.path).toEqual(["alternateGreetings", 1]);
+  });
+  it("returns null — not a half-object — for a reply with no markers and no JSON", () => {
+    expect(parseOpeningText("I can't help with that.")).toBeNull();
+    expect(parseGreetingsText(OPENER)).toBeNull();
+  });
+  // syncPrompts HOLDS a code template behind an admin-edited active row, so the
+  // old JSON-asking prompt can meet this code. It must still build.
+  it("still reads the JSON a held pre-marker prompt row asks for, fenced or not", () => {
+    const json = JSON.stringify({ story: STORY, firstMessage: OPENER });
+    expect(creatorOpeningResultSchema.safeParse(parseOpeningText(json)).success).toBe(true);
+    expect(creatorOpeningResultSchema.safeParse(parseOpeningText("```json\n" + json + "\n```")).success).toBe(true);
+    expect(creatorGreetingsResultSchema.safeParse(parseGreetingsText(JSON.stringify({ alternateGreetings: [OPENER, OPENER] }))).success).toBe(true);
+  });
+  it("splits only on the task's own markers, so a === rule in the prose stays prose", () => {
+    const withRule = `${OPENER}\n=== LATER ===\n"Well?"`;
+    expect(markedSections(`=== STORY ===\n${STORY}\n=== FIRST MESSAGE ===\n${withRule}`, OPENING_MARKERS)).toEqual([STORY, withRule]);
+  });
+  it("still rejects what the gates exist for: a cut-off or speechless opener", () => {
+    const opening = (fm: string) => creatorOpeningResultSchema.safeParse(parseOpeningText(`=== STORY ===\n${STORY}\n=== FIRST MESSAGE ===\n${fm}`)).success;
+    expect(opening(`*She waits by the door.* "You came back," she says, and then`)).toBe(false);
+    expect(opening("*She waits by the door, saying nothing at all, for a very long time.*")).toBe(false);
+  });
+
+  // Rule 3: the template tells the model the SAME marker lines the parser
+  // splits on, and the two tasks are wired to the text path, not json_schema.
+  it("both templates ask for exactly the markers their parser reads, and no JSON", () => {
+    for (const [task, markers] of [
+      ["creator_build_opening", OPENING_MARKERS],
+      ["creator_build_greetings", GREETING_MARKERS],
+    ] as const) {
+      const def = TASK_DEFS[task];
+      // The lines the model is SHOWN, lifted from the template text itself and
+      // fed to the parser — comparing against `markerLine` would only prove the
+      // template agrees with its own helper, not with the regex that splits.
+      const format = def.template.split("\n").find((l) => l.startsWith("Respond in PLAIN TEXT")) ?? "";
+      const shown = [...format.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+      expect(shown).toHaveLength(markers.length);
+      const reply = shown.map((line, i) => `${line}\n${OPENER} *Part ${i}.*`).join("\n\n");
+      expect(markedSections(reply, markers)).toEqual(markers.map((_, i) => `${OPENER} *Part ${i}.*`));
+      expect(def.textParse?.(reply)).not.toBeNull();
+      expect(def.template).not.toMatch(/JSON object|JSON now/);
+      expect(def.textParse).toBeTypeOf("function");
+      expect(def.structured).toBeUndefined();
+    }
+  });
+  it("both openers are told the character must speak — the quote gate fails a silent one", () => {
+    expect(TASK_DEFS.creator_build_opening.template).toContain("at least one line of spoken dialogue");
+    expect(TASK_DEFS.creator_build_greetings.template).toContain("at least one line the character speaks aloud");
+  });
+  it("a task is never both structured and textParse (one request shape per task)", () => {
+    for (const def of Object.values(TASK_DEFS)) expect(Boolean(def.structured) && Boolean(def.textParse)).toBe(false);
   });
 });
