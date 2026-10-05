@@ -14,6 +14,8 @@ import { initialsFrom } from "@/lib/utils";
 import { AvatarGenerationModal } from "@/components/images/avatar-generation-modal";
 import { COMMUNITY_PROFILE_AVATAR_API } from "@/lib/api-urls";
 
+const FRAME = "relative block h-20 w-20 sm:h-[104px] sm:w-[104px]";
+
 export function ProfileAvatar({
   name,
   avatarUrl,
@@ -29,43 +31,52 @@ export function ProfileAvatar({
   const [open, setOpen] = React.useState(false);
   const [clearing, setClearing] = React.useState(false);
 
+  // Plain <img>, not an AvatarImage primitive: those wait for a client-side
+  // load and render NOTHING during SSR — on a public, crawlable page the avatar
+  // must be in the no-JS HTML.
+  const picture = avatarUrl ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={avatarUrl}
+      alt={`${name} avatar`}
+      width={104}
+      height={104}
+      className="h-full w-full rounded-full border-2 border-border object-cover shadow-[0_12px_34px_rgba(0,0,0,0.45)]"
+    />
+  ) : (
+    <span
+      aria-hidden
+      className="flex h-full w-full items-center justify-center rounded-full border-2 border-border bg-primary/15 text-2xl font-semibold text-primary shadow-[0_12px_34px_rgba(0,0,0,0.45)] sm:text-3xl"
+    >
+      {initialsFrom(name)}
+    </span>
+  );
+
   return (
     <div className="flex shrink-0 flex-col items-center gap-1.5">
-      <div className="relative h-20 w-20 sm:h-[104px] sm:w-[104px]">
-        {/* Plain <img>, not Radix AvatarImage: Radix waits for a client-side load
-            and renders NOTHING during SSR — on a public, crawlable page the avatar
-            must be in the no-JS HTML. */}
-        {avatarUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={avatarUrl}
-            alt={`${name} avatar`}
-            width={104}
-            height={104}
-            className="h-full w-full rounded-full border-2 border-border object-cover shadow-[0_12px_34px_rgba(0,0,0,0.45)]"
-          />
-        ) : (
+      {/* Own view: the PICTURE is the button (the native "tap your photo to
+          change it"), and the ✎ is a small indicator on it — §02 puts the
+          affordance on the thing it changes. The ✎ used to be the button and
+          grew to 44px on touch, over half the width of an 80px avatar (M-10);
+          the avatar itself is the far better target. */}
+      {isOwn ? (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label={avatarUrl ? "Change your avatar" : "Pick an avatar"}
+          className={`${FRAME} rounded-full transition-opacity hover:opacity-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background`}
+        >
+          {picture}
           <span
             aria-hidden
-            className="flex h-full w-full items-center justify-center rounded-full border-2 border-border bg-primary/15 text-2xl font-semibold text-primary shadow-[0_12px_34px_rgba(0,0,0,0.45)] sm:text-3xl"
+            className="absolute bottom-0 right-0 flex h-7 w-7 items-center justify-center rounded-full border border-border bg-secondary text-foreground shadow-[0_4px_12px_rgba(0,0,0,0.5)] sm:h-8 sm:w-8"
           >
-            {initialsFrom(name)}
+            <Pencil className="h-3.5 w-3.5" />
           </span>
-        )}
-
-        {/* §02: the own-view avatar edit is a ✎ badge ON the avatar, not a
-            button under it — the affordance sits on the thing it changes. */}
-        {isOwn ? (
-          <button
-            type="button"
-            onClick={() => setOpen(true)}
-            aria-label={avatarUrl ? "Change your avatar" : "Pick an avatar"}
-            className="absolute bottom-0 right-0 flex h-8 w-8 items-center justify-center rounded-full border border-border bg-secondary text-foreground shadow-[0_4px_12px_rgba(0,0,0,0.5)] transition-colors hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:w-11"
-          >
-            <Pencil className="h-3.5 w-3.5" aria-hidden />
-          </button>
-        ) : null}
-      </div>
+        </button>
+      ) : (
+        <div className={FRAME}>{picture}</div>
+      )}
 
       {/* DESIGN-DEVIATION: §02 draws no "Remove" — but clearing an avatar is
           existing behaviour and the ✎ picker has no empty option, so the only
