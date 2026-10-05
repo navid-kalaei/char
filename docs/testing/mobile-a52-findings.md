@@ -4,6 +4,9 @@ Flaws reported from a real-device pass, 2026-10-04.
 
 **Process for every flaw:**
 
+0. The A52 is the SAMPLE device, not the target. Every fix is breakpoint- and
+   content-driven and is checked at other sizes too (320 and 360 wide, tablet,
+   landscape, desktop) — nothing is tuned to 412×915.
 1. Verify and fact-check the report; find the root cause.
 2. Check desktop web too — a flaw seen on the phone is not assumed to be
    mobile-only.
@@ -177,3 +180,103 @@ More tab. Discover's header button is `lg`-only. Desktop unchanged.
 **Verify.** 412×915, signed in and out: "+" centred, both rows navigate, sheet
 closes on Escape / backdrop / navigation; More → Studio opens the studio home;
 Discover's header shows no Create button on the phone but does on desktop.
+
+---
+
+## M-4 — Bottom sheets cannot be dragged down to close
+
+**Status:** fixed 2026-10-04 — owner chose the library route (Base UI), and to
+move the whole app off Radix in the same pass
+
+**Report.** On the More sheet and the new "+" sheet, pressing the top of the
+sheet and pulling down does nothing.
+
+**Verified — by reading the code, not a guess.** No bottom sheet in the app
+has any drag handling. The handle bar at the top is a plain `<div aria-hidden>`
+with no pointer or touch handlers; `ui/modal.tsx` says so outright: *"Grab
+handle … Decorative: the sheet is dismissed by the ✕, Escape or a backdrop
+tap."* The sheets close only by tapping the dimmed area, Escape, or (Modal) ✕.
+
+**Root cause.** A design affordance shipped without its behaviour. The hi-fi
+mocks draw every mobile sheet with a grab handle, so the handle was added for
+looks; the gesture it promises was never built. A grab handle that cannot be
+grabbed is worse than none — it is exactly the gesture a phone user tries
+first.
+
+**Desktop.** Not applicable: these are sheets only below the `sm`/`lg`
+breakpoints; from there up they are centred cards or do not exist, and the
+handle is hidden.
+
+**Siblings — every grab handle in the app (same flaw in all but one):**
+
+| Sheet | File | Drags? |
+|---|---|---|
+| More sheet, "+" sheet | `components/app-nav.tsx` | no |
+| Every `Modal` (Remix, Report, publish, pickers, confirms…) | `components/ui/modal.tsx` | no |
+| Message actions (long-press a chat message) | `app/chats/[id]/message-row.tsx` | no |
+| Memory entity actions | `components/memory-drawer.tsx` | no |
+| Reaction picker | `components/community/reaction-bar.tsx` | no |
+| Image-page comments rail | `components/community/lightbox-rail.tsx` | yes — its own threshold drag (peek/expand), left alone |
+
+**Considered first.** A ~40-line `useSheetDrag` hook (no dependency, plainer
+feel), and shadcn's older Drawer (built on `vaul`, which is unmaintained).
+shadcn's current Drawer is built on **Base UI**, which is maintained and has
+swipe-to-dismiss built in — the owner chose that.
+
+**Shipped.**
+
+- **`src/components/ui/drawer.tsx`** — the one bottom-sheet primitive, on Base
+  UI's Drawer: the sheet follows the finger, closes on a long pull or a flick,
+  snaps back on a short one, hands a scrolled body's drag over at its top
+  edge, and closes on the Android back button. Mounted non-modal with Base
+  UI's Escape cancelled, so Escape / focus trap / scroll lock stay with
+  `dialog-stack` (rule 17) and sheets still stack with the non-drawer dialogs.
+- **All five sheets** use it: More and "+" (`app-nav`), every `Modal`
+  (`ui/modal` — bottom sheet on the phone, unchanged centred card from `sm`,
+  where swiping is switched off), message actions, memory entity actions, the
+  reaction picker. The comments rail keeps its own peek/expand drag.
+- **Radix removed.** `ui/dropdown-menu`, `ui/popover` and `ui/tabs` are now
+  Base UI (shadcn `base-nova`); their nine consumers moved to the Base UI
+  idioms (`render=` instead of `asChild`, `onClick` + `closeOnClick={false}`
+  instead of `onSelect` + `preventDefault`, `DropdownMenuLinkItem` for link
+  rows). `radix-ui` is uninstalled; `components.json` is `base-nova`.
+
+**Found and fixed on the way.** A dialog opened from the chat ⋯ menu took
+focus and then lost it back to ⋯ (Base UI returns focus in a microtask after
+the menu unmounts) — the queued action now runs one macrotask later. Two
+styles keyed on Radix's `data-state=open` now use `data-popup-open`.
+
+**Checked.** 1,697 unit tests, typecheck, lint, guards. In a browser at
+412×915 with simulated touch: long pull closes, short pull snaps back, Escape
+and backdrop tap close (nav sheets and Modal); chat ⋯ menu, history menu,
+context popover, `/chats` tabs; dialog-from-menu focus lands in the dialog and
+returns to ⋯. At 1280×800: Modal is the centred card and a mouse drag does not
+move it.
+
+**Not checked — needs the A52.** The real feel of the gesture (simulated touch
+only here); the message long-press sheet and the reaction picker in a browser
+(unit tests only); the persona picker (the test account has no personas); the
+visual-regression suite, whose baselines will differ.
+
+---
+
+## Responsiveness audit of M-1…M-4 (2026-10-04)
+
+The owner's clarification: the A52 is a sample; nothing may be engineered for
+it alone. Re-checked every change at 320×568, 360×740, 768×1024, 1023×700,
+915×412 (landscape) and 1024×768.
+
+- **No device-specific values** in any change: no 412/915 literal, no fixed
+  pixel widths. Layout switches only on the app's existing breakpoints (`sm`
+  for the modal's sheet↔card, `lg` for the mobile chrome).
+- **Tab bar with "+"**: five equal `flex-1` slots at every width below `lg`
+  (62px each at 320, no label clipped, no horizontal page scroll); gone at
+  1024, where Discover's header "Create character" returns.
+- **One real flaw found and fixed — sheets taller than the screen.** The
+  signed-in More sheet is 642px tall. At 568px tall, or in landscape (412px),
+  its top rows were pushed off the top of the screen with no way to scroll.
+  This predates the session (the sheet was `absolute bottom-0` with no height
+  cap) but adding the Studio row made it 44px worse. `BottomSheet` in
+  `ui/drawer.tsx` now caps every sheet at `92dvh` and scrolls inside it — the
+  same rule `Modal` already had. Verified: 523px tall and scrollable at
+  320×568, 379px at 915×412, unchanged at 412×915.

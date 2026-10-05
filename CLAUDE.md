@@ -175,8 +175,14 @@ noise; fix the code, don't disable the rule (a genuine exception uses a scoped
     UNDER the sheet. Escape/Tab/scroll-lock go through `lib/hooks/dialog-stack`
     (the three dialog hooks register; the topmost layer acts) — never a new
     `document` keydown listener, which is how one Escape used to close a nested
-    dialog AND the overlay. *(guard: `npm run test:z-layers`, in `test:guards`;
-    `dialog-stack.test.tsx`.)*
+    dialog AND the overlay. The UI primitives are **Base UI** (`@base-ui/react`,
+    shadcn's `base-*` style — Radix was removed 2026-10-04) and follow the same
+    rule: a bottom sheet is `ui/drawer` (swipe-down to dismiss; mounted
+    NON-modal with Base UI's Escape cancelled, so the caller's dialog-stack
+    layer stays the owner), and `ui/dropdown-menu` / `ui/popover` register a
+    no-op layer while open so their Escape never also closes the dialog
+    beneath. Never mount a second modal focus trap. *(guard: `npm run
+    test:z-layers`, in `test:guards`; `dialog-stack.test.tsx`.)*
 
 18. **A thumbnail row's NON-thumb cells have ONE declaration, and a picker row
     has ONE order.** Six surfaces show generated-image thumbs (chat filmstrip,
