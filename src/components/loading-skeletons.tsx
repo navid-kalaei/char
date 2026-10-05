@@ -48,13 +48,13 @@ export function DiscoverSkeleton() {
       <div className="border-y py-3">
         <div className="h-10 w-full animate-pulse rounded-md bg-muted" />
       </div>
-      <ul className="grid grid-cols-3 gap-3 sm:grid-cols-4 sm:gap-4 md:grid-cols-5 xl:grid-cols-6">
+      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 xl:grid-cols-6">
         {Array.from({ length: 17 }).map((_, i) => (
           <li
             key={i}
             className={cn(
               "animate-pulse rounded-xl bg-muted",
-              i === 0 ? "col-span-2 row-span-2" : "aspect-3/4"
+              i === 0 ? "col-span-2 row-span-2 max-sm:aspect-[4/3]" : "aspect-3/4"
             )}
           />
         ))}

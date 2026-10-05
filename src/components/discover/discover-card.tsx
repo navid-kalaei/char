@@ -29,7 +29,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Check, ScrollText } from "lucide-react";
+import { Check, MessageCircle, ScrollText } from "lucide-react";
 import { cn, initialsFrom } from "@/lib/utils";
 import { FadeInImage, InitialsArt } from "@/components/fade-in-image";
 import { characterGalleryUrl, profileUrl } from "@/lib/community/urls";
@@ -202,7 +202,15 @@ export function DiscoverCard({
           its FLOOR, not just the plain card's shape: the cell's rows are sized
           by the cards beside it, so a spotlight with no neighbours (a new
           instance's one-card catalog) collapsed its art to 0px (VT-005). */}
-      <div className={cn("relative aspect-3/4 w-full overflow-hidden bg-muted", spotlight && "flex-1")}>
+      {/* Below sm the spotlight spans the whole row (two columns), where 3:4
+          would be a ~500px wall: 4:3 (top-anchored, so the face stays) is
+          its floor there. */}
+      <div
+        className={cn(
+          "relative aspect-3/4 w-full overflow-hidden bg-muted",
+          spotlight && "flex-1 max-sm:aspect-[4/3]",
+        )}
+      >
         <FadeInImage
           key={shown}
           src={shown}
@@ -270,26 +278,37 @@ export function DiscoverCard({
         <div className="flex items-center gap-2">
           <span
             className={cn(
-              "min-w-0 truncate text-[12.5px] font-semibold leading-tight text-foreground transition-colors group-hover:text-primary",
+              // Two lines, not truncate: a name is the one thing a card must
+              // show whole.
+              "line-clamp-2 min-w-0 flex-1 break-words text-[12.5px] font-semibold leading-tight text-foreground transition-colors group-hover:text-primary",
               spotlight && "text-base",
             )}
           >
             {name}
           </span>
           {/* The card's ONE secondary control — an explicit way into the chat
-              for a viewer who has decided from the art. Fades in on hover;
-              always visible on touch, where there is no hover to reveal it. */}
+              for a viewer who has decided from the art.
+              Below lg it is a round ICON: at two-to-four cards per row a text
+              pill ("Continue" is ~70px) either squeezed the name to two letters
+              or had to drop to a row of its own (M-8). A fixed 28px keeps name
+              and button on one row at every width; "Saved" on the art already
+              says which characters are a Continue, and the label carries it for
+              assistive tech. From lg (cards ≥200px) it is the text pill.
+              Fades in on hover; always visible on touch, where the 44px target
+              is an invisible zone around it (`before:`), not a bigger button. */}
           <Link
             href={href}
             aria-label={`${saved ? "Continue chatting with" : "Start chatting with"} ${name}`}
             data-attr="discover:card-chat"
             className={cn(
-              "relative z-20 ml-auto flex h-[26px] flex-none items-center rounded-7 bg-primary px-3 text-[11px] font-semibold text-primary-foreground",
+              "relative z-20 flex size-7 flex-none items-center justify-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground",
+              "lg:h-[26px] lg:w-auto lg:rounded-7 lg:px-3",
               "opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
-              "pointer-coarse:min-h-11 pointer-coarse:opacity-100",
+              "pointer-coarse:opacity-100 pointer-coarse:before:absolute pointer-coarse:before:-inset-2 pointer-coarse:before:content-['']",
             )}
           >
-            {saved ? "Continue" : "Chat"}
+            <MessageCircle aria-hidden className="size-3.5 lg:hidden" strokeWidth={2.4} />
+            <span className="hidden lg:inline">{saved ? "Continue" : "Chat"}</span>
           </Link>
         </div>
 

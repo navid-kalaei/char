@@ -181,9 +181,10 @@ function CardGrid({
 
   let index = 0;
   return (
-    // ≤md keeps fixed dense steps (small screens, small cards by design);
-    // lg+ switches to auto-fill so card size stays ~200px at every width.
-    <ul className="grid grid-cols-3 gap-3 sm:grid-cols-4 sm:gap-4 md:grid-cols-5 lg:grid-cols-cards">
+    // Below lg: fixed steps sized so a card's NAME fits — two per row on a
+    // phone (three left ~94px of text and names read "Gia…", "A.": M-8), then
+    // three and four. lg+ switches to auto-fill at ~200px per card.
+    <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-cards">
       {stacks.flatMap((stack) => {
         const face = stack.face.item;
         const open = expanded.has(face.card.id);
