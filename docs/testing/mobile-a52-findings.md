@@ -1188,3 +1188,45 @@ opened in a browser.
   and the next picture does not follow the finger; their counter is already a
   centred pill, but 10px. Giving them the same carousel means a client-side
   track that keeps the URL in sync — a separate piece of work.
+
+**M-15, part two (2026-10-05) — the two image PAGES get the carousel too.**
+Owner: "commit first, then fix them too."
+
+- **`components/community/lightbox-touch.tsx`** — `LightboxTouch` (a
+  transparent swipe layer over one static image) is replaced by
+  `LightboxArt`: the current picture with its previous and next neighbours on
+  the shared carousel track. On a phone a swipe drags the neighbour in and
+  snaps; when it lands, the URL is REPLACED with that image's page — the same
+  URLs the desktop ‹ › links and arrow keys use, so each picture is still its
+  own shareable page. The neighbour is already on screen, so the page data
+  arriving behind it changes nothing visible; the track is re-centred before
+  paint. Swipe-down-to-close and tap-to-peek are kept.
+- Before the script loads, the track is positioned in CSS on the current
+  picture (otherwise the previous image would show first in the server HTML).
+- From `lg` the art is the contained picture it always was and dragging is
+  off.
+- **Counter pill** (`lightbox-stage.tsx`): 12px, level with ✕ (was 10px mono).
+- Used by `/i/<id>` and `/images/<ref>`.
+
+**Checked with simulated touch at 412px.**
+- `/i/<id>` (2-image shelf): a left swipe showed the next picture, then the
+  address and counter followed (1 / 2 → 2 / 2) with the same picture on
+  screen throughout; a right swipe returned.
+- `/images/<ref>` (97-image shelf): the picture changed ~100 ms after the
+  swipe; the address and counter (4 / 97 → 5 / 97) followed when the server
+  answered. A tap still fires the sheet's peek event.
+- **Desktop 1280px** (`/i/<id>`): picture contained and centred, a mouse drag
+  does not page, ‹ › arrow present.
+- Full unit suite, typecheck, lint, guards pass.
+
+**Limits, stated plainly.**
+- You can swipe only ONE picture ahead of the server: the track holds the
+  current image and its two neighbours, and gets the next neighbours only
+  when the new page arrives. On this (memory-starved) dev machine that page
+  took 7–22 s, during which a second swipe hits the edge. On a healthy server
+  it is a few hundred milliseconds — to be judged on staging.
+- Swipe-down-to-close was not confirmed in the browser: the navigation it
+  triggers had not completed inside the test's 3-second window on the slow
+  server. Its code path is the previous one, unchanged.
+- No pinch-zoom on these two pages (they never had it); real fingers needed
+  for the feel.
