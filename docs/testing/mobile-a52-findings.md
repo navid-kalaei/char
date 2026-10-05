@@ -980,3 +980,59 @@ stack and centre; from `sm` they are the same left-aligned row as before.
 **Measured.** Equal space either side of the button at 412px (82 / 82) and
 320px (36 / 36), caption centred beneath; 1280px unchanged (button left,
 caption beside it).
+
+---
+
+## M-14 — The cast page is a mess on a phone
+
+**Status:** first pass shipped 2026-10-05 (owner: "make it as mobile-friendly
+as you can, then I'll give further feedback")
+
+**Report.** The cast page on mobile looks awful — too messy to give detailed
+feedback on.
+
+**Verified** at 412px on a six-member cast.
+
+- **Page header:** "Edit idea" (36px) shared a row with the two-row deal box
+  (80px) and was centred against it; the idea sentence sat under both.
+- **Card top:** the portrait and the "who" block were two ~160px columns. In
+  the narrow one the name wrapped, Edit / Publish wrapped differently on
+  every card (sometimes one row, sometimes two), and the tags stacked one per
+  line like a list.
+- **Sticky "Start chat":** each card's button was pinned above the tab bar
+  while its card was on screen — a second fixed layer covering the text being
+  read, and at every card boundary two of them showed at once.
+
+**Root cause.** The card kept its desktop idea — portrait beside text — on a
+screen half as wide, and the sticky bar is a single-sheet idiom applied to a
+list of cards.
+
+**Shipped — one column on phones, a feed card.** All through the card's ONE
+shared geometry (`portrait-painting.tsx`), so the writing, loading and ready
+states move together and a build landing still never reshapes the card.
+
+- **Card order (phone):** portrait (full width, square) · candidate strip ·
+  name + age/pronouns on one line · tags (wrapping, full width) · **Start
+  chat** (full width, in flow — no longer sticky) · Edit left / Publish right
+  on one row · description · into / not into · opening line.
+- **Page header (phone):** title + "Edit idea" on the first row, the idea
+  sentence under them, the deal control full width beneath.
+- **Desktop:** unchanged — same two-column card, same header line. The DOM
+  keeps the desktop order; the phone reorders with CSS.
+
+**Checked.** 412px and 320px: one column, no sideways scroll, name and tags
+whole, one Start chat per card. 1280px: as before. Full unit suite
+(including the "ONE geometry from writing to landing to ready" test, whose
+selector for the action seat was updated), typecheck, lint, guards.
+
+**Not seen in a browser.** A card that is still being written, and the
+loading skeleton — the test account has only finished characters. They use
+the same shared cells.
+
+**Trade-off.** The page is longer on a phone (about 6,560px for six
+characters, up from 5,110px): each card now leads with a full-width picture.
+Start chat is no longer always on screen; it sits under the name on each card.
+
+**Left for the owner's next round.** The "↻ 2 · $0.06" chip that sits on the
+picture's corner; how tall the picture should be; whether long casts should
+collapse the prose by default.
