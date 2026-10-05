@@ -969,9 +969,10 @@ export function AppNav({
           {guest ? (
             // Guest: ONE door on the narrow header — Sign in (the login page
             // links onward to signup); the sheet carries the full pair.
-            // h-11 keeps the 44px touch target, as the old PublicHeader did.
-            <Link href={authHref("/login")} data-attr="nav:sign-in">
-              <Button size="sm" className="h-11">
+            // Quiet, like desktop's (the page's own CTA carries the accent). The
+            // 44px touch target lives on the LINK, not the visible button.
+            <Link href={authHref("/login")} data-attr="nav:sign-in" className="flex h-11 items-center">
+              <Button size="sm" variant="outline">
                 Sign in
               </Button>
             </Link>
