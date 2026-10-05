@@ -779,3 +779,99 @@ touch.
 both. Another user's profile has no edit button. Typecheck, lint, tests and
 guards pass. Not run: the DB suite that covers the pick/clear round-trip
 (`persona-publish-tests`) — it exercises the API, which is unchanged.
+
+---
+
+## M-11 — Own profile header: mismatched buttons, messy layout
+
+**Status:** fixed 2026-10-05 — the pencil version (owner: "do whatever you
+think is best; check both the guest view and the owner view")
+
+**Report.** On the profile page the buttons look off — different sizes, not
+natural; text and buttons seem thrown onto the page at random.
+
+**Verified** on `/u/<own handle>` at 412px and in
+`src/app/(public)/u/[handle]/{page,edit-name,edit-bio}.tsx`. Between the
+avatar and the tabs the own view stacks SIX small bordered boxes in FIVE
+different styles:
+
+| Thing | What it is | Style |
+|---|---|---|
+| THIS IS YOU | a label | blue pill, 9px caps |
+| EDIT NAME | a button | grey chip, 9px caps |
+| PERMANENT · LOCKED | a label | dashed chip, 10px caps |
+| Share | a button | card button, 12.5px, icon |
+| ADD A BIO | a button | grey chip, 9px caps, inside a dashed frame |
+| Go to your characters → | a button | outline pill, 13px |
+
+**Root cause.**
+
+1. **Labels and buttons wear the same clothes.** Two of the uppercase chips
+   are status labels and two are buttons; nothing tells them apart.
+2. **The edit chips balloon on touch.** `EDIT_CHIP` is a 9px-text chip with
+   `pointer-coarse:min-h-11`: on a phone "EDIT NAME" and "ADD A BIO" become
+   44px-tall boxes of tiny text — beside an 18px label and a 24px name. Same
+   mechanism as M-2 / M-8 / M-10. (The test browser is a mouse device and
+   shows them small; the phone shows them tall. This is the "different sizes".)
+3. **The name row carries three things** (name, label, button) in one
+   centred, wrapping line, so it never sits still.
+
+**Desktop.** The same five styles are there; they are small and left-aligned
+beside the avatar, so it reads as busy rather than broken. The fix should
+apply at every width so the page has one vocabulary.
+
+**Proposed fix — one edit affordance (the pencil), one real button (Share).**
+This follows the page's own rule ("the affordance sits on the thing it
+changes") and matches the avatar after M-10.
+
+- **Name:** the name on its own line, with a small pencil icon after it
+  (44px invisible tap zone). No "EDIT NAME" chip.
+- **Handle line:** `@handle` + a small lock icon (its label: "Your handle is
+  permanent"). No dashed "PERMANENT · LOCKED" chip.
+- **"This is you":** a quiet line of text with the Joined date —
+  "This is you · Joined July 2026" — instead of a pill.
+- **Share:** unchanged — the one standalone button.
+- **Bio:** the whole bio box is the edit target, with the same pencil. Empty:
+  "＋ Add a bio — one line about what you make" as one tappable box. No
+  "ADD A BIO" chip.
+- **Stats:** unchanged.
+
+Result on your own profile: avatar ✎ · name ✎ · @handle 🔒 · quiet line ·
+Share · stats · bio ✎. Three pencils, one button, no chips. Other people's
+profiles are untouched (they have none of these).
+
+**Not proposed.** A single "Edit profile" button opening one combined form.
+It is the most familiar pattern, but name and bio are two separate dialogs
+with separate saves today; merging them is a new feature, not a tidy-up.
+
+**Shipped** (`page.tsx`, `edit-name.tsx`, `edit-bio.tsx`).
+
+- Name on its own line + a 28px pencil (`EDIT_ICON`, shared with the bio; a
+  44px invisible zone on touch). A matching invisible spacer keeps the name
+  optically centred on phones.
+- `@handle` + a small lock icon labelled "Your handle is permanent".
+- "This is you · Joined …" as one quiet line.
+- Bio: visitor markup + the pencil; when empty, ONE dashed tappable box
+  "＋ Add a bio — one line about what you make". The dashed frame around an
+  existing bio is gone.
+- Stats: "Reactions received" reads "Reactions" below `sm` and the gap is
+  tighter there, so the five counts stay on one row down to 320px (it wrapped
+  alone onto a second line).
+- `scripts/profile-tests.mjs`: the handle-permanent assertion now looks for
+  the lock's label.
+
+**Checked in a browser.**
+
+| View | 412px | 320px | 1280px |
+|---|---|---|---|
+| Owner, no bio | clean; "Add a bio" box | — | — |
+| Owner, with bio + link | pencils on name and bio | one stat row, no sideways scroll | left-aligned, Share top-right |
+| Guest (logged out) | no pencils, no lock, no "This is you" | — | — |
+| Signed-in visitor (`/u/navid`) | Share + ⋯ only | — | — |
+
+Both pencils open their dialogs ("Edit display name", "Edit bio"). Page
+tests, typecheck, lint and guards pass.
+
+**Not run.** `npm run test:profile` (the DB suite whose assertion was
+updated) — it boots its own server, and the dev machine is short on memory.
+The touch-only 44px zones need the real phone.
