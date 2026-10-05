@@ -143,12 +143,7 @@ export function CharacterPortrait({
         action={action}
         nav={
           count > 1
-            ? {
-                index: galleryIdx,
-                count,
-                onPrev: () => setPaged((galleryIdx + count - 1) % count),
-                onNext: () => setPaged((galleryIdx + 1) % count),
-              }
+            ? { index: galleryIdx, urls: gallery?.urls ?? [], onSelect: setPaged }
             : undefined
         }
         open={open}

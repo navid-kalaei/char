@@ -33,7 +33,14 @@ function art(count: number) {
 
 /** The viewer's live image — the lightbox portals out, so query the document. */
 function shown(): string | null {
-  return screen.getByRole("dialog").querySelector("img")?.getAttribute("src") ?? null;
+  // The viewer is a carousel: the neighbours are mounted too, so "the image
+  // on screen" is the CURRENT slide's.
+  return (
+    screen
+      .getByRole("dialog")
+      .querySelector('[data-slot="carousel-item"][aria-current="true"] img')
+      ?.getAttribute("src") ?? null
+  );
 }
 const dialog = () => within(screen.getByRole("dialog"));
 

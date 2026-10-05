@@ -4,17 +4,21 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { useIsClient } from "usehooks-ts";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { Carousel, CarouselContent, CarouselItem, type CarouselApi } from "@/components/ui/carousel";
 import { useDialogChrome } from "@/lib/hooks/use-dialog-chrome";
 import { cn } from "@/lib/utils";
 
-/** Gallery navigation for the viewer (Nav Hi-Fi 10b/10c): ‹ › arrows + a
- * "n / m" counter, ← → keys, and horizontal swipe between images on touch. */
+/** Gallery navigation for the viewer: the images slide under the finger (the
+ *  shared carousel), with a centred "n / m" counter, dots for a short set,
+ *  ‹ › arrows on a mouse and ← → keys. */
 export interface LightboxNav {
   /** 0-based index of the current image. */
   index: number;
-  count: number;
-  onPrev: () => void;
-  onNext: () => void;
+  /** Every image, in order — the viewer renders the neighbours so the next one
+   *  is already there when a swipe brings it in. */
+  urls: string[];
+  /** Go to an image (a swipe landing, an arrow, a key, a dot). */
+  onSelect: (index: number) => void;
 }
 
 interface ImageLightboxProps {
@@ -24,8 +28,8 @@ interface ImageLightboxProps {
   onClose: () => void;
   /** Optional caption shown beneath the image (e.g. the character name). */
   caption?: string;
-  /** Optional gallery navigation — renders the counter/arrows and enables
-   *  horizontal swipe (unzoomed) plus ← → keys. */
+  /** Optional gallery navigation — see `LightboxNav`. Without it the viewer
+   *  shows the one `src`. */
   nav?: LightboxNav;
   /** Chip overlaid on the image's top-left corner (e.g. provenance). */
   badge?: React.ReactNode;
@@ -36,27 +40,37 @@ interface ImageLightboxProps {
 }
 
 const MAX_SCALE = 4;
+/** Where a double-tap zooms to. */
+const TAP_SCALE = 2.5;
 /** Downward one-finger drag (px, unzoomed) that dismisses the viewer. */
 const SWIPE_CLOSE_PX = 90;
-/** Horizontal one-finger drag (px, unzoomed) that commits prev/next. */
-const SWIPE_NAV_PX = 60;
+/** Two taps within this window, this close together, are a double-tap. */
+const DOUBLE_TAP_MS = 300;
+const TAP_SLOP_PX = 12;
+/** Past this many images the dots are noise; the counter carries it alone. */
+const MAX_DOTS = 10;
 
-/** Touch gestures for the viewer: pinch-zoom + pan when zoomed, swipe-down
- * dismiss and (with nav) horizontal swipe between images when not. Pointer-
- * event based so it also covers trackpad touch; mouse users keep the
+type View = { scale: number; tx: number; ty: number };
+const REST: View = { scale: 1, tx: 0, ty: 0 };
+
+/** Touch gestures for the CURRENT image: pinch-zoom, pan when zoomed,
+ * double-tap to zoom, and swipe-down to dismiss when not. Sideways paging is
+ * NOT here — the carousel owns it, and is told to stand down while zoomed.
+ * Pointer-event based so it also covers trackpad touch; mouse users keep the
  * click/Escape/arrow paths. */
-function useLightboxGestures(onClose: () => void, nav?: LightboxNav) {
+function useLightboxGestures(onClose: () => void) {
   const pointers = React.useRef(new Map<number, { x: number; y: number }>());
   const pinchStart = React.useRef<{ dist: number; scale: number } | null>(null);
   const panStart = React.useRef<{ x: number; y: number; tx: number; ty: number } | null>(null);
+  const lastTap = React.useRef<{ at: number; x: number; y: number } | null>(null);
   // The handlers are the source of truth and write here SYNCHRONOUSLY; state
   // only mirrors it for rendering. Reading a state-mirrored ref instead would
   // race a fast flick: pointerup can fire before React commits the last
   // pointermove's (batched, continuous-priority) update, so the close check
   // would see a stale drag distance and miss.
-  const live = React.useRef({ scale: 1, tx: 0, ty: 0 });
-  const [t, setT] = React.useState({ scale: 1, tx: 0, ty: 0 });
-  const apply = (next: { scale: number; tx: number; ty: number }) => {
+  const live = React.useRef<View>(REST);
+  const [t, setT] = React.useState<View>(REST);
+  const apply = (next: View) => {
     live.current = next;
     setT(next);
   };
@@ -65,8 +79,8 @@ function useLightboxGestures(onClose: () => void, nav?: LightboxNav) {
     pointers.current.clear();
     pinchStart.current = null;
     panStart.current = null;
-    live.current = { scale: 1, tx: 0, ty: 0 };
-    setT(live.current);
+    live.current = REST;
+    setT(REST);
   }, []);
 
   const dist = () => {
@@ -110,47 +124,66 @@ function useLightboxGestures(onClose: () => void, nav?: LightboxNav) {
         const dy = e.clientY - pan.y;
         if (live.current.scale > 1) {
           apply({ ...live.current, tx: pan.tx + dx, ty: pan.ty + dy });
-        } else if (nav && Math.abs(dx) > Math.abs(dy)) {
-          // Unzoomed with a gallery behind: a mostly-horizontal drag follows
-          // the finger so the prev/next swipe reads.
-          apply({ ...live.current, tx: dx, ty: 0 });
-        } else if (dy > 0) {
-          // Unzoomed: let the image follow a downward drag so the dismiss reads.
+        } else if (dy > 0 && dy > Math.abs(dx)) {
+          // Unzoomed, mostly downward: the image follows the drag so the
+          // dismiss reads. (A mostly-sideways drag is the carousel's.)
           apply({ ...live.current, tx: 0, ty: dy });
         }
       }
     },
     onPointerUp: (e: React.PointerEvent) => {
       if (!pointers.current.has(e.pointerId)) return;
+      const start = panStart.current;
       pointers.current.delete(e.pointerId);
       pinchStart.current = null;
       panStart.current = null;
-      if (pointers.current.size === 0 && live.current.scale === 1) {
+      if (pointers.current.size > 0) return;
+
+      // A tap (no travel)? Two of them close together toggle the zoom.
+      const moved = start ? Math.hypot(e.clientX - start.x, e.clientY - start.y) : Infinity;
+      if (e.type === "pointerup" && moved < TAP_SLOP_PX) {
+        const now = performance.now();
+        const prev = lastTap.current;
+        if (prev && now - prev.at < DOUBLE_TAP_MS && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < TAP_SLOP_PX * 2) {
+          lastTap.current = null;
+          apply(live.current.scale > 1 ? REST : { scale: TAP_SCALE, tx: 0, ty: 0 });
+          return;
+        }
+        lastTap.current = { at: now, x: e.clientX, y: e.clientY };
+      }
+
+      if (live.current.scale === 1) {
         if (live.current.ty > SWIPE_CLOSE_PX) {
           reset();
           onClose();
-        } else if (nav && Math.abs(live.current.tx) > SWIPE_NAV_PX) {
-          const goNext = live.current.tx < 0;
-          apply({ ...live.current, tx: 0, ty: 0 });
-          if (goNext) nav.onNext();
-          else nav.onPrev();
         } else {
-          apply({ ...live.current, tx: 0, ty: 0 });
+          apply(REST);
         }
       }
     },
   };
 
-  return { transform: t, handlers: { ...handlers, onPointerCancel: handlers.onPointerUp }, reset };
+  return { transform: t, live, handlers: { ...handlers, onPointerCancel: handlers.onPointerUp }, reset };
 }
 
 /**
  * Full-size image viewer rendered in a portal on top of everything. The image
  * is shown with `object-contain` so the entire, uncropped artwork is visible.
+ * With `nav` the images are a carousel: they follow the finger and snap.
  * Closes on Escape, backdrop tap/click, swipe-down (touch, unzoomed), or the
- * close button. Touch screens can pinch-zoom and pan the art.
+ * close button. Touch screens can pinch or double-tap to zoom, and pan.
  */
-export function ImageLightbox({
+export function ImageLightbox(props: ImageLightboxProps) {
+  const mounted = useIsClient();
+  // The view mounts WITH the open, so everything in it is per-viewing: the
+  // carousel starts on the image the viewer was opened at (a stale start made
+  // it scroll through the set from image 1 on every open), and the zoom/pan
+  // state never outlives a close.
+  if (!mounted || !props.open) return null;
+  return <LightboxView {...props} />;
+}
+
+function LightboxView({
   src,
   alt,
   open,
@@ -161,32 +194,82 @@ export function ImageLightbox({
   action,
   topExtra,
 }: ImageLightboxProps) {
-  const mounted = useIsClient();
-  const { transform, handlers, reset } = useLightboxGestures(onClose, nav);
+  const { transform, live, handlers, reset } = useLightboxGestures(onClose);
 
   // Escape · scroll lock · focus in/trapped/restored. The pan/zoom reset stays
   // its own effect — it is view state, not dialog chrome.
   const dialogRef = useDialogChrome<HTMLDivElement>(open, onClose);
+
+  const urls = nav?.urls ?? [src];
+  const count = urls.length;
+  const index = nav ? Math.min(Math.max(nav.index, 0), count - 1) : 0;
   React.useEffect(() => {
     if (open) reset();
-  }, [open, src, reset]);
+  }, [open, index, src, reset]);
+
+  // The parent owns the index; the carousel follows it, and reports a swipe
+  // that lands somewhere else. Latest-value refs keep the Embla listeners from
+  // being re-registered on every render.
+  const onSelect = nav?.onSelect;
+  const latest = React.useRef({ index, onSelect });
+  React.useEffect(() => {
+    latest.current = { index, onSelect };
+  });
+  const [api, setApi] = React.useState<CarouselApi>();
+  React.useEffect(() => {
+    if (!api) return;
+    const landed = () => {
+      const i = api.selectedScrollSnap();
+      if (i !== latest.current.index) latest.current.onSelect?.(i);
+    };
+    api.on("select", landed);
+    return () => {
+      api.off("select", landed);
+    };
+  }, [api]);
+  React.useEffect(() => {
+    if (api && api.selectedScrollSnap() !== index) api.scrollTo(index);
+  }, [api, index]);
+
+  // Stable for the view's life (a new object re-inits Embla). `startIndex`
+  // is read once, at open: this component mounts with the open.
+  const [startIndex] = React.useState(index);
+  const opts = React.useMemo(
+    () => ({
+      startIndex,
+      // The carousel stands down while the image is zoomed (the drag pans it)
+      // and for a second finger (that is a pinch).
+      watchDrag: (_: unknown, evt: MouseEvent | TouchEvent) =>
+        live.current.scale === 1 && !("touches" in evt && evt.touches.length > 1),
+    }),
+    [startIndex, live],
+  );
+
+  const go = React.useCallback(
+    (delta: number) => {
+      const { index: at, onSelect: select } = latest.current;
+      select?.((at + delta + count) % count);
+    },
+    [count],
+  );
 
   // ← → cycle the gallery (10b: "← → arrows and Esc work").
-  const onPrev = nav?.onPrev;
-  const onNext = nav?.onNext;
+  const paged = Boolean(nav) && count > 1;
   React.useEffect(() => {
-    if (!open || !onPrev || !onNext) return;
+    if (!open || !paged) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "ArrowLeft") onPrev();
-      else if (e.key === "ArrowRight") onNext();
+      if (e.key === "ArrowLeft") go(-1);
+      else if (e.key === "ArrowRight") go(1);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open, onPrev, onNext]);
-
-  if (!mounted || !open) return null;
+  }, [open, paged, go]);
 
   const zoomed = transform.scale > 1;
+  // The backdrop thins as the image is dragged down, like the bottom sheets.
+  const dim = 0.85 * (1 - Math.min(transform.ty, 320) / 420);
+  const ARROW =
+    "absolute top-1/2 z-10 flex size-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-black/50 text-white transition-colors hover:bg-black/70 pointer-coarse:hidden";
 
   return createPortal(
     <div
@@ -206,11 +289,14 @@ export function ImageLightbox({
         e.stopPropagation();
         onClose();
       }}
-      className="ph-no-capture fixed inset-0 z-dialog flex flex-col items-center justify-center bg-black/80 p-4 backdrop-blur-xs animate-in fade-in duration-150 sm:p-8"
+      style={{ backgroundColor: `rgb(0 0 0 / ${dim})` }}
+      className="ph-no-capture fixed inset-0 z-dialog backdrop-blur-xs animate-in fade-in duration-150"
     >
-      {nav ? (
-        <span className="absolute left-4 top-[18px] z-10 text-[11.5px] tabular-nums text-white/70">
-          {nav.index + 1} / {nav.count}
+      {/* Top bar: the counter is centred and the same 40px height as ✕, so the
+          two sit on one line. (It was 11.5px text in the top-left corner.) */}
+      {paged ? (
+        <span className="pointer-events-none absolute left-1/2 top-4 z-10 flex h-10 -translate-x-1/2 items-center rounded-full bg-white/10 px-3.5 text-sm font-medium tabular-nums text-white">
+          {index + 1} / {count}
         </span>
       ) : null}
       <div
@@ -227,17 +313,17 @@ export function ImageLightbox({
           <X className="size-5" />
         </button>
       </div>
-      {nav ? (
+      {paged ? (
         // Arrows are a fine-pointer affordance (10b); touch swipes (10c).
         <>
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              nav.onPrev();
+              go(-1);
             }}
             aria-label="Previous image"
-            className="absolute left-3 top-1/2 z-10 flex size-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-black/50 text-white transition-colors hover:bg-black/70 pointer-coarse:hidden"
+            className={cn(ARROW, "left-3")}
           >
             <ChevronLeft className="size-5" />
           </button>
@@ -245,49 +331,93 @@ export function ImageLightbox({
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              nav.onNext();
+              go(1);
             }}
             aria-label="Next image"
-            className="absolute right-3 top-1/2 z-10 flex size-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-black/50 text-white transition-colors hover:bg-black/70 pointer-coarse:hidden"
+            className={cn(ARROW, "right-3")}
           >
             <ChevronRight className="size-5" />
           </button>
         </>
       ) : null}
-      <figure
-        onClick={(e) => e.stopPropagation()}
-        {...handlers}
-        className="flex max-h-full max-w-full touch-none flex-col items-center gap-3"
-      >
-        <span className="relative">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={src}
-            alt={alt}
-            draggable={false}
-            style={{
-              transform: `translate(${transform.tx}px, ${transform.ty}px) scale(${transform.scale})`,
-            }}
-            className={cn(
-              "max-h-[82vh] w-auto max-w-full select-none rounded-lg object-contain shadow-2xl ring-1 ring-white/10 animate-in zoom-in-95 duration-150",
-              !zoomed && "transition-transform duration-150"
-            )}
-          />
-          {badge && !zoomed ? (
-            <span className="absolute left-2 top-2">{badge}</span>
-          ) : null}
-        </span>
-        {caption && !zoomed ? (
-          <figcaption className="text-sm font-medium text-white/90">
-            {caption}
-          </figcaption>
-        ) : null}
-      </figure>
-      {action && !zoomed ? (
+
+      <Carousel opts={opts} setApi={setApi} className="h-full w-full" aria-label="Images">
+        <CarouselContent viewportClassName="h-full" className="h-full touch-none">
+          {urls.map((url, i) => {
+            const current = i === index;
+            return (
+              // Top/bottom padding keeps the image clear of the counter and of
+              // the dots/action below it. A tap on the empty part of a slide
+              // bubbles to the backdrop and closes.
+              <CarouselItem
+                key={i}
+                aria-current={current ? "true" : undefined}
+                className="flex h-full items-center justify-center px-4 pb-24 pt-[72px] sm:px-8"
+              >
+                {/* Only the neighbours are mounted: the next image is loaded
+                    before a swipe needs it, a 44-image set is not 44 fetches. */}
+                {Math.abs(i - index) <= 1 ? (
+                  <figure
+                    onClick={(e) => e.stopPropagation()}
+                    {...(current ? handlers : {})}
+                    className="relative max-w-full"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={url}
+                      alt={current ? alt : ""}
+                      draggable={false}
+                      style={
+                        current
+                          ? { transform: `translate(${transform.tx}px, ${transform.ty}px) scale(${transform.scale})` }
+                          : undefined
+                      }
+                      className={cn(
+                        // A viewport-based cap, not `max-h-full`: the image keeps
+                        // its own box (and its ring hugs the picture) instead of
+                        // stretching to the slide. 10.5rem = the slide's padding.
+                        "max-h-[calc(100dvh-10.5rem)] w-auto max-w-full select-none rounded-lg object-contain shadow-2xl ring-1 ring-white/10",
+                        current && transform.ty === 0 && !zoomed && "transition-transform duration-150",
+                      )}
+                    />
+                    {current && badge && !zoomed ? <span className="absolute left-2 top-2">{badge}</span> : null}
+                  </figure>
+                ) : null}
+              </CarouselItem>
+            );
+          })}
+        </CarouselContent>
+      </Carousel>
+
+      {/* Bottom stack: dots (a short set says "there are more" at a glance),
+          then the caption or the action. Hidden while zoomed. */}
+      {!zoomed && ((paged && count <= MAX_DOTS) || caption || action) ? (
         <div
-          className="absolute inset-x-4 bottom-[18px] z-10 flex justify-center"
+          className="absolute inset-x-4 bottom-[18px] z-10 flex flex-col items-center gap-3"
           onClick={(e) => e.stopPropagation()}
         >
+          {paged && count <= MAX_DOTS ? (
+            <div className="flex items-center gap-1.5">
+              {urls.map((_, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => onSelect?.(i)}
+                  aria-label={`Go to image ${i + 1}`}
+                  aria-current={i === index ? "true" : undefined}
+                  className="group flex size-6 items-center justify-center"
+                >
+                  <span
+                    className={cn(
+                      "block rounded-full transition-all",
+                      i === index ? "size-2 bg-white" : "size-1.5 bg-white/40 group-hover:bg-white/70",
+                    )}
+                  />
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {caption ? <p className="text-sm font-medium text-white/90">{caption}</p> : null}
           {action}
         </div>
       ) : null}

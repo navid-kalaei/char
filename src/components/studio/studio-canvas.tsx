@@ -252,9 +252,8 @@ export function StudioCanvas({
               images.length > 1
                 ? {
                     index,
-                    count: images.length,
-                    onPrev: () => step(-1),
-                    onNext: () => step(1),
+                    urls: images.map((img) => img.url),
+                    onSelect: (i) => step(i - index),
                   }
                 : undefined
             }

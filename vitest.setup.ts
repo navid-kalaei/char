@@ -24,6 +24,22 @@ if (typeof window !== "undefined" && typeof window.matchMedia !== "function") {
     }) as unknown as MediaQueryList;
 }
 
+// jsdom has neither observer. Embla (the image viewer's carousel) constructs
+// both on init, so every suite that opens a viewer would throw before its first
+// assertion. Inert stand-ins: nothing in jsdom has a size or scrolls anyway.
+if (typeof window !== "undefined") {
+  class InertObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+    takeRecords() {
+      return [];
+    }
+  }
+  globalThis.ResizeObserver ??= InertObserver as unknown as typeof ResizeObserver;
+  globalThis.IntersectionObserver ??= InertObserver as unknown as typeof IntersectionObserver;
+}
+
 afterEach(() => {
   cleanup();
 });

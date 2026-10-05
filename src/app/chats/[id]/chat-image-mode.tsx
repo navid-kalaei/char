@@ -912,9 +912,8 @@ function ImageResultCard({
             batch.images.length > 1 && viewIdx !== null
               ? {
                   index: viewIdx,
-                  count: batch.images.length,
-                  onPrev: () => cycle(-1),
-                  onNext: () => cycle(1),
+                  urls: batch.images.map((img) => img.url),
+                  onSelect: setViewIdx,
                 }
               : undefined
           }

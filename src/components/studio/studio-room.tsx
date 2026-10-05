@@ -351,16 +351,10 @@ export function StudioRoom(props: StudioRoomData) {
           onClose={() => setMobileViewerId(null)}
           nav={{
             index: images.findIndex((i) => i.id === shownMobile.id),
-            count: images.length,
-            onPrev: () => {
-              const i = images.findIndex((im) => im.id === shownMobile.id);
-              const prev = images[(i - 1 + images.length) % images.length];
-              if (prev) setMobileViewerId(prev.id);
-            },
-            onNext: () => {
-              const i = images.findIndex((im) => im.id === shownMobile.id);
-              const next = images[(i + 1) % images.length];
-              if (next) setMobileViewerId(next.id);
+            urls: images.map((i) => i.url),
+            onSelect: (i) => {
+              const picked = images[i];
+              if (picked) setMobileViewerId(picked.id);
             },
           }}
           action={

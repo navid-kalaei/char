@@ -362,9 +362,8 @@ export function GalleryPanel({
             shown.length > 1 && viewIdx !== null
               ? {
                   index: viewIdx,
-                  count: shown.length,
-                  onPrev: () => cycle(-1),
-                  onNext: () => cycle(1),
+                  urls: shown.map((img) => img.src),
+                  onSelect: setViewIdx,
                 }
               : undefined
           }
