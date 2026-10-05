@@ -1050,3 +1050,24 @@ it bigger. Shipped instead, in `build-ready-body.tsx`:
 
 Checked in a browser at 412px and 1280px: the row's size, tap-on-text
 expands, the toggle collapses again. Idea-page tests pass.
+
+**M-14 follow-up (2026-10-05) — tap the picture to enlarge it.** The viewer
+only opened from the 32px maximize button in the picture's corner; tapping
+the picture did nothing. `CharacterPortrait` (`components/character-portrait.tsx`)
+now has an opt-in `tapToExpand`: the whole artwork is the button ("View
+<name> full size"), the corner button is hidden on touch and kept as a
+mouse-hover hint (out of the tab order and the accessibility tree).
+
+- **On:** the cast card, and the public character page's main picture.
+- **Off, on purpose:** the My characters grid, where each card is a link —
+  a tap on the art must stay the card's navigation, so the corner button
+  remains the way in there.
+
+Checked in a browser: cast card at 412px (336×336 tap area, viewer opens);
+public character page at 1280px (222×297, viewer opens); My characters has no
+tap-to-enlarge target, as intended. Component and page tests (two hero-art
+assertions updated to the new control's name), typecheck, lint, guards pass.
+
+**Found, not changed.** On a PHONE the public character page does not use
+this component at all: its picture is a full-bleed banner (a plain image in
+`character-profile.tsx`) with no way to enlarge it — neither tap nor button.
