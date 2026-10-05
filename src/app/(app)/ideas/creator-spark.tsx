@@ -379,7 +379,9 @@ export function CreatorSpark({
           or
           <span className="h-px flex-1 bg-border" />
         </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        {/* Phone: stacked and centred under the centred "or" (left-aligned it
+            hung off one side of a full-width column). From sm: one row, left. */}
+        <div className="flex flex-col items-center gap-2 text-center sm:flex-row sm:flex-wrap sm:gap-x-4 sm:text-left">
           <Link
             href={CHARACTER_NEW_PATH}
             className={cn(buttonVariants({ variant: "outline" }), "rounded-xl px-5 font-semibold pointer-coarse:min-h-11")}
