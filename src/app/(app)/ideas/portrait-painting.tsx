@@ -74,18 +74,28 @@ export function Bone({ className }: { className?: string }) {
 // page jump. These four class strings are the card's skeleton in every state;
 // a state only changes what fills a cell, never where the cell is.
 //
-// The cells: the portrait (col 1, spanning the three text rows from `sm`;
-// beside the header only on a phone), the HEADER (name + its annotation), the
-// BODY (which takes the slack — `1fr` — so the action bar ends level with the
-// artwork instead of floating mid-column), and the ACTION bar.
+// The cells, from `sm`: the portrait (col 1, spanning the three text rows), the
+// HEADER (name + its annotation), the BODY (which takes the slack — `1fr` — so
+// the action bar ends level with the artwork instead of floating mid-column),
+// and the ACTION bar.
+//
+// On a PHONE the card is ONE column, a feed card: portrait · who · action ·
+// prose. It used to put the portrait beside the header in two 160px columns,
+// which stacked the tags one per line, wrapped Edit/Publish at random and left
+// the name two words wide (M-14). The `max-sm:order-*` numbers are the phone's
+// reading order — the DOM keeps the desktop order — and they leave gaps (3, 5)
+// that the Ready card fills with its tags and its Edit/Publish row.
 export const CAST_GRID =
-  "grid grid-cols-2 grid-rows-[auto_1fr_auto] gap-x-4 gap-y-4 sm:grid-cols-[300px_minmax(0,1fr)] sm:gap-x-6";
-export const CAST_PORTRAIT_CELL = "self-start sm:row-span-3";
-export const CAST_HEADER_CELL = "sm:col-start-2";
-export const CAST_BODY_CELL = "col-span-2 sm:col-span-1 sm:col-start-2";
+  "grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-[300px_minmax(0,1fr)] sm:grid-rows-[auto_1fr_auto] sm:gap-x-6";
+export const CAST_PORTRAIT_CELL = "self-start max-sm:order-1 max-sm:w-full sm:row-span-3";
+export const CAST_HEADER_CELL = "max-sm:order-2 sm:col-start-2";
+export const CAST_BODY_CELL = "max-sm:order-6 sm:col-start-2";
+/** The artwork's shape: 3:4 beside the text from `sm`; square on a phone, where
+ *  it is the full card width and 3:4 would be most of a screen. */
+export const CAST_ASPECT = "aspect-square sm:aspect-[3/4]";
 /** The artwork's frame — the same border, radius and shadow whether it is the
  *  live avatar, the idea read's copy on the way in, or a bone. */
-export const CAST_ARTWORK = "aspect-[3/4] w-full rounded-[13px] border shadow-[0_16px_40px_rgba(0,0,0,0.45)]";
+export const CAST_ARTWORK = `${CAST_ASPECT} w-full rounded-[13px] border shadow-[0_16px_40px_rgba(0,0,0,0.45)]`;
 /** ONE strip height under the artwork, in every state. The candidate strip is
  *  a PERMANENT row of the card, not something that appears when a second
  *  portrait exists: it used to mount on the first "↻ 2 more" tap, and that tap
@@ -93,11 +103,12 @@ export const CAST_ARTWORK = "aspect-[3/4] w-full rounded-[13px] border shadow-[0
  *  layout shift this note exists to prevent. A single portrait is a strip of
  *  one tile; a card whose portraits are still coming holds `StripBones`. */
 export const CAST_STRIP = "h-[92px]";
-/** The action bar's CELL: on a phone it parks above AppNav's tab bar (the
- *  sheet's bar, same offsets) for as long as its card is on screen; ordinary
- *  flow from `sm`. A grid child, so its sticky range is the WHOLE card. */
-export const CAST_ACTION_CELL =
-  "sticky bottom-(--tab-bar-clearance) z-10 col-span-2 -mx-1 rounded-xl bg-card/95 p-1 backdrop-blur-sm sm:static sm:col-span-1 sm:col-start-2 sm:mx-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none";
+/** The action bar's CELL. Ordinary flow at every width: on a phone it sits
+ *  right under the name and tags, above the prose. It used to be `sticky`
+ *  there — the sheet's bottom-bar idiom — but this is a LIST of cards: the bar
+ *  rode over the text of whichever card was on screen, a second fixed layer on
+ *  top of the tab bar, and at every card boundary two of them showed at once. */
+export const CAST_ACTION_CELL = "max-sm:order-4 sm:col-start-2";
 /** The action bar's SIZE — the one seat that turns from the sheet door into
  *  "Start chat" when the build lands. An explicit height, not padding: the
  *  outline door has a 1px border the primary bar doesn't, and padding made

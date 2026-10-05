@@ -27,7 +27,7 @@ import {
 } from "@/lib/characters/creator-schema";
 import type { GeneratedImageView } from "@/lib/validators";
 import { BatchShortNotice, OrderPortraitsButton, waitingLabel } from "./build-portrait-rail";
-import { CAST_ARTWORK, CAST_STRIP, PaintingPortrait } from "./portrait-painting";
+import { CAST_ARTWORK, CAST_ASPECT, CAST_STRIP, PaintingPortrait } from "./portrait-painting";
 
 const LIGHTBOX_PILL =
   "rounded-full border border-white/20 bg-white/10 px-4 py-2 text-[13px] font-medium text-white backdrop-blur-xs transition-colors hover:bg-white/20 disabled:opacity-70 disabled:hover:bg-white/10";
@@ -140,9 +140,9 @@ export function BuildReadyPortrait({
         ) : (
           portraitRendering ? (
             // A born character: the slow sentence may offer the chat.
-            <PaintingPortrait since={portrait?.at} canChat className="rounded-[13px]" />
+            <PaintingPortrait since={portrait?.at} canChat className={cn("rounded-[13px]", CAST_ASPECT)} />
           ) : (
-            <div className="flex aspect-[3/4] w-full items-center justify-center rounded-[13px] border-[1.5px] border-dashed bg-[radial-gradient(ellipse_at_50%_30%,hsl(var(--muted))_0%,transparent_75%)] p-4 text-center">
+            <div className={cn(CAST_ASPECT, "flex w-full items-center justify-center rounded-[13px] border-[1.5px] border-dashed bg-[radial-gradient(ellipse_at_50%_30%,hsl(var(--muted))_0%,transparent_75%)] p-4 text-center")}>
               <span className="font-mono text-[10.5px] text-muted-foreground">no portrait yet</span>
             </div>
           )

@@ -12,8 +12,9 @@
 //     behind a disclosure so it no longer owns the card. "read more" opens the
 //     rest of the sheet IN PLACE (full description · personality · story), so
 //     the character is readable here without the editor.
-//   • ONE blue action — Start chat, alone under the content, sticky on a phone
-//     (the sheet's bottom-bar idiom). Under it one quiet row: the ONE edit door
+//   • ONE blue action — Start chat. From `sm` it sits alone under the content;
+//     on a phone it sits under the name and tags, above the prose (not sticky:
+//     see CAST_ACTION_CELL). Beside/under it one quiet row: the ONE edit door
 //     (lore lives inside the editor; its count is a badge, never a door to
 //     nothing) and Publish — lifecycle, labelled at every width.
 //   • Everything about images lives ON the portrait (`BuildReadyPortrait`):
@@ -89,7 +90,8 @@ export function BuildReady({
   // header. They were a row of their own under the blue button, where `ml-auto`
   // stranded Edit and Publish at opposite ends of an otherwise empty strip.
   const actions = (
-    <div className="-mr-2 flex min-w-0 flex-wrap items-center justify-end gap-x-1">
+    // Phone: one tidy row under Start chat — Edit left, Publish right.
+    <div className="-mr-2 flex min-w-0 flex-wrap items-center justify-end gap-x-1 max-sm:order-5 max-sm:-mx-2 max-sm:-my-2 max-sm:justify-between">
       <Link
         href={characterEditorUrl(characterRef)}
         className={QUIET_DOOR}
@@ -125,9 +127,9 @@ export function BuildReady({
   );
 
   return (
-    // §07/§3.10: on a phone the portrait sits beside the WHO block (half the row —
-    // never smaller than the name) and the prose runs full width under both;
-    // from `sm` the portrait is a fixed column beside everything. The grid is
+    // On a phone the card is one column — portrait, who, Start chat, the
+    // lifecycle doors, then the prose (M-14); from `sm` the portrait is a fixed
+    // column beside everything. The grid is
     // the ONE cast-card geometry (portrait-painting.tsx) — the writing card and
     // the landing skeleton are the same cells, so a build landing changes what
     // each cell shows and nothing else.
@@ -156,8 +158,6 @@ export function BuildReady({
             "shadow-[0_10px_30px_hsl(var(--primary)/0.3)]",
           )}
         >
-          {/* On a phone the bar is sticky, so at a card boundary two of them
-              can be on screen at once — the name says whose chat this starts. */}
           {/* ONE span: the button is inline-flex, and bare text nodes beside a
               span become separate flex items whose spaces collapse. */}
           <span>

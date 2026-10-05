@@ -33,20 +33,20 @@ export function BuildReadyHeader({
    *  not the editor's: Edit stays the one edit door. */
   sheetHref: string;
   className?: string;
-  /** The card's lifecycle doors (edit · publish), on the NAME's line — the tags
-   *  and the prose below keep the column's full width. On a phone this column
-   *  is narrow (the portrait has the other half), so they wrap under the name. */
+  /** The card's lifecycle doors (edit · publish). From `sm` they ride the NAME's
+   *  line. On a phone the header dissolves (`contents`) so its three parts take
+   *  their own seats in the card's column: who · tags · [Start chat] · doors. */
   actions?: React.ReactNode;
 }) {
   const facts = [c.age.trim(), c.pronouns.trim()].filter(Boolean).join(" · ");
   return (
-    <div className={cn("flex min-w-0 flex-col gap-2", className)}>
+    <div className={cn("flex min-w-0 flex-col gap-2 max-sm:contents", className)}>
       {/* h2: the page's h1 is "Your cast"; each card is a section of it. */}
-      <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1">
+      <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1 max-sm:contents">
         {/* Identity is ONE left cluster: the facts are an annotation ON the
             name, so they ride its BASELINE (centring 12.5px text against a
             25px heading is what makes a subtitle read as a second title). */}
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-3.5 gap-y-0.5">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-3.5 gap-y-0.5 max-sm:order-2">
           <h2 className={CAST_NAME}>
             {/* No aria-label: the heading's name must stay the character's
                 name (three surfaces query it), and a link named by its text
@@ -63,7 +63,7 @@ export function BuildReadyHeader({
         {actions}
       </div>
       {c.tags.length > 0 ? (
-        <ul aria-label="Tags" className="flex flex-wrap gap-1.5">
+        <ul aria-label="Tags" className="flex flex-wrap gap-1.5 max-sm:order-3 max-sm:-mt-2">
           {c.tags.map((tag) => (
             <li
               key={tag}

@@ -75,6 +75,7 @@ import {
   CAST_ACTION_BAR,
   CAST_ACTION_CELL,
   CAST_ARTWORK,
+  CAST_ASPECT,
   CAST_BODY_CELL,
   CAST_CARD,
   CAST_GRID,
@@ -226,20 +227,24 @@ export function CreatorCast({
     <div className="flex flex-col gap-5">
       {/* No breadcrumb: the subtitle IS the way up (it links to the idea), and
           the sidebar owns the way to the index. The cards are the count. */}
-      <header className="flex flex-col gap-1">
-        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-          <h1 className="text-[26px] font-bold leading-tight tracking-tight">Your cast</h1>
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Same size, icon and label as the idea page's own button. */}
-            <Link
-              href={creatorIdeaSparkUrl(ideaRef)}
-              className={cn(buttonVariants({ variant: "outline", size: "sm" }), "shrink-0 gap-1.5 pointer-coarse:h-11")}
-            >
-              <Pencil className="size-3.5" aria-hidden />
-              Edit idea
-            </Link>
-            {/* The idea page's split control: the picker sets only this press's
-                hand size, and the label prices exactly that hand (audit §3.7). */}
+      {/* ONE wrapping row whose reading order differs by width. Phone: title +
+          Edit idea · the idea sentence · the deal control, full width, last —
+          it used to share a row with Edit idea, a 36px button centred against
+          an 80px two-row box (M-14). From `sm`: title · Edit idea · deal on one
+          line, the sentence beneath. The DOM order is the desktop's. */}
+      <header className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h1 className="order-1 mr-auto text-[26px] font-bold leading-tight tracking-tight">Your cast</h1>
+        {/* Same size, icon and label as the idea page's own button. */}
+        <Link
+          href={creatorIdeaSparkUrl(ideaRef)}
+          className={cn(buttonVariants({ variant: "outline", size: "sm" }), "order-2 shrink-0 gap-1.5 pointer-coarse:h-11")}
+        >
+          <Pencil className="size-3.5" aria-hidden />
+          Edit idea
+        </Link>
+        <div className="order-5 mt-2 w-full sm:order-3 sm:mt-0 sm:w-auto">
+          {/* The idea page's split control: the picker sets only this press's
+              hand size, and the label prices exactly that hand (audit §3.7). */}
             <SuggestionDeal
               counts={MORE_COUNTS.filter((n) => n <= data.estimate.cap)}
               value={count ?? data.estimate.cap}
@@ -264,11 +269,10 @@ export function CreatorCast({
                 )
               }
             />
-          </div>
         </div>
         <Link
           href={creatorIdeaUrl(ideaRef)}
-          className="ph-no-capture w-fit text-pretty text-sm leading-relaxed text-muted-foreground underline-offset-[3px] hover:text-foreground hover:underline"
+          className="ph-no-capture order-3 w-full text-pretty sm:order-4 text-sm leading-relaxed text-muted-foreground underline-offset-[3px] hover:text-foreground hover:underline"
         >
           {data.idea.text ? (
             <IdeaSentence text={data.idea.text} userName={viewer.personaName} from />
@@ -279,7 +283,7 @@ export function CreatorCast({
         {autoBuild ? (
           // The press's price, said BEFORE the tap: both charges, and the
           // ceiling a build can never exceed.
-          <p className="text-pretty text-xs leading-relaxed text-muted-foreground">
+          <p className="order-4 w-full text-pretty text-xs leading-relaxed text-muted-foreground sm:order-5">
             No picking — every suggestion becomes a character.{" "}
             <RoughPrice micro={data.estimate.priceMicro + data.estimate.buildPriceMicro} /> per
             character; you pay what it costs, and a character never costs more than{" "}
@@ -575,9 +579,9 @@ function WritingMemberBody({
             className={cn(CAST_ARTWORK, "object-cover object-top")}
           />
         ) : painting ? (
-          <PaintingPortrait since={portraitSince} canChat={false} className="rounded-[13px]" />
+          <PaintingPortrait since={portraitSince} canChat={false} className={cn("rounded-[13px]", CAST_ASPECT)} />
         ) : (
-          <div className="flex aspect-[3/4] w-full items-center justify-center rounded-[13px] border-[1.5px] border-dashed bg-[radial-gradient(ellipse_at_50%_30%,hsl(var(--muted))_0%,transparent_75%)]">
+          <div className={cn(CAST_ASPECT, "flex w-full items-center justify-center rounded-[13px] border-[1.5px] border-dashed bg-[radial-gradient(ellipse_at_50%_30%,hsl(var(--muted))_0%,transparent_75%)]")}>
             <span
               className={cn(
                 "flex flex-col items-center gap-2 px-2 text-center text-[12px] font-medium leading-snug",

@@ -249,7 +249,8 @@ describe("the cast page — cards grow in place", () => {
       const grid = document.querySelector(".rounded-2xl > .grid");
       const portrait = grid?.firstElementChild;
       const name = grid?.querySelector("h2, span.text-balance");
-      const bar = grid?.lastElementChild?.matches(".sticky") ? grid.lastElementChild : grid?.querySelector(".sticky");
+      // The action seat: the cell that carries the phone's 4th reading slot.
+      const bar = grid?.querySelector(":scope > .max-sm\\:order-4");
       return {
         grid: grid?.className,
         portrait: portrait?.className.includes("sm:row-span-3"),
