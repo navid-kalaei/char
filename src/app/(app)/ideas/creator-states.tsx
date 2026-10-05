@@ -20,7 +20,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ApiError, apiSend } from "@/lib/api-client";
-import { assertNever, cn } from "@/lib/utils";
+import { assertNever, cn, TOUCH_ZONE } from "@/lib/utils";
 import { applyTemplating } from "@/lib/prompts/templating";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import {
@@ -184,7 +184,9 @@ export function SuggestionDeal<N extends number>({
       role="radiogroup"
       aria-label={pickerLabel}
       className={cn(
-        "flex shrink-0 items-center justify-center gap-0.5 px-1.5 py-1 sm:py-0",
+        // py-2 on a phone: the options' touch zones need the room (the box
+        // clips them), and the row lands on 44px.
+        "flex shrink-0 items-center justify-center gap-0.5 px-1.5 py-2 sm:py-0",
         menu ? "flex-1 sm:flex-none" : "border-b border-remix/30 sm:border-b-0 sm:border-l",
       )}
     >
@@ -200,7 +202,10 @@ export function SuggestionDeal<N extends number>({
           disabled={busy}
           onClick={() => onChange(n)}
           className={cn(
-            "min-w-8 rounded-md px-2 py-1 text-xs tabular-nums transition-colors touch-manipulation pointer-coarse:min-h-11 disabled:opacity-50",
+            // TOUCH_ZONE, not a 44px pill: the chosen option was a tall slab
+            // inside the button on a phone.
+            TOUCH_ZONE,
+            "min-w-8 rounded-md px-2 py-1 text-xs tabular-nums transition-colors touch-manipulation disabled:opacity-50",
             "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-remix/60",
             value === n
               ? "bg-remix/30 font-semibold text-foreground"

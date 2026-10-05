@@ -34,7 +34,8 @@ import {
   creatorIdeasUrl,
   creatorIdeaUrl,
 } from "@/lib/app-urls";
-import { cn } from "@/lib/utils";
+import { cn, TOUCH_ZONE } from "@/lib/utils";
+import { ScrollRow } from "@/components/ui/scroll-row";
 import {
   CREATOR_SUGGESTION_CAPS,
   MAX_IDEA_CHARS,
@@ -259,7 +260,10 @@ export function CreatorSpark({
         {(data?.ideas.length ?? 0) > 0 ? (
           <Link
             href={creatorIdeasUrl()}
-            className="shrink-0 text-xs text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground pointer-coarse:min-h-11"
+            className={cn(
+              TOUCH_ZONE,
+              "shrink-0 text-xs text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground",
+            )}
           >
             Your ideas ({data?.ideas.length}) →
           </Link>
@@ -277,7 +281,11 @@ export function CreatorSpark({
       />
 
       {/* ph-no-capture: other accounts' idea sentences are prompt text. */}
-      <div className="ph-no-capture flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+      {/* ONE scrolling line (the shared ScrollRow), not a wrapping pile: on a
+          phone the chips were three ragged rows of 44px bubbles between the
+          box and the button (M-16). -mx/px: the row bleeds to the card's edge
+          so a chip can be seen sliding off it. */}
+      <ScrollRow className="ph-no-capture -mx-5 items-center gap-2 px-5 text-xs text-muted-foreground sm:-mx-7 sm:px-7">
         <span>Try:</span>
         {examples.map((example) => (
           <button
@@ -290,7 +298,7 @@ export function CreatorSpark({
             // Shown AS STORED — `{{user}}` stays literal here (owner decision
             // 2026-09-26): the chip is a sentence to copy and edit, and the
             // template is what a tap puts in the box.
-            className="max-w-[32ch] truncate rounded-full border bg-card px-3 py-1.5 text-xs text-foreground/85 transition-colors hover:bg-accent pointer-coarse:min-h-11"
+            className="max-w-[32ch] truncate rounded-full border bg-card px-3 py-1.5 text-xs text-foreground/85 transition-colors hover:bg-accent pointer-coarse:min-h-9"
           >
             {example}
           </button>
@@ -299,11 +307,11 @@ export function CreatorSpark({
           type="button"
           aria-label="Shuffle examples"
           onClick={() => setExampleOffset((o) => o + EXAMPLES_SHOWN)}
-          className="inline-flex items-center gap-1.5 rounded-full border bg-card px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground pointer-coarse:min-h-11"
+          className="inline-flex items-center gap-1.5 rounded-full border bg-card px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground pointer-coarse:min-h-9"
         >
           <RotateCw className="h-3 w-3" aria-hidden /> shuffle
         </button>
-      </div>
+      </ScrollRow>
 
       {/* Two paths, two weights: the TONAL paid split button, and the manual
           door as an outline below a labelled divider. The price note sits

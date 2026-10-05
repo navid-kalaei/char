@@ -69,3 +69,21 @@ export function compactCount(n: number): string {
   if (n < 1_000_000) return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k`;
   return `${(n / 1_000_000).toFixed(1)}M`;
 }
+
+/**
+ * A small control with a full-size touch target. The VISIBLE element keeps its
+ * size; on a touch screen an invisible zone around it takes the taps.
+ *
+ * Use this instead of `pointer-coarse:min-h-11` on anything that sits in a row
+ * with other things — a text link, a chip, a segmented picker's option. Growing
+ * the visible element to 44px is what made those rows balloon on phones: a
+ * 9px-text chip became a 44px box, a two-line link stack became 110px of
+ * sticky bar (mobile findings M-2, M-8, M-10, M-11, M-16). A standalone button
+ * can simply be 44px tall.
+ *
+ * The zone is clipped by an `overflow-hidden`/scrolling ancestor, so give such
+ * a container a little padding. Never let the zones of a paid action and its
+ * neighbour overlap — separate those controls instead.
+ */
+export const TOUCH_ZONE =
+  "relative pointer-coarse:before:absolute pointer-coarse:before:-inset-x-1 pointer-coarse:before:-inset-y-2.5 pointer-coarse:before:content-['']";

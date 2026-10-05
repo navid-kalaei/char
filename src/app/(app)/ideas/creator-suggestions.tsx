@@ -18,6 +18,7 @@
 // floats at the bottom on every width, because the deck can be 15 cards long
 // and the bar is the whole point of the screen.
 
+import { useMediaQuery } from "usehooks-ts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -27,7 +28,7 @@ import { ApiError, apiSend } from "@/lib/api-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { creatorIdeaCastUrl, creatorIdeaSparkUrl, creatorIdeasUrl } from "@/lib/app-urls";
-import { cn } from "@/lib/utils";
+import { cn, TOUCH_ZONE } from "@/lib/utils";
 import { SETTINGS_API, ideaCastApi, ideaDealApi, suggestionSkipApi } from "@/lib/api-urls";
 import {
   creatorBuildAcceptedWireSchema,
@@ -102,6 +103,8 @@ export function CreatorSuggestions({
   userName: string;
 }) {
   const router = useRouter();
+  // Below `sm` the escape hatch leaves the sticky bar (see its two mounts).
+  const phone = !useMediaQuery("(min-width: 640px)");
   // The cast page's and Spark's same menu and setting: deal to PICK here, or
   // deal and BUILD every card on the cast page. A lost save only forgets a
   // default — every press sends its mode explicitly.
@@ -369,13 +372,48 @@ export function CreatorSuggestions({
 
   const castCount = idea?.castCount ?? 0;
 
+  // The §02 escape hatch — ONE element; where it sits depends on the width (see
+  // its two mounts below). A client-only read is safe: nothing here is
+  // server-rendered (the page waits on the idea read).
+  const asWritten = (
+    <button
+                type="button"
+                disabled={busy}
+                onClick={() => void build({ asWritten: true })}
+                className={
+                  phone
+                    ? "flex min-h-11 w-full items-center justify-center rounded-xl border border-dashed px-4 text-center text-[13px] text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground disabled:opacity-50"
+                    : "w-fit rounded-sm text-left text-xs text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground disabled:opacity-50"
+                }
+              >
+                {/* The §02 escape hatch. It STARTS A PAID BUILD from the raw idea —
+                    lead with the verb and point forward: the old "← none of these"
+                    wore a back-link costume, and its tap charged the build price and
+                    opened a sheet already writing (a real owner-reported misread).
+                    "From my sentence", not "directly": the free "Write it
+                    yourself" is direct too. */}
+                {/* ONE inline child: on a phone the button is a flex row, and
+                    bare text nodes beside a node collapse their spaces. */}
+                <span>
+                  Create from my sentence instead
+                  {buildMicro == null ? null : (
+                    <>
+                      {" · "}
+                      <RoughPrice micro={buildMicro} />
+                    </>
+                  )}{" "}
+                  →
+                </span>
+              </button>
+  );
+
   return (
     <div className="flex flex-col gap-6">
       {/* Same shape as the cast page: the title row with its action at the
           right (an outline button, not a bare pencil link). */}
       <header className="flex flex-col gap-2">
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-          <h1 className="ph-no-capture min-w-0 flex-[1_1_320px] text-pretty text-[26px] font-bold leading-tight tracking-tight">
+          <h1 className="ph-no-capture min-w-0 flex-[1_1_320px] text-pretty text-[22px] font-bold leading-tight tracking-tight sm:text-[26px]">
             {idea?.text ? (
               <IdeaSentence text={idea.text} userName={userName} />
             ) : (
@@ -424,7 +462,9 @@ export function CreatorSuggestions({
                   <span className="font-normal tabular-nums text-muted-foreground"> · {deck.length}</span>
                 ) : null}
               </h2>
-              {dealControl}
+              {/* Full width on a phone, like the cast page's; hugging its
+                  content from `sm`. */}
+              <div className="w-full sm:w-auto">{dealControl}</div>
             </div>
             <p className="text-pretty text-[13px] text-muted-foreground">
               Every card starts picked. Tap one to drop it, tap again to keep it.
@@ -458,6 +498,13 @@ export function CreatorSuggestions({
             </p>
           ) : null}
 
+          {/* Phone: the escape hatch is its own full-width row at the END of the
+              deck — "none of these fit" is where you are when you reach it. It
+              used to be a second underlined line inside the sticky bar, where
+              it (a PAID action) sat a few pixels under "Drop all" and made the
+              bar three rows tall (M-16). */}
+          {phone ? asWritten : null}
+
           {/* §07: the Build bar STICKS to the bottom on every width and the deck
               scrolls under it — the deck can be long and the bar is the whole
               point of the screen. Below `lg` it parks above AppNav's mobile tab
@@ -474,33 +521,16 @@ export function CreatorSuggestions({
                     onClick={() =>
                       setUnpicked(pickedCards.length === 0 ? new Set() : new Set(deck.map((c) => c.id)))
                     }
-                    className="rounded-sm text-xs text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground pointer-coarse:min-h-11"
+                    className={cn(
+                      TOUCH_ZONE,
+                      "rounded-sm text-xs text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground max-sm:ml-auto",
+                    )}
                   >
                     {pickedCards.length === 0 ? "Keep all" : "Drop all"}
                   </button>
                 ) : null}
               </div>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void build({ asWritten: true })}
-                className="w-fit rounded-sm text-left text-xs text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground disabled:opacity-50 pointer-coarse:min-h-11"
-              >
-                {/* The §02 escape hatch. It STARTS A PAID BUILD from the raw idea —
-                    lead with the verb and point forward: the old "← none of these"
-                    wore a back-link costume, and its tap charged the build price and
-                    opened a sheet already writing (a real owner-reported misread).
-                    "From my sentence", not "directly": the free "Write it
-                    yourself" is direct too. */}
-                Create from my sentence instead
-                {buildMicro == null ? null : (
-                  <>
-                    {" · "}
-                    <RoughPrice micro={buildMicro} />
-                  </>
-                )}{" "}
-                →
-              </button>
+              {phone ? null : asWritten}
             </div>
             <Button
               type="button"
