@@ -729,3 +729,53 @@ to scroll there). Component tests, lint, typecheck, guards pass.
 
 **Not checked.** A real finger on the row (simulated touch only), and that
 swiping the PICTURE still flips it — that code path is unchanged.
+
+---
+
+## M-10 — Oversized pencil button on the profile picture
+
+**Status:** fixed 2026-10-05
+
+**Report.** On your own profile page the picture has a big pen button that
+does not look native or mobile-friendly.
+
+**Verified** in `src/app/(public)/u/[handle]/profile-avatar.tsx`. The edit
+control is a round pencil badge pinned to the bottom-right of the avatar:
+32px on a mouse, and `pointer-coarse:h-11 w-11` — 44px — on a touch device.
+On a phone the avatar is 80px, so the badge is more than half the avatar's
+width and covers roughly a quarter of the picture.
+
+**Root cause.** The third appearance of one mechanism (M-2 Sign in, M-8
+Chat pill): the 44px touch target was achieved by enlarging the VISIBLE
+control. Here the control sits on top of the thing it edits, so growing it
+eats the picture.
+
+**Desktop.** Not a flaw there: 32px on a 104px avatar is proportionate.
+
+**Siblings.** Searched for other badges overlaid on a picture that grow on
+touch: this is the only one. The other 44px-on-touch icon buttons (chat
+header, share, lightbox close…) stand on their own, where 44px is correct.
+
+**Proposed fix — the native pattern: tap the picture.**
+
+- On your own profile the whole avatar becomes the button that opens the
+  picker (80px on a phone — a far better target than any badge).
+- The pencil shrinks to a small indicator badge (28px on phones, 32px from
+  `sm`) that no longer needs to be a touch target itself, so it never grows.
+- Screen-reader label, the "Remove" link and other people's profiles are
+  unchanged.
+
+**Verify after fix.** Own profile on a phone: small pencil badge; tapping
+anywhere on the picture opens "Choose a profile picture". Someone else's
+profile: no badge, picture not tappable. Desktop: same badge size as before,
+picture now clickable too.
+
+**Shipped** (`profile-avatar.tsx`). On your own profile the avatar is the
+button; the pencil is an `aria-hidden` indicator on it and no longer grows on
+touch.
+
+**Checked in a browser.** 412px: avatar button 80×80, badge 28×28. 1280px:
+104×104 and 32×32. Tapping the picture opens "Choose a profile picture" at
+both. Another user's profile has no edit button. Typecheck, lint, tests and
+guards pass. Not run: the DB suite that covers the pick/clear round-trip
+(`persona-publish-tests`) — it exercises the API, which is unchanged.
