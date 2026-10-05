@@ -1,3 +1,4 @@
+import { Lock } from "lucide-react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { prefetchSession } from "@/lib/auth/current-user";
@@ -98,7 +99,7 @@ function Stat({
   tone = "neutral",
 }: {
   value: number;
-  label: string;
+  label: React.ReactNode;
   tone?: "neutral" | "primary" | "remix";
 }) {
   return (
@@ -217,36 +218,48 @@ export default async function ProfilePage(props: PageProps) {
           <div className="flex min-w-0 flex-1 flex-col gap-4">
             <div className="flex flex-col items-center gap-3 sm:flex-row sm:items-start sm:gap-3">
               <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 sm:justify-start">
+                {/* Own view has ONE edit vocabulary — a small pencil on the thing
+                    it edits (avatar · name · bio, §02) — and no chips: the old
+                    "THIS IS YOU" / "EDIT NAME" / "PERMANENT · LOCKED" boxes were
+                    two labels and a button in near-identical clothes (M-11).
+                    DESIGN-DEVIATION: no separate "Edit profile" button — its two
+                    constituent edits ARE these pencils, and a combined modal
+                    would be a new feature, not a restyle. */}
+                <div className="flex items-center justify-center gap-1 sm:justify-start">
+                  {/* Balances the pencil so the name stays optically centred
+                      on a phone. */}
+                  {isOwn ? <span aria-hidden className="size-7 shrink-0 sm:hidden" /> : null}
                   <h1 className="min-w-0 truncate text-2xl font-bold -tracking-[0.01em]">
                     {profile.name}
                   </h1>
-                  {isOwn ? (
-                    // §02's own-mode marker, in the design's blue.
-                    <span className="rounded-md border border-primary/35 bg-primary/12 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.04em] text-primary">
-                      This is you
-                    </span>
-                  ) : null}
-                  {/* The name is one of the three own-view edit affordances
-                      (§02: avatar · display name · bio, nothing else).
-                      DESIGN-DEVIATION: no separate "Edit profile" button beside
-                      them — its two constituent edits ARE these chips, and a
-                      combined modal would be a new feature, not a restyle. */}
                   {isOwn ? <EditNameButton currentName={profile.name} /> : null}
                 </div>
-                <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+                <div className="flex items-center justify-center gap-1.5 sm:justify-start">
                   {/* Template string on purpose — "@"+{expr} SSRs as two text
                       nodes split by a <!-- --> comment. */}
                   <span className="font-mono text-sm text-muted-foreground">{`@${profile.handle}`}</span>
                   {isOwn ? (
                     // The handle is the one identity piece with NO edit path,
-                    // anywhere (§2) — say so instead of leaving a gap.
-                    <span className="rounded-md border border-dashed border-border px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground/70">
-                      permanent · locked
+                    // anywhere (§2) — say so, quietly, instead of leaving a gap.
+                    <span
+                      role="img"
+                      aria-label="Your handle is permanent"
+                      title="Your handle is permanent"
+                      className="flex text-muted-foreground/60"
+                    >
+                      <Lock aria-hidden className="h-3 w-3" />
                     </span>
                   ) : null}
                 </div>
-                <p className="text-[11.5px] text-muted-foreground/80">Joined {joined}</p>
+                <p className="text-[11.5px] text-muted-foreground/80">
+                  {isOwn ? (
+                    <>
+                      <span className="font-medium text-primary">This is you</span>
+                      {" · "}
+                    </>
+                  ) : null}
+                  Joined {joined}
+                </p>
               </div>
 
               {/* §02's action row: the one Share button, then the quiet ⋯ that
@@ -276,7 +289,7 @@ export default async function ProfilePage(props: PageProps) {
 
             {/* Counts of PUBLISHED content only (see profileCounts). Every one
                 is real since 5c filled the last zero. */}
-            <div className="flex flex-wrap items-stretch justify-center gap-x-6 gap-y-3 sm:justify-start">
+            <div className="flex flex-wrap items-stretch justify-center gap-x-4 gap-y-3 sm:justify-start sm:gap-x-6">
               <Stat value={counts.characters} label="Characters" />
               <Stat value={counts.chats} label="Chats" />
               <Stat value={counts.images} label="Images" />
@@ -286,7 +299,17 @@ export default async function ProfilePage(props: PageProps) {
                   end of a line instead of separating anything (§02 mobile draws
                   a single uninterrupted count row). */}
               <span aria-hidden className="hidden w-px self-stretch bg-border sm:block" />
-              <Stat value={counts.reactions} label="Reactions received" tone="primary" />
+              {/* "received" is dropped on a phone so the five counts stay on
+                  ONE row down to 320px (it wrapped alone onto a second line). */}
+              <Stat
+                value={counts.reactions}
+                label={
+                  <>
+                    Reactions<span className="hidden sm:inline"> received</span>
+                  </>
+                }
+                tone="primary"
+              />
               {/* H5 — the downstream aggregate joins the headline, and ONLY when
                   there is one: this number exists to make "someone remixed my
                   character" read as reach, not theft. */}
@@ -301,22 +324,14 @@ export default async function ProfilePage(props: PageProps) {
                 rel-hardened because it points wherever a stranger typed.
                 Own view wears §02's dashed edit frame; a visitor sees the plain
                 statement. ── */}
-            {isOwn || profile.bio || profile.bioLink ? (
-              <div
-                className={
-                  isOwn
-                    ? "flex max-w-[640px] flex-col items-center gap-2.5 rounded-md border border-dashed border-border bg-card/40 px-3.5 py-3 sm:flex-row sm:items-center sm:gap-3"
-                    : "flex max-w-[640px] flex-col items-center gap-2 sm:flex-row sm:flex-wrap sm:items-center"
-                }
-              >
-                <div className="flex min-w-0 flex-1 flex-col items-center gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+            {profile.bio || profile.bioLink ? (
+              // Own view = the visitor's view plus the pencil. (It used to wear
+              // a dashed frame with an "EDIT BIO" chip inside.)
+              <div className="flex max-w-[640px] items-start justify-center gap-1 sm:justify-start">
+                <div className="flex min-w-0 flex-col items-center gap-2 sm:flex-row sm:flex-wrap sm:items-center">
                   {profile.bio ? (
                     <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-foreground/85">
                       {profile.bio}
-                    </p>
-                  ) : isOwn ? (
-                    <p className="text-[13px] italic leading-relaxed text-muted-foreground/70">
-                      No bio yet — one line about what you make.
                     </p>
                   ) : null}
                   {profile.bioLink ? (
@@ -336,9 +351,14 @@ export default async function ProfilePage(props: PageProps) {
                   ) : null}
                 </div>
                 {isOwn ? (
-                  <EditBioButton currentBio={profile.bio} currentLink={profile.bioLink} />
+                  <span className="-my-1 shrink-0">
+                    <EditBioButton currentBio={profile.bio} currentLink={profile.bioLink} />
+                  </span>
                 ) : null}
               </div>
+            ) : isOwn ? (
+              // No bio yet: EditBioButton renders the one tappable invitation.
+              <EditBioButton currentBio={profile.bio} currentLink={profile.bioLink} />
             ) : null}
           </div>
         </section>

@@ -429,7 +429,7 @@ async function run(pool) {
   check("own profile → 200", ownRes.status === 200, `status ${ownRes.status}`);
   check("own view shows the Edit-name affordance", ownHtml.includes("Edit name"));
   check("own view shows This is you", ownHtml.includes("This is you"));
-  check("own view marks the handle permanent", ownHtml.includes("permanent · locked"));
+  check("own view marks the handle permanent", ownHtml.includes("Your handle is permanent"));
 
   // ── Display-name edit ──────────────────────────────────────────────────────
   const anon = client();

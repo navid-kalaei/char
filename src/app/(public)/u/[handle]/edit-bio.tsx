@@ -3,13 +3,14 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
+import { Pencil, Plus } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { BIO_MAX, BIO_LINK_MAX, BioSchema, BioLinkSchema } from "@/lib/community/validators";
-import { EDIT_CHIP } from "./edit-name";
+import { EDIT_ICON } from "./edit-name";
 import { COMMUNITY_PROFILE_API } from "@/lib/api-urls";
 
 /**
@@ -92,9 +93,24 @@ export function EditBioButton({
 
   return (
     <>
-      <button type="button" onClick={openDialog} className={EDIT_CHIP}>
-        {currentBio || currentLink ? "Edit bio" : "Add a bio"}
-      </button>
+      {currentBio || currentLink ? (
+        <button type="button" onClick={openDialog} aria-label="Edit bio" className={EDIT_ICON}>
+          <Pencil className="h-3.5 w-3.5" aria-hidden />
+        </button>
+      ) : (
+        // No bio yet: the invitation IS the button — one tappable box, not a
+        // sentence with a chip inside a frame.
+        <button
+          type="button"
+          onClick={openDialog}
+          className="flex min-h-11 w-full max-w-[640px] items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-card/40 px-3.5 py-2.5 text-[13px] text-muted-foreground transition-colors hover:bg-secondary/50 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring sm:justify-start"
+        >
+          <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          <span>
+            Add a bio <span className="text-muted-foreground/70">— one line about what you make</span>
+          </span>
+        </button>
+      )}
       <Modal
         open={open}
         title="Edit bio"

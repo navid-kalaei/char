@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
+import { Pencil } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,13 +24,18 @@ const ErrorBody = z.object({ error: z.string() });
 const GENERIC_ERROR = "Couldn't save your name. Try again.";
 
 /**
- * §02's own-view edit affordance: a quiet uppercase chip that sits INSIDE the
- * thing it edits (beside the name, inside the bio frame), not a button row under
- * the header. Exported so the bio chip is the same object rather than a second
- * hand-kept copy of the same nine values (rule 3).
+ * THE own-view edit affordance: a small pencil that sits ON the thing it edits
+ * (after the name, after the bio) — the same mark as the avatar's badge, so the
+ * profile has one edit vocabulary. Exported so the bio's pencil is the same
+ * object, not a second hand-kept copy (rule 3).
+ *
+ * It replaced uppercase text chips ("EDIT NAME", "ADD A BIO") that looked like
+ * the status labels beside them and grew into 44px boxes of 9px text on touch
+ * (M-11). The 28px icon keeps its size; on touch the 44px target is an
+ * invisible zone around it.
  */
-export const EDIT_CHIP =
-  "shrink-0 rounded border border-border bg-secondary px-2 py-[3px] text-[9px] font-semibold uppercase tracking-[0.04em] text-foreground/85 transition-colors hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11";
+export const EDIT_ICON =
+  "relative flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:before:absolute pointer-coarse:before:-inset-2 pointer-coarse:before:content-['']";
 
 export function EditNameButton({ currentName }: { currentName: string }) {
   const router = useRouter();
@@ -85,8 +91,8 @@ export function EditNameButton({ currentName }: { currentName: string }) {
 
   return (
     <>
-      <button type="button" onClick={openDialog} className={EDIT_CHIP}>
-        Edit name
+      <button type="button" onClick={openDialog} aria-label="Edit name" className={EDIT_ICON}>
+        <Pencil className="h-3.5 w-3.5" aria-hidden />
       </button>
       <Modal
         open={open}
