@@ -875,3 +875,32 @@ tests, typecheck, lint and guards pass.
 **Not run.** `npm run test:profile` (the DB suite whose assertion was
 updated) — it boots its own server, and the dev machine is short on memory.
 The touch-only 44px zones need the real phone.
+
+---
+
+## D-1 (desktop) — A long chat title overruns the chat header
+
+**Status:** fixed 2026-10-05
+
+**Report.** On the desktop chat page a long chat title grows until it sits
+under the header's controls ("+ persona", gallery, Memory…).
+
+**Verified** at 1280px by giving the title chip a long title: the chip
+measured 896px wide inside a 448px column and overlapped the controls by
+214px.
+
+**Root cause.** The header's centre column is correctly capped at 28rem, and
+the title has `truncate`. But the chip's wrapper (`HistoryDropdown`'s root)
+sits in a centred flex COLUMN, where an item takes its content's width — and
+a truncating title's content width is the whole title. `min-w-0` alone does
+not cap that; the wrapper had no `max-w-full`.
+
+**Fix.** `max-w-full` on that wrapper
+(`src/app/chats/[id]/history-dropdown.tsx`). One class.
+
+**Mobile.** Not affected: there the same component sits in a flex ROW with
+`min-w-0`, which does shrink it.
+
+**Measured after** (gap between the "+" and the first control): 10px at
+1024 and 1280, 171px at 1920; the title ends in an ellipsis and the full
+title is still in the dropdown and the trigger's label.
