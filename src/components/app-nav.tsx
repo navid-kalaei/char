@@ -17,6 +17,7 @@ import {
   MoreHorizontal,
   PanelLeftClose,
   PanelLeftOpen,
+  Plus,
   ScrollText,
   Settings,
   Shield,
@@ -42,6 +43,7 @@ import {
   CHARACTERS_PATH,
   CHAT_IMPORT_PATH,
   CHATS_PATH,
+  IDEA_NEW_PATH,
   MY_IMAGES_PATH,
   creatorIdeasUrl,
 } from "@/lib/app-urls";
@@ -55,6 +57,11 @@ type NavItem = {
 };
 
 /** Daily-use destinations — the top of the sidebar, no section header. */
+// The chat-driven image studio (docs/architecture/studio.md).
+// ✨ is the app-wide "AI generates something" mark (composer wand, Generate
+// more) — it lives on the generation DOOR, not on the library of results.
+const STUDIO_ITEM: NavItem = { href: "/studio", label: "Studio", icon: Sparkles };
+
 const PRIMARY: NavItem[] = [
   { href: "/", label: "Discover", icon: Compass },
   // Chats, the import tool and every room now share ONE namespace, so this
@@ -68,10 +75,7 @@ const PRIMARY: NavItem[] = [
   // The mask, not a person icon: a character is the OTHER party you talk to,
   // and a second person-glyph here was one UserCog away from Personas.
   { href: CHARACTERS_PATH, label: "My characters", icon: VenetianMask, also: [creatorIdeasUrl()] },
-  // The chat-driven image studio (docs/architecture/studio.md).
-  // ✨ is the app-wide "AI generates something" mark (composer wand, Generate
-  // more) — it lives on the generation DOOR, not on the library of results.
-  { href: "/studio", label: "Studio", icon: Sparkles },
+  STUDIO_ITEM,
 ];
 
 /**
@@ -111,12 +115,23 @@ const WORKSHOP: NavItem[] = [
   { href: CHAT_IMPORT_PATH, label: "Import", icon: Download },
 ];
 
-/** The three destination tabs of the mobile bar; "More" is a sheet, not a route.
- *  Derived from PRIMARY (only the Characters label is shorter) so a section's
- *  href and `also` prefixes exist once — a copy here would drift. */
-const TABS: NavItem[] = PRIMARY.map((item) =>
+/** The three destination tabs of the mobile bar; "+" and "More" are sheets, not
+ *  routes. Derived from PRIMARY (only the Characters label is shorter) so a
+ *  section's href and `also` prefixes exist once — a copy here would drift.
+ *  Studio is not a tab: its slot went to the centre "+" (New character / New
+ *  image), and the studio home is a More-sheet row. */
+const TABS: NavItem[] = PRIMARY.filter((item) => item !== STUDIO_ITEM).map((item) =>
   item.href === CHARACTERS_PATH ? { ...item, label: "Characters" } : item
 );
+
+/** The centre "+" sheet: the two things you can make. */
+const CREATE_ITEMS: NavItem[] = [
+  { href: IDEA_NEW_PATH, label: "New character", icon: VenetianMask },
+  { href: STUDIO_ITEM.href, label: "New image", icon: Sparkles },
+];
+
+const TAB_CLASS =
+  "flex min-h-11 flex-1 flex-col items-center justify-center gap-[3px] pb-1 pt-2 text-[10.5px] font-medium transition-colors";
 
 /** The mobile sheet's form of the My images row (the sidebar renders the row
  *  with its unseen dot; the sheet is a plain destination). Same icon as
@@ -419,6 +434,7 @@ export function AppNav({
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   // The rail's overlay expand — the FULL sidebar floated over the content.
   // Transient client state: it never touches the stored collapse preference,
@@ -455,6 +471,7 @@ export function AppNav({
   if (prevPath !== pathname) {
     setPrevPath(pathname);
     setMoreOpen(false);
+    setCreateOpen(false);
     setMenuOpen(false);
     setOverlayOpen(false);
   }
@@ -482,13 +499,15 @@ export function AppNav({
   }, [menuOpen]);
 
   useEffect(() => {
-    if (!moreOpen) return;
+    if (!moreOpen && !createOpen) return;
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setMoreOpen(false);
+      if (e.key !== "Escape") return;
+      setMoreOpen(false);
+      setCreateOpen(false);
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [moreOpen]);
+  }, [moreOpen, createOpen]);
 
   // Close the rail's overlay on outside click or Escape — the account-menu
   // pattern above. The overlay covers the static rail, so its own toggle can't
@@ -587,9 +606,31 @@ export function AppNav({
   // standing on the gallery lit no tab at all.
   const moreActive =
     moreOpen ||
-    [...(guest ? [] : browseItems), MY_IMAGES_ITEM, ...WORKSHOP, WALLET_ITEM, ...tailItems].some((item) =>
+    [...(guest ? [] : [STUDIO_ITEM, ...browseItems]), MY_IMAGES_ITEM, ...WORKSHOP, WALLET_ITEM, ...tailItems].some((item) =>
       isActive(item),
     );
+
+  // The bar's destination tabs, with the "+" seated in the middle of the five
+  // slots (links · + · links · More). A guest with fewer public tabs still gets
+  // it after what they have.
+  const tabLinks = guest ? [...primaryItems, ...browseItems] : TABS;
+  const CREATE_SLOT = 2;
+  const tabLink = (item: NavItem) => {
+    const Icon = item.icon;
+    const active = isActive(item);
+    return (
+      <Link
+        key={item.href}
+        href={item.href}
+        aria-current={active ? "page" : undefined}
+        data-attr={`nav:${item.label.toLowerCase()}`}
+        className={cn(TAB_CLASS, active ? "text-primary" : "text-muted-foreground")}
+      >
+        <Icon className="h-5 w-5" strokeWidth={2} />
+        {item.label}
+      </Link>
+    );
+  };
 
   /**
    * THE desktop sidebar column — brand row, nav rows, freshness card, account
@@ -1065,40 +1106,62 @@ export function AppNav({
         style={{ paddingBottom: "max(14px, env(safe-area-inset-bottom))" }}
         className="fixed inset-x-0 bottom-0 z-40 flex border-t border-sidebar-border bg-sidebar px-1.5 pt-0.5 lg:hidden"
       >
-        {(guest ? [...primaryItems, ...browseItems] : TABS).map((item) => {
-          const Icon = item.icon;
-          const active = isActive(item);
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              aria-current={active ? "page" : undefined}
-              data-attr={`nav:${item.label.toLowerCase()}`}
-              className={cn(
-                "flex min-h-11 flex-1 flex-col items-center justify-center gap-[3px] pb-1 pt-2 text-[10.5px] font-medium transition-colors",
-                active ? "text-primary" : "text-muted-foreground"
-              )}
-            >
-              <Icon className="h-5 w-5" strokeWidth={2} />
-              {item.label}
-            </Link>
-          );
-        })}
+        {tabLinks.slice(0, CREATE_SLOT).map(tabLink)}
+        {/* The centre "+": the one accent in the bar, in the thumb zone on every
+            page. It opens a sheet (New character / New image), so it is a
+            button, not a destination, and never reads "current". */}
+        <button
+          type="button"
+          onClick={() => setCreateOpen(true)}
+          aria-haspopup="dialog"
+          aria-expanded={createOpen}
+          aria-label="Create"
+          data-attr="nav:create"
+          className="flex min-h-11 flex-1 items-center justify-center"
+        >
+          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-primary text-primary-foreground">
+            <Plus className="h-5 w-5" strokeWidth={2.4} />
+          </span>
+        </button>
+        {tabLinks.slice(CREATE_SLOT).map(tabLink)}
         <button
           type="button"
           onClick={() => setMoreOpen(true)}
           aria-haspopup="dialog"
           aria-expanded={moreOpen}
           data-attr="nav:more"
-          className={cn(
-            "flex min-h-11 flex-1 flex-col items-center justify-center gap-[3px] pb-1 pt-2 text-[10.5px] font-medium transition-colors",
-            moreActive ? "text-primary" : "text-muted-foreground"
-          )}
+          className={cn(TAB_CLASS, moreActive ? "text-primary" : "text-muted-foreground")}
         >
           <MoreHorizontal className="h-5 w-5" strokeWidth={2} />
           More
         </button>
       </nav>
+      ) : null}
+
+      {/* ── "+" bottom sheet — same shape as More below ─────────────────── */}
+      {variant === "full" && createOpen ? (
+        <div className="fixed inset-0 z-shell lg:hidden" role="dialog" aria-modal="true" aria-label="Create">
+          <button
+            type="button"
+            aria-label="Close menu"
+            onClick={() => setCreateOpen(false)}
+            className="absolute inset-0 h-full w-full cursor-default bg-black/50"
+          />
+          <div
+            style={{ paddingBottom: "calc(26px + env(safe-area-inset-bottom))" }}
+            className="absolute inset-x-0 bottom-0 rounded-t-20 border border-b-0 border-sidebar-border bg-card px-3.5 pt-2.5"
+          >
+            <div className="mx-auto mb-3.5 h-1 w-9 rounded-full bg-accent" aria-hidden />
+            {CREATE_ITEMS.map((item) => (
+              <SheetLink
+                key={item.href}
+                item={item}
+                active={false}
+                onNavigate={() => setCreateOpen(false)}
+              />
+            ))}
+          </div>
+        </div>
       ) : null}
 
       {/* ── "More" bottom sheet ─────────────────────────────────────────── */}
@@ -1122,7 +1185,7 @@ export function AppNav({
                 are fixed, so the sheet is where the browse entries live —
                 without this Gallery and Favorites would be unreachable from the
                 phone chrome. Same array the sidebar and `moreActive` read. */}
-            {(guest ? [] : browseItems).map((item) => (
+            {(guest ? [] : [STUDIO_ITEM, ...browseItems]).map((item) => (
               <SheetLink
                 key={item.href}
                 item={item}

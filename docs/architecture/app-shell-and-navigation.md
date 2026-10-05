@@ -223,9 +223,18 @@ server HTML; `setState` in an effect trips the React Compiler lint.
 
 No hamburger. A minimal top header (brand left; bell + avatar right — the avatar
 opens the same account menu, the bell goes to `/inbox` with the same badge) plus
-a **fixed bottom tab bar**: Discover, Chats,
-Characters, More. 20px icons over 10.5px labels, `min-h-11` (44px) touch
-targets, `pb-[env(safe-area-inset-bottom)]`.
+a **fixed bottom tab bar**: Discover, Chats, **+**, Characters, More (guests:
+their public tabs with the **+** in the same middle seat). 20px icons over
+10.5px labels, `min-h-11` (44px) touch targets,
+`pb-[env(safe-area-inset-bottom)]`.
+
+**The centre "+"** (owner ruling 2026-10-04, mobile finding M-3) is the one
+accent in the bar and the mobile create door: it opens a two-row sheet, **New
+character** (`/ideas/new`) and **New image** (`/studio`). It is a button, never
+"current". Studio gave up its tab for it — the studio home is the first row of
+the More sheet — and Discover's header "Create character" is `lg`-only so the
+phone has one create door, not two. Guests ride the proxy's `/login?next=`
+bounce from either row.
 
 **"More"** opens a bottom sheet with the WORKSHOP rows, a divider, then Discord,
 Settings, Admin (conditional), and Sign out. It closes on navigation (the

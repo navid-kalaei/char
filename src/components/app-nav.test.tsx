@@ -4,7 +4,7 @@
 // into the guest render and (b) the authed data hooks firing for guests — every
 // public page view would then 401 into the error tracker.
 
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppNav } from "./app-nav";
 
@@ -123,6 +123,27 @@ describe("AppNav guest mode", () => {
     expect(screen.getAllByLabelText("Account menu").length).toBeGreaterThan(0);
     expect(useNavImages).toHaveBeenCalledWith(true);
     expect(useWalletBalance).toHaveBeenCalledWith(true);
+  });
+});
+
+// M-3: the mobile bar seats a "+" in the middle of its five slots; Studio's tab
+// went into it ("New image") and the studio home became a More-sheet row.
+describe("AppNav mobile create button", () => {
+  it("sits mid-bar, replaces the Studio tab, and opens the two creation doors", () => {
+    renderNav();
+    const create = screen.getByLabelText("Create");
+    const bar = create.parentElement;
+    const slots = [...(bar?.children ?? [])].map(
+      (el) => el.getAttribute("aria-label") ?? el.textContent
+    );
+    expect(slots).toEqual(["Discover", "Chats", "Create", "Characters", "More"]);
+
+    expect(screen.queryByText("New character")).toBeNull();
+    fireEvent.click(create);
+    expect(screen.getByText("New character").closest("a")?.getAttribute("href")).toBe("/ideas/new");
+    expect(screen.getByText("New image").closest("a")?.getAttribute("href")).toBe("/studio");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByText("New character")).toBeNull();
   });
 });
 

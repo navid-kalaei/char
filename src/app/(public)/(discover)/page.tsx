@@ -460,7 +460,8 @@ export default async function Home(
             Pick a character to start chatting.
           </p>
         </div>
-        <Link href={IDEA_NEW_PATH} className="shrink-0">
+        {/* Desktop only: below lg the tab bar's centre "+" is the create door. */}
+        <Link href={IDEA_NEW_PATH} className="hidden shrink-0 lg:block">
           <Button>
             <Plus className="mr-1.5 h-3.5 w-3.5" strokeWidth={2.4} />
             Create character
