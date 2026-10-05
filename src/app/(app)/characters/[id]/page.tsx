@@ -1,3 +1,4 @@
+import { Page, PageTitle } from "@/components/page";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { accountDisplayName, requireUserId } from "@/lib/auth/current-user";
@@ -89,11 +90,11 @@ export default async function EditCharacterPage(props: {
       : `${attached} book${attached === 1 ? "" : "s"} attached`;
 
   return (
-    <main className="container mx-auto max-w-form py-10">
+    <Page width="form">
       <header className="mb-6 space-y-1">
-        <h1 className="text-3xl font-semibold tracking-tight">
+        <PageTitle>
           {`Edit ${character.name}`}
-        </h1>
+        </PageTitle>
         <p className="text-muted-foreground">
           Saving stores a new version. Your existing chats keep the version they started with.
         </p>
@@ -138,6 +139,6 @@ export default async function EditCharacterPage(props: {
           },
         }}
       />
-    </main>
+    </Page>
   );
 }

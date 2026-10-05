@@ -194,7 +194,7 @@ export default async function PublishedImagePage(props: PageProps) {
     const removed = image.removedKind;
     return (
       <PublicShell>
-        <main className="mx-auto w-full max-w-2xl px-4 pb-12 pt-10 lg:px-8">
+        <main className="mx-auto w-full max-w-2xl px-4 pb-12 pt-6 sm:pt-10 lg:px-8">
           <Tombstone
             title={
               removed === "moderation"

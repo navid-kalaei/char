@@ -18,7 +18,7 @@ import { PublicShell } from "@/components/public-shell";
 export default function NotFound() {
   return (
     <PublicShell>
-      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col px-4 pt-10 lg:px-8">
+      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col px-4 pt-6 sm:pt-10 lg:px-8">
         <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border px-6 py-14 text-center">
           <span
             aria-hidden

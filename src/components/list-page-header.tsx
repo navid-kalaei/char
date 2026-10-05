@@ -1,4 +1,5 @@
 import * as React from "react";
+import { PageTitle } from "@/components/page";
 import { cn } from "@/lib/utils";
 
 /**
@@ -7,6 +8,12 @@ import { cn } from "@/lib/utils";
  * `/lorebooks` already keep theirs), and — when the page has states to switch
  * between — the tab strip beneath. `/chats` and `/s` share it so they cannot
  * drift apart.
+ *
+ * On a phone the action shares the TITLE's row and the summary runs full
+ * width beneath (stacked, a long summary pushed the button onto a row of its
+ * own and ~60px of content off the first screen); from `sm` it is the original
+ * shape — title + summary left, action bottom-right. Spacing has a phone step
+ * too: a 56px app header does not need desktop air under it (M-7).
  *
  * The divider belongs to whichever element is LAST in the block: the header's
  * own rule when there are no tabs, the tab strip's underline when there are
@@ -26,19 +33,22 @@ export function ListPageHeader({
   tabs?: React.ReactNode;
 }) {
   return (
-    <header className={cn("mb-6", !tabs && "border-b pb-6")}>
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
-          {summary ? (
-            <p className="text-sm text-muted-foreground" aria-live="polite">
-              {summary}
-            </p>
-          ) : null}
-        </div>
-        {action}
+    <header className={cn("mb-4 sm:mb-6", !tabs && "border-b pb-4 sm:pb-6")}>
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1">
+        <PageTitle className={cn(!action && "col-span-2")}>{title}</PageTitle>
+        {action ? (
+          <div className="col-start-2 row-start-1 sm:row-span-2 sm:self-end">{action}</div>
+        ) : null}
+        {summary ? (
+          <p
+            className={cn("col-span-2 text-sm text-muted-foreground", action && "sm:col-span-1")}
+            aria-live="polite"
+          >
+            {summary}
+          </p>
+        ) : null}
       </div>
-      {tabs ? <div className="mt-6">{tabs}</div> : null}
+      {tabs ? <div className="mt-4 sm:mt-6">{tabs}</div> : null}
     </header>
   );
 }

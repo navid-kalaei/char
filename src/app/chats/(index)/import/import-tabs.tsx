@@ -1,5 +1,6 @@
 "use client";
 
+import { PageTitle } from "@/components/page";
 import { useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ImportPanel } from "./import-panel";
@@ -35,7 +36,7 @@ export function ImportTabs({ allowUnsafeFormats }: { allowUnsafeFormats: boolean
   return (
     <Tabs value={tab} onValueChange={(v) => setTab(v === "chats" ? "chats" : "character")}>
       <header className="mb-6 space-y-1">
-        <h1 className="text-3xl font-semibold tracking-tight">Import</h1>
+        <PageTitle>Import</PageTitle>
       </header>
 
       <TabsList aria-label="What to import" className="mb-4">
@@ -46,7 +47,7 @@ export function ImportTabs({ allowUnsafeFormats }: { allowUnsafeFormats: boolean
         ))}
       </TabsList>
 
-      <p className="mb-8 border-b pb-6 text-sm text-muted-foreground">{active?.blurb}</p>
+      <p className="mb-5 border-b pb-4 text-sm text-muted-foreground sm:mb-8 sm:pb-6">{active?.blurb}</p>
 
       <TabsContent value="character">
         <ImportPanel allowUnsafeFormats={allowUnsafeFormats} />

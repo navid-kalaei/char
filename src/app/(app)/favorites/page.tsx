@@ -1,3 +1,4 @@
+import { Page } from "@/components/page";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireUserId } from "@/lib/auth/current-user";
@@ -46,7 +47,7 @@ export default async function FavoritesPage(props: PageProps) {
   const items = byKind.get(active) ?? [];
 
   return (
-    <main className="container mx-auto max-w-list py-10">
+    <Page>
       <header className="space-y-1">
         <h1 className="text-2xl font-bold tracking-tight">Favorites</h1>
         <p className="font-mono text-[10px] text-muted-foreground/70">
@@ -137,6 +138,6 @@ export default async function FavoritesPage(props: PageProps) {
           ) : null}
         </>
       )}
-    </main>
+    </Page>
   );
 }

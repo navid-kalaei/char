@@ -1,3 +1,4 @@
+import { Page } from "@/components/page";
 import type { Metadata } from "next";
 import Link from "next/link";
 import {
@@ -86,7 +87,7 @@ export default async function InboxPage() {
   ].filter((s) => s.rows.length > 0);
 
   return (
-    <main className="container mx-auto max-w-list py-10">
+    <Page>
       {/* DESIGN-DEVIATION: §3b's header carries a "Mark all read" action. This
           page marks itself read in its own render (see the note above), so that
           control would be a button whose work is already done by the time it
@@ -149,7 +150,7 @@ export default async function InboxPage() {
           ) : null}
         </div>
       )}
-    </main>
+    </Page>
   );
 }
 

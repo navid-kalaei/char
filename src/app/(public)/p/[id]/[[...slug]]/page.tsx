@@ -224,7 +224,7 @@ export default async function PersonaPage(props: PageProps) {
       <TrackEntityView entity={entity} />
       {/* pb-24 below sm: the "Use this persona" bar is pinned to the viewport
           there (§02 mobile), so the last section needs room to clear it. */}
-      <main className="mx-auto w-full max-w-3xl px-4 pb-24 pt-8 sm:pb-12 lg:px-8">
+      <main className="mx-auto w-full max-w-3xl px-4 pb-24 pt-6 sm:pt-8 sm:pb-12 lg:px-8">
         {isOldVersion ? (
           <div className="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-secondary/50 px-4 py-2.5 text-sm">
             <span className="text-muted-foreground">
@@ -580,7 +580,7 @@ async function TombstonedPersona({
 
   return (
     <PublicShell>
-      <main className="mx-auto w-full max-w-2xl px-4 pb-12 pt-10 lg:px-8">
+      <main className="mx-auto w-full max-w-2xl px-4 pb-12 pt-6 sm:pt-10 lg:px-8">
         <Tombstone title={title} detail={detail}>
           {attribution ? (
             <div className="rounded-md border border-border bg-card px-3.5 py-2">

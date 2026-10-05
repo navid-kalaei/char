@@ -17,7 +17,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   await requireAdmin();
   return (
     <>
-      <div className="container mx-auto max-w-list pt-10">
+      <div className="container mx-auto max-w-list pt-6 sm:pt-10">
         <AdminTabs />
       </div>
       {children}

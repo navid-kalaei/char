@@ -203,7 +203,7 @@ export default async function ProfilePage(props: PageProps) {
       <TrackEntityView entity={entity} />
       {/* pb-24 below lg: the mobile tab bar is fixed over the page, and an empty
           tab's single action would sit under it on a short profile. */}
-      <main className="mx-auto w-full max-w-5xl px-4 pb-24 pt-8 lg:px-8 lg:pb-12">
+      <main className="mx-auto w-full max-w-5xl px-4 pb-24 pt-6 sm:pt-8 lg:px-8 lg:pb-12">
         {/* ── Header: avatar · name @handle · joined · counts (wireframe §02) ── */}
         <section className="flex flex-col items-center gap-5 text-center sm:flex-row sm:items-start sm:gap-7 sm:text-left">
           {/* §10.2 pick-only avatar (slice 3a): a provenance-verified generated

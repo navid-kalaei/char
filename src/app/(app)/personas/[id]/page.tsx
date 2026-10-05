@@ -1,3 +1,4 @@
+import { Page, PageTitle } from "@/components/page";
 import { notFound } from "next/navigation";
 import { getSession, requireUserId } from "@/lib/auth/current-user";
 import { getPersona, listPersonas } from "@/lib/personas/personas";
@@ -26,11 +27,11 @@ export default async function EditPersonaPage(
   const user = session?.user;
 
   return (
-    <main className="container mx-auto max-w-form py-10">
+    <Page width="form">
       <header className="mb-8 space-y-1">
-        <h1 className="text-3xl font-semibold tracking-tight">
+        <PageTitle>
           Edit persona — {persona.name}
-        </h1>
+        </PageTitle>
       </header>
       <PersonaForm
         persona={persona}
@@ -38,6 +39,6 @@ export default async function EditPersonaPage(
         published={published}
         publisher={user ? { name: user.name, handle: user.handle ?? null } : null}
       />
-    </main>
+    </Page>
   );
 }

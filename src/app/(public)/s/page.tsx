@@ -1,3 +1,4 @@
+import { Page } from "@/components/page";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CHATS_PATH } from "@/lib/app-urls";
@@ -167,7 +168,7 @@ export default async function StoriesPage(props: PageProps) {
       {/* Same frame as /chats (chats/(index)/page.tsx): list-width container,
           3xl heading, one-line summary, then the shared search/sort/time
           toolbar above the rows. */}
-      <main className="container mx-auto max-w-list py-10">
+      <Page>
         <ListPageHeader
           title="Stories"
           summary={
@@ -250,7 +251,7 @@ export default async function StoriesPage(props: PageProps) {
             />
           )}
         </div>
-      </main>
+      </Page>
     </PublicShell>
   );
 }

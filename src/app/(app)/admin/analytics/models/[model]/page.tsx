@@ -1,3 +1,4 @@
+import { Page } from "@/components/page";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireAdmin } from "@/lib/auth/current-user";
@@ -25,7 +26,7 @@ export default async function ModelDetailPage(
   if (!d) notFound();
 
   return (
-    <main className="container mx-auto max-w-list py-10">
+    <Page>
       <div className="mb-6">
         <Link href={qs("/admin/analytics/models", { range: rangeKey })}>
           <Button variant="ghost" size="sm">← All models</Button>
@@ -74,6 +75,6 @@ export default async function ModelDetailPage(
           <LineChart points={fillDailySeries(d.daily.map((x) => ({ day: x.day, value: x.requests })), rangeDays(range))} />
         </Card>
       </div>
-    </main>
+    </Page>
   );
 }

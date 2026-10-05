@@ -1,3 +1,4 @@
+import { Page } from "@/components/page";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireAdmin } from "@/lib/auth/current-user";
@@ -36,7 +37,7 @@ export default async function AdminPromoCampaignPage({
     .map((c) => c.name);
 
   return (
-    <main className="container mx-auto max-w-list py-10">
+    <Page>
       <Link
         href="/admin/promo"
         className="text-sm text-muted-foreground hover:text-foreground"
@@ -48,6 +49,6 @@ export default async function AdminPromoCampaignPage({
         activeBonusSiblings={activeBonusSiblings}
         firstRedemptions={firstRedemptions}
       />
-    </main>
+    </Page>
   );
 }

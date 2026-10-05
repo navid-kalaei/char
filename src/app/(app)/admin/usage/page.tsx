@@ -1,3 +1,4 @@
+import { Page, PageTitle } from "@/components/page";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth/auth";
 import { requireAdmin } from "@/lib/auth/current-user";
@@ -47,9 +48,9 @@ export default async function AdminUsagePage(props: {
   });
 
   return (
-    <main className="container mx-auto max-w-list py-10">
+    <Page>
       <header className="mb-8 space-y-1">
-        <h1 className="text-3xl font-semibold tracking-tight">Usage</h1>
+        <PageTitle>Usage</PageTitle>
         <p className="text-sm text-muted-foreground">
           LLM usage across all accounts. Token counts and costs are estimates.
         </p>
@@ -63,6 +64,6 @@ export default async function AdminUsagePage(props: {
         models={facets.models}
         users={users}
       />
-    </main>
+    </Page>
   );
 }

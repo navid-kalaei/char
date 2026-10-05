@@ -1366,7 +1366,7 @@ async function TombstonedCharacter({
   }
 
   return (
-      <main className="ph-no-capture mx-auto w-full max-w-2xl px-4 pb-12 pt-10 lg:px-8">
+      <main className="ph-no-capture mx-auto w-full max-w-2xl px-4 pb-12 pt-6 sm:pt-10 lg:px-8">
         <Tombstone title={title} detail={detail}>
           {attribution ? (
             <div className="rounded-lg border border-border bg-background px-3.5 py-2">

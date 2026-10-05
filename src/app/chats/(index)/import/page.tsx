@@ -1,3 +1,4 @@
+import { Page } from "@/components/page";
 import { getSession, isActiveAdmin } from "@/lib/auth/current-user";
 import { redirect } from "next/navigation";
 import { ImportTabs } from "./import-tabs";
@@ -14,8 +15,8 @@ export default async function ImportPage() {
   // an admin who has not satisfied 2FA.
   const isAdmin = isActiveAdmin(session.user);
   return (
-    <main className="container mx-auto max-w-form py-10">
+    <Page width="form">
       <ImportTabs allowUnsafeFormats={isAdmin} />
-    </main>
+    </Page>
   );
 }

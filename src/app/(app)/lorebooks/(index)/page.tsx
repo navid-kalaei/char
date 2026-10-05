@@ -1,3 +1,5 @@
+import { Page } from "@/components/page";
+import { ListPageHeader } from "@/components/list-page-header";
 import Link from "next/link";
 import { requireUserId } from "@/lib/auth/current-user";
 import { listLorebooks, type Lorebook } from "@/lib/lorebooks/lorebooks";
@@ -40,19 +42,21 @@ export default async function LorebooksPage() {
   }
 
   return (
-    <main className="container mx-auto max-w-list py-10">
-      <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b pb-6">
-        <div className="space-y-1">
-          <h1 className="text-3xl font-semibold tracking-tight">Lore books</h1>
-          <p className="text-sm text-muted-foreground">
+    <Page>
+      <ListPageHeader
+        title="Lore books"
+        summary={
+          <>
             Every lore book you own. Most people attach lore from a character instead — open a
             character and use its <span className="font-medium">Lore</span> section.
-          </p>
-        </div>
-        <Link href="/lorebooks/new">
-          <Button>+ New lore book</Button>
-        </Link>
-      </header>
+          </>
+        }
+        action={
+          <Link href="/lorebooks/new">
+            <Button>+ New lore book</Button>
+          </Link>
+        }
+      />
 
       <LorebookBindingPaths className="mb-6" />
 
@@ -115,7 +119,7 @@ export default async function LorebooksPage() {
           })}
         </ul>
       )}
-    </main>
+    </Page>
   );
 }
 

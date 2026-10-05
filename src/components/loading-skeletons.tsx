@@ -3,12 +3,13 @@
 // grids, while chats/personas/lorebooks/connection/settings are a narrow
 // stacked column (lists and forms). Each route's loading.tsx picks the matching
 // one so the skeleton reflows into the real page instead of jumping layout.
+import { Page } from "@/components/page";
 import { cn } from "@/lib/utils";
 
 /** Full-width poster grid — matches the home library and the archive. */
 export function GridSkeleton() {
   return (
-    <main className="container mx-auto py-8" aria-busy="true" aria-label="Loading">
+    <Page width="full" aria-busy="true" aria-label="Loading">
       <div className="mb-8 space-y-2">
         <div className="h-8 w-48 animate-pulse rounded-md bg-muted" />
         <div className="h-4 w-72 animate-pulse rounded bg-muted/70" />
@@ -24,7 +25,7 @@ export function GridSkeleton() {
           </li>
         ))}
       </ul>
-    </main>
+    </Page>
   );
 }
 
@@ -35,7 +36,7 @@ export function GridSkeleton() {
  */
 export function DiscoverSkeleton() {
   return (
-    <main className="container mx-auto space-y-8 py-6" aria-busy="true" aria-label="Loading">
+    <Page width="full" className="space-y-8 sm:py-6" aria-busy="true" aria-label="Loading">
       <div className="space-y-2">
         <div className="h-4 w-28 animate-pulse rounded bg-muted/70" />
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -58,29 +59,25 @@ export function DiscoverSkeleton() {
           />
         ))}
       </ul>
-    </main>
+    </Page>
   );
 }
 
 /**
- * Narrow stacked column — matches the list and form pages. `width` mirrors the
- * page's own max-width (3xl for chats/settings/connection, 4xl for the rest)
- * and `rows` the number of placeholder blocks.
+ * Stacked column — matches the list and form pages. `width` is the page's
+ * own `<Page width>` (so the skeleton reflows into the page instead of
+ * jumping) and `rows` the number of placeholder blocks.
  */
 export function ColumnSkeleton({
-  width = "max-w-3xl",
+  width = "3xl",
   rows = 5,
 }: {
-  width?: "max-w-3xl" | "max-w-4xl" | "max-w-list";
+  width?: React.ComponentProps<typeof Page>["width"];
   rows?: number;
 }) {
   return (
-    <main
-      className={cn("container mx-auto py-10", width)}
-      aria-busy="true"
-      aria-label="Loading"
-    >
-      <div className="mb-8 space-y-2 border-b pb-6">
+    <Page width={width} aria-busy="true" aria-label="Loading">
+      <div className="mb-5 space-y-2 border-b pb-4 sm:mb-8 sm:pb-6">
         <div className="h-8 w-56 animate-pulse rounded-md bg-muted" />
         <div className="h-4 w-80 max-w-full animate-pulse rounded bg-muted/70" />
       </div>
@@ -92,6 +89,6 @@ export function ColumnSkeleton({
           />
         ))}
       </div>
-    </main>
+    </Page>
   );
 }

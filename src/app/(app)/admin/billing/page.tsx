@@ -1,3 +1,4 @@
+import { Page, PageTitle } from "@/components/page";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth/auth";
 import { db } from "@/db/index";
@@ -62,9 +63,9 @@ export default async function AdminBillingPage(props: {
       : [];
   });
   return (
-    <main className="container mx-auto max-w-list py-10">
+    <Page>
       <header className="mb-8 space-y-1">
-        <h1 className="text-3xl font-semibold tracking-tight">Billing</h1>
+        <PageTitle>Billing</PageTitle>
         <p className="text-sm text-muted-foreground">
           Inspect a user’s prepaid wallet and grant or correct credit. Every
           adjustment is an immutable ledger entry.
@@ -76,6 +77,6 @@ export default async function AdminBillingPage(props: {
         <PaymentRails />
         <AdminBilling users={users} linkedUserId={linkedUserId} />
       </div>
-    </main>
+    </Page>
   );
 }

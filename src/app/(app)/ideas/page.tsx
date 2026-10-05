@@ -1,3 +1,4 @@
+import { Page } from "@/components/page";
 import { IdeasIndex } from "./ideas-index";
 import { accountDisplayName, requireUserId } from "@/lib/auth/current-user";
 import { listPersonas } from "@/lib/personas/personas";
@@ -26,8 +27,8 @@ export default async function IdeasIndexPage() {
   // A LIST page (like /chats and /characters), not a creator screen: it wears
   // the list container, not the 760px creator card.
   return (
-    <main className="container mx-auto max-w-list py-8">
+    <Page>
       <IdeasIndex userName={userName} autoBuild={settings.creatorAutoBuild} />
-    </main>
+    </Page>
   );
 }

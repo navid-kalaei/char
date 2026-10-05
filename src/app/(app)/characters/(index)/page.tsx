@@ -1,3 +1,4 @@
+import { Page, PageTitle } from "@/components/page";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Archive, ArrowRight } from "lucide-react";
@@ -258,10 +259,10 @@ export default async function CharactersPage(props: {
   const archivedCount = characters.length - owned.length;
 
   return (
-    <main className="container mx-auto max-w-list py-8">
-      <header className="mb-8 flex items-start justify-between gap-4">
+    <Page>
+      <header className="mb-5 flex items-start justify-between gap-4 sm:mb-8">
         <div>
-          <h1 className="text-3xl font-semibold tracking-tight">My characters</h1>
+          <PageTitle>My characters</PageTitle>
           <p className="mt-1.5 text-sm text-muted-foreground">
             Your own characters — created, imported, and saved from the library.
             Pick one to start or continue chatting.
@@ -276,7 +277,10 @@ export default async function CharactersPage(props: {
               </Button>
             </Link>
           ) : null}
-          <Link href={IDEA_NEW_PATH}>
+          {/* Desktop only: below lg the tab bar's centre "+" is the create door
+              (as on Discover), and beside the title it squeezed the summary
+              into four short lines on a phone. */}
+          <Link href={IDEA_NEW_PATH} className="hidden lg:block">
             <Button size="sm">+ Create a character</Button>
           </Link>
         </div>
@@ -457,7 +461,7 @@ export default async function CharactersPage(props: {
           </ul>
         </>
       )}
-    </main>
+    </Page>
   );
 }
 
@@ -479,9 +483,9 @@ async function ArchivedGrid({ userId }: { userId: string }) {
   const archived = characters.filter((c) => c.archived);
 
   return (
-    <main className="container mx-auto max-w-list py-8">
-      <header className="mb-8 space-y-1 border-b pb-6">
-        <h1 className="text-3xl font-semibold tracking-tight">Archived characters</h1>
+    <Page>
+      <header className="mb-5 space-y-1 border-b pb-4 sm:mb-8 sm:pb-6">
+        <PageTitle>Archived characters</PageTitle>
         <p className="text-sm text-muted-foreground">
           Archived characters are hidden from your library but fully intact. Restore
           one to bring it back, or delete it permanently.
@@ -536,6 +540,6 @@ async function ArchivedGrid({ userId }: { userId: string }) {
           })}
         </ul>
       )}
-    </main>
+    </Page>
   );
 }

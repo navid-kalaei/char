@@ -1,3 +1,4 @@
+import { Page } from "@/components/page";
 /**
  * The one page shell every creator screen mounts (Spark, blank editor, idea,
  * cast, sheet): the centred column. Extracted so the
@@ -15,11 +16,11 @@ export function CreatorChrome({
   children: React.ReactNode;
 }) {
   return (
-    <main className="container mx-auto max-w-form py-6 sm:py-10">
+    <Page width="form">
       <div className={wide ? "mx-auto w-full max-w-[1000px]" : "mx-auto w-full max-w-[760px]"}>
         {children}
       </div>
-    </main>
+    </Page>
   );
 }
 

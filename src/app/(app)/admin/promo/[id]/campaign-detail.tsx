@@ -4,6 +4,7 @@
 // every mutation re-fetches and replaces the view. Status buttons derive from
 // canTransition — the status machine has ONE encoding, in promo-config.
 
+import { PageTitle } from "@/components/page";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -186,7 +187,7 @@ export function CampaignDetail({
     <div className="mt-4 space-y-6">
       <header className="space-y-2">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-3xl font-semibold tracking-tight">{campaign.name}</h1>
+          <PageTitle>{campaign.name}</PageTitle>
           <StatusBadge variant={STATUS_VARIANT[campaign.status]}>{campaign.status}</StatusBadge>
         </div>
         <p className="text-sm text-muted-foreground">

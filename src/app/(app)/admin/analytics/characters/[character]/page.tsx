@@ -1,3 +1,4 @@
+import { Page } from "@/components/page";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireAdmin } from "@/lib/auth/current-user";
@@ -37,7 +38,7 @@ export default async function CharacterDetailPage(
   const knownGender = [...gender.entries()].filter(([k]) => k !== "unknown").reduce((s, [, v]) => s + v, 0);
 
   return (
-    <main className="container mx-auto max-w-list py-10">
+    <Page>
       <div className="mb-6">
         <Link href={qs("/admin/analytics/characters", { range: rangeKey })}>
           <Button variant="ghost" size="sm">← All characters</Button>
@@ -111,6 +112,6 @@ export default async function CharacterDetailPage(
           <LineChart points={fillDailySeries(d.daily.map((x) => ({ day: x.day, value: x.requests })), rangeDays(range))} />
         </Card>
       </div>
-    </main>
+    </Page>
   );
 }

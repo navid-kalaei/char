@@ -114,9 +114,14 @@
      because a comma-bearing function inside an arbitrary value has already once
      made Tailwind emit a corrupted rule that broke the whole stylesheet. As a
      theme token the class name stays plain, so the scanner never sees the comma. */
-  --container-form: min(94vw, 100rem);
-  --container-list: min(96vw, 110rem);
-  --container-page-narrow: min(92vw, 42rem);
+  /* Plain rem ceilings — no `vw` term. They used to be `min(96vw, 110rem)`
+     etc., and on a phone (no sidebar) the vw term won: it shaved 2–4% off each
+     side ON TOP of the container's own 1rem gutter, so list pages sat at 24px,
+     form pages at 28px and narrow pages at 32px while Discover sat at 16px
+     (mobile finding M-7). Beside the sidebar the vw term never bit anyway. */
+  --container-form: 100rem;
+  --container-list: 110rem;
+  --container-page-narrow: 42rem;
 
   --radius-lg: var(--radius);
   --radius-md: calc(var(--radius) - 2px);

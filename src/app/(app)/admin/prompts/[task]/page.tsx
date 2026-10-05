@@ -1,3 +1,4 @@
+import { Page, PageTitle } from "@/components/page";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireAdmin } from "@/lib/auth/current-user";
@@ -26,7 +27,7 @@ export default async function AdminPromptDetailPage({
   const [view, models] = await Promise.all([getPromptDetailView(task), catalogModelChoices()]);
 
   return (
-    <main className="container mx-auto max-w-list py-10">
+    <Page>
       <div className="mb-6">
         <Link href="/admin/prompts">
           <Button variant="ghost" size="sm">
@@ -35,10 +36,10 @@ export default async function AdminPromptDetailPage({
         </Link>
       </div>
       <header className="mb-8 space-y-1">
-        <h1 className="text-3xl font-semibold tracking-tight">{task}</h1>
+        <PageTitle>{task}</PageTitle>
         <p className="text-sm text-muted-foreground">{view.description}</p>
       </header>
       <PromptDetailView initial={view} models={models} />
-    </main>
+    </Page>
   );
 }

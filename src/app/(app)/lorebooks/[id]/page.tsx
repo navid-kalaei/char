@@ -1,3 +1,4 @@
+import { Page } from "@/components/page";
 import { notFound } from "next/navigation";
 import { requireUserId } from "@/lib/auth/current-user";
 import { getLorebook } from "@/lib/lorebooks/lorebooks";
@@ -17,13 +18,13 @@ export default async function LorebookDetail(props: { params: Promise<{ id: stri
   const characters = await listCharacters(userId);
 
   return (
-    <main className="container mx-auto max-w-form py-10">
+    <Page width="form">
       <LorebookEditor
         book={book}
         characters={characters
           .filter((c) => !c.archived)
           .map((c) => ({ id: c.id, name: c.name }))}
       />
-    </main>
+    </Page>
   );
 }

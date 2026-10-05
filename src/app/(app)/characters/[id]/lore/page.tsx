@@ -1,3 +1,4 @@
+import { Page, PageTitle } from "@/components/page";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUserId } from "@/lib/auth/current-user";
@@ -36,7 +37,7 @@ export default async function CharacterLorePage(props: {
   const cardInput = characterToCardInput(character);
 
   return (
-    <main className="container mx-auto max-w-form py-10">
+    <Page width="form">
       <div className="mb-6">
         <Link href={characterEditorUrl(resolved.shortId)}>
           <Button variant="ghost" size="sm">
@@ -45,7 +46,7 @@ export default async function CharacterLorePage(props: {
         </Link>
       </div>
       <header className="mb-8 space-y-1">
-        <h1 className="text-3xl font-semibold tracking-tight">Lore</h1>
+        <PageTitle>Lore</PageTitle>
         <p className="text-muted-foreground">
           {`The lore books ${character.name} knows. Attaching is immediate — it doesn't create a new character version.`}
         </p>
@@ -55,6 +56,6 @@ export default async function CharacterLorePage(props: {
         initial={loreView}
         importedWorld={cardInput.world ?? ""}
       />
-    </main>
+    </Page>
   );
 }

@@ -1,3 +1,4 @@
+import { Page } from "@/components/page";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
@@ -54,7 +55,7 @@ export default async function AdminUserChatsPage(
   const label = target.name || target.email || target.id;
 
   return (
-    <main className="container mx-auto max-w-list py-10">
+    <Page>
       <div className="mb-6 flex items-center justify-between gap-3">
         <Link href={adminUserUrl(targetRef)}>
           <Button variant="ghost" size="sm">← {label}</Button>
@@ -86,6 +87,6 @@ export default async function AdminUserChatsPage(
           {...(params.chatId ? { openChatId: decodeURIComponent(params.chatId) } : {})}
         />
       )}
-    </main>
+    </Page>
   );
 }

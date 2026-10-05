@@ -1,3 +1,4 @@
+import { Page, PageTitle } from "@/components/page";
 import { count, gt, inArray, sql, type SQL } from "drizzle-orm";
 import { displayNowMs, nowMs } from "@/lib/now";
 import { db } from "@/db/index";
@@ -249,16 +250,16 @@ export default async function AdminPage(
   });
 
   return (
-    <main className="container mx-auto max-w-list py-10">
+    <Page>
       <header className="mb-8 space-y-1">
-        <h1 className="flex items-center gap-3 text-3xl font-semibold tracking-tight">
+        <PageTitle className="flex items-center gap-3">
           Users
           {onlineCount > 0 && (
             <StatusBadge variant="active" size="md" dot>
               {onlineCount} online
             </StatusBadge>
           )}
-        </h1>
+        </PageTitle>
         <p className="text-sm text-muted-foreground">
           {total} account{total === 1 ? "" : "s"}. Click a user to see their profile, chats,
           and account actions.
@@ -277,6 +278,6 @@ export default async function AdminPage(
         sort={sort}
         dir={dir}
       />
-    </main>
+    </Page>
   );
 }

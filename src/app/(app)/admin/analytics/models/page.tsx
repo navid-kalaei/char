@@ -1,3 +1,4 @@
+import { Page } from "@/components/page";
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { modelList, type ModelListRow } from "@/lib/analytics/admin-analytics";
@@ -38,7 +39,7 @@ export default async function ModelsListPage(
   ];
 
   return (
-    <main className="container mx-auto max-w-list py-10">
+    <Page>
       <div className="mb-6">
         <Link href={qs("/admin/analytics", { tab: "models", range: rangeKey })}>
           <Button variant="ghost" size="sm">← Analytics</Button>
@@ -65,6 +66,6 @@ export default async function ModelsListPage(
         rowHref={(r) => qs(`${base}/${encodeURIComponent(r.model)}`, { range: rangeKey })}
         searchPlaceholder="Search models…"
       />
-    </main>
+    </Page>
   );
 }

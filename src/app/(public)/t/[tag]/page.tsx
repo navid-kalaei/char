@@ -160,7 +160,7 @@ export default async function TagPage(props: PageProps) {
           creator_handle: null,
         }}
       />
-      <main className="mx-auto w-full max-w-6xl px-4 pb-16 pt-8 lg:px-8">
+      <main className="mx-auto w-full max-w-6xl px-4 pb-16 pt-6 sm:pt-8 lg:px-8">
         <Link
           href="/"
           className="font-mono text-[10px] text-muted-foreground/70 transition-colors hover:text-foreground"

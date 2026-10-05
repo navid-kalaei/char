@@ -109,7 +109,7 @@ export default async function GalleryPage(props: PageProps) {
           creator_handle: null,
         }}
       />
-      <main className="mx-auto w-full max-w-6xl px-4 pb-16 pt-8 lg:px-8">
+      <main className="mx-auto w-full max-w-6xl px-4 pb-16 pt-6 sm:pt-8 lg:px-8">
         {/* §1a, grown to two rows: title · count · the Create CTA, then the six
             sort chips as a horizontal scroller (six coarse-pointer chips cannot
             share one wrap row on mobile without shoving the grid down). */}

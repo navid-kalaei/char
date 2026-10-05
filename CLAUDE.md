@@ -205,6 +205,17 @@ noise; fix the code, don't disable the rule (a genuine exception uses a scoped
     tile — one of them 364 lines under the shared component's own export.
     *(guard: `npm run test:image-strips`, in `test:guards`.)*
 
+19. **A standard page opens with `<Page>` and titles itself with `<PageTitle>`**
+    (`src/components/page.tsx`) — never a hand-written
+    `<main className="container mx-auto … py-10">` or title classes. The shell
+    owns the side gutters, the width tier and the vertical padding WITH its
+    phone step (24px on a phone, 40px from `sm`). 41 pages each spelled their
+    own and drifted to three paddings, none with a phone step, so a phone got
+    desktop air under a 56px header. Art-directed public detail pages and
+    Discover are the exception (own widths/clearances). The width tokens in
+    `globals.css` are plain `rem` ceilings — a `vw` term there trims a phone
+    page on top of the gutter. *(guard: `page.test.ts`.)*
+
 Full rationale + the enforcement/prevention analysis:
 `docs/archive/code-quality/code-fragility-audit.md`.
 

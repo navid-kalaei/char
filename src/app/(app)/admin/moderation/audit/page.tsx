@@ -1,3 +1,4 @@
+import { Page } from "@/components/page";
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { resolveUserRef } from "@/lib/auth/user-refs";
@@ -107,7 +108,7 @@ export default async function ModerationAuditPage({
   const entries = await listAuditLog({ action, adminUserId, window });
 
   return (
-    <main className="container mx-auto max-w-list py-10">
+    <Page>
       <ModerationNav current="audit" />
 
       <div className="overflow-hidden rounded-xl border">
@@ -177,6 +178,6 @@ export default async function ModerationAuditPage({
         {entries.length === AUDIT_LIMIT ? ` · first ${AUDIT_LIMIT} shown` : ""} · append-only, one
         entry per action, timestamps UTC
       </p>
-    </main>
+    </Page>
   );
 }

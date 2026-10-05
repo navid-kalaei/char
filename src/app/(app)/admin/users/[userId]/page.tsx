@@ -1,3 +1,4 @@
+import { Page } from "@/components/page";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -287,7 +288,7 @@ export default async function AdminUserPage(props: { params: Promise<{ userId: s
   ];
 
   return (
-    <main className="container mx-auto max-w-list py-10">
+    <Page>
       <div className="mb-6">
         <Link href={ADMIN_USERS_PATH}>
           <Button variant="ghost" size="sm">← Users</Button>
@@ -327,6 +328,6 @@ export default async function AdminUserPage(props: { params: Promise<{ userId: s
       </header>
 
       <AdminUserDetail tabs={tabs} />
-    </main>
+    </Page>
   );
 }

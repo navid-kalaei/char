@@ -1,3 +1,4 @@
+import { Page, PageTitle } from "@/components/page";
 import { DiscordIcon, GithubIcon, RedditIcon, XIcon } from "@/components/brand-icons";
 import { SocialIconLink } from "@/components/social-links";
 import { SettingsTabs } from "./settings-tabs";
@@ -21,9 +22,9 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
   return (
     // max-w-3xl (was max-w-form): the billing dashboard's chart + record
     // tables need the width; the form pages are stacked cards and tolerate it.
-    <main className="container mx-auto max-w-3xl py-10">
+    <Page width="3xl">
       <header className="mb-4">
-        <h1 className="text-3xl font-semibold tracking-tight">Settings</h1>
+        <PageTitle>Settings</PageTitle>
       </header>
       <SettingsTabs />
       {children}
@@ -74,6 +75,6 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
           </div>
         </section>
       ) : null}
-    </main>
+    </Page>
   );
 }

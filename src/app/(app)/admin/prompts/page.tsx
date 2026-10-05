@@ -1,3 +1,4 @@
+import { Page, PageTitle } from "@/components/page";
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { Button } from "@/components/ui/button";
@@ -17,10 +18,10 @@ export default async function AdminPromptsPage() {
   const rows = await getPromptsListView();
 
   return (
-    <main className="container mx-auto max-w-list py-10">
+    <Page>
       <header className="mb-8 space-y-1">
         <div className="flex items-center justify-between">
-          <h1 className="text-3xl font-semibold tracking-tight">Prompts</h1>
+          <PageTitle>Prompts</PageTitle>
           <Link href="/admin/prompts/flows">
             <Button variant="outline" size="sm">
               Flow playground →
@@ -107,6 +108,6 @@ export default async function AdminPromptsPage() {
         Acceptance is the active version’s accepted-outcome rate; “—” means no scored
         runs yet. Full per-version stats and the raw run log live on each task’s page.
       </p>
-    </main>
+    </Page>
   );
 }

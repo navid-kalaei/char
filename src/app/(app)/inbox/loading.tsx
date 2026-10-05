@@ -3,5 +3,5 @@
 import { ColumnSkeleton } from "@/components/loading-skeletons";
 
 export default function InboxLoading() {
-  return <ColumnSkeleton width="max-w-list" rows={6} />;
+  return <ColumnSkeleton width="list" rows={6} />;
 }

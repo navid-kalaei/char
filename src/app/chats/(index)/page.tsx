@@ -1,3 +1,4 @@
+import { Page } from "@/components/page";
 import Link from "next/link";
 import { getActiveChatMap, lastActivityAt, listChats } from "@/lib/chat/chats";
 import { accountDisplayName, requireUserId } from "@/lib/auth/current-user";
@@ -98,7 +99,7 @@ export default async function ChatsPage() {
   // With chats, ChatsView owns the header (its summary follows the active tab,
   // search and window); with none there is nothing to be client-side about.
   return (
-    <main className="container mx-auto max-w-list py-10">
+    <Page>
       {rows.length === 0 ? (
         <>
           <ListPageHeader
@@ -110,7 +111,7 @@ export default async function ChatsPage() {
       ) : (
         <ChatsView rows={rows} now={displayNowMs()} />
       )}
-    </main>
+    </Page>
   );
 }
 

@@ -11,6 +11,7 @@
 // EARLY-CREATES the character from the draft (no avatar) and the final Create
 // becomes a PUT update.
 
+import { PageTitle } from "@/components/page";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { chatUrl } from "@/lib/app-urls";
 import { useRouter } from "next/navigation";
@@ -298,7 +299,7 @@ export function BlankCharacterEditor() {
       ) : (
         <>
           <header className="mb-6 space-y-1">
-            <h1 className="text-3xl font-semibold tracking-tight">New character</h1>
+            <PageTitle>New character</PageTitle>
             <p className="text-sm text-muted-foreground">
               The full form — every field, nothing generated. Only a name is required.
             </p>

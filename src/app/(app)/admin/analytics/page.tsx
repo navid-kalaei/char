@@ -1,3 +1,4 @@
+import { Page, PageTitle } from "@/components/page";
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { MS_PER_DAY, displayNowMs } from "@/lib/now";
@@ -841,10 +842,10 @@ export default async function AdminAnalyticsPage(
   const href = (t: string, r: string) => `/admin/analytics?tab=${t}&range=${r}`;
 
   return (
-    <main className="container mx-auto max-w-list py-10">
+    <Page>
       <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1">
-          <h1 className="text-3xl font-semibold tracking-tight">Analytics</h1>
+          <PageTitle>Analytics</PageTitle>
           <p className="text-sm text-muted-foreground">Usage & behavior across the platform.</p>
         </div>
         <div className="flex items-center gap-1 rounded-lg border p-1">
@@ -887,6 +888,6 @@ export default async function AdminAnalyticsPage(
       {tab === "prompts" && <PromptsTab range={range} />}
       {tab === "images" && <ImagesTab range={range} />}
       {tab === "builds" && <BuildsTab range={range} />}
-    </main>
+    </Page>
   );
 }

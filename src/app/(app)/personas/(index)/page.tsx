@@ -1,3 +1,5 @@
+import { Page } from "@/components/page";
+import { ListPageHeader } from "@/components/list-page-header";
 import Link from "next/link";
 import { requireUserId } from "@/lib/auth/current-user";
 import { listPersonas } from "@/lib/personas/personas";
@@ -23,19 +25,21 @@ export default async function PersonasPage() {
   ]);
 
   return (
-    <main className="container mx-auto max-w-list py-10">
-      <header className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b pb-6">
-        <div className="space-y-1">
-          <h1 className="text-3xl font-semibold tracking-tight">Your personas</h1>
-          <p className="text-sm text-muted-foreground">
+    <Page>
+      <ListPageHeader
+        title="Your personas"
+        summary={
+          <>
             Personas describe who <em>you</em> are in the conversation. Switch personas
             to change how every character addresses you.
-          </p>
-        </div>
-        <Link href="/personas/new">
-          <Button>+ New persona</Button>
-        </Link>
-      </header>
+          </>
+        }
+        action={
+          <Link href="/personas/new">
+            <Button>+ New persona</Button>
+          </Link>
+        }
+      />
 
       {personas.length === 0 ? (
         <div className="rounded-xl border border-dashed bg-card/40 p-10 text-center">
@@ -123,6 +127,6 @@ export default async function PersonasPage() {
           })}
         </ul>
       )}
-    </main>
+    </Page>
   );
 }

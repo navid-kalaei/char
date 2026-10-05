@@ -1,3 +1,4 @@
+import { Page, PageTitle } from "@/components/page";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { readAdminSettings } from "@/lib/settings/settings";
@@ -21,8 +22,8 @@ export default async function TermsPage() {
   const settings = await readAdminSettings();
 
   return (
-    <main className="container mx-auto max-w-3xl px-4 py-12">
-      <h1 className="text-3xl font-semibold tracking-tight">Terms of Service</h1>
+    <Page width="3xl" className="px-4 sm:py-12">
+      <PageTitle>Terms of Service</PageTitle>
       <p className="mt-2 text-sm text-muted-foreground">
         Char — AI character chat for adults. Last updated August 2026.
       </p>
@@ -180,6 +181,6 @@ export default async function TermsPage() {
           ← Back to Char
         </Link>
       </p>
-    </main>
+    </Page>
   );
 }

@@ -1,3 +1,4 @@
+import { Page } from "@/components/page";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireAdmin } from "@/lib/auth/current-user";
@@ -98,7 +99,7 @@ export default async function ModerationItemPage({
   );
 
   return (
-    <main className="container mx-auto max-w-list py-8">
+    <Page>
       <div className="overflow-hidden rounded-xl border">
         {/* §3's top bar: back · title · what it is · how bad · id · escape hatch */}
         <div className="flex flex-wrap items-center gap-3 border-b bg-sidebar px-5 py-3">
@@ -302,7 +303,7 @@ export default async function ModerationItemPage({
           />
         </div>
       </div>
-    </main>
+    </Page>
   );
 }
 
@@ -314,7 +315,7 @@ export default async function ModerationItemPage({
  */
 function NotInQueue({ kind, id }: { kind?: string; id?: string }) {
   return (
-    <main className="container mx-auto max-w-list py-8">
+    <Page>
       <div className="overflow-hidden rounded-xl border">
         <div className="border-b bg-sidebar px-5 py-3">
           <Link
@@ -344,7 +345,7 @@ function NotInQueue({ kind, id }: { kind?: string; id?: string }) {
           </div>
         </div>
       </div>
-    </main>
+    </Page>
   );
 }
 

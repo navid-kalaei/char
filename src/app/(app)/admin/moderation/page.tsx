@@ -1,3 +1,4 @@
+import { Page } from "@/components/page";
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { Button } from "@/components/ui/button";
@@ -129,7 +130,7 @@ export default async function AdminModerationPage({
   );
 
   return (
-    <main className="container mx-auto max-w-list py-10">
+    <Page>
       <ModerationNav current="queue" />
 
       <div className="overflow-hidden rounded-xl border">
@@ -262,7 +263,7 @@ export default async function AdminModerationPage({
           full cascade
         </p>
       </div>
-    </main>
+    </Page>
   );
 }
 

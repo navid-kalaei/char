@@ -1,3 +1,4 @@
+import { Page, PageTitle } from "@/components/page";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { loadImageCatalog } from "@/lib/images/image-catalog";
 import { listFlowRuns } from "@/lib/prompts/flow-playground";
@@ -23,9 +24,9 @@ export default async function AdminPromptFlowsPage() {
     })) ?? null;
 
   return (
-    <main className="container mx-auto max-w-list py-10">
+    <Page>
       <header className="mb-8 space-y-1">
-        <h1 className="text-3xl font-semibold tracking-tight">Flow playground</h1>
+        <PageTitle>Flow playground</PageTitle>
         <p className="text-sm text-muted-foreground">
           Run a whole multi-stage flow on the LATEST saved prompt versions and compare it
           against the ACTIVE ones — same inputs, per-stage diffs — to see how an edit to one
@@ -34,6 +35,6 @@ export default async function AdminPromptFlowsPage() {
         </p>
       </header>
       <FlowPlaygroundView imageModels={imageModels} initialRuns={runs} />
-    </main>
+    </Page>
   );
 }
