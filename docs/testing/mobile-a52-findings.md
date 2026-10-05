@@ -431,3 +431,128 @@ connections timed out. The phone is served by that machine through `next dev`
 (which also compiles on demand, never prefetches, and ships unminified
 bundles). How smooth the app really is must be judged on staging; freeing
 memory on the Mac will also help local testing.
+
+---
+
+## M-7 — Too much vertical space at the top of pages on a phone
+
+**Status:** fixed 2026-10-04 — the four-part fix, the two "seen while
+measuring" items, and a sweep for sibling sizing flaws
+
+**Report.** The space between a page's header and its first input looks too
+large; other pages probably have the same flaw.
+
+**Verified** by measuring sixteen pages at 412px wide and looking at the top
+of six. The suspicion is right, and it is app-wide. On `/chats`:
+
+| From the top | px |
+|---|---|
+| App header | 56 |
+| Empty space above the title | 40 |
+| Title (30px type) + summary | ~60 |
+| Space, then the tab strip | 24 + ~37 |
+| Space above the search box | 24 |
+| **Search box starts at** | **~238 — over a quarter of the screen** |
+
+`/s` (Stories) is the same shape: search starts at ~262px. Across pages the
+gap above the title is 40px on 32 pages, 32px on 5, 24px on Discover and My
+images — three different values for the same thing.
+
+**Root cause.** Page chrome has ONE spacing scale and it is the desktop one.
+The page container (`py-10`), the shared `ListPageHeader` (`mb-6`, `pb-6`,
+tabs `mt-6`), and the page title (`text-3xl`) carry no phone step — unlike the
+side gutters, which were already made responsive (1rem on phones, 2rem on
+desktop). 40px above a title is right beside a sidebar on a 1440px screen and
+wasteful under a 56px header on a phone. And because 38 pages each spell
+their own `<main className="… py-10">`, the values drifted (40 / 32 / 24).
+
+**Desktop.** Not a flaw there — the same numbers are proportionate on a wide
+screen. The fix keeps every desktop value exactly as it is.
+
+**Proposed fix — one phone step, applied at the shared sources.**
+
+1. **Page top/bottom padding:** `py-10` → `py-6 sm:py-10` (and `py-8` →
+   `py-6 sm:py-8`) on the page containers. Phones get 24px above the title —
+   the value Discover already uses — and every page agrees.
+2. **`ListPageHeader`** (the header `/chats`, `/s` and the other list pages
+   share): `mb-6 pb-6` → `mb-4 pb-4 sm:mb-6 sm:pb-6`, tabs `mt-6` →
+   `mt-4 sm:mt-6`.
+3. **Page titles:** `text-3xl` → `text-2xl sm:text-3xl` (24px on phones, 30px
+   from `sm`), in `ListPageHeader` and the 23 hand-written `<h1>`s.
+4. The five hand-rolled header blocks (`mb-8 … border-b pb-6`) get the same
+   step.
+
+Effect on `/chats`: the search box moves up from ~238px to ~185px, about 50px
+more content on the first screen. Breakpoint-driven (`sm`, 640px), nothing
+tuned to one device; tablets and desktop are untouched.
+
+**Seen while measuring, not part of this fix — say if you want them:**
+
+- `/characters`: the title and "+ Create a character" sit side by side, which
+  squeezes the summary into four short lines.
+- `/s` and `/lorebooks`: the primary button sits on its own row under the
+  summary, adding ~60px before the content.
+
+**Verify after fix.** Phone widths (320, 360, 412): 24px above every page
+title; first control visibly higher on `/chats`, `/s`, `/characters`,
+`/lorebooks`, `/settings`. At 768 and 1280: pixel-identical to before.
+
+**Shipped.**
+
+- **Page padding:** every page container is `py-6` on phones and its original
+  value from `sm` (48 pages). 24px above every page title, one value.
+- **Titles:** `text-2xl sm:text-3xl` on the 23 page titles.
+- **`ListPageHeader`:** phone spacing step, and on a phone the action shares
+  the title's row with the summary full-width beneath; desktop keeps its
+  shape (measured identical: 40px pad, 30px title, 24/24 divider spacing).
+  `/personas` and `/lorebooks` now use it instead of hand-rolled copies.
+- **`/characters`:** "+ Create a character" is `lg`-only (the tab bar's "+"
+  is the phone's create door, as on Discover), so the summary reads in three
+  full-width lines instead of four squeezed ones.
+- **Skeletons** got the same step so they still reflow into the real page.
+
+**Sibling flaw found by the sweep and fixed — three different side gutters.**
+List pages sat 24px from the edge, form pages 28px, narrow pages 32px,
+Discover and Settings 16px. Cause: the page-width tokens in `globals.css`
+were `min(96vw, 110rem)` etc. On a phone the `vw` term wins and trims the
+page ON TOP of the container's own 1rem gutter. The tokens are now plain
+`rem` ceilings; every page sits at 16px. (Beside the desktop sidebar the `vw`
+term never applied, so desktop widths are unchanged.)
+
+**Measured after** (first control's top, 412px wide): `/chats` 238 → 203,
+`/s` 262 → 178, `/lorebooks` and `/personas` one row shorter. 320px wide:
+24px pad, 24px title, 16px gutter, no sideways scroll. 768 and 1280:
+unchanged values.
+
+**Seen in the sweep, NOT changed — owner's call.**
+
+- **Very small text:** tag chips at 9.5px, status pills at 10px, counts and
+  @handles at 10.5–11px, mostly on Discover and My characters. These are the
+  design pack's values, not accidents; raising them is a design decision.
+- **Touch-target sizes could not be audited here.** Many controls grow to
+  44px only on a touch device (`pointer-coarse:`), and the test browser is a
+  mouse device, so its measurements would be wrong. Needs the real phone.
+
+**Consolidated (same day, owner's question: "why hand-fix 48 pages?").** The
+classes used were Tailwind's standard scale, but repeating them on every page
+was the non-standard part and the reason they drifted. Now declared once:
+
+- **`src/components/page.tsx`** — `<Page width="list|form|3xl|full">` owns
+  the page container (gutters, width, 24px/40px vertical padding) and
+  `<PageTitle>` owns the title (24px, 30px from `sm`). 41 pages and the
+  loading skeletons use `<Page>`; 24 titles use `<PageTitle>`
+  (`ListPageHeader` included).
+- **`src/components/page.test.ts`** — fails if a page hand-rolls
+  `<main className="container …">` or a bare `text-3xl` title again.
+- **Side effects, all intended:** five list pages that had 32px desktop
+  padding (`/characters`, `/ideas`, …) now have the same 40px as the rest;
+  five skeletons whose width never matched their page (e.g. `/chats` showed a
+  narrow skeleton, then a wide page) now use the page's own width.
+- **Not converted, deliberately:** Discover, My images and the public detail
+  pages (`/c`, `/s/<id>`, `/u`, `/p`, `/i/<id>`). They are art-directed, with
+  their own widths and bottom clearances; they already have the 24px phone
+  step. Three pages keep a hand-written smaller title (`/inbox`,
+  `/favorites`, `/images`: 24px at every width).
+
+Measured on nine converted pages: 24px / 24px / 16px (padding, title, gutter)
+at 412px; 40px / 30px at 1280px (Terms keeps its 48px).
