@@ -129,3 +129,51 @@ and re-creates the two-blue-buttons problem with Create character below.
 **Verify after fix.** 412×915 logged out on `/`, `/i`, `/s`: Sign in is an
 outlined 36px button, vertically centred, tap area ≥44px; signed-in header
 unchanged; desktop unchanged.
+
+---
+
+## M-3 — Should "Create character" move to the centre of the bottom bar?
+
+**Status:** done 2026-10-04 — owner chose option B
+
+**Today.** "+ Create character" exists on mobile only as a button in
+Discover's page header (`(public)/(discover)/page.tsx`). It is at the top of
+the screen (outside thumb reach), only on that one page, and it squeezes the
+"Discover" title so the subtitle wraps. The bottom bar is defined in
+`src/components/app-nav.tsx` (`TABS` / the guest list):
+
+- signed in — **5 slots**: Discover · Chats · Characters · Studio · More
+- guest — **4 slots**: Discover · Gallery · Stories · More
+
+**Assessment.** A centre create button is a sound mobile pattern and fits this
+app: it is in the thumb zone, available from every tab, and it frees the
+Discover header. The constraint is room — the signed-in bar is already at five
+slots, and six is too many (60px per slot on a 360px phone). So something has
+to move. Guests have room for it as-is.
+
+**Options.**
+
+- **A — "+" creates a character; Studio moves to the More sheet.** Smallest
+  change. Cost: Studio (the image-generation door) loses its tab.
+- **B — "+" opens a two-row sheet: New character / New image.** Studio's tab
+  folds into the "+"; the studio home stays reachable from More. One extra tap
+  for either creation, but both creation flows share the prime slot. Slightly
+  more to build (reuses the More-sheet pattern).
+- **C — leave the bar alone.** Keep the header button; only tidy its layout.
+
+Whichever of A/B is chosen, Discover's header button is hidden below `lg` (no
+duplicate), and desktop is unchanged — the sidebar and Discover header keep
+their Create character.
+
+**Recommendation.** B, if image generation matters as much as character
+creation; A if the bar should push characters specifically.
+
+**Shipped (B).** `src/components/app-nav.tsx`: the bar is now Discover · Chats ·
+**+** · Characters · More (guest: Discover · Gallery · **+** · Stories · More).
+The "+" opens a sheet with New character (`/ideas/new`) and New image
+(`/studio`); Studio is the first row of the More sheet and still lights the
+More tab. Discover's header button is `lg`-only. Desktop unchanged.
+
+**Verify.** 412×915, signed in and out: "+" centred, both rows navigate, sheet
+closes on Escape / backdrop / navigation; More → Studio opens the studio home;
+Discover's header shows no Create button on the phone but does on desktop.
