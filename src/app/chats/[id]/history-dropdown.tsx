@@ -94,7 +94,11 @@ export function HistoryDropdown({
   }
 
   return (
-    <div className="min-w-0">
+    // max-w-full, not just min-w-0: in the desktop header this sits in a
+    // centred flex COLUMN, where an item is sized to its content — and a
+    // `truncate` title's content width is the whole title. Without the cap a
+    // long title grew past the 28rem column and under the header's controls.
+    <div className="min-w-0 max-w-full">
       <DropdownMenu
         open={open}
         onOpenChange={(next) => {
