@@ -335,3 +335,99 @@ in-app, and otherwise follows its link to Discover (same cold-visit test the
 image lightbox's ✕ uses). Browser-checked: `/chats` → bell → `/inbox` → bell →
 `/chats`; `/inbox` loaded directly → bell → `/`. No size-dependent logic — the
 header exists at every width below `lg`.
+
+---
+
+## M-6 — Page-to-page navigation feels laggy / frozen
+
+**Status:** fixed 2026-10-04 (owner: "do whatever you think is best") — the
+feedback half. The speed half is the test setup; see the last paragraph.
+
+**Report.** Moving between pages is not smooth — it feels jammed, as if the
+site is not responding. Expected a loading indicator at least.
+
+**Verified — two separate causes, one real and one an artefact of how the
+phone is being tested.**
+
+1. **Real (ships to production): many destinations give no feedback at all
+   between the tap and the new page.** Next's instant feedback is a
+   `loading.tsx` next to a page: it is prefetched and shown the moment a link
+   is tapped. Of 76 pages only 11 have one. Among the main destinations:
+
+   | Has an instant loading state | Has none — tap, then nothing until the page is ready |
+   |---|---|
+   | Discover, Chats, My characters, Personas, Lorebooks, Settings, Import, New idea | Studio, Notifications, Favorites, My images, Ideas, Gallery (`/i`), Stories (`/s`), the chat room, public character/profile/story pages |
+
+   There is also no app-wide navigation indicator (no progress bar, no
+   pending state on the tapped tab), so on the right-hand column the old page
+   just sits there, fully interactive-looking, until the new one swaps in.
+
+2. **Dev-only (will not ship): the phone is talking to `next dev`.** The
+   server on :3000 is `next dev -H`. In dev mode Next (a) compiles each route
+   on first visit, (b) never prefetches links, so even the pages that DO have
+   a loading state cannot show it instantly, and (c) ships unminified React
+   dev bundles, which are slow on a mid-range phone. Measured on the dev
+   server: a first hit costs up to 1.3 s before the first byte (`/images`),
+   0.64 s (`/favorites`); a repeat hit is 0.10–0.32 s. A production build has
+   none of (a)–(c).
+
+**Root cause of the real part.** Loading states were added page by page as
+each list page was redesigned; nothing made them a requirement, and no global
+indicator backstops the pages that lack one.
+
+**Desktop.** Same on desktop (same pages, same missing states); it is just
+less noticeable on a fast machine.
+
+**Proposed fix.**
+
+- **A — one global navigation indicator.** A thin progress bar at the top of
+  the viewport that starts the instant any in-app link is tapped and finishes
+  when the new page is in. Next has no built-in global bar (its built-ins are
+  `loading.tsx` and the per-link `useLinkStatus` hook), so this is a small
+  client component in the root layout. It covers every page and every link at
+  once, including the ones that can never have a `loading.tsx`.
+- **B — loading skeletons for the uncovered destinations where it is safe:**
+  Studio, Notifications, Favorites, Ideas (My images already streams part of
+  itself). Reuses the existing skeleton components.
+- **Deliberately NOT given a `loading.tsx`:** Gallery, Stories, and the public
+  character / profile / story pages. They decide "404" or "redirect" inside
+  the page, and a loading state above that turns a real 404 into a 200 and a
+  clean redirect into a 1-second meta refresh (a bug this app has had
+  before). The global bar (A) is their feedback.
+
+**Verify after fix.** Tap every tab-bar and More-sheet destination: the bar
+starts immediately; Studio / Notifications / Favorites / Ideas show a
+skeleton. Then judge smoothness on staging (a production build), not on the
+dev server.
+
+**Shipped — skeleton first, bar as the quiet backstop.**
+
+- **One signal** (`src/lib/hooks/nav-progress.ts`): "a navigation started and
+  has not landed", fed by Next's `onRouterTransitionStart` hook
+  (`src/instrumentation-client.ts`), so it covers every `<Link>`,
+  `router.push/replace` and back — no per-link wiring.
+- **The tapped tab lights at once** (`app-nav.tsx`): the shell matches its
+  current item against where you are GOING while a navigation is in flight.
+  Measured: lit ~70–90 ms after the tap, instead of when the page arrived.
+- **A thin top bar, only when the wait is noticeable** (`components/
+  nav-progress.tsx`, mounted in the root layout): appears after 150 ms, grows,
+  clears when the new URL commits. A fast navigation shows nothing.
+- **Skeletons** for Notifications (`(app)/inbox/loading.tsx`) and the Studio
+  home (`studio/(index)/loading.tsx`).
+
+**Changed from the proposal.** Ideas and Favorites did NOT get a skeleton:
+their sort / tabs are URL parameters, and a route-level skeleton would blank
+the whole page on every tab switch. The bar is their feedback.
+
+**Checked.** Unit tests for the signal and the tab highlight; full suite
+(1,705), typecheck, lint, guards. Browser at 412×915 on the dev server: tab
+lit at 87 ms, bar at ~160–245 ms, bar cleared the instant `/inbox` committed,
+skeleton shown, bell-back returned with no bar.
+
+**The speed half — not a code problem.** While testing, the dev machine was
+found almost out of memory: 22.5 GB of 23.5 GB swap in use. The dev server
+took 81 s to flush its cache and several seconds per page, and Postgres
+connections timed out. The phone is served by that machine through `next dev`
+(which also compiles on demand, never prefetches, and ships unminified
+bundles). How smooth the app really is must be judged on staging; freeing
+memory on the Mac will also help local testing.
