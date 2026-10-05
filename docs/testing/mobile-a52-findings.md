@@ -670,3 +670,62 @@ Fourteen pages measured at 412px and 320px for text that is cut off.
   A mouse-driven browser never renders that state. Auditing them needs real
   touch emulation (Playwright with `hasTouch`, which the visual suite
   already uses) or the phone.
+
+---
+
+## M-9 — Tag chips on Discover cards cannot be scrolled
+
+**Status:** fixed 2026-10-05 (owner: "do whatever you think is best")
+
+**Report.** On Discover the tags on a character card are not scrollable on a
+phone; other pages may have the same problem.
+
+**Verified** in `src/components/discover/discover-card.tsx` (`TagRow`). The
+row is `overflow-hidden whitespace-nowrap`: up to three chips on one line,
+and whatever does not fit is cut at the card's edge — usually mid-chip
+("broodi", "stuck-helple"). It does not scroll and is not meant to; the code
+comment says "Overflow is clipped — the sheet shows every tag."
+
+**Root cause.** A deliberate clip that reads as a broken scroller. A chip
+sliced in half at the edge is the universal "there is more, swipe" signal, so
+a phone user swipes it and nothing moves. On desktop the same clip is less
+misleading (nobody drags with a mouse), but the cut-off chip is there too.
+
+**A second trap behind it.** The whole card listens for a horizontal swipe to
+flip through the character's pictures. If the tag row simply became
+scrollable, swiping the tags would also flip the picture. The fix has to
+exempt the tag row from that gesture.
+
+**Siblings.** One other clipped, non-scrolling tag row: the character strip
+on the image page (`components/community/lightbox-stage.tsx`, three tags
+under the name). Every other tag list in the app wraps onto more lines
+(character page, My characters cards, story cards) and shows all its tags.
+
+**Proposed fix.**
+
+- Put both rows on the app's existing sideways-scrolling row
+  (`ui/scroll-row`, already used for the settings, admin, profile and gallery
+  strips): it scrolls by touch, hides the scrollbar, and fades whichever edge
+  still hides chips so the row never ends on a hard slice.
+- Exempt the tag row from the card's picture-swipe gesture.
+- No change to how many tags a card shows (three); the character sheet still
+  shows them all.
+
+**Verify after fix.** Phone: swipe a card's tags — they scroll, the picture
+does not change, and tapping a tag still filters. Swiping the picture still
+flips it. Image page: the tag strip under the name scrolls. Desktop: tags
+scroll with a trackpad / shift-wheel; nothing else changes.
+
+**Shipped.** Both rows are on `ui/scroll-row` (`discover-card.tsx` `TagRow`,
+`lightbox-stage.tsx`); the card's touch handler ignores a swipe that starts on
+`[data-card-tags]`.
+
+**Checked** at 412px on Discover: 10 of 15 cards have more tags than fit; the
+row scrolls (`overflow-x: auto`), the fade moves from the right edge to the
+left once scrolled to the end, a simulated swipe starting on the tags did not
+change the card's picture, and the page does not scroll sideways. Image page:
+the strip renders on the shared row (its three tags fit at 412px, so nothing
+to scroll there). Component tests, lint, typecheck, guards pass.
+
+**Not checked.** A real finger on the row (simulated touch only), and that
+swiping the PICTURE still flips it — that code path is unchanged.
