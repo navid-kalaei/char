@@ -904,3 +904,58 @@ not cap that; the wrapper had no `max-w-full`.
 **Measured after** (gap between the "+" and the first control): 10px at
 1024 and 1280, 171px at 1920; the title ends in an ellipsis and the full
 title is still in the dropdown and the trigger's label.
+
+---
+
+## M-12 — Create character: the count picker and mode menu sit under the button
+
+**Status:** fixed 2026-10-05 — owner chose option A
+
+**Report.** On the create-character page the "See N suggestions first /
+Create N characters" button has two rows; the number picker and the dropdown
+are on the second row and feel like they belong on the first.
+
+**Verified** at 412px and in `SuggestionDeal`
+(`src/app/(app)/ideas/creator-states.tsx`), the one control shared by the
+new-idea page, the suggestions page and the cast page. It is deliberate: the
+comment says "On a phone the picker drops under the button with its own
+label; from `sm` up it sits beside."
+
+**What is wrong with it.** The order is backwards for a phone. Row 1 is the
+action; row 2 is the settings that decide what the action does (how many,
+and suggest-vs-create). You meet the button before the choices that price
+it, and the choices sit below the thing they configure.
+
+**Desktop.** Not affected — from `sm` everything is one row.
+
+**Options.**
+
+- **A — flip the rows on phones (recommended).** Settings first ("How many
+  4 6 8" and the mode menu), the action button under them, still one violet
+  box with a shared border. Configure, then press; the button ends up at the
+  bottom edge of the box, full width, nearer the thumb. A two-class change.
+- **B — everything on one row.** At 412px the label alone ("See 4
+  suggestions first · ~$0.03") is ~230px, the picker ~110px and the menu
+  44px: 384px into a 330px box. It only fits by shortening the label, and
+  that wording was an owner ruling (suggestion / character / price copy).
+- **C — leave it.**
+
+**Shipped (A).** `SuggestionDeal` is `flex-col-reverse` below `sm` and the
+divider moved to the settings row's bottom edge. Browser-checked on
+`/ideas/new`: the picker row is above the button at 412px and 320px, and
+still beside it at 1280px. The same component serves the suggestions and
+cast pages, so they get it too (not opened in a browser). Idea-page tests,
+typecheck and lint pass. Reading order for a screen reader is still button,
+then settings — the DOM keeps the desktop order.
+
+**M-12 sibling check (2026-10-05).** Every use of the control was opened at
+412px: the new-idea page, an idea's suggestions page (with and without a
+cast) and two cast pages. All five show the settings row above the button —
+they are the one `SuggestionDeal` component, so the flip reached them all.
+The only other violet split button, on the `/ideas` list rows, is a different
+hand-written one: a single row (button + mode chevron, no count picker), so
+it never had the two-row problem.
+
+Seen on the cast page, not changed: "Edit idea" sits beside the now
+two-row-tall deal box and is vertically centred against it, so the header row
+looks uneven.
