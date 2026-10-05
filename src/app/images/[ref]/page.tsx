@@ -24,7 +24,7 @@ import type { EntityViewProps } from "@/lib/community/analytics";
 import type { GeneratedImageView } from "@/lib/validators";
 import { usdFromMicro } from "@/components/images/price";
 import { LightboxKeys } from "@/components/community/lightbox-keys";
-import { LightboxTouch } from "@/components/community/lightbox-touch";
+import { LightboxArt } from "@/components/community/lightbox-touch";
 import { LightboxRail } from "@/components/community/lightbox-rail";
 import {
   LightboxDesktopControls,
@@ -245,20 +245,12 @@ export default async function MyImagePage(props: PageProps) {
       <main className="fixed inset-0 z-40 flex flex-col bg-sidebar lg:static lg:h-dvh lg:flex-row">
         <div className="flex min-h-0 flex-1 flex-col">
           <div className="relative flex min-h-0 flex-1 items-center justify-center lg:px-16 lg:py-6">
-            {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash>
-                is an authorizing route, not an optimizable static asset. */}
-            <img
+            <LightboxArt
               src={src}
               alt={`Your image of ${subject.name}`}
-              width={768}
-              height={768}
-              className="h-full w-full object-cover object-top lg:h-auto lg:max-h-full lg:w-auto lg:max-w-full lg:rounded-md lg:object-contain lg:shadow-2xl lg:shadow-black/60"
-            />
-            <LightboxTouch
-              prevHref={prevHref}
-              nextHref={nextHref}
+              prev={prev && prevHref ? { href: prevHref, url: prev.url } : null}
+              next={next && nextHref ? { href: nextHref, url: next.url } : null}
               closeHref={closeHref}
-              className="absolute inset-0 lg:hidden"
             />
             <LightboxScrim closeHref={closeHref} index={index} count={shelf.length} />
             <LightboxDesktopControls

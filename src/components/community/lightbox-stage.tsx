@@ -38,7 +38,8 @@ export function LightboxScrim({
         className="flex h-8 w-8 items-center justify-center rounded-full border border-border bg-card/85 text-sm text-foreground backdrop-blur pointer-coarse:h-11 pointer-coarse:w-11"
       />
       {index >= 0 ? (
-        <span className="mt-1.5 rounded-full bg-background/70 px-2.5 py-1 font-mono text-[10px] tabular-nums text-foreground/90 backdrop-blur">
+        // Level with ✕ (32px, 44px on touch) and readable: it was 10px mono.
+        <span className="flex h-8 items-center rounded-full bg-background/70 px-3 text-xs font-medium tabular-nums text-foreground/90 backdrop-blur pointer-coarse:mt-1.5">
           {`${index + 1} / ${count}`}
         </span>
       ) : null}

@@ -54,7 +54,7 @@ import {
 } from "@/components/community/lightbox-stage";
 import { LightboxMenu } from "@/components/community/lightbox-menu";
 import { LightboxRail } from "@/components/community/lightbox-rail";
-import { LightboxTouch } from "@/components/community/lightbox-touch";
+import { LightboxArt } from "@/components/community/lightbox-touch";
 import { publicAvatarApi } from "@/lib/api-urls";
 
 /**
@@ -319,19 +319,12 @@ export default async function PublishedImagePage(props: PageProps) {
               (desktop). On mobile the art is full-bleed under the 2a scrim and
               the touch layer owns swipe-page / swipe-down / tap-to-peek. */}
           <div className="relative flex min-h-0 flex-1 items-center justify-center lg:px-16 lg:py-6">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
+            <LightboxArt
               src={image.url}
               alt={`Published image of ${character.name}`}
-              width={768}
-              height={768}
-              className="h-full w-full object-cover object-top lg:h-auto lg:max-h-full lg:w-auto lg:max-w-full lg:rounded-md lg:object-contain lg:shadow-2xl lg:shadow-black/60"
-            />
-            <LightboxTouch
-              prevHref={prevHref}
-              nextHref={nextHref}
+              prev={prev && prevHref ? { href: prevHref, url: prev.url } : null}
+              next={next && nextHref ? { href: nextHref, url: next.url } : null}
               closeHref={closeHref}
-              className="absolute inset-0 lg:hidden"
             />
             {/* 2a top scrim: ✕ · counter pill · ☆ ↗ ⋯. The ↗ rides along — the
                 caption's "same contents as the desktop stage footer" wins over
