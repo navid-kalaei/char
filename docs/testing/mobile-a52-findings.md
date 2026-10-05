@@ -1036,3 +1036,17 @@ Start chat is no longer always on screen; it sits under the name on each card.
 **Left for the owner's next round.** The "↻ 2 · $0.06" chip that sits on the
 picture's corner; how tall the picture should be; whether long casts should
 collapse the prose by default.
+
+**M-14 follow-up (2026-10-05) — "read the opening" is hard to tap.** The
+owner asked whether it should move to the right. The position was not the
+real problem: both disclosures ("read more", "read the opening") were a
+~95px underlined phrase in 11.5px type. Moving a small target does not make
+it bigger. Shipped instead, in `build-ready-body.tsx`:
+
+- On phones each is a full-width 44px row with a chevron (338×44 at 412px).
+- Tapping the clamped text itself — the description or the faded opening —
+  expands it too. The button stays the control assistive tech uses.
+- From `sm` the quiet left-aligned link is unchanged (92×29).
+
+Checked in a browser at 412px and 1280px: the row's size, tap-on-text
+expands, the toggle collapses again. Idea-page tests pass.
