@@ -72,8 +72,8 @@ Verified against `TASK_DEFS` and the committed pin snapshot `task-model-pins.tes
 | 17 | `creator_build_voice` | char-concept → char-prime | 2000 | ledger | internal | silent | runTask (reroll only) | flat |
 | 18 | `creator_build_blueprint` | char-concept → char-prime | 2200 | ledger | internal | silent | direct, structured (`creator-build.ts`) | `creator_build` |
 | 19 | `creator_build_profile` | char-concept → char-prime | 1400 | ledger | internal | silent | direct, structured | `creator_build` |
-| 20 | `creator_build_opening` | char-concept → char-prime | 1400 | ledger | internal | silent | direct, structured | `creator_build` |
-| 21 | `creator_build_greetings` | char-concept → char-prime | 1000 | ledger | internal | silent | direct, structured | `creator_build` |
+| 20 | `creator_build_opening` | char-concept → char-prime | 1400 | ledger | internal | silent | direct, marker text (`textParse`) | `creator_build` |
+| 21 | `creator_build_greetings` | char-concept → char-prime | 1000 | ledger | internal | silent | direct, marker text (`textParse`) | `creator_build` |
 | 22 | `creator_build_dialogue` | char-concept → char-prime | 800 | ledger | internal | silent | direct, structured | `creator_build` |
 | 23 | `creator_build_lore_entries` | char-concept → char-prime | 1200 | ledger | internal | silent | direct, structured | `creator_build` |
 | 24 | `studio_turn` | char-prime | 700 | **user** | internal | silent | runTask (`studio/turns.ts`) | `studio_turn` |

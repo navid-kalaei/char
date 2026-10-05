@@ -388,6 +388,19 @@ the playground too (`STRUCTURED_SCHEMAS` in `playground.ts`, incl. the creator
 flows' reasoning-off-first retry), because a plain text call makes chat-mode
 models wrap JSON in ``` fences that structured output never produces — failing
 prompts that are fine in prod (seen live 2026-08-26, blueprint on glm-5.2).
+**Two of those six are not JSON on the wire** (2026-10-04):
+`creator_build_opening` and `creator_build_greetings` answer in plain text cut
+by `=== NAME ===` marker lines (`TaskDef.textParse` →
+`markedTextGenerateWithModel`), parsed into the same object the schema judges.
+An opener is full of `"`, and JSON ends a string on it: the fallback model
+closed the string before the first spoken line 2 times in 3, the quote gate
+then rejected the stub, and ~1 build in 7 dead-ended on Retry. Replayed on that
+day's failed inputs: pin 31/32 → 48/48, fallback 9/32 → 46/48 (Alibaba
+excluded — it cuts explicit openers mid-sentence, `finish_reason: other`, in
+either format). The task's canonical output is still that object's JSON, so
+`output`, this playground and the evals did not change; the parsers also read
+the old JSON reply, because a HELD admin-edited prompt row can still ask for it.
+Measurement + rationale: `markedSections` in `characters/creator-schema.ts`.
 Everything else (studio_turn, the reroll tasks, the wands) is plain text in
 prod and tested as plain text. Each result card shows pass/fail with
 the zod issues, cost, latency, provider + served backend model, and token
