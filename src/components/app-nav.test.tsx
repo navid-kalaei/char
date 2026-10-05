@@ -4,9 +4,10 @@
 // into the guest render and (b) the authed data hooks firing for guests — every
 // public page view would then 401 into the error tracker.
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppNav } from "./app-nav";
+import { navigationSettled, navigationStarted } from "@/lib/hooks/nav-progress";
 
 let pathname = "/";
 const back = vi.fn();
@@ -162,6 +163,24 @@ describe("AppNav current state on /inbox", () => {
     ];
     for (const door of doors) expect(door).toHaveAttribute("aria-current", "page");
     expect(document.querySelectorAll("[aria-current='page']")).toHaveLength(doors.length);
+  });
+});
+
+// M-6: the tapped tab lights the moment the navigation starts, not when the
+// new page arrives.
+describe("AppNav lights the destination while a navigation is in flight", () => {
+  it("moves the current tab to where you are going, and back if it settles", () => {
+    pathname = "/";
+    renderNav();
+    const current = () =>
+      [...document.querySelectorAll("nav[aria-label='Primary'] a[aria-current='page']")].map(
+        (a) => a.getAttribute("href"),
+      );
+    expect(new Set(current())).toEqual(new Set(["/"]));
+    act(() => navigationStarted("/chats"));
+    expect(new Set(current())).toEqual(new Set(["/chats"]));
+    act(() => navigationSettled());
+    expect(new Set(current())).toEqual(new Set(["/"]));
   });
 });
 

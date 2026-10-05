@@ -71,7 +71,7 @@ export function ColumnSkeleton({
   width = "max-w-3xl",
   rows = 5,
 }: {
-  width?: "max-w-3xl" | "max-w-4xl";
+  width?: "max-w-3xl" | "max-w-4xl" | "max-w-list";
   rows?: number;
 }) {
   return (

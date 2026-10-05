@@ -6,6 +6,7 @@ import { AnalyticsTracker } from "@/components/analytics-tracker";
 import { AppFooter } from "@/components/app-footer";
 import { ConsentGate } from "@/components/consent-gate";
 import { HydrationMarker } from "@/components/hydration-marker";
+import { NavProgress } from "@/components/nav-progress";
 import { CONSENT_COOKIE } from "@/lib/auth/consent";
 import { getDiscordOnlineCount } from "@/lib/discord/discord-widget";
 import { readAdminSettings } from "@/lib/settings/settings";
@@ -75,6 +76,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body className="flex min-h-dvh flex-col bg-background text-foreground antialiased">
         <PostHogProvider>
           <AnalyticsTracker />
+          <NavProgress />
           {/* flex-1 keeps the footer at the viewport bottom on short pages
               instead of floating mid-screen. */}
           <div className="flex flex-1 flex-col">{children}</div>

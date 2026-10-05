@@ -228,6 +228,16 @@ their public tabs with the **+** in the same middle seat). 20px icons over
 10.5px labels, `min-h-11` (44px) touch targets,
 `pb-[env(safe-area-inset-bottom)]`.
 
+**Navigation feedback** (mobile finding M-6, all widths). One signal —
+`lib/hooks/nav-progress`, fed by Next's `onRouterTransitionStart` in
+`src/instrumentation-client.ts` — says "a navigation started and has not
+landed". The shell reads it to light the DESTINATION's tab/row the moment it
+is tapped; `components/nav-progress` (root layout) reads it to draw a thin top
+bar once the wait passes 150 ms. A page that can safely have a `loading.tsx`
+(a leaf or an `(index)` group with no `notFound()`/`redirect()` beneath, and
+no URL-parameter tabs that would blank it on every switch) should have one;
+the bar is the backstop for the rest.
+
 **The bell on `/inbox` is the way back out** (mobile finding M-5): lit, beside
 the avatar's real toggle, it reads as one — so a second tap returns to the
 page you came from (`router.back()`), or follows its link to Discover when the

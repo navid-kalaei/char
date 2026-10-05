@@ -29,6 +29,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { signOut } from "@/lib/auth/client";
+import { usePendingPath } from "@/lib/hooks/nav-progress";
 import { withParam } from "@/lib/url-params";
 import { FAVORITES_PATH, GALLERY_PATH, INBOX_PATH, STORIES_PATH } from "@/lib/community/urls";
 import { Button } from "@/components/ui/button";
@@ -455,6 +456,7 @@ export function AppNav({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const pendingPath = usePendingPath();
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -570,10 +572,13 @@ export function AppNav({
   // Prefix matching, but on SEGMENT boundaries: "/i" must not light up for
   // "/images", and a section stays lit on its own sub-routes. Discover is "/",
   // which prefixes everything, so it matches exactly.
+  // Matched against where you are GOING while a navigation is in flight, so
+  // the tapped tab lights at once instead of when the page arrives (M-6).
+  const navPath = pendingPath ?? pathname;
   const underPath = (prefix: string) =>
     prefix === "/"
-      ? pathname === "/"
-      : pathname === prefix || pathname.startsWith(`${prefix}/`);
+      ? navPath === "/"
+      : navPath === prefix || navPath.startsWith(`${prefix}/`);
   // MOST SPECIFIC WINS. Since the URL redesign one section can nest inside
   // another — Import is `/chats/import`, under Chats — and a plain prefix test
   // lights BOTH rows, which reads as "you are in two places". The longest
