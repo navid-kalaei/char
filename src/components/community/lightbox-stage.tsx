@@ -14,6 +14,7 @@ import Link from "next/link";
 import { LightboxClose } from "@/components/community/lightbox-close";
 import { FilmstripList } from "@/components/community/filmstrip-scroll-into-view";
 import { TagChip } from "@/components/community/tag-chip";
+import { ScrollRow } from "@/components/ui/scroll-row";
 
 /** Lightbox hi-fi 2a: ✕ · counter pill · the page's own action cluster. The
  *  trailing cluster always renders (empty on the private viewer) so
@@ -212,16 +213,16 @@ export function LightboxFunnelHeader({
           {/* Tags demoted to the subtitle line (1b): the shared chip in quiet
               clothes — bare mono text, no pill. */}
           {tags.length ? (
-            <ul className="flex gap-1.5 overflow-hidden whitespace-nowrap">
+            <ScrollRow role="list" className="gap-1.5 whitespace-nowrap">
               {tags.slice(0, 3).map((t) => (
-                <li key={t} className="shrink-0">
+                <div role="listitem" key={t}>
                   <TagChip
                     tag={t}
                     className="border-0 bg-transparent p-0 text-[10px] leading-4 text-primary/70 hover:bg-transparent hover:text-primary"
                   />
-                </li>
+                </div>
               ))}
-            </ul>
+            </ScrollRow>
           ) : null}
         </div>
       </div>

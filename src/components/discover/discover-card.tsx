@@ -36,6 +36,7 @@ import { characterGalleryUrl, profileUrl } from "@/lib/community/urls";
 import { type Attribution } from "@/components/community/attribution-chip";
 import { RemixGlyph, type RemixBadgeSource } from "@/components/community/remix-badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { ScrollRow } from "@/components/ui/scroll-row";
 import { useDiscoverFilter } from "./discover-filter-context";
 
 /** Dots cap at four; past that the count carries the rest (3a's pill). */
@@ -153,6 +154,9 @@ export function DiscoverCard({
   const touchX = React.useRef<number | null>(null);
   const touchY = React.useRef<number | null>(null);
   const onTouchStart = (e: React.TouchEvent) => {
+    // The tag row scrolls sideways itself: a swipe that starts on it must not
+    // also flip the picture.
+    if (e.target instanceof Element && e.target.closest("[data-card-tags]")) return;
     const t = e.touches[0];
     touchX.current = t?.clientX ?? null;
     touchY.current = t?.clientY ?? null;
@@ -352,13 +356,15 @@ export function DiscoverCard({
 /** One line of tag chips. Each filters the grid IN PLACE through the Discover
  *  filter context (the same one the toolbar chips drive), so a tag on a card is
  *  the same doorway as a tag in the toolbar; outside a provider it degrades to a
- *  static label rather than a dead button. Overflow is clipped — the sheet shows
- *  every tag. */
+ *  static label rather than a dead button. Chips that do not fit SCROLL (the
+ *  shared `ScrollRow`, which fades the edge still hiding some): a chip sliced
+ *  at the card's edge with nothing to swipe read as a broken scroller (M-9).
+ *  `data-card-tags` exempts the row from the card's picture-swipe. */
 function TagRow({ tags }: { tags: string[] }) {
   const filter = useDiscoverFilter();
   const active = filter?.activeTag?.toLowerCase() ?? null;
   return (
-    <ul className="relative z-20 mt-1 flex w-fit max-w-full gap-1 overflow-hidden whitespace-nowrap">
+    <ScrollRow role="list" data-card-tags className="relative z-20 mt-1 w-fit max-w-full gap-1 whitespace-nowrap">
       {tags.map((t) => {
         const on = active === t.toLowerCase();
         const look = cn(
@@ -368,7 +374,7 @@ function TagRow({ tags }: { tags: string[] }) {
             : "border-border bg-card text-muted-foreground",
         );
         return (
-          <li key={t} className="flex-none">
+          <div role="listitem" key={t}>
             {filter ? (
               <button
                 type="button"
@@ -382,10 +388,10 @@ function TagRow({ tags }: { tags: string[] }) {
             ) : (
               <span className={look}>{t}</span>
             )}
-          </li>
+          </div>
         );
       })}
-    </ul>
+    </ScrollRow>
   );
 }
 
