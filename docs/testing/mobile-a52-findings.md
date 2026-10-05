@@ -1230,3 +1230,60 @@ Owner: "commit first, then fix them too."
   server. Its code path is the previous one, unchanged.
 - No pinch-zoom on these two pages (they never had it); real fingers needed
   for the feel.
+
+---
+
+## M-16 — The idea's suggestions page and the spark page look off on a phone
+
+**Status:** fixed 2026-10-05
+
+**Report.** On the idea suggestions page and the spark page the buttons,
+text and everything else look off; make them mobile-friendly.
+
+**How it was verified.** A mouse-driven test browser never renders the
+touch-only styles (`pointer-coarse:`), which is where these pages go wrong —
+so earlier screenshots looked acceptable. For this finding the touch rules
+were switched on in the test browser by copying every rule inside
+`@media (pointer: coarse)` into a plain stylesheet. What a phone actually
+shows:
+
+- **Suggestions page.** The sticky bar was 165px tall: "9 of 9 picked · Drop
+  all", then "Create from my sentence instead" — each underlined link grown
+  to a 44px row — then the button. With the tab bar that is a quarter of the
+  screen, permanently, and a PAID action a few pixels under "Drop all". The
+  suggestions control hugged its content instead of spanning the row, and its
+  chosen number was a tall slab. The idea sentence ran to three lines of 26px.
+- **Spark page.** The "Try:" examples were three ragged rows of 44px-tall
+  bubbles between the text box and the button; "Your ideas (5) →" was a 44px
+  box, pushing the text box down.
+
+**Root cause.** The same mechanism as M-2 / M-8 / M-10 / M-11:
+`pointer-coarse:min-h-11` on small controls that sit in rows — the touch
+target was made by enlarging the visible element.
+
+**Shipped.**
+
+- **`TOUCH_ZONE`** in `src/lib/utils.ts` — the one class for "small control,
+  full-size touch target": the visible element keeps its size and an
+  invisible zone around it takes the taps. Its comment says when to use it
+  and when not (a standalone button can simply be 44px; never overlap the
+  zones of a paid action and its neighbour).
+- **Suggestions page** (`creator-suggestions.tsx`): the sticky bar is two
+  rows — "N of M picked" with "Drop all" at the right, then the button
+  (102px, was 165px). "Create from my sentence instead" leaves the bar on
+  phones and becomes its own full-width row at the end of the list; it is ONE
+  element whose place depends on the width, and on desktop it is where it
+  was. The suggestions control spans the row; the title is 22px on phones.
+- **Number picker** (`SuggestionDeal`, shared with the cast and spark pages):
+  options keep their small pill and use `TOUCH_ZONE`.
+- **Spark page** (`creator-spark.tsx`): the examples are one scrolling line
+  (the shared `ScrollRow`) with 36px chips; "Your ideas" uses `TOUCH_ZONE`.
+
+**Checked** with the touch styles on at 412px and 320px (sticky bar 102px,
+escape hatch outside the bar, no sideways scroll) and at 1280px (unchanged:
+escape hatch inside the bar, bar 70px). Full unit suite, typecheck, lint,
+guards pass.
+
+**Not checked.** The EMPTY suggestions state and a deck that is still being
+written (the test account has a finished deck). Real fingers on the touch
+zones.
