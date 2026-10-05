@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import {
   Bell,
   BookOpen,
@@ -417,7 +417,6 @@ export function AppNav({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -517,8 +516,9 @@ export function AppNav({
     setSigningOut(true);
     try {
       await signOut();
-      router.push("/login");
-      router.refresh();
+      // A full load, not a client push: it drops the router cache and every
+      // in-memory SWR cache, so no signed-in data can flash in the guest shell.
+      window.location.assign("/");
     } catch {
       setSigningOut(false);
     }

@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Lock, Mail, MailCheck, User } from "lucide-react";
 import { signIn, signUp, sendVerificationEmail } from "@/lib/auth/client";
@@ -51,7 +50,6 @@ export function AuthForm({
    *  (`?error=discord`), so we can greet the user with a recoverable message. */
   socialError?: boolean;
 }) {
-  const router = useRouter();
   const isSignup = mode === "signup";
   // Keep the return URL when toggling between sign in / create account.
   const suffix = next && next !== "/" ? `?next=${encodeURIComponent(next)}` : "";
@@ -182,10 +180,9 @@ export function AuthForm({
         return;
       }
 
-      // Land on the requested page (defaults to the library); refresh so server
-      // components pick up the new session.
-      router.push(next);
-      router.refresh();
+      // Land on the requested page (defaults to Discover). A full load, like
+      // the 2FA path: it drops the guest router cache along with the old session.
+      window.location.assign(next);
     } catch {
       resetCaptcha();
       setError("Could not reach the server. Is it running?");

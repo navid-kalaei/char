@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
 import { signOut } from "@/lib/auth/client";
 import { Button } from "@/components/ui/button";
 
@@ -11,7 +10,6 @@ import { Button } from "@/components/ui/button";
  * navigates to the configurable safe-exit URL.
  */
 export function ExitActions({ safeExitUrl }: { safeExitUrl: string }) {
-  const router = useRouter();
   const [busy, setBusy] = React.useState(false);
 
   async function leave() {
@@ -30,8 +28,7 @@ export function ExitActions({ safeExitUrl }: { safeExitUrl: string }) {
     setBusy(true);
     try {
       await signOut();
-      router.push("/login");
-      router.refresh();
+      window.location.assign("/login");
     } catch {
       setBusy(false);
     }

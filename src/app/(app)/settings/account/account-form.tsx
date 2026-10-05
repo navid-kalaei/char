@@ -181,8 +181,8 @@ export function AccountForm({
       setDeleteError(res.error.message ?? "Could not delete account.");
       return;
     }
-    // Account and session are gone — leave the app entirely.
-    window.location.href = "/login";
+    // Account and session are gone — a full load to the public landing.
+    window.location.href = "/";
   }
 
   return (
