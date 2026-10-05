@@ -12,6 +12,7 @@
 
 import { useId, useState } from "react";
 import Link from "next/link";
+import { ChevronDown } from "lucide-react";
 import { MessageContent } from "@/components/message-content";
 import { DesireChips } from "@/components/characters/desire-chips";
 import { applyTemplating } from "@/lib/prompts/templating";
@@ -117,9 +118,13 @@ function ClampToggle({
       aria-expanded={expanded}
       aria-controls={controls}
       onClick={onToggle}
-      className="-my-1 self-start py-1.5 text-[11.5px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground pointer-coarse:min-h-11"
+      // Phone: a full-width row with a chevron — the whole width is the tap
+      // target. It was a ~95px underlined phrase at the left edge, the hardest
+      // thing on the card to hit (M-14 follow-up). From `sm`: the quiet link.
+      className="-my-1 flex items-center gap-1 self-start py-1.5 text-[11.5px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground pointer-coarse:min-h-11 max-sm:my-0 max-sm:min-h-11 max-sm:self-stretch max-sm:justify-center max-sm:rounded-lg max-sm:bg-muted/40 max-sm:text-[12.5px] max-sm:font-medium max-sm:no-underline max-sm:active:bg-muted"
     >
       {expanded ? "collapse" : more}
+      <ChevronDown aria-hidden className={cn("size-3.5 sm:hidden", expanded && "rotate-180")} />
     </button>
   );
 }
@@ -171,7 +176,14 @@ export function BuildReadyBody({
                 {story ? <SheetText label="Story & scenario" text={story} /> : null}
               </>
             ) : (
-              <p className={cn(PROSE, about.length > ABOUT_CLAMP_CHARS && "line-clamp-5")}>{about}</p>
+              // Tapping the clamped text opens it too — what a thumb tries first.
+              // The button below stays the control assistive tech uses.
+              <p
+                onClick={hasSheet ? () => setSheetExpanded(true) : undefined}
+                className={cn(PROSE, about.length > ABOUT_CLAMP_CHARS && "line-clamp-5", hasSheet && "cursor-pointer")}
+              >
+                {about}
+              </p>
             )}
           </div>
           {hasSheet ? (
@@ -196,8 +208,10 @@ export function BuildReadyBody({
           <>
             <div
               id={openingId}
+              onClick={clamped ? () => setExpanded(true) : undefined}
               className={cn(
                 "border-l-2 border-border pl-3",
+                clamped && "cursor-pointer",
                 // max-h + fade, not line-clamp: MessageContent renders several
                 // block children, which -webkit-line-clamp handles unevenly.
                 clamped &&
