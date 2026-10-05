@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Bell,
   BookOpen,
@@ -206,6 +206,21 @@ const ROW_ACTIVE = "bg-accent text-foreground";
  *  the 44px touch target (the mock's own row lands just under it). */
 const SHEET_ROW =
   "flex min-h-11 w-full items-center gap-2.5 rounded-sm px-2.5 py-[11px] text-sm font-medium transition-colors";
+
+/**
+ * Was `path` reached by an in-app navigation? Then the previous history entry
+ * is ours and `router.back()` is safe; a document LOADED at `path` (an email
+ * link, a refresh) has nothing of ours behind it and back() could leave the
+ * site. Read off the navigation timing entry, as `lightbox-close` does.
+ * ponytail: a tab loaded at `path`, navigated away and back, still reads as
+ * "loaded here" and takes the fallback link — right place, no scroll restore.
+ * Track our own navigations in history.state if that ever matters.
+ */
+function arrivedInApp(path: string): boolean {
+  const nav = performance.getEntriesByType("navigation")[0];
+  if (!(nav instanceof PerformanceNavigationTiming)) return false;
+  return new URL(nav.name).pathname !== path;
+}
 
 function SheetLink({
   item,
@@ -440,6 +455,7 @@ export function AppNav({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -617,6 +633,8 @@ export function AppNav({
     [...(guest ? [] : [STUDIO_ITEM, ...browseItems]), MY_IMAGES_ITEM, ...WORKSHOP, WALLET_ITEM, ...tailItems].some((item) =>
       isActive(item),
     );
+
+  const onInbox = isActive(INBOX_PATH);
 
   // The bar's destination tabs, with the "+" seated in the middle of the five
   // slots (links · + · links · More). A guest with fewer public tabs still gets
@@ -1032,18 +1050,28 @@ export function AppNav({
           {/* The bell is /inbox's only door below lg (it's in neither the tab
               bar nor the More sheet), so it carries the current state there —
               lit like a tab, so the chrome never reads "you are nowhere". */}
+          {/* …and lit, next to the avatar's real toggle, it reads as a toggle. So
+              on /inbox the bell is the way back out: tap again → where you were
+              (M-5). Still a real link (to Discover) without JS or history. */}
           <Link
-            href={INBOX_PATH}
+            href={onInbox ? "/" : INBOX_PATH}
             prefetch={false}
-            aria-current={isActive(INBOX_PATH) ? "page" : undefined}
+            aria-current={onInbox ? "page" : undefined}
             aria-label={
-              unreadNotifications > 0
-                ? `Notifications, ${unreadNotifications} unread`
-                : "Notifications"
+              onInbox
+                ? "Close notifications"
+                : unreadNotifications > 0
+                  ? `Notifications, ${unreadNotifications} unread`
+                  : "Notifications"
             }
+            onClick={(e) => {
+              if (!onInbox || !arrivedInApp(INBOX_PATH)) return;
+              e.preventDefault();
+              router.back();
+            }}
             className={cn(
               "relative flex h-11 w-11 items-center justify-center rounded-full transition-colors hover:bg-secondary hover:text-foreground",
-              isActive(INBOX_PATH) ? "bg-secondary text-primary" : "text-muted-foreground",
+              onInbox ? "bg-secondary text-primary" : "text-muted-foreground",
             )}
           >
             <Bell className="h-[18px] w-[18px]" strokeWidth={2} />

@@ -228,6 +228,11 @@ their public tabs with the **+** in the same middle seat). 20px icons over
 10.5px labels, `min-h-11` (44px) touch targets,
 `pb-[env(safe-area-inset-bottom)]`.
 
+**The bell on `/inbox` is the way back out** (mobile finding M-5): lit, beside
+the avatar's real toggle, it reads as one — so a second tap returns to the
+page you came from (`router.back()`), or follows its link to Discover when the
+tab was loaded at `/inbox` and there is nothing of ours behind it.
+
 **The centre "+"** (owner ruling 2026-10-04, mobile finding M-3) is the one
 accent in the bar and the mobile create door: it opens a two-row sheet, **New
 character** (`/ideas/new`) and **New image** (`/studio`). It is a button, never

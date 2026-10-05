@@ -9,10 +9,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppNav } from "./app-nav";
 
 let pathname = "/";
+const back = vi.fn();
 
 vi.mock("next/navigation", () => ({
   usePathname: () => pathname,
-  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), back }),
 }));
 
 vi.mock("next/link", () => ({
@@ -153,10 +154,56 @@ describe("AppNav current state on /inbox", () => {
   it("marks every Notifications door current, and no other", () => {
     pathname = "/inbox";
     renderNav();
-    const doors = screen.getAllByLabelText("Notifications");
-    expect(doors.length).toBeGreaterThan(1); // sidebar row + mobile bell
+    // Sidebar row + mobile bell. On /inbox the bell is the way back out, so it
+    // is named for that (M-5) — still the current door.
+    const doors = [
+      ...screen.getAllByLabelText("Notifications"),
+      screen.getByLabelText("Close notifications"),
+    ];
     for (const door of doors) expect(door).toHaveAttribute("aria-current", "page");
-    const current = [...document.querySelectorAll("[aria-current='page']")];
-    expect(current.every((el) => el.getAttribute("href") === "/inbox")).toBe(true);
+    expect(document.querySelectorAll("[aria-current='page']")).toHaveLength(doors.length);
+  });
+});
+
+// M-5: lit, beside the avatar's real toggle, the bell reads as a toggle — so a
+// second tap leaves /inbox: back when we got here in-app, else the link (/).
+describe("AppNav bell on /inbox is the way back", () => {
+  const loadedAt = (path: string) => {
+    // jsdom has no PerformanceNavigationTiming; the code only needs the class
+    // (for instanceof) and the entry's `name`.
+    class Timing {
+      name = `http://localhost${path}`;
+    }
+    vi.stubGlobal("PerformanceNavigationTiming", Timing);
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([new Timing() as unknown as PerformanceEntry]);
+  };
+  beforeEach(() => {
+    back.mockClear();
+    pathname = "/inbox";
+  });
+
+  it("goes back when /inbox was reached from inside the app", () => {
+    loadedAt("/chats");
+    renderNav();
+    const bell = screen.getByLabelText("Close notifications");
+    expect(fireEvent.click(bell)).toBe(false); // default prevented
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it("follows its link to Discover when the tab was loaded at /inbox", () => {
+    loadedAt("/inbox");
+    renderNav();
+    const bell = screen.getByLabelText("Close notifications");
+    expect(bell).toHaveAttribute("href", "/");
+    fireEvent.click(bell);
+    expect(back).not.toHaveBeenCalled();
+  });
+
+  it("off /inbox it is the plain door in", () => {
+    pathname = "/chats";
+    renderNav();
+    const bells = screen.getAllByLabelText("Notifications");
+    expect(bells.every((b) => b.getAttribute("href") === "/inbox")).toBe(true);
+    expect(screen.queryByLabelText("Close notifications")).toBeNull();
   });
 });
