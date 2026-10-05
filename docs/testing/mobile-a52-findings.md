@@ -556,3 +556,117 @@ was the non-standard part and the reason they drifted. Now declared once:
 
 Measured on nine converted pages: 24px / 24px / 16px (padding, title, gutter)
 at 412px; 40px / 30px at 1280px (Terms keeps its 48px).
+
+---
+
+## M-8 — Discover cards: oversized Chat / Continue button, names cut off
+
+**Status:** fixed 2026-10-04 — owner: "do all of them"
+
+**Report.** On Discover the Chat and Continue buttons on character cards are
+too big, and three cards per row leaves no room — the character's name is
+trimmed.
+
+**Verified** in `src/components/discover/discover-card.tsx` and
+`discover-feed.tsx`, and at 412px wide (names render as "Gia…", "Kay…", even
+"A." and "S.").
+
+**Root cause — two decisions that collide on a phone.**
+
+1. **Three columns below `sm`** (`grid-cols-3`). The code comment says "small
+   screens, small cards by design". At 412px each card is ~118px wide and its
+   text area ~94px.
+2. **The Chat / Continue button shares the name's row and becomes a 44px-tall
+   filled pill on touch.** On a mouse it is 26px and hidden until hover; on a
+   touch device it is always shown and `min-h-11`. "Continue" is ~70px wide,
+   so of the 94px row the name gets what is left — about 16px, two letters.
+   The button is taller than the name it sits beside and is the loudest thing
+   on every card.
+
+The one-line description (`line-clamp-1`, 10.5px) suffers the same width:
+"A former…".
+
+**Desktop.** Not affected: from `lg` the grid is auto-fill at ~200px per card
+and the button is a small hover reveal.
+
+**Proposed fix.**
+
+- **Two columns on phones** (`grid-cols-2`), stepping `sm` 3 → `md` 4, then
+  the unchanged desktop auto-fill. Each card becomes ~182px wide at 412px —
+  55% wider. (One column was considered: a 3:4 portrait at full width is
+  ~500px tall, so you would see one character per screen. Two keeps browsing
+  fast.)
+- **The button stays small on touch:** the same 26px pill as desktop, always
+  visible, with the 44px tap area provided by an invisible hit zone around it
+  rather than by inflating the pill.
+- **The name may wrap to two lines** on the card instead of truncating, so a
+  long name ("Astrid Halversen") is always whole.
+- **The featured (spotlight) card** spans the full width on phones with a
+  squarer picture, so it reads as a hero without taking a whole screen.
+- **The loading skeleton** gets the same columns so it still matches.
+
+**Siblings checked.** Other three-column phone grids: the Studio home's
+character tiles and the guest Studio (picture tiles with a short name — to
+re-check after this change), the character page's image shelf and the chat
+gallery (pictures only — three columns is right for thumbnails).
+
+**Verify after fix.** 320, 360, 412: two cards per row, full names, small
+Chat/Continue pill that is still easy to tap; 768: three or four per row;
+1280: unchanged.
+
+**Shipped** (`discover-feed.tsx`, `discover-card.tsx`, `loading-skeletons.tsx`).
+
+- Grid: 2 columns on phones, 3 from `sm`, 4 from `md`, unchanged auto-fill
+  from `lg`.
+- Chat / Continue: the 26px pill at every pointer type; on touch an invisible
+  zone around it supplies the 44px target.
+- Name: up to two lines, guaranteed 6rem. When the pill cannot fit beside
+  that — a narrow phone, or the longer "Continue" — the pill wraps to its own
+  line instead of squeezing the name. (First attempt kept the pill beside the
+  name at every width; at 320px that broke names mid-word, "Astri / d…".)
+- Featured card: full row on phones with a 4:3 picture (top-anchored).
+- Skeleton: same columns and featured shape.
+
+**Measured** (names clipped / columns / card width): 320 → only the
+31-character "Vasilisa Dmitrievna Volkonskaya" / 2 / 138px; 360 → none / 2 /
+158px; 412 → none / 2 / 184px; 768 → none / 4 / 172px; 1280 → none / 4 /
+236px (unchanged). No sideways scroll at any width.
+
+**Not verifiable here.** The test browser is a mouse device, so the pill was
+previewed by forcing it visible; the invisible 44px tap zone itself needs a
+real touch screen to confirm.
+
+**Siblings.** Studio home and guest Studio re-checked at 412px: their
+three-column grids are pictures only and the named tiles are already two per
+row — nothing clipped, left alone.
+
+**Revised after the owner's review (2026-10-05): icon button.** The wrapping
+pill put the name and "Continue" on two rows, which looked misaligned. Below
+`lg` the control is now a round 28px chat ICON at the end of the name row (a
+44px invisible tap zone on touch); the "Chat" / "Continue" text pill remains
+from `lg`, where cards are ≥200px and it is a hover reveal. A fixed 28px means
+name and button share ONE row at every width, and the name gets the rest
+(122px at 412px, up from ~90px). "Saved" on the picture already marks a
+Continue; the accessible label still says which.
+
+Measured, 15 cards, name and button on the same row at 320, 360, 412, 768 and
+1280. Clipped names: none at 412 and 1280; only the 31-character one at 320,
+360 and 768. Names on two lines: 13 / 8 / 3 of 15 at 320 / 360 / 412.
+
+**M-8 sibling sweep (2026-10-05) — "does this exist on other pages?"**
+Fourteen pages measured at 412px and 320px for text that is cut off.
+
+- **412px: no.** No name or title is cut on any other page. What is clipped
+  is by design — chat previews and descriptions held to two or three lines.
+- **320px (the narrowest phones): yes, three places.**
+  1. `/chats` rows — the character name is cut to "Sander …" (68px) and the
+     preview squeezed to ~120px, because the date and the Archive / Delete
+     icons take the right-hand side of each row. Same shape as M-8.
+  2. `/studio` "From the community" tiles — three per row, names cut at 65px.
+  3. `/i` gallery — the character label under a picture cut at 66px (minor).
+- **Not auditable from the test browser: touch-inflated controls.** 105
+  controls grow to 44px only on a touch device (`pointer-coarse:min-h-11`)
+  by enlarging the VISIBLE element — the mechanism behind both M-2 and M-8.
+  A mouse-driven browser never renders that state. Auditing them needs real
+  touch emulation (Playwright with `hasTouch`, which the visual suite
+  already uses) or the phone.
