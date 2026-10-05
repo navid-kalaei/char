@@ -959,3 +959,24 @@ it never had the two-row problem.
 Seen on the cast page, not changed: "Edit idea" sits beside the now
 two-row-tall deal box and is vertically centred against it, so the header row
 looks uneven.
+
+---
+
+## M-13 — Create character: "Write it yourself" hangs to the left
+
+**Status:** fixed 2026-10-05 (owner asked for it centred)
+
+**Report.** On the create-character page the "Write it yourself" button
+should be centred.
+
+**Verified** in `src/app/(app)/ideas/creator-spark.tsx`: the button and its
+caption were a left-aligned wrapping row. On a phone everything above them is
+full width and the "or" divider is centred, so a left-aligned button with the
+caption wrapped under it read as lopsided.
+
+**Fix.** Below `sm` the button and "Every field by hand. Nothing charged."
+stack and centre; from `sm` they are the same left-aligned row as before.
+
+**Measured.** Equal space either side of the button at 412px (82 / 82) and
+320px (36 / 36), caption centred beneath; 1280px unchanged (button left,
+caption beside it).
