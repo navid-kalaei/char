@@ -145,9 +145,12 @@ export function CreateMoreLabel({ estimate, count }: { estimate: CreatorDealEsti
  * violet split button (colour law: violet = AI generation) whose count picker
  * SHARES its border, so the number visibly belongs to the button it prices.
  * Two hand-rolled copies had drifted into two pill styles (owner report
- * 2026-09-26). On a phone the picker drops under the button with its own
- * label; from `sm` up it sits beside. `block` is Spark's full-width row; the
- * idea page's inline one hugs its content.
+ * 2026-09-26). On a phone the picker (and the mode menu) sit in their own
+ * labelled row ABOVE the button — choose, then press; under it, the settings
+ * came after the action they configure (M-12). From `sm` up they sit beside
+ * it. DOM order stays button-first (the desktop order); the phone reverses it
+ * visually. `block` is Spark's full-width row; the idea page's inline one hugs
+ * its content.
  */
 export function SuggestionDeal<N extends number>({
   counts,
@@ -182,7 +185,7 @@ export function SuggestionDeal<N extends number>({
       aria-label={pickerLabel}
       className={cn(
         "flex shrink-0 items-center justify-center gap-0.5 px-1.5 py-1 sm:py-0",
-        menu ? "flex-1 sm:flex-none" : "border-t border-remix/30 sm:border-l sm:border-t-0",
+        menu ? "flex-1 sm:flex-none" : "border-b border-remix/30 sm:border-b-0 sm:border-l",
       )}
     >
       <span className="mr-1.5 text-xs text-muted-foreground sm:hidden" aria-hidden>
@@ -212,7 +215,7 @@ export function SuggestionDeal<N extends number>({
   return (
     <div
       className={cn(
-        "flex max-w-full flex-col overflow-hidden rounded-xl border border-remix/40 bg-remix/10 focus-within:border-remix/70 sm:flex-row sm:items-stretch",
+        "flex max-w-full flex-col-reverse overflow-hidden rounded-xl border border-remix/40 bg-remix/10 focus-within:border-remix/70 sm:flex-row sm:items-stretch",
         block ? "" : "sm:inline-flex",
       )}
     >
@@ -234,7 +237,7 @@ export function SuggestionDeal<N extends number>({
         <span>{label}</span>
       </button>
       {menu ? (
-        <div className="flex items-stretch border-t border-remix/30 sm:border-l sm:border-t-0">
+        <div className="flex items-stretch border-b border-remix/30 sm:border-b-0 sm:border-l">
           {picker}
           {menu}
         </div>
