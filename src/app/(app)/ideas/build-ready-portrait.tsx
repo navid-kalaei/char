@@ -84,6 +84,7 @@ export function BuildReadyPortrait({
               name={c.name}
               fallback={c.name.slice(0, 2).toUpperCase()}
               className={CAST_ARTWORK}
+              tapToExpand
               gallery={
                 images.length > 1
                   ? {

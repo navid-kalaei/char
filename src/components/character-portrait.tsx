@@ -37,6 +37,11 @@ interface CharacterPortraitProps {
    *  whenever it has not been paged. Uncontrolled when omitted. */
   lightboxOpen?: boolean;
   onLightboxOpenChange?: (open: boolean) => void;
+  /** The whole artwork opens the viewer — what a thumb tries first. For a
+   *  portrait that stands on its own (the cast card, a character page's hero).
+   *  NOT for one inside a link (the library grid): there a tap on the art must
+   *  stay the card's navigation, and the corner button is the only way in. */
+  tapToExpand?: boolean;
 }
 
 /**
@@ -55,6 +60,7 @@ export function CharacterPortrait({
   lightboxAction,
   lightboxOpen,
   onLightboxOpenChange,
+  tapToExpand = false,
 }: CharacterPortraitProps) {
   const [ownOpen, setOwnOpen] = React.useState(false);
   const open = lightboxOpen ?? ownOpen;
@@ -73,6 +79,21 @@ export function CharacterPortrait({
   };
   const action =
     typeof lightboxAction === "function" ? lightboxAction(galleryIdx) : lightboxAction;
+  const art = (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={src}
+      alt={name}
+      // Intrinsic 3:4 hint (the portrait aspect) — CSS sizes the box; this
+      // only reserves the ratio before the bytes land (no CLS).
+      width={768}
+      height={1024}
+      loading={eager ? "eager" : "lazy"}
+      fetchPriority={eager ? "high" : undefined}
+      onError={() => setErrored(true)}
+      className="h-full w-full object-cover object-top transition-transform duration-300 group-hover/portrait:scale-[1.03]"
+    />
+  );
 
   return (
     <div className={cn("group/portrait relative overflow-hidden bg-muted", className)}>
@@ -82,26 +103,31 @@ export function CharacterPortrait({
         </div>
       ) : (
         <>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={src}
-            alt={name}
-            // Intrinsic 3:4 hint (the portrait aspect) — CSS sizes the box; this
-            // only reserves the ratio before the bytes land (no CLS).
-            width={768}
-            height={1024}
-            loading={eager ? "eager" : "lazy"}
-            fetchPriority={eager ? "high" : undefined}
-            onError={() => setErrored(true)}
-            className="h-full w-full object-cover object-top transition-transform duration-300 group-hover/portrait:scale-[1.03]"
-          />
+          {tapToExpand ? (
+            <button
+              type="button"
+              onClick={() => setOpen(true)}
+              aria-label={`View ${name} full size`}
+              className="block h-full w-full cursor-zoom-in focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            >
+              {art}
+            </button>
+          ) : (
+            art
+          )}
           {/* Subtle bottom scrim so overlaid text/controls stay legible. */}
           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/3 bg-linear-to-t from-black/35 to-transparent opacity-0 transition-opacity group-hover/portrait:opacity-100" />
           <ZoomButton
             onClick={() => setOpen(true)}
+            // With tapToExpand the artwork is the control: this stays only as a
+            // mouse user's hover hint, out of the tab order and the a11y tree.
+            tabIndex={tapToExpand ? -1 : undefined}
+            aria-hidden={tapToExpand || undefined}
             className={cn(
-              // Touch screens can't hover-reveal — keep the control visible.
-              "absolute top-2 h-8 w-8 opacity-0 transition-opacity group-hover/portrait:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100",
+              "absolute top-2 h-8 w-8 opacity-0 transition-opacity group-hover/portrait:opacity-100 focus-visible:opacity-100",
+              // Touch screens can't hover-reveal — keep the control visible,
+              // unless the artwork itself is the control (then it is clutter).
+              tapToExpand ? "pointer-coarse:hidden" : "pointer-coarse:opacity-100",
               // Sit left of the always-visible ⋯ menu when one is overlaid.
               reserveActionSlot ? "right-12" : "right-2"
             )}

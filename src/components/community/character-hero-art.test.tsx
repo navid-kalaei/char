@@ -42,7 +42,7 @@ describe("CharacterHeroArt", () => {
     art(0);
     expect(screen.queryByRole("button", { name: /^Gallery image/ })).toBeNull();
     expect(screen.getByRole("link", { name: DOOR.label })).toHaveAttribute("href", DOOR.href);
-    fireEvent.click(screen.getByRole("button", { name: "View full image" }));
+    fireEvent.click(screen.getByRole("button", { name: "View Kayla Brandt full size" }));
     expect(shown()).toBe(AVATAR);
   });
 
@@ -86,7 +86,7 @@ describe("CharacterHeroArt", () => {
   it("shows the same action row on the portrait and on a published image", () => {
     art(2);
     // The portrait: the generate door, and nothing claiming a page it lacks.
-    fireEvent.click(screen.getByRole("button", { name: "View full image" }));
+    fireEvent.click(screen.getByRole("button", { name: "View Kayla Brandt full size" }));
     expect(dialog().getByRole("link", { name: /Generate an image/ })).toHaveAttribute("href", DOOR.href);
     expect(dialog().queryByRole("link", { name: /Open image page/ })).toBeNull();
     // Page to gallery image 1: the door stays, the image's own page joins it.

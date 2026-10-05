@@ -103,6 +103,7 @@ export function CharacterHeroArt({
         fallback={name.slice(0, 2).toUpperCase()}
         // The hero is the LCP image on this page — never the lazy pass.
         eager
+        tapToExpand
         className="aspect-3/4 w-full rounded-xl border border-border shadow-xl shadow-black/40"
         gallery={images.length > 0 ? { urls, index: at } : undefined}
         lightboxOpen={open}
