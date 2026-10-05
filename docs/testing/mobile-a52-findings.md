@@ -280,3 +280,58 @@ it alone. Re-checked every change at 320×568, 360×740, 768×1024, 1023×700,
   `ui/drawer.tsx` now caps every sheet at `92dvh` and scrolls inside it — the
   same rule `Modal` already had. Verified: 523px tall and scrollable at
   320×568, 379px at 915×412, unchanged at 412×915.
+
+---
+
+## M-5 — Tapping the notification bell again does not close notifications
+
+**Status:** fixed 2026-10-04 — owner chose option A
+
+**Report.** Tapping the bell shows the notifications; tapping it again does
+not close them.
+
+**Verified** (`src/components/app-nav.tsx:1035`). The bell is not a toggle and
+notifications are not a panel: the bell is a plain link to the full page
+`/inbox`. A second tap navigates to the page you are already on, so nothing
+happens. No error, nothing broken — the control just has no "off".
+
+**Root cause.** The chrome promises a toggle it does not have. While on
+`/inbox` the mobile bell is drawn as a filled, lit round button — exactly how a
+pressed toggle looks — and it sits beside the avatar, which IS a toggle (tap
+opens the account menu, tap again closes it). So the natural reading is "tap
+again to dismiss". The page itself offers no close or back control either; the
+only exits are the tab bar and the system back button.
+
+**Desktop.** Same link, different reading. In the sidebar the bell is a row in
+the nav list ("Notifications"), highlighted like any other current page;
+nobody expects a nav row to toggle. Not a flaw there; left alone.
+
+**Siblings.** Checked the rest of the mobile header and tab bar: the avatar
+already toggles; the tab-bar entries are destinations and look like it; "+"
+and More open sheets that now close by tap-outside, Escape or swipe. The bell
+is the only link dressed as a toggle.
+
+**Options.**
+
+- **A — make the lit bell a way back (recommended).** While on `/inbox`,
+  tapping the bell returns you to where you were (browser back). If there is
+  nowhere in the app to go back to — `/inbox` opened directly from an email
+  link — it goes to Discover instead of leaving the site. Small change, one
+  place, keeps `/inbox` a real page (shareable, back-button friendly).
+- **B — turn notifications into a panel** (sheet on phones, dropdown on
+  desktop) that opens over the current page. This is what the second tap
+  "should" close in most apps, but it is a redesign of the inbox, not a fix.
+- **C — leave the behaviour, stop it looking like a toggle** (no filled
+  state on the bell). Cheapest; the page still has no obvious way out.
+
+**Verify after fix (A).** Any page → bell → `/inbox` → bell again → back on
+the page you came from, scroll position kept. Open `/inbox` in a fresh tab →
+bell → Discover. Check at phone, tablet (<`lg`) and landscape widths; desktop
+sidebar row unchanged.
+
+**Shipped (A).** `src/components/app-nav.tsx`: on `/inbox` the mobile bell is
+labelled "Close notifications"; a tap goes back when `/inbox` was reached
+in-app, and otherwise follows its link to Discover (same cold-visit test the
+image lightbox's ✕ uses). Browser-checked: `/chats` → bell → `/inbox` → bell →
+`/chats`; `/inbox` loaded directly → bell → `/`. No size-dependent logic — the
+header exists at every width below `lg`.
