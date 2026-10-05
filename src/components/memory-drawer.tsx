@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { characterEditorUrl } from "@/lib/app-urls";
-import { createPortal } from "react-dom";
 import { useIsClient } from "usehooks-ts";
 import {
   BookOpen,
@@ -44,6 +43,7 @@ import {
   type AuthoredLoreEntryDTO,
 } from "@/lib/validators";
 import { cn } from "@/lib/utils";
+import { BottomSheet, DrawerHandle } from "@/components/ui/drawer";
 import { factFromText } from "@/lib/memory/remember-fact";
 import {
   chatMemoryApi,
@@ -994,11 +994,15 @@ function RowActionSheet({
     onClose();
     fn(entity);
   };
-  return createPortal(
-    <div className="fixed inset-0 z-dialog" role="dialog" aria-modal="true" aria-label={`${entity.name} — actions`}>
-      <div className="absolute inset-0 bg-black/60" onClick={onClose} aria-hidden />
-      <div className="absolute inset-x-0 bottom-0 rounded-t-20 border-t bg-card p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-xl">
-        <div className="mx-auto mb-1 mt-1 h-1 w-9 rounded-full bg-muted" aria-hidden />
+  return (
+    <BottomSheet
+      open
+      onClose={onClose}
+      aria-label={`${entity.name} — actions`}
+      backdropClassName="bg-black/60"
+      className="rounded-t-20 border-t bg-card p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-xl"
+    >
+        <DrawerHandle className="mb-1 mt-1 bg-muted" />
         <button type="button" className={row} onClick={run((e) => onPin(e))}>
           <Pin className={cn("h-4 w-4", entity.pinned ? "text-muted-foreground" : "text-warning")} />
           {entity.pinned ? "Unpin" : "Pin — always send"}
@@ -1015,9 +1019,7 @@ function RowActionSheet({
         <button type="button" className={cn(row, "text-destructive")} onClick={run((e) => onForget(e))}>
           <Trash2 className="h-4 w-4" /> {"Forget this"}
         </button>
-      </div>
-    </div>,
-    document.body
+    </BottomSheet>
   );
 }
 

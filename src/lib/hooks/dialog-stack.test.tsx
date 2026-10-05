@@ -190,7 +190,7 @@ describe("dialog stack — Escape belongs to the topmost layer", () => {
     expect(outer).not.toHaveBeenCalled();
   });
 
-  it("a keydown Radix already handled (defaultPrevented) is ignored", () => {
+  it("a keydown something else already handled (defaultPrevented) is ignored", () => {
     const outer = vi.fn();
     render(<Modal name="outer" onClose={outer} />);
     const e = new KeyboardEvent("keydown", { key: "Escape", cancelable: true, bubbles: true });

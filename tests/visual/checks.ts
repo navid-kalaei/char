@@ -102,8 +102,8 @@ export async function domChecks(
         const parts: string[] = [];
         for (let e: Element | null = el; e && e !== document.body && parts.length < 3; e = e.parentElement) {
           let s = e.tagName.toLowerCase();
-          // A generated id (React useId, Radix) changes between renders: not a selector.
-          if (e.id && !/^radix-|_R_|^:|«/.test(e.id)) {
+          // A generated id (React useId, Base UI) changes between renders: not a selector.
+          if (e.id && !/^radix-|^base-ui-|_R_|^:|«/.test(e.id)) {
             parts.unshift(`${s}#${e.id}`);
             break;
           }

@@ -10,6 +10,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLinkItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -102,21 +103,18 @@ export function HistoryDropdown({
         }}
       >
         <div className="flex max-w-full min-w-0 items-center">
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              aria-label={`Chat history — current: ${title}`}
-              data-testid="history-dropdown-trigger"
-              className={cn(
-                "flex min-w-0 items-center gap-1.5",
-                variant === "chip"
-                  ? "h-9 rounded-l-lg border bg-card px-3 pointer-coarse:h-11 text-[13px] font-medium transition-colors hover:bg-accent"
-                  : "text-[11.5px] text-muted-foreground pointer-coarse:min-h-6"
-              )}
-            >
-              <span className="truncate">{title}</span>
-              <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
-            </button>
+          <DropdownMenuTrigger
+            aria-label={`Chat history — current: ${title}`}
+            data-testid="history-dropdown-trigger"
+            className={cn(
+              "flex min-w-0 items-center gap-1.5",
+              variant === "chip"
+                ? "h-9 rounded-l-lg border bg-card px-3 pointer-coarse:h-11 text-[13px] font-medium transition-colors hover:bg-accent"
+                : "text-[11.5px] text-muted-foreground pointer-coarse:min-h-6"
+            )}
+          >
+            <span className="truncate">{title}</span>
+            <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
           </DropdownMenuTrigger>
           <IconButton
             variant={variant === "chip" ? "header" : "scrim"}
@@ -142,17 +140,14 @@ export function HistoryDropdown({
         <DropdownMenuContent align="start" className="ph-no-capture w-72">
           <div className="max-h-[50dvh] overflow-y-auto">
             {visible.map((c) => (
-              <DropdownMenuItem
+              <DropdownMenuLinkItem
                 key={c.id}
-                asChild
+                render={<Link href={chatUrl(characterRef, c.shortId)} />}
                 className={cn(
+                  "flex-col items-stretch gap-0.5",
                   c.isActive ? "bg-accent font-medium" : "text-muted-foreground"
                 )}
               >
-                <Link
-                  href={chatUrl(characterRef, c.shortId)}
-                  className="flex-col items-stretch gap-0.5"
-                >
                   <span className="flex min-w-0 items-center gap-2.5">
                     <span className="min-w-0 flex-1 truncate">
                       {c.title || (c.isEmpty && !c.isActive ? "Draft" : "Untitled chat")}
@@ -172,18 +167,15 @@ export function HistoryDropdown({
                       {c.preview}
                     </span>
                   ) : null}
-                </Link>
-              </DropdownMenuItem>
+              </DropdownMenuLinkItem>
             ))}
           </div>
           <DropdownMenuItem
             className="text-primary"
             disabled={busy}
-            onSelect={(e) => {
-              // Stay open while the start is in flight, so a failure lands here.
-              e.preventDefault();
-              void newChat();
-            }}
+            // Stay open while the start is in flight, so a failure lands here.
+            closeOnClick={false}
+            onClick={() => void newChat()}
           >
             {busy ? "…" : "+ New chat"}
           </DropdownMenuItem>
@@ -193,9 +185,9 @@ export function HistoryDropdown({
             </p>
           ) : null}
           <DropdownMenuSeparator />
-          <DropdownMenuItem asChild className="text-xs text-muted-foreground">
-            <Link href={CHATS_PATH}>Manage all chats →</Link>
-          </DropdownMenuItem>
+          <DropdownMenuLinkItem render={<Link href={CHATS_PATH} />} className="text-xs text-muted-foreground">
+            Manage all chats →
+          </DropdownMenuLinkItem>
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

@@ -13,6 +13,7 @@ import { ChevronDown, Loader2, Sparkles } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
@@ -477,6 +478,7 @@ export function DealModeMenu({
         <ChevronDown className="size-4" aria-hidden />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-72">
+        <DropdownMenuGroup>
         <DropdownMenuLabel>When I press it</DropdownMenuLabel>
         <DropdownMenuRadioGroup
           value={autoBuild ? "create" : "suggest"}
@@ -499,6 +501,7 @@ export function DealModeMenu({
             </span>
           </DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
+        </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   );

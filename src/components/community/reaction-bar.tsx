@@ -21,7 +21,6 @@
 // not a generic error.
 
 import * as React from "react";
-import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useIsClient } from "usehooks-ts";
 import { ApiError, apiSend } from "@/lib/api-client";
@@ -36,6 +35,7 @@ import { useDialogChrome } from "@/lib/hooks/use-dialog-chrome";
 import { usePopoverDismiss } from "@/lib/hooks/use-popover-dismiss";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
 import { cn } from "@/lib/utils";
+import { BottomSheet, DrawerHandle } from "@/components/ui/drawer";
 import { COMMUNITY_REACTIONS_API } from "@/lib/api-urls";
 
 /**
@@ -386,28 +386,24 @@ function PickerSheet({
   const sheetRef = useDialogChrome<HTMLDivElement>(true, onClose);
   if (!mounted) return null;
 
-  return createPortal(
-    <div
-      role="dialog"
-      aria-modal="true"
+  return (
+    <BottomSheet
+      open
+      onClose={onClose}
+      ref={sheetRef}
+      tabIndex={-1}
+      // Focus in/out is useDialogChrome's.
+      initialFocus={false}
+      finalFocus={false}
       aria-label="React"
-      onClick={onClose}
-      className="fixed inset-0 z-dialog flex items-end justify-center bg-black/70 backdrop-blur-xs animate-in fade-in duration-150"
+      backdropClassName="bg-black/70 backdrop-blur-xs"
+      // Inline safe-area padding, never a Tailwind arbitrary value: an
+      // `env(safe-area-inset-*)` inside an arbitrary class has already once
+      // corrupted the whole stylesheet (see ui/modal.tsx).
+      style={{ paddingBottom: "max(1.125rem, env(safe-area-inset-bottom))" }}
+      className="rounded-t-2xl border border-b-0 border-border bg-card sm:max-w-sm"
     >
-      <div
-        ref={sheetRef}
-        tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
-        // Inline safe-area padding, never a Tailwind arbitrary value: an
-        // `env(safe-area-inset-*)` inside an arbitrary class has already once
-        // corrupted the whole stylesheet (see ui/modal.tsx).
-        style={{ paddingBottom: "max(1.125rem, env(safe-area-inset-bottom))" }}
-        className="w-full rounded-t-2xl border border-b-0 border-border bg-card animate-in slide-in-from-bottom duration-150 sm:max-w-sm"
-      >
-        <div
-          aria-hidden
-          className="mx-auto mt-2.5 h-1 w-9 rounded-full bg-accent"
-        />
+        <DrawerHandle className="mt-2.5" />
         <p className="pb-2.5 pt-1 text-center font-mono text-[10px] uppercase tracking-wide text-muted-foreground">
           React
         </p>
@@ -425,8 +421,6 @@ function PickerSheet({
             </React.Fragment>
           ))}
         </div>
-      </div>
-    </div>,
-    document.body,
+    </BottomSheet>
   );
 }

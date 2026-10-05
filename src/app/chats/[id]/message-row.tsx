@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import { MESSAGE_BODY_TEXT, MESSAGE_META_TEXT, MESSAGE_SPEAKER_TEXT } from "@/components/message-type";
-import { createPortal } from "react-dom";
 import { useIsClient } from "usehooks-ts";
 import {
   CircleDot,
@@ -33,6 +32,7 @@ import { useLongPress } from "@/lib/hooks/use-long-press";
 import { formatRelativeTime } from "@/lib/relative-time";
 import type { Message } from "@/lib/chat/chat-message";
 import { cn } from "@/lib/utils";
+import { BottomSheet, DrawerHandle } from "@/components/ui/drawer";
 
 /** ‹ n / N › controls for cycling a reply's alternatives. onNext past the
  * newest alternative generates a fresh one. */
@@ -118,11 +118,11 @@ function HoverActionBar({
     // delay-300 / group-hover:delay-0: appears instantly, lingers on exit — the
     // bar sits flush with the row's bottom edge, so an instant fade made it
     // vanish the moment the pointer overshot into the gap between messages.
-    // has-[[data-state=open]]: the ⋯ menu portals out of the row, so hover and
+    // has-data-popup-open: the ⋯ menu portals out of the row, so hover and
     // focus-within both leave it; the open trigger keeps the bar up.
     <div
       data-testid="hover-action-bar"
-      className="flex items-center gap-0.5 rounded-9 border bg-card p-0.5 text-muted-foreground opacity-0 transition-opacity delay-300 focus-within:opacity-100 focus-within:delay-0 group-hover:opacity-100 group-hover:delay-0 has-[[data-state=open]]:opacity-100 has-[[data-state=open]]:delay-0 pointer-coarse:hidden"
+      className="flex items-center gap-0.5 rounded-9 border bg-card p-0.5 text-muted-foreground opacity-0 transition-opacity delay-300 focus-within:opacity-100 focus-within:delay-0 group-hover:opacity-100 group-hover:delay-0 has-data-popup-open:opacity-100 has-data-popup-open:delay-0 pointer-coarse:hidden"
     >
       {actions.onRegenerate ? (
         <button type="button" className={label} onClick={actions.onRegenerate} disabled={disabled}>
@@ -152,29 +152,31 @@ function HoverActionBar({
         </button>
       ) : null}
       <DropdownMenu modal={false}>
-        <DropdownMenuTrigger asChild>
-          <IconButton
-            aria-label="More actions"
-            title="More actions"
-            disabled={disabled}
-            className="h-6 w-6"
-            data-testid="message-overflow"
-          >
-            <MoreHorizontal className="h-3.5 w-3.5" />
-          </IconButton>
+        <DropdownMenuTrigger
+          render={
+            <IconButton
+              aria-label="More actions"
+              title="More actions"
+              disabled={disabled}
+              className="h-6 w-6"
+              data-testid="message-overflow"
+            />
+          }
+        >
+          <MoreHorizontal className="h-3.5 w-3.5" />
         </DropdownMenuTrigger>
         {/* ph-no-capture: the content portals past the room's replay block. */}
         <DropdownMenuContent align="start" className="ph-no-capture min-w-44">
-          <DropdownMenuItem onSelect={actions.onBeginEdit}>
+          <DropdownMenuItem onClick={actions.onBeginEdit}>
             <Pencil className="h-3.5 w-3.5" /> Edit
           </DropdownMenuItem>
           {actions.onRemember ? (
-            <DropdownMenuItem onSelect={actions.onRemember}>
+            <DropdownMenuItem onClick={actions.onRemember}>
               <CircleDot className="h-3.5 w-3.5" /> Remember
             </DropdownMenuItem>
           ) : null}
           <DropdownMenuItem
-            onSelect={actions.onToggleHidden}
+            onClick={actions.onToggleHidden}
             title={message.hidden ? undefined : "The model won't see this message"}
             data-testid="toggle-hidden"
           >
@@ -182,7 +184,7 @@ function HoverActionBar({
             {message.hidden ? "Show in story" : "Hide from story"}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem variant="destructive" onSelect={actions.onDeleteFrom}>
+          <DropdownMenuItem variant="destructive" onClick={actions.onDeleteFrom}>
             <Trash2 className="h-3.5 w-3.5" /> Delete from here
           </DropdownMenuItem>
         </DropdownMenuContent>
@@ -211,21 +213,16 @@ function ActionSheet({
     onClose();
     fn();
   };
-  return createPortal(
+  return (
     // ph-no-capture: portals past the chat room's replay block and shows message text.
-    <div className="ph-no-capture fixed inset-0 z-dialog" role="dialog" aria-modal="true" aria-label="Message actions">
-      {/* stopPropagation: a portal escapes the DOM tree but not the React tree,
-          so a backdrop click still bubbles to the message row that rendered it. */}
-      <div
-        className="absolute inset-0 bg-black/60"
-        onClick={(e) => {
-          e.stopPropagation();
-          onClose();
-        }}
-        aria-hidden
-      />
-      <div className="absolute inset-x-0 bottom-0 rounded-t-2xl border-t bg-card p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-xl">
-        <div className="mx-auto mb-1 mt-1 h-1 w-9 rounded-full bg-muted" aria-hidden />
+    <BottomSheet
+      open
+      onClose={onClose}
+      aria-label="Message actions"
+      backdropClassName="bg-black/60"
+      className="ph-no-capture rounded-t-2xl border-t bg-card p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-xl"
+    >
+        <DrawerHandle className="mb-1 mt-1 bg-muted" />
         {actions.onRegenerate ? (
           <button type="button" className={row} onClick={run(actions.onRegenerate)}>
             <RefreshCw className="h-4 w-4" /> Regenerate reply
@@ -269,9 +266,7 @@ function ActionSheet({
         >
           <Trash2 className="h-4 w-4" /> Delete from here
         </button>
-      </div>
-    </div>,
-    document.body
+    </BottomSheet>
   );
 }
 

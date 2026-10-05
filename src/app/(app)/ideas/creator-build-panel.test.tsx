@@ -387,8 +387,8 @@ describe("↻ reroll — one section only, old version restorable", () => {
     expect(mutateSpies.get(MEMBER_KEY)).toHaveBeenCalledWith(swapped, { revalidate: false });
 
     // The pre-reroll version sits under the section's ⋯.
-    // Radix menu: opens on keyDown in jsdom, items are menuitems.
-    fireEvent.keyDown(screen.getByRole("button", { name: "More for Personality" }), { key: "Enter" });
+    // The menu opens on click; items are menuitems.
+    fireEvent.click(screen.getByRole("button", { name: "More for Personality" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: /restore previous/i }));
     await waitFor(() => {
       const put = (apiSend.mock.calls as [string, string, FormData?][]).find(([m]) => m === "PUT");
@@ -422,7 +422,7 @@ describe("↻ reroll — one section only, old version restorable", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reroll Personality" }));
     expect(await screen.findByText("Still writing.")).toBeInTheDocument();
 
-    fireEvent.keyDown(screen.getByRole("button", { name: "More for Personality" }), { key: "Enter" });
+    fireEvent.click(screen.getByRole("button", { name: "More for Personality" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: /restore previous/i }));
     await waitFor(() => {
       const put = (apiSend.mock.calls as [string, string, FormData?][]).find(([m]) => m === "PUT");

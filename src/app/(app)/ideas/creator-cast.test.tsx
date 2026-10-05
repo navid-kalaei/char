@@ -747,9 +747,8 @@ describe("create directly — deal and build every card, no picking", () => {
   it("switching the mode remembers it, and the press follows the menu", async () => {
     wireAuto();
     render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
-    // Radix opens on pointerdown; keyboard Enter is the portable way in jsdom.
     const trigger = screen.getByRole("button", { name: /choose what this button does/i });
-    fireEvent.keyDown(trigger, { key: "Enter" });
+    fireEvent.click(trigger);
     fireEvent.click(await screen.findByRole("menuitemradio", { name: /create directly/i }));
     expect(apiSend).toHaveBeenCalledWith("PUT", "/api/settings", { creatorAutoBuild: true });
     expect(screen.getByRole("button", { name: /create 6 more/i })).toBeInTheDocument();

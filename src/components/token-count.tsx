@@ -9,7 +9,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { IconButton } from "@/components/ui/icon-button";
-import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
+import { Popover, PopoverContent } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { useLocalStorage } from "usehooks-ts";
 import { TOKENS_API, TOKENS_CONTEXT_API } from "@/lib/api-urls";
@@ -286,8 +286,8 @@ export function ContextReadout({
 /**
  * The context breakdown (prompt vs window, reply reserve, tokenizer). Opens
  * UPWARD from the composer — its parent must be `relative` (the anchor fills it).
- * On the shared Radix popover (audit A2/L5): Escape, outside click and focus
- * behave like every other in-room popover. Radix gives the content
+ * On the shared popover (audit A2/L5): Escape, outside click and focus
+ * behave like every other in-room popover. The primitive gives the content
  * role="dialog", which the room's Escape-exits-zen guard yields to.
  */
 export function ContextPopover({
@@ -300,23 +300,37 @@ export function ContextPopover({
   onClose: () => void;
 }) {
   const { data, failed } = ctx;
+  const anchor = useRef<HTMLSpanElement>(null);
   const windowTokens = data ? (data.modelContextLimit ?? data.budgetLimit) : 0;
   return (
-    <Popover open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
+    <Popover
+      open={open}
+      onOpenChange={(next, details) => {
+        if (next) return;
+        // The readout toggles itself; without this its press would close the
+        // popover and its click reopen it.
+        const target = details.event.target;
+        if (
+          details.reason === "outside-press" &&
+          target instanceof Element &&
+          target.closest('[data-testid="context-readout"]')
+        ) {
+          details.cancel();
+          return;
+        }
+        onClose();
+      }}
+    >
       {/* Two doors open it (the hint-line readout, the ⋯ row), so neither is
           the Trigger: it anchors to the composer box instead. */}
-      <PopoverAnchor aria-hidden className="pointer-events-none absolute inset-0" />
+      <span ref={anchor} aria-hidden className="pointer-events-none absolute inset-0" />
       <PopoverContent
+        anchor={anchor}
         data-testid="context-token-meter"
         aria-label="Context"
         side="top"
         align="end"
         sideOffset={8}
-        // The readout toggles itself; without this its pointerdown would close
-        // the popover and its click reopen it.
-        onInteractOutside={(e) => {
-          if (e.target instanceof Element && e.target.closest('[data-testid="context-readout"]')) e.preventDefault();
-        }}
         // ph-no-capture: the content portals to <body>, out of the room's block.
         className="ph-no-capture w-60 bg-card p-3 text-left text-xs text-card-foreground shadow-lg"
       >

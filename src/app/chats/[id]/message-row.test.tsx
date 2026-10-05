@@ -50,8 +50,7 @@ describe("reply row actions (audit T1)", () => {
     const bar = screen.getByTestId("hover-action-bar");
     expect(names(within(bar).getAllByRole("button"))).toEqual(["regenerate", "continue", "image", "More actions"]);
 
-    // Radix opens a menu on keydown/pointerdown, not click.
-    fireEvent.keyDown(within(bar).getByRole("button", { name: "More actions" }), { key: "Enter" });
+    fireEvent.click(within(bar).getByRole("button", { name: "More actions" }));
     const menu = await screen.findByRole("menu");
     expect(names(within(menu).getAllByRole("menuitem"))).toEqual([
       "Edit",

@@ -178,7 +178,7 @@ export function ChatsView({ rows, now }: Props) {
   );
 
   return (
-    <Tabs value={view} onValueChange={(v) => pickView(parseChatView(v))}>
+    <Tabs value={view} onValueChange={(v: unknown) => pickView(parseChatView(typeof v === "string" ? v : null))}>
       <ListPageHeader
         title="Chat history"
         summary={summary}

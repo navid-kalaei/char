@@ -32,6 +32,7 @@ import { signOut } from "@/lib/auth/client";
 import { withParam } from "@/lib/url-params";
 import { FAVORITES_PATH, GALLERY_PATH, INBOX_PATH, STORIES_PATH } from "@/lib/community/urls";
 import { Button } from "@/components/ui/button";
+import { BottomSheet, DrawerHandle } from "@/components/ui/drawer";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { BrandMark, DiscordIcon } from "@/components/brand-icons";
 import { SocialIconLink } from "@/components/social-links";
@@ -129,6 +130,13 @@ const CREATE_ITEMS: NavItem[] = [
   { href: IDEA_NEW_PATH, label: "New character", icon: VenetianMask },
   { href: STUDIO_ITEM.href, label: "New image", icon: Sparkles },
 ];
+
+/** The two bar sheets ("+" and More). The 20px top radius + grab handle is the
+ *  bottom-sheet shape ui/modal.tsx has, so every sheet reads as one thing. The
+ *  bottom pad is an inline style, not `pb-[calc(26px+env(…))]` — see the tab bar. */
+const SHEET_LAYER = "z-shell lg:hidden";
+const SHEET_POPUP = "rounded-t-20 border border-b-0 border-sidebar-border bg-card px-3.5 pt-2.5";
+const SHEET_PAD = { paddingBottom: "calc(26px + env(safe-area-inset-bottom))" };
 
 const TAB_CLASS =
   "flex min-h-11 flex-1 flex-col items-center justify-center gap-[3px] pb-1 pt-2 text-[10.5px] font-medium transition-colors";
@@ -1139,48 +1147,35 @@ export function AppNav({
       ) : null}
 
       {/* ── "+" bottom sheet — same shape as More below ─────────────────── */}
-      {variant === "full" && createOpen ? (
-        <div className="fixed inset-0 z-shell lg:hidden" role="dialog" aria-modal="true" aria-label="Create">
-          <button
-            type="button"
-            aria-label="Close menu"
-            onClick={() => setCreateOpen(false)}
-            className="absolute inset-0 h-full w-full cursor-default bg-black/50"
+      <BottomSheet
+        open={variant === "full" && createOpen}
+        onClose={() => setCreateOpen(false)}
+        aria-label="Create"
+        layerClassName={SHEET_LAYER}
+        style={SHEET_PAD}
+        className={SHEET_POPUP}
+      >
+        <DrawerHandle className="mb-3.5" />
+        {CREATE_ITEMS.map((item) => (
+          <SheetLink
+            key={item.href}
+            item={item}
+            active={false}
+            onNavigate={() => setCreateOpen(false)}
           />
-          <div
-            style={{ paddingBottom: "calc(26px + env(safe-area-inset-bottom))" }}
-            className="absolute inset-x-0 bottom-0 rounded-t-20 border border-b-0 border-sidebar-border bg-card px-3.5 pt-2.5"
-          >
-            <div className="mx-auto mb-3.5 h-1 w-9 rounded-full bg-accent" aria-hidden />
-            {CREATE_ITEMS.map((item) => (
-              <SheetLink
-                key={item.href}
-                item={item}
-                active={false}
-                onNavigate={() => setCreateOpen(false)}
-              />
-            ))}
-          </div>
-        </div>
-      ) : null}
+        ))}
+      </BottomSheet>
 
       {/* ── "More" bottom sheet ─────────────────────────────────────────── */}
-      {variant === "full" && moreOpen ? (
-        <div className="fixed inset-0 z-shell lg:hidden" role="dialog" aria-modal="true" aria-label="More">
-          <button
-            type="button"
-            aria-label="Close menu"
-            onClick={() => setMoreOpen(false)}
-            className="absolute inset-0 h-full w-full cursor-default bg-black/50"
-          />
-          <div
-            // Inline, not `pb-[calc(26px+env(…))]` — see the tab bar above.
-            style={{ paddingBottom: "calc(26px + env(safe-area-inset-bottom))" }}
-            // 20px top radius + grab handle: the same bottom-sheet shape
-            // ui/modal.tsx took in step 1.5, so every sheet reads as one thing.
-            className="absolute inset-x-0 bottom-0 rounded-t-20 border border-b-0 border-sidebar-border bg-card px-3.5 pt-2.5"
-          >
-            <div className="mx-auto mb-3.5 h-1 w-9 rounded-full bg-accent" aria-hidden />
+      <BottomSheet
+        open={variant === "full" && moreOpen}
+        onClose={() => setMoreOpen(false)}
+        aria-label="More"
+        layerClassName={SHEET_LAYER}
+        style={SHEET_PAD}
+        className={SHEET_POPUP}
+      >
+            <DrawerHandle className="mb-3.5" />
             {/* Mobile has no sidebar and the bottom bar's three destination tabs
                 are fixed, so the sheet is where the browse entries live —
                 without this Gallery and Favorites would be unreachable from the
@@ -1292,9 +1287,7 @@ export function AppNav({
             </button>
               </>
             )}
-          </div>
-        </div>
-      ) : null}
+      </BottomSheet>
     </div>
   );
 }

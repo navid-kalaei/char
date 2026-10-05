@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { characterEditorUrl, chatUrl } from "@/lib/app-urls";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -45,7 +45,7 @@ const hint = "block text-xs text-muted-foreground";
  * Share (Publish chat… / View public page + Manage story… / the removed note).
  *
  * Rename and Reply length open small `Modal`s rather than inline panes inside
- * the menu: a `role="menu"` may only own menu items, and Radix's typeahead
+ * the menu: a `role="menu"` may only own menu items, and the menu's typeahead
  * would swallow keystrokes typed into a text field living in it. Delete goes
  * through `ConfirmDialog` (audit A3).
  *
@@ -126,6 +126,16 @@ export function ChatMenu({
   function queue(fn: () => void) {
     afterClose.current = fn;
   }
+  // Base UI returns focus to ⋯ in a MICROTASK after the menu unmounts, so the
+  // queued action runs one macrotask later: opened any sooner, a dialog would
+  // take focus and then lose it straight back to ⋯.
+  const afterCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (afterCloseTimer.current) clearTimeout(afterCloseTimer.current);
+    },
+    [],
+  );
 
   function openDialog(which: "rename" | "length" | "delete") {
     setError(null);
@@ -221,28 +231,33 @@ export function ChatMenu({
           setOpen(next);
           if (next) setError(null);
         }}
+        // The queued action runs once the menu has fully closed and handed
+        // focus back to ⋯ — so a dialog it opens records ⋯ as its restore target.
+        onOpenChangeComplete={(next) => {
+          if (next) return;
+          const fn = afterClose.current;
+          afterClose.current = null;
+          if (fn) afterCloseTimer.current = setTimeout(fn, 0);
+        }}
       >
-        <DropdownMenuTrigger asChild>
-          <IconButton
-            variant={scrim ? "scrim" : "header"}
-            disabled={busy}
-            aria-label="Chat menu"
-            title="Chat menu"
-          >
-            <MoreHorizontal className="h-4 w-4" aria-hidden />
-          </IconButton>
+        <DropdownMenuTrigger
+          render={
+            <IconButton
+              variant={scrim ? "scrim" : "header"}
+              disabled={busy}
+              aria-label="Chat menu"
+              title="Chat menu"
+            />
+          }
+        >
+          <MoreHorizontal className="h-4 w-4" aria-hidden />
         </DropdownMenuTrigger>
         <DropdownMenuContent
           align="end"
           // ph-no-capture: the menu portals to <body>, escaping the room's block.
           className="ph-no-capture w-72"
-          onCloseAutoFocus={() => {
-            const fn = afterClose.current;
-            afterClose.current = null;
-            fn?.();
-          }}
         >
-          <DropdownMenuItem data-attr="chat:zen" className="block" onSelect={() => queue(onZen)}>
+          <DropdownMenuItem data-attr="chat:zen" className="block" onClick={() => queue(onZen)}>
             Zen mode
             <span className={hint}>
               {`Just the conversation — ${ZEN_SHORTCUT_LABEL} or Esc to leave`}
@@ -252,10 +267,10 @@ export function ChatMenu({
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
             <DropdownMenuLabel>This chat</DropdownMenuLabel>
-            <DropdownMenuItem onSelect={() => queue(() => openDialog("rename"))}>
+            <DropdownMenuItem onClick={() => queue(() => openDialog("rename"))}>
               Rename…
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => queue(() => openDialog("length"))}>
+            <DropdownMenuItem onClick={() => queue(() => openDialog("length"))}>
               <span className="min-w-0 flex-1">Reply length…</span>
               <span className="max-w-[45%] truncate text-xs text-muted-foreground">
                 {override === null
@@ -263,22 +278,20 @@ export function ChatMenu({
                   : `This chat · ${replyLengthLabel(override)}`}
               </span>
             </DropdownMenuItem>
-            <DropdownMenuItem data-attr="chat:context" onSelect={() => queue(onOpenContext)}>
+            <DropdownMenuItem data-attr="chat:context" onClick={() => queue(onOpenContext)}>
               Context…
             </DropdownMenuItem>
             <DropdownMenuItem
               className="block"
               disabled={busy}
-              onSelect={(e) => {
-                // Stay open while the export downloads, so a failure shows here.
-                e.preventDefault();
-                void downloadChat();
-              }}
+              // Stay open while the export downloads, so a failure shows here.
+              closeOnClick={false}
+              onClick={() => void downloadChat()}
             >
               {busy ? "Downloading…" : "Download chat (.jsonl)"}
               <span className={hint}>SillyTavern-compatible</span>
             </DropdownMenuItem>
-            <DropdownMenuItem variant="destructive" onSelect={() => queue(() => openDialog("delete"))}>
+            <DropdownMenuItem variant="destructive" onClick={() => queue(() => openDialog("delete"))}>
               Delete chat…
             </DropdownMenuItem>
           </DropdownMenuGroup>
@@ -286,15 +299,15 @@ export function ChatMenu({
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
             <DropdownMenuLabel>Character</DropdownMenuLabel>
-            <DropdownMenuItem data-attr="chat:about" onSelect={() => queue(onOpenSheet)}>
+            <DropdownMenuItem data-attr="chat:about" onClick={() => queue(onOpenSheet)}>
               {`About ${characterName}`}
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => router.push(characterEditorUrl(characterRef))}>
+            <DropdownMenuItem onClick={() => router.push(characterEditorUrl(characterRef))}>
               Edit character
             </DropdownMenuItem>
             {/* The model name on its own hint line, like the other two-line
                 rows: beside the label it truncated at 18rem ("DeepSeek: Dee…"). */}
-            <DropdownMenuItem className="block" onSelect={() => queue(onOpenConnection)}>
+            <DropdownMenuItem className="block" onClick={() => queue(onOpenConnection)}>
               Connection & model…
               <span title={currentModelName} className={`${hint} truncate`}>
                 {currentModelName}
@@ -309,7 +322,7 @@ export function ChatMenu({
               <DropdownMenuItem
                 className="block"
                 disabled={publishBlocked !== null}
-                onSelect={() => queue(onOpenPublish)}
+                onClick={() => queue(onOpenPublish)}
               >
                 ↗ Publish chat…
                 <span className={hint}>
@@ -318,10 +331,10 @@ export function ChatMenu({
               </DropdownMenuItem>
             ) : !published.removed ? (
               <>
-                <DropdownMenuItem onSelect={() => router.push(published.url)}>
+                <DropdownMenuItem onClick={() => router.push(published.url)}>
                   View public page ↗
                 </DropdownMenuItem>
-                <DropdownMenuItem className="block" onSelect={() => queue(onOpenManage)}>
+                <DropdownMenuItem className="block" onClick={() => queue(onOpenManage)}>
                   Manage story…
                   <span className={hint}>Edit title/description · delete</span>
                 </DropdownMenuItem>

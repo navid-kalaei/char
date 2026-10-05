@@ -475,7 +475,7 @@ describe("create directly — the cast page's same mode menu", () => {
     wire([card("s1", "Maren")]);
     apiSend.mockResolvedValue(undefined);
     render(<CreatorSuggestions ideaRef={IDEA_REF} userName="Nav" autoBuild={false} />);
-    fireEvent.keyDown(screen.getByRole("button", { name: /choose what this button does/i }), { key: "Enter" });
+    fireEvent.click(screen.getByRole("button", { name: /choose what this button does/i }));
     fireEvent.click(await screen.findByRole("menuitemradio", { name: /create directly/i }));
     expect(apiSend).toHaveBeenCalledWith("PUT", SETTINGS_API, { creatorAutoBuild: true });
     expect(screen.getByRole("button", { name: /^create 6 more/i })).toBeInTheDocument();

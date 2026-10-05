@@ -225,7 +225,7 @@ describe("Create directly — the mode menu's other press", () => {
     apiSend.mockResolvedValue({});
     render(<CreatorSpark editRef={null} autoBuild={false} />);
     const trigger = screen.getByRole("button", { name: /choose what this button does/i });
-    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+    fireEvent.click(trigger);
     fireEvent.click(await screen.findByRole("menuitemradio", { name: /create directly/i }));
     expect(createDirectly()).toBeInTheDocument();
     expect(apiSend).toHaveBeenCalledWith("PUT", SETTINGS_API, { creatorAutoBuild: true });

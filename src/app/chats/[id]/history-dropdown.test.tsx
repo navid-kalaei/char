@@ -46,9 +46,8 @@ function renderChip(variant: "chip" | "scrim" = "chip") {
   render(<HistoryDropdown characterRef="chr1" chats={chats} variant={variant} />);
 }
 
-// Radix opens a menu on keydown/pointerdown, not click.
 const openHistory = () =>
-  fireEvent.keyDown(screen.getByTestId("history-dropdown-trigger"), { key: "Enter" });
+  fireEvent.click(screen.getByTestId("history-dropdown-trigger"));
 
 // By test id: an open modal menu aria-hides everything outside it.
 const plus = () => screen.getByTestId("history-new-chat");

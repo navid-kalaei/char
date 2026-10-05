@@ -85,7 +85,7 @@ export function SectionChrome({
 }) {
   // Mounted for the whole `done` phase and made INERT (aria-disabled) while a
   // save/reroll runs — never unmounted: "restore" flips `saving` in the same
-  // tick Radix hands focus back to ⋯, and an unmounted (or `disabled`) trigger
+  // tick the menu hands focus back to ⋯, and an unmounted (or `disabled`) trigger
   // drops that focus on <body> (audit S6/S8 leftover).
   const inert = !canEdit || busy;
   // …but only once they have been usable: during the FIRST build the pipeline
@@ -117,7 +117,7 @@ export function SectionChrome({
         <span
           ref={controls}
           className={cn(
-            "ml-auto flex items-center gap-1.5 opacity-0 transition-opacity focus-within:opacity-100 has-data-[state=open]:opacity-100",
+            "ml-auto flex items-center gap-1.5 opacity-0 transition-opacity focus-within:opacity-100 has-data-popup-open:opacity-100",
             inert ? "focus-within:opacity-50" : "group-hover:opacity-100 pointer-coarse:opacity-100",
           )}
         >
@@ -143,14 +143,14 @@ export function SectionChrome({
           </IconButton>
           {hasRestore ? (
             <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <IconButton aria-label={`More for ${title}`} className={ICO_CLASS}>
-                  <MoreHorizontal className="h-3 w-3" />
-                </IconButton>
+              <DropdownMenuTrigger
+                render={<IconButton aria-label={`More for ${title}`} className={ICO_CLASS} />}
+              >
+                <MoreHorizontal className="h-3 w-3" />
               </DropdownMenuTrigger>
               {/* Portalled to <body>, so it re-declares ph-no-capture. */}
               <DropdownMenuContent align="end" className="ph-no-capture min-w-0">
-                <DropdownMenuItem className="text-[11.5px]" disabled={inert} onSelect={act(onRestore)}>
+                <DropdownMenuItem className="text-[11.5px]" disabled={inert} onClick={act(onRestore)}>
                   <Undo2 className="h-3 w-3" /> {restoreLabel}
                 </DropdownMenuItem>
               </DropdownMenuContent>

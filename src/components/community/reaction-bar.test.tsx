@@ -197,8 +197,10 @@ describe("ReactionBar picker inside a modal overlay", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add a reaction" }));
     const sheet = screen.getByRole("dialog", { name: "React" });
     // The ladder token, never a bare z literal — above the z-overlay route sheet.
-    expect(sheet.className).toContain("z-dialog");
-    expect(sheet.className).not.toMatch(/\bz-\d/);
+    // (It lives on the drawer's viewport, the fixed layer that holds the sheet.)
+    const layer = sheet.closest("[data-slot=drawer-viewport]");
+    expect(layer?.className).toContain("z-dialog");
+    expect(layer?.className).not.toMatch(/\bz-\d/);
 
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: "React" })).toBeNull();

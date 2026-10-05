@@ -28,7 +28,7 @@ const personas: PersonaRef[] = [
 function openPicker() {
   const onSwitched = vi.fn();
   render(<PersonaPicker personas={personas} activeId="p1" onSwitched={onSwitched} />);
-  fireEvent.keyDown(screen.getByRole("button", { name: /switch persona/ }), { key: "Enter" });
+  fireEvent.click(screen.getByRole("button", { name: /switch persona/ }));
   return onSwitched;
 }
 

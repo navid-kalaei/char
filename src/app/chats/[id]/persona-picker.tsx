@@ -11,6 +11,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLinkItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
@@ -113,15 +114,15 @@ export function PersonaPicker({
     >
       {/* Avatar-only: one icon-button among the header's five (audit H4). The
           name lives in the label/tooltip and the composer hint line. */}
-      <DropdownMenuTrigger asChild>
-        <IconButton variant={scrim ? "scrim" : "header"} aria-label={label} title={label}>
-          <Avatar className="h-6 w-6">
-            {active?.avatarPath ? <AvatarImage src={active.avatarPath} alt="" /> : null}
-            <AvatarFallback className="text-[9px] font-semibold">
-              {(active?.name ?? "You").slice(0, 2).toUpperCase()}
-            </AvatarFallback>
-          </Avatar>
-        </IconButton>
+      <DropdownMenuTrigger
+        render={<IconButton variant={scrim ? "scrim" : "header"} aria-label={label} title={label} />}
+      >
+        <Avatar className="h-6 w-6">
+          {active?.avatarPath ? <AvatarImage src={active.avatarPath} alt="" /> : null}
+          <AvatarFallback className="text-[9px] font-semibold">
+            {(active?.name ?? "You").slice(0, 2).toUpperCase()}
+          </AvatarFallback>
+        </Avatar>
       </DropdownMenuTrigger>
       {/* ph-no-capture: portaled to <body>, outside the room's block. */}
       <DropdownMenuContent align="end" className="ph-no-capture w-56">
@@ -131,10 +132,8 @@ export function PersonaPicker({
             disabled={pending}
             aria-current={p.id === activeId ? "true" : undefined}
             // Stay open while the switch is in flight, so a failure shows here.
-            onSelect={(e) => {
-              e.preventDefault();
-              void change(p.id);
-            }}
+            closeOnClick={false}
+            onClick={() => void change(p.id)}
             className={cn(p.id === activeId ? "bg-accent" : "text-muted-foreground")}
           >
             <Avatar className="h-6 w-6">
@@ -153,18 +152,16 @@ export function PersonaPicker({
         {activeId ? (
           <DropdownMenuItem
             disabled={pending}
-            onSelect={(e) => {
-              e.preventDefault();
-              void change(null);
-            }}
+            closeOnClick={false}
+            onClick={() => void change(null)}
             className="text-muted-foreground"
           >
             No persona
           </DropdownMenuItem>
         ) : null}
-        <DropdownMenuItem asChild className="text-primary">
-          <Link href="/personas/new">+ New persona</Link>
-        </DropdownMenuItem>
+        <DropdownMenuLinkItem render={<Link href="/personas/new" />} className="text-primary">
+          + New persona
+        </DropdownMenuLinkItem>
         {error ? (
           <p className="px-2.5 pb-1 text-xs text-destructive" role="alert">
             {error}

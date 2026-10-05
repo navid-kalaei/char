@@ -116,7 +116,7 @@ describe("create directly off a row", () => {
     apiSend.mockResolvedValue(undefined);
     render(<IdeasIndex userName="Nav" autoBuild={false} />);
     const [trigger] = screen.getAllByRole("button", { name: /choose what this button does/i });
-    fireEvent.keyDown(trigger as HTMLElement, { key: "Enter" });
+    fireEvent.click(trigger as HTMLElement);
     fireEvent.click(await screen.findByRole("menuitemradio", { name: /create directly/i }));
     expect(apiSend).toHaveBeenCalledWith("PUT", "/api/settings", { creatorAutoBuild: true });
     expect(screen.getAllByRole("button", { name: /^create 4 more/i })).toHaveLength(2);

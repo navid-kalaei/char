@@ -158,8 +158,7 @@ describe("the right-hand slot holds the character sheet (audit S2)", () => {
     fireEvent.click(await waitFor(() => first(`${NAME} — view character sheet`)));
     await waitFor(() => expect(sheet()).toBeInTheDocument());
 
-    // Radix opens a menu on pointerdown/keydown, not click.
-    fireEvent.keyDown(first("Chat menu"), { key: "Enter" });
+    fireEvent.click(first("Chat menu"));
     const row = document.querySelector<HTMLElement>('[data-attr="chat:about"]');
     expect(row).toHaveTextContent(`About ${NAME}`);
     if (row) fireEvent.click(row);

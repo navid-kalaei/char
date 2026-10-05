@@ -60,8 +60,7 @@ const ROWS: ChatRow[] = [
 ];
 
 const tab = (name: RegExp) => screen.getByRole("tab", { name });
-// Radix tabs activate on mousedown, not click.
-const pick = (name: RegExp) => fireEvent.mouseDown(tab(name), { button: 0, ctrlKey: false });
+const pick = (name: RegExp) => fireEvent.click(tab(name));
 const titles = () => screen.queryAllByText(/^Title /).map((el) => el.textContent);
 
 function mount() {

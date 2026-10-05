@@ -1,7 +1,7 @@
 // The chat ⋯ menu. Pinned here:
 // - N1: Zen first, then three labelled groups with exactly their rows.
 // - N2: the Connection & model hint is the display name it is handed, never an id.
-// - A2: the shared Radix DropdownMenu — keyboard opens it, arrows move, Escape
+// - A2: the shared DropdownMenu (Base UI) — keyboard opens it, arrows move, Escape
 //   closes and returns focus to the trigger.
 // - A3: Delete goes through ConfirmDialog (never window.confirm), keeps the
 //   published-story warning, and Cancel deletes nothing.
@@ -64,8 +64,7 @@ function open(
       onOpenSheet={onOpenSheet}
     />
   );
-  // Radix opens on keydown/pointerdown — the keyboard path is the one to pin.
-  fireEvent.keyDown(screen.getByRole("button", { name: "Chat menu" }), { key: "Enter" });
+  fireEvent.click(screen.getByRole("button", { name: "Chat menu" }));
 }
 
 const item = (name: string | RegExp) => screen.getByRole("menuitem", { name });
@@ -80,7 +79,7 @@ describe("grouping (audit N1)", () => {
   it("Zen first, then This chat · Character · Share with exactly their rows", () => {
     open();
     const menu = screen.getByRole("menu");
-    // Radix portals the content to <body>, out of the room's replay block.
+    // The menu portals its content to <body>, out of the room's replay block.
     expect(menu).toHaveClass("ph-no-capture");
     const items = within(menu).getAllByRole("menuitem");
     expect(items[0]).toHaveAttribute("data-attr", "chat:zen");
@@ -142,7 +141,7 @@ describe("keyboard (audit A2)", () => {
     const menu = screen.getByRole("menu");
     const items = within(menu).getAllByRole("menuitem");
     await waitFor(() => expect(document.activeElement).toBe(items[0]));
-    // Radix roving focus moves on a timer, hence waitFor.
+    // Roving focus moves on a timer, hence waitFor.
     fireEvent.keyDown(document.activeElement ?? menu, { key: "ArrowDown" });
     await waitFor(() => expect(document.activeElement).toBe(items[1]));
     fireEvent.keyDown(document.activeElement ?? menu, { key: "Escape" });

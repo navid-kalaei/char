@@ -1,7 +1,6 @@
-// The section chrome's ⋯ "restore previous" menu (audit §4): the shared Radix
-// ui/dropdown-menu, not a hand-rolled popover. Radix opens on keyDown/pointerdown
-// (jsdom doesn't synthesize those from click), and its close-focus-return runs
-// on a timer — hence keyDown + waitFor.
+// The section chrome's ⋯ "restore previous" menu (audit §4): the shared
+// ui/dropdown-menu (Base UI), not a hand-rolled popover. Its close-focus-return
+// runs on a timer — hence waitFor.
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -28,7 +27,7 @@ describe("the restore-previous menu", () => {
   it("opens on keyDown and restores the previous version", async () => {
     const { onRestore, trigger } = renderChrome();
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-    fireEvent.keyDown(trigger, { key: "Enter" });
+    fireEvent.click(trigger);
     const menu = await screen.findByRole("menu");
     // Portalled out of the card — it must carry its own replay mask.
     expect(menu).toHaveClass("ph-no-capture");
@@ -39,7 +38,7 @@ describe("the restore-previous menu", () => {
 
   it("closes on Escape without restoring, and returns focus to the trigger", async () => {
     const { onRestore, trigger } = renderChrome();
-    fireEvent.keyDown(trigger, { key: "Enter" });
+    fireEvent.click(trigger);
     const menu = await screen.findByRole("menu");
     fireEvent.keyDown(menu, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());

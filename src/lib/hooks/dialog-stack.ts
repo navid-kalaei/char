@@ -19,10 +19,13 @@ import * as React from "react";
  * - Escape goes to the TOP entry only (modal or not).
  * - Tab goes to the topmost entry that TRAPS (i.e. the topmost modal); a
  *   non-modal popover above a modal leaves Tab to the modal beneath it.
- * - A keydown that arrived `defaultPrevented` is ignored: Radix's
- *   DismissableLayer handles Escape in the capture phase and prevents default
- *   before dismissing, and its Menu prevents Tab on the element — so a Radix
- *   menu/popover is implicitly the top layer without registering.
+ * - A keydown that arrived `defaultPrevented` is ignored: whoever prevented
+ *   it has handled it.
+ * - A Base UI menu/popover (`ui/dropdown-menu`, `ui/popover`) REGISTERS as a
+ *   non-modal layer while open, with a no-op Escape: it closes itself, and the
+ *   layer only stops that Escape from also closing the dialog beneath it. A
+ *   drawer (`ui/drawer`) does the opposite — it cancels Base UI's own Escape
+ *   and closes through its caller's layer here.
  * - The body scroll lock is a refcount over MODAL entries: taken by the first,
  *   the ORIGINAL overflow restored by the last — correct in any unmount order
  *   (per-hook save/restore was only right when closes were strictly LIFO, and

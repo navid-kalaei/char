@@ -31,7 +31,7 @@ import { useDialogLayer } from "@/lib/hooks/dialog-stack";
  * the user); the trap and the scroll lock stay on, because a busy dialog is
  * still the thing that owns the keyboard.
  *
- * For a MENU use `ui/dropdown-menu` (Radix: Escape, outside click, roving
+ * For a MENU use `ui/dropdown-menu` (Base UI: Escape, outside click, roving
  * arrow keys and focus containment built in — audit A2). For a non-modal
  * popover that isn't a menu, `useEscapeToClose` is the lighter option.
  */
