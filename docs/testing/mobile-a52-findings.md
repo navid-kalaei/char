@@ -1071,3 +1071,120 @@ assertions updated to the new control's name), typecheck, lint, guards pass.
 **Found, not changed.** On a PHONE the public character page does not use
 this component at all: its picture is a full-bleed banner (a plain image in
 `character-profile.tsx`) with no way to enlarge it — neither tap nor button.
+
+---
+
+## M-15 — Image viewer: tiny counter, no sign of more images, no slide animation
+
+**Status:** fixed 2026-10-05 — owner chose option B (shadcn Carousel)
+
+**Report.** In the full-size viewer the number indicator is awkward,
+misaligned and small; nothing says there are other images to swipe to; and
+swapping images has no animation.
+
+**Verified** in `src/components/ui/image-lightbox.tsx` — the ONE viewer used
+by the cast card, the character page, the chat gallery, chat image mode and
+both studio surfaces (five of them page through several images).
+
+1. **Counter.** `"3 / 44"` in 11.5px, 70%-white text pinned to the top-left
+   corner (`left-4 top-[18px]`). The close button opposite is a 40px circle
+   at `top-4`, so their centres are ~9px apart vertically.
+2. **No sign of more.** The ‹ › arrows are `pointer-coarse:hidden` — removed
+   on touch, where swiping is the only way to page. No dots, no thumbnails,
+   no neighbouring image peeking in. The tiny counter is the only clue.
+3. **No animation.** A swipe drags the current image with the finger, then
+   the `src` simply swaps. Nothing slides in or out.
+
+**Root cause.** The viewer was built as "one image, zoomable"; paging was
+added as keyboard/arrow navigation for desktop, with a swipe threshold bolted
+on for touch — never a real carousel.
+
+**Is there something ready-made?**
+
+- **shadcn Carousel** (built on Embla Carousel, maintained — 8.6.0, Aug
+  2026) is the closest: real finger-following slides, snap animation, an API
+  for the current index. It is a carousel, not a viewer: no pinch-zoom, no
+  swipe-down-to-close — both of which this viewer has and would have to keep
+  working alongside it.
+- **shadcn has no lightbox.** Purpose-built ones exist
+  (`yet-another-react-lightbox` 3.32, maintained; PhotoSwipe) with zoom,
+  swipe, counter and thumbnails included, but adopting one replaces this
+  viewer in eight call sites and brings its own look and dialog behaviour.
+
+**Options.**
+
+- **A — fix the three things in the existing viewer (hand-crafted, small).**
+  A centred, larger counter pill level with the close button; the ‹ › arrows
+  shown on touch too (faint, at the edges) so "there are more" is visible; a
+  directional slide+fade when the image changes. ~40 lines in the one shared
+  file; every surface gets it. Not a true carousel — the next image does not
+  follow the finger in.
+- **B — put the image track on shadcn Carousel (Embla).** The native feel:
+  neighbouring images slide with the finger and snap. Pinch-zoom and
+  swipe-down-to-close stay custom and must be reconciled with Embla's drag
+  (drag off while zoomed). A real piece of work with gesture edge cases that
+  need a real phone to judge.
+- **C — replace the viewer with a lightbox library.** Most features for the
+  least custom code, at the price of restyling and re-wiring eight call
+  sites.
+
+**Shipped (B).**
+
+- **`src/components/ui/carousel.tsx`** — shadcn's Carousel (Embla), trimmed to
+  the sliding track. New dependency: `embla-carousel-react`.
+- **`src/components/ui/image-lightbox.tsx`** — the viewer's images are now a
+  carousel: they follow the finger and snap, the neighbours are mounted so
+  the next image is already loaded, and only current ±1 are (a 44-image set
+  mounts 3 images, not 44).
+  - Counter: a 14px pill, centred, the same 40px height and line as ✕.
+  - Dots under the image for sets of up to 10; larger sets rely on the pill.
+  - Double-tap toggles a 2.5× zoom; pinch and pan as before. While zoomed the
+    carousel stands down, so a sideways drag pans instead of paging.
+  - Swipe down still closes; the backdrop now thins as the image is dragged.
+  - Mouse: ‹ › arrows and ← → keys as before; Escape, focus trap and scroll
+    lock are still `useDialogChrome`'s.
+- **API:** `nav` is now `{ index, urls, onSelect }` (it was
+  `{ index, count, onPrev, onNext }` and the viewer only ever knew the
+  current URL). All five paging call sites updated: cast card / character
+  page (`character-portrait`), chat gallery, chat image mode, both studio
+  viewers.
+- **`vitest.setup.ts`** — inert `ResizeObserver` / `IntersectionObserver`
+  stand-ins (jsdom has neither; Embla constructs both).
+
+**Two defects caught in the browser before hand-off.**
+
+1. On desktop the image drew inside a full-width frame (its ring hugged the
+   slide, not the picture) — the image now caps itself by viewport height.
+2. On every open the carousel scrolled through the set from image 1 to the
+   current one (~1 s): the viewer component stays mounted while closed, so
+   its "start here" index was stale. The view now mounts with the open and
+   starts on the right image at once.
+
+**Checked with simulated touch at 412px (cast page):** opens on the current
+image immediately; a left swipe pages 3/5 → 4/5 and a right swipe back, with
+the track following mid-swipe; counter centred and level with ✕; 5 dots for
+the 5-image set, none for the 44-image set; double-tap zooms to 2.5× and back;
+a sideways drag while zoomed pans and does not page; a 50px pull-down springs
+back, a 220px pull closes and releases the scroll lock. **Desktop 1280px:**
+arrows, ← key, a dot and Escape all work; the picture is framed tightly.
+Full unit suite (1,707), typecheck, lint, guards pass.
+
+**Not checked.** Real fingers — pinch-zoom in particular cannot be simulated
+here, nor the feel of the snap. The chat gallery, chat image mode and the two
+studio viewers were updated and type-check and pass their tests, but were not
+opened in a browser.
+
+**M-15 scope check (2026-10-05) — "are the other places fixed too?"**
+
+- **Fixed (they are the one shared viewer):** cast card, public character
+  page's picture, My characters' corner zoom, chat gallery, chat image mode,
+  the chat character sheet, both studio viewers, the form image studio.
+- **NOT fixed — two viewers that are a different thing:** the public image
+  page (`/i/<id>`, reached from Gallery) and the private image viewer
+  (`/images/<ref>`, reached from My images). They are PAGES, not this popup:
+  every picture is its own URL, rendered on the server
+  (`components/community/lightbox-stage.tsx`, `lightbox-touch.tsx`). A swipe
+  there navigates to the next picture's URL, so there is no slide animation
+  and the next picture does not follow the finger; their counter is already a
+  centred pill, but 10px. Giving them the same carousel means a client-side
+  track that keeps the URL in sync — a separate piece of work.
