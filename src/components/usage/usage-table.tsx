@@ -23,6 +23,10 @@ import {
 import { USAGE_PAGE_SIZE, UsageResultSchema } from "@/lib/validators";
 import type { AdminUserOption } from "@/app/(app)/admin/billing/page";
 
+/** Why a cost wears "≈" — the table's hover `title`, the phone card's line and
+ *  the touch footnote all say the same thing. */
+const ROUGH_COST_NOTE = "Model not in price table — rough estimate";
+
 export interface UsageTableProps {
   /** "admin" adds the User column + user filter; "user" shows character/chat labels. */
   mode: "user" | "admin";
@@ -414,6 +418,10 @@ export function UsageTable(props: UsageTableProps) {
                   </dd>
                 </div>
               </dl>
+              {/* The card has no hover, so the "≈" says why in words. */}
+              {!r.priceKnown && (
+                <p className="mt-1.5 text-xs text-muted-foreground">≈ {ROUGH_COST_NOTE}</p>
+              )}
             </li>
           );
         })}
@@ -482,7 +490,7 @@ export function UsageTable(props: UsageTableProps) {
                       {numFmt.format(r.promptTokens)} · {numFmt.format(r.completionTokens)}
                     </div>
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums" title={r.priceKnown ? undefined : "Model not in price table — rough estimate"}>
+                  <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums" title={r.priceKnown ? undefined : ROUGH_COST_NOTE}>
                     {fmtUsd(r.costUsd)}
                     {!r.priceKnown && <span className="ml-0.5 text-muted-foreground">≈</span>}
                   </td>
@@ -491,6 +499,14 @@ export function UsageTable(props: UsageTableProps) {
             })}
           </tbody>
         </table>
+        {/* The cell's `title` never shows on a touch screen wide enough for the
+            table (a tablet), so it gets the note once, inside the table's box
+            (a sibling would pick up the parent's space-y margin on desktop). */}
+        {rows.some((r) => !r.priceKnown) && (
+          <p className="hidden border-t px-3 py-2 text-xs text-muted-foreground pointer-coarse:block">
+            ≈ {ROUGH_COST_NOTE}
+          </p>
+        )}
       </div>
 
       {/* Empty / loading state. Rule 13: a failed load already shows its

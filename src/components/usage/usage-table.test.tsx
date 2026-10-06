@@ -38,4 +38,38 @@ describe("UsageTable load states", () => {
     expect(screen.getByText(EMPTY)).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
   });
+
+  // The card layout (<lg) has no hover, so the "≈" must say why in words — the
+  // table's `title` never reaches a phone.
+  it("a card with an unpriced model explains its ≈; a priced one does not", () => {
+    const row = (id: string, priceKnown: boolean) => ({
+      id,
+      createdAt: "2026-10-06T10:00:00.000Z",
+      userId: "u1",
+      kind: "chat",
+      provider: "char",
+      model: "m",
+      characterId: null,
+      characterName: null,
+      chatId: null,
+      promptTokens: 1,
+      completionTokens: 1,
+      totalTokens: 2,
+      costUsd: 0.001,
+      priceKnown,
+    });
+    response = {
+      data: {
+        rows: [row("a", false), row("b", true)],
+        total: 2,
+        limit: 50,
+        offset: 0,
+        totals: { requests: 2, tokens: 4, costUsd: 0.002 },
+      },
+    };
+    mount();
+    const cards = screen.getAllByRole("listitem");
+    expect(cards[0]).toHaveTextContent("≈ Model not in price table — rough estimate");
+    expect(cards[1]).not.toHaveTextContent("price table");
+  });
 });
