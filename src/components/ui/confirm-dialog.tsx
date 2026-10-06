@@ -48,6 +48,20 @@ export function ConfirmDialog({
   const cardRef = useDialogChrome<HTMLDivElement>(open, onCancel, { locked: busy });
   const titleId = React.useId();
 
+  // `busy` disables both buttons, and a disabled button drops focus to <body>.
+  // When the action fails the dialog stays open with its reason, so put focus
+  // back on the confirm button — it is the retry. (On success the caller closes
+  // the dialog and useDialogChrome restores focus to the trigger.)
+  const confirmRef = React.useRef<HTMLButtonElement>(null);
+  const wasBusy = React.useRef(busy);
+  React.useEffect(() => {
+    if (wasBusy.current && !busy && open) {
+      const btn = confirmRef.current;
+      if (btn && !btn.closest("[role=dialog]")?.contains(document.activeElement)) btn.focus();
+    }
+    wasBusy.current = busy;
+  }, [busy, open]);
+
   if (!mounted || !open) return null;
 
   return createPortal(
@@ -83,15 +97,19 @@ export function ConfirmDialog({
           <div className="mt-2 text-sm text-muted-foreground">{description}</div>
         ) : null}
         {children ? <div className="mt-4">{children}</div> : null}
+        {/* pointer-coarse:min-h-11: these are standalone buttons, so on a phone
+            they get the full 44px target (they were 40px). Mouse is unchanged. */}
         <div className="mt-6 flex items-center justify-end gap-3">
-          <Button type="button" variant="ghost" onClick={onCancel} disabled={busy}>
+          <Button type="button" variant="ghost" onClick={onCancel} disabled={busy} className="pointer-coarse:min-h-11">
             {cancelLabel}
           </Button>
           <Button
+            ref={confirmRef}
             type="button"
             onClick={onConfirm}
             disabled={busy}
             className={cn(
+              "pointer-coarse:min-h-11",
               destructive &&
                 "bg-destructive text-destructive-foreground hover:bg-destructive/90"
             )}
