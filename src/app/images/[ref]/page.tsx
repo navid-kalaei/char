@@ -313,7 +313,7 @@ export default async function MyImagePage(props: PageProps) {
                 {subject.studioHref && prompt ? (
                   <Link
                     href={withParam(subject.studioHref, "prompt", prompt)}
-                    className="self-start font-mono text-[10.5px] text-primary hover:underline pointer-coarse:min-h-11 pointer-coarse:leading-[44px]"
+                    className="self-start font-mono text-[10.5px] text-primary hover:underline touch-zone pointer-coarse:leading-[44px]"
                   >
                     Reuse this prompt in Studio →
                   </Link>
@@ -332,7 +332,7 @@ export default async function MyImagePage(props: PageProps) {
                         images and ✕ lands back in My images. */}
                     <Link
                       href={publishedImageUrl(published.id, { kind: "mine" })}
-                      className="font-mono text-[10px] text-primary hover:underline pointer-coarse:min-h-11 pointer-coarse:leading-[44px]"
+                      className="font-mono text-[10px] text-primary hover:underline touch-zone pointer-coarse:leading-[44px]"
                     >
                       View public page →
                     </Link>

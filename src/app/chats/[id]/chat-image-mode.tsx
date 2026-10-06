@@ -839,7 +839,7 @@ function ImageResultCard({
         : (i + delta + batch.images.length) % batch.images.length,
     );
   const action =
-    "text-[10.5px] text-foreground/80 transition-colors hover:text-foreground pointer-coarse:min-h-11 pointer-coarse:px-1";
+    "text-[10.5px] text-foreground/80 transition-colors hover:text-foreground touch-zone pointer-coarse:px-1";
   const tileCount = batch.images.length + pending;
   const columns = Math.min(tileCount, 4) || 1;
   return (
@@ -895,7 +895,7 @@ function ImageResultCard({
           type="button"
           onClick={onAnother}
           disabled={!canGenerate}
-          className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-remix/40 bg-remix/10 px-3 py-1.5 text-[10.5px] font-semibold text-remix transition-colors hover:bg-remix/20 disabled:opacity-50 pointer-coarse:min-h-11"
+          className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-remix/40 bg-remix/10 px-3 py-1.5 text-[10.5px] font-semibold text-remix transition-colors hover:bg-remix/20 disabled:opacity-50 pointer-coarse:min-h-9"
         >
           <Sparkles className="size-3" aria-hidden />
           Another

@@ -399,7 +399,7 @@ export function ImageViewer({
               disabled={busy}
               onClick={() => void run(() => onDelete(image))}
               data-attr="images:delete"
-              className="ml-auto font-mono text-[11px] text-destructive underline-offset-4 hover:underline disabled:opacity-50 pointer-coarse:min-h-11"
+              className="ml-auto font-mono text-[11px] text-destructive underline-offset-4 hover:underline disabled:opacity-50 touch-zone"
             >
               Delete
             </button>

@@ -150,7 +150,7 @@ export function GenerationFailed({
         <button
           type="button"
           onClick={onDismiss}
-          className="font-mono text-[10.5px] text-muted-foreground underline-offset-4 hover:underline pointer-coarse:min-h-11"
+          className="font-mono text-[10.5px] text-muted-foreground underline-offset-4 hover:underline touch-zone"
         >
           Dismiss
         </button>
@@ -195,7 +195,7 @@ export function SafetyRefused({
       <button
         type="button"
         onClick={onDismiss}
-        className="self-start font-mono text-[10.5px] text-muted-foreground underline-offset-4 hover:underline pointer-coarse:min-h-11"
+        className="self-start font-mono text-[10.5px] text-muted-foreground underline-offset-4 hover:underline touch-zone"
       >
         Dismiss
       </button>

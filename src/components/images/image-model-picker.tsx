@@ -125,7 +125,7 @@ export function CollapsedImageModel({
         type="button"
         onClick={onChange}
         disabled={disabled}
-        className="shrink-0 text-[10.5px] font-medium text-primary underline-offset-4 hover:underline disabled:opacity-50 pointer-coarse:min-h-11 pointer-coarse:px-2"
+        className="shrink-0 text-[10.5px] font-medium text-primary underline-offset-4 hover:underline disabled:opacity-50 touch-zone pointer-coarse:px-2"
       >
         Change
       </button>

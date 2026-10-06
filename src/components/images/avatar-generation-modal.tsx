@@ -211,7 +211,7 @@ export function AvatarGenerationModal({
     <button
       type="button"
       onClick={onClose}
-      className="mr-auto font-mono text-[11px] text-muted-foreground underline-offset-4 hover:underline pointer-coarse:min-h-11"
+      className="mr-auto font-mono text-[11px] text-muted-foreground underline-offset-4 hover:underline touch-zone"
     >
       Cancel
     </button>
