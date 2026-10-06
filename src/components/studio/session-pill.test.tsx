@@ -1,8 +1,8 @@
 // The session pill's grammar: inline rename with NO dialog (Enter saves via
 // PATCH, Esc cancels clean), delete that promises the thread-only rule in its
-// confirm copy, and + New session routing to the fresh session's URL.
+// in-app confirm (never window.confirm), keeping a failure in that dialog, and + New session routing to the fresh session's URL.
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionPill } from "./session-pill";
 import type { StudioSessionListItem } from "@/lib/studio/studio-schema";
@@ -92,27 +92,47 @@ describe("SessionPill", () => {
     await waitFor(() => expect(apiSend).not.toHaveBeenCalled());
   });
 
-  it("delete confirms with the thread-only promise, then DELETEs", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  it("delete asks in the app's dialog with the thread-only promise, then DELETEs", async () => {
+    const native = vi.spyOn(window, "confirm");
     pill();
     open();
     fireEvent.click(screen.getByRole("button", { name: /delete cliff series/i }));
-    expect(confirm.mock.calls[0]?.[0]).toMatch(/images stay in the library/i);
+    const dialog = screen.getByRole("dialog", { name: "Delete this session?" });
+    expect(dialog).toHaveTextContent(/images stay in the library/i);
+    expect(apiSend).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete session" }));
     await waitFor(() =>
       expect(apiSend).toHaveBeenCalledWith("DELETE", "/api/studio/sessions/sess2345abcd"),
     );
     // Deleting the CURRENT session routes back to the character's studio.
     await waitFor(() => expect(push).toHaveBeenCalledWith("/studio/char2345abcd"));
-    confirm.mockRestore();
+    expect(screen.queryByRole("dialog", { name: "Delete this session?" })).toBeNull();
+    expect(native).not.toHaveBeenCalled();
+    native.mockRestore();
   });
 
-  it("a declined confirm deletes nothing", () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  it("Cancel deletes nothing", () => {
     pill();
     open();
-    fireEvent.click(screen.getByRole("button", { name: /delete/i }));
+    fireEvent.click(screen.getByRole("button", { name: /delete cliff series/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog", { name: "Delete this session?" })).toBeNull();
     expect(apiSend).not.toHaveBeenCalled();
-    confirm.mockRestore();
+  });
+
+  it("a failed delete stays in the dialog with the reason, and the button retries", async () => {
+    apiSend.mockRejectedValueOnce(new Error("Session is busy"));
+    pill();
+    open();
+    fireEvent.click(screen.getByRole("button", { name: /delete cliff series/i }));
+    const dialog = screen.getByRole("dialog", { name: "Delete this session?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete session" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Session is busy");
+    expect(push).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete session" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/studio/char2345abcd"));
+    expect(apiSend).toHaveBeenCalledTimes(2);
   });
 
   it("+ New session POSTs and routes to the fresh session's URL", async () => {

@@ -15,6 +15,8 @@ import { formatRelativeTime } from "@/lib/relative-time";
 import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
 import { imagePath } from "@/lib/images/urls";
 import { cn } from "@/lib/utils";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import type { StudioSessionListItem } from "@/lib/studio/studio-schema";
 import { STUDIO_SESSIONS_API, studioSessionApi } from "@/lib/api-urls";
 import { StudioSessionCreatedSchema } from "@/lib/validators";
@@ -42,7 +44,10 @@ export function SessionPill({
   const [busy, setBusy] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
-  useEscapeToClose(open && editingId === null, () => setOpen(false));
+  // The dialog stacks above the open dropdown (dialog-stack: Escape closes the
+  // dialog first), and the dropdown's 🗑 stays mounted to take focus back.
+  const [confirmingDelete, setConfirmingDelete] = useState<StudioSessionListItem | null>(null);
+  useEscapeToClose(open && editingId === null && confirmingDelete === null, () => setOpen(false));
 
   const title = currentTitle || "New session";
 
@@ -61,20 +66,17 @@ export function SessionPill({
     }
   }
 
-  async function deleteSession(s: StudioSessionListItem) {
-    if (!window.confirm("Delete this session? Its images stay in the library.")) return;
-    setBusy(true);
-    try {
-      await apiSend("DELETE", studioSessionApi(s.id));
-      onChanged();
-      if (s.id === currentRef) {
-        router.push(studioUrl(characterRef));
-        router.refresh();
-      }
-    } finally {
-      setBusy(false);
+  // A failed delete keeps the dialog open with the reason in it, so the confirm
+  // button is the retry (rule 13).
+  const deleteSession = useAsyncAction(async (s: StudioSessionListItem) => {
+    await apiSend("DELETE", studioSessionApi(s.id));
+    setConfirmingDelete(null);
+    onChanged();
+    if (s.id === currentRef) {
+      router.push(studioUrl(characterRef));
+      router.refresh();
     }
-  }
+  });
 
   async function newSession() {
     setBusy(true);
@@ -188,8 +190,11 @@ export function SessionPill({
                       </button>
                       <button
                         type="button"
-                        onClick={() => void deleteSession(s)}
-                        disabled={busy}
+                        onClick={() => {
+                          deleteSession.reset();
+                          setConfirmingDelete(s);
+                        }}
+                        disabled={busy || deleteSession.busy}
                         aria-label={`Delete ${s.title || "session"}`}
                         className="rounded p-1.5 text-muted-foreground opacity-0 transition-opacity hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
                       >
@@ -211,6 +216,27 @@ export function SessionPill({
           </div>
         </>
       ) : null}
+      <ConfirmDialog
+        open={confirmingDelete !== null}
+        title="Delete this session?"
+        description={
+          <>
+            Its images stay in the library.
+            {deleteSession.error ? (
+              <span role="alert" className="mt-2 block text-destructive">
+                {deleteSession.error}
+              </span>
+            ) : null}
+          </>
+        }
+        confirmLabel="Delete session"
+        destructive
+        busy={deleteSession.busy}
+        onConfirm={() => {
+          if (confirmingDelete) void deleteSession.run(confirmingDelete);
+        }}
+        onCancel={() => setConfirmingDelete(null)}
+      />
     </div>
   );
 }
