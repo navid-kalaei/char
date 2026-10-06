@@ -20,6 +20,7 @@ import {
   useCloneAndGo,
 } from "@/components/studio/studio-community-browse";
 import { cn } from "@/lib/utils";
+import { Input } from "@/components/ui/input";
 import type {
   StudioCommunityCharacter,
   StudioPickerCharacter,
@@ -97,7 +98,7 @@ export function StudioCharacterPicker({
               "lg:absolute lg:left-0 lg:top-full lg:mt-1 lg:max-h-[70vh] lg:w-80 lg:rounded-xl lg:border",
             )}
           >
-            <input
+            <Input
               ref={searchRef}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -106,7 +107,7 @@ export function StudioCharacterPicker({
               enterKeyHint="search"
               autoComplete="off"
               spellCheck={false}
-              className="m-1 min-h-10 rounded-md border bg-background px-3 text-[13px]"
+              className="m-1 w-auto"
             />
             <div className="min-h-0 overflow-y-auto">
               {sections.map((section) => (

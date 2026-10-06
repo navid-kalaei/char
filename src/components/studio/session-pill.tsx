@@ -15,6 +15,7 @@ import { formatRelativeTime } from "@/lib/relative-time";
 import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
 import { imagePath } from "@/lib/images/urls";
 import { cn } from "@/lib/utils";
+import { Input } from "@/components/ui/input";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import type { StudioSessionListItem } from "@/lib/studio/studio-schema";
@@ -127,7 +128,7 @@ export function SessionPill({
                 <li key={s.id} className="group">
                   {editingId === s.id ? (
                     <div className="flex items-center gap-2 px-2.5 py-2">
-                      <input
+                      <Input
                         autoFocus
                         value={draft}
                         onChange={(e) => setDraft(e.target.value)}
@@ -138,7 +139,7 @@ export function SessionPill({
                         onBlur={() => void saveRename(s)}
                         aria-label="Session title"
                         enterKeyHint="done"
-                        className="min-h-9 w-full rounded-md border bg-background px-2 text-[13px]"
+                        className="h-9 px-2"
                       />
                     </div>
                   ) : (

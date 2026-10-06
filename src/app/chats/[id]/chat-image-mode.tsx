@@ -741,7 +741,7 @@ function ImageModeBar({
               autoFocus
               aria-label="Image prompt"
               placeholder="Describe the image you want…"
-              className="field-sizing-content max-h-40 min-h-6 w-full resize-none bg-transparent leading-relaxed outline-none placeholder:text-muted-foreground/60"
+              className="field-sizing-content max-h-40 min-h-6 w-full resize-none bg-transparent leading-relaxed outline-none placeholder:text-muted-foreground/60 max-sm:text-base/6"
             />
           )}
           {prompt.trim().length === 0 && !derivingEmpty ? (

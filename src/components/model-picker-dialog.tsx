@@ -218,7 +218,7 @@ export function ModelPickerDialog({
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}
-            className="h-12 w-full bg-transparent text-sm outline-hidden placeholder:text-muted-foreground"
+            className="h-12 w-full bg-transparent text-base outline-hidden sm:text-sm placeholder:text-muted-foreground"
           />
           <button
             type="button"

@@ -324,7 +324,7 @@ export function TopUpSheet({
               onChange={(e) => setCustom(e.target.value)}
               placeholder={`${MIN_USD} or more`}
               aria-label="Custom amount in dollars"
-              className="min-w-0 flex-1 bg-transparent py-2 text-sm outline-none"
+              className="min-w-0 flex-1 bg-transparent py-2 text-base outline-none sm:text-sm"
             />
             {customUsd != null && estimate != null && amountValid ? (
               <span className="text-[11px] text-muted-foreground">~{estimate} images</span>

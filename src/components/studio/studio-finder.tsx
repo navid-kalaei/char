@@ -164,7 +164,7 @@ export function StudioFinder({
         onFocus={() => setOpen(true)}
         onKeyDown={onKeyDown}
         placeholder="Find a character to create with…"
-        className="min-h-11 w-full rounded-xl border bg-card pl-10 pr-4 text-sm placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+        className="min-h-11 w-full rounded-xl border bg-card pl-10 pr-4 text-base sm:text-sm placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
       />
       {/* What the list covers, for a screen reader — the sighted user reads it
           off the group labels. */}
