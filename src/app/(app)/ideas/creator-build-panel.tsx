@@ -311,13 +311,16 @@ export function CreatorBuildPanel({
             flow again from `sm` up. Opaque, not `/20`, while sticky — sheet
             content scrolls UNDER it and must not read through. */}
         <div className="sticky bottom-(--tab-bar-clearance) z-10 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-b-2xl border-t bg-card/95 px-5 py-4 backdrop-blur-sm max-sm:gap-x-3 max-sm:px-4 max-sm:py-3 sm:static sm:bg-muted/20 sm:backdrop-blur-none">
-          {/* A link wearing the button (no Link>Button nesting, audit §4). */}
+          {/* A link wearing the button (no Link>Button nesting, audit §4).
+              One row down to 320 (M-17): below `sm` the button keeps its 44px
+              height but drops the lg side padding, and the two links drop
+              their filler words. */}
           {ready && detail.characterRef ? (
-            <Link href={chatUrl(detail.characterRef)} className={buttonVariants({ size: "lg" })}>
+            <Link href={chatUrl(detail.characterRef)} className={buttonVariants({ size: "lg", className: "max-sm:px-4" })}>
               Start chat →
             </Link>
           ) : (
-            <Button type="button" size="lg" disabled>
+            <Button type="button" size="lg" disabled className="max-sm:px-4">
               Start chat →
             </Button>
           )}
@@ -326,10 +329,10 @@ export function CreatorBuildPanel({
               href={creatorIdeaCastUrl(ideaRef)}
               className="touch-zone text-[11.5px] font-medium text-success underline decoration-border underline-offset-[3px] hover:text-foreground"
             >
-              ✓ see the cast →
+              ✓ <span className="max-sm:hidden">see the</span> cast →
             </Link>
           ) : (
-            <span className="font-mono text-[10px] text-muted-foreground">
+            <span className="font-mono text-[10px] text-muted-foreground max-sm:min-w-0 max-sm:flex-1">
               enables when the whole card is ready
             </span>
           )}
@@ -340,7 +343,7 @@ export function CreatorBuildPanel({
               href={characterEditorUrl(detail.characterRef)}
               className="touch-zone ml-auto py-1 text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
             >
-              open full editor
+              <span className="max-sm:hidden">open</span> full editor
             </Link>
           ) : null}
         </div>
