@@ -29,6 +29,8 @@ export interface ProviderField {
   label: string;
   placeholder?: string;
   type?: "text" | "password" | "textarea";
+  /** "url" brings up the phone keyboard with `/` and `.com`. */
+  inputMode?: "url";
   required?: boolean;
   help?: string;
 }
@@ -195,6 +197,7 @@ const PROXY_FIELDS: ProviderField[] = [
   {
     key: "reverseProxy",
     label: "Reverse proxy URL (optional)",
+    inputMode: "url",
     placeholder: "https://my-proxy.example.com/v1",
     help: "Route requests through an OpenAI-compatible proxy instead of the official endpoint.",
   },
@@ -210,6 +213,7 @@ const CUSTOM_FIELDS: ProviderField[] = [
   {
     key: "customUrl",
     label: "Endpoint URL",
+    inputMode: "url",
     placeholder: "http://localhost:11434/v1",
     required: true,
     help: "Any OpenAI-compatible /chat/completions base URL (Ollama, LM Studio, vLLM, TabbyAPI…).",
@@ -232,6 +236,7 @@ const AZURE_FIELDS: ProviderField[] = [
   {
     key: "azureBaseUrl",
     label: "Resource base URL",
+    inputMode: "url",
     placeholder: "https://my-resource.openai.azure.com",
     required: true,
   },

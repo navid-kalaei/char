@@ -212,6 +212,7 @@ export function BillingForm({
                   min={MIN_TOPUP}
                   max={MAX_TOPUP}
                   step="1"
+                  inputMode="decimal"
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
                   className="w-32"

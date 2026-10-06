@@ -136,6 +136,7 @@ export function SettingsForm({
             <Input
               type="number"
               min={0}
+              inputMode="numeric"
               value={form.authorsNoteDepth}
               onChange={(e) => update("authorsNoteDepth", Number(e.target.value))}
               disabled={form.authorsNotePosition !== PERSONA_POSITION.AT_DEPTH}
@@ -200,6 +201,7 @@ export function SettingsForm({
             <Input
               type="number"
               min={4}
+              inputMode="numeric"
               value={form.summaryThreshold}
               onChange={(e) => update("summaryThreshold", Number(e.target.value))}
               disabled={!form.summaryEnabled}
@@ -209,6 +211,7 @@ export function SettingsForm({
             <Input
               type="number"
               min={2}
+              inputMode="numeric"
               value={form.summaryKeepRecent}
               onChange={(e) => update("summaryKeepRecent", Number(e.target.value))}
               disabled={!form.summaryEnabled}
@@ -250,6 +253,7 @@ export function SettingsForm({
               <Input
                 type="number"
                 min={0}
+                inputMode="numeric"
                 value={form.vectorRetrieveTopK}
                 onChange={(e) => update("vectorRetrieveTopK", Number(e.target.value))}
                 disabled={!form.vectorMemoryEnabled}
@@ -270,6 +274,7 @@ export function SettingsForm({
               <Input
                 type="number"
                 min={1}
+                inputMode="numeric"
                 value={form.vectorQueryMessageCount}
                 onChange={(e) => update("vectorQueryMessageCount", Number(e.target.value))}
                 disabled={!form.vectorMemoryEnabled}
@@ -279,6 +284,7 @@ export function SettingsForm({
               <Input
                 type="number"
                 min={0}
+                inputMode="numeric"
                 value={form.vectorProtectRecent}
                 onChange={(e) => update("vectorProtectRecent", Number(e.target.value))}
                 disabled={!form.vectorMemoryEnabled}

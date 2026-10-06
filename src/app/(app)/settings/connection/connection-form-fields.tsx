@@ -42,6 +42,10 @@ export function ProviderFieldInput({
           value={value}
           rows={3}
           placeholder={placeholderOverride ?? field.placeholder}
+          // YAML, keys and ids: never capitalise or "correct" them.
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           onChange={(e) => onChange(e.target.value)}
         />
       ) : (
@@ -50,6 +54,10 @@ export function ProviderFieldInput({
           value={value}
           placeholder={placeholderOverride ?? field.placeholder}
           autoComplete="off"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          inputMode={field.inputMode}
           onChange={(e) => onChange(e.target.value)}
         />
       )}
@@ -88,6 +96,11 @@ export function NumberField({
     <Field label={label}>
       <Input
         type="number"
+        // A whole, non-negative number gets the plain number pad. Decimals and
+        // negatives keep type="number"'s own keyboard: the iOS pads have no
+        // minus key, and in a comma locale the decimal pad types "," which a
+        // number field throws away.
+        inputMode={min !== undefined && min >= 0 && Number.isInteger(step ?? 1) ? "numeric" : undefined}
         step={step}
         min={min}
         max={max}

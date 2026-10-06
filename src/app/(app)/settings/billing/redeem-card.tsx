@@ -179,6 +179,10 @@ export function RedeemCard({
             placeholder="e.g. SUMMER25…"
             autoComplete="off"
             spellCheck={false}
+            // Codes are matched upper-cased (normalizeCode), so start on capitals.
+            autoCapitalize="characters"
+            autoCorrect="off"
+            enterKeyHint="go"
             maxLength={64}
             className="w-48 font-mono uppercase placeholder:font-sans placeholder:normal-case"
           />

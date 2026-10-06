@@ -114,6 +114,10 @@ export function ApiKeyField({
             value={apiKey}
             autoComplete="off"
             spellCheck={false}
+            // "Show" flips this to type="text", where a phone would capitalise
+            // and autocorrect the key.
+            autoCapitalize="none"
+            autoCorrect="off"
             placeholder={activeSecret ? "Enter a new key…" : "sk-…"}
             onChange={(e) => setApiKey(e.target.value)}
           />
