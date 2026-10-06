@@ -8,6 +8,7 @@ import { publishedImageUrl } from "@/lib/community/urls";
 import { GENERAL_REACTIONS, type ImageOrigin, type ReactionEmoji } from "@/lib/community/types";
 import { ReactionCount } from "@/components/community/reaction-count";
 import type { GalleryTile } from "@/lib/community/gallery";
+import { cn } from "@/lib/utils";
 
 /**
  * ONE published-image tile — the cell of `/i`'s masonry and of
@@ -63,6 +64,9 @@ export function ImageTile({
     returnTo: string;
   };
 }) {
+  // The passive total pill, bottom-right — the caption pads clear of it only
+  // when it is there (quick-react tiles drop it, so their name gets the width).
+  const showTotal = !quickReact && tile.reactionCount > 0;
   const art = (
     <Link
       href={publishedImageUrl(tile.publicId, origin)}
@@ -82,11 +86,13 @@ export function ImageTile({
         className="h-auto w-full transition-transform group-hover:scale-[1.02]"
       />
       {/* Attribution: the character's name, revealed on hover AND keyboard focus
-          (touch has neither — the image page names the character there). Right-
-          padded so it never collides with the passive total pill bottom-right. */}
+          (touch has neither — the image page names the character there). */}
       {name ? (
         <span
-          className={`pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent pl-2 pr-16 pt-6 text-[11px] font-medium text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 pb-1.5`}
+          className={cn(
+            "pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent pl-2 pt-6 pb-1.5 text-[11px] font-medium text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100",
+            showTotal ? "pr-16" : "pr-2",
+          )}
         >
           <span className="block truncate">{name}</span>
         </span>
@@ -94,7 +100,7 @@ export function ImageTile({
       {/* §1a: the reaction total is a passive overlay pinned bottom-RIGHT. On
           quick-react tiles the bar's own pills replace it. No 18+ badge: the
           platform is 18+ by construction. */}
-      {!quickReact && tile.reactionCount > 0 ? (
+      {showTotal ? (
         <ReactionCount
           count={tile.reactionCount}
           className="pointer-events-none absolute bottom-1.5 right-1.5 rounded-full border border-border/60 bg-background/80 px-2.5 py-[3px] text-[10.5px] text-foreground/90 backdrop-blur"
