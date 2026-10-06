@@ -163,6 +163,8 @@ docs/
 - [visual-decisions.md](testing/visual-decisions.md) — the user's standing answers to the questions the program's sessions raise (branch, commits, pushing, money, the clock design, what escalates), plus answers to escalated questions
 - [visual-triage.md](testing/visual-triage.md) — the visual-regression **fix list**: triaged findings per state group (stable `VT-NNN` IDs, severity per the rubric, capture path, likely component, status), the suspected systemic causes, and counts
 - [device-checklist.md](testing/device-checklist.md) — the real-device pass to run before a release: a real iPhone (Safari), a real Android phone (Chrome), and a short iPad Safari pass, covering only what the emulated visual-regression gate structurally can't see (keyboard, safe-area, momentum scroll, pinch/swipe, scroll lock, the Stripe Element on real Safari)
+- [mobile-a52-findings.md](testing/mobile-a52-findings.md) — the Samsung A52 real-device pass: findings M-1 … M-17, each with root cause, what shipped and what was not checked.
+- [mobile-native-sessions.md](testing/mobile-native-sessions.md) — the six follow-up session prompts (system popups, keyboard hints, hover-only controls, leftover layout fixes, unchecked pages + install icon, page transitions), with the shared rules, a progress tracker and a Result block each session fills in.
 
 ## product/ — plain-language tours & pricing research *(current truth)*
 - [platform-overview.md](product/platform-overview.md) — a complete plain-language tour of everything char does (user + admin + infra), for onboarding a contributor or partner. For engineering detail see `architecture/`
