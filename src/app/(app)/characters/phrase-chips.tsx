@@ -26,12 +26,20 @@ export function PhraseChips({
   const [draft, setDraft] = useState("");
   const full = value.length >= DESIRE_LIST_MAX;
 
+  function commitAll(phrases: string[]) {
+    let next = value;
+    for (const raw of phrases) {
+      const s = raw.trim().slice(0, DESIRE_PHRASE_MAX_CHARS);
+      if (!s || next.length >= DESIRE_LIST_MAX) continue;
+      if (next.some((v) => v.toLowerCase() === s.toLowerCase())) continue;
+      next = [...next, s];
+    }
+    if (next !== value) onChange(next);
+  }
+
   function commit() {
-    const s = draft.trim().slice(0, DESIRE_PHRASE_MAX_CHARS);
     setDraft("");
-    if (!s || full) return;
-    if (value.some((v) => v.toLowerCase() === s.toLowerCase())) return;
-    onChange([...value, s]);
+    commitAll([draft]);
   }
 
   // The label heads the group, above its chips: the chips sit above their
@@ -67,7 +75,18 @@ export function PhraseChips({
         maxLength={DESIRE_PHRASE_MAX_CHARS}
         disabled={full}
         placeholder={full ? `Up to ${DESIRE_LIST_MAX}` : (placeholder ?? "Type a phrase, Enter to add")}
-        onChange={(e) => setDraft(e.target.value)}
+        // Android keyboards report a typed comma as key "Unidentified", so the
+        // keydown below never sees it and the comma lands in the value. Commit
+        // everything before the last comma here (a pasted "a, b" too).
+        onChange={(e) => {
+          const parts = e.target.value.split(",");
+          const rest = parts.pop() ?? "";
+          if (parts.length) commitAll(parts);
+          setDraft(rest);
+        }}
+        // Enter adds the phrase and stays here — a plain return key, not the
+        // "next"/"go" a phone would infer from the surrounding form.
+        enterKeyHint="enter"
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === ",") {
             e.preventDefault();

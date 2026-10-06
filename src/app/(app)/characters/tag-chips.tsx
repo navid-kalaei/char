@@ -103,7 +103,18 @@ export function TagChipEditor({
         ))}
         <Input
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => {
+            // Android keyboards report a typed comma as key "Unidentified", so the
+            // keydown below never sees it and the comma lands in the value. Commit
+            // everything before the last comma here (a pasted "a, b" too).
+            const parts = e.target.value.split(",");
+            const rest = parts.pop() ?? "";
+            if (parts.length) {
+              const next = parts.reduce(addTag, tags);
+              if (next !== tags) onChange(next);
+            }
+            setDraft(rest);
+          }}
           onKeyDown={(e) => {
             // Enter/comma commit a tag; Backspace on an empty box removes the last
             // one — the interaction people expect from a chip field.
@@ -117,6 +128,13 @@ export function TagChipEditor({
           onBlur={commitDraft}
           placeholder={tags.length ? "Add another…" : "Type a tag, or pick one below"}
           aria-label="Add a tag"
+          // Enter adds the tag and stays here — a plain return key, not the
+          // "next"/"go" a phone would infer from the surrounding form.
+          enterKeyHint="enter"
+          autoComplete="off"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           className="h-8 min-w-[10rem] flex-1 border-0 bg-transparent px-1 shadow-none focus-visible:ring-0"
         />
       </div>
