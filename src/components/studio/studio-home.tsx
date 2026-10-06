@@ -255,7 +255,9 @@ export function StudioHome({
           {shownCommunity.length === 0 ? (
             <p className="mt-3 text-xs text-muted-foreground">No matches.</p>
           ) : (
-            <div className="mt-3 grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
+            // Two per row on a phone, like the cast grid above (M-8): three
+            // cut names to ~65px at 320.
+            <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
               {shownCommunity.slice(0, GRID_CAP).map((c) => (
                 <StudioTile
                   key={c.publicId}
