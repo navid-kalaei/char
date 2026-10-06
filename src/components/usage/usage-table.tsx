@@ -221,6 +221,9 @@ export function UsageTable(props: UsageTableProps) {
             onChange={(e) => setFilter("q", e.target.value)}
             placeholder="Search model, provider, character…"
             aria-label="Search usage"
+            enterKeyHint="search"
+            autoComplete="off"
+            spellCheck={false}
             className="pl-9 pr-8"
           />
           {q && (

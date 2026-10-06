@@ -103,6 +103,9 @@ export function StudioCharacterPicker({
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search characters…"
               aria-label="Search characters"
+              enterKeyHint="search"
+              autoComplete="off"
+              spellCheck={false}
               className="m-1 min-h-10 rounded-md border bg-background px-3 text-[13px]"
             />
             <div className="min-h-0 overflow-y-auto">

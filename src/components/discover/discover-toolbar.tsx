@@ -55,6 +55,9 @@ export function DiscoverToolbar({
                 : `Search ${searchCount} characters — try “detective”, “space”, “cozy”…`
             }
             aria-label="Search characters"
+            enterKeyHint="search"
+            autoComplete="off"
+            spellCheck={false}
             data-attr="discover:search"
             className="pl-9 pr-9"
           />

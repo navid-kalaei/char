@@ -93,6 +93,12 @@ export function ModelSelect({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={`Search ${options.length} model${options.length === 1 ? "" : "s"}…`}
+              aria-label="Search models"
+              enterKeyHint="search"
+              autoComplete="off"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               className="h-10 w-full bg-transparent text-base sm:text-sm outline-hidden placeholder:text-muted-foreground"
             />
           </div>

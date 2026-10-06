@@ -211,6 +211,13 @@ export function ModelPickerDialog({
               setHighlight(0);
             }}
             placeholder="Search all models…"
+            aria-label="Search all models"
+            // Enter picks the highlighted (top) model, so the key says "go".
+            enterKeyHint="go"
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             className="h-12 w-full bg-transparent text-sm outline-hidden placeholder:text-muted-foreground"
           />
           <button

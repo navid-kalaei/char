@@ -168,6 +168,8 @@ function BrowseBody({
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search community characters…"
             aria-label="Search community characters"
+            enterKeyHint="search"
+            autoComplete="off"
             spellCheck={false}
             // The dialog chrome lands initial focus here (auto-focused search).
             data-autofocus

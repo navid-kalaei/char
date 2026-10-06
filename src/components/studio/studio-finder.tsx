@@ -152,6 +152,9 @@ export function StudioFinder({
         aria-label="Find a character to create with"
         autoComplete="off"
         spellCheck={false}
+        autoCorrect="off"
+        // Enter opens the highlighted row, so the key says "go".
+        enterKeyHint="go"
         value={query}
         onChange={(e) => {
           setQuery(e.target.value);
