@@ -6,7 +6,7 @@
 
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CharacterImageLibrary } from "./image-library";
+import { CharacterImageLibrary, ImageGridView } from "./image-library";
 import { AvatarGenerationModal } from "./avatar-generation-modal";
 import type { GeneratedImageView } from "@/lib/validators";
 
@@ -303,5 +303,20 @@ describe("AvatarGenerationModal", () => {
     expect(screen.queryByRole("tab", { name: /generate/i })).not.toBeInTheDocument();
     expect(screen.queryByTestId("studio")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^use$/i })).toBeInTheDocument();
+  });
+});
+
+// Touch has no hover checkbox, so a grid that CAN select says how (the hint is
+// `pointer-coarse:` CSS, so jsdom sees it in either case — the branch is what's
+// pinned). A grid without selection (My images) must not promise one.
+describe("ImageGridView select hint", () => {
+  it("is there when the grid can select", () => {
+    render(<ImageGridView images={[IMG]} selected={new Set()} onToggleSelect={vi.fn()} onOpen={vi.fn()} />);
+    expect(screen.getByText(/hold to select/)).toBeInTheDocument();
+  });
+
+  it("is absent when it cannot", () => {
+    render(<ImageGridView images={[IMG]} href={() => "/images/img-1"} />);
+    expect(screen.queryByText(/hold to select/)).toBeNull();
   });
 });

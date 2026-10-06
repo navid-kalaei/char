@@ -171,6 +171,53 @@ describe("MemoryDrawer — touch row actions (4f)", () => {
       vi.useRealTimers();
     }
   });
+
+  // Nothing else on a phone says the rows have actions, so touch gets one line
+  // naming the gesture — and only where the gesture is armed (coarse + rows).
+  const HINT = "Press and hold a memory to pin, edit or forget it.";
+  const ONE_FACT = {
+    cast: [],
+    places: [],
+    facts: [
+      {
+        id: "ent-2",
+        type: "fact",
+        name: "The lighthouse is dark",
+        description: "",
+        state: "",
+        aliases: [],
+        pinned: false,
+        promotedTo: null,
+      },
+    ],
+    autoExtractionPaused: false,
+    memoryEnabled: true,
+    scene: null,
+  };
+
+  it("touch shows the long-press hint over the memories", async () => {
+    stubPointer(true);
+    const { apiGet } = await import("@/lib/api-client");
+    vi.mocked(apiGet).mockResolvedValueOnce(ONE_FACT);
+    renderDrawer();
+    expect(await screen.findByText(HINT)).toBeInTheDocument();
+  });
+
+  it("a mouse gets no hint (it has the hover cluster)", async () => {
+    const { apiGet } = await import("@/lib/api-client");
+    vi.mocked(apiGet).mockResolvedValueOnce(ONE_FACT);
+    renderDrawer();
+    // Facts starts collapsed: its header (with the count) proves the load landed.
+    expect(await screen.findByRole("button", { name: /Facts/ })).toBeInTheDocument();
+    expect(screen.queryByText(HINT)).toBeNull();
+  });
+
+  it("touch with nothing remembered gets no hint", async () => {
+    stubPointer(true);
+    renderDrawer();
+    expect(await screen.findByText(/Nothing remembered yet/)).toBeInTheDocument();
+    expect(screen.queryByText(HINT)).toBeNull();
+  });
 });
 
 describe("MemoryDrawer — Remember / Set scene row (audit M4)", () => {

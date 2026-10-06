@@ -419,6 +419,14 @@ export function MemoryDrawer({
           </>
         ) : null}
 
+        {/* Touch has no hover cluster: the row actions live behind long-press,
+            which nothing else on screen admits to. Gated on the same `coarse`
+            that arms the gesture, so the hint never promises a dead press. */}
+        {coarse && cast.length + places.length + facts.length > 0 ? (
+          <p className="mt-4 text-[11px] text-muted-foreground">
+            {"Press and hold a memory to pin, edit or forget it."}
+          </p>
+        ) : null}
         <MemorySection
           title="Cast"
           items={cast}

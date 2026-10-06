@@ -793,7 +793,12 @@ export function ImageGridView({
           <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Library · {images.length}
           </span>
-          <span className="ml-auto text-xs text-muted-foreground">Newest first</span>
+          <span className="ml-auto text-xs text-muted-foreground">
+            Newest first
+            {/* Touch has no hover checkbox: selecting is a long-press, which
+                nothing else on screen admits to. */}
+            {onToggleSelect ? <span className="hidden pointer-coarse:inline"> · hold to select</span> : null}
+          </span>
         </div>
       ) : null}
       <div
