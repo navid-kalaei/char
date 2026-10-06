@@ -96,6 +96,8 @@ export function DiscoverToolbar({
             data-attr="discover:surprise-me"
             className="group/surprise h-10 gap-2"
             title="Open a random character"
+            // Below sm the label is hidden and the button is icon-only.
+            aria-label="Surprise me"
           >
             <Shuffle className="h-4 w-4 transition-transform group-hover/surprise:rotate-12" />
             <span className="hidden sm:inline">Surprise me</span>

@@ -263,6 +263,8 @@ function SidebarLink({
       aria-current={active ? "page" : undefined}
       data-attr={`nav:${item.label.toLowerCase()}`}
       title={collapsed ? item.label : undefined}
+      // Collapsed = icon only: `title` is not a name touch or every screen reader gets.
+      aria-label={collapsed ? item.label : undefined}
       className={cn(collapsed ? RAIL_ROW : ROW, active ? ROW_ACTIVE : ROW_IDLE)}
     >
       <Icon className={collapsed ? "h-[17px] w-[17px]" : "h-4 w-4"} strokeWidth={2} />
