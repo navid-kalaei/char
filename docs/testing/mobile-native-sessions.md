@@ -20,7 +20,7 @@ Code session.
 Progress tracker — each session ticks its own box:
 
 - [x] 1. System popups become in-app dialogs (2026-10-06)
-- [ ] 2. Keyboard hints on forms
+- [x] 2. Keyboard hints on forms (2026-10-06)
 - [ ] 3. Hover-only controls get a touch route
 - [ ] 4. Leftover phone layout fixes
 - [ ] 5. Unchecked pages and states, and the install icon
@@ -389,12 +389,143 @@ tracker, dispatch git-committer, confirm the commits.
 
 ### Result
 
-- **Status:** not started
-- **Date:**
+- **Status:** complete
+- **Date:** 2026-10-06
+- **How the choices were made** (defaults I picked where the prompt left room):
+  - `enterKeyHint` goes only on the field where Enter really does the thing:
+    the last field of a form that submits (`go` for sign-in-like steps, `done`
+    for saves, `send` for "Send reset link"), single-field saves, and searches.
+    Earlier fields in a form are left alone on purpose: Android already shows
+    "next" there and moves on, while iOS submits the form on Enter, so a
+    "next" label would lie on an iPhone.
+  - Live-filter searches get `search`; the model picker and the studio finder
+    get `go`, because there Enter opens the highlighted row.
+  - Chip inputs get `enter` (a plain return key): Enter adds the chip and stays,
+    and without it a phone would guess "next"/"go" from the surrounding form.
+  - Number pads: `numeric` only for whole numbers that can't be negative.
+    Decimals and negatives (temperature, top-p, penalties, the 0–1 similarity
+    threshold) keep `type="number"`'s own keyboard: the iOS pads have no minus
+    key, and in a comma locale the decimal pad types "," which a number field
+    drops. Money keeps `decimal` as the prompt asked.
+  - Composers untouched (no `enterKeyHint` on chat or studio composer).
 - **What shipped:**
+  - Auth (`components/auth/auth-ui.tsx`): the shared `PasswordField` turns off
+    capitals, autocorrect and spell-check, because "show password" makes it a
+    text field where the keyboard would otherwise start "fixing" the password.
+    Covers login, signup and reset.
+  - `/login`, `/signup` (`components/auth-form.tsx`): name `words`; password
+    `go`. `/forgot-password`: email `send`. `/reset-password`: confirm `go`.
+  - `/two-factor` (`two-factor/two-factor-challenge.tsx`): code `go`, no
+    capitals or autocorrect (backup codes are mixed case).
+  - Settings 2FA confirm code (`settings/account/two-factor-cards.tsx`): `done`.
+    Change password (`account-form.tsx`): confirm field `done`.
+  - Onboarding: display name `words` (`onboarding/handle-form.tsx`); the three
+    birthdate selects get `bday-month` / `bday-day` / `bday-year` autofill
+    (`onboarding/onboarding-form.tsx`). The handle field was already right.
+  - Searches: Discover (`discover/discover-toolbar.tsx`), usage
+    (`usage/usage-table.tsx`), studio community browse and studio character
+    picker (`search`); model picker dialog and studio finder (`go`); the
+    model-select dropdown (`search`). All with autocomplete and spell-check off.
+    The model picker and model-select inputs also got an `aria-label` (they
+    had only a placeholder).
+  - Tag / phrase comma trap: `characters/tag-chips.tsx` and
+    `characters/phrase-chips.tsx` had no other path for a typed comma (on blur
+    the comma became part of the tag). Both now commit in `onChange` on any
+    comma in the value, so an Android comma and a pasted "a, b, c" both work.
+    Tag box: no capitals/autocorrect. Tests: `characters/chip-inputs.test.tsx`
+    (7). `components/edit-tags-dialog.tsx` is admin-only and already splits on
+    commas when it commits, so it was left alone.
+  - Sibling bug, fixed: the creator's lore "Trigger keywords" box
+    (`characters/new/creator-lorebook.tsx`) rebuilt its text from the parsed
+    list on every keystroke, so a typed comma vanished on every device and a
+    second keyword could not be typed. It now keeps its own text
+    (`KeywordsInput`). Test: `characters/new/creator-lorebook.test.tsx`.
+  - Money: settings top-up amount `decimal` (`settings/billing/billing-form.tsx`);
+    the studio top-up sheet already had it. Promo code: capitals keyboard (codes
+    are matched upper-cased), no autocorrect, `go` (`redeem-card.tsx`).
+  - Numbers: the six user-facing whole-number settings in
+    `settings/settings-form.tsx` get `numeric`. Connection settings
+    (`connection-form-fields.tsx`): `NumberField` picks `numeric` itself for a
+    whole, non-negative field (context window); URL fields get the URL keyboard
+    from a new `inputMode` on `ProviderField` (`lib/connection/providers.ts`);
+    every provider text field, YAML box and the API key get no capitals,
+    autocorrect or spell-check (`connection-form-sections.tsx`).
+  - Group 6: profile display name `words` + `done`, profile link `done`
+    (`u/[handle]/edit-name.tsx`, `edit-bio.tsx`); persona name/title `words`,
+    depth `numeric` (`personas/persona-form.tsx`); character name `words` in the
+    editor and the creator review; creator field "e.g. navid" no capitals or
+    autocorrect; depth `numeric` (`character-review-fields.tsx`); Build sheet
+    name `words`, pronouns no capitals (`ideas/build-identity-block.tsx`);
+    lore keyword boxes no autocorrect (`lorebooks/[id]/editor.tsx`,
+    `ideas/build-lore-card.tsx`); lorebook scan depth, depth and chance %
+    `numeric`. Single-field renames that save on Enter get `done` (chat title,
+    studio session, character version label, new lorebook name). Chat import
+    URL `go`.
 - **Checked:**
+  - `npm run typecheck`, `npm run lint`, `npm test` (185 files, 1,726 tests)
+    and `npm run test:guards`: all pass, read in full.
+  - Own dev server on :3032 (none was running on 3000), fields read off the live
+    DOM with browse at 412 wide: `/login`, `/signup`, `/forgot-password`,
+    `/reset-password`, `/`, `/settings`, `/settings/billing`, `/settings/usage`,
+    `/settings/account`, `/settings/connection` (switched to Custom locally, not
+    saved, Generation parameters open), a character editor, a lorebook with its
+    entries, `/personas/new`, `/chats/import`, `/studio`. Every attribute matched
+    the list above, and the fields left alone on purpose read without one.
+  - Comma trap in the real page: putting "Space opera," and "qa slow burn," into
+    the tag and Turn-ons boxes as a value change only (no comma key event, as on
+    Android) added both chips and cleared the boxes. Nothing was saved.
+  - At 1280: `/login` wrong password, Enter in the password field → "Invalid
+    email or password", as before. Show password → field becomes text and keeps
+    `autocapitalize="none"`. `/signup` with "not-an-email" and a 5-character
+    password, Enter → the browser's own messages on both fields, focus on email,
+    no request sent. Same as before (no validation rule changed).
 - **Not checked:**
+  - The soft keyboard itself (the test browser has none). On the phone, tap and
+    check:
+    - Login password: the action key says Go (Android shows Next on email
+      first). Tap the eye, type "abc": no capital A.
+    - Forgot password email: the key says Send.
+    - 2FA code at sign-in: a number pad, and the code from your SMS/email is
+      offered above the keyboard. Backup code: no capital at the start.
+    - Onboarding: display name starts each word with a capital; birthdate
+      offers your saved birthday (Chrome autofill, if you have one saved).
+    - Discover search and usage search: the key is a magnifier (Search).
+    - Model picker / studio finder search: the key says Go and opens the top
+      match.
+    - Character editor tag box: type "noir," on the phone keyboard and a chip
+      appears straight away; the key is a plain return. Same for Kinks /
+      Turn-ons / Turn-offs.
+    - Creator review → lore entry → Trigger keywords: type "Marra, innkeeper";
+      the comma stays.
+    - Settings top-up amount: a number pad with a decimal point. Promo code:
+      capitals keyboard, key says Go.
+    - Settings → Threshold / Keep recent: a plain number pad. Connection →
+      Custom → Endpoint URL: keyboard with "/" and ".com".
+    - Profile → edit display name: capitals per word, key says Done.
+  - In the browser, code-checked only: the onboarding page (the QA account is
+    already onboarded and is redirected), `/two-factor` (needs a 2FA-pending
+    sign-in), the settings 2FA confirm card (needs an enrolment in progress),
+    the profile name/link dialogs (`/u/navqastep2` redirected to `/` in the
+    test browser), the model picker dialog, the studio top-up sheet, and the
+    Build sheet / creator review fields.
+  - Visual baselines: these are attributes only, so no capture should change.
 - **Leftovers:**
+  - iOS zooms on focus where a field is under 16px on phones (CLAUDE.md wants
+    16px): the shared `ui/select.tsx` (`text-sm`, so every select incl. the
+    birthdate), the model picker search (`text-sm`), the studio character picker
+    search (`text-[13px]`), the studio top-up custom amount (`text-sm`) and the
+    session rename box (`text-[13px]`). Out of scope here (restyling); a one-line
+    `text-base sm:text-sm`-style fix each.
+  - Live-filter search boxes (Discover, usage, studio) do nothing on Enter, so
+    tapping the Search key leaves the keyboard up. Making it blur the field
+    would be a behaviour change; not done.
+  - Priority (lorebook) and the sampling numbers keep the default number
+    keyboard on purpose (can be negative or decimal; see above).
+  - `components/edit-tags-dialog.tsx` (admin) still only commits on Enter/blur
+    on Android, which it splits correctly; left as admin scope.
+  - Admin-only fields in `settings-form.tsx` were not touched (out of scope).
+  - `docs/README.md` still has the uncommitted edit that is not mine. Left
+    uncommitted.
 
 ---
 
