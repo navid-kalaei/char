@@ -150,6 +150,11 @@ noise; fix the code, don't disable the rule (a genuine exception uses a scoped
     available"/"none found", and it must not disable the only way forward: a
     mandatory step whose check is unreachable has to stay submittable (the server
     re-validates anyway). See `Status` in `src/app/onboarding/handle-form.tsx`.
+    A failed ACTION is shown inline next to its control, which stays the retry
+    (a failed confirm keeps its `ConfirmDialog` open with the reason) — never
+    `alert()`, and a question is `ui/confirm-dialog`, never `confirm()`: on a
+    phone both are a grey system box titled with the site's address.
+    *(lint: `no-alert`.)*
 14. **A new query is EXPLAINed at realistic scale before it ships.**
     `npm run db:explain -- --table <t> --rows 200000 --nulls <frac> --sql '…{{t}}…'`
     clones the real table's indexes into a temp table and gives a Seq-Scan verdict.

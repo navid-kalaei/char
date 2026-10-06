@@ -171,6 +171,10 @@ export default defineConfig([
   {
     files: ["src/**/*.ts", "src/**/*.tsx"],
     rules: {
+      // Native alert/confirm/prompt are a grey system box titled with the site's
+      // address on a phone. Ask with ui/confirm-dialog; show a failure inline
+      // next to the control that failed, which stays the retry (rule 13).
+      "no-alert": "error",
       "no-restricted-properties": [
         "error",
         {
