@@ -520,7 +520,7 @@ function CardForm({
           type="button"
           onClick={onBack}
           disabled={submitting}
-          className="text-center text-xs text-muted-foreground underline-offset-2 hover:underline pointer-coarse:min-h-11"
+          className="text-center text-xs text-muted-foreground underline-offset-2 hover:underline touch-zone"
         >
           Back
         </button>

@@ -235,7 +235,7 @@ export function StudioHome({
                     onClick={() => setChip(c.key)}
                     aria-pressed={chip === c.key}
                     className={cn(
-                      "min-h-8 shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors pointer-coarse:min-h-11",
+                      "min-h-8 shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors pointer-coarse:min-h-9",
                       chip === c.key
                         ? "border-primary bg-primary text-primary-foreground"
                         : "border-border text-muted-foreground hover:bg-accent/50 hover:text-foreground",

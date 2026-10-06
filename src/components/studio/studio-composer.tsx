@@ -127,7 +127,7 @@ export function StudioComposer({
               type="button"
               onClick={() => setDraft(chip)}
               className={cn(
-                "min-h-8 rounded-full border px-3 py-1.5 text-left text-xs leading-snug transition-colors pointer-coarse:min-h-11",
+                "min-h-8 rounded-full border px-3 py-1.5 text-left text-xs leading-snug transition-colors pointer-coarse:min-h-9",
                 showAiMark
                   ? "border-remix/40 text-remix hover:bg-remix/10"
                   : "text-muted-foreground hover:bg-accent hover:text-foreground",

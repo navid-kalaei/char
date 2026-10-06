@@ -20,7 +20,7 @@ const SLOW_HINT_MS = 10_000;
 const ASSISTANT_BUBBLE =
   "max-w-[92%] self-start rounded-xl rounded-bl-sm bg-card px-3 py-2 text-[13px] leading-relaxed";
 const CHIP =
-  "inline-flex min-h-8 items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium transition-colors pointer-coarse:min-h-11";
+  "inline-flex min-h-8 items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium transition-colors pointer-coarse:min-h-9";
 
 function trailingContentDeclines(turns: StudioTurnWire[], upToIndex: number): number {
   let n = 0;
