@@ -196,6 +196,7 @@ export function CharacterLoreSection({
                 }
               }}
               placeholder={view.available.length > 0 ? "…or new book name" : "New book name"}
+              enterKeyHint="done"
               disabled={busy}
               className="min-w-0 flex-1"
             />

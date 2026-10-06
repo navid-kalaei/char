@@ -165,6 +165,7 @@ export function CharacterHistory({
                         <span className="flex items-center gap-1">
                           <Input
                             value={draft}
+                            enterKeyHint="done"
                             onChange={(ev) => setDraft(ev.target.value)}
                             onKeyDown={(ev) => {
                               if (ev.key === "Enter") {

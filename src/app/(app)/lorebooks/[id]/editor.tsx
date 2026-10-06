@@ -301,7 +301,13 @@ function EntryRow({ bookId, entry }: { bookId: string; entry: LorebookEntry }) {
             label="Bring it up when these words appear"
             hint="Comma-separated keywords — e.g. Marra, innkeeper, Salt Dog. The entry fires when one shows up in recent chat. Leave empty and turn on “Always include” to keep it in every message."
           >
-            <Input value={draft.keys} onChange={(e) => update("keys", e.target.value)} />
+            <Input
+              value={draft.keys}
+              onChange={(e) => update("keys", e.target.value)}
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+            />
           </Labelled>
           <div className="flex flex-wrap gap-4 text-sm">
             <CheckLine
@@ -340,6 +346,7 @@ function EntryRow({ bookId, entry }: { bookId: string; entry: LorebookEntry }) {
                 >
                   <Input
                     type="number"
+                    inputMode="numeric"
                     value={draft.scanDepth}
                     onChange={(e) => update("scanDepth", Number(e.target.value))}
                   />
@@ -350,6 +357,9 @@ function EntryRow({ bookId, entry }: { bookId: string; entry: LorebookEntry }) {
                 >
                   <Input
                     value={draft.secondaryKeys}
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                     onChange={(e) => update("secondaryKeys", e.target.value)}
                   />
                 </Labelled>
@@ -390,6 +400,7 @@ function EntryRow({ bookId, entry }: { bookId: string; entry: LorebookEntry }) {
                 >
                   <Input
                     type="number"
+                    inputMode="numeric"
                     value={draft.depth}
                     onChange={(e) => update("depth", Number(e.target.value))}
                   />
@@ -416,6 +427,7 @@ function EntryRow({ bookId, entry }: { bookId: string; entry: LorebookEntry }) {
                     <span>Chance %</span>
                     <Input
                       type="number"
+                      inputMode="numeric"
                       min={0}
                       max={100}
                       value={draft.probability}

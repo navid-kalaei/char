@@ -146,6 +146,7 @@ export function ImportPanel({ allowUnsafeFormats = false }: { allowUnsafeFormats
             <Input
               type="url"
               placeholder="https://chub.ai/characters/..."
+              enterKeyHint="go"
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               onKeyDown={(e) => {

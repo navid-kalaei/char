@@ -137,6 +137,7 @@ export function SessionPill({
                         }}
                         onBlur={() => void saveRename(s)}
                         aria-label="Session title"
+                        enterKeyHint="done"
                         className="min-h-9 w-full rounded-md border bg-background px-2 text-[13px]"
                       />
                     </div>

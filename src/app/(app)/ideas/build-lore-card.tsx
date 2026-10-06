@@ -158,6 +158,9 @@ function LoreRow({
             value={draft.keys}
             onChange={(e) => setDraft({ ...draft, keys: e.target.value })}
             aria-label="Trigger keys (comma-separated)"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             placeholder="trigger keys, comma-separated"
             className="h-8 flex-1 font-mono text-[11px]"
           />

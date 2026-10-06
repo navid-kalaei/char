@@ -368,6 +368,7 @@ export function ChatMenu({
           <Input
             data-autofocus
             aria-label="Chat title"
+            enterKeyHint="done"
             value={titleDraft}
             onChange={(e) => setTitleDraft(e.target.value)}
             // Select the old title so the user can overwrite or edit it at once.
