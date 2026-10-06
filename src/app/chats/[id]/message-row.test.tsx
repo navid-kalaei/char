@@ -3,7 +3,7 @@
 // order, and a single-version pager shows only its › (no "1 / 1").
 
 import * as React from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { Message } from "@/lib/chat/chat-message";
 import { MessageRow } from "./message-row";
@@ -59,7 +59,9 @@ describe("reply row actions (audit T1)", () => {
       "Delete from here",
     ]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Delete from here" }));
-    expect(p.onDeleteFrom).toHaveBeenCalledOnce();
+    // Runs once the menu has closed and handed focus back to ⋯ (M-4), so the
+    // confirm it opens keeps focus.
+    await waitFor(() => expect(p.onDeleteFrom).toHaveBeenCalledOnce());
   });
 
   it("an older reply (no primaries) shows only the ⋯", () => {

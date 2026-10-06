@@ -125,20 +125,45 @@ describe("useChatMessages", () => {
     expect(apiSendMock).not.toHaveBeenCalled();
   });
 
-  it("deleteFrom truncates locally and PATCHes truncateFrom after a confirm", async () => {
-    vi.stubGlobal("confirm", vi.fn(() => true));
+  it("deleteFrom only asks; confirming truncates locally and PATCHes truncateFrom", async () => {
     const h = setup([
       { role: "user", content: "hi" },
       { role: "character", content: "R1" },
       { role: "user", content: "more" },
     ]);
 
+    act(() => h.result.current.deleteFrom(1));
+    expect(h.result.current.pendingDeleteFrom).toBe(1);
+    expect(h.setMessages).not.toHaveBeenCalled();
+    expect(apiSendMock).not.toHaveBeenCalled();
+
     await act(async () => {
-      await h.result.current.deleteFrom(1);
+      await h.result.current.confirmDeleteFrom();
     });
 
+    expect(h.result.current.pendingDeleteFrom).toBeNull();
     expect(h.box.messages).toHaveLength(1);
     expect(apiSendMock).toHaveBeenCalledWith("PATCH", "/api/chats/ch1", { truncateFrom: 1 });
     expect(h.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("cancelling the delete leaves the thread untouched", () => {
+    const h = setup([
+      { role: "user", content: "hi" },
+      { role: "character", content: "R1" },
+    ]);
+
+    act(() => h.result.current.deleteFrom(1));
+    act(() => h.result.current.cancelDeleteFrom());
+
+    expect(h.result.current.pendingDeleteFrom).toBeNull();
+    expect(h.setMessages).not.toHaveBeenCalled();
+    expect(apiSendMock).not.toHaveBeenCalled();
+  });
+
+  it("deleteFrom does not ask while a reply is streaming", () => {
+    const h = setup([{ role: "user", content: "hi" }], { pending: true });
+    act(() => h.result.current.deleteFrom(0));
+    expect(h.result.current.pendingDeleteFrom).toBeNull();
   });
 });

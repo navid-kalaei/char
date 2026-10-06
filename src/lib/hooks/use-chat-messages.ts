@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import type { useRouter } from "next/navigation";
 import { apiSend } from "@/lib/api-client";
 import { type ChatError, type Message, greetingFallback } from "@/lib/chat/chat-message";
@@ -159,10 +160,22 @@ export function useChatMessages({
     }
   }
 
-  // Delete this message and everything after it (rewind the scene).
-  async function deleteFrom(index: number) {
+  // Delete this message and everything after it (rewind the scene). Asking is
+  // the caller's ConfirmDialog: `deleteFrom` only records which message is
+  // pending, and the dialog's answer runs `confirmDeleteFrom` or
+  // `cancelDeleteFrom`.
+  const [pendingDeleteFrom, setPendingDeleteFrom] = useState<number | null>(null);
+  function deleteFrom(index: number) {
     if (pending) return;
-    if (!confirm("Delete this message and everything after it?")) return;
+    setPendingDeleteFrom(index);
+  }
+  function cancelDeleteFrom() {
+    setPendingDeleteFrom(null);
+  }
+  async function confirmDeleteFrom() {
+    const index = pendingDeleteFrom;
+    setPendingDeleteFrom(null);
+    if (index === null || pending) return;
     setError(null);
     setMessages((m) => m.slice(0, index));
     try {
@@ -189,5 +202,16 @@ export function useChatMessages({
     }
   }
 
-  return { retryReply, swipeNew, swipeTo, continueReply, toggleHidden, deleteFrom, saveMessageEdit };
+  return {
+    retryReply,
+    swipeNew,
+    swipeTo,
+    continueReply,
+    toggleHidden,
+    deleteFrom,
+    pendingDeleteFrom,
+    confirmDeleteFrom,
+    cancelDeleteFrom,
+    saveMessageEdit,
+  };
 }

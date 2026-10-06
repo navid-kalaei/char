@@ -28,6 +28,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { MessageContent } from "@/components/message-content";
 import { IconButton } from "@/components/ui/icon-button";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
+import { useAfterMenuClose } from "@/lib/hooks/use-after-menu-close";
 import { useLongPress } from "@/lib/hooks/use-long-press";
 import { formatRelativeTime } from "@/lib/relative-time";
 import type { Message } from "@/lib/chat/chat-message";
@@ -114,6 +115,10 @@ function HoverActionBar({
   disabled: boolean;
 }) {
   const label = "flex items-center gap-1 rounded-md px-2 py-1 text-[12px] transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40";
+  // The ⋯ rows run once the menu has handed focus back to ⋯, so the delete
+  // confirm (and the edit box) keep focus instead of losing it to ⋯ (M-4).
+  const afterClose = useAfterMenuClose();
+  const remember = actions.onRemember;
   return (
     // delay-300 / group-hover:delay-0: appears instantly, lingers on exit — the
     // bar sits flush with the row's bottom edge, so an instant fade made it
@@ -151,7 +156,7 @@ function HoverActionBar({
           <Sparkles className="h-3 w-3 text-remix" /> image
         </button>
       ) : null}
-      <DropdownMenu modal={false}>
+      <DropdownMenu modal={false} onOpenChangeComplete={afterClose.onOpenChangeComplete}>
         <DropdownMenuTrigger
           render={
             <IconButton
@@ -167,16 +172,16 @@ function HoverActionBar({
         </DropdownMenuTrigger>
         {/* ph-no-capture: the content portals past the room's replay block. */}
         <DropdownMenuContent align="start" className="ph-no-capture min-w-44">
-          <DropdownMenuItem onClick={actions.onBeginEdit}>
+          <DropdownMenuItem onClick={() => afterClose.queue(actions.onBeginEdit)}>
             <Pencil className="h-3.5 w-3.5" /> Edit
           </DropdownMenuItem>
-          {actions.onRemember ? (
-            <DropdownMenuItem onClick={actions.onRemember}>
+          {remember ? (
+            <DropdownMenuItem onClick={() => afterClose.queue(remember)}>
               <CircleDot className="h-3.5 w-3.5" /> Remember
             </DropdownMenuItem>
           ) : null}
           <DropdownMenuItem
-            onClick={actions.onToggleHidden}
+            onClick={() => afterClose.queue(actions.onToggleHidden)}
             title={message.hidden ? undefined : "The model won't see this message"}
             data-testid="toggle-hidden"
           >
@@ -184,7 +189,7 @@ function HoverActionBar({
             {message.hidden ? "Show in story" : "Hide from story"}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem variant="destructive" onClick={actions.onDeleteFrom}>
+          <DropdownMenuItem variant="destructive" onClick={() => afterClose.queue(actions.onDeleteFrom)}>
             <Trash2 className="h-3.5 w-3.5" /> Delete from here
           </DropdownMenuItem>
         </DropdownMenuContent>

@@ -18,6 +18,7 @@ import { useRouter } from "next/navigation";
 import { useLocalStorage } from "usehooks-ts";
 import dynamic from "next/dynamic";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { IconButton } from "@/components/ui/icon-button";
 import {
@@ -427,17 +428,27 @@ export function ChatPanel({
   }
 
   // Per-message operations (regenerate/swipe/continue/hide/delete/edit-persist).
-  const { retryReply, swipeNew, swipeTo, continueReply, toggleHidden, deleteFrom, saveMessageEdit } =
-    useChatMessages({
-      chatRef,
-      messages,
-      setMessages,
-      setError,
-      pending,
-      streamReply,
-      router,
-      allGreetings,
-    });
+  const {
+    retryReply,
+    swipeNew,
+    swipeTo,
+    continueReply,
+    toggleHidden,
+    deleteFrom,
+    pendingDeleteFrom,
+    confirmDeleteFrom,
+    cancelDeleteFrom,
+    saveMessageEdit,
+  } = useChatMessages({
+    chatRef,
+    messages,
+    setMessages,
+    setError,
+    pending,
+    streamReply,
+    router,
+    allGreetings,
+  });
   const edit = useInlineEdit({ onSave: saveMessageEdit });
 
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -1544,6 +1555,21 @@ export function ChatPanel({
       {!coarse ? (
         <MemorySelectionToolbar scrollRef={scrollRef} onRemember={rememberText} />
       ) : null}
+      {/* No message text in here, so the portal needs no ph-no-capture. */}
+      <ConfirmDialog
+        open={pendingDeleteFrom !== null}
+        title="Delete from here?"
+        description={(() => {
+          const after = pendingDeleteFrom === null ? 0 : messages.length - pendingDeleteFrom - 1;
+          return after > 0
+            ? `This message and the ${after} after it are removed from the chat. This can’t be undone.`
+            : "This message is removed from the chat. This can’t be undone.";
+        })()}
+        confirmLabel="Delete messages"
+        destructive
+        onConfirm={() => void confirmDeleteFrom()}
+        onCancel={cancelDeleteFrom}
+      />
       <ChatPublishModals
         info={publish}
         chatTitle={currentTitle}
