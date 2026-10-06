@@ -50,6 +50,9 @@ export function CharacterHistory({
   // The version being renamed (its cardId) + the in-progress name.
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  // The row whose action (rename / Use / Chat →) ran last: its failure shows in
+  // THAT row, next to the control that stays the retry (rule 13).
+  const [actionRow, setActionRow] = useState<string | null>(null);
 
   const load = useAsyncAction(async () => {
     const data = await apiGet<{ entries: HistoryEntry[] }>(
@@ -117,7 +120,17 @@ export function CharacterHistory({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openSignal]);
 
-  const error = load.error ?? makeCurrent.error ?? chatFrom.error ?? rename.error;
+  const rowError = makeCurrent.error ?? chatFrom.error ?? rename.error;
+
+  /** Start a row action: earlier failures (any row, any action) are cleared so
+   *  the error shown is always this run's. */
+  function runRow(cardId: string, action: () => Promise<void>) {
+    setActionRow(cardId);
+    makeCurrent.reset();
+    chatFrom.reset();
+    rename.reset();
+    void action();
+  }
   const rowBusy = makeCurrent.busy || chatFrom.busy;
 
   function toggle() {
@@ -129,6 +142,12 @@ export function CharacterHistory({
   function startEdit(e: HistoryEntry) {
     setEditingId(e.cardId);
     setDraft(e.label ?? "");
+    rename.reset();
+  }
+
+  function cancelEdit() {
+    setEditingId(null);
+    rename.reset();
   }
 
   return (
@@ -163,7 +182,9 @@ export function CharacterHistory({
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-medium text-foreground">v{e.version}</span>
                       {editingId === e.cardId ? (
-                        <span className="flex items-center gap-1">
+                        // Below sm the editor takes the row's width (Use / Chat →
+                        // step aside while it is open) instead of wrapping into them.
+                        <span className="flex w-full items-center gap-1 sm:w-auto">
                           <Input
                             value={draft}
                             enterKeyHint="done"
@@ -171,15 +192,15 @@ export function CharacterHistory({
                             onKeyDown={(ev) => {
                               if (ev.key === "Enter") {
                                 ev.preventDefault();
-                                void rename.run(e.cardId, draft);
+                                runRow(e.cardId, () => rename.run(e.cardId, draft));
                               } else if (ev.key === "Escape") {
-                                setEditingId(null);
+                                cancelEdit();
                               }
                             }}
                             maxLength={80}
                             autoFocus
                             placeholder="Name this version"
-                            className="h-7 w-48"
+                            className="h-7 min-w-0 flex-1 sm:w-48 sm:flex-none"
                             aria-label={`Name for version ${e.version}`}
                           />
                           <Button
@@ -187,11 +208,11 @@ export function CharacterHistory({
                             size="sm"
                             variant="ghost"
                             disabled={rename.busy}
-                            onClick={() => void rename.run(e.cardId, draft)}
+                            onClick={() => runRow(e.cardId, () => rename.run(e.cardId, draft))}
                           >
                             Save
                           </Button>
-                          <Button type="button" size="sm" variant="ghost" onClick={() => setEditingId(null)}>
+                          <Button type="button" size="sm" variant="ghost" onClick={cancelEdit}>
                             Cancel
                           </Button>
                         </span>
@@ -219,15 +240,25 @@ export function CharacterHistory({
                     <time dateTime={new Date(e.at).toISOString()} className="text-xs text-muted-foreground">
                       {new Date(e.at).toLocaleString()}
                     </time>
+                    {actionRow === e.cardId && rowError ? (
+                      <p role="alert" className="mt-1 text-xs text-destructive">
+                        {rowError}
+                      </p>
+                    ) : null}
                   </div>
                   {e.isCurrent ? null : (
-                    <div className="flex shrink-0 items-center gap-2">
+                    <div
+                      className={cn(
+                        "flex shrink-0 items-center gap-2",
+                        editingId === e.cardId && "max-sm:hidden",
+                      )}
+                    >
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
                         disabled={rowBusy}
-                        onClick={() => void makeCurrent.run(e.cardId)}
+                        onClick={() => runRow(e.cardId, () => makeCurrent.run(e.cardId))}
                         title="Make this the current version"
                       >
                         {makeCurrent.busy && busyId === e.cardId ? "…" : "Use"}
@@ -237,7 +268,7 @@ export function CharacterHistory({
                         variant="outline"
                         size="sm"
                         disabled={rowBusy}
-                        onClick={() => void chatFrom.run(e.cardId)}
+                        onClick={() => runRow(e.cardId, () => chatFrom.run(e.cardId))}
                         title="Start a new chat with this version"
                       >
                         {chatFrom.busy && busyId === e.cardId ? "…" : "Chat →"}
@@ -250,7 +281,7 @@ export function CharacterHistory({
           ) : (
             <p className="text-sm text-muted-foreground">No versions yet.</p>
           )}
-          {error ? <p className="text-sm text-destructive">{error}</p> : null}
+          {load.error ? <p className="text-sm text-destructive">{load.error}</p> : null}
         </div>
       ) : null}
     </section>
