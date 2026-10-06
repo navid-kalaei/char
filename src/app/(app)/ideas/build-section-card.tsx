@@ -351,7 +351,7 @@ export function BuildSectionCard({
                 setIssue(null);
               }
             }}
-            className="text-[12.5px] leading-relaxed"
+            className="leading-relaxed sm:text-xs"
             aria-label={`Edit ${title}`}
           />
           {issue ? (

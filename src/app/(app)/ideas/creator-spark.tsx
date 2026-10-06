@@ -277,7 +277,7 @@ export function CreatorSpark({
         rows={3}
         aria-label="Your idea"
         placeholder={`${placeholderExample} — or leave it blank and we'll surprise you`}
-        className="min-h-24 rounded-[13px] border-[1.5px] bg-background p-[18px] text-[15.5px] shadow-[inset_0_2px_8px_rgba(0,0,0,0.3)]"
+        className="min-h-24 rounded-[13px] border-[1.5px] bg-background p-[18px] sm:text-base shadow-[inset_0_2px_8px_rgba(0,0,0,0.3)]"
       />
 
       {/* ph-no-capture: other accounts' idea sentences are prompt text. */}

@@ -487,7 +487,7 @@ function LookLine({
           }
         }}
         aria-label="Look line"
-        className="w-full resize-none rounded-[9px] border bg-background px-2.5 py-2 text-center font-mono text-[10.5px] leading-relaxed text-foreground/85 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        className="w-full resize-none rounded-[9px] border bg-background px-2.5 py-2 text-center font-mono text-base sm:text-xs leading-relaxed text-foreground/85 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
       />
     </div>
   );

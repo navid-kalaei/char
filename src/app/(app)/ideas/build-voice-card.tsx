@@ -146,7 +146,7 @@ export function BuildVoiceCard({
             rows={5}
             onChange={(e) => setDraft({ ...draft, greeting: e.target.value })}
             aria-label={idx === 0 ? "Edit first message" : `Edit greeting ${idx + 1}`}
-            className="text-[12.5px] leading-relaxed"
+            className="leading-relaxed sm:text-xs"
           />
           <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
             sample dialogue
@@ -156,7 +156,7 @@ export function BuildVoiceCard({
             rows={4}
             onChange={(e) => setDraft({ ...draft, example: e.target.value })}
             aria-label="Edit sample dialogue"
-            className="font-mono text-[11.5px] leading-relaxed"
+            className="font-mono leading-relaxed sm:text-xs"
           />
           {issue ? (
             <p role="alert" className="flex flex-wrap items-center gap-2 text-[11px] text-warning">

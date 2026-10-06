@@ -86,7 +86,7 @@ export function CreatorField({
           onChange={(e) => onChange(e.target.value)}
           placeholder={field.placeholder}
           rows={field.rows}
-          className={field.mono ? "font-mono text-xs" : undefined}
+          className={field.mono ? "font-mono sm:text-xs" : undefined}
           readOnly={busy}
         />
       )}

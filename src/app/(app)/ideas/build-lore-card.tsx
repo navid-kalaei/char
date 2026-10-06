@@ -152,7 +152,7 @@ function LoreRow({
             onChange={(e) => setDraft({ ...draft, title: e.target.value })}
             aria-label="Entry title"
             placeholder="title"
-            className="h-8 flex-1 text-[12px]"
+            className="h-8 flex-1 sm:text-xs"
           />
           <Input
             value={draft.keys}
@@ -162,7 +162,7 @@ function LoreRow({
             autoCorrect="off"
             spellCheck={false}
             placeholder="trigger keys, comma-separated"
-            className="h-8 flex-1 font-mono text-[11px]"
+            className="h-8 flex-1 font-mono sm:text-xs"
           />
         </div>
         <Textarea
@@ -170,7 +170,7 @@ function LoreRow({
           rows={3}
           onChange={(e) => setDraft({ ...draft, content: e.target.value })}
           aria-label="Entry content"
-          className="text-[12px]"
+          className="sm:text-xs"
         />
         <p className="font-mono text-[10px] text-muted-foreground">commits when you click away</p>
       </li>

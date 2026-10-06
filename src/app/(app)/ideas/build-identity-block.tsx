@@ -165,14 +165,14 @@ export function BuildIdentityBlock({
             aria-label="Name"
             autoCapitalize="words"
             placeholder="Name"
-            className="h-9 w-52 text-[15px] font-bold"
+            className="h-9 w-52 font-bold sm:text-base"
           />
           <Input
             value={draft.age}
             onChange={(e) => setDraft({ ...draft, age: e.target.value })}
             aria-label="Age"
             placeholder="age"
-            className="h-9 w-20 text-[12px]"
+            className="h-9 w-20 sm:text-xs"
           />
           <Input
             value={draft.pronouns}
@@ -180,7 +180,7 @@ export function BuildIdentityBlock({
             aria-label="Pronouns"
             autoCapitalize="none"
             placeholder="pronouns"
-            className="h-9 w-24 text-[12px]"
+            className="h-9 w-24 sm:text-xs"
           />
         </div>
         <Input
@@ -188,7 +188,7 @@ export function BuildIdentityBlock({
           onChange={(e) => setDraft({ ...draft, hook: e.target.value })}
           aria-label="Hook"
           placeholder="the you ↔ character angle"
-          className="h-9 text-[12.5px] italic"
+          className="h-9 italic sm:text-xs"
         />
         <TagChipEditor tags={draft.tags} onChange={(next) => setDraft({ ...draft, tags: next })} compact />
         {issue ? (
