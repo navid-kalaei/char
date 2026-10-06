@@ -648,11 +648,6 @@ function ImageModeBar({
     [characterName, description, scene, model],
   );
 
-  const confirmRegenerate = useCallback(() => {
-    if (!edited) return true;
-    return window.confirm("Replace your edited prompt with a new suggestion?");
-  }, [edited]);
-
   const { trigger: wandTrigger, panel: wandPanel, recordOutcome } = useGenerateWand({
     task: "image_prompt_from_scene",
     variables: wandVariables,
@@ -667,7 +662,8 @@ function ImageModeBar({
     // component and a re-entry arrives already filled.
     autoStart: prompt.trim().length === 0,
     fillOnResult: true,
-    confirmRegenerate,
+    // Only ever asks when there is something to lose.
+    confirmRegenerate: edited,
     disabledHint: !model
       ? "Choose a model first"
       : scene.trim().length === 0

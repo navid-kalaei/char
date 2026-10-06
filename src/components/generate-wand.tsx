@@ -24,6 +24,7 @@ import Link from "next/link";
 import { Wand2, Loader2, RefreshCw, X } from "lucide-react";
 import { IconButton } from "@/components/ui/icon-button";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { apiGet, apiSend, ApiError } from "@/lib/api-client";
@@ -86,9 +87,11 @@ export interface GenerateWandProps {
    * null and reads as rejected, exactly like the preview flow.
    */
   fillOnResult?: boolean;
-  /** Return false to cancel a Regenerate (the studio confirms before replacing
-   *  prompt text the user hand-wrote). Not consulted for the first generation. */
-  confirmRegenerate?: () => boolean;
+  /** True while a Regenerate would overwrite text the user hand-wrote (the
+   *  studio's field diverges from the suggestion): the wand then asks in its own
+   *  dialog, rendered with `panel`, before replacing it. Not consulted for the
+   *  first generation. */
+  confirmRegenerate?: boolean;
   /**
    * The host surface already renders the insufficient-balance fact (the image
    * studio's `InsufficientBalance` gate). On a 402 the wand calls this and stays
@@ -118,7 +121,7 @@ export function useGenerateWand({
   variant = "button",
   autoStart = false,
   fillOnResult = false,
-  confirmRegenerate,
+  confirmRegenerate = false,
   onInsufficient,
 }: GenerateWandProps): {
   trigger: React.ReactNode;
@@ -306,11 +309,19 @@ export function useGenerateWand({
     reset();
   }
 
+  // Fill-in-place: the pending text lives in the caller's field, so replacing
+  // it can destroy hand-written work — ask first (the caller only sets
+  // `confirmRegenerate` when the field actually diverges from the suggestion).
+  const [askingRegenerate, setAskingRegenerate] = useState(false);
   function regenerate() {
-    // Fill-in-place: the pending text lives in the caller's field, so replacing
-    // it can destroy hand-written work — ask first (the caller only gates when
-    // the field actually diverges from the suggestion).
-    if (confirmRegenerate && !confirmRegenerate()) return;
+    if (confirmRegenerate) {
+      setAskingRegenerate(true);
+      return;
+    }
+    regenerateNow();
+  }
+
+  function regenerateNow() {
     // Still inside the funnel — the next generation_shown reopens it; don't count
     // a regenerate as abandoned. openRef stays true through the reload.
     patchOutcome("regenerated");
@@ -556,6 +567,20 @@ export function useGenerateWand({
           </div>
         </div>
       ) : null}
+
+      <ConfirmDialog
+        open={askingRegenerate}
+        title="Replace your edited prompt?"
+        description="A new suggestion takes the place of what you wrote."
+        confirmLabel="Replace prompt"
+        cancelLabel="Keep mine"
+        destructive
+        onConfirm={() => {
+          setAskingRegenerate(false);
+          regenerateNow();
+        }}
+        onCancel={() => setAskingRegenerate(false)}
+      />
     </>
   );
 

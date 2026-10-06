@@ -3,7 +3,8 @@
 // and that wait must read as generating to the host — otherwise the studio
 // paints an empty, misleading prompt field until the probe answers.
 
-import { render, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { TASK_GENERATIONS_API } from "@/lib/api-urls";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useGenerateWand } from "./generate-wand";
 
@@ -21,9 +22,10 @@ vi.mock("@/lib/api-client", async (importOriginal) => {
 
 vi.mock("@/lib/analytics/analytics-events-client", () => ({ recordEvent: vi.fn() }));
 
-function Host({ autoStart, onGeneratingChange }: {
+function Host({ autoStart, onGeneratingChange, confirmRegenerate }: {
   autoStart: boolean;
   onGeneratingChange: (v: boolean) => void;
+  confirmRegenerate?: boolean;
 }) {
   const { trigger, panel } = useGenerateWand({
     task: "image_prompt_from_character",
@@ -33,6 +35,7 @@ function Host({ autoStart, onGeneratingChange }: {
     onGeneratingChange,
     autoStart,
     fillOnResult: autoStart,
+    ...(confirmRegenerate !== undefined ? { confirmRegenerate } : {}),
   });
   return (
     <>
@@ -86,5 +89,45 @@ describe("useGenerateWand — autoStart reports the probe wait as generating", (
     render(<Host autoStart={false} onGeneratingChange={onGeneratingChange} />);
     await waitFor(() => expect(apiGet).toHaveBeenCalled());
     expect(onGeneratingChange).not.toHaveBeenCalledWith(true);
+  });
+});
+
+// Regenerating over a hand-edited prompt asks in the app's ConfirmDialog (never
+// window.confirm), and only when the host says there is something to lose.
+describe("useGenerateWand — regenerate over an edited prompt", () => {
+  const generations = () =>
+    apiSend.mock.calls.filter((c) => c[0] === "POST" && c[1] === TASK_GENERATIONS_API).length;
+
+  async function filled(confirmRegenerate: boolean) {
+    apiGet.mockResolvedValue({ managed: true });
+    apiSend.mockResolvedValue({ runRef: "r1", groupId: "g", attempt: 1, model: "m", output: "a fox" });
+    render(<Host autoStart onGeneratingChange={() => {}} confirmRegenerate={confirmRegenerate} />);
+    return screen.findByRole("button", { name: /regenerate suggestion/i });
+  }
+
+  it("asks first; Keep mine keeps the text, Replace prompt regenerates", async () => {
+    const native = vi.spyOn(window, "confirm");
+    const regen = await filled(true);
+    expect(generations()).toBe(1);
+
+    fireEvent.click(regen);
+    let dialog = screen.getByRole("dialog", { name: "Replace your edited prompt?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep mine" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(generations()).toBe(1);
+
+    fireEvent.click(regen);
+    dialog = screen.getByRole("dialog", { name: "Replace your edited prompt?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Replace prompt" }));
+    await waitFor(() => expect(generations()).toBe(2));
+    expect(native).not.toHaveBeenCalled();
+    native.mockRestore();
+  });
+
+  it("an unedited prompt regenerates without asking", async () => {
+    const regen = await filled(false);
+    fireEvent.click(regen);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(generations()).toBe(2));
   });
 });

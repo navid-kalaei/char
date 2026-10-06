@@ -191,12 +191,6 @@ export function ImageStudio({
     setPrompt(text);
   }, []);
 
-  const confirmRegenerate = useCallback(() => {
-    // Only ever asks when there is something to lose.
-    if (!edited) return true;
-    return window.confirm("Replace your edited prompt with a new suggestion?");
-  }, [edited]);
-
   // Mirrors the wand's in-flight state so the field can show the derive spinner
   // and Generate stays disabled while the prompt is still being written.
   const [deriving, setDeriving] = useState(false);
@@ -218,7 +212,8 @@ export function ImageStudio({
     // "arrives pre-filled" is its design.
     autoStart: !initialPrompt,
     fillOnResult: true,
-    confirmRegenerate,
+    // Only ever asks when there is something to lose.
+    confirmRegenerate: edited,
     disabledHint: model ? undefined : "Choose a model first",
     // Open question 29: on a zero-balance derive the wand 402s. The studio's
     // own gate already renders that fact — route the wand's 402 into it so ONE
