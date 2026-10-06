@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { apiSend } from "@/lib/api-client";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { lorebookEditorUrl } from "@/lib/app-urls";
 import { lorebookApi } from "@/lib/api-urls";
 
@@ -16,20 +18,14 @@ export function LorebookListActions({
   lorebookRef: string;
 }) {
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
-
-  async function remove() {
-    if (!confirm("Delete this lorebook and all its entries?")) return;
-    setBusy(true);
-    try {
-      await apiSend("DELETE", lorebookApi(lorebookRef));
-      router.refresh();
-    } catch (err) {
-      alert(err instanceof Error ? err.message : "Failed");
-    } finally {
-      setBusy(false);
-    }
-  }
+  const [confirming, setConfirming] = useState(false);
+  // A failed delete keeps the dialog open with the reason in it, so the confirm
+  // button is the retry (rule 13).
+  const remove = useAsyncAction(async () => {
+    await apiSend("DELETE", lorebookApi(lorebookRef));
+    setConfirming(false);
+    router.refresh();
+  });
 
   return (
     <div className="flex gap-2">
@@ -41,12 +37,33 @@ export function LorebookListActions({
       <Button
         variant="ghost"
         size="sm"
-        onClick={remove}
-        disabled={busy}
+        onClick={() => {
+          remove.reset();
+          setConfirming(true);
+        }}
         className="text-destructive hover:bg-destructive/10 hover:text-destructive"
       >
-        {busy ? "…" : "Delete"}
+        Delete
       </Button>
+      <ConfirmDialog
+        open={confirming}
+        title="Delete this lorebook?"
+        description={
+          <>
+            All its entries are deleted with it. This can’t be undone.
+            {remove.error ? (
+              <span role="alert" className="mt-2 block text-destructive">
+                {remove.error}
+              </span>
+            ) : null}
+          </>
+        }
+        confirmLabel="Delete lorebook"
+        destructive
+        busy={remove.busy}
+        onConfirm={() => void remove.run()}
+        onCancel={() => setConfirming(false)}
+      />
     </div>
   );
 }

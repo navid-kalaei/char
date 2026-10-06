@@ -5,6 +5,7 @@ import { useState } from "react";
 import { apiSend } from "@/lib/api-client";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -170,24 +171,23 @@ function EntriesSection({ book }: { book: Lorebook }) {
 
 function AddEntryButton({ bookId }: { bookId: string }) {
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
+  const add = useAsyncAction(async () => {
+    await apiSend("POST", lorebookEntriesApi(bookId), { title: "New entry" });
+    router.refresh();
+  });
 
-  async function add() {
-    setBusy(true);
-    try {
-      await apiSend("POST", lorebookEntriesApi(bookId), { title: "New entry" });
-      router.refresh();
-    } catch (err) {
-      alert(err instanceof Error ? err.message : "Failed");
-    } finally {
-      setBusy(false);
-    }
-  }
-
+  // A failed add is a line under the button, which stays the retry (rule 13).
   return (
-    <Button onClick={add} disabled={busy}>
-      {busy ? "Adding…" : "+ Add entry"}
-    </Button>
+    <div className="flex flex-col items-end gap-1">
+      <Button onClick={() => add.run()} disabled={add.busy}>
+        {add.busy ? "Adding…" : "+ Add entry"}
+      </Button>
+      {add.error ? (
+        <p role="alert" className="text-xs text-destructive">
+          Couldn’t add an entry: {add.error}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -210,7 +210,6 @@ function EntryRow({ bookId, entry }: { bookId: string; entry: LorebookEntry }) {
     caseInsensitive: entry.caseInsensitive,
     matchWholeWord: entry.matchWholeWord,
   });
-  const [removing, setRemoving] = useState(false);
   const [saved, setSaved] = useState(false);
   // Count only while the entry is expanded — a big book would otherwise fire
   // one request per entry on page load for counts nobody is looking at.
@@ -245,22 +244,16 @@ function EntryRow({ bookId, entry }: { bookId: string; entry: LorebookEntry }) {
     router.refresh();
   });
 
-  // Delete keeps its confirm + alert error surface (unchanged), so it stays a
-  // manual handler with its own busy flag rather than useAsyncAction.
-  async function remove() {
-    if (!confirm("Delete this entry?")) return;
-    setRemoving(true);
-    try {
-      await apiSend("DELETE", lorebookEntryApi(bookId, entry.id));
-      router.refresh();
-    } catch (err) {
-      alert(err instanceof Error ? err.message : "Failed");
-    } finally {
-      setRemoving(false);
-    }
-  }
+  // A failed delete keeps the dialog open with the reason in it, so the confirm
+  // button is the retry (rule 13).
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
+  const removeAction = useAsyncAction(async () => {
+    await apiSend("DELETE", lorebookEntryApi(bookId, entry.id));
+    setConfirmingRemove(false);
+    router.refresh();
+  });
 
-  const busy = saveAction.busy || removing;
+  const busy = saveAction.busy || removeAction.busy;
 
   return (
     <li className="rounded-xl border bg-card p-4">
@@ -451,13 +444,35 @@ function EntryRow({ bookId, entry }: { bookId: string; entry: LorebookEntry }) {
             </Button>
             <Button
               variant="ghost"
-              onClick={remove}
+              onClick={() => {
+                removeAction.reset();
+                setConfirmingRemove(true);
+              }}
               disabled={busy}
               className="text-destructive hover:bg-destructive/10 hover:text-destructive"
             >
-              {removing ? "…" : "Delete"}
+              Delete
             </Button>
           </div>
+          <ConfirmDialog
+            open={confirmingRemove}
+            title="Delete this entry?"
+            description={
+              <>
+                The story stops remembering it. This can’t be undone.
+                {removeAction.error ? (
+                  <span role="alert" className="mt-2 block text-destructive">
+                    {removeAction.error}
+                  </span>
+                ) : null}
+              </>
+            }
+            confirmLabel="Delete entry"
+            destructive
+            busy={removeAction.busy}
+            onConfirm={() => void removeAction.run()}
+            onCancel={() => setConfirmingRemove(false)}
+          />
         </div>
       </details>
     </li>
