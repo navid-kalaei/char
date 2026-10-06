@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import type { CharacterHistoryEntry } from "@/lib/characters/characters";
 import { characterChatsApi, characterHistoryApi } from "@/lib/api-urls";
 import { ChatStartedResponseSchema } from "@/lib/validators";
+import { cn, TOUCH_ZONE } from "@/lib/utils";
 
 // `/api/characters/[id]/history` returns the server type verbatim — alias it so
 // the wire shape can't drift from the producer (type-only: erased at build).
@@ -198,13 +199,15 @@ export function CharacterHistory({
                         <button
                           type="button"
                           onClick={() => startEdit(e)}
-                          className="group flex items-center gap-1 text-left"
+                          className={cn("group flex items-center gap-1 text-left", TOUCH_ZONE)}
                           title="Rename this version"
                         >
                           <span className={e.label ? "text-foreground" : "italic text-muted-foreground"}>
                             {e.label ?? "Unnamed"}
                           </span>
-                          <Pencil className="h-3 w-3 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+                          {/* Hover-only on a mouse; a phone has no hover, so the
+                              pencil stays up to say the name is tappable. */}
+                          <Pencil className="h-3 w-3 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100" />
                         </button>
                       )}
                       {e.isCurrent ? (
