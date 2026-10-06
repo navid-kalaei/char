@@ -38,6 +38,8 @@ const PUBLIC_ALLOWLIST = [
   "api/public-avatars/personas/[id]/[seq]/route.ts", // published-persona version avatars (self-authorizing per row)
   "api/billing/webhook/stripe/route.ts", // server-to-server; Stripe signature-verified
   "api/billing/webhook/nowpayments/route.ts", // server-to-server; NOWPayments HMAC-verified + GET cross-check
+  "og/[kind]/[id]/route.tsx", // OG link-preview cards; scrapers carry no cookie, removed subjects 404
+  "app-icon/[variant]/route.tsx", // the manifest's install icons; static brand art
 ];
 
 let pass = 0;
@@ -57,7 +59,9 @@ function walk(dir) {
   for (const entry of readdirSync(dir)) {
     const full = path.join(dir, entry);
     if (statSync(full).isDirectory()) out.push(...walk(full));
-    else if (entry === "route.ts") out.push(full);
+    // route.tsx too: an ImageResponse handler is JSX (og/[kind]/[id] went
+    // unscanned until 2026-10-06).
+    else if (entry === "route.ts" || entry === "route.tsx") out.push(full);
   }
   return out;
 }
@@ -97,7 +101,7 @@ const ADMIN_OK_RE = /export\s+const\s+(GET|POST|PUT|PATCH|DELETE)\s*=\s*withAdmi
 const ADMIN_HANDLER_RE = /export\s+(?:const|async\s+function)\s+(GET|POST|PUT|PATCH|DELETE)\b/g;
 
 const routes = walk(APP_DIR);
-console.log(`\nRoute auth-guard — scanning ${routes.length} route.ts files\n`);
+console.log(`\nRoute auth-guard — scanning ${routes.length} route.ts(x) files\n`);
 
 for (const file of routes) {
   const rel = file.split(`${path.sep}app${path.sep}`).pop().replace(/\\/g, "/"); // api/...
