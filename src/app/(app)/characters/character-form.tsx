@@ -16,6 +16,7 @@ import { AlertTriangle, Info, X } from "lucide-react";
 import { apiSend, ApiError } from "@/lib/api-client";
 import { takeCopiedToEdit } from "@/lib/copied-to-edit";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import type { CharacterCardInput } from "@/lib/characters/character-card";
@@ -94,6 +95,8 @@ export function EditCharacterForm({
   const [focalY, setFocalY] = useState<number>(initialAvatarFocalY ?? DEFAULT_AVATAR_FOCAL_Y);
   const [savedFocalY, setSavedFocalY] = useState<number | null>(initialAvatarFocalY);
   const [dirty, setDirty] = useState(false);
+  // Cancel with unsaved edits asks first; the dialog's answer navigates or not.
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   // In-place confirmations. `success`/`error` clear the moment the user edits again;
   // `conflict` persists until the next save attempt (the edits stay in the form).
   const [success, setSuccess] = useState<string | null>(null);
@@ -526,13 +529,28 @@ export function EditCharacterForm({
               variant="ghost"
               size="sm"
               onClick={(e) => {
-                if (dirty && !window.confirm("Discard your unsaved changes?")) e.preventDefault();
+                if (!dirty) return;
+                e.preventDefault();
+                setConfirmingDiscard(true);
               }}
             >
               Cancel
             </Button>
           </Link>
         </div>
+        <ConfirmDialog
+          open={confirmingDiscard}
+          title="Discard your changes?"
+          description="Your edits to this character haven’t been saved."
+          confirmLabel="Discard changes"
+          cancelLabel="Keep editing"
+          destructive
+          onConfirm={() => {
+            setConfirmingDiscard(false);
+            router.push(CHARACTERS_PATH);
+          }}
+          onCancel={() => setConfirmingDiscard(false)}
+        />
       </div>
     </div>
   );
