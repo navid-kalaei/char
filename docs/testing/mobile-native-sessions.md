@@ -21,7 +21,7 @@ Progress tracker — each session ticks its own box:
 
 - [x] 1. System popups become in-app dialogs (2026-10-06)
 - [x] 2. Keyboard hints on forms (2026-10-06)
-- [ ] 3. Hover-only controls get a touch route
+- [x] 3. Hover-only controls get a touch route (2026-10-06)
 - [ ] 4. Leftover phone layout fixes
 - [ ] 5. Unchecked pages and states, and the install icon
 - [ ] 6. Page transitions
@@ -615,12 +615,103 @@ tracker, dispatch git-committer, confirm the commits.
 
 ### Result
 
-- **Status:** not started
-- **Date:**
+- **Status:** complete
+- **Date:** 2026-10-06
+- **How the sites were found:** the prompt's grep re-run, then widened to any
+  `opacity-0` / `invisible` / `hidden` within three lines of a `hover:` /
+  `group-hover:` / `peer-hover:` rule, plus JS hover handlers
+  (`onMouseEnter`). No new hover-only site turned up beyond the prompt's list;
+  the other `group-hover:` hits are motion or colour only (a nudge, a scale, a
+  border), not a reveal. For `title`, a small TypeScript-AST scan listed every
+  button / link that has a `title` and no `aria-label`, then I read the dynamic
+  and price/disabled-sounding titles by hand.
 - **What shipped:**
+  - `characters/character-history.tsx`: the version-rename pencil now shows on
+    touch, and the name button gets `TOUCH_ZONE` (the text keeps its size; the
+    tap area is 40px tall). Desktop still reveals the pencil on hover only.
+  - `settings/connection/connection-form-sections.tsx`: what a model price
+    includes ("Estimate. You pay the provider's actual cost ×3 … never more than
+    1.5× this.") lived only in a `title`. On touch it is now one line above the
+    model list. The sentence is built from `MARGIN_TARGET` /
+    `PRICE_CEILING_FACTOR` (`billing/margin-policy.ts`) and no longer
+    hard-codes 3 and 1.5, so it cannot drift from what is charged. Desktop is
+    unchanged: the line is hidden there and the hover `title` stays. The list
+    sits in a plain wrapper so the hidden line adds no gap.
+  - `components/discover/discover-toolbar.tsx`: "Surprise me" is icon-only
+    below `sm` and was named only by `title`; it now has `aria-label`.
+  - `components/app-nav.tsx`: the collapsed rail's nav links (icon only) were
+    named only by `title`; they now get `aria-label` when collapsed. The full
+    sidebar keeps its visible text as the name.
+
+  | Site | Reachable on touch before? | What changed |
+  | --- | --- | --- |
+  | `characters/character-history.tsx` rename pencil | Yes, by tapping the name, but nothing said it was tappable ("Unnamed" in grey italics) | Pencil shown on touch; `TOUCH_ZONE` on the name |
+  | `chats/[id]/chat-header.tsx` portrait overlay | Yes. The whole portrait is the button and the name + › under it is always visible; the overlay is only a hover hint. The panel is `lg`+ only | None |
+  | `chats/[id]/message-row.tsx` zen labels (`ZEN_FADE_LABEL`) | Yes. They dim to 45%, never 0, so they stay readable. Message actions: the hover bar is `pointer-coarse:hidden` and the long-press sheet has the same actions | None |
+  | `components/memory-drawer.tsx` pin / edit / ⋯ | Yes. On touch the row renders the pin state only, and long-press opens a sheet with Pin, Edit, Save as character and Forget | None |
+  | `components/studio/studio-thread.tsx` ↪ on a tile | Yes. A tap opens the mobile viewer, which has "✨ More like this" | None |
+  | `components/images/image-library.tsx` select box | Yes. Long-press selects; once one is selected, every box shows | None |
+  | `components/images/image-library.tsx` ↪ corner button | Yes. Only the studio passes it (strip, library modal), and there a tap opens the mobile viewer with "More like this" | None |
+  | `components/discover/discover-card.tsx` chat button | Yes. `pointer-coarse:opacity-100` is on the next line (28px, with an invisible zone). The hover photo cycle has a touch swipe | None |
+  | `components/community/image-tile.tsx` name caption | No on the tile, by design: showing it would cover the picture. The image page it opens names the character | None |
+  | `components/app-nav.tsx` brand-mark swap | Yes. Desktop rail only; the button opens the panel on tap and has an `aria-label`. The swap is a hover hint | None |
+  | `components/generate-wand.tsx` disabled tooltip (`onMouseEnter`) | Yes. Tapping a disabled wand toggles the tooltip | None |
+  | `admin/billing` user picker (`onMouseEnter`) | Highlight only; tap selects | None |
+  | Connection page price explanation (`title`) | No | One line above the list on touch |
+  | Discover "Surprise me" below `sm` (`title` only) | Visible, but its only name was `title` | `aria-label` |
+  | Collapsed rail nav links (`title` only) | Visible, but their only name was `title` | `aria-label` when collapsed |
+
 - **Checked:**
+  - Own dev server on :3033 (none on 3000), QA account, touch styles forced on
+    by copying the `pointer: coarse` rules out (43 rules).
+  - Character editor → History & versions: pencil opacity 1 at 320, 360 and
+    412 with touch styles on. The button is 78×20 with a −10px/−4px tap zone,
+    which does not reach Use / Chat →. At 1280: pencil 0, then 1 on hover, then
+    0 when the pointer leaves, no zone. No sideways scroll at any width.
+  - Failure path: rename with every non-GET `/api/` call faked as a 500, at 412
+    with touch styles. The error shows ("nope") and the edit box stays open for
+    a retry. Nothing was saved.
+  - `/settings/connection`: at 1280 the line is `display:none` and the list's
+    wrapper is exactly the list's height (1432px both), so desktop has no new
+    gap. At 320 / 360 / 412 with touch styles it shows above the 16 models,
+    and the text matches the old `title` word for word. No sideways scroll.
+  - Discover at 412: "Surprise me" is a 50×40 icon button named "Surprise me".
+    At 1280 its label is visible and the name is the same. The card chat
+    button is opacity 1 at 28×28 with touch styles. `/i` with touch styles: the
+    caption stays hidden, and the image page shows "Senna Voss" as a link.
+  - Chat room at 1280 (rail): the four rail links are named Discover / Chats /
+    My characters / Studio in the accessibility tree. The full sidebar on `/`
+    has no `aria-label` (its visible text names it).
+  - `npm run typecheck`, `npm run lint`, `npm test` (186 files, 1,729 tests),
+    `npm run test:guards`: all pass, read in full.
 - **Not checked:**
+  - Code-read only, not driven in the browser: the studio mobile viewer's
+    "More like this" (its switch is `useCoarsePointer`, a JS media query the
+    test browser can't fake, and opening a studio room creates a session row),
+    the memory long-press sheet, and the image-library long-press select.
+  - On the phone: open a character → History & versions. Each "Unnamed" row
+    should show a small pencil, and tapping just above or below the name should
+    still open the rename box. Then Settings → Connection: the price line
+    should sit just under "Spendable balance".
+  - Visual baselines that change: the character editor with History & versions
+    open, at the touch viewports (pencil), and `/settings/connection` at the
+    touch viewports (one extra line). Desktop baselines should not move.
 - **Leftovers:**
+  - Sibling flaw, not fixed (it is the row's layout, not a hover reveal): at
+    412 the open rename editor (box + Save + Cancel) wraps under Use / Chat →
+    and Save butts against Use. A rename error also shows at the bottom of the
+    history list, not next to the box (rule 13 wants it inline).
+  - Chat version notice: the strip's `title` adds "Your messages so far stay the
+    same — this only changes new replies.", which touch never shows. The strip
+    is one line by design (two on a phone). Proposal: put that sentence in the
+    strip's text on touch only, if two lines still fit. Owner's call.
+  - Usage table: the "≈" after an estimated cost is explained only by a
+    `title` ("Model not in price table — rough estimate"), and the phone card
+    layout has no title at all. "≈" reads as "roughly" on its own, so I left
+    it. A footnote under the table would close it if wanted.
+  - The memory drawer and the image library rely on long-press, and nothing on
+    screen hints that it exists. That is a discoverability question, not
+    reachability. Not changed (no new patterns).
 
 ---
 
