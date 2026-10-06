@@ -22,7 +22,7 @@ Progress tracker — each session ticks its own box:
 - [x] 1. System popups become in-app dialogs (2026-10-06)
 - [x] 2. Keyboard hints on forms (2026-10-06)
 - [x] 3. Hover-only controls get a touch route (2026-10-06)
-- [ ] 4. Leftover phone layout fixes
+- [x] 4. Leftover phone layout fixes (2026-10-06)
 - [ ] 5. Unchecked pages and states, and the install icon
 - [ ] 6. Page transitions
 
@@ -831,12 +831,117 @@ tracker, dispatch git-committer, confirm the commits.
 
 ### Result
 
-- **Status:** not started
-- **Date:**
-- **What shipped:**
-- **Checked:**
+- **Status:** complete
+- **Date:** 2026-10-06
+- **What shipped:** all six items. Every change is under `max-sm:` (or a class
+  that only exists below `sm`), so 640 px and up is unchanged.
+  - **A — `/chats` rows** (`components/chat-actions.tsx`,
+    `chats/(index)/chat-list-row.tsx`): below `sm`, Archive and Delete fold
+    into one ⋯ menu (the shared `ui/dropdown-menu`; 44 px rows on touch). Delete
+    still asks first, and opens its confirm only after the menu has closed, so
+    Escape returns focus to ⋯. The name may wrap to two lines on a phone
+    instead of being cut. From `sm` the two icon buttons are as before.
+  - **B — `/studio` "From the community"** (`studio/studio-home.tsx`): two
+    tiles per row on a phone (was three), like the cast grid above it and the
+    community modal. `sm` 4, `lg` 6 as before.
+  - **C — `/i` caption** (`community/image-tile.tsx`): the caption kept a
+    64 px right pad for the reaction-total pill even on `/i`, where that pill
+    is never drawn. The pad is now there only when the pill is. Cheap, so
+    done. Note the caption is a hover/focus reveal: a phone never shows it (by
+    design, session 3), so this only helps a mouse or keyboard user on a narrow
+    window.
+  - **D — cast member sheet bar** (`ideas/creator-build-panel.tsx`): below
+    `sm`, Start chat keeps its 44 px height but uses `px-4` instead of the lg
+    `px-8`, "✓ see the cast →" reads "✓ cast →" and "open full editor" reads
+    "full editor" (the dropped words are `display:none` below `sm`, so a
+    screen reader on a phone hears the short form too). The "enables when the whole card is ready" hint of an
+    unfinished build may wrap inside its own cell, so that state is one row
+    too.
+  - **E — `/c` phone banner** (`community/character-hero-art.tsx`,
+    `c/[id]/[[...slug]]/character-profile.tsx`): new `CharacterHeroBanner`
+    renders the banner through `CharacterPortrait` with `tapToExpand`. A tap
+    opens the shared viewer on the portrait, then the gallery (the same set
+    the wider hero pages through), with the same action row (✦ Generate an
+    image; Open image page → on a gallery picture). The row is one function,
+    `viewerAction`, used by both mounts. The banner's gradient got
+    `pointer-events-none` so the tap reaches the picture. The back / ☆ /
+    Share / ⋯ chips still sit on top and still take their own taps.
+  - **F — archived characters** (`characters/(index)/page.tsx`): two compact
+    cards per row on a phone, like the main grid: smaller title that may wrap,
+    blurb desktop-only, Restore and Delete stacked full width (side by side
+    they need about 200 px).
+  - Tests: `components/chat-actions.test.tsx` (new: the ⋯ menu's Archive,
+    Restore, a failed Archive, and Delete → confirm → Cancel) and two cases in
+    `community/character-hero-art.test.tsx` (the banner opens the viewer on the
+    portrait, pages to the gallery with the same row, and still expands with an
+    empty gallery).
+- **Checked:** own dev server on :3033 (none was running on 3000), QA
+  account, touch styles forced on (43 coarse rules copied out) at 320 / 360 /
+  412, mouse at 1280. No sideways scroll at any width, before or after.
+
+  | Item | Measured | 320 before → after | 360 before → after | 412 before → after | 1280 |
+  | --- | --- | --- | --- | --- | --- |
+  | A `/chats` | name / preview width | name 60 px, all 4 cut / preview 114 → name whole (a long one wraps to 2 lines) / preview 156 | 1 of 4 cut / 154 → none cut / 196 | none cut / 206 → 248 | unchanged (820) |
+  | B `/studio` community | per row · names cut | 3 · 4 of 5 cut (65 px) → 2 · none | 3 · 3 of 5 cut (78 px) → 2 · none | 3 · none → 2 · none | 5 per row, unchanged |
+  | C `/i` caption | label width | 66 px, cut → 122 px | 86 → 142 | 112 → 168 | 167 → 223 (hover only) |
+  | D sheet bar | rows | 2 → 1 | 2 → 1 | 1 → 1 | 1, unchanged (Start chat 146×44) |
+  | F archived | per row · card height | 1 · 561 px → 2 · 315 px | 1 · 614 → 2 · 342 | 1 · 684 → 2 · 377 | 2 · 230×484, unchanged |
+
+  - A: ⋯ is 40×40 on touch; its rows are 44 px. Delete opened the confirm,
+    Escape closed it and focus went back to ⋯. Failure path: every non-GET
+    `/api/` call faked as a 500, then ⋯ → Archive shows "nope" beside the row,
+    inside the screen. At 640 and 1280 the two icons show and ⋯ does not.
+  - D: at 320 Start chat is 114×44, the two links 51 and 50 px wide with
+    12 px gaps (their invisible zones do not touch). The unfinished-build
+    state (a draft member) is one row at 320, 412 and 1280.
+  - E, standalone `/c` at 412: the banner button is 412×336 and is what a tap
+    in its middle hits; the viewer opens at z 70 with "1 / 2" and ✦ Generate
+    an image; Escape closes it and focus is back on the banner, page not
+    scrolled. At 320 and 360: back, ☆ and Share on the banner are still hit by
+    a tap (44×44); → pages to "2 / 2" with Open image page →. E, overlay: from
+    Discover, a soft navigation opened `/c` as the sheet (z 60); the viewer
+    opened above it (z 70, the middle of the screen is inside it), and closing
+    it by Escape and by ✕ both left the sheet open on the same URL. The
+    banner has `touch-action: auto` (a drag scrolls) and sits inside the
+    page's `ph-no-capture`; the viewer portal carries its own. At 1280 the
+    wide hero's viewer is unchanged. With a mouse at 412, hovering the banner
+    shows no zoom hint: it sits under the ⋯ chip.
+  - F: a failed Restore (forced 500) shows "nope" inside its own card. I
+    archived two QA characters through the app's API for this check and
+    restored them afterwards.
+  - `npm run typecheck`, `npm run lint`, `npm test` (188 files, 1,744 tests),
+    `npm run test:guards`: all pass, read in full.
 - **Not checked:**
+  - On the phone, with a finger: (1) `/chats` at its narrowest: tap ⋯ on a
+    row, then Archive; the row should move to Archived. (2) Open a character
+    page `/c/…`, drag up from the picture: the page should scroll, not open
+    the viewer; a plain tap should open it, and swiping left there should show
+    the gallery. Do the same from a Discover card's sheet, then close the
+    viewer: you should be back on the sheet. (3) On a cast member sheet, tap
+    "✓ cast →" and "full editor" just above or below the text: each should
+    still open.
+  - The studio community pick's failure path and the `/i` caption (it never
+    shows on touch) were not driven; their changes are layout only.
+  - Visual baselines that change at the touch viewports: `/chats` (⋯ instead of
+    two icons, a long name on two lines), `/studio` (community grid 2 per
+    row), a cast member sheet (one-row bar, shorter link text), and
+    `/characters?status=archived` if the crawl has archived data. The `/c`
+    banner looks the same. Desktop baselines should not move.
 - **Leftovers:**
+  - Owner's taste call: the phone wording "✓ cast →" and "full editor" on the
+    sheet bar. If shorter words read badly, the other way to one row at 320
+    is moving "full editor" out of the bar on phones.
+  - `/studio` with a full community shelf (11 + Browse all) is now six rows on
+    a phone instead of four. Lower `GRID_CAP` on phones if that feels long.
+  - Dead code, not removed (outside this list): `ChatActions`' `layout="inline"`
+    branch and `compact` prop have no callers.
+  - M-17 said the sheet bar fit in one row from 360; on today's code it
+    wrapped at 360 too (fixed by the same change).
+  - Trap for later sessions: a reused own dist dir (`.next-browse`, from
+    2026-09-15) served a stale `globals.css` without the `:root`
+    `--tab-bar-clearance` rule, so every pinned phone bar computed
+    `bottom: auto` and looked unpinned. A fresh `NEXT_DIST_DIR` fixed it.
+    Not an app bug (Tailwind and lightningcss both keep the rule).
 
 ---
 
