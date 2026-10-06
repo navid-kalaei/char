@@ -14,6 +14,8 @@ import { ChevronRight, CornerUpLeft, MessageCircle } from "lucide-react";
 import { ReactionCount } from "@/components/community/reaction-count";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { apiSend } from "@/lib/api-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { ImageListResponseSchema, type GeneratedImageView } from "@/lib/validators";
@@ -165,7 +167,6 @@ export function CharacterImageLibrary({
 
   const remove = useCallback(
     async (image: GeneratedImageView) => {
-      if (!window.confirm("Delete this image? This can't be undone.")) return;
       await apiSend("DELETE", imageApi(image.id));
       setViewing(null);
       await mutate();
@@ -290,6 +291,16 @@ export function ImageViewer({
       setBusy(false);
     }
   }, []);
+  // Delete asks first, over the viewer. A failure stays in that dialog with the
+  // reason, so its confirm button is the retry (rule 13); success closes the
+  // viewer (the caller's onDelete clears `image`), and the dialog with it.
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const del = useAsyncAction(async (img: GeneratedImageView) => {
+    await onDelete?.(img);
+    // This component outlives `image` (it renders null between images), so a
+    // flag left on would reopen the dialog over the next image viewed.
+    setConfirmingDelete(false);
+  });
 
   if (!image) return null;
 
@@ -397,7 +408,10 @@ export function ImageViewer({
             <button
               type="button"
               disabled={busy}
-              onClick={() => void run(() => onDelete(image))}
+              onClick={() => {
+                del.reset();
+                setConfirmingDelete(true);
+              }}
               data-attr="images:delete"
               className="ml-auto font-mono text-[11px] text-destructive underline-offset-4 hover:underline disabled:opacity-50 touch-zone"
             >
@@ -406,6 +420,25 @@ export function ImageViewer({
           ) : null}
         </div>
       </div>
+      <ConfirmDialog
+        open={confirmingDelete}
+        title="Delete this image?"
+        description={
+          <>
+            It’s removed from your library. This can’t be undone.
+            {del.error ? (
+              <span role="alert" className="mt-2 block text-destructive">
+                {del.error}
+              </span>
+            ) : null}
+          </>
+        }
+        confirmLabel="Delete image"
+        destructive
+        busy={del.busy}
+        onConfirm={() => void del.run(image)}
+        onCancel={() => setConfirmingDelete(false)}
+      />
     </Modal>
   );
 }

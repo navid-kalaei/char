@@ -4,7 +4,7 @@
 // empty state's whole job is to talk the user into paying for an image they may
 // already have.
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CharacterImageLibrary } from "./image-library";
 import { AvatarGenerationModal } from "./avatar-generation-modal";
@@ -132,20 +132,45 @@ describe("CharacterImageLibrary — the viewer", () => {
     expect(screen.queryByText(/\$0\.02/)).not.toBeInTheDocument();
   });
 
-  it("Delete confirms first, then calls the scoped endpoint", async () => {
+  it("Delete asks in the app's dialog; Cancel deletes nothing, Delete image calls the scoped endpoint", async () => {
     responses[LIST_KEY] = { data: { images: [IMG] } };
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const native = vi.spyOn(window, "confirm");
     library();
     fireEvent.click(screen.getByRole("button", { name: /red hair, freckles/i }));
-    fireEvent.click(screen.getByRole("button", { name: /delete/i }));
-    await waitFor(() => expect(confirm).toHaveBeenCalled());
-    expect(apiSend).not.toHaveBeenCalled(); // declined → nothing happened
+    fireEvent.click(screen.getByRole("button", { name: /^delete$/i }));
+    let dialog = screen.getByRole("dialog", { name: "Delete this image?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog", { name: "Delete this image?" })).toBeNull();
+    expect(apiSend).not.toHaveBeenCalled(); // cancelled → nothing happened
 
-    confirm.mockReturnValue(true);
     apiSend.mockResolvedValue({ ok: true });
-    fireEvent.click(screen.getByRole("button", { name: /delete/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^delete$/i }));
+    dialog = screen.getByRole("dialog", { name: "Delete this image?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete image" }));
     await waitFor(() => expect(apiSend).toHaveBeenCalledWith("DELETE", "/api/images/img-1"));
-    confirm.mockRestore();
+    // Success closes the viewer and the dialog — and reopening the viewer must
+    // not bring the dialog back with it.
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Delete this image?" })).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: /red hair, freckles/i }));
+    expect(screen.queryByRole("dialog", { name: "Delete this image?" })).toBeNull();
+    expect(native).not.toHaveBeenCalled();
+    native.mockRestore();
+  });
+
+  it("a failed delete stays in the dialog with the reason, and Delete image retries", async () => {
+    responses[LIST_KEY] = { data: { images: [IMG] } };
+    apiSend.mockRejectedValueOnce(new Error("Image is still rendering"));
+    library();
+    fireEvent.click(screen.getByRole("button", { name: /red hair, freckles/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^delete$/i }));
+    const dialog = screen.getByRole("dialog", { name: "Delete this image?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete image" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Image is still rendering");
+
+    apiSend.mockResolvedValue({ ok: true });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete image" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Delete this image?" })).toBeNull());
+    expect(apiSend).toHaveBeenCalledTimes(2);
   });
 });
 
