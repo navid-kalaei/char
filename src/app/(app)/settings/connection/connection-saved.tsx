@@ -92,9 +92,10 @@ export function SavedConnections({
                 type="button"
                 onClick={() => switchToProfile(p)}
                 disabled={switching === p.id || active}
-                className="flex min-h-9 min-w-0 flex-1 basis-full items-center gap-2 text-left disabled:cursor-default sm:basis-0"
+                className="flex min-h-9 min-w-0 flex-1 basis-full items-center gap-x-2 gap-y-0.5 text-left disabled:cursor-default max-sm:flex-wrap sm:basis-0"
               >
-                <span className="truncate text-sm font-medium">{p.name}</span>
+                {/* Phones: the name gets its own line — beside the meta it truncated to "DeepSeek: DeepSe…" (M-17). */}
+                <span className="truncate text-sm font-medium max-sm:basis-full">{p.name}</span>
                 <span className="truncate text-xs text-muted-foreground">
                   {prov?.label ?? p.connection.source} · {p.connection.model}
                 </span>

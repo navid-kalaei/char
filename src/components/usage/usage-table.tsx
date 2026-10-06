@@ -214,7 +214,7 @@ export function UsageTable(props: UsageTableProps) {
 
       {/* Filters: one compact toolbar row (wraps gracefully on narrow screens). */}
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-44 flex-1">
+        <div className="relative min-w-44 flex-1 max-sm:basis-full">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={q}
@@ -239,7 +239,7 @@ export function UsageTable(props: UsageTableProps) {
             value={user}
             onChange={(e) => setFilter("user", e.target.value)}
             aria-label="Filter by user"
-            className="w-auto max-w-52"
+            className="w-auto max-w-52 max-sm:max-w-none max-sm:min-w-[calc(50%-0.25rem)] max-sm:flex-1"
           >
             <option value="">All users</option>
             {users.map((u) => (
@@ -253,7 +253,7 @@ export function UsageTable(props: UsageTableProps) {
           value={provider}
           onChange={(e) => setFilter("provider", e.target.value)}
           aria-label="Filter by provider"
-          className="w-auto max-w-44"
+          className="w-auto max-w-44 max-sm:max-w-none max-sm:min-w-[calc(50%-0.25rem)] max-sm:flex-1"
         >
           <option value="">All providers</option>
           {providers.map((p) => (
@@ -266,7 +266,7 @@ export function UsageTable(props: UsageTableProps) {
           value={model}
           onChange={(e) => setFilter("model", e.target.value)}
           aria-label="Filter by model"
-          className="w-auto max-w-52"
+          className="w-auto max-w-52 max-sm:max-w-none max-sm:min-w-[calc(50%-0.25rem)] max-sm:flex-1"
         >
           <option value="">All models</option>
           {models.map((m) => (
@@ -280,7 +280,7 @@ export function UsageTable(props: UsageTableProps) {
             value={character}
             onChange={(e) => setFilter("character", e.target.value)}
             aria-label="Filter by character"
-            className="w-auto max-w-52"
+            className="w-auto max-w-52 max-sm:max-w-none max-sm:min-w-[calc(50%-0.25rem)] max-sm:flex-1"
           >
             <option value="">All characters</option>
             {characterOptions.map((c) => (
@@ -295,7 +295,7 @@ export function UsageTable(props: UsageTableProps) {
             value={chat}
             onChange={(e) => setFilter("chat", e.target.value)}
             aria-label="Filter by chat"
-            className="w-auto max-w-52"
+            className="w-auto max-w-52 max-sm:max-w-none max-sm:min-w-[calc(50%-0.25rem)] max-sm:flex-1"
           >
             <option value="">All chats</option>
             {chatOptions.map((c) => (
@@ -308,7 +308,7 @@ export function UsageTable(props: UsageTableProps) {
         <div
           role="radiogroup"
           aria-label="Time range"
-          className="inline-flex h-10 items-center gap-0.5 rounded-md border border-input bg-background p-1"
+          className="inline-flex h-10 items-center gap-0.5 rounded-md border border-input bg-background p-1 max-sm:flex max-sm:w-full"
         >
           {RANGE_PRESETS.map((r) => (
             <button
@@ -318,7 +318,7 @@ export function UsageTable(props: UsageTableProps) {
               aria-checked={range === r.value}
               onClick={() => setFilter("range", r.value)}
               className={cn(
-                "rounded-sm px-2.5 py-1 text-xs font-medium transition-colors",
+                "rounded-sm px-2.5 py-1 text-xs font-medium transition-colors max-sm:h-full max-sm:flex-1",
                 range === r.value
                   ? "bg-muted text-foreground"
                   : "text-muted-foreground hover:text-foreground"
