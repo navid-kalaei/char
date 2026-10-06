@@ -2,10 +2,17 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Archive, RotateCcw, Trash2 } from "lucide-react";
+import { Archive, MoreHorizontal, RotateCcw, Trash2 } from "lucide-react";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { useAfterMenuClose } from "@/lib/hooks/use-after-menu-close";
 import { cn } from "@/lib/utils";
 import { chatSessionApi } from "@/lib/api-urls";
 
@@ -42,6 +49,7 @@ export function ChatActions({
   const [confirmDelete, setConfirmDelete] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const afterClose = useAfterMenuClose();
 
   // The row is wrapped in a <Link>; swallow clicks so acting on a chat never
   // also navigates into it.
@@ -103,7 +111,8 @@ export function ChatActions({
     />
   );
 
-  // Icon-only layout: two compact buttons, always present.
+  // Icon-only layout: two compact buttons, always present. Below `sm` they fold
+  // into one ⋯ menu, so a 320px row gives its width to the name and preview.
   if (layout === "icons") {
     // Grow to a 40px touch target on coarse pointers; mouse keeps the compact size.
     const sizeCls = compact
@@ -111,6 +120,40 @@ export function ChatActions({
       : "h-9 w-9 pointer-coarse:h-10 pointer-coarse:w-10";
     return (
       <div className={cn("relative flex items-center gap-0.5", className)} onClick={stop}>
+        <DropdownMenu onOpenChangeComplete={afterClose.onOpenChangeComplete}>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                disabled={busy}
+                aria-label="Chat actions"
+                className={cn(sizeCls, "text-muted-foreground hover:text-foreground sm:hidden")}
+              />
+            }
+          >
+            <MoreHorizontal className="h-4 w-4" aria-hidden />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onClick={() => void setArchived(!archived)}>
+              <ArchiveIcon className="h-4 w-4" aria-hidden />
+              {archived ? "Restore" : "Archive"}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              variant="destructive"
+              onClick={() =>
+                afterClose.queue(() => {
+                  setError(null);
+                  setConfirmDelete(true);
+                })
+              }
+            >
+              <Trash2 className="h-4 w-4" aria-hidden />
+              Delete
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         <Button
           type="button"
           variant="ghost"
@@ -122,7 +165,7 @@ export function ChatActions({
             stop(e);
             void setArchived(!archived);
           }}
-          className={cn(sizeCls, "text-muted-foreground hover:text-foreground")}
+          className={cn(sizeCls, "text-muted-foreground hover:text-foreground max-sm:hidden")}
         >
           <ArchiveIcon className="h-4 w-4" />
         </Button>
@@ -138,7 +181,7 @@ export function ChatActions({
             setError(null);
             setConfirmDelete(true);
           }}
-          className={cn(sizeCls, "text-muted-foreground hover:bg-destructive/10 hover:text-destructive")}
+          className={cn(sizeCls, "text-muted-foreground hover:bg-destructive/10 hover:text-destructive max-sm:hidden")}
         >
           <Trash2 className="h-4 w-4" />
         </Button>

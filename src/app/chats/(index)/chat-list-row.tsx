@@ -82,7 +82,8 @@ export function ChatListRow({ row, sort }: { row: ChatRow; sort: ChatSort }) {
         </Avatar>
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline justify-between gap-3">
-            <span className="truncate text-sm font-semibold">
+            {/* Two lines on a phone (M-8): a long name stays whole at 320. */}
+            <span className="text-sm font-semibold break-words max-sm:line-clamp-2 sm:truncate">
               {row.characterName}
             </span>
             <time
@@ -170,8 +171,8 @@ export function ChatListRow({ row, sort }: { row: ChatRow; sort: ChatSort }) {
         </div>
       </Link>
       {/* Actions live in their own column so they never cover the
-          preview, and the ⋯ trigger is always present (tappable on
-          touch, where there is no hover). */}
+          preview, and are always present (tappable on touch, where there is
+          no hover). Below `sm` they fold into one ⋯ menu. */}
       <div className="flex shrink-0 items-center pr-2 pl-1">
         {row.published ? (
           <Link
