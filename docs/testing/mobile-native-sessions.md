@@ -510,12 +510,21 @@ tracker, dispatch git-committer, confirm the commits.
     Build sheet / creator review fields.
   - Visual baselines: these are attributes only, so no capture should change.
 - **Leftovers:**
-  - iOS zooms on focus where a field is under 16px on phones (CLAUDE.md wants
-    16px): the shared `ui/select.tsx` (`text-sm`, so every select incl. the
-    birthdate), the model picker search (`text-sm`), the studio character picker
-    search (`text-[13px]`), the studio top-up custom amount (`text-sm`) and the
-    session rename box (`text-[13px]`). Out of scope here (restyling); a one-line
-    `text-base sm:text-sm`-style fix each.
+  - ~~iOS zooms on focus where a field is under 16px on phones.~~ Fixed the same
+    day as a follow-up: 28 fields (not the 5 first listed — most passed
+    `text-[12px]` etc. to `Input`/`Textarea`, which beat their phone 16px). Every
+    field is now 16px below `sm` and a standard Tailwind step from `sm` up
+    (`sm:text-xs` / `sm:text-sm` / `sm:text-base`; hand-tuned px sizes rounded to
+    the nearest step). `ui/select.tsx` and `MODAL_SEARCH` got the `Input`
+    primitive's `text-base sm:text-sm`; the studio character search and the
+    session rename box now ARE `Input`. Guard: `ui/field-font-size.test.ts`
+    (fails on any field whose phone size is under 16px). Measured at 412: every
+    field 16px on `/settings`, `/images`, `/studio` and a character editor; at
+    1280 the same pages read 14px / 12px as before. Desktop moves by at most 1px
+    where a hand-tuned size was rounded (13px → 14px, 12.5px → 12px, 15px → 16px).
+    Baselines that change at phone widths: pages with a select or with the
+    Build sheet fields (settings, onboarding, personas, lorebook editor, My
+    images, chat import, the creator).
   - Live-filter search boxes (Discover, usage, studio) do nothing on Enter, so
     tapping the Search key leaves the keyboard up. Making it blur the field
     would be a behaviour change; not done.
