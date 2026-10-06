@@ -132,7 +132,10 @@ function isPublic(pathname: string): boolean {
     pathname.startsWith("/opengraph-image") ||
     pathname.startsWith("/twitter-image") ||
     pathname.startsWith("/apple-icon") ||
-    pathname === "/manifest.webmanifest"
+    pathname === "/manifest.webmanifest" ||
+    // The manifest's install PNGs (app/app-icon/[variant]/route.tsx), fetched
+    // cookie-less by the browser like the manifest itself. Static brand art.
+    pathname.startsWith("/app-icon/")
   ) {
     return true;
   }
