@@ -111,24 +111,7 @@ export function CharacterHeroArt({
           setOpen(next);
           if (!next) setAt(0);
         }}
-        lightboxAction={(index) => {
-          // The same row on every image: the generate door, then — for a
-          // published image, which has a page of its own — the way there.
-          const img = index > 0 ? images[index - 1] : undefined;
-          return (
-            <span className="flex flex-wrap items-center justify-center gap-2">
-              <Link href={door.href} className={LIGHTBOX_PILL}>
-                <span aria-hidden>✦ </span>
-                {door.label}
-              </Link>
-              {img ? (
-                <Link href={publishedImageUrl(img.publicId)} className={LIGHTBOX_PILL}>
-                  Open image page →
-                </Link>
-              ) : null}
-            </span>
-          );
-        }}
+        lightboxAction={viewerAction(images, door)}
       />
       {images.length > 0 ? <GalleryStrip images={images} onOpenAt={openAt} /> : null}
       {/* The door, said once in plain words. `pointer-coarse:min-h-11` keeps
@@ -141,6 +124,62 @@ export function CharacterHeroArt({
         {door.label}
       </Link>
     </div>
+  );
+}
+
+/** The viewer's action row, the same on every image and in both mounts: the
+ *  generate door, then — for a published image, which has a page of its own —
+ *  the way there. Index 0 is the portrait. */
+function viewerAction(images: HeroImage[], door: GenerateDoor) {
+  return function action(index: number) {
+    const img = index > 0 ? images[index - 1] : undefined;
+    return (
+      <span className="flex flex-wrap items-center justify-center gap-2">
+        <Link href={door.href} className={LIGHTBOX_PILL}>
+          <span aria-hidden>✦ </span>
+          {door.label}
+        </Link>
+        {img ? (
+          <Link href={publishedImageUrl(img.publicId)} className={LIGHTBOX_PILL}>
+            Open image page →
+          </Link>
+        ) : null}
+      </span>
+    );
+  };
+}
+
+/**
+ * The PHONE hero's art (below `sm`, where `CharacterHeroArt` is hidden): the
+ * full-bleed banner. A tap opens the same viewer on the same pictures — the
+ * portrait, then the gallery — with the same action row (M-14). No strip: the
+ * banner IS the hero there, and the Gallery section is the way to the rest.
+ * Fills its positioned parent; the parent's chrome (back, ☆, Share) sits above.
+ */
+export function CharacterHeroBanner({
+  avatarUrl,
+  name,
+  images,
+  door,
+}: {
+  avatarUrl: string;
+  name: string;
+  images: HeroImage[];
+  door: GenerateDoor;
+}) {
+  const urls = [avatarUrl, ...images.map((img) => img.url)];
+  return (
+    <CharacterPortrait
+      src={avatarUrl}
+      name={name}
+      fallback={name.slice(0, 2).toUpperCase()}
+      // The phone page's LCP image — never the lazy pass.
+      eager
+      tapToExpand
+      className="absolute inset-0"
+      gallery={images.length > 0 ? { urls, index: 0 } : undefined}
+      lightboxAction={viewerAction(images, door)}
+    />
   );
 }
 

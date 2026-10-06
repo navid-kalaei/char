@@ -50,7 +50,11 @@ import {
   startUrl,
 } from "@/lib/community/urls";
 import type { EntityViewProps } from "@/lib/community/analytics";
-import { CharacterHeroArt, type GenerateDoor } from "@/components/community/character-hero-art";
+import {
+  CharacterHeroArt,
+  CharacterHeroBanner,
+  type GenerateDoor,
+} from "@/components/community/character-hero-art";
 import { ShareSheet } from "@/components/community/share-sheet";
 import { PUBLISHED_CHAT_SORTS, PUBLISHED_CHAT_SORT_LABELS, lovedTotal } from "@/lib/community/types";
 import { parseCommentSort, parsePublishedChatSort } from "@/lib/community/validators";
@@ -389,15 +393,16 @@ export async function CharacterProfile({
               overlaid back / ☆ / share / ⋯ controls and the remix badge, the
               same shape as the chat art header. */}
           <div className="relative -mx-4 h-[21rem] overflow-hidden sm:hidden">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={publicAvatarApi(row.cardId)}
-              alt={`${character.name} portrait`}
-              className="absolute inset-0 h-full w-full object-cover object-top"
+            {/* A tap opens the viewer the wider hero opens (M-14). */}
+            <CharacterHeroBanner
+              avatarUrl={publicAvatarApi(row.cardId)}
+              name={character.name}
+              images={heroImages}
+              door={generateDoor}
             />
             <div
               aria-hidden
-              className="absolute inset-0 bg-linear-to-b from-background/55 via-transparent to-background"
+              className="pointer-events-none absolute inset-0 bg-linear-to-b from-background/55 via-transparent to-background"
             />
             <div className="absolute inset-x-2.5 top-2.5 flex items-start justify-between">
               {overlay ? (

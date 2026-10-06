@@ -10,10 +10,17 @@
 // - the viewer's action row is the SAME SHAPE on every image: the generate
 //   door always, "Open image page" only where a page exists. The first cut
 //   gave the portrait no row at all, which read as a bug (owner call).
+// - the PHONE banner (`CharacterHeroBanner`) opens that same viewer on the
+//   same pictures with the same row — before M-14 it could not be opened.
 
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { CharacterHeroArt, type GenerateDoor, type HeroImage } from "./character-hero-art";
+import {
+  CharacterHeroArt,
+  CharacterHeroBanner,
+  type GenerateDoor,
+  type HeroImage,
+} from "./character-hero-art";
 
 const AVATAR = "/api/avatars/kayla.png";
 const DOOR: GenerateDoor = { href: "/studio/abc123", label: "Generate an image" };
@@ -101,5 +108,25 @@ describe("CharacterHeroArt", () => {
     expect(shown()).toBe("/img/hash-1");
     expect(dialog().getByRole("link", { name: /Generate an image/ })).toHaveAttribute("href", DOOR.href);
     expect(dialog().getByRole("link", { name: /Open image page/ })).toHaveAttribute("href", "/i/img1");
+  });
+});
+
+describe("CharacterHeroBanner", () => {
+  it("opens the viewer on the portrait and pages the same gallery with the same row", () => {
+    render(<CharacterHeroBanner avatarUrl={AVATAR} name="Kayla Brandt" images={images(2)} door={DOOR} />);
+    fireEvent.click(screen.getByRole("button", { name: "View Kayla Brandt full size" }));
+    expect(shown()).toBe(AVATAR);
+    expect(dialog().getByRole("link", { name: /Generate an image/ })).toHaveAttribute("href", DOOR.href);
+    expect(dialog().queryByRole("link", { name: /Open image page/ })).toBeNull();
+    fireEvent.click(dialog().getByRole("button", { name: "Next image" }));
+    expect(shown()).toBe("/img/hash-1");
+    expect(dialog().getByRole("link", { name: /Open image page/ })).toHaveAttribute("href", "/i/img1");
+  });
+
+  it("still expands with an empty gallery, without paging", () => {
+    render(<CharacterHeroBanner avatarUrl={AVATAR} name="Kayla Brandt" images={[]} door={DOOR} />);
+    fireEvent.click(screen.getByRole("button", { name: "View Kayla Brandt full size" }));
+    expect(shown()).toBe(AVATAR);
+    expect(dialog().queryByRole("button", { name: "Next image" })).toBeNull();
   });
 });
