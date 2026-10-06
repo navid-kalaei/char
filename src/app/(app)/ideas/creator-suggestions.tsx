@@ -694,7 +694,7 @@ function EmptyDeck({
         type="button"
         disabled={busy}
         onClick={onBuildAsWritten}
-        className="rounded-sm text-[13px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground disabled:opacity-50 pointer-coarse:min-h-11"
+        className="rounded-sm text-[13px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground disabled:opacity-50 touch-zone"
       >
         Create from my sentence
         {estimate ? (

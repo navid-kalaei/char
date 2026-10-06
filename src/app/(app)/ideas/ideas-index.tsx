@@ -295,7 +295,7 @@ export function IdeasIndex({
                                the idea page, where suggestions are dealt and built. */
                             <Link
                               href={creatorIdeaUrl(idea.ref)}
-                              className="rounded-sm underline decoration-border underline-offset-[3px] hover:text-foreground"
+                              className="touch-zone rounded-sm underline decoration-border underline-offset-[3px] hover:text-foreground"
                             >
                               No cast yet — see suggestions
                             </Link>
@@ -315,7 +315,7 @@ export function IdeasIndex({
                           {stalled > 0 ? (
                             <Link
                               href={creatorIdeaCastUrl(idea.ref)}
-                              className={cn(pill, "bg-destructive/15 text-destructive hover:bg-destructive/25")}
+                              className={cn(pill, "touch-zone bg-destructive/15 text-destructive hover:bg-destructive/25")}
                             >
                               {stalled} stalled · retry
                             </Link>

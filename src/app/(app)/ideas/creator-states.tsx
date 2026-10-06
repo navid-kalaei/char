@@ -395,7 +395,7 @@ function Dismiss({ onDismiss }: { onDismiss: () => void }) {
     <button
       type="button"
       onClick={onDismiss}
-      className="rounded-md border border-current/30 px-2 py-0.5 font-medium hover:bg-background/40 pointer-coarse:min-h-11"
+      className="rounded-md border border-current/30 px-2 py-0.5 font-medium hover:bg-background/40 pointer-coarse:min-h-9"
     >
       Dismiss
     </button>

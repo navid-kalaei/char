@@ -512,7 +512,7 @@ function CardFailure({
         <button
           type="button"
           onClick={() => window.location.reload()}
-          className="font-medium text-primary underline-offset-2 hover:underline pointer-coarse:min-h-11"
+          className="font-medium text-primary underline-offset-2 hover:underline touch-zone"
         >
           Reload
         </button>

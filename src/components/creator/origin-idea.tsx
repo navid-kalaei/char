@@ -29,12 +29,12 @@ export function OriginIdeaBlock({ origin, className }: { origin: OriginIdea; cla
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs pointer-coarse:gap-y-0 pointer-coarse:*:py-1">
         <Link
           href={creatorIdeaUrl(origin.ideaRef)}
-          className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+          className="touch-zone inline-flex items-center gap-1 font-medium text-primary hover:underline"
         >
           Make more from this idea
           <ArrowRight className="h-3 w-3" aria-hidden />
         </Link>
-        <Link href={creatorIdeaSparkUrl(origin.ideaRef)} className="text-muted-foreground hover:underline">
+        <Link href={creatorIdeaSparkUrl(origin.ideaRef)} className="touch-zone text-muted-foreground hover:underline">
           Edit idea
         </Link>
       </div>
