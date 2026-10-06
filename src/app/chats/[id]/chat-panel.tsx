@@ -924,6 +924,9 @@ export function ChatPanel({
           }
         >
           {sentence}
+          {/* The `title` above never shows on touch; this is its promise, cut
+              short so the strip stays inside its phone clamp. */}
+          <span className="hidden pointer-coarse:inline"> Only new replies change.</span>
         </NoticeStrip>
       ),
     });

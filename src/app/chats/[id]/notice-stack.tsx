@@ -52,8 +52,9 @@ export function NoticeStack({ notices }: { notices: Notice[] }) {
 
 /**
  * One compact strip: icon · ONE sentence · actions. A single line from sm up
- * (the sentence truncates, its full text in `title`), at most two lines on a
- * phone.
+ * (the sentence truncates, its full text in `title`), at most three lines on a
+ * phone — where `title` never shows, so the clamp is the only cut the reader
+ * gets (two cut a 320px phone's version notice mid-promise).
  */
 /**
  * Zen (audit Z3): a strip stays a one-liner but recedes — half opacity, no
@@ -83,7 +84,7 @@ export function NoticeStrip({
       <span className="shrink-0" aria-hidden>
         {icon}
       </span>
-      <p title={title} className="min-w-0 flex-1 text-muted-foreground line-clamp-2 sm:line-clamp-1">
+      <p title={title} className="min-w-0 flex-1 text-muted-foreground line-clamp-3 sm:line-clamp-1">
         {children}
       </p>
       {actions ? <div className="flex shrink-0 items-center gap-1">{actions}</div> : null}
