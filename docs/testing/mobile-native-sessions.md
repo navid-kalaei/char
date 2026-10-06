@@ -1,0 +1,781 @@
+# Mobile-native follow-ups — session prompts
+
+What is left after the Samsung A52 pass (`mobile-a52-findings.md`, M-1 … M-17),
+split into six sessions. Each session is one prompt, run in its own clean Claude
+Code session.
+
+**How to run one:**
+
+- One session at a time. They share one working tree and one branch
+  (`visual-regression`), so two at once would collide. Any order works; the
+  tracker order is the suggested one.
+- Pick the model with `/model` and set the effort shown under the session title.
+- Type the slash command shown under **Start with**, then paste the fenced
+  prompt block verbatim after it.
+- **Delegate** means paste and let it run. **Plan mode** means press shift+tab
+  first and approve the plan before any code.
+- Nothing from an earlier chat is needed. A session hands off only through this
+  file: it ticks its tracker box and fills in its own **Result** block.
+
+Progress tracker — each session ticks its own box:
+
+- [x] 1. System popups become in-app dialogs (2026-10-06)
+- [ ] 2. Keyboard hints on forms
+- [ ] 3. Hover-only controls get a touch route
+- [ ] 4. Leftover phone layout fixes
+- [ ] 5. Unchecked pages and states, and the install icon
+- [ ] 6. Page transitions
+
+---
+
+## Rules for every session
+
+Every prompt below starts by sending the agent here. These rules are part of
+each prompt.
+
+**Before you change anything**
+
+1. Run `git branch --show-current`. If it is not `visual-regression`, stop and
+   say so. Do not switch branches.
+2. Run `git status`. Uncommitted changes that are not yours stay untouched and
+   uncommitted; name them in Leftovers.
+3. Read `CLAUDE.md` and follow `docs/feature-playbook.md` (the `/feature` skill).
+   The approach in your prompt is already approved by the owner: do not stop to
+   ask for a thumbs-up. Where the prompt leaves a choice, take the sensible
+   default, state it, and carry on. A decision you cannot default goes in
+   Leftovers.
+4. Skim the finding your session continues in
+   `docs/testing/mobile-a52-findings.md` (each prompt names it). Do not edit
+   that file; this file is the record for these sessions.
+
+**How fixes must be shaped**
+
+- The A52 (412×915) is a sample device, not the target. Every fix is driven by
+  the app's existing breakpoints (`sm`, `lg`) or by content. No 412 or 915
+  literal, no fixed pixel widths.
+- Desktop stays exactly as it is unless your prompt says otherwise. Put phone
+  changes under `max-sm:`, the mobile-first base class, or `pointer-coarse:`.
+- When you fix one place, look for the same flaw in sibling places and fix or
+  list them.
+- A small control that sits in a row (text link, tiny icon, chip option) gets
+  its touch target from `TOUCH_ZONE` (`src/lib/utils.ts`; the `touch-zone`
+  utility in `globals.css`): the visible element keeps its size and an
+  invisible area takes the tap. A chip may be `pointer-coarse:min-h-9`. Only a
+  standalone button or a list row may be `pointer-coarse:min-h-11`. Never let
+  the zone of a paid action overlap a neighbour's.
+- Tailwind is v4, so `hover:` and `group-hover:` apply only on devices that can
+  hover. On a phone they never fire.
+- The code-hygiene rules in `CLAUDE.md` apply. The ones these sessions hit
+  most: rule 12 (cancel long-lived client work on unmount), rule 13 (a failed
+  load or action is its own state), rule 16 (no named HTML entities in JSX
+  text), rule 17 (z-index tokens and the dialog stack own layering and Escape).
+- Any new surface that shows chat, persona or prompt text, or a generated
+  image, gets `ph-no-capture`. A portal escapes its parent's block. No user
+  content in `aria-label` or `alt` on unblocked elements.
+- If something on your list turns out not to be a real problem, do not force a
+  change. Record the evidence and move on.
+- If a file on your list turns out to be unused, say so in Leftovers; do not
+  polish dead code.
+
+**How to test and verify**
+
+- Load the `browse` skill and use it for every browser check. Never use the
+  `mcp__claude-in-chrome__*` tools.
+- Use the dev server that is already running on port 3000. Never stop, restart
+  or rebuild it, and never run `next build` against the live `.next`. If no
+  server is running, boot your own on another port with its own
+  `NEXT_DIST_DIR` (memory: `dont-kill-dev-server`).
+- Sign in with the dev account described in memory `dev-browser-pass-account`.
+- The test browser is a mouse device and never renders `pointer-coarse:`
+  styles. Before judging any phone layout, force them on with the method in
+  memory `touch-styles-preview-and-touch-zone`. If you could not, say so.
+- Check at 320×568, 360×740 and 412×915 with touch styles on, and at 1280×800
+  to prove desktop did not change. Add 768×1024 when your change has a
+  breakpoint near it. Check for sideways page scroll at every width.
+- Exercise at least one failure path in the browser, not only the success path.
+- Add or extend a unit test for any logic you add (a branch, a state, a guard).
+- Run all four and read the whole output, never through `| tail`:
+  `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:guards`.
+- Run a DB-backed `test:*` suite only if you changed what it covers, and never
+  two booted suites at once (memory: `concurrent-booted-suites-collide`).
+- Do not run `npm run test:visual` or `test:visual:update` on this machine. The
+  baselines are x86 and the run needs more memory than the Mac has (memory:
+  `visual-regression-program-done`). Instead, list in **Not checked** the pages
+  whose baselines your change will alter.
+- A real finger cannot be simulated here. Anything that depends on it (feel of
+  a gesture, the soft keyboard, the invisible tap zones) goes in **Not
+  checked** as a thing for the owner to try on the phone, worded as a step
+  they can follow.
+
+**How to finish**
+
+1. In this file: tick your tracker box (`- [x] N. … (YYYY-MM-DD)`) and fill in
+   your session's **Result** block. Write it for the owner, in plain words.
+   - **Status:** `complete`, `complete, no change needed`, `partial` or
+     `blocked`.
+   - **What shipped:** one line per change, with the file.
+   - **Checked:** what you ran and saw, with the numbers you measured.
+   - **Not checked:** what you could not verify and why.
+   - **Leftovers:** what remains, decisions waiting on the owner, sibling
+     flaws you found and did not fix. Write "none" if there are none.
+   If the status is `partial` or `blocked`, leave the tracker box unticked.
+2. Dispatch the `git-committer` agent (Agent tool, `subagent_type:
+   "git-committer"`). Never run `git commit` yourself. Tell it to commit your
+   code and this file on `visual-regression` as small atomic Conventional
+   Commits, to end each message with the attribution trailer your session
+   specifies, to leave files that are not yours uncommitted, not to skip hooks,
+   and not to push.
+3. Confirm with `git status` and `git log --oneline` that the commits landed.
+4. Report honestly in your final message: what is tested and what is not.
+
+---
+
+## Session 1 — System popups become in-app dialogs
+
+**Model:** Opus 5.5 · **Effort:** high · **Mode:** delegate
+**Start with:** `/feature`
+**Skills to load:** `browse`, `building-components`, `web-design-guidelines`
+
+```text
+You are running session 1 of docs/testing/mobile-native-sessions.md in the Char
+repo, on branch visual-regression. First read that file's "Rules for every
+session" section and follow it exactly; it is part of this prompt. Load the
+skills listed under this session's title.
+
+GOAL
+Replace every browser-native confirm() and alert() in src/ with the app's own
+dialog. On a phone the native ones show a grey system box titled with the site
+address, which is the least native-looking thing left in the app.
+
+BACKGROUND
+- The app already has the pieces. `ConfirmDialog`
+  (src/components/ui/confirm-dialog.tsx) is used by about twenty call sites
+  (chat menu, chats list, character actions and others). `Modal`
+  (src/components/ui/modal.tsx) is a bottom sheet on phones and a centred card
+  from `sm`, built on src/components/ui/drawer.tsx (finding M-4).
+- There is no toast system. Do not add one.
+- The precedent for a failed action is in
+  src/app/chats/[id]/history-dropdown.tsx: "the failure is a row in the
+  dropdown, never alert()".
+
+KNOWN SITES (re-run the grep yourself; line numbers drift)
+- src/app/(app)/personas/(index)/persona-list-actions.tsx — 3 alert, 1 confirm
+- src/app/(app)/lorebooks/(index)/list-actions.tsx — 1 confirm, 1 alert
+- src/app/(app)/lorebooks/[id]/editor.tsx — 1 confirm, 2 alert
+- src/app/(app)/characters/character-form.tsx — "Discard your unsaved changes?"
+- src/app/chats/[id]/chat-image-mode.tsx — "Replace your edited prompt…?"
+- src/components/images/image-studio.tsx — the same question
+- src/components/studio/session-pill.tsx — delete session
+- src/components/images/image-library.tsx — delete image
+- src/lib/hooks/use-chat-messages.ts — delete this message and all after it
+
+WHAT TO DO
+1. First look at `ConfirmDialog` at 320 and 412 wide with touch styles on. If
+   it reads well on a phone, use it as it is. If it does not, fix it once in
+   that file (every existing call site gets the fix) rather than making a
+   second confirm component.
+2. Move every confirm() to `ConfirmDialog`, with a specific title, a confirm
+   label that names the action ("Delete image", not "OK"), and `destructive`
+   where the action destroys something.
+3. Move every alert() to an inline error next to the control that failed. A
+   failed action is its own visible state (rule 13) and must leave the user a
+   way to retry.
+4. Enable ESLint's built-in `no-alert` for src/ in eslint.config.mjs so they
+   cannot come back.
+
+TRAPS
+- confirm() is synchronous and the dialog is not. Two sites `return
+  window.confirm(…)` from a function, and the character-form one calls
+  preventDefault on a link click. Each needs a small state-driven rewrite:
+  remember the pending action, open the dialog, run or drop it on the answer.
+- use-chat-messages.ts is a hook with no JSX. Expose the pending delete from
+  the hook and render the dialog in the component that uses it.
+- A dialog opened from a dropdown menu loses focus back to the menu trigger
+  unless the action is queued one macrotask later. Copy how the chat ⋯ menu
+  does it (finding M-4, "Found and fixed on the way").
+- Rule 17: no new document keydown listener, no bare z-index, no second focus
+  trap. `ConfirmDialog` already registers with the dialog stack.
+- The delete-message dialog sits over chat text: the portal needs
+  `ph-no-capture` if it shows any of that text.
+
+DONE WHEN
+- `grep -rnE "(window\.|[^.a-zA-Z_])(confirm|alert)\(" src` finds nothing but
+  functions that are merely named confirm, and `npm run lint` passes with
+  `no-alert` on.
+- Unit tests cover, for at least one delete flow and one error flow: confirm
+  runs the action, cancel does not, a failure shows the inline error.
+- In the browser, at 412 wide with touch styles and at 1280: delete a lorebook
+  entry, delete an image, and discard character edits each open the in-app
+  dialog; cancel leaves everything as it was; Escape and a backdrop tap close
+  it; focus returns to the control that opened it.
+
+OUT OF SCOPE
+Admin pages' wording, a toast system, redesigning any of the flows.
+
+FINISH as the Rules section says: fill in this session's Result block, tick the
+tracker, dispatch git-committer, confirm the commits.
+```
+
+### Result
+
+- **Status:** complete
+- **Date:** 2026-10-06
+- **What shipped:**
+  - No native popup is left in `src/`: all 15 (9 `confirm()`, 6 `alert()`, in
+    9 files) now use the app's own dialog or an inline error. The done-when grep
+    finds only a comment and `irreversibility-modal.tsx`'s own function named
+    `confirm`.
+  - `ConfirmDialog` (`src/components/ui/confirm-dialog.tsx`), fixed once for
+    every call site: its two buttons are 44px tall on a touch screen (they were
+    40px; desktop unchanged at 40px), and when an action fails while the dialog
+    is busy, focus goes back to the confirm button (the retry) instead of
+    falling to the page. Shape left as is: a centred alert reads well at 320
+    and 412, like Android's own.
+  - Lorebook list delete → dialog "Delete lorebook"; a failure stays in the
+    dialog with the reason (`lorebooks/(index)/list-actions.tsx`).
+  - Lorebook entry delete → dialog "Delete entry"; "+ Add entry" failure is a
+    line under the button (`lorebooks/[id]/editor.tsx`).
+  - Persona delete → dialog "Delete persona" (names the permanent tombstone when
+    published); "Make active" / "Set as default" failures are a line under the
+    row (`personas/(index)/persona-list-actions.tsx`).
+  - Character editor Cancel with unsaved edits → dialog "Discard changes" /
+    "Keep editing", which navigates on confirm (`characters/character-form.tsx`).
+  - "Replace your edited prompt?" now lives once in the wand
+    (`components/generate-wand.tsx`, `confirmRegenerate` became a boolean);
+    chat image mode and the image studio just say whether the prompt was edited.
+  - Studio session delete → dialog "Delete session"; a failure stays in the
+    dialog (it used to fail silently) (`components/studio/session-pill.tsx`).
+  - Image delete → dialog "Delete image" over the viewer; Escape closes only
+    the dialog (`components/images/image-library.tsx`).
+  - Chat "Delete from here" → the hook (`lib/hooks/use-chat-messages.ts`) only
+    records the pending message, and `chat-panel.tsx` renders the dialog
+    ("This message and the N after it…", "Delete messages"). It shows no chat
+    text, so it needs no `ph-no-capture`.
+  - The chat ⋯ menu's "run after the menu closes" logic moved into
+    `lib/hooks/use-after-menu-close.ts`; the chat menu and the message ⋯ menu
+    (`message-row.tsx`) both use it, so the delete dialog keeps focus.
+  - `no-alert` is on for `src/` (`eslint.config.mjs`); CLAUDE.md rule 13 says why.
+  - Tests: `persona-list-actions.test.tsx` (new), plus rewritten or extended
+    session-pill, image-library, generate-wand, use-chat-messages, message-row
+    and confirm-dialog tests. They cover confirm runs the action, cancel does
+    not, a failure shows inline and the button retries, and no native popup is
+    called.
+- **Checked:**
+  - `npm run typecheck`, `npm run lint`, `npm test` (183 files, 1,718 tests) and
+    `npm run test:guards`, all passing, read in full. `no-alert` checked to fire
+    on a probe file.
+  - Browser (own dev server on :3031, since none was running on 3000; touch
+    styles forced on below 1280): every open below landed focus inside the
+    dialog, and no width scrolled sideways.
+    - Lorebook entry delete at 412 and 1280: Cancel, Escape and a backdrop tap
+      each close it and return focus to Delete. A forced failed DELETE shows
+      "QA forced failure" in the dialog, with focus on "Delete entry".
+    - Image delete at 412 and 1280, over the viewer: the same, and Escape and
+      the backdrop close only the dialog, so the viewer stays open.
+    - Discard character edits at 412 and 1280: Keep editing, Escape and the
+      backdrop keep the edit, with focus back on Cancel. Confirming lands on
+      `/characters` with no save request sent.
+    - Lorebook list delete at 360 and 320: the same, plus the failure path.
+    - Chat "Delete from here" from the message ⋯ at 1280: the dialog keeps focus
+      after the menu closes, and Cancel and Escape return focus to ⋯.
+    - Dialog card at 320 / 360 / 412 is 288 / 328 / 380 wide, with buttons 44px
+      on touch and 40px at 1280.
+  - Nothing was deleted: the failure path used a patched `fetch`, and the
+    lorebook, entry and image counts were unchanged afterwards.
+- **Not checked:**
+  - On the phone: tap Cancel / Delete in any of these dialogs and confirm the
+    whole button takes the tap. Long-press a chat message → "Delete from here"
+    and check the dialog opens and Cancel leaves the chat as it was (the
+    long-press sheet can't be driven here).
+  - In the browser (unit tests only): persona actions (the QA account has no
+    personas), studio session delete, the wand's "Replace prompt", and
+    "+ Add entry" failing.
+  - Visual baselines: no capture opens a confirm dialog, so none should change.
+    `/personas` and `/lorebooks/[id]` got one extra wrapper element each, which
+    should not move pixels when no error is showing.
+- **Leftovers:**
+  - `session-pill.tsx`'s "+ New session" and rename still fail silently (no
+    catch, no message). That isn't a native popup, so it's out of this scope.
+  - `docs/README.md` has an uncommitted edit that is not mine (index links to
+    the A52 findings and this file). Left uncommitted.
+
+---
+
+## Session 2 — Keyboard hints on forms
+
+**Model:** Sonnet 5.5 · **Effort:** high · **Mode:** delegate
+**Start with:** `/feature`
+**Skills to load:** `browse`, `web-design-guidelines`
+
+```text
+You are running session 2 of docs/testing/mobile-native-sessions.md in the Char
+repo, on branch visual-regression. First read that file's "Rules for every
+session" section and follow it exactly; it is part of this prompt. Load the
+skills listed under this session's title.
+
+GOAL
+Make the phone's soft keyboard fit each field: the right key layout, the right
+action key, sensible capitalisation, and autofill where the browser can help.
+
+BACKGROUND (counts from a grep on 2026-10-06; re-count yourself)
+- About 180 <input>/<Input> in 68 files and about 50 textareas in 32 files.
+- `inputMode` is set in 4 places, `enterKeyHint` in 1 (the list search in
+  src/components/list-toolbar.tsx), `autoCapitalize` in 1, `autoComplete` in 17
+  files.
+- The shared primitives are src/components/ui/input.tsx and textarea.tsx. They
+  are already 16px on phones so iOS does not zoom on focus. Keep that.
+
+DO NOT TOUCH THE COMPOSERS' ENTER KEY
+On touch, Enter in the chat composer (src/app/chats/[id]/chat-panel.tsx,
+`onKeyDown`) and the studio composer (src/components/studio/studio-composer.tsx)
+inserts a new line, and Send is the button. That is deliberate. Do not give
+them `enterKeyHint="send"`: the key would promise something it does not do.
+
+WHAT TO DO
+Go through every text field and set only what is wrong or missing:
+- `enterKeyHint` matching what Enter really does in that form on touch:
+  `search` for search boxes, `next` where it moves to the next field, `done`
+  or `go` where it submits, nothing where it makes a new line.
+- `inputMode` for the key layout: `numeric` for codes and whole numbers,
+  `decimal` for money and sliders' number boxes, `email`, `url`, `search`.
+  Prefer `inputMode` over changing `type`: `type="number"` and `type="email"`
+  change validation and value handling, and desktop must not change.
+- `autoComplete` with the standard tokens on auth and account forms: `email`,
+  `username`, `current-password`, `new-password`, `one-time-code`, `name`,
+  `bday`.
+- `autoCapitalize="none"` plus `autoCorrect="off"` and `spellCheck={false}` on
+  handles, emails, URLs, codes, tags and API keys. `words` on names. Leave
+  prose fields (bio, descriptions, chat, prompts) with spell-check on.
+
+Order of work, most used first:
+1. Auth: /login, /signup, /forgot-password, /reset-password, /two-factor, and
+   the 2FA cards in settings.
+2. Onboarding: handle, name, birthdate.
+3. Search boxes: Discover, the model picker, the studio finder, usage search.
+4. Tag and phrase inputs (see the trap below).
+5. Money and numbers: the top-up sheet, numeric settings.
+6. Profile, persona, character and lorebook forms.
+
+TRAP TO CHECK — ADDING A TAG WITH A COMMA ON ANDROID
+src/app/(app)/characters/tag-chips.tsx, phrase-chips.tsx and
+src/components/edit-tags-dialog.tsx add a tag on `e.key === "Enter" || ","`.
+Android soft keyboards often do not report a comma in keydown (the key arrives
+as "Unidentified"). Check whether each has another path that catches a typed
+comma (for example in onChange). If one does not, add it and cover it with a
+unit test.
+
+HOW TO VERIFY
+The test browser has no soft keyboard, so prove the attributes, not the look:
+- For each page you changed, read the attributes off the live DOM with browse
+  and confirm they are what you intended.
+- Confirm at 1280 that typing, submitting and validation messages behave as
+  before on /login and /signup, including one wrong-input path.
+- Run any existing unit tests for the forms you touched, plus the gates.
+
+DONE WHEN
+Every field in groups 1–5 has been looked at and either changed or left on
+purpose, and group 6 is done or listed in Leftovers.
+
+RESULT BLOCK EXTRA
+Under "Not checked", give the owner a short list to try on the phone: field,
+what the keyboard should now show.
+
+OUT OF SCOPE
+Admin forms, restyling any field, changing validation rules.
+
+FINISH as the Rules section says: fill in this session's Result block, tick the
+tracker, dispatch git-committer, confirm the commits.
+```
+
+### Result
+
+- **Status:** not started
+- **Date:**
+- **What shipped:**
+- **Checked:**
+- **Not checked:**
+- **Leftovers:**
+
+---
+
+## Session 3 — Hover-only controls get a touch route
+
+**Model:** Opus 5.5 · **Effort:** high · **Mode:** delegate
+**Start with:** `/feature`
+**Skills to load:** `browse`, `web-design-guidelines`
+
+```text
+You are running session 3 of docs/testing/mobile-native-sessions.md in the Char
+repo, on branch visual-regression. First read that file's "Rules for every
+session" section and follow it exactly; it is part of this prompt. Load the
+skills listed under this session's title.
+
+GOAL
+Find every control or piece of information that only appears on mouse hover,
+and make sure a phone user can reach it.
+
+BACKGROUND
+Tailwind is v4, so `group-hover:` and `hover:` never fire on a touch device. An
+element that is `opacity-0 group-hover:opacity-100` with no touch rule is
+invisible on a phone. It may still be reachable another way (a long-press
+sheet, a ⋯ menu, a detail page), which is fine.
+
+CANDIDATES
+These lines reveal something on group-hover and have no `pointer-coarse:` or
+`pointer-fine:` rule on the same line (grep of 2026-10-06; re-run it, line
+numbers drift):
+- src/app/(app)/characters/character-history.tsx ~206 — rename pencil
+- src/app/chats/[id]/chat-header.tsx ~69 — overlay on the avatar
+- src/app/chats/[id]/message-row.tsx ~49 — zen-mode message actions
+- src/components/memory-drawer.tsx ~890, ~899, ~906 — row actions
+- src/components/studio/studio-thread.tsx ~299 — tile corner button
+- src/components/images/image-library.tsx ~546, ~564 — select box, corner button
+- src/components/discover/discover-card.tsx ~310
+- src/components/community/image-tile.tsx ~89 — caption over the picture
+- src/components/app-nav.tsx ~696–697 — brand mark swap (desktop sidebar only;
+  probably nothing to do)
+
+Then widen the search yourself: `opacity-0` or `hidden` paired with `hover:`,
+`group-hover:` or `peer-hover:` anywhere in src/, including rules on a
+neighbouring line.
+
+Second, smaller pass: `title="…"` tooltips never show on touch. Do not audit
+all of them. Look only for a `title` that carries something the user needs and
+cannot get otherwise (why a button is disabled, what a price includes) and for
+icon-only buttons whose only name is `title` (they need an `aria-label`).
+
+WHAT TO DO, PER SITE
+1. With touch styles forced on, decide: is the control visible, and if not, is
+   there another way to do the same thing on a phone?
+2. Already reachable: leave it, and record the other route.
+3. Not reachable: pick the first of these that fits.
+   a. Show it always on touch (`pointer-coarse:opacity-100`) when it does not
+      clutter the row or cover the picture.
+   b. Put the action in a ⋯ menu or long-press sheet that already exists on
+      that surface.
+   c. If neither fits, do not invent a new pattern: list it in Leftovers with
+      what you would propose.
+4. Size any control you make visible by the touch-target rule in the Rules
+   section. A badge on top of a picture must not grow to 44px (finding M-10).
+
+DONE WHEN
+Every candidate has a row in the Result table and every "not reachable" one is
+fixed or listed in Leftovers. Desktop hover behaviour is unchanged at 1280.
+
+RESULT BLOCK EXTRA
+Under "What shipped", a table: site · reachable on touch before? · what
+changed.
+
+OUT OF SCOPE
+New gestures (swipe-to-delete and the like), redesigning the message row.
+
+FINISH as the Rules section says: fill in this session's Result block, tick the
+tracker, dispatch git-committer, confirm the commits.
+```
+
+### Result
+
+- **Status:** not started
+- **Date:**
+- **What shipped:**
+- **Checked:**
+- **Not checked:**
+- **Leftovers:**
+
+---
+
+## Session 4 — Leftover phone layout fixes
+
+**Model:** Opus 5.5 · **Effort:** high · **Mode:** delegate
+**Start with:** `/feature`
+**Skills to load:** `browse`, `web-design-guidelines`, `vercel-react-best-practices`
+
+```text
+You are running session 4 of docs/testing/mobile-native-sessions.md in the Char
+repo, on branch visual-regression. First read that file's "Rules for every
+session" section and follow it exactly; it is part of this prompt. Load the
+skills listed under this session's title.
+
+GOAL
+Fix the six layout items that findings M-8, M-14 and M-17 recorded and left
+open. They are independent: finish each one fully before the next, and if one
+turns out badly, leave it and say so rather than holding up the rest.
+
+ITEM A — /chats rows on the narrowest phones (M-8 sibling sweep)
+At 320 wide the character name is cut to about 68px and the preview squeezed
+to about 120px, because the date and the Archive / Delete icons take the right
+of each row. File: src/app/chats/(index)/chat-list-row.tsx. Give the name and
+preview the room. Preferred direction: below `sm`, fewer always-visible things
+on the right (for example the two icons folded into one ⋯ menu from
+src/components/ui/dropdown-menu.tsx, or the date moved under the name). No
+swipe gestures.
+
+ITEM B — /studio "From the community" tiles (M-8 sibling sweep)
+At 320 wide they are three per row and names are cut at about 65px. Files:
+src/components/studio/studio-community-browse.tsx, studio-home.tsx,
+studio-tile.tsx. Follow M-8: fewer columns on the narrowest widths or a name
+that wraps to two lines.
+
+ITEM C — /i gallery character label (M-8 sibling sweep, minor)
+At 320 wide the label under a picture is cut at about 66px. File:
+src/components/community/image-tile.tsx. Fix it if it is cheap; if a cut label
+is the better trade there, leave it and say why.
+
+ITEM D — cast member sheet's pinned bar (M-17, "not fixed")
+At 320 wide the pinned bar still wraps to two rows; it fits in one from 360.
+It lives under src/app/(app)/ideas/ (start with creator-build-panel.tsx and
+build-ready.tsx). Get it to one row at 320 without shrinking a tap target
+below the rule.
+
+ITEM E — the phone character banner cannot be enlarged (M-14 follow-up)
+On a phone the public character page /c/<id> shows its picture as a full-bleed
+banner, a plain image in
+src/app/(public)/c/[id]/[[...slug]]/character-profile.tsx, with no way to see
+it full size. From `sm` the page uses `CharacterPortrait`
+(src/components/character-portrait.tsx) with `tapToExpand`, which opens the
+shared viewer (src/components/ui/image-lightbox.tsx, `nav = { index, urls,
+onSelect }`). Make a tap on the phone banner open the same viewer on the same
+set of pictures the wider layout pages through.
+Traps: /c also opens as an overlay sheet over Discover, so the viewer must
+open above it using the z-index tokens (rule 17); the banner must still scroll
+the page when dragged; the picture is generated content (`ph-no-capture`).
+
+ITEM F — archived characters list (M-17, "not fixed")
+My characters became two compact cards per row on phones; the archived list in
+src/app/(app)/characters/(index)/page.tsx is still one large card per row. It
+was left because each archived card carries action buttons. Make it match the
+main grid if the buttons still fit and stay tappable at 320; otherwise leave
+it and record why.
+
+DONE WHEN
+For each item: measured before and after at 320, 360 and 412 with touch styles
+on (name width or row count, whichever the item is about), no sideways scroll,
+and 1280 unchanged. Item E: the viewer opens from the banner both on the
+standalone /c page and on the overlay opened from Discover, and closes back to
+the same place.
+
+OUT OF SCOPE
+The cast page chip, picture height and collapsing long casts (they wait on the
+owner). Very small text sizes (a design decision).
+
+FINISH as the Rules section says: fill in this session's Result block, tick the
+tracker, dispatch git-committer, confirm the commits.
+```
+
+### Result
+
+- **Status:** not started
+- **Date:**
+- **What shipped:**
+- **Checked:**
+- **Not checked:**
+- **Leftovers:**
+
+---
+
+## Session 5 — Unchecked pages and states, and the install icon
+
+**Model:** Opus 5.5 · **Effort:** high · **Mode:** delegate
+**Start with:** `/feature`
+**Skills to load:** `browse`, `web-design-guidelines`
+
+```text
+You are running session 5 of docs/testing/mobile-native-sessions.md in the Char
+repo, on branch visual-regression. First read that file's "Rules for every
+session" section and follow it exactly; it is part of this prompt. Load the
+skills listed under this session's title.
+
+GOAL
+Finish the phone sweep of finding M-17 on the pages and states it could not
+reach, fix what is wrong, and make sure the app installs to an Android home
+screen with a proper icon.
+
+PART 1 — PAGES AND STATES M-17 DID NOT CHECK
+Method: the one M-17 describes under "How". Open each page at 412 wide with
+touch styles forced on and measure sideways scroll, side gutter, title
+position, height of fixed bars, controls that touch styles have blown up, tap
+targets under 32px, and cut-off text. Read a screenshot for what a script
+cannot judge. Re-check fixed pages at 320 and, where layout changed, at 1280.
+
+Pages:
+- /signup, /forgot-password, /reset-password, /two-factor
+- /onboarding and /eighteen-plus, if you can reach them
+- Empty states: /chats, /characters, /ideas, /images, /inbox, /personas,
+  /lorebooks, /studio for an account with nothing in it
+- Admin pages: check only that they are usable on a phone (no sideways page
+  scroll, no control off-screen; a wide table may scroll inside its own box).
+  Do not redesign them. List what is broken.
+
+Reaching the states:
+- Signing up a throwaway account through the real /signup form is fine and
+  gives you the signup page, onboarding and every empty state in one go. Say
+  in Leftovers which account you created.
+- Never weaken a gate, edit a database row by hand, or change auth code to
+  reach a state. A state you cannot reach honestly goes in Not checked.
+- States that cost money to produce (a deck still being written, a build in
+  progress) stay unchecked unless you can reach them for free.
+
+Fix what you find by the Rules section. The usual cause is the one M-17 names:
+`pointer-coarse:min-h-11` on a small control.
+
+PART 2 — THE INSTALL ICON
+src/app/manifest.ts lists two icons: /icon.svg (sizes "any") and /apple-icon
+(a 180px PNG made by src/app/apple-icon.tsx with ImageResponse). Its
+theme_color is #3b82f6 on an app that is dark-only.
+1. Look up Chrome's current requirements for an installable web app and for
+   maskable icons (web.dev / developer.chrome.com, through browse). Do not
+   rely on memory.
+2. If the current icons do not meet them, add what is missing (most likely
+   192px and 512px PNGs and a maskable one) the same way apple-icon.tsx is
+   made, and list them in the manifest.
+3. The icons must load without a session cookie. src/proxy.ts already lets
+   /apple-icon and /manifest.webmanifest through (see its comment near
+   "apple-icon"). Any new path needs the same deliberate, commented edit, and
+   `npm run test:route-guard` must pass.
+4. Decide whether theme_color and background_color suit the dark app (they
+   colour Android's status bar and splash). Change them only if clearly wrong,
+   and say what you chose.
+Verify logged out: /manifest.webmanifest returns the new list, and each icon
+URL returns 200 with the right content type and pixel size.
+
+DONE WHEN
+Every page in Part 1 is fixed, clean, or listed as unreachable with the
+reason; Part 2 is verified or shown to need no change.
+
+OUT OF SCOPE
+A service worker, offline support, push notifications, redesigning admin.
+
+FINISH as the Rules section says: fill in this session's Result block, tick the
+tracker, dispatch git-committer, confirm the commits.
+```
+
+### Result
+
+- **Status:** not started
+- **Date:**
+- **What shipped:**
+- **Checked:**
+- **Not checked:**
+- **Leftovers:**
+
+---
+
+## Session 6 — Page transitions
+
+**Model:** Fable 5.1 · **Effort:** high · **Mode:** plan mode. It touches the
+shell every page shares, so approve the approach before any code.
+**Start with:** `/feature`
+**Skills to load:** `browse`, `vercel-react-best-practices`, `web-design-guidelines`
+
+```text
+You are running session 6 of docs/testing/mobile-native-sessions.md in the Char
+repo, on branch visual-regression. First read that file's "Rules for every
+session" section and follow it exactly; it is part of this prompt. Load the
+skills listed under this session's title. You are in plan mode: present the
+plan and wait for approval before changing code. (This overrides rule 3's
+"do not stop for a thumbs-up" for this session only.)
+
+GOAL
+Moving between pages on a phone should have a short, quiet transition instead
+of a hard swap, the way a native app's screens do. Finding M-6 added feedback
+(the tapped tab lights at once, a thin top bar on slow loads) but no motion.
+
+FACTS
+- Next ^16.2.9, React ^19.2.7, `reactCompiler: true` in next.config.mjs.
+- Next's own docs are in node_modules/next/dist/docs/. Read what they say
+  about view transitions for this exact version before planning. Do not plan
+  from memory.
+- The navigation signal already exists: src/lib/hooks/nav-progress.ts, fed by
+  `onRouterTransitionStart` in src/instrumentation-client.ts; the bar is
+  src/components/nav-progress.tsx.
+- The shell (sidebar, mobile header, tab bar) is mounted in nine places, all
+  through src/components/app-shell.tsx.
+- next.config.mjs has an `experimental` block, and `npm run test:body-ceiling`
+  validates config keys against Next's schema.
+
+WHAT GOOD LOOKS LIKE
+- Only the page body moves. The header, the tab bar and the sidebar stay put.
+- Short: 200ms or less, a fade or a small slide. The duration is one named CSS
+  variable so the owner can tune it after trying it on the phone.
+- Off under `prefers-reduced-motion`.
+- Below `lg` only, unless the same code is clearly right on desktop too; say
+  which you chose and why.
+- The smallest mechanism that does it. Prefer the platform's View Transitions
+  through whatever Next and React support in this version over a hand-rolled
+  animation layer or a new dependency.
+
+MUST NOT BREAK
+- Real 404s and redirects. No Suspense or loading boundary added above a page
+  that decides 404 or redirect itself (M-6 explains the bug this causes).
+- Things that change the URL without being a page change must not animate:
+  sort, tab and filter changes; the Discover card opening /c as an overlay
+  sheet and closing it; the image pages replacing the URL as you swipe
+  (finding M-15 part two); the bell's back action.
+- The navigation must not start later than it does today, and the tab must
+  still light at once.
+- Scroll restoration on Back, bottom sheets, dialogs and the z-index ladder
+  (rule 17).
+- The visual-regression suite. Find how tests/visual disables animation and
+  confirm the transition is off under it, so screenshots stay deterministic.
+
+STOP RULE
+If this needs an experimental flag that misbehaves with the React Compiler,
+trips a guard, or breaks any item above, or if the result is not visibly
+better in the browser, do not ship it. Revert, set the status to "complete, no
+change needed", and write what you tried and what you recommend.
+
+VERIFY
+At 412 wide: tab to tab, into a chat room and back, Discover → /c overlay →
+close, a sort change on /chats, a swipe on /images/<ref>, a real 404 URL
+(still a 404 status), a protected URL logged out (still a clean redirect).
+At 1280: unchanged, or the same transition if you chose that. With reduced
+motion emulated: no animation. Unit-test any logic you add.
+
+RESULT BLOCK EXTRA
+Under "Not checked", the steps for the owner to judge the feel on the phone,
+and where the duration variable is. Note that the dev server is slow and
+staging is the fair place to judge it.
+
+OUT OF SCOPE
+Shared-element transitions (a card growing into its page), pull-to-refresh,
+haptics.
+
+FINISH as the Rules section says: fill in this session's Result block, tick the
+tracker, dispatch git-committer, confirm the commits.
+```
+
+### Result
+
+- **Status:** not started
+- **Date:**
+- **What shipped:**
+- **Checked:**
+- **Not checked:**
+- **Leftovers:**
+
+---
+
+## Not scheduled
+
+These have no prompt on purpose.
+
+**Waiting on an owner decision**
+
+- **Notifications as a sheet** over the current page instead of a full page.
+  This is a redesign of the inbox; the owner chose the simpler option in M-5.
+- **Cast page leftovers** from M-14: the "↻ 2 · $0.06" chip on the picture's
+  corner, how tall the picture should be, whether long casts collapse their
+  text.
+- **Very small text** (9–10.5px on tags, status pills and counts, about 280
+  places). These are the design pack's values.
+
+**Judged not worth building**
+
+- **Pull-to-refresh.** Chrome on Android already reloads the page on a pull.
+- **Haptic feedback.** Android only, and a matter of taste.
+
+**Needs staging, not code**
+
+- **Swiping more than one picture ahead** on `/i/<id>` and `/images/<ref>`
+  (M-15 part two). The limit is how fast the server answers; judge it on
+  staging before deciding anything.
