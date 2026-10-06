@@ -1,10 +1,9 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AGE_RESTRICTED_PATH, ENROLL_2FA_PATH } from "@/lib/auth/auth-paths";
 import { getSession, needsTwoFactorEnrollment } from "@/lib/auth/current-user";
 import { isMinor } from "@/lib/auth/demographics";
 import { safeNextPath } from "@/lib/auth/safe-redirect";
-import { AuthShell } from "@/components/auth/auth-ui";
+import { AuthShell, MutedLink } from "@/components/auth/auth-ui";
 import {
   Card,
   CardContent,
@@ -112,12 +111,7 @@ export default async function OnboardingPage(
               <>
                 Tip: once you’re in, secure your account with two-factor
                 authentication in{" "}
-                <Link
-                  href="/settings/account"
-                  className="font-medium text-foreground underline-offset-4 hover:underline"
-                >
-                  Settings → Account
-                </Link>
+                <MutedLink href="/settings/account">Settings → Account</MutedLink>
                 .
               </>
             )}

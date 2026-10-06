@@ -47,8 +47,9 @@ export function TwoFactorChallenge({ next }: { next: string }) {
 
   // Shared style for the text-link buttons (method switches + resend) so they
   // get a visible keyboard focus ring, not just the browser default.
+  // Stacked fallback rows: 44px each on touch (they were 20px rows 8px apart).
   const linkBtn =
-    "rounded-sm font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring";
+    "rounded-sm font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11";
 
   async function sendEmailCode() {
     if (otpSending) return;
@@ -145,7 +146,7 @@ export function TwoFactorChallenge({ next }: { next: string }) {
         ) : null}
 
         {mode !== "backup" ? (
-          <label className="flex items-center gap-2 text-sm text-muted-foreground">
+          <label className="flex items-center gap-2 text-sm text-muted-foreground pointer-coarse:min-h-11">
             <input
               type="checkbox"
               className="h-4 w-4 rounded border-border"
@@ -169,7 +170,7 @@ export function TwoFactorChallenge({ next }: { next: string }) {
 
       <OrDivider>Can’t use your app?</OrDivider>
 
-      <div className="flex flex-col gap-2 text-center text-sm">
+      <div className="flex flex-col gap-2 text-center text-sm pointer-coarse:gap-0">
         {mode !== "totp" ? (
           <button
             type="button"

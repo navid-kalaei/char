@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { cn } from "@/lib/utils";
+import { cn, TOUCH_ZONE } from "@/lib/utils";
 
 /**
  * Shared building blocks for the login / signup / forgot / reset screens, so
@@ -202,12 +202,16 @@ export function OrDivider({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** Quiet centered link, e.g. "Back to sign in". */
+/** Quiet centered link, e.g. "Back to sign in". A text link in a line of
+ *  copy: the touch zone gives it a finger-sized target without growing it. */
 export function MutedLink({ href, children }: { href: string; children: React.ReactNode }) {
   return (
     <Link
       href={href}
-      className="font-medium text-foreground underline-offset-4 transition-colors hover:underline"
+      className={cn(
+        "font-medium text-foreground underline-offset-4 transition-colors hover:underline",
+        TOUCH_ZONE
+      )}
     >
       {children}
     </Link>
