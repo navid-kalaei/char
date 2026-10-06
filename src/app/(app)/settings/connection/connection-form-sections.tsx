@@ -11,7 +11,12 @@ import type {
   SecretState,
   TestState,
 } from "@/lib/connection/connection-types";
+import { MARGIN_TARGET, PRICE_CEILING_FACTOR } from "@/lib/billing/margin-policy";
 import { Field, StatusPill } from "./connection-form-fields";
+
+/** What a catalog price means under cost-plus billing (`billing/cost-plus.ts`),
+ *  derived from the policy constants so the copy can't drift from the charge. */
+const PRICE_NOTE = `Estimate. You pay the provider's actual cost ×${MARGIN_TARGET} for each reply — never more than ${PRICE_CEILING_FACTOR}× this.`;
 
 /**
  * The API-key block for a BYOK provider: the OAuth authorize flow (OpenRouter),
@@ -221,47 +226,54 @@ export function CharModelPicker({
           No Char models are available right now. Ask an administrator to configure the catalog.
         </p>
       ) : (
-        <div className="space-y-2" role="radiogroup" aria-label="Char models">
-          {models.map((m) => {
-            const selected = selectedModel === m.id;
-            return (
-              <button
-                key={m.id}
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                onClick={() => onSelect(m.id)}
-                className={cn(
-                  "flex w-full flex-col gap-1 rounded-lg border p-4 text-left transition-colors",
-                  selected
-                    ? "border-primary bg-primary/5 ring-1 ring-primary"
-                    : "border-border hover:border-primary/50"
-                )}
-              >
-                {/* Wraps: on a phone the price takes its own line rather than
-                    starving the name to nothing. */}
-                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-                  <span className="flex min-w-0 items-baseline gap-2">
-                    <span className="truncate font-medium">{m.name}</span>
-                    {m.version ? (
-                      <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
-                        {m.version}
-                      </span>
-                    ) : null}
-                  </span>
-                  <span
-                    className="shrink-0 text-xs tabular-nums text-muted-foreground"
-                    title="Estimate. You pay the provider's actual cost ×3 for each reply — never more than 1.5× this."
-                  >
-                    ~${m.inputPerMillion.toFixed(2)} in / ${m.outputPerMillion.toFixed(2)} out per 1M · est.
-                  </span>
-                </div>
-                {m.description ? (
-                  <span className="text-sm text-muted-foreground">{m.description}</span>
-                ) : null}
-              </button>
-            );
-          })}
+        // A plain wrapper, not a fragment: the outer space-y must not see the
+        // (desktop-hidden) note as a sibling and pad the list.
+        <div>
+          {/* Each price's `title` never shows on touch, so a phone gets the
+              same sentence once, above the list. */}
+          <p className="mb-3 hidden text-xs text-muted-foreground pointer-coarse:block">{PRICE_NOTE}</p>
+          <div className="space-y-2" role="radiogroup" aria-label="Char models">
+            {models.map((m) => {
+              const selected = selectedModel === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => onSelect(m.id)}
+                  className={cn(
+                    "flex w-full flex-col gap-1 rounded-lg border p-4 text-left transition-colors",
+                    selected
+                      ? "border-primary bg-primary/5 ring-1 ring-primary"
+                      : "border-border hover:border-primary/50"
+                  )}
+                >
+                  {/* Wraps: on a phone the price takes its own line rather than
+                      starving the name to nothing. */}
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                    <span className="flex min-w-0 items-baseline gap-2">
+                      <span className="truncate font-medium">{m.name}</span>
+                      {m.version ? (
+                        <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
+                          {m.version}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span
+                      className="shrink-0 text-xs tabular-nums text-muted-foreground"
+                      title={PRICE_NOTE}
+                    >
+                      ~${m.inputPerMillion.toFixed(2)} in / ${m.outputPerMillion.toFixed(2)} out per 1M · est.
+                    </span>
+                  </div>
+                  {m.description ? (
+                    <span className="text-sm text-muted-foreground">{m.description}</span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
     </div>
