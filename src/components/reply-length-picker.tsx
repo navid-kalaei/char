@@ -95,7 +95,7 @@ export function ReplyLengthPicker({
 
 // Same pill shape as the creator's cap picker (ideas/creator-spark.tsx) — the
 // app has ONE segmented-control look and this is it.
-const pill = "px-3.5 py-1.5 text-xs transition-colors pointer-coarse:min-h-11 disabled:opacity-60";
+const pill = "px-3.5 py-1.5 text-xs transition-colors pointer-coarse:min-h-9 disabled:opacity-60";
 const pillOn =
   "bg-primary/[0.18] font-semibold text-foreground shadow-[inset_0_0_0_1.5px_hsl(var(--primary))]";
 const pillOff = "bg-card text-muted-foreground hover:text-foreground";

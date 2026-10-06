@@ -246,7 +246,7 @@ export function DiscoverCard({
             href={characterGalleryUrl(id, name)}
             aria-label={`${gallery.total} ${gallery.total === 1 ? "image" : "images"} of ${name} — view gallery`}
             data-attr="discover:card-gallery"
-            className="absolute bottom-2 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full bg-background/55 px-2 py-1 backdrop-blur-xs transition-colors hover:bg-background/80 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 pointer-coarse:px-3"
+            className="absolute bottom-2 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full bg-background/55 px-2 py-1 backdrop-blur-xs transition-colors hover:bg-background/80 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:before:absolute pointer-coarse:before:-inset-2.5 pointer-coarse:before:content-['']"
           >
             {Array.from({ length: dots }, (_, i) => (
               <span
@@ -422,7 +422,7 @@ function CreatorByline({ attribution }: { attribution: Attribution }) {
     <Link
       href={profileUrl(attribution.handle)}
       data-attr="discover:card-byline"
-      className="relative z-20 mt-1.5 flex w-fit max-w-full items-center gap-1.5 text-[10.5px] text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+      className="relative z-20 mt-1.5 flex w-fit max-w-full items-center gap-1.5 text-[10.5px] text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring touch-zone"
     >
       {face}
       {/* ONE expression per label: `@{handle}` would be split by React's SSR

@@ -120,7 +120,7 @@ export async function Comments({
               scroll={false}
               aria-current={s === sort ? "true" : undefined}
               className={cn(
-                "flex items-center rounded-md px-3 py-1 text-[11.5px] transition-colors pointer-coarse:min-h-11",
+                "flex items-center rounded-md px-3 py-1 text-[11.5px] transition-colors touch-zone",
                 s === sort
                   ? "bg-accent font-medium text-foreground"
                   : "text-muted-foreground hover:text-foreground",

@@ -97,7 +97,7 @@ function CharacterNotPublicModal({
         </p>
         <Link
           href={CHARACTERS_PATH}
-          className="self-start text-sm font-medium text-primary underline-offset-4 hover:underline pointer-coarse:min-h-11 pointer-coarse:leading-[44px]"
+          className="self-start text-sm font-medium text-primary underline-offset-4 hover:underline touch-zone pointer-coarse:leading-[44px]"
         >
           Open your library →
         </Link>

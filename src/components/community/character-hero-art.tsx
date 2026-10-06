@@ -135,7 +135,7 @@ export function CharacterHeroArt({
           the small text a real target on touch. */}
       <Link
         href={door.href}
-        className="flex items-center gap-1 self-start text-[11px] font-medium text-primary underline-offset-2 transition-colors hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+        className="flex items-center gap-1 self-start text-[11px] font-medium text-primary underline-offset-2 transition-colors hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring touch-zone"
       >
         <span aria-hidden>✦</span>
         {door.label}

@@ -23,8 +23,8 @@ export function filterChipClass(active: boolean, dim = false): string {
   // match (My images sets a `<select>` to the same 32px). Padding-derived height
   // is invisible to anything that isn't this exact font size.
   return active
-    ? "inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full border border-primary/45 bg-primary/15 px-[11px] text-xs font-medium text-primary pointer-coarse:min-h-11 pointer-coarse:px-4"
-    : `inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full border border-border bg-card px-[11px] text-xs text-foreground/85 transition-colors hover:bg-secondary hover:text-foreground pointer-coarse:min-h-11 pointer-coarse:px-4 ${
+    ? "inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full border border-primary/45 bg-primary/15 px-[11px] text-xs font-medium text-primary pointer-coarse:min-h-9 pointer-coarse:px-4"
+    : `inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full border border-border bg-card px-[11px] text-xs text-foreground/85 transition-colors hover:bg-secondary hover:text-foreground pointer-coarse:min-h-9 pointer-coarse:px-4 ${
         dim ? "opacity-45" : ""
       }`;
 }

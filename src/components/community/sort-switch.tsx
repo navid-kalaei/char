@@ -49,8 +49,8 @@ export function SortSwitch<S extends string>({
           data-attr={`gallery:sort:${s}`}
           className={
             s === current
-              ? "flex items-center rounded-md bg-accent px-3 py-1 text-[11.5px] font-medium text-foreground transition-colors pointer-coarse:min-h-11"
-              : "flex items-center rounded-md px-3 py-1 text-[11.5px] text-muted-foreground transition-colors hover:text-foreground pointer-coarse:min-h-11"
+              ? "flex items-center rounded-md bg-accent px-3 py-1 text-[11.5px] font-medium text-foreground transition-colors touch-zone"
+              : "flex items-center rounded-md px-3 py-1 text-[11.5px] text-muted-foreground transition-colors hover:text-foreground touch-zone"
           }
         >
           {labels[s]}
