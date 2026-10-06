@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { useAfterMenuClose } from "@/lib/hooks/use-after-menu-close";
 import { characterEditorUrl, chatUrl } from "@/lib/app-urls";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -120,22 +121,9 @@ export function ChatMenu({
   const [override, setOverride] = useState<number | null>(replyTokens.override);
 
   // What a row opens runs only once the menu has closed and handed focus back
-  // to the trigger — so the dialog/sheet it opens records the trigger as the
-  // place to restore focus to, instead of a menu item that no longer exists.
-  const afterClose = useRef<(() => void) | null>(null);
-  function queue(fn: () => void) {
-    afterClose.current = fn;
-  }
-  // Base UI returns focus to ⋯ in a MICROTASK after the menu unmounts, so the
-  // queued action runs one macrotask later: opened any sooner, a dialog would
-  // take focus and then lose it straight back to ⋯.
-  const afterCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (afterCloseTimer.current) clearTimeout(afterCloseTimer.current);
-    },
-    [],
-  );
+  // to ⋯ — so the dialog/sheet it opens restores focus to ⋯ (finding M-4).
+  const afterClose = useAfterMenuClose();
+  const queue = afterClose.queue;
 
   function openDialog(which: "rename" | "length" | "delete") {
     setError(null);
@@ -233,12 +221,7 @@ export function ChatMenu({
         }}
         // The queued action runs once the menu has fully closed and handed
         // focus back to ⋯ — so a dialog it opens records ⋯ as its restore target.
-        onOpenChangeComplete={(next) => {
-          if (next) return;
-          const fn = afterClose.current;
-          afterClose.current = null;
-          if (fn) afterCloseTimer.current = setTimeout(fn, 0);
-        }}
+        onOpenChangeComplete={afterClose.onOpenChangeComplete}
       >
         <DropdownMenuTrigger
           render={
