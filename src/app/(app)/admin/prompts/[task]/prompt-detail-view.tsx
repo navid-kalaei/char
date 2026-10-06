@@ -231,7 +231,7 @@ function PromptEditor({
         <Label className="text-xs text-muted-foreground">Template</Label>
         <Textarea
           rows={12}
-          className="font-mono text-xs"
+          className="font-mono sm:text-xs"
           value={template}
           onChange={(e) => setTemplate(e.target.value)}
         />

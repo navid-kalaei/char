@@ -157,7 +157,7 @@ export function FlowPlaygroundView({
             </div>
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground">Concept pitch (optional)</Label>
-              <Textarea rows={2} className="text-xs" value={concept} onChange={(e) => setConcept(e.target.value)} />
+              <Textarea rows={2} className="sm:text-xs" value={concept} onChange={(e) => setConcept(e.target.value)} />
             </div>
             <p className="text-xs text-muted-foreground sm:col-span-2">
               Runs the production shape; blueprint canon drift in the produced card is flagged
@@ -212,7 +212,7 @@ export function FlowPlaygroundView({
                   <Label className="font-mono text-[11px] text-muted-foreground">{`{{${k}}}`}</Label>
                   <Textarea
                     rows={2}
-                    className="text-xs"
+                    className="sm:text-xs"
                     value={v}
                     onChange={(e) => setImageVars((s) => ({ ...s, [k]: e.target.value }))}
                   />
@@ -231,7 +231,7 @@ export function FlowPlaygroundView({
               </div>
               <div className="space-y-1 sm:col-span-2">
                 <Label className="text-xs text-muted-foreground">Character description</Label>
-                <Textarea rows={2} className="text-xs" value={description} onChange={(e) => setDescription(e.target.value)} />
+                <Textarea rows={2} className="sm:text-xs" value={description} onChange={(e) => setDescription(e.target.value)} />
               </div>
             </div>
             <div className="space-y-1">

@@ -133,7 +133,7 @@ export function PlaygroundPanel({
               </Label>
               <Textarea
                 rows={2}
-                className="text-xs"
+                className="sm:text-xs"
                 value={vars[v.key] ?? ""}
                 onChange={(e) => setVars((s) => ({ ...s, [v.key]: e.target.value }))}
               />

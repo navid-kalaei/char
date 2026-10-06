@@ -160,7 +160,7 @@ export function AdminUserActions({ user, isSelf }: { user: ActionUser; isSelf: b
               maxLength={500}
               rows={2}
               placeholder="e.g. payment fraud, ToS violation"
-              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+              className="w-full rounded-md border bg-background px-3 py-2 text-base sm:text-sm"
             />
           </label>
           <label className="block text-sm">
@@ -171,7 +171,7 @@ export function AdminUserActions({ user, isSelf }: { user: ActionUser; isSelf: b
               value={banDays}
               onChange={(e) => setBanDays(e.target.value)}
               placeholder="Blank = permanent"
-              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+              className="w-full rounded-md border bg-background px-3 py-2 text-base sm:text-sm"
             />
           </label>
           {error && (

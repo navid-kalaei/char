@@ -666,7 +666,7 @@ function ReasonPicker({
       <select
         value={reason}
         onChange={(e) => onChange(e.target.value as ReportReason)}
-        className="min-w-0 flex-1 rounded-md border bg-background px-2 py-1.5 text-sm"
+        className="min-w-0 flex-1 rounded-md border bg-background px-2 py-1.5 text-base sm:text-sm"
       >
         {REPORT_REASONS.map((r) => (
           <option key={r} value={r}>
