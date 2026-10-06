@@ -696,23 +696,59 @@ tracker, dispatch git-committer, confirm the commits.
   - Visual baselines that change: the character editor with History & versions
     open, at the touch viewports (pencil), and `/settings/connection` at the
     touch viewports (one extra line). Desktop baselines should not move.
-- **Leftovers:**
-  - Sibling flaw, not fixed (it is the row's layout, not a hover reveal): at
-    412 the open rename editor (box + Save + Cancel) wraps under Use / Chat →
-    and Save butts against Use. A rename error also shows at the bottom of the
-    history list, not next to the box (rule 13 wants it inline).
-  - Chat version notice: the strip's `title` adds "Your messages so far stay the
-    same — this only changes new replies.", which touch never shows. The strip
-    is one line by design (two on a phone). Proposal: put that sentence in the
-    strip's text on touch only, if two lines still fit. Owner's call.
-  - Usage table: the "≈" after an estimated cost is explained only by a
-    `title` ("Model not in price table — rough estimate"), and the phone card
-    layout has no title at all. "≈" reads as "roughly" on its own, so I left
-    it. A footnote under the table would close it if wanted.
-  - The memory drawer and the image library rely on long-press, and nothing on
-    screen hints that it exists. That is a discoverability question, not
-    reachability. Not changed (no new patterns).
-
+- **Leftovers:** none. The four listed at first were fixed the same day at
+  the owner's request (follow-up below).
+- **Follow-up (2026-10-06), the leftovers fixed:**
+  - Rename editor at phone width (`characters/character-history.tsx`): while a
+    row is being renamed, Use / Chat → step aside below `sm` and the name box
+    takes the row's width. At 1280 the editor is unchanged (192px box, Use /
+    Chat → still there).
+  - Row errors in that list: a failed rename, Use or Chat → now shows inside
+    its own row (`role="alert"`), next to the control that retries. Before,
+    all three landed below the whole list. Starting any row action clears the
+    old error, and so does Cancel. Only a failed list load still shows below.
+    Test: `characters/character-history.test.tsx`.
+  - Chat version notice (`chats/[id]/chat-panel.tsx`): on touch the strip adds
+    "Only new replies change." (the short form of the hover `title`'s
+    promise). At 320 that made three lines, and the phone clamp of two cut it
+    off. Long version labels were cut the same way, with the full text only in
+    a `title` touch never shows. So `NoticeStrip` (`notice-stack.tsx`) now
+    clamps at three lines below `sm`. From `sm` up it is still one line.
+  - Usage (`components/usage/usage-table.tsx`): a phone card whose model has no
+    price now says "≈ Model not in price table — rough estimate" under its
+    numbers. The wide table keeps the hover `title` and, on a touch screen
+    (a tablet at `lg`+), shows the same line once inside the table's box. One
+    constant feeds all three. Test: `usage-table.test.tsx`.
+  - Long-press hints: the memory drawer shows "Press and hold a memory to pin,
+    edit or forget it." on touch when there are memories. It uses the same
+    `coarse` flag that arms the gesture. The studio library grid's header reads
+    "Newest first · hold to select" on touch. My images has no selection and
+    gets no hint. Tests: `memory-drawer.test.tsx` (touch / mouse / empty) and
+    `image-library.test.tsx` (selectable / not).
+  - Checked (own server :3033, touch styles forced on):
+    - History at 320 and 412: the editor row holds only box + Save + Cancel,
+      the forced-500 error ("nope") shows in that row, and nothing shows below
+      the list. At 1280: a failed rename and a failed Use each show in their
+      own row, and Cancel clears the rename error.
+    - `/settings/usage` at 320 and 412: the one unpriced row's card shows the
+      line. At 1280 with a mouse the footnote is hidden and the table box is the
+      table plus its 2px border, as before. With touch styles at 1280 it shows.
+    - A chat pinned to v6 of a v10 character: the notice is 3 lines at 320, 2
+      at 360 and 412, nothing cut. At 1280 it is 1 line without the touch
+      phrase.
+    - No sideways scroll at any width.
+    - `typecheck`, `lint`, `npm test` (187 files, 1,737 tests) and
+      `test:guards` all pass.
+  - Not checked in the browser: the memory hint and the studio grid hint. The
+    memory hint follows `useCoarsePointer` (JS), which the test browser can't
+    fake, and opening a studio room creates a session row. Both are covered by
+    the unit tests above. On the phone: open a chat's memory panel (the hint
+    should sit above Cast) and a studio's Library (header says "hold to
+    select").
+  - More visual baselines that change at the touch viewports: `/settings/usage`
+    (only if the fixture has an unpriced row), a chat room showing the version
+    notice at 320, and the character editor with a rename open (if the crawl
+    opens one).
 ---
 
 ## Session 4 — Leftover phone layout fixes
