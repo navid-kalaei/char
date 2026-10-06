@@ -441,7 +441,7 @@ export async function CharacterProfile({
                   <Link
                     href={ownEditPath}
                     aria-label="Edit character"
-                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-background/80 text-muted-foreground backdrop-blur-sm transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:w-11"
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-background/80 text-muted-foreground backdrop-blur-sm pointer-coarse:h-11 pointer-coarse:w-11 transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:w-11"
                   >
                     <Pencil className="h-4 w-4" aria-hidden />
                   </Link>
@@ -453,7 +453,9 @@ export async function CharacterProfile({
                     targetLabel="character"
                     signedIn={!!viewerId}
                     returnTo={canonicalPath}
-                    className="rounded-lg bg-background/80 backdrop-blur-sm"
+                    // *:m-0: the trigger's own -m-1.5 is for inline rows; here it
+                    // left this chip 12px smaller than the star and Share (M-17).
+                    className="rounded-lg bg-background/80 backdrop-blur-sm *:m-0"
                   />
                 )}
               </div>

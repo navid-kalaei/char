@@ -521,9 +521,12 @@ export default async function PublishedChatPage(props: PageProps) {
             sticky, not fixed, so it rides the viewport bottom while the
             transcript scrolls and releases into flow once the reader passes
             it. It pins above AppNav's tab bar, which every AppShell (guests
-            included) mounts below `lg`: the ONE `--tab-bar-clearance`. ── */}
-        <section className="-mx-4 flex flex-col items-start gap-3 border-y bg-sidebar px-4 py-4 max-sm:sticky max-sm:bottom-(--tab-bar-clearance) max-sm:z-30 sm:flex-row sm:items-center sm:gap-4 lg:-mx-8 lg:px-6">
-          <div className="min-w-0 flex-1">
+            included) mounts below `lg`: the ONE `--tab-bar-clearance`.
+            Pinned, it is ONE row of the two buttons — the pitch text is
+            desktop-only: with it the bar was ~190px over a transcript (M-17),
+            and the fork dialog says the same thing before anything happens. ── */}
+        <section className="-mx-4 flex items-center gap-2 border-y bg-sidebar px-4 py-2.5 max-sm:sticky max-sm:bottom-(--tab-bar-clearance) max-sm:z-30 sm:gap-4 sm:py-4 lg:-mx-8 lg:px-6">
+          <div className="min-w-0 flex-1 max-sm:hidden">
             <p className="text-[13.5px] font-semibold">Want to see where it goes?</p>
             <p className="mt-0.5 text-[11px] text-muted-foreground">
               Continue this story privately, as yourself — you get a copy of the transcript and
@@ -538,7 +541,7 @@ export default async function PublishedChatPage(props: PageProps) {
             personaName={viewerPersona?.name ?? null}
             signedIn={!!viewerId}
             returnTo={canonicalPath}
-            className="w-full shrink-0 sm:w-auto"
+            className="shrink-0 max-sm:flex-1"
           />
           {/* The reader→chatter conversion: a FRESH chat with this character,
               beside the fork. Only while the character is live in the catalog
@@ -548,7 +551,7 @@ export default async function PublishedChatPage(props: PageProps) {
             <Link
               href={startChatUrl(chat.characterPublicId)}
               data-attr="story:start-chat"
-              className="w-full shrink-0 rounded-lg border border-border px-3.5 py-2 text-center text-xs font-semibold transition-colors hover:bg-secondary sm:w-auto"
+              className="shrink-0 rounded-lg border border-border px-3.5 py-2 text-center text-xs font-semibold transition-colors hover:bg-secondary max-sm:flex-1"
             >
               Start your own chat
             </Link>

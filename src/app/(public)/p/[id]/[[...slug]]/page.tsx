@@ -404,7 +404,7 @@ export default async function PersonaPage(props: PageProps) {
                         // it sits inside a dense row of metadata.
                         <Link
                           href={withParam(personaUrl(persona.publicId, current.name), "version", String(v.seq))}
-                          className="flex min-h-6 items-center rounded-md border border-border bg-secondary/60 px-2 py-0.5 text-[10px] font-medium text-foreground/90 transition-colors hover:bg-secondary pointer-coarse:min-h-11"
+                          className="flex min-h-6 items-center rounded-md border border-border bg-secondary/60 px-2 py-0.5 text-[10px] font-medium text-foreground/90 transition-colors hover:bg-secondary touch-zone"
                         >
                           View this version
                         </Link>
