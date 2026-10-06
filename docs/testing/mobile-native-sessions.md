@@ -23,7 +23,7 @@ Progress tracker — each session ticks its own box:
 - [x] 2. Keyboard hints on forms (2026-10-06)
 - [x] 3. Hover-only controls get a touch route (2026-10-06)
 - [x] 4. Leftover phone layout fixes (2026-10-06)
-- [ ] 5. Unchecked pages and states, and the install icon
+- [x] 5. Unchecked pages and states, and the install icon (2026-10-06)
 - [ ] 6. Page transitions
 
 ---
@@ -1023,12 +1023,128 @@ tracker, dispatch git-committer, confirm the commits.
 
 ### Result
 
-- **Status:** not started
-- **Date:**
+- **Status:** complete
+- **Date:** 2026-10-06
 - **What shipped:**
-- **Checked:**
+  - **Install icon** (`app/manifest.ts`, new `app/app-icon/art.tsx` and
+    `app/app-icon/[variant]/route.tsx`): Chrome only offers to install an app
+    whose manifest lists a 192px and a 512px icon (web.dev "install criteria"
+    and Chrome's installable-manifest page, read today). Ours had neither (an
+    SVG `any` + the 180px Apple PNG). Added `/app-icon/192` and `/app-icon/512`
+    (icon.svg's rounded square, `purpose: "any"`) and `/app-icon/maskable-512`
+    (full-bleed, `purpose: "maskable"`, so Android fills its launcher shape
+    instead of putting our icon in a white circle; the bubble sits at ~25%
+    radius, inside the 40% safe circle). Drawn with ImageResponse like
+    `apple-icon.tsx`, which now renders through the same `art.tsx` (its PNG is
+    byte-identical to before). Unknown variants 404.
+  - **theme_color** `#3b82f6` → `#0e1016` (the dark `--background`). It paints
+    the installed app's status bar, and the app sets no `theme-color` meta, so
+    it was a bright blue bar over a near-black app. `background_color`
+    (`#0a0a0a`, the splash) left alone: close enough to the page that it is
+    not clearly wrong.
+  - **proxy** (`src/proxy.ts`): `/app-icon/` is public, with a comment, next
+    to `/apple-icon` and the manifest.
+  - **Route guard** (`scripts/route-guard-tests.mjs`): it scanned only
+    `route.ts`, so a `route.tsx` handler (all ImageResponse routes) was never
+    checked. It now scans both; the two public ones, `/og/[kind]/[id]` (public
+    since it shipped) and `/app-icon/[variant]`, are allowlisted with reasons.
+  - **Auth pages** (`components/auth/auth-ui.tsx` `MutedLink`): "Sign in",
+    "Back to sign in" and "Terms" (15–17px text links on /signup, /login,
+    /forgot-password, /reset-password) get `TOUCH_ZONE`.
+    `onboarding/page.tsx` now uses `MutedLink` for its own copy of the same
+    link ("Settings → Account").
+  - **/two-factor** (`two-factor-challenge.tsx`): "Email me a code instead" /
+    "Use a backup code" were 20px rows 8px apart; on touch they are 44px rows,
+    and the "Trust this device" checkbox row is 44px (same as the lorebook
+    checkbox rows from M-17). Desktop: still 20px.
+  - **Empty states:** "Type your first one" on /ideas
+    (`ideas/ideas-index.tsx`) and the Discord card's "Join →" plus its inline
+    link variant (`discord-nudge.tsx`, on /chats and elsewhere) get
+    `TOUCH_ZONE`.
+  - **Lorebook explainer** (`lorebook-binding-paths.tsx`, on /lorebooks, the
+    editor and a character's Lore section): the closed "How does lore get
+    into a chat?" box toggled only from its 20px text line; the padding moved
+    onto the `<summary>`, so the whole 44px box toggles. It looks the same
+    (46px closed, same gaps open, at 412 and 1280).
+  - **Guest footer** (`app-footer.tsx`): the Explore / Create / Community text
+    links (17–20px, 30px apart) get `TOUCH_ZONE`. The zones of neighbours
+    overlap by a few px; none is a paid action. The signed-in legal line was
+    left alone: its 24px touch rows are a deliberate earlier choice (the "S6"
+    comment in `FooterLegalLine`).
+  - Test: `app/app-icon/[variant]/route.test.ts` (the prerendered variants are
+    exactly the ones the manifest lists; a known one is a PNG, an unknown one
+    404s).
+- **Checked:** own dev server on :3035 (none was running on 3000), fresh
+  `NEXT_DIST_DIR`, touch styles forced on (43 coarse rules copied out).
+  - **Part 2, logged out (curl, no cookie):** `/manifest.webmanifest` returns
+    the five icons and `theme_color #0e1016`. `/app-icon/192` 200 `image/png`
+    192×192, `/app-icon/512` 200 512×512, `/app-icon/maskable-512` 200
+    512×512, `/apple-icon` 200 180×180, `/icon.svg` 200 `image/svg+xml`,
+    `/app-icon/nope` 404. Read the PNGs: rounded square and full-bleed look
+    right. `test:route-guard`: 139 route files, 178 passed.
+  - **Part 1 at 412, then 320:** no sideways scroll on any page below, at
+    either width; side gutter 16px everywhere except /studio (24px, its own
+    centred layout, as M-17 left it).
+    - /signup, /forgot-password, /reset-password (no token: "Link expired";
+      bogus token: the form), /two-factor, /eighteen-plus: clean apart from
+      the links fixed above. Error paths: a 5-character password on /signup
+      shows the browser's length hint; a wrong code on /two-factor shows its
+      inline error box.
+    - /onboarding, both steps, on the new account: clean. Error path: a
+      2-character handle shows "Handles are 3–20 characters." inline.
+    - Empty /chats, /characters, /ideas, /images, /inbox, /personas,
+      /lorebooks, /studio: clean. Title at 80px (84–86 where a header button
+      sits beside it), one fixed bar (the 68px tab bar), nothing cut off.
+    - Hit-tested on /signup with touch styles: a tap 8px above and below each
+      zoned link lands on it (below a footer link it lands on the next one, by
+      the overlap above).
+    - 1280: /two-factor rows still 20px, /lorebooks explainer 46px closed and
+      the same open as before.
+  - `npm run typecheck`, `npm run lint` (0 problems), `npm test` (189 files,
+    1,746 tests), `npm run test:guards`: all pass, read in full.
 - **Not checked:**
+  - On the phone, with a finger: (1) on /signup tap just above "Sign in" at
+    the bottom of the card: it should open the sign-in page. (2) On
+    /lorebooks tap the right-hand end of the "How does lore get into a chat?"
+    box (not the words): it should open. (3) In Chrome on Android, open the
+    site, ⋮ → "Add to home screen" / "Install app": the icon should fill the
+    launcher shape (no white circle) and the status bar of the installed app
+    should be near-black. Only possible on the deployed HTTPS site.
+  - /eighteen-plus as a signed-in minor: unreachable honestly. The onboarding
+    year list stops at 2008, so a minor cannot be stored through the form. The
+    page shows no user data, so the logged-out render checked above is the
+    same page apart from the footer.
+  - /two-factor in a real mid-sign-in state (with the two-factor cookie): the
+    page renders the same without it; only the error text differs.
+  - No paid states were produced (none were needed for this list).
+  - Visual baselines that change at touch viewports: /two-factor (taller
+    fallback rows and trust row). The touch zones and the explainer are
+    invisible changes. Desktop baselines should not move.
 - **Leftovers:**
+  - Account created through the real /signup form:
+    `mob5-empty-20261006@local.dev` / `Mob5Empty!2026`, handle `@mob5empty`,
+    birthdate 1992-05-12, nothing else in it. Useful for future empty-state
+    checks; delete it whenever.
+  - **Admin on a phone (listed, not fixed):** every admin page has no
+    sideways scroll and no control off-screen; the tab strip, the prompts
+    table and the report-queue table scroll inside their own boxes. Broken:
+    1. `/admin/moderation/<kind>/<id>`: the item page is a fixed two-column
+       grid (`grid-cols-[minmax(0,1fr)_392px]`, page.tsx line 136) with no
+       breakpoint, so on a phone the content column is 0px wide, the reported
+       content is invisible and the "Reports" panel overlaps the "Content"
+       heading. One-class fix if wanted: `grid-cols-1
+       lg:grid-cols-[minmax(0,1fr)_392px]`.
+    2. `/admin/usage`: the Tokens stat tile cuts its number ("44,657,65…").
+    3. `/admin/moderation` queue: a stray empty divider after the Type chips
+       (cosmetic). `/admin/promo/<id>`: emails cut in the redemptions table
+       (inside its own box; fine).
+  - `<Link><Button>` (a button inside a link) is how about 54 places render a
+    link-styled button, including the empty states' "Browse characters" and
+    "+ New persona". It works by tap, but it is two nested controls for a
+    screen reader and invalid HTML. A codebase-wide change, not done here.
+  - /two-factor shows Better Auth's raw "Invalid two factor cookie" when the
+    sign-in step has expired (or the page is opened directly). A plain
+    "This sign-in expired — sign in again" would read better.
 
 ---
 
