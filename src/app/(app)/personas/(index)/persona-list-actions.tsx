@@ -4,7 +4,9 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useState } from "react";
 import { apiSend } from "@/lib/api-client";
+import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { personaEditorUrl } from "@/lib/app-urls";
 import { PERSONA_ACTIVE_API, personaApi } from "@/lib/api-urls";
 
@@ -24,87 +26,99 @@ export function PersonaListActions({
   isPublished?: boolean;
 }) {
   const router = useRouter();
-  const [busy, setBusy] = useState<null | "activate" | "default" | "delete">(null);
-
-  async function makeActive() {
-    setBusy("activate");
-    try {
-      await apiSend("PUT", PERSONA_ACTIVE_API, { activeId: personaRef });
-      router.refresh();
-    } catch (err) {
-      alert(err instanceof Error ? err.message : "Failed");
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function makeDefault() {
-    setBusy("default");
-    try {
-      await apiSend("PUT", PERSONA_ACTIVE_API, { defaultId: personaRef });
-      router.refresh();
-    } catch (err) {
-      alert(err instanceof Error ? err.message : "Failed");
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function remove() {
-    const warning = isPublished
-      ? "Delete this persona? Its public page becomes a permanent, attributed tombstone — this can't be undone."
-      : "Delete this persona?";
-    if (!confirm(warning)) return;
-    setBusy("delete");
-    try {
-      await apiSend("DELETE", personaApi(personaRef));
-      router.refresh();
-    } catch (err) {
-      alert(err instanceof Error ? err.message : "Failed");
-    } finally {
-      setBusy(null);
-    }
-  }
+  const activate = useAsyncAction(async (body: { activeId: string } | { defaultId: string }) => {
+    await apiSend("PUT", PERSONA_ACTIVE_API, body);
+    router.refresh();
+  });
+  const [confirming, setConfirming] = useState(false);
+  // A failed delete keeps the dialog open with the reason in it, so the confirm
+  // button is the retry (rule 13).
+  const remove = useAsyncAction(async () => {
+    await apiSend("DELETE", personaApi(personaRef));
+    setConfirming(false);
+    router.refresh();
+  });
+  // Which of the two PUT buttons is in flight — they share one action.
+  const [pressed, setPressed] = useState<"activate" | "default" | null>(null);
+  const busy = activate.busy || remove.busy;
 
   return (
-    <div className="flex flex-wrap gap-2">
-      <Link href={personaEditorUrl(personaRef)}>
-        <Button variant="outline" size="sm">
-          Edit
-        </Button>
-      </Link>
-      {!isActive ? (
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={makeActive}
-          disabled={busy !== null}
-        >
-          {/* "Make active", not "Use this persona": since slice 3b the latter
-              is the public page's COPY action, and two different meanings on
-              one word in one product is a bug report waiting to happen. */}
-          {busy === "activate" ? "…" : "Make active"}
-        </Button>
-      ) : null}
-      {!isDefault ? (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap gap-2">
+        <Link href={personaEditorUrl(personaRef)}>
+          <Button variant="outline" size="sm">
+            Edit
+          </Button>
+        </Link>
+        {!isActive ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setPressed("activate");
+              void activate.run({ activeId: personaRef });
+            }}
+            disabled={busy}
+          >
+            {/* "Make active", not "Use this persona": since slice 3b the latter
+                is the public page's COPY action, and two different meanings on
+                one word in one product is a bug report waiting to happen. */}
+            {activate.busy && pressed === "activate" ? "…" : "Make active"}
+          </Button>
+        ) : null}
+        {!isDefault ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setPressed("default");
+              void activate.run({ defaultId: personaRef });
+            }}
+            disabled={busy}
+          >
+            {activate.busy && pressed === "default" ? "…" : "Set as default"}
+          </Button>
+        ) : null}
         <Button
           variant="ghost"
           size="sm"
-          onClick={makeDefault}
-          disabled={busy !== null}
+          onClick={() => {
+            remove.reset();
+            setConfirming(true);
+          }}
+          disabled={busy}
+          className="ml-auto text-destructive hover:bg-destructive/10 hover:text-destructive"
         >
-          {busy === "default" ? "…" : "Set as default"}
+          Delete
         </Button>
+      </div>
+      {/* The buttons above stay the retry (rule 13). */}
+      {activate.error ? (
+        <p role="alert" className="text-xs text-destructive">
+          {pressed === "default" ? "Couldn’t set the default persona" : "Couldn’t make this persona active"}: {activate.error}
+        </p>
       ) : null}
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={remove}
-        disabled={busy !== null}
-        className="ml-auto text-destructive hover:bg-destructive/10 hover:text-destructive"
-      >
-        {busy === "delete" ? "…" : "Delete"}
-      </Button>
+      <ConfirmDialog
+        open={confirming}
+        title="Delete this persona?"
+        description={
+          <>
+            {isPublished
+              ? "Its public page becomes a permanent, attributed tombstone. This can’t be undone."
+              : "This can’t be undone."}
+            {remove.error ? (
+              <span role="alert" className="mt-2 block text-destructive">
+                {remove.error}
+              </span>
+            ) : null}
+          </>
+        }
+        confirmLabel="Delete persona"
+        destructive
+        busy={remove.busy}
+        onConfirm={() => void remove.run()}
+        onCancel={() => setConfirming(false)}
+      />
     </div>
   );
 }
