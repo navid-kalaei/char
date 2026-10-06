@@ -81,9 +81,11 @@ export function compactCount(n: number): string {
  * sticky bar (mobile findings M-2, M-8, M-10, M-11, M-16). A standalone button
  * can simply be 44px tall.
  *
+ * It is the `touch-zone` utility (globals.css) — in a plain class string just
+ * write `touch-zone`; this constant is for `cn(...)` call sites.
+ *
  * The zone is clipped by an `overflow-hidden`/scrolling ancestor, so give such
  * a container a little padding. Never let the zones of a paid action and its
  * neighbour overlap — separate those controls instead.
  */
-export const TOUCH_ZONE =
-  "relative pointer-coarse:before:absolute pointer-coarse:before:-inset-x-1 pointer-coarse:before:-inset-y-2.5 pointer-coarse:before:content-['']";
+export const TOUCH_ZONE = "touch-zone";

@@ -198,6 +198,26 @@
      `scripts/z-layer-guard.mjs` (test:z-layers) fails on a bare `z-50+` /
      `z-[…]` in any portal file, the route overlay, the consent gate or app-nav.
      Tailwind v4 has no z-index theme namespace, hence static utilities. */
+/* A small control with a full-size touch target: the element keeps its visible
+   size and, on a touch screen, an invisible zone around it takes the taps.
+   Use on anything that sits IN A ROW with other things (a text link, a chip, a
+   segmented option) instead of `pointer-coarse:min-h-11`, which grows the
+   visible element — a 10px link became a 44px box and rows ballooned on phones
+   (docs/testing/mobile-a52-findings.md, M-2 … M-17). A standalone button can
+   simply be 44px. Sets `position: relative`, so do not put it on an element
+   that is already absolute/fixed/sticky (spell the `before:` zone there).
+   An overflow-hidden/scrolling ancestor clips the zone. */
+@utility touch-zone {
+  position: relative;
+  @media (pointer: coarse) {
+    &::before {
+      content: "";
+      position: absolute;
+      inset: -0.625rem -0.25rem;
+    }
+  }
+}
+
 @utility z-shell {
   /* App chrome: the desktop rail overlay and the mobile "More" sheet. */
   z-index: 50;
