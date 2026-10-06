@@ -295,7 +295,7 @@ export function PortraitCandidateGrid({
       {images.length > RAIL_VISIBLE_MAX ? (
         <Link
           href={studioUrl(detail.characterRef ?? undefined)}
-          className="self-start text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground pointer-coarse:min-h-11"
+          className="self-start text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground touch-zone"
         >
           all {images.length} in the Studio →
         </Link>

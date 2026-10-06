@@ -208,7 +208,7 @@ export function SectionFailed({
         type="button"
         disabled={busy}
         onClick={onRetry}
-        className="inline-flex items-center gap-1 rounded-md border border-remix/40 bg-remix/10 px-2 py-1 font-medium text-remix hover:bg-remix/20 disabled:opacity-50 pointer-coarse:min-h-11"
+        className="inline-flex items-center gap-1 rounded-md border border-remix/40 bg-remix/10 px-2 py-1 font-medium text-remix hover:bg-remix/20 disabled:opacity-50 pointer-coarse:min-h-9"
       >
         <RefreshCw aria-hidden className={cn("h-3 w-3", busy && "animate-spin")} /> Retry
       </button>
@@ -360,7 +360,7 @@ export function BuildSectionCard({
               {issue.reason === "conflict" ? (
                 <button
                   type="button"
-                  className="rounded-md border px-2 py-0.5 font-medium hover:bg-accent pointer-coarse:min-h-11"
+                  className="rounded-md border px-2 py-0.5 font-medium hover:bg-accent pointer-coarse:min-h-9"
                   onClick={() => void commit()}
                 >
                   save
@@ -419,7 +419,7 @@ export function ClampedProse({
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
-          className="self-start text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground pointer-coarse:min-h-11"
+          className="self-start text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground touch-zone"
         >
           {expanded ? "collapse" : `read all · ${length.toLocaleString("en-US")} chars`}
         </button>

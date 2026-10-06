@@ -310,7 +310,7 @@ export function CreatorBuildPanel({
             parked above AppNav's mobile tab bar and safe-area aware; ordinary
             flow again from `sm` up. Opaque, not `/20`, while sticky — sheet
             content scrolls UNDER it and must not read through. */}
-        <div className="sticky bottom-(--tab-bar-clearance) z-10 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-b-2xl border-t bg-card/95 px-5 py-4 backdrop-blur-sm sm:static sm:bg-muted/20 sm:backdrop-blur-none">
+        <div className="sticky bottom-(--tab-bar-clearance) z-10 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-b-2xl border-t bg-card/95 px-5 py-4 backdrop-blur-sm max-sm:gap-x-3 max-sm:px-4 max-sm:py-3 sm:static sm:bg-muted/20 sm:backdrop-blur-none">
           {/* A link wearing the button (no Link>Button nesting, audit §4). */}
           {ready && detail.characterRef ? (
             <Link href={chatUrl(detail.characterRef)} className={buttonVariants({ size: "lg" })}>
@@ -324,7 +324,7 @@ export function CreatorBuildPanel({
           {ready ? (
             <Link
               href={creatorIdeaCastUrl(ideaRef)}
-              className="text-[11.5px] font-medium text-success underline decoration-border underline-offset-[3px] hover:text-foreground"
+              className="touch-zone text-[11.5px] font-medium text-success underline decoration-border underline-offset-[3px] hover:text-foreground"
             >
               ✓ see the cast →
             </Link>
@@ -338,7 +338,7 @@ export function CreatorBuildPanel({
           {ready && detail.characterRef ? (
             <Link
               href={characterEditorUrl(detail.characterRef)}
-              className="ml-auto py-1 text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
+              className="touch-zone ml-auto py-1 text-[11px] text-muted-foreground underline decoration-border underline-offset-[3px] hover:text-foreground"
             >
               open full editor
             </Link>

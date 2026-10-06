@@ -244,7 +244,7 @@ export function BuildIdentityBlock({
           <button
             type="button"
             onClick={beginEdit}
-            className="rounded-full border border-dashed px-2.5 py-0.5 font-mono text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground pointer-coarse:min-h-11"
+            className="rounded-full border border-dashed px-2.5 py-0.5 font-mono text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground touch-zone"
           >
             ＋ tag
           </button>

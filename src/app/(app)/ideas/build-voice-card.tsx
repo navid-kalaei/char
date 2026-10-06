@@ -165,7 +165,7 @@ export function BuildVoiceCard({
               {issue.reason === "conflict" ? (
                 <button
                   type="button"
-                  className="rounded-md border px-2 py-0.5 font-medium hover:bg-accent pointer-coarse:min-h-11"
+                  className="rounded-md border px-2 py-0.5 font-medium hover:bg-accent pointer-coarse:min-h-9"
                   onClick={() => void commit(draft)}
                 >
                   save

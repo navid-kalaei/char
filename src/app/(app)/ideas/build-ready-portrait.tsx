@@ -186,7 +186,7 @@ export function BuildReadyPortrait({
         {portraitFailed ? (
           <Link
             href={sheetHref}
-            className="self-start text-left text-[11px] font-medium text-primary underline-offset-2 transition-colors hover:underline pointer-coarse:min-h-11"
+            className="self-start text-left text-[11px] font-medium text-primary underline-offset-2 transition-colors hover:underline touch-zone"
           >
             Change portrait in the workbench →
           </Link>
