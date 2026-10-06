@@ -1287,3 +1287,86 @@ guards pass.
 **Not checked.** The EMPTY suggestions state and a deck that is still being
 written (the test account has a finished deck). Real fingers on the touch
 zones.
+
+---
+
+## M-17 — Full sweep: every page checked for phone-friendliness
+
+**Asked.** Check all pages on a phone, fix whatever is found, no approval
+step. Done 2026-10-05.
+
+**How.** Each page was opened at 412px wide with the touch styles forced on
+(see the note at the top of M-16 — the test browser has a mouse, so touch
+styles must be injected), and a script measured: sideways scroll, side gutter,
+title position, height of fixed bars, controls that touch styles had blown up,
+tap targets under 32px, and cut-off text. Screenshots were read for anything a
+script can't judge. Fixed pages were re-checked at 412px and 320px, and the
+ones with layout changes at 1280px.
+
+**Pages covered.** `/` (guest + signed in), `/c`, `/u`, `/t`, `/s` + a story,
+`/i`, `/start`, `/login`, `/terms`, `/chats`, `/chats/import`, a chat room,
+`/characters`, `/characters/new`, a character's editor and lore page, `/ideas`,
+a cast member sheet, `/studio` + a studio room, `/images`, `/favorites`,
+`/inbox`, `/personas` (+ new), `/lorebooks` (+ new, + edit), and every
+`/settings` page.
+
+### Root cause found again (the sixth time)
+
+`pointer-coarse:min-h-11` on a SMALL control makes the control itself 44px
+tall on a phone — a text link becomes a 44px row, a chip becomes a fat pill.
+That is what made M-2, M-8, M-10, M-11 and M-16 look off, and ~30 more places
+still had it.
+
+**Fix, once.** A `touch-zone` utility in `globals.css` (`TOUCH_ZONE` in
+`src/lib/utils.ts` is the same class): the control keeps its size, and an
+invisible area around it takes the tap. Rule of thumb now:
+
+- text link or tiny icon → `touch-zone`
+- chip / small bordered button → `pointer-coarse:min-h-9` (36px, still a chip)
+- a standalone button or a list row → 44px is fine (`min-h-11`)
+
+### What was fixed
+
+| Where | Problem | Fix |
+|---|---|---|
+| ~30 links and chips across creator, studio, images, comments, sort/filter chips, Discover card byline | Blown up to 44px on touch | `touch-zone` or 36px chip (list in `git diff`) |
+| My characters | One huge card per row | Two compact cards per row on phones; name wraps to 2 lines; the stats line is desktop-only |
+| Character editor | Fixed bar was two rows (Save; note + Cancel) — with the tab bar, ~175px of the screen | One row: Cancel · Save. The version note is desktop-only (the page header says the same) |
+| Character editor | Name floated alone beside a tall portrait column | Portrait block takes the full row: thumbnail left, its two buttons beside it, chat-crop preview full width; Name below |
+| Character editor / idea block | "Make more from this idea", "Edit idea" were 24px targets | `touch-zone` |
+| Story page | Pinned panel ~190px (heading + paragraph + two stacked buttons) | One row of the two buttons (~60px); the pitch text is desktop-only |
+| Cast member sheet | Pinned bar wrapped to two rows; small links | Tighter padding so it fits one row at 360px+; links get `touch-zone` |
+| Character page `/c` | Top-right buttons were 36 / 44 / 32px and not aligned | All three 44px on touch, aligned |
+| Favorite star (everywhere) | 36px on touch although its own comment says 44 | 44px on touch — now matches Share beside it (story page too) |
+| Settings → Usage | Ragged filter row, search squeezed to "Search model," | Search on its own row; selects share rows evenly; range picker spans the row |
+| Settings → Connection | Saved connection name cut to "DeepSeek: DeepSe…" | Name on its own line, details under it |
+| Lorebook new / edit | Checkbox rows 24px tall | 44px rows on touch (the box itself is unchanged) |
+| Character lore page, `/ideas` | "edit →", "×", "No cast yet — see suggestions", "N stalled · retry" tiny targets | `touch-zone` |
+| Favorites (empty) | "Browse Discover" text not centred in its button | Centred |
+
+Desktop is unchanged everywhere: every layout change is under `max-sm:` or
+`pointer-coarse:`. Checked at 1280px for the editor, story and usage pages.
+
+### Checked
+
+Typecheck, lint, the full unit suite (1707 tests) and `test:guards` pass.
+Screenshots at 412px and 320px with touch styles on.
+
+### Not fixed (left on purpose)
+
+- **Archived characters** list is still one card per row — it is a rarely
+  visited list with action buttons per card.
+- **Mobile `/c` banner can't be enlarged** by tapping (already an open offer).
+- **Discover tag chips** are 26px tall with normal gaps — left as chips; they
+  scroll in a row and a mis-tap only opens a tag page.
+- **Cast member sheet at 320px**: the pinned bar still wraps to two rows.
+
+### Not checked
+
+- `/signup`, `/forgot-password` (the audit run failed on them; they share
+  `/login`'s form shell, which was checked) and the admin pages.
+- Real fingers: the touch zones are invisible and the test browser can't
+  render them, so their size is by construction, not by measurement.
+- States the test account doesn't have: empty lists other than Favorites,
+  an in-progress build on the member sheet, a public character with a locked
+  portrait in the editor.
