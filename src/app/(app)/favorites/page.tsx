@@ -107,7 +107,7 @@ export default async function FavoritesPage(props: PageProps) {
               empty private list is an invitation, not the page's primary act. */}
           <Link
             href="/"
-            className="rounded-lg border border-border bg-secondary/40 px-3.5 py-2 text-xs font-semibold transition-colors hover:bg-secondary pointer-coarse:min-h-11 pointer-coarse:px-5"
+            className="inline-flex items-center rounded-lg border border-border bg-secondary/40 px-3.5 py-2 text-xs font-semibold transition-colors hover:bg-secondary pointer-coarse:min-h-11 pointer-coarse:px-5"
           >
             Browse Discover
           </Link>

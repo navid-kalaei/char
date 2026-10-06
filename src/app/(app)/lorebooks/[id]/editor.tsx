@@ -76,7 +76,7 @@ export function LorebookEditor({ book, characters }: Props) {
                 }}
               />
             </Labelled>
-            <label className="flex items-center gap-2 text-sm sm:mt-7">
+            <label className="flex items-center gap-2 pointer-coarse:min-h-11 text-sm sm:mt-7">
               <input
                 type="checkbox"
                 checked={globallyEnabled}
@@ -105,7 +105,7 @@ export function LorebookEditor({ book, characters }: Props) {
               <ul className="mt-2 grid grid-cols-1 gap-1 sm:grid-cols-2">
                 {characters.map((c) => (
                   <li key={c.id}>
-                    <label className="flex items-center gap-2 text-sm">
+                    <label className="flex items-center gap-2 pointer-coarse:min-h-11 text-sm">
                       <input
                         type="checkbox"
                         checked={characterRefs.includes(c.id)}
@@ -419,7 +419,7 @@ function EntryRow({ bookId, entry }: { bookId: string; entry: LorebookEntry }) {
                   onChange={(v) => update("useProbability", v)}
                 />
                 {draft.useProbability ? (
-                  <label className="flex items-center gap-2">
+                  <label className="flex items-center gap-2 pointer-coarse:min-h-11">
                     <span>Chance %</span>
                     <Input
                       type="number"
@@ -492,7 +492,7 @@ function CheckLine({
   onChange: (v: boolean) => void;
 }) {
   return (
-    <label className="flex items-center gap-2">
+    <label className="flex items-center gap-2 pointer-coarse:min-h-11">
       <input
         type="checkbox"
         checked={checked}
