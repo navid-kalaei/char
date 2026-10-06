@@ -504,7 +504,9 @@ async function ArchivedGrid({ userId }: { userId: string }) {
           </Link>
         </div>
       ) : (
-        <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        // Two per row on a phone, like the main grid (M-17); Restore / Delete
+        // stack full-width there, since side by side they need ~200px.
+        <ul className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-3 xl:grid-cols-4">
           {archived.map((c) => {
             const blurb = applyTemplating(
               c.summary.blurb || c.shortDescription,
@@ -520,21 +522,22 @@ async function ArchivedGrid({ userId }: { userId: string }) {
                     fallback={c.name.slice(0, 2).toUpperCase()}
                     className="aspect-3/4 w-full opacity-70"
                   />
-                  <CardHeader className="gap-0.5 pb-2 pt-4">
-                    <CardTitle className="truncate text-lg">{c.name}</CardTitle>
+                  <CardHeader className="gap-0.5 pb-2 pt-4 max-sm:p-3 max-sm:pb-2">
+                    <CardTitle className="text-sm max-sm:line-clamp-2 sm:truncate sm:text-lg">{c.name}</CardTitle>
                   </CardHeader>
-                  <CardContent className="flex flex-1 flex-col gap-3 pt-0">
+                  <CardContent className="flex flex-1 flex-col gap-3 pt-0 max-sm:px-3 max-sm:pb-3">
                     {blurb ? (
-                      <p className="line-clamp-2 text-sm leading-relaxed text-muted-foreground">
+                      <p className="line-clamp-2 text-sm leading-relaxed text-muted-foreground max-sm:hidden">
                         {blurb}
                       </p>
                     ) : null}
-                    <div className="mt-auto pt-2">
+                    <div className="mt-auto pt-2 max-sm:pt-0">
                       <CharacterActions
                         characterRef={c.id}
                         name={c.name}
                         archived
                         layout="inline"
+                        className="max-sm:flex-col max-sm:items-stretch"
                       />
                     </div>
                   </CardContent>
