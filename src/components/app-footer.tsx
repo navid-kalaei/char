@@ -10,7 +10,7 @@ import {
   XIcon,
 } from "@/components/brand-icons";
 import { SocialIconLink, type SocialPlatform } from "@/components/social-links";
-import { cn } from "@/lib/utils";
+import { cn, TOUCH_ZONE } from "@/lib/utils";
 import {
   CHARACTERS_PATH,
   IDEA_NEW_PATH,
@@ -60,6 +60,13 @@ const CREATE_LINKS = [
   { href: "/lorebooks", label: "Lorebooks" },
 ];
 
+// A column of text links: on touch each gets a finger-sized zone (zones of
+// neighbours overlap a little; none of these is a paid action).
+const FOOTER_LINK = cn(
+  "text-sm text-muted-foreground transition-colors hover:text-foreground",
+  TOUCH_ZONE,
+);
+
 function FooterColumn({
   title,
   links,
@@ -75,7 +82,7 @@ function FooterColumn({
           <li key={href}>
             <Link
               href={href}
-              className="text-sm text-muted-foreground transition-colors hover:text-foreground"
+              className={FOOTER_LINK}
             >
               {label}
             </Link>
@@ -239,7 +246,7 @@ export function AppFooter({
                       platform="discord"
                       location="footer"
                       label="Join the Char Discord"
-                      className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+                      className={cn(FOOTER_LINK, "inline-flex items-center gap-1.5")}
                     >
                       <DiscordIcon className="h-4 w-4 shrink-0 " />
                       Join our Discord
@@ -255,7 +262,7 @@ export function AppFooter({
                       platform="discord"
                       location="footer"
                       label="Contact us on Discord"
-                      className="text-sm text-muted-foreground transition-colors hover:text-foreground"
+                      className={FOOTER_LINK}
                     >
                       Contact us
                     </SocialIconLink>
@@ -265,7 +272,7 @@ export function AppFooter({
                       platform="discord"
                       location="footer"
                       label="Get help on Discord"
-                      className="text-sm text-muted-foreground transition-colors hover:text-foreground"
+                      className={FOOTER_LINK}
                     >
                       Get help
                     </SocialIconLink>

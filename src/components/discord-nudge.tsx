@@ -4,7 +4,7 @@ import * as React from "react";
 import { DiscordIcon } from "@/components/brand-icons";
 import { track } from "@/lib/analytics/analytics-client";
 import { recordDiscordClick } from "@/lib/discord/discord-funnel";
-import { cn } from "@/lib/utils";
+import { cn, TOUCH_ZONE } from "@/lib/utils";
 
 // NEXT_PUBLIC_ vars are inlined at build time — static property access only.
 const INVITE_URL = process.env.NEXT_PUBLIC_DISCORD_INVITE_URL;
@@ -61,6 +61,7 @@ export function DiscordNudge({
         onClick={joined}
         className={cn(
           "font-medium underline underline-offset-2 hover:opacity-80",
+          TOUCH_ZONE,
           className
         )}
       >
@@ -86,7 +87,7 @@ export function DiscordNudge({
         target="_blank"
         rel="noopener noreferrer"
         onClick={joined}
-        className="shrink-0 font-medium text-discord-brand underline-offset-2 hover:underline"
+        className={cn("shrink-0 font-medium text-discord-brand underline-offset-2 hover:underline", TOUCH_ZONE)}
       >
         Join →
       </a>

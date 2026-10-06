@@ -20,7 +20,7 @@ import {
   creatorIdeaListWireSchema,
   type CreatorIdeaWire,
 } from "@/lib/characters/creator-schema";
-import { cn } from "@/lib/utils";
+import { cn, TOUCH_ZONE } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
 import { ListPageHeader } from "@/components/list-page-header";
 import {
@@ -219,7 +219,7 @@ export function IdeasIndex({
       ) : data.ideas.length === 0 ? (
         <div className="rounded-xl border border-dashed bg-card/40 p-10 text-center text-sm text-muted-foreground">
           No ideas yet.{" "}
-          <Link href={IDEA_NEW_PATH} className="font-medium text-primary hover:underline">
+          <Link href={IDEA_NEW_PATH} className={cn("font-medium text-primary hover:underline", TOUCH_ZONE)}>
             Type your first one
           </Link>
           .
