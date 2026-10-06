@@ -121,6 +121,8 @@ export function EditNameButton({ currentName }: { currentName: string }) {
               maxLength={DISPLAY_NAME_MAX}
               autoComplete="off"
               spellCheck={false}
+              autoCapitalize="words"
+              enterKeyHint="done"
               disabled={saving}
             />
             <p className="text-xs text-muted-foreground">

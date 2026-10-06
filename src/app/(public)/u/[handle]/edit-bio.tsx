@@ -161,6 +161,7 @@ export function EditBioButton({
               maxLength={BIO_LINK_MAX}
               autoComplete="off"
               spellCheck={false}
+              enterKeyHint="done"
               disabled={saving}
               placeholder="https://…"
             />

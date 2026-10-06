@@ -212,6 +212,7 @@ export function ReviewFields({
             <Field label="Depth" hint="How many messages from the end to inject at.">
               <Input
                 type="number"
+                inputMode="numeric"
                 min={0}
                 value={form.depthPrompt.depth}
                 onChange={(e) =>
@@ -247,6 +248,9 @@ export function ReviewFields({
               value={form.creator}
               onChange={(e) => update("creator", e.target.value)}
               placeholder="e.g. navid"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
             />
           </Field>
           <Field label="Character version" hint="A free-form version label (optional).">

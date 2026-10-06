@@ -452,6 +452,7 @@ export function EditCharacterForm({
             value={form.name}
             onChange={(e) => update("name", e.target.value)}
             placeholder="e.g. Seraphina"
+            autoCapitalize="words"
             required
           />
         </div>

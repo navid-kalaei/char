@@ -163,6 +163,7 @@ export function BuildIdentityBlock({
             value={draft.name}
             onChange={(e) => setDraft({ ...draft, name: e.target.value })}
             aria-label="Name"
+            autoCapitalize="words"
             placeholder="Name"
             className="h-9 w-52 text-[15px] font-bold"
           />
@@ -177,6 +178,7 @@ export function BuildIdentityBlock({
             value={draft.pronouns}
             onChange={(e) => setDraft({ ...draft, pronouns: e.target.value })}
             aria-label="Pronouns"
+            autoCapitalize="none"
             placeholder="pronouns"
             className="h-9 w-24 text-[12px]"
           />

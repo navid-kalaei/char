@@ -174,6 +174,7 @@ export function PersonaForm({ persona, isDefault, published, publisher }: Person
               value={form.name}
               onChange={(e) => update("name", e.target.value)}
               placeholder="e.g. Alex"
+              autoCapitalize="words"
               required
             />
           </Field>
@@ -182,6 +183,7 @@ export function PersonaForm({ persona, isDefault, published, publisher }: Person
               value={form.title}
               onChange={(e) => update("title", e.target.value)}
               placeholder="e.g. The Cartographer"
+              autoCapitalize="words"
             />
           </Field>
         </div>
@@ -228,6 +230,7 @@ export function PersonaForm({ persona, isDefault, published, publisher }: Person
           <Field label="Depth (for At-Depth)">
             <Input
               type="number"
+              inputMode="numeric"
               min={0}
               value={form.depth}
               onChange={(e) => update("depth", Number(e.target.value))}
