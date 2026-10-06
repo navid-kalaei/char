@@ -155,18 +155,9 @@ export function CreatorLorebook({
                       placeholder="Entry title"
                       aria-label="Entry title"
                     />
-                    <Input
-                      value={entry.keys.join(", ")}
-                      onChange={(e) =>
-                        patch(entry.id, {
-                          keys: e.target.value
-                            .split(",")
-                            .map((k) => k.trim())
-                            .filter(Boolean),
-                        })
-                      }
-                      placeholder="Trigger keywords, comma-separated"
-                      aria-label="Trigger keywords"
+                    <KeywordsInput
+                      keys={entry.keys}
+                      onChange={(keys) => patch(entry.id, { keys })}
                     />
                     <Textarea
                       value={entry.content}
@@ -183,5 +174,39 @@ export function CreatorLorebook({
         </ul>
       )}
     </section>
+  );
+}
+
+/**
+ * The comma-separated keywords box keeps its own text: rebuilding it from the
+ * parsed list on every keystroke (`keys.join(", ")`) ate a typed comma, so a
+ * second keyword could never be typed.
+ */
+export function KeywordsInput({
+  keys,
+  onChange,
+}: {
+  keys: string[];
+  onChange: (keys: string[]) => void;
+}) {
+  const [text, setText] = useState(() => keys.join(", "));
+  return (
+    <Input
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value);
+        onChange(
+          e.target.value
+            .split(",")
+            .map((k) => k.trim())
+            .filter(Boolean),
+        );
+      }}
+      placeholder="Trigger keywords, comma-separated"
+      aria-label="Trigger keywords"
+      autoCapitalize="none"
+      autoCorrect="off"
+      spellCheck={false}
+    />
   );
 }
