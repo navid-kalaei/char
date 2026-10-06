@@ -224,6 +224,7 @@ export function AccountForm({
                 id="confirm-password"
                 type="password"
                 autoComplete="new-password"
+                enterKeyHint="done"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 required

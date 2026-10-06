@@ -94,6 +94,7 @@ export default function ForgotPasswordPage() {
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
                 autoComplete="email"
+                enterKeyHint="send"
               />
               <Turnstile onToken={setCaptchaToken} />
               <Button

@@ -110,6 +110,9 @@ export function TwoFactorChallenge({ next }: { next: string }) {
           // (XXXXX-XXXXX) shouldn't trigger the browser's one-time-code suggestion.
           autoComplete={mode === "backup" ? "off" : "one-time-code"}
           spellCheck={false}
+          autoCapitalize="none"
+          autoCorrect="off"
+          enterKeyHint="go"
           placeholder={mode === "backup" ? "XXXXX-XXXXX" : "123456"}
           value={code}
           onChange={(e) => setCode(e.target.value)}

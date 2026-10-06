@@ -110,6 +110,7 @@ export function OnboardingForm({ next }: { next: string }) {
           <Select
             id="dob-month"
             aria-label="Month of birth"
+            autoComplete="bday-month"
             required
             value={month}
             onChange={(e) => setMonth(e.target.value)}
@@ -126,6 +127,7 @@ export function OnboardingForm({ next }: { next: string }) {
           <Select
             id="dob-day"
             aria-label="Day of birth"
+            autoComplete="bday-day"
             required
             value={day}
             onChange={(e) => setDay(e.target.value)}
@@ -142,6 +144,7 @@ export function OnboardingForm({ next }: { next: string }) {
           <Select
             id="dob-year"
             aria-label="Year of birth"
+            autoComplete="bday-year"
             required
             value={year}
             onChange={(e) => setYear(e.target.value)}

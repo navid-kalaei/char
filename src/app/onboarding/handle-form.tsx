@@ -347,6 +347,7 @@ export function HandleForm({ next, currentName }: { next: string; currentName: s
           onChange={(e) => setDisplayName(e.target.value)}
           maxLength={DISPLAY_NAME_MAX}
           autoComplete="off"
+          autoCapitalize="words"
           className="h-11 rounded-9"
         />
         <p className="text-xs text-muted-foreground">

@@ -137,6 +137,7 @@ export function EnrollCard({
               inputMode="numeric"
               autoComplete="one-time-code"
               spellCheck={false}
+              enterKeyHint="done"
               autoFocus
               placeholder="123456"
               value={confirmCode}

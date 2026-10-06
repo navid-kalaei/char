@@ -121,6 +121,7 @@ function ResetPasswordForm() {
                 onChange={(e) => setConfirm(e.target.value)}
                 placeholder="Re-enter your password"
                 autoComplete="new-password"
+                enterKeyHint="go"
               />
               {matches && (
                 <p className="flex items-center gap-1 text-xs font-medium text-primary">

@@ -279,6 +279,7 @@ export function AuthForm({
                     onChange={(e) => setName(e.target.value)}
                     placeholder="Optional"
                     autoComplete="name"
+                    autoCapitalize="words"
                   />
                 )}
                 <IconField
@@ -302,6 +303,7 @@ export function AuthForm({
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder={isSignup ? "At least 8 characters" : "••••••••"}
                   autoComplete={isSignup ? "new-password" : "current-password"}
+                  enterKeyHint="go"
                   hint={
                     !isSignup ? (
                       <Link

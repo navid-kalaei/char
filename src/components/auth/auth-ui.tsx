@@ -103,6 +103,11 @@ export function PasswordField({
       icon={Icon}
       hint={hint}
       type={show ? "text" : "password"}
+      // Revealing flips the field to type="text", where a phone keyboard would
+      // start capitalising and autocorrecting the password.
+      autoCapitalize="none"
+      autoCorrect="off"
+      spellCheck={false}
       className={className}
       trailing={
         <button
