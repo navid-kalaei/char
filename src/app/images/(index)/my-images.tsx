@@ -213,7 +213,7 @@ export function MyImages() {
                 onChange={(e) => pickSubject(e.target.value === "" ? null : e.target.value)}
                 aria-label="Filter by character"
                 data-attr="my-images:subject"
-                className={`h-8 max-w-[240px] cursor-pointer appearance-none truncate rounded-full border py-0 pl-[11px] pr-7 text-xs transition-colors pointer-coarse:h-11 pointer-coarse:pl-4 ${
+                className={`h-8 max-w-[240px] cursor-pointer appearance-none truncate rounded-full border py-0 pl-[11px] pr-7 text-base transition-colors sm:text-xs pointer-coarse:h-11 pointer-coarse:pl-4 ${
                   activeSubject === null
                     ? "border-border bg-card text-foreground/85 hover:bg-secondary hover:text-foreground"
                     : "border-primary/45 bg-primary/15 font-medium text-primary"

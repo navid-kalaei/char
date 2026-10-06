@@ -666,7 +666,7 @@ function RememberForm({
         placeholder="Something they should remember…"
         aria-label="What to remember"
         rows={2}
-        className="mb-1.5 min-h-[44px] text-sm"
+        className="mb-1.5 min-h-[44px]"
         autoFocus
       />
       <p className="mb-2 text-[11px] text-muted-foreground">
@@ -819,7 +819,7 @@ function MemoryItem({
           onChange={(e) => setDescription(e.target.value)}
           placeholder="What to remember"
           rows={2}
-          className="mb-1.5 min-h-[44px] text-sm"
+          className="mb-1.5 min-h-[44px]"
         />
         <Input
           value={state}

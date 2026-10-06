@@ -146,7 +146,7 @@ export function CommentComposer({
             autoFocus={autoFocus}
             placeholder={placeholder}
             aria-label={placeholder}
-            className="min-h-11 flex-1 resize-none bg-card py-3 text-[13px]"
+            className="min-h-11 flex-1 resize-none bg-card py-3"
           />
           <Button
             type="button"
@@ -187,7 +187,7 @@ export function CommentComposer({
         aria-label={placeholder}
         // Borderless inside the card; the card carries the frame and the focus
         // ring, so there is no box-in-a-box.
-        className="min-h-14 resize-none border-0 bg-transparent p-0 text-[13px] shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
+        className="min-h-14 resize-none border-0 bg-transparent p-0 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
       />
       {error ? (
         <p role="alert" className="text-xs text-destructive">
