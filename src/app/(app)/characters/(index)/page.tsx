@@ -326,7 +326,11 @@ export default async function CharactersPage(props: {
               ))}
             </nav>
           </div>
-          <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {/* Two per row on a phone, as a compact tile (art · name · chat count):
+              one per row made every card a 700px poster and a 46-character
+              library a 36,000px page (M-17). The blurb and tags a tile drops
+              are one tap away in the ⓘ peek and on the card's own page. */}
+          <ul className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-3 xl:grid-cols-4">
           {owned.map((c) => {
             // `resumeChatMap` is ref→ref now, so there is no id to translate.
             const resumeChatRef = resumeChatMap.get(c.id) ?? null;
@@ -399,8 +403,8 @@ export default async function CharactersPage(props: {
                       className="aspect-3/4 w-full"
                       reserveActionSlot
                     />
-                    <CardHeader className="gap-0.5 pb-2 pt-4">
-                      <CardTitle className="truncate text-lg">
+                    <CardHeader className="gap-0.5 pb-2 pt-4 max-sm:p-3">
+                      <CardTitle className="text-sm max-sm:line-clamp-2 sm:truncate sm:text-lg">
                         {c.name || "New character"}
                       </CardTitle>
                       <CardDescription className="text-xs">
@@ -409,7 +413,7 @@ export default async function CharactersPage(props: {
                           : `${realCount} chat${realCount === 1 ? "" : "s"}`}
                       </CardDescription>
                     </CardHeader>
-                    <CardContent className="flex-1 space-y-3 pt-0">
+                    <CardContent className="flex-1 space-y-3 pt-0 max-sm:hidden">
                       {blurb ? (
                         <p className="line-clamp-3 text-sm leading-relaxed text-muted-foreground">
                           {blurb}

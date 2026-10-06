@@ -128,7 +128,7 @@ export function CharacterLoreSection({
               </span>
               <Link
                 href={lorebookEditorUrl(b.ref)}
-                className="ml-auto shrink-0 text-xs font-medium text-muted-foreground hover:text-primary hover:underline"
+                className="touch-zone ml-auto shrink-0 text-xs font-medium text-muted-foreground hover:text-primary hover:underline"
               >
                 {b.entryCount === 0 ? "add an entry →" : "edit →"}
               </Link>
@@ -138,7 +138,7 @@ export function CharacterLoreSection({
                 disabled={busy}
                 aria-label={`Remove ${b.name}`}
                 title={`Remove ${b.name}`}
-                className="shrink-0 rounded text-muted-foreground hover:text-destructive disabled:opacity-50"
+                className="touch-zone shrink-0 rounded text-muted-foreground hover:text-destructive disabled:opacity-50"
               >
                 <X className="h-4 w-4" />
               </button>

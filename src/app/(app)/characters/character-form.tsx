@@ -280,8 +280,12 @@ export function EditCharacterForm({
             track is `min-content` (its widest button), never `auto`: `auto`
             grew to the hint line's and the crop preview's max-content and left
             Name ~45px (VT-016). */}
-        <div className="col-start-1 row-start-1 space-y-2 sm:col-start-2 sm:row-span-2 sm:order-last">
-          <Avatar className="aspect-[3/4] h-auto w-24 rounded-xl border sm:w-full">
+        {/* M-17: on a phone the cell takes the full row and is its own little
+            grid — thumbnail left, its buttons beside it, the chat-crop preview
+            full width below. Sharing row 1 with Name left Name floating beside
+            a column as tall as thumbnail + buttons + crop. */}
+        <div className="col-start-1 row-start-1 space-y-2 max-sm:col-span-2 max-sm:grid max-sm:grid-cols-[6rem_minmax(0,1fr)] max-sm:content-start max-sm:justify-items-start max-sm:gap-x-4 max-sm:gap-y-2 max-sm:space-y-0 sm:col-start-2 sm:row-span-2 sm:order-last">
+          <Avatar className="aspect-[3/4] h-auto w-24 rounded-xl border max-sm:row-span-3 sm:w-full">
             {avatarPreview && !avatarFailed ? (
               <AvatarImage
                 src={avatarPreview}
@@ -398,7 +402,7 @@ export function EditCharacterForm({
             }}
           />
           {avatarPreview && !avatarFailed ? (
-            <div className="space-y-1.5 pt-1">
+            <div className="space-y-1.5 pt-1 max-sm:col-span-2 max-sm:w-full">
               <label htmlFor="edit-focal-y" className="text-xs font-medium">
                 Chat crop
               </label>
@@ -436,7 +440,7 @@ export function EditCharacterForm({
         </div>
 
         {/* Name — left column top; on mobile it shares row 1 with the portrait. */}
-        <div className="col-start-2 row-start-1 space-y-1.5 sm:col-start-1">
+        <div className="col-span-2 row-start-2 space-y-1.5 sm:col-span-1 sm:col-start-1 sm:row-start-1">
           <label htmlFor="edit-name" className="text-sm font-medium">
             Name <span className="text-xs font-normal text-muted-foreground">· required</span>
           </label>
@@ -450,7 +454,7 @@ export function EditCharacterForm({
         </div>
 
         {/* The shared field stack — full width on mobile, left column on desktop. */}
-        <div className="col-span-2 row-start-2 min-w-0 space-y-5 sm:col-span-1 sm:col-start-1 sm:row-start-2">
+        <div className="col-span-2 row-start-3 min-w-0 space-y-5 sm:col-span-1 sm:col-start-1 sm:row-start-2">
           <ReviewFields
             form={form}
             update={update}
@@ -500,19 +504,22 @@ export function EditCharacterForm({
           744px and up (VT-028). The version note rides along under it. 44px tap
           target. Below `lg` the offset clears the mobile tab bar (`AppNav`'s
           fixed nav) via the ONE `--tab-bar-clearance` (globals.css); from `lg`
-          there is no tab bar. The negative margins match `container`'s gutter. */}
-      <div className="sticky bottom-(--tab-bar-clearance) z-10 -mx-4 space-y-2 border-t bg-background/90 px-4 py-3 backdrop-blur-sm lg:bottom-0 lg:-mx-8 lg:px-8">
+          there is no tab bar. The negative margins match `container`'s gutter.
+          On a phone it is ONE row — Cancel · Save — and the version note is
+          dropped (the page header says the same thing): two rows plus the tab
+          bar left a form ~175px of fixed chrome to be edited under (M-17). */}
+      <div className="sticky bottom-(--tab-bar-clearance) z-10 -mx-4 space-y-2 border-t bg-background/90 px-4 py-3 backdrop-blur-sm max-sm:flex max-sm:flex-row-reverse max-sm:items-center max-sm:gap-2 max-sm:space-y-0 lg:bottom-0 lg:-mx-8 lg:px-8">
         <Button
           type="button"
           size="lg"
           disabled={saveBusy || !dirty}
           onClick={() => void save()}
-          className="min-h-11 w-full text-base"
+          className="min-h-11 w-full text-base max-sm:flex-1"
         >
           {saveBusy ? "Saving…" : "Save changes"}
         </Button>
         <div className="flex items-center justify-between gap-3">
-          <span className="text-xs text-muted-foreground">{versionNote}</span>
+          <span className="text-xs text-muted-foreground max-sm:hidden">{versionNote}</span>
           <Link href={CHARACTERS_PATH}>
             <Button
               type="button"
