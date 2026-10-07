@@ -238,6 +238,22 @@ bar once the wait passes 150 ms. A page that can safely have a `loading.tsx`
 no URL-parameter tabs that would blank it on every switch) should have one;
 the bar is the backstop for the rest.
 
+**Page transition** (mobile session 6, below `lg`). The same signal drives a
+short fade of the page BODY when the new page lands, the way a native screen
+changes: `components/page-transition` is the ONE React `<ViewTransition>`
+boundary, mounted in `AppNav` around the body slot so the header, tab bar and
+sidebar sit outside it and never move; the motion is CSS in `globals.css`
+(`--page-transition`, 160 ms, zeroed from `lg` and under
+`prefers-reduced-motion`); and `isPageChange` in `lib/hooks/nav-progress` is
+the one rule for what animates — a push/replace to another path, but not a
+query-only change, a traverse (back), the `/c` sheet opening over a grid, or
+paging inside an image viewer. Two things measured in session 6 shape it: the
+boundary is NAMED (`page-body`, with `share`) because React drops an unnamed
+boundary's enter/exit when a DOM ancestor is what gets swapped (every layout
+change remounts the shell), and the class comes from the store rather than
+React's `addTransitionType` because Next's router commits an interim
+transition that consumes the types before a dynamic page lands.
+
 **The bell on `/inbox` is the way back out** (mobile finding M-5): lit, beside
 the avatar's real toggle, it reads as one — so a second tap returns to the
 page you came from (`router.back()`), or follows its link to Discover when the
