@@ -105,7 +105,7 @@ function FilterRow({
 }
 
 function Divider() {
-  return <span aria-hidden className="h-4 w-px shrink-0 bg-border" />;
+  return <span aria-hidden className="h-4 w-px shrink-0 bg-border max-sm:hidden" />;
 }
 
 export default async function AdminModerationPage({

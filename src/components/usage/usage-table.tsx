@@ -195,22 +195,22 @@ export function UsageTable(props: UsageTableProps) {
   return (
     <div className="space-y-4">
       {/* Summary cards */}
-      <div className="grid grid-cols-3 gap-3">
-        <div className="rounded-xl border bg-card p-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="rounded-xl border bg-card p-4 max-sm:flex max-sm:items-baseline max-sm:justify-between max-sm:py-3">
           <div className="text-xs uppercase tracking-wide text-muted-foreground">Requests</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums">
+          <div className="mt-1 text-2xl font-semibold tabular-nums max-sm:mt-0">
             {totals ? numFmt.format(totals.requests) : "—"}
           </div>
         </div>
-        <div className="rounded-xl border bg-card p-4">
+        <div className="rounded-xl border bg-card p-4 max-sm:flex max-sm:items-baseline max-sm:justify-between max-sm:py-3">
           <div className="text-xs uppercase tracking-wide text-muted-foreground">Tokens</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums">
+          <div className="mt-1 text-2xl font-semibold tabular-nums max-sm:mt-0">
             {totals ? numFmt.format(totals.tokens) : "—"}
           </div>
         </div>
-        <div className="rounded-xl border bg-card p-4">
+        <div className="rounded-xl border bg-card p-4 max-sm:flex max-sm:items-baseline max-sm:justify-between max-sm:py-3">
           <div className="text-xs uppercase tracking-wide text-muted-foreground">Est. cost</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums">
+          <div className="mt-1 text-2xl font-semibold tabular-nums max-sm:mt-0">
             {totals ? fmtUsd(totals.costUsd) : "—"}
           </div>
         </div>
