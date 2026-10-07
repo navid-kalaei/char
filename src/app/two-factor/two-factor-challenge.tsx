@@ -51,6 +51,14 @@ export function TwoFactorChallenge({ next }: { next: string }) {
   const linkBtn =
     "rounded-sm font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11";
 
+  // Better Auth answers "Invalid two factor cookie" when the sign-in step has
+  // expired or /two-factor was opened cold. Say what the user can do about it.
+  function describe(err: { code?: string; message?: string }, fallback: string) {
+    return err.code === "INVALID_TWO_FACTOR_COOKIE"
+      ? "This sign-in expired. Go back and sign in again."
+      : (err.message ?? fallback);
+  }
+
   async function sendEmailCode() {
     if (otpSending) return;
     setError(null);
@@ -58,7 +66,7 @@ export function TwoFactorChallenge({ next }: { next: string }) {
     const res = await authClient.twoFactor.sendOtp();
     setOtpSending(false);
     if (res.error) {
-      setError(res.error.message ?? "Couldn't send the code. Try again.");
+      setError(describe(res.error, "Couldn't send the code. Try again."));
       return;
     }
     setOtpSent(true);
@@ -82,7 +90,7 @@ export function TwoFactorChallenge({ next }: { next: string }) {
           : await authClient.twoFactor.verifyBackupCode({ code: trimmed });
     if (res.error) {
       setBusy(false);
-      setError(res.error.message ?? "That code didn't work. Try again.");
+      setError(describe(res.error, "That code didn't work. Try again."));
       return;
     }
     // Verified — the real session cookie is now set. Hard-navigate so the app
