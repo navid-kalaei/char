@@ -24,6 +24,7 @@ import {
 import { getProvider, type OpenRouterRouting } from "@/lib/connection/providers";
 import { deriveRouting } from "@/lib/inference/routing-policy";
 import { assertNever } from "@/lib/utils";
+import { assertByokUrl, checkByokUrl, SsrfError } from "@/lib/ssrf";
 import { normalizeFinishReason, type FinishReason } from "@/lib/inference/finish-reason";
 import type { ProviderUsage } from "@/lib/inference/sse";
 
@@ -190,6 +191,33 @@ export type ModelRouting = Pick<
   "reverse_proxy" | "custom_url" | "proxy_password" | "workers_ai_account_id"
 >;
 
+/** The base-URL override a USER may have typed — a reverse proxy, or the custom
+ *  source's endpoint. Empty when the call runs on the provider's static host. */
+export function userBaseUrlOverride(
+  source: string,
+  p: Pick<ModelRouting, "reverse_proxy" | "custom_url">,
+): string {
+  return p.reverse_proxy?.trim() || (source === "custom" ? p.custom_url?.trim() : "") || "";
+}
+
+/**
+ * The BYOK SSRF gate (async — resolves DNS, so a public hostname that points
+ * inward is caught too). MANAGED calls skip it: the catalog credential is
+ * operator-configured and may legitimately sit on a private host. Everything
+ * else is a user-typed URL the server is about to fetch. Throws SsrfError.
+ */
+async function assertByokRouting(
+  source: string,
+  p: Pick<ModelRouting, "reverse_proxy" | "custom_url">,
+  opts: BuildModelOptions | undefined,
+): Promise<void> {
+  if (opts?.managed) return;
+  const override = userBaseUrlOverride(source, p);
+  if (!override) return;
+  const checked = await assertByokUrl(override);
+  if ("error" in checked) throw new SsrfError(checked.error);
+}
+
 export function buildModel(
   source: string,
   modelId: string,
@@ -202,7 +230,13 @@ export function buildModel(
 
   // A reverse proxy (or the custom source) replaces the upstream base URL; its
   // password, when set, is the bearer the proxy expects instead of a provider key.
-  const proxyUrl = p.reverse_proxy?.trim() || (source === "custom" ? p.custom_url?.trim() : "") || "";
+  const proxyUrl = userBaseUrlOverride(source, p);
+  // Sync half of the BYOK SSRF gate (literal private hosts) so a direct caller
+  // can't skip it; the async callers below ALSO resolve DNS first.
+  if (proxyUrl && !opts?.managed) {
+    const checked = checkByokUrl(proxyUrl);
+    if ("error" in checked) throw new SsrfError(checked.error);
+  }
   const key = (proxyUrl && p.proxy_password) ? p.proxy_password : apiKey ?? "";
 
   switch (provider.sdk) {
@@ -254,6 +288,7 @@ export function buildModel(
 
 /** Map an AI SDK / provider error to an HTTP-ish status so the route can classify + fail over. */
 function errorStatus(err: unknown): number {
+  if (err instanceof SsrfError) return 400; // the user's URL, not the provider, is at fault
   const e = err as { statusCode?: number; status?: number; name?: string };
   if (typeof e?.statusCode === "number") return e.statusCode;
   if (typeof e?.status === "number") return e.status;
@@ -288,6 +323,7 @@ async function* generateParts(
   const isAnthropic = source === "claude";
   let model: LanguageModel;
   try {
+    await assertByokRouting(source, payload, opts);
     model = buildModel(source, modelId, apiKey, payload, opts);
   } catch (err) {
     yield { type: "error", status: errorStatus(err), message: errorMessage(err) };
@@ -699,6 +735,7 @@ export async function structuredGenerate<T>(
   // MockLanguageModelV3 with no live provider (scripts/memory-tests.ts, 1.2
   // gap-2). The structured-path analogue of fullStreamToParts' mock. `__set...`
   // is a no-op in production, so this is null there.
+  await assertByokRouting(source, p, opts);
   const model =
     __testStructuredModel ?? buildModel(source, modelId, apiKey, p, { managed: opts?.managed, routing: opts?.routing });
   return structuredGenerateWithModel(model, {
@@ -866,6 +903,16 @@ export async function nativeListModels(
 ): Promise<{ ok: boolean; status: number; models: ModelInfo[]; detail?: string }> {
   const base = modelsBaseUrl(connection);
   if (!base) return { ok: false, status: 0, models: [] };
+  // Only BYOK connections list models this way (the managed catalog is read from
+  // the DB), so a user-typed base URL here is always subject to the SSRF gate.
+  const override = userBaseUrlOverride(connection.source, {
+    reverse_proxy: connection.reverseProxy,
+    custom_url: connection.customUrl,
+  });
+  if (override) {
+    const checked = await assertByokUrl(override);
+    if ("error" in checked) return { ok: false, status: 400, models: [], detail: checked.error };
+  }
   try {
     const res = await fetch(`${base}/models`, {
       headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},

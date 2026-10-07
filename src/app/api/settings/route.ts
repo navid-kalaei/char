@@ -14,6 +14,7 @@ import {
   type AppSettings,
 } from "@/lib/settings/settings";
 import { SettingsPatchSchema } from "@/lib/settings/settings-schema";
+import { rejectedByokUrl } from "@/lib/connection/byok-urls";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -59,6 +60,14 @@ export async function PUT(req: Request) {
   const parsed = await readJsonBody(req, SettingsPatchSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   const body = parsed.data as Partial<AppSettings>;
+  // A BYOK base URL is a server-side fetch target: refuse a private/loopback host
+  // HERE with a plain 400 (the inference seam re-checks before every call, but
+  // its error surfaces mid-chat — the settings form is where the user can fix it).
+  for (const c of [body.connection, ...(body.connectionProfiles ?? []).map((p) => p.connection)]) {
+    if (!c) continue;
+    const bad = await rejectedByokUrl(c);
+    if (bad) return NextResponse.json({ error: bad.error, field: bad.field }, { status: 400 });
+  }
   // Admin-only keys never enter the per-user file; admins route them to the
   // instance-wide config instead.
   const personal: Partial<AppSettings> = { ...body };

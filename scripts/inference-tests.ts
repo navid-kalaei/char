@@ -15,6 +15,7 @@ import {
   markedTextGenerateWithModel,
   resolveBaseUrl,
   buildModel,
+  nativeListModels,
   type GenPart,
 } from "../src/lib/inference/provider.ts";
 import {
@@ -23,6 +24,8 @@ import {
 } from "../src/lib/inference/finish-reason.ts";
 import { structuredExtractionCapability } from "../src/lib/connection/model-capabilities.ts";
 import { PROVIDERS, getProvider, isManagedSource, MANAGED_SOURCE } from "../src/lib/connection/providers.ts";
+import { SsrfError } from "../src/lib/ssrf.ts";
+import { DEFAULT_CONNECTION } from "../src/lib/settings/settings-schema.ts";
 import { streamText } from "ai";
 import { MockLanguageModelV3, simulateReadableStream } from "ai/test";
 import { z } from "zod";
@@ -602,6 +605,43 @@ async function main() {
       threw = true;
     }
     check("buildModel: unknown source fails LOUD", threw);
+  }
+
+  // BYOK SSRF gate (2026-10-07): a USER-typed base URL on a private host is refused
+  // unless the call is MANAGED (operator credential) — `managed` is the one
+  // discriminator buildModel has, so it is what the gate keys off.
+  {
+    process.env.CHAR_ALLOW_PRIVATE_BYOK = "0"; // a dev .env.local may have it on
+    let threw = false;
+    try {
+      buildModel("openai", "m", "sk-test", { reverse_proxy: "http://127.0.0.1:8080/v1" });
+    } catch (e) {
+      threw = e instanceof SsrfError;
+    }
+    check("ssrf: BYOK reverse proxy on loopback fails LOUD with SsrfError", threw);
+    threw = false;
+    try {
+      buildModel("custom", "m", "sk-test", { custom_url: "http://169.254.169.254/latest" });
+    } catch (e) {
+      threw = e instanceof SsrfError;
+    }
+    check("ssrf: custom source on cloud metadata fails LOUD with SsrfError", threw);
+    let ok = true;
+    try {
+      buildModel("openai", "m", "sk-test", { reverse_proxy: "http://127.0.0.1:8080/v1" }, { managed: true });
+    } catch {
+      ok = false;
+    }
+    check("ssrf: MANAGED credential on a private proxy is allowed (operator-trusted)", ok);
+    const listed = await nativeListModels(
+      { ...DEFAULT_CONNECTION, source: "custom", customUrl: "http://169.254.169.254/latest" },
+      null,
+    );
+    check(
+      "ssrf: nativeListModels refuses a private custom URL with 400 before any fetch",
+      !listed.ok && listed.status === 400,
+      JSON.stringify(listed),
+    );
   }
 
   // The billing seam: isManagedSource is true IFF the provider is managed — and

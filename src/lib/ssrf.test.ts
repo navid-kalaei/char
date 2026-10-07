@@ -7,7 +7,15 @@ vi.mock("node:dns/promises", () => {
 });
 
 import { lookup } from "node:dns/promises";
-import { assertPublicUrl, checkPublicUrl, isPrivateAddr, safeFetch, SsrfError } from "@/lib/ssrf";
+import {
+  assertByokUrl,
+  assertPublicUrl,
+  checkByokUrl,
+  checkPublicUrl,
+  isPrivateAddr,
+  safeFetch,
+  SsrfError,
+} from "@/lib/ssrf";
 
 const lookupMock = vi.mocked(lookup);
 const PUBLIC_IP = "93.184.216.34"; // example.com
@@ -23,6 +31,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.clearAllMocks();
 });
 
@@ -160,5 +169,56 @@ describe("safeFetch (redirect-safe)", () => {
 
     await expect(safeFetch("https://example.com/start", {}, 2)).rejects.toBeInstanceOf(SsrfError);
     expect(fetchMock).toHaveBeenCalledTimes(3); // hops 0,1,2 then bail
+  });
+});
+
+describe("isPrivateAddr — reserved ranges beyond RFC1918 (2026-10-07 audit)", () => {
+  it.each([
+    "::", // unspecified
+    "0:0:0:0:0:0:0:1", // long-hand loopback — normalized to ::1 before the test
+    "2002:7f00:1::1", // 6to4 embedding 127.0.0.1
+    "2001:0:abcd::1", // Teredo
+    "2001::1", // Teredo with the zero group compressed away
+    "64:ff9b::7f00:1", // NAT64 embedding 127.0.0.1
+    "ff02::1", // multicast
+    "192.0.0.8", // IETF protocol assignments
+    "198.18.0.1", // benchmarking
+    "224.0.0.1", // multicast
+    "240.0.0.1", // reserved
+    "255.255.255.255", // broadcast
+  ])("flags %s as private", (addr) => {
+    expect(isPrivateAddr(addr)).toBe(true);
+  });
+
+  it.each(["2606:4700::1111", "2a00:1450:4001:80b::200e", "2001:4860:4860::8888", "223.255.255.1"])(
+    "still allows public %s",
+    (addr) => {
+      expect(isPrivateAddr(addr)).toBe(false);
+    },
+  );
+});
+
+describe("BYOK base-URL gate honours CHAR_ALLOW_PRIVATE_BYOK", () => {
+  it("blocks a private BYOK URL by default (flag unset)", async () => {
+    vi.stubEnv("CHAR_ALLOW_PRIVATE_BYOK", "");
+    expect(checkByokUrl("http://localhost:11434/v1")).toHaveProperty("error");
+    expect(await assertByokUrl("http://127.0.0.1:11434/v1")).toHaveProperty("error");
+  });
+
+  it("an explicit off-token stays blocked", () => {
+    vi.stubEnv("CHAR_ALLOW_PRIVATE_BYOK", "off");
+    expect(checkByokUrl("http://10.0.0.1/v1")).toHaveProperty("error");
+  });
+
+  it("the dev flag allows a private host but never a non-http scheme", async () => {
+    vi.stubEnv("CHAR_ALLOW_PRIVATE_BYOK", "1");
+    expect(checkByokUrl("http://localhost:11434/v1")).toHaveProperty("url");
+    expect(await assertByokUrl("http://127.0.0.1:11434/v1")).toHaveProperty("url");
+    expect(checkByokUrl("file:///etc/passwd")).toHaveProperty("error");
+  });
+
+  it("a public BYOK URL passes with the flag off", async () => {
+    vi.stubEnv("CHAR_ALLOW_PRIVATE_BYOK", "");
+    expect(await assertByokUrl("https://openrouter.ai/api/v1")).toHaveProperty("url");
   });
 });

@@ -9,6 +9,7 @@ import { writeSecret, readSecretValue } from "@/lib/connection/secrets";
 import { nativeListModels, nonStreamNativeGenerate } from "@/lib/inference";
 import { DEFAULT_CONNECTION, readSettings, type ConnectionSettings } from "@/lib/settings/settings";
 import { buildGenerateBody } from "@/lib/connection/connection";
+import { rejectedByokUrl } from "@/lib/connection/byok-urls";
 import { recordUsage } from "@/lib/billing/usage-log";
 import {
   classifyUpstreamError,
@@ -44,6 +45,10 @@ export const POST = withUser(async (req, _ctx, userId) => {
   if (!provider) {
     return NextResponse.json({ ok: false, error: "Unknown provider" }, { status: 400 });
   }
+  // This route fetches whatever base URL the body names, before anything is
+  // saved — so it is the most direct SSRF door and gets the check first.
+  const badUrl = await rejectedByokUrl(conn);
+  if (badUrl) return NextResponse.json({ ok: false, error: badUrl.error }, { status: 400 });
   // The browser never receives the stored proxy password (it's write-only), so
   // a blank value here means "use the saved one" — pull it from disk so testing
   // a saved proxy connection still works without re-entering the secret.
