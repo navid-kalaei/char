@@ -206,7 +206,14 @@ export async function runpodRender(
   const runText = await runRes.text();
   if (!runRes.ok) throw new RenderHttpError("Runpod run", runRes.status, runText, runRes.headers);
   const { id: taskId } = parseBody(runSchema, runText, "run");
-  await hooks?.onSubmitted(taskId);
+  try {
+    await hooks?.onSubmitted(taskId);
+  } catch (err) {
+    // The job exists but nobody owns it (the task-row insert failed) — the
+    // sweeper will never collect it, so stop paying for it (audit S9).
+    runpodCancel(apiKey, backend, taskId).catch(() => {});
+    throw err;
+  }
 
   // What crossing the deadline MEANS — one verdict, thrown from whichever await
   // happens to notice we crossed it. It used to be reachable only from the top

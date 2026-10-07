@@ -158,6 +158,16 @@ describe("runpodRender at the deadline", () => {
     expect(cancel?.[1]?.method).toBe("POST");
   }, 10_000);
 
+  it("with hooks: a throwing onSubmitted cancels the job nobody owns and rethrows (audit S9)", async () => {
+    const spy = stubFetch(res(JSON.stringify({ id: "job1", status: "IN_QUEUE" })), res("", 200));
+    const boom = new Error("task-row insert failed");
+    const err = await runpodRender("k", BACKEND, REQ, DEADLINE(), { onSubmitted: () => Promise.reject(boom), jobBudgetMs: JOB_BUDGET_MS }).catch(
+      (e: unknown) => e,
+    );
+    expect(err).toBe(boom);
+    await vi.waitFor(() => expect(callsOf(spy).find(([url]) => url.includes("/cancel/job1"))?.[1]?.method).toBe("POST"));
+  });
+
   it("with hooks: reports the job id first, then surfaces RenderPendingError instead of cancelling", async () => {
     const spy = stubFetch(res(JSON.stringify({ id: "job1" })), res(JSON.stringify({ status: "IN_QUEUE" })));
     const onSubmitted = vi.fn();
