@@ -1354,3 +1354,55 @@ These have no prompt on purpose.
 - **Swiping more than one picture ahead** on `/i/<id>` and `/images/<ref>`
   (M-15 part two). The limit is how fast the server answers; judge it on
   staging before deciding anything.
+
+---
+
+## Leftover sweep (2026-10-06)
+
+One run over everything the six sessions listed as a leftover that code could
+fix. Taste calls (sheet-bar wording, studio shelf rows, animating Back, desktop
+transitions) were left at their defaults; the soft-keyboard checklist and the
+visual baselines still need a phone and the x86 runner.
+
+- **Status:** done
+- **Fixed:**
+  - Admin moderation item page: one column below `lg`
+    (`grid-cols-1 lg:grid-cols-[…]`), the content panel's divider moves from a
+    right border to a bottom border, and the author row's Profile / Record pair
+    takes its own line on a phone so the name keeps its width.
+  - Admin usage (and `/settings/usage`, same component): the three stat tiles
+    are one slim label · number row each below `sm`, so "44,657,652" is whole
+    at 360.
+  - Report queue: the chip-row dividers are hidden below `sm` (a wrapped row put
+    one at a line start).
+  - Studio session pill: "+ New session" and rename go through `useAsyncAction`;
+    a failure shows its reason under the list (`role="alert"`), the button stays
+    enabled as the retry, and a rename still revalidates the list.
+  - `/two-factor` opened cold or after the step expired: Better Auth's
+    `INVALID_TWO_FACTOR_COOKIE` reads "This sign-in expired. Go back and sign in
+    again." instead of "Invalid two factor cookie".
+  - Live-filter search boxes (Discover, usage, studio community browse, the
+    shared list toolbar): Enter blurs the field (`blurOnEnter`, `lib/utils.ts`),
+    so the phone's Search key dismisses the keyboard.
+  - `ChatActions`: the caller-less `layout="inline"` branch and `compact` prop
+    are gone.
+  - `<Link><Button>` nesting: all 54 sites are now
+    `<Link className={buttonVariants({ variant, size })}>` (one hand-done:
+    the character form's Cancel keeps its discard-confirm `onClick`). The guest
+    header's Sign in keeps its 44px target through `TOUCH_ZONE` instead of a
+    taller visible button. Guard: `npm run test:link-button`
+    (`scripts/link-button-guard.mjs`, in `test:guards`).
+  - The `@mob5empty` test account was deleted through `wipeTestFootprint`.
+- **Checked:**
+  - `npm run typecheck`, `npm run lint`, `npm run test:guards`, `npm test`.
+  - Own server on :3033 (none on 3000), touch styles forced on, at 360 and
+    1280: the moderation item page (no sideways scroll; Reports below Content
+    at 360, two columns at 1280), the queue, admin usage with real totals,
+    Discover search (Enter: active element INPUT → BODY), `/characters` and
+    `/personas` link-buttons (36–40px, inline-flex), the guest header's Sign in
+    (36px visible, `::before` zone -10px/-4px), the studio pill with a forced
+    500 on POST ("QA forced failure" shown under the list), and `/two-factor`
+    opened logged-out with a code submitted (the new message).
+- **Not checked:** a real phone; the visual baselines (x86 runner).
+- **Leftovers:** the taste calls above, the soft-keyboard checklist from
+  session 2, and the baselines.
