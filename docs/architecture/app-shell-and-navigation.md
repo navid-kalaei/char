@@ -252,7 +252,13 @@ boundary is NAMED (`page-body`, with `share`) because React drops an unnamed
 boundary's enter/exit when a DOM ancestor is what gets swapped (every layout
 change remounts the shell), and the class comes from the store rather than
 React's `addTransitionType` because Next's router commits an interim
-transition that consumes the types before a dynamic page lands.
+transition that consumes the types before a dynamic page lands. A third rule
+(2026-10-06): **a hidden tab never gets a page change.** The browser rejects a
+view transition on a hidden document (`InvalidStateError`), and React only
+swallows the exact messages it knows — Chrome 154 appended ". Document
+hidden", so every tab switch mid-navigation surfaced as a recoverable error.
+`nav-progress` drops the flag on `visibilitychange` and never sets it while
+hidden; `sentry.client.config.ts` ignores the family for the remaining race.
 
 **The bell on `/inbox` is the way back out** (mobile finding M-5): lit, beside
 the avatar's real toggle, it reads as one — so a second tap returns to the

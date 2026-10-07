@@ -53,6 +53,29 @@ describe("nav-progress", () => {
   });
 
   describe("page change (the body's view transition)", () => {
+    function setHidden(hidden: boolean) {
+      Object.defineProperty(document, "hidden", { value: hidden, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }
+    afterEach(() => setHidden(false));
+
+    it("is dropped when the tab hides mid-navigation (Chrome rejects a hidden transition)", () => {
+      const path = renderHook(() => usePendingPath());
+      const change = renderHook(() => usePageChangePending());
+      act(() => navigationStarted("/studio", "push"));
+      expect(change.result.current).toBe(true);
+      act(() => setHidden(true));
+      expect(change.result.current).toBe(false);
+      expect(path.result.current).toBe("/studio");
+    });
+
+    it("never starts as a page change on a hidden tab", () => {
+      const { result } = renderHook(() => usePageChangePending());
+      act(() => setHidden(true));
+      act(() => navigationStarted("/studio", "push"));
+      expect(result.current).toBe(false);
+    });
+
     it("is pending for a push or replace to another path, until it settles", () => {
       const { result } = renderHook(() => usePageChangePending());
       expect(result.current).toBe(false);

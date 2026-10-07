@@ -71,7 +71,23 @@ export function navigationStarted(href: string, navigationType: NavigationType) 
   // wait for. A query-only change is a navigation but not a different PLACE —
   // the bar may show, the path the shell lights stays the same.
   if (to.pathname === window.location.pathname && to.search === window.location.search) return;
-  set({ path: to.pathname, pageChange: isPageChange(window.location.pathname, to.pathname, navigationType) });
+  set({
+    path: to.pathname,
+    pageChange: !document.hidden && isPageChange(window.location.pathname, to.pathname, navigationType),
+  });
+}
+
+// A view transition cannot run on a hidden document: Chrome rejects it with
+// InvalidStateError ("Transition was aborted because of invalid state. Document
+// hidden"), and React only swallows the exact messages it knows, which Chrome
+// 154 no longer sends — so the rejection surfaced as a recoverable error on
+// every tab switch mid-navigation. Drop the page-change flag the moment the tab
+// hides; the tab highlight and bar keep the path. The landing commit is then a
+// plain swap, which is what a hidden tab would have shown anyway.
+if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && pending?.pageChange) set({ path: pending.path, pageChange: false });
+  });
 }
 
 export function navigationSettled() {
