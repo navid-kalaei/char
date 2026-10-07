@@ -41,6 +41,11 @@ export type RateBucket =
   // budget — a card import is a different action from a transcript import and
   // must not eat that allowance.
   | "card_import"
+  // Multipart image upload (persona avatar, character create/edit, cast card):
+  // untrusted bytes in, each one a full sharp decode + up to 10 MB of bytea.
+  // Not platform-paid, so it fails open — a DoS brake, not a COGS tap. Its own
+  // budget: an avatar save must not eat the card-import allowance.
+  | "image_upload"
   | "chat_export"
   | "llm_task"
   | "image_generate"

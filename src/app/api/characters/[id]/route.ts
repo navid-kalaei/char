@@ -18,6 +18,7 @@ import { normalizeCharacterCard, CharacterCardInputSchema, cardBodyError } from 
 import { archiveCharacter, restoreCharacter } from "@/lib/characters/character-archive";
 import { LineageNotFoundError } from "@/lib/characters/character-store";
 import { readValidatedImage } from "@/lib/image-validation";
+import { enforceTransferLimit } from "@/lib/chat/chat-transfer-rate";
 import { publishedStateForLineage } from "@/lib/characters/published-catalog";
 
 export const runtime = "nodejs";
@@ -127,6 +128,10 @@ export const PUT = withUser(async (req, { params }: Ctx, userId) => {
     }
     // Size cap (413), magic bytes (415), then a full re-encode — the store gets
     // the CLEAN bytes, never the uploaded File.
+    // Untrusted bytes in, a sharp decode each — per-user + per-IP limited BEFORE
+    // the decode, so rejected garbage spends the budget too.
+    const limited = await enforceTransferLimit(req, userId, "image_upload");
+    if (limited) return limited;
     const valid = await readValidatedImage(avatarField, MAX_AVATAR_BYTES, userId);
     if (!valid.ok) {
       return NextResponse.json({ error: valid.message }, { status: valid.status });

@@ -1,7 +1,8 @@
 // Rate limits for the bulk data-movement endpoints: chat IMPORT (untrusted bytes
 // in), character-CARD import (untrusted bytes in, plus a platform-paid moderation
-// screen), and chat EXPORT (the user's own history out). All are limited per-USER
-// and per-IP, and all answer a trip with 429 + Retry-After.
+// screen), IMAGE upload (untrusted bytes in, a sharp decode each), and chat EXPORT
+// (the user's own history out). All are limited per-USER and per-IP, and all
+// answer a trip with 429 + Retry-After.
 //
 // Why per-IP as well as per-user: the per-user limit is the wrong instrument against
 // a scripted client that has a stolen session or is churning throwaway accounts. The
@@ -25,10 +26,12 @@ const IMPORT_PER_MIN = numEnv(process.env.CHAR_IMPORT_RATE_PER_MIN, 6);
 const IMPORT_PER_DAY = numEnv(process.env.CHAR_IMPORT_RATE_PER_DAY, 100);
 const CARD_IMPORT_PER_MIN = numEnv(process.env.CHAR_CARD_IMPORT_RATE_PER_MIN, 6);
 const CARD_IMPORT_PER_DAY = numEnv(process.env.CHAR_CARD_IMPORT_RATE_PER_DAY, 100);
+const IMAGE_UPLOAD_PER_MIN = numEnv(process.env.CHAR_IMAGE_UPLOAD_RATE_PER_MIN, 10);
+const IMAGE_UPLOAD_PER_DAY = numEnv(process.env.CHAR_IMAGE_UPLOAD_RATE_PER_DAY, 200);
 const EXPORT_PER_MIN = numEnv(process.env.CHAR_EXPORT_RATE_PER_MIN, 20);
 const EXPORT_PER_DAY = numEnv(process.env.CHAR_EXPORT_RATE_PER_DAY, 300);
 
-type TransferBucket = Extract<RateBucket, "chat_import" | "card_import" | "chat_export">;
+type TransferBucket = Extract<RateBucket, "chat_import" | "card_import" | "image_upload" | "chat_export">;
 
 function limitsFor(bucket: TransferBucket): { perMin: number; perDay: number } {
   switch (bucket) {
@@ -36,6 +39,8 @@ function limitsFor(bucket: TransferBucket): { perMin: number; perDay: number } {
       return { perMin: IMPORT_PER_MIN, perDay: IMPORT_PER_DAY };
     case "card_import":
       return { perMin: CARD_IMPORT_PER_MIN, perDay: CARD_IMPORT_PER_DAY };
+    case "image_upload":
+      return { perMin: IMAGE_UPLOAD_PER_MIN, perDay: IMAGE_UPLOAD_PER_DAY };
     case "chat_export":
       return { perMin: EXPORT_PER_MIN, perDay: EXPORT_PER_DAY };
   }
@@ -67,7 +72,7 @@ export async function enforceTransferLimit(
   bucket: TransferBucket
 ): Promise<NextResponse | null> {
   const { perMin, perDay } = limitsFor(bucket);
-  const action = bucket === "chat_export" ? "export" : "import";
+  const action = bucket === "chat_export" ? "export" : bucket === "image_upload" ? "upload" : "import";
 
   const ip = ipSubject(req);
   if (ip) {
