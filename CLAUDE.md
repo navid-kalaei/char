@@ -271,7 +271,13 @@ ignores these rules opens a hole**. Full detail + rationale:
    route must do its own verification (signature, etc.).
 
 6. **Validate every request body with zod** via `readJsonBody`. Wrappers gate
-   *who*; zod gates *what*.
+   *who*; zod gates *what*. **An uploaded image goes through
+   `readValidatedImage`** (`src/lib/image-validation.ts`) and the route stores
+   its `.bytes` — never the File. It decodes and RE-ENCODES the upload, which is
+   the only thing that keeps a polyglot (PNG header + appended script) and
+   EXIF/GPS out of bytes we serve from our own origin; a magic-byte check alone
+   does not. The one exception is built in (bytes this user generated on Char
+   stay verbatim, so the §10.2 provenance hash survives).
 
 7. **To change who must use 2FA**, edit the single predicate `twoFactorRequired()`
    in `src/lib/auth/current-user.ts` — and add the same enrollment check to

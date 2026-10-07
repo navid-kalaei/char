@@ -105,8 +105,11 @@ Detail for every row is in the sections below (same order).
 - [ ] **`sendEmail` gains `replyTo`** — the one code half inside the operator
       backlog (reply-able receipts).
       [`operations/operator-backlog.md`](operations/operator-backlog.md)
-- [ ] **Small hardening stragglers** — persona-avatar upload: re-encode bytes
-      (strip EXIF/polyglots) + rate-limit the endpoint + confirm the
+- [ ] **Small hardening stragglers** — ~~persona-avatar upload: re-encode bytes
+      (strip EXIF/polyglots)~~ (DONE 2026-10-07: every multipart image upload —
+      persona avatar, character create/edit, cast card — is decoded and
+      re-encoded by `readValidatedImage`; the card sanitizer shares the
+      re-encode) + rate-limit the endpoint + confirm the
       any-logged-in-user avatar-route posture
       ([`roadmap/image-storage-and-moderation.md`](roadmap/image-storage-and-moderation.md) §P1/§P3);
       persona version-avatar route buffers whole blobs; `pruneEntityViews` is

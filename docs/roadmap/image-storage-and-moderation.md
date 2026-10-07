@@ -82,8 +82,23 @@ We are an NSFW-capable, age-gated platform that accepts user image uploads
 - Also consider a general NSFW/abuse classifier for policy enforcement
   (separate from the CSAM path).
 
-### P1 — Re-encode uploaded bytes (strip EXIF, kill polyglots)
-`saveAvatar` (`src/lib/personas.ts:265`) writes user bytes **verbatim**.
+### P1 — Re-encode uploaded bytes (strip EXIF, kill polyglots) — DONE 2026-10-07
+**Shipped:** `readValidatedImage` (`src/lib/image-validation.ts`) now decodes and
+re-encodes EVERY multipart image upload through sharp (single frame, EXIF
+orientation applied then all metadata dropped, longest edge ≤ 2048, PNG out),
+and the four upload routes — persona avatar, character create, character edit,
+cast-member card — store its `bytes`, never the uploaded File. The card-import
+sanitizer imports the same `reencodeImage`. The one exception: bytes whose
+sha256 is one of THIS user's generated images (`ownsGeneratedHash`) are stored
+verbatim, because the creator applies a generated portrait through the same
+multipart field and the §10.2 provenance gate is hash membership — re-encoding
+them would lock every creator-made portrait out of publishing. Blobs uploaded
+BEFORE this date are still the raw bytes (same-user only: an uploaded persona
+avatar can never pass the publish gate). Suites: `image-validation.test.ts`,
+`test:avatar:replica`, `test:e2e:smoke` (polyglot round-trip), `test:images`
+(the own-generated-bytes verbatim case).
+
+Original finding — `saveAvatar` wrote user bytes **verbatim**:
 
 - Magic-byte validation stops naive attacks but NOT **polyglot files** (valid
   PNG header + appended payload) and does nothing about **EXIF/GPS PII** baked

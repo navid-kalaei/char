@@ -475,7 +475,12 @@ system is correct.**
 
 6. **Validate every request body with zod** via `readJsonBody` before use (see
    `docs/architecture/zod-validation.md`). Auth wrappers gate *who*; zod gates
-   *what*.
+   *what*. An uploaded IMAGE goes through `readValidatedImage`
+   (`src/lib/image-validation.ts`): size cap, magic-byte allowlist, then a full
+   sharp decode + re-encode — the route stores its `.bytes`, never the File, so
+   a polyglot upload or EXIF/GPS never reaches storage. Bytes this user generated
+   on Char are the one verbatim exception (the §10.2 provenance hash must
+   survive the creator's multipart apply).
 
 7. **To change who must use 2FA, edit `twoFactorRequired()`** (§11) — and gate
    `requireUserId`/`withUser` too if the new cohort isn't admins.
