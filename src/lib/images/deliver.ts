@@ -1,4 +1,4 @@
-// The delivery tail of an image generation — store → screen → record → settle —
+// The delivery tail of an image generation — screen → store → record → settle —
 // and its failure bookkeeping, extracted from generate.ts so the SAME code runs
 // whether the bytes arrived inside the request or were reclaimed later by the
 // render-task sweeper (novita-outage-2026-08-28.md §6.2). Everything below the
@@ -25,6 +25,7 @@ import { putTile } from "@/lib/images/tiles";
 import { imagePath } from "@/lib/images/urls";
 import { isTimeoutError, logUpstreamError } from "@/lib/inference/upstream-error";
 import { nowMs } from "@/lib/now";
+import { reportError } from "@/lib/report-error";
 import { traceGeneration } from "@/lib/prompts/platform";
 
 /** Which step of the flow failed — separates "the image model is down" from
@@ -93,18 +94,14 @@ export async function deliverRenderedImage(
 ): Promise<GenerateImageResult> {
   const { userId, model } = ctx;
 
-  // 6. Content-addressed store (idempotent: same bytes → same key).
-  track.stage = "store";
   const hash = createHash("sha256").update(bytes).digest("hex");
-  track.hash = hash;
-  await putBlob(hash, bytes);
-  // 6b. Tile derivative beside it — best-effort (never throws); the serving
-  // route falls back to the PNG. Same key namespace, same purge lifecycle.
-  await putTile(hash, bytes);
   const params = await withDecodedDims(ctx.params, bytes);
 
-  // 7. Screen — throws on ANY failure (fail-closed; the caller refunds, purges
-  // the bytes, delivers nothing).
+  // 6. Screen — throws on ANY failure (fail-closed; the caller refunds,
+  // delivers nothing). Runs BEFORE the store (audit S10): the classifier reads
+  // bytes, not a URL, so nothing refused or unscreened ever reaches R2 — a
+  // crash between a put and its purge used to leave unscreened bytes with no
+  // row pointing at them, and no orphan sweep exists.
   track.stage = "screen";
   const raw = await screenGeneratedImage({
     bytes,
@@ -142,6 +139,18 @@ export async function deliverRenderedImage(
     : raw.verdict === "refuse"
       ? { ...raw, verdict: "flag" as const, explicit: true }
       : raw;
+
+  // 7. Content-addressed store (idempotent: same bytes → same key). Skipped
+  // for a refusal: the row below keeps the hash as the abuse trail, the bytes
+  // are never retained.
+  if (screen.verdict !== "refuse") {
+    track.stage = "store";
+    track.hash = hash;
+    await putBlob(hash, bytes);
+    // 7b. Tile derivative beside it — best-effort (never throws); the serving
+    // route falls back to the PNG. Same key namespace, same purge lifecycle.
+    await putTile(hash, bytes);
+  }
 
   // 8. Record. The row stores the user's FINAL prompt (no quality prefix) and
   // the exact upstream params, screen verdict + classifier-stamped explicit.
@@ -202,10 +211,9 @@ export async function deliverRenderedImage(
   );
 
   if (screen.verdict === "refuse") {
-    // Refund + purge, KEEP the row (hash + prompt + verdict = the abuse trail;
-    // excluded from provenance and every listing). No refused imagery is
-    // retained, and the user pays nothing.
-    await deleteBlobIfUnreferenced(hash);
+    // Refund, KEEP the row (hash + prompt + verdict = the abuse trail; excluded
+    // from provenance and every listing). The bytes were never stored (step 7),
+    // and the user pays nothing.
     if (ctx.reserveId) await releaseReserve(userId, ctx.reserveId).catch(() => {});
     // The refund is unconditional; the STRIKE is what bounds it (CH-M2).
     await recordRateHit("image_refusal", userId);
@@ -247,14 +255,17 @@ export async function deliverRenderedImage(
       actualCostMicro: model.priceMicroPerImage,
       cogs,
       meta: settleMeta,
-    }).catch((e) => console.warn("[images] settle-anchor write failed (swallowed):", e));
+    }).catch((e: unknown) => reportError("images.deliver/settle-anchor", e, { reserveId: ctx.reserveId, imageId: id }));
+    // Neither failure fails the delivery (the image is already the user's) —
+    // but both reach the error backend (audit S13): a lost anchor is what the
+    // reconciler replays, and a lost debit is money.
     await settleTurn({
       userId,
       reserveId: ctx.reserveId,
       actualCostMicro: model.priceMicroPerImage,
       cogs,
       meta: settleMeta,
-    }).catch((e) => logUpstreamError("images.generate/settle", null, e));
+    }).catch((e: unknown) => reportError("images.deliver/settle", e, { reserveId: ctx.reserveId, imageId: id }));
   }
 
   // Mirror the render to the prompt platform — prompt in, image HASH out
