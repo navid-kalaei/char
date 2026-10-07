@@ -56,10 +56,13 @@ export function LightboxRail({
 
   // Threshold drag on the handle + pinned zones only — never on the comments
   // list, whose own scrolling would fight it.
+  // Own-DOM only: the reaction picker is a portaled sheet rendered inside the
+  // pinned zone, and React bubbles its touches here — a swipe on the sheet
+  // used to collapse or expand the rail behind it.
   const dragStartY = React.useRef<number | null>(null);
   function onTouchStart(e: React.TouchEvent) {
     const t = e.touches[0];
-    if (t) dragStartY.current = t.clientY;
+    if (t && e.currentTarget.contains(e.target as Node)) dragStartY.current = t.clientY;
   }
   function onTouchEnd(e: React.TouchEvent) {
     const startY = dragStartY.current;
