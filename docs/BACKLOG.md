@@ -109,7 +109,8 @@ Detail for every row is in the sections below (same order).
       (strip EXIF/polyglots)~~ (DONE 2026-10-07: every multipart image upload —
       persona avatar, character create/edit, cast card — is decoded and
       re-encoded by `readValidatedImage`; the card sanitizer shares the
-      re-encode) + rate-limit the endpoint + confirm the
+      re-encode; same day: every upload route is per-user + per-IP rate-limited
+      on the `image_upload` bucket) + confirm the
       any-logged-in-user avatar-route posture
       ([`roadmap/image-storage-and-moderation.md`](roadmap/image-storage-and-moderation.md) §P1/§P3);
       persona version-avatar route buffers whole blobs; `pruneEntityViews` is
