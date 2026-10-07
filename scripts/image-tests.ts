@@ -984,6 +984,40 @@ async function testGeneration(
   check("owner can fetch the served image", (await owner.fetch(imagePath(okBody.hash))).status === 200);
   check("🔒 another user gets 404 on the served image", (await other.fetch(imagePath(okBody.hash))).status === 404);
 
+  // ── Chat anchor (0096): where the result card sits, persisted for reload ──
+  const chatId = randomUUID();
+  await pgPool.query(
+    `INSERT INTO chat (id, short_id, user_id, character_id, lineage_id, title, created_at, updated_at)
+     VALUES ($1,${shortIdSql()},$2,'imgcard',$3,'anchor chat',$4,$4)`,
+    [chatId, ownerId, LINEAGE, Date.now()],
+  );
+  const chatRef = await shortIdOf(pgPool, "chat", chatId);
+  const anchored = await gen(owner, { anchor: { chatRef, afterIndex: 3 } });
+  const anchoredBody = (await anchored.json()) as GenOk;
+  check("anchored generation returns 200", anchored.status === 200, `status ${anchored.status}`);
+  if (anchored.status === 200) deliveredHashes.push(anchoredBody.hash);
+  const anchorRow = (
+    await pgPool.query<{ chat_id: string | null; anchor_index: number | null }>(
+      `SELECT chat_id, anchor_index FROM generated_image WHERE short_id = $1`,
+      [anchoredBody.id],
+    )
+  ).rows[0];
+  check("row stores the chat + message index", anchorRow?.chat_id === chatId && anchorRow?.anchor_index === 3, JSON.stringify(anchorRow));
+  const anchorView = (await listUserImages(ownerId, { kind: "all" })).find((v) => v.id === anchoredBody.id)?.anchor;
+  check("the owner's list serves the anchor by the chat's humane ref", anchorView?.chatRef === chatRef && anchorView?.afterIndex === 3, JSON.stringify(anchorView));
+  check("an unanchored row lists anchor: null", (await listUserImages(ownerId, { kind: "all" })).find((v) => v.id === okBody.id)?.anchor === null);
+  check(
+    "🔒 another user's chat as anchor → 404 (own subject, foreign chat)",
+    (await gen(other, { subject: { characterRef: OTHER_LINEAGE_REF }, anchor: { chatRef, afterIndex: 0 } })).status === 404,
+  );
+  check("unknown chat as anchor → 404", (await gen(owner, { anchor: { chatRef: "nosuchchat22", afterIndex: 0 } })).status === 404);
+  check("negative anchor index → 400", (await gen(owner, { anchor: { chatRef, afterIndex: -1 } })).status === 400);
+  await pgPool.query(`DELETE FROM chat WHERE id = $1`, [chatId]);
+  check(
+    "deleting the chat un-anchors the image (SET NULL) and keeps it in the library",
+    (await listUserImages(ownerId, { kind: "all" })).find((v) => v.id === anchoredBody.id)?.anchor === null,
+  );
+
   // ── Persona-rooted generation ──
   const persona = await createPersona(ownerId, { name: "Test Persona", description: "A tall wanderer." });
   b = await balanceOf(ownerId);

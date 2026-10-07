@@ -223,6 +223,11 @@ export interface GenerateImageInput {
    * it; detached runners keep the refund + retry shape. SERVER-INTERNAL.
    */
   durable?: { origin: ImageRenderTaskOrigin; originRef?: string };
+  /** Chat image mode: the OWNED chat (resolved by the route, userId-scoped)
+   *  and the message index the result card sits under — persisted on the row
+   *  so the chat page can rebuild the card after a reload (0096). */
+  chatId?: string;
+  anchorIndex?: number;
 }
 
 /** The catalog dims are authored portrait-first; orientation reframes them.
@@ -493,6 +498,8 @@ export async function generateImage(
       flowId,
       flowName,
       startedAt: started,
+      chatId: input.chatId ?? null,
+      anchorIndex: input.anchorIndex ?? null,
     };
     const durableCtx = ctx;
     const hooks: RenderTaskHooks | undefined = input.durable
@@ -518,6 +525,8 @@ export async function generateImage(
                 negative: durableCtx.negative,
                 params: durableCtx.params,
                 startedAt: started,
+                chatId: durableCtx.chatId ?? null,
+                anchorIndex: durableCtx.anchorIndex ?? null,
               },
               {
                 provider: model.backend.provider,

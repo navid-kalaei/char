@@ -51,6 +51,10 @@ export interface NewGeneratedImage {
   screenVerdict: ImageScreenVerdict;
   screenReason: string | null;
   createdAt: number;
+  /** Chat image mode only: the chat + message index the result card sits
+   *  under (migration 0096). Absent/null for every other origin. */
+  chatId?: string | null;
+  anchorIndex?: number | null;
 }
 
 /** Inserts the row and returns its humane SHORT ref — minted HERE, not by

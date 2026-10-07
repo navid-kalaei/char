@@ -409,6 +409,11 @@ export const GeneratedImageViewSchema = z.object({
    *  of the pair: `subjectRef` keys, this sorts A→Z and names the option. */
   subjectName: z.string().nullable(),
   createdAt: z.number(),
+  /** Where the image was asked for, when it came from chat image mode: the
+   *  chat's humane ref and the index of the message its result card sits
+   *  under. The chat page rebuilds its in-thread cards from this on reload.
+   *  Null for studio/portrait/avatar renders and for a chat since deleted. */
+  anchor: z.object({ chatRef: z.string(), afterIndex: z.number() }).nullable(),
   /** The image's live GALLERY publication, or null (slice 5c). Non-null means
    *  the library shows "Published ✓" and a link instead of the Publish action —
    *  publishing is once and forever, so the state has to be visible per image.

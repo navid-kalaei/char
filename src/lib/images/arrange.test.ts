@@ -36,6 +36,7 @@ function img(
     published: published
       ? { id: `pub-${id}`, url: `/i/pub-${id}`, reactions: 0, comments: 0 }
       : null,
+    anchor: null,
   };
 }
 

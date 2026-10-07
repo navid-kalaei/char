@@ -15,6 +15,7 @@ import { db } from "@/db/index";
 import { generatedImage } from "@/db/schema/images";
 import { characterCard, characterLineage } from "@/db/schema/character";
 import { persona } from "@/db/schema/persona";
+import { chat as chatTable } from "@/db/schema/chat";
 import { characterAvatarUrl } from "@/lib/api-urls";
 import { getBlob } from "@/lib/images/blobs";
 import { deleteBlobIfUnreferenced } from "@/lib/images/store";
@@ -128,6 +129,18 @@ export async function listUserImages(
   const nameByPersona = new Map(personaRows.map((r) => [r.id, r.name]));
   const shortByPersona = new Map(personaRows.map((r) => [r.id, r.shortId]));
 
+  // The chat anchors (0096): humane refs for the chats these were asked in,
+  // userId-scoped like every other ref here. An anchor whose chat is gone
+  // reads as null (the FK already SET NULLs it; this covers a race).
+  const chatIds = [...new Set(rows.map((r) => r.chatId).filter((v): v is string => v !== null))];
+  const chatRows = chatIds.length
+    ? await db
+        .select({ id: chatTable.id, shortId: chatTable.shortId })
+        .from(chatTable)
+        .where(and(eq(chatTable.userId, userId), inArray(chatTable.id, chatIds)))
+    : [];
+  const shortByChat = new Map(chatRows.map((r) => [r.id, r.shortId]));
+
   return rows.map((r) => {
     const model = byId.get(r.modelId);
     const publication = published.get(r.id);
@@ -163,6 +176,10 @@ export async function listUserImages(
         (r.personaId ? nameByPersona.get(r.personaId) : null) ??
         null,
       createdAt: r.createdAt,
+      anchor: (() => {
+        const chatRef = r.chatId ? shortByChat.get(r.chatId) : undefined;
+        return chatRef && r.anchorIndex != null ? { chatRef, afterIndex: r.anchorIndex } : null;
+      })(),
       published: publication
         ? {
             id: publication.publicId,

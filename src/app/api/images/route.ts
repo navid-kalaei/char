@@ -10,6 +10,7 @@ import { withUser } from "@/lib/auth/current-user";
 import { listUserImages } from "@/lib/images/library";
 import { resolveLineageRef } from "@/lib/characters/character-store";
 import { resolvePersonaRef } from "@/lib/personas/personas";
+import { resolveChatRef } from "@/lib/chat/chats";
 import { readJsonBody } from "@/lib/validation";
 import { getPublicImageCatalog } from "@/lib/images/image-catalog";
 import {
@@ -57,6 +58,15 @@ const BodySchema = z.object({
       "exactly one of characterRef or personaRef is required",
     ),
   prompt: z.string().min(1).max(4_000),
+  // Chat image mode: which chat, and under which message, the result card
+  // lands — persisted so a reload rebuilds the card (0096). The chat ref is
+  // resolved userId-scoped below, so another user's chat is `chat_not_found`.
+  anchor: z
+    .object({
+      chatRef: z.string().min(1).max(200),
+      afterIndex: z.number().int().min(0),
+    })
+    .optional(),
   // No `negative`, no `seed` (audit CH-M3): no in-app client ever sent them,
   // and a caller-supplied negative ("adult, mature") is a lever aimed at the
   // one refusal axis. Unknown keys are stripped, so an old caller still gets a
@@ -72,7 +82,11 @@ const BodySchema = z.object({
 export const POST = withUser(async (req, _ctx, userId) => {
   const parsed = await readJsonBody(req, BodySchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
-  const { modelId, subject, prompt } = parsed.data;
+  const { modelId, subject, prompt, anchor } = parsed.data;
+  const chat = anchor ? await resolveChatRef(userId, anchor.chatRef) : null;
+  if (anchor && !chat) {
+    return NextResponse.json({ error: "Chat not found.", code: "chat_not_found" }, { status: 404 });
+  }
 
   const result = await generateImage(userId, {
     modelId,
@@ -88,6 +102,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
     // Human-typed: the seam prepends the subject anchor / pinned identity
     // (audit CH-A1/CH-A2) — the one opening the textarea cannot delete.
     rawPrompt: true,
+    ...(chat && anchor ? { chatId: chat.id, anchorIndex: anchor.afterIndex } : {}),
     // Interactive caller: a provider job that misses the deadline goes
     // durable (202 + task ref) instead of a refund + spinner.
     durable: { origin: "images" },

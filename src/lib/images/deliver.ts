@@ -55,6 +55,10 @@ export interface DeliveryContext {
   flowName: string | undefined;
   /** When the generation started — latency for analytics/traces. */
   startedAt: number;
+  /** Chat image mode: where the result card sits (generated_image.chat_id /
+   *  anchor_index). Unset for every other origin. */
+  chatId?: string | null;
+  anchorIndex?: number | null;
 }
 
 const referenceOf = (ctx: DeliveryContext) => ctx.params.referenceImageId != null;
@@ -158,6 +162,8 @@ export async function deliverRenderedImage(
     screenVerdict: screen.verdict,
     screenReason: screen.reason,
     createdAt: nowMs(),
+    chatId: ctx.chatId ?? null,
+    anchorIndex: ctx.anchorIndex ?? null,
   }, screen.verdict === "refuse" ? null : renderTaskId);
 
   const durationMs = Date.now() - ctx.startedAt;

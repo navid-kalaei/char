@@ -51,6 +51,7 @@ const IMG: GeneratedImageView = {
   negative: null,
   explicit: false,
   published: null,
+  anchor: null,
   characterRef: "lin1short2345",
   subjectRef: "lin1short2345",
   subjectName: "Vossin",

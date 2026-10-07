@@ -86,6 +86,9 @@ export interface RenderTaskContext {
   negative: string | null;
   params: GeneratedImageParams;
   startedAt: number;
+  /** generated_image.chat_id / anchor_index, carried to a late delivery. */
+  chatId: string | null;
+  anchorIndex: number | null;
 }
 
 /** Written by the render seam's `onSubmitted` hook — the job id is durable
@@ -117,6 +120,8 @@ export async function insertRenderTask(
     userPrompt: ctx.userPrompt,
     negative: ctx.negative,
     params: ctx.params,
+    chatId: ctx.chatId,
+    anchorIndex: ctx.anchorIndex,
     status: "running" satisfies ImageRenderTaskStatus,
     attempts: 0,
     // Adopted only if the request dies without a verdict (see RUNNING_ADOPT_MS).
@@ -264,6 +269,8 @@ async function leaseDueTask(now: number): Promise<TaskRow | null> {
     error: (r.error as string | null) ?? null,
     submittedAt: Number(r.submitted_at),
     updatedAt: Number(r.updated_at),
+    chatId: (r.chat_id as string | null) ?? null,
+    anchorIndex: r.anchor_index == null ? null : Number(r.anchor_index),
   };
 }
 
@@ -284,6 +291,8 @@ function contextOf(row: TaskRow, model: ImageModel, params: GeneratedImageParams
     flowId: row.flowId,
     flowName: row.flowName ?? undefined,
     startedAt: row.submittedAt,
+    chatId: row.chatId,
+    anchorIndex: row.anchorIndex,
   };
 }
 
