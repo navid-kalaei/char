@@ -9,6 +9,7 @@
 // the private source, and a published image is an additional row elsewhere.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useLongPress } from "@/lib/hooks/use-long-press";
 import Link from "next/link";
 import { ChevronRight, CornerUpLeft, MessageCircle } from "lucide-react";
 import { ReactionCount } from "@/components/community/reaction-count";
@@ -438,8 +439,6 @@ export function ImageViewer({
 // checkbox; the studio owns the selection set and the batch bar.
 
 /** How long a touch must hold on a thumb to start a selection (no hover there). */
-const LONG_PRESS_MS = 450;
-
 /** One selectable thumb, shared by the filmstrip (w-12) and the grid. */
 function SelectableThumb({
   image,
@@ -469,17 +468,14 @@ function SelectableThumb({
    *  action in the lightbox slot — hover accelerates, never gates). */
   onReference?: (image: GeneratedImageView) => void;
 }) {
-  // Long-press → select (touch has no hover to reveal the checkbox). The timer
-  // lives in a ref and is cleared on unmount (rule 12) and on any scroll-ish
-  // move ending the press.
-  const pressRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Long-press → select (touch has no hover to reveal the checkbox): the
+  // shared hook (movement cancels, unmount clears). The ref swallows the click
+  // the same press may still deliver, so a hold never also opens the image.
   const longPressedRef = useRef(false);
-  useEffect(
-    () => () => {
-      if (pressRef.current) clearTimeout(pressRef.current);
-    },
-    [],
-  );
+  const press = useLongPress(() => {
+    longPressedRef.current = true;
+    onToggleSelect?.();
+  }, Boolean(onToggleSelect));
 
   const label = tileLabel(image);
   const tileClass = cn(
@@ -531,19 +527,10 @@ function SelectableThumb({
             if (anySelected && onToggleSelect) onToggleSelect();
             else onOpen?.();
           }}
-          onTouchStart={() => {
-            if (!onToggleSelect) return;
+          {...press}
+          onTouchStart={(e) => {
             longPressedRef.current = false;
-            pressRef.current = setTimeout(() => {
-              longPressedRef.current = true;
-              onToggleSelect();
-            }, LONG_PRESS_MS);
-          }}
-          onTouchEnd={() => {
-            if (pressRef.current) clearTimeout(pressRef.current);
-          }}
-          onTouchMove={() => {
-            if (pressRef.current) clearTimeout(pressRef.current);
+            press.onTouchStart?.(e);
           }}
           className={tileClass}
         >

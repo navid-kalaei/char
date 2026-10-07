@@ -20,11 +20,19 @@ export function useLongPress(onLongPress: () => void, enabled: boolean) {
     timer.current = null;
     start.current = null;
   };
+  // A press that outlives the element must not fire into an unmounted tree.
+  React.useEffect(() => clear, []);
   if (!enabled) return {};
+  // React bubbles a portal's events through the REACT tree, so a touch on the
+  // bottom sheet this press opened (rendered inside the pressable, portaled to
+  // body) arrived here and re-armed the timer: a swipe-down or a held tap on
+  // the sheet reopened it, over and over (A52, 2026-10-06). Only a touch that
+  // starts inside this element's own DOM counts.
+  const own = (e: React.SyntheticEvent) => e.currentTarget.contains(e.target as Node);
   return {
     onTouchStart: (e: React.TouchEvent) => {
       const t = e.touches[0];
-      if (!t) return;
+      if (!t || !own(e)) return;
       start.current = { x: t.clientX, y: t.clientY };
       timer.current = window.setTimeout(onLongPress, LONG_PRESS_MS);
     },
@@ -41,6 +49,8 @@ export function useLongPress(onLongPress: () => void, enabled: boolean) {
     },
     onTouchEnd: clear,
     onTouchCancel: clear,
-    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+    onContextMenu: (e: React.MouseEvent) => {
+      if (own(e)) e.preventDefault();
+    },
   };
 }
