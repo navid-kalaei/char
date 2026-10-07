@@ -294,6 +294,38 @@ async function runSmoke() {
     const pBad = new FormData();
     pBad.append("avatar", new Blob([Buffer.from("nope")], { type: "text/plain" }), "p.txt");
     check("POST persona non-image avatar → 415", (await f(`/api/personas/${encodeURIComponent(avpId)}/avatar`, { method: "POST", body: pBad })).status === 415);
+
+    // Rate limit (backlog #5): every upload route shares the per-user
+    // `image_upload` bucket (default 10/min). Uploads so far in this run count
+    // against it; keep posting until the brake trips, then prove the 429 shape
+    // and that the refused upload changed nothing. LAST in this section — the
+    // user is throttled for the rest of the minute.
+    const servedBefore = Buffer.from(await (await f(`/api/personas/${encodeURIComponent(avpId)}/avatar`)).arrayBuffer());
+    let tripped = null;
+    for (let i = 0; i < 14 && !tripped; i++) {
+      const again = new FormData();
+      again.append("avatar", new Blob([avatarBytes], { type: "image/png" }), "p.png");
+      const r = await f(`/api/personas/${encodeURIComponent(avpId)}/avatar`, { method: "POST", body: again });
+      if (r.status === 429) tripped = r;
+      else if (r.status !== 200) { check(`upload #${i} unexpected status`, false, `status ${r.status}`); break; }
+    }
+    const trippedBody = tripped ? await tripped.json().catch(() => ({})) : {};
+    check(
+      "image uploads trip the per-user rate limit → 429 rate_limited + Retry-After",
+      !!tripped && trippedBody.code === "rate_limited" && /^\d+$/.test(tripped.headers.get("retry-after") ?? ""),
+      tripped ? `body ${JSON.stringify(trippedBody)}` : "never tripped in 14 uploads",
+    );
+    const servedAfter = Buffer.from(await (await f(`/api/personas/${encodeURIComponent(avpId)}/avatar`)).arrayBuffer());
+    check("…the refused upload stored nothing (avatar bytes unchanged)", servedBefore.equals(servedAfter));
+    const charAfterTrip = new FormData();
+    charAfterTrip.append("payload", JSON.stringify({ name: "E2E Throttled Char", firstMessage: "hi" }));
+    charAfterTrip.append("avatar", new Blob([avatarBytes], { type: "image/png" }), "a.png");
+    const charTrip = await f("/api/characters", { method: "POST", body: charAfterTrip });
+    check("…the character route shares the bucket → 429 too", charTrip.status === 429, `status ${charTrip.status}`);
+    const charNoAvatar = new FormData();
+    charNoAvatar.append("payload", JSON.stringify({ name: "E2E Unthrottled Char", firstMessage: "hi" }));
+    const noAvatarRes = await f("/api/characters", { method: "POST", body: charNoAvatar });
+    check("…but a create WITHOUT an avatar is not an upload and still passes", noAvatarRes.status === 200, `status ${noAvatarRes.status}`);
   }
 
   // ── Avatar focal point (PATCH avatarFocalY, audit M1) ───────────────────────
