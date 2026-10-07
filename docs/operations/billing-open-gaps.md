@@ -171,13 +171,23 @@ defaults). Remaining operator config, none blocking the deploy:
   + G1–G3 changes. Run once before the next prod deploy.
 - **B3 — Restricted Stripe key (`rk_`) + API IP allowlist** — still open on the
   operator backlog.
-- **B4 — Unspent credit on account deletion (policy decided 2026-09-22, NOT
-  built — ⚠ careful).** Today nothing happens to the balance: the wallet
-  survives as a financial record (`account-cleanup.ts`), and the deletion
-  receipt (`deletionReceiptEmail`) tells the user to reply for a refund, which
-  the operator does by hand in Stripe — the `charge.refunded` webhook already
-  claws the wallet back, so a dashboard refund lands in the ledger correctly.
-  **The policy to build against:**
+- **B4 — Unspent credit on account deletion (policy decided 2026-09-22;
+  step (1) + the Terms clause SHIPPED 2026-10-07; step (2) open).** The wallet
+  survives as a financial record (`account-cleanup.ts`) and the
+  `charge.refunded` webhook claws it back, so a dashboard refund lands in the
+  ledger correctly. What shipped: `lib/billing/refund-policy.ts` (pure policy:
+  floor, window, header name, `splitRefund`) + `refund-on-delete.ts` (the
+  per-user read), the delete dialog's split line + default-on refund checkbox
+  (a failed read is its own state and never blocks deletion), the header →
+  `afterDelete` → `refundRequested`/`refund` on the `deleted_account_audit`
+  tombstone + an `account-deletion-refund-requested` payment-anomaly alert
+  (Discord/Sentry, `refId` = user id), the three-way deletion receipt, the
+  Terms §7 "Prepaid credit" clause (reads the same constants), and the four
+  receipt lines no longer say "no questions asked". Decided 2026-10-07: admin
+  comps forfeit like promos; no admin tombstone page (the alert carries the
+  Stripe customer ref). Suite: `test:account-refund` (in `ci-db-suites`).
+  **Still open — step (2):** automate `refunds.create` at deletion (idempotent
+  on the user id) only when volume justifies it. **The policy as built:**
   - *Purchased* credit (`payment_topup`) refunds to the **original payment
     instrument only** — never another card, never a payout. A
     top-up → delete → "refund me elsewhere" loop is card-testing laundry;
@@ -196,12 +206,10 @@ defaults). Remaining operator config, none blocking the deploy:
     `deleted_account_audit` tombstone, refunds still manual; (2) automate
     `refunds.create` at deletion (idempotent on the user id) only when volume
     justifies it.
-  - **Blocker first:** `src/app/terms/page.tsx` has NO clause on prepaid
-    credit or refunds, while the top-up receipt and the deletion receipt both
-    promise "refund in full, no questions asked". A card-network dispute reads
-    the ToS, not the email — wrong way round for a payments business. Add a
-    "Prepaid credit" clause (refund-to-source, promos non-refundable, the
-    floor, the window) before the dialog makes the promise formal.
+  - ~~**Blocker first:** the Terms had NO clause on prepaid credit while both
+    receipts promised "refund in full, no questions asked".~~ Done 2026-10-07:
+    Terms §7 "Prepaid credit" imports the floor/window constants, and the
+    receipts now say "purchased credit to your original payment method".
 
 ## Observability
 

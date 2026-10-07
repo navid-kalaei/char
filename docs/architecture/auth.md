@@ -150,6 +150,21 @@ identity rows (`user`, `session`, `account`), then the `deleteUser.afterDelete` 
 | **Deferred** | `chat`, `chat_message`, `message_swipe`, `chat_memory_entity`, `chat_scene_state`, `vector_memory`, and the chat registries | after `DELETED_ACCOUNT_RETENTION_DAYS` (30), by the daily retention sweep — `src/lib/auth/account-erasure.ts` |
 | **Retained** | `deleted_account_audit` tombstone, billing rows (`wallet*`, `payment_*`, `usage_event`), `analytics_event` | indefinitely — audit record, financial records, content-free metadata |
 
+**Unspent credit (billing-open-gaps §B4, slice 1 shipped 2026-10-07).** The
+delete dialog (`settings/account/account-form.tsx`) shows the wallet split
+before the user confirms — `getRefundableSplit` (`lib/billing/refund-on-delete.ts`)
+over the pure policy in `lib/billing/refund-policy.ts`: purchased (Stripe) credit
+refunds to the ORIGINAL instrument, promo/bonus credit, admin comps and crypto
+top-ups don't, bounded by the floor and the window. A ticked "refund me" rides
+to the hook as the `x-char-refund-requested` header (Better Auth's body schema
+drops unknown keys), and the hook records `refundRequested` + the split on the
+tombstone and posts `account-deletion-refund-requested` through
+`alertPaymentAnomaly` (Discord/Sentry, keyed by user id). **Refunds are manual**:
+the operator refunds in the Stripe dashboard by the tombstone's
+`stripeCustomerRef`; the `charge.refunded` webhook then claws the surviving
+wallet back. The Terms' "Prepaid credit" clause is the governing text. Suite:
+`npm run test:account-refund`.
+
 **Why a window rather than an immediate wipe:** an abuse report or a chargeback can
 surface after the account is gone, and both need the conversation to investigate.
 The window bounds that: it is a delay, not indefinite retention (fragility sweep #3).
