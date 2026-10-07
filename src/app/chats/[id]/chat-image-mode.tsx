@@ -16,8 +16,10 @@
 //
 // The payoff lands where it was asked for: a centered system card in the thread,
 // anchored after the message the user was reading. Images auto-save to the
-// user's library (the API does that), so the card itself is this session's
-// receipt — see DESIGN_IMPLEMENTATION.md for that deliberate limit.
+// user's library (the API does that) WITH that anchor (chat + message index,
+// migration 0096), so on reload the cards are rebuilt from the character's
+// gallery list — the one the panel already fetches for the ▤ chip. A card is
+// live state only while this session is rendering into it.
 //
 // Everything below the UI is the shared machinery: `useImageGeneration` (POST
 // loop, rate brake, notices, wallet) and the studio's own settings pills.
@@ -32,6 +34,7 @@ import { useApiQuery } from "@/lib/hooks/use-api-query";
 import {
   ImageRosterResponseSchema,
   type GenerateImageResponse,
+  type GeneratedImageView,
   type PublicImageModel,
 } from "@/lib/validators";
 import { useGenerateWand } from "@/components/generate-wand";
@@ -160,7 +163,9 @@ interface Batch {
   /** The message index this card sits under — the moment it was asked for. */
   afterIndex: number;
   prompt: string;
-  images: GenerateImageResponse[];
+  /** What the card renders — a live delivery or a stored gallery row, both
+   *  reduced to the two fields a tile needs. */
+  images: Pick<GenerateImageResponse, "id" | "url">[];
   /**
    * How many of this press's generations are never arriving, and why. The
    * card owns this because the BAR does not: `notice` renders inside
@@ -180,6 +185,12 @@ export interface ChatImageModeOptions {
   description: string;
   /** The person the user is speaking as, for the excerpt's speaker labels. */
   userName: string;
+  /** THIS chat's humane ref — what every generation is anchored to. */
+  chatRef: string;
+  /** The character's gallery list (newest first). Rows anchored in this chat
+   *  become result cards on reload; rows this session delivered are already
+   *  in a live card and are skipped, so nothing renders twice. */
+  galleryImages: GeneratedImageView[];
   messages: Message[];
   /** A delivered image joins the character's gallery — refresh its count/strip. */
   onGenerated: () => void;
@@ -220,6 +231,8 @@ export function useChatImageMode({
   characterName,
   description,
   userName,
+  chatRef,
+  galleryImages,
   messages,
   onGenerated,
   onBatch,
@@ -319,30 +332,24 @@ export function useChatImageMode({
   /** Fire one press worth of generations into a card. False when nothing
    *  fired (no model loaded yet) — the caller must not clear state on a no-op. */
   const fire = useCallback(
-    (text: string, batchKey: string, howMany = count): boolean => {
+    (text: string, batchKey: string, afterIndex: number, howMany = count): boolean => {
       if (!model) return false;
       setGenerations((n) => n + 1);
-      gen.generate(text, model, howMany, batchKey);
+      gen.generate(text, model, howMany, batchKey, { chatRef, afterIndex });
       return true;
     },
-    [model, count, gen, setGenerations],
+    [model, count, gen, setGenerations, chatRef],
   );
 
   const startBatch = useCallback(
     (text: string) => {
       const key = `${idPrefix}-${nextBatchKey.current++}`;
+      const afterIndex = messages.length - 1;
       setBatches((prev) => [
         ...prev,
-        {
-          key,
-          afterIndex: messages.length - 1,
-          prompt: text,
-          images: [],
-          failed: 0,
-          failMessage: "",
-        },
+        { key, afterIndex, prompt: text, images: [], failed: 0, failMessage: "" },
       ]);
-      fire(text, key);
+      fire(text, key, afterIndex);
       // Generate is Send: the prompt leaves the field and lands in the thread
       // (the card carries it — "Edit prompt" brings it back, "Another" repeats
       // it). Leaving the bar open with the prompt still in it read as "nothing
@@ -473,20 +480,46 @@ export function useChatImageMode({
       pending={gen.pending[b.key] ?? 0}
       characterName={characterName}
       canGenerate={model !== null}
-      onAnother={() => fire(b.prompt, b.key)}
+      onAnother={() => fire(b.prompt, b.key, b.afterIndex)}
       onRetryFailed={() => {
         // Audit CH-L1: fire FIRST, clear only if it fired — with the roster
         // still loading (or errored) the tap used to erase the "n didn't
         // arrive" notice and buy nothing.
-        if (fire(b.prompt, b.key, b.failed)) clearFailed(b.key);
+        if (fire(b.prompt, b.key, b.afterIndex, b.failed)) clearFailed(b.key);
       }}
       onDismissFailed={() => clearFailed(b.key)}
       onRegenerate={() => regenerate(b.prompt)}
     />
   );
 
+  // The cards a reload rebuilds: this chat's anchored gallery rows, one card
+  // per (message, prompt) — a press is one prompt under one message, so two
+  // presses with different prompts stay two cards. A row a live card already
+  // holds is skipped (it lands in the gallery list on the refetch a delivery
+  // triggers, and would otherwise show twice). Oldest first within a card,
+  // the order they arrived; the live card for the same press, if any, is
+  // rendered first because it was pressed in this session.
+  const liveIds = new Set(batches.flatMap((b) => b.images.map((i) => i.id)));
+  const stored: Batch[] = [];
+  const storedByKey = new Map<string, Batch>();
+  for (const img of [...galleryImages].reverse()) {
+    if (img.anchor?.chatRef !== chatRef || liveIds.has(img.id)) continue;
+    const prompt = img.prompt ?? "";
+    const key = `stored-${img.anchor.afterIndex}-${prompt}`;
+    let b = storedByKey.get(key);
+    if (!b) {
+      b = { key, afterIndex: img.anchor.afterIndex, prompt, images: [], failed: 0, failMessage: "" };
+      storedByKey.set(key, b);
+      stored.push(b);
+    }
+    b.images.push({ id: img.id, url: img.url });
+  }
+  // A stored card's "Another" delivers into a key no live card owns — fine:
+  // the delivery refetches the gallery, and the new row joins this card.
+  const cards = [...stored, ...batches];
+
   const cardsAfter = (index: number, last: boolean) =>
-    batches
+    cards
       .filter((b) => b.afterIndex === index || (last && b.afterIndex > index))
       .map(cardFor);
 

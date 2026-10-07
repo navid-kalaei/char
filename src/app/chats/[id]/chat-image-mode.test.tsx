@@ -9,6 +9,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ImageModeButton, isSceneSetting, sceneFrom, useChatImageMode } from "./chat-image-mode";
 import type { Message } from "@/lib/chat/chat-message";
+import type { GeneratedImageView } from "@/lib/validators";
 
 const turn = (role: Message["role"], content: string): Message => ({ role, content });
 
@@ -135,14 +136,42 @@ const THREAD: Message[] = [
   turn("user", "I sit down."),
 ];
 
+const CHAT_REF = "chat1";
+
+/** A gallery row as the list API returns it — anchored in THIS chat unless told otherwise. */
+function galleryRow(n: number, over: Partial<GeneratedImageView> = {}): GeneratedImageView {
+  const d = delivered(n);
+  return {
+    id: d.id,
+    hash: d.hash,
+    url: d.url,
+    tileUrl: `${d.url}?tile=1`,
+    modelId: MODEL.id,
+    modelName: MODEL.name,
+    priceMicroPerImage: MODEL.priceMicroPerImage,
+    prompt: "a lighthouse",
+    negative: null,
+    explicit: false,
+    characterRef: "abc123",
+    subjectRef: "abc123",
+    subjectName: "Mirelle",
+    createdAt: 1000 + n,
+    anchor: { chatRef: CHAT_REF, afterIndex: THREAD.length - 1 },
+    published: null,
+    ...over,
+  };
+}
+
 /** The hook's rendered halves — the bar, the cards under the last turn, and the
  *  chat-switch reset the panel calls during its own render. */
-function Harness() {
+function Harness({ gallery = [] }: { gallery?: GeneratedImageView[] }) {
   const image = useChatImageMode({
     characterRef: "abc123",
     characterName: "Mirelle",
     description: "an alchemist",
     userName: "You",
+    chatRef: CHAT_REF,
+    galleryImages: gallery,
     messages: THREAD,
     onGenerated: () => {},
     onBatch,
@@ -273,6 +302,54 @@ describe("result-card batches", () => {
     expect(pending).toBe(0);
     expect(srcs).toHaveLength(queue.length);
     expect(new Set(srcs).size).toBe(srcs.length); // nothing rendered in both cards
+  });
+
+  // The card is rebuilt after a reload from the gallery list, so the POST has
+  // to say where it was asked for — without this the row has no anchor and the
+  // image only ever shows in the gallery (the bug: refresh, cards gone).
+  it("anchors every generation to this chat and the message it was asked under", () => {
+    apiSend.mockImplementation(() => new Promise(() => {}));
+    render(<Harness />);
+    openBar();
+    act(() => {
+      generateButton().click();
+    });
+    const body = apiSend.mock.calls[0]?.[2] as { anchor?: unknown } | undefined;
+    expect(body?.anchor).toEqual({ chatRef: CHAT_REF, afterIndex: THREAD.length - 1 });
+  });
+
+  it("rebuilds cards from gallery rows anchored in this chat, one card per press, oldest first", () => {
+    render(
+      <Harness
+        gallery={[
+          galleryRow(3, { prompt: "a red lantern" }), // another press → its own card
+          galleryRow(2), // newest first, as the API lists them
+          galleryRow(1),
+          galleryRow(4, { anchor: { chatRef: "otherchat", afterIndex: 1 } }),
+          galleryRow(5, { anchor: null }), // a studio render of the same character
+        ]}
+      />,
+    );
+    const { cards, srcs } = thread();
+    expect(cards).toBe(2);
+    expect(srcs).toEqual([delivered(1).url, delivered(2).url, delivered(3).url]);
+  });
+
+  it("a row this session delivered is not rendered a second time once it lands in the gallery", async () => {
+    const queue: ((image: unknown) => void)[] = [];
+    apiSend.mockImplementation(() => new Promise((resolve) => queue.push(resolve)));
+    const { rerender } = render(<Harness />);
+    openBar();
+    act(() => {
+      generateButton().click();
+    });
+    await deliver(queue);
+    const live = thread().srcs;
+    expect(live.length).toBeGreaterThan(0);
+    // The delivery's refetch brings the same rows back with their anchor.
+    rerender(<Harness gallery={live.map((_, i) => galleryRow(i + 1))} />);
+    expect(thread().srcs).toEqual(live);
+    expect(thread().cards).toBe(1);
   });
 
   it("a generation still in flight from the chat you left cannot fill the next chat's card", async () => {

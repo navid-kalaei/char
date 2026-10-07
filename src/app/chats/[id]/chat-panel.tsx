@@ -619,6 +619,8 @@ export function ChatPanel({
     characterName,
     description: sheet.description,
     userName,
+    chatRef,
+    galleryImages,
     messages,
     onGenerated: () => void retryImages(),
     // A press lands a card at the end of the thread — follow it like a send.

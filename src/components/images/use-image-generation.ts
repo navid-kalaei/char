@@ -29,6 +29,9 @@ import {
 /** Exactly one subject per generation (§10.2) — the API refuses anything else. */
 /** The generation's subject, by humane SHORT ref (§10 A2). */
 export type ImageSubject = { characterRef: string } | { personaRef: string };
+/** Chat image mode: where the result card sits — persisted on the row so a
+ *  reload rebuilds the card (`GeneratedImageView.anchor`). */
+export type ImageAnchor = { chatRef: string; afterIndex: number };
 
 /** The money/safety notices. Generation is not a phase but a COUNT: Generate
  *  stays live during a run and every extra press queues more requests. */
@@ -81,6 +84,7 @@ export interface ImageGeneration {
     model: PublicImageModel,
     count: number,
     tag?: string,
+    anchor?: ImageAnchor,
   ) => void;
   /** In-flight generations per tag — one skeleton tile each. */
   pending: Readonly<Record<string, number>>;
@@ -146,7 +150,7 @@ export function useImageGeneration(
   }, []);
 
   const generateOne = useCallback(
-    async (promptText: string, model: PublicImageModel, tag: string) => {
+    async (promptText: string, model: PublicImageModel, tag: string, anchor?: ImageAnchor) => {
       bump(tag, 1);
       // The sidebar's live spinner is a sibling of every surface that can
       // generate, so "a batch is running" is announced globally, not threaded
@@ -160,7 +164,7 @@ export function useImageGeneration(
             const res = await apiSend(
               "POST",
               IMAGES_API,
-              { modelId: model.id, subject, prompt: promptText },
+              { modelId: model.id, subject, prompt: promptText, ...(anchor ? { anchor } : {}) },
               GenerateImageResponseSchema,
               { signal: controller.signal },
             );
@@ -238,7 +242,7 @@ export function useImageGeneration(
   );
 
   const generate = useCallback(
-    (promptText: string, model: PublicImageModel, count: number, tag = DEFAULT_TAG) => {
+    (promptText: string, model: PublicImageModel, count: number, tag = DEFAULT_TAG, anchor?: ImageAnchor) => {
       const text = promptText.trim();
       if (!text) return;
       // Deliberately NOT gated on an in-flight request: pressing again queues
@@ -246,7 +250,7 @@ export function useImageGeneration(
       // what was paid for).
       setNotice("idle");
       setMessage("");
-      for (let i = 0; i < count; i++) void generateOne(text, model, tag);
+      for (let i = 0; i < count; i++) void generateOne(text, model, tag, anchor);
     },
     [generateOne],
   );
