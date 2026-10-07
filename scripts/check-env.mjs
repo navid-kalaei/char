@@ -580,6 +580,8 @@ if (set("CHAR_MIGRATE_NONFATAL"))
   E(`CHAR_MIGRATE_NONFATAL is set — makes boot MIGRATION FAILURES non-fatal (the app would serve traffic on a half-migrated schema); emergency-only, must not persist in production config`);
 if (set("CHAR_ALLOW_UNRESERVED_REASONING"))
   E(`CHAR_ALLOW_UNRESERVED_REASONING is set — boots past the reasoning-cost billing-safety gate; emergency-only, must not persist in production config`);
+if (set("CHAR_ALLOW_PRIVATE_BYOK") && !/^(0|false|off|no)$/i.test(env.CHAR_ALLOW_PRIVATE_BYOK))
+  E(`CHAR_ALLOW_PRIVATE_BYOK is on — lets ANY user point a BYOK base URL at localhost/private ranges (SSRF into Postgres, GlitchTip, cloud metadata); dev-laptop only, never in staging/production`);
 if (set("CHAR_PROMPT_INSPECTOR"))
   E(`CHAR_PROMPT_INSPECTOR is set — exposes composed prompts; dev-only, remove for production`);
 // Mirror disabledEnv()'s off-token set in src/lib/env-flags.ts — any of these

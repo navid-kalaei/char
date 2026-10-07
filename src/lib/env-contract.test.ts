@@ -95,6 +95,7 @@ const NOT_FORWARDED = new Set([
   "CHAR_PROMPT_INSPECTOR",
   "CHAR_ALLOW_NO_OBSERVABILITY", // observability boot gate opt-out — CI/emergency only
   "CHAR_BLOB_DIR", // dev-only local image-store root (visual-regression); check:env refuses it in prod
+  "CHAR_ALLOW_PRIVATE_BYOK", // dev-only BYOK SSRF escape hatch (local Ollama); check:env refuses it in staging/prod
 ]);
 
 // Reads that are legitimately undocumented in .env.production.example.
