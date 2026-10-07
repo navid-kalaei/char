@@ -24,7 +24,7 @@ Progress tracker — each session ticks its own box:
 - [x] 3. Hover-only controls get a touch route (2026-10-06)
 - [x] 4. Leftover phone layout fixes (2026-10-06)
 - [x] 5. Unchecked pages and states, and the install icon (2026-10-06)
-- [ ] 6. Page transitions
+- [x] 6. Page transitions (2026-10-06)
 
 ---
 
@@ -1234,12 +1234,99 @@ tracker, dispatch git-committer, confirm the commits.
 
 ### Result
 
-- **Status:** not started
-- **Date:**
+- **Status:** complete
+- **Date:** 2026-10-06
 - **What shipped:**
-- **Checked:**
+  - `next.config.mjs` — `experimental.viewTransition: true` (Next's switch
+    for React's `<ViewTransition>` on route navigations; the body-ceiling
+    guard parses the config with Next's own schema, so the key is checked).
+  - `src/components/page-transition.tsx` (new) — the ONE view-transition
+    boundary: `<ViewTransition name="page-body">`, class `page` only while a
+    navigation to another page is in flight.
+  - `src/components/app-nav.tsx` — the body slot is wrapped in it (one edit;
+    the shell's nine mounts all go through this file). Header, tab bar and
+    sidebar sit outside it and never move.
+  - `src/lib/hooks/nav-progress.ts` + `src/instrumentation-client.ts` — the
+    existing signal now also says whether the navigation is a page change
+    (`isPageChange`, one rule: a push/replace to another path, but not a
+    query-only change, a Back, the `/c` sheet opening over a grid, or
+    paging inside an image viewer) and exposes `usePageChangePending`.
+  - `src/app/globals.css` — `--page-transition` (160 ms, the one knob), set
+    to 0 ms from `lg` and under `prefers-reduced-motion`; the old body fades
+    out, the new one fades in with a 6 px rise; the root group is pinned so
+    the chrome never crossfades.
+  - `src/types/react-canary.d.ts` — the type reference for React canary's
+    `ViewTransition`.
+  - Tests: `nav-progress.test.tsx` (page-change rule: path change, query-only,
+    traverse, `/c` sheet from each public surface vs. from an app page, image
+    paging vs. opening/closing a viewer), `app-nav.test.tsx` (mocks the
+    boundary: the npm `react` vitest uses has no `ViewTransition`).
+  - `docs/architecture/app-shell-and-navigation.md` — a paragraph on the
+    boundary, the knob and the two gotchas below.
+- **Checked:** own dev server on :3061 (nothing was listening on :3000), QA
+  account, `document.startViewTransition` wrapped to count every transition
+  and list its animations. At 412×915 (touch styles not forced on: nothing
+  here depends on `pointer-coarse`):
+  - Discover → Chats → Studio → My images: 3 navigations, 3 transitions, each
+    `page-body` old `page-out 160ms` + new `page-in 160ms`, root group hidden
+    by React (chrome live). A mid-transition screenshot with the knob at
+    3000 ms shows the header, bell, avatar and tab bar crisp (Chats already
+    lit) and only the body blended.
+  - Chats (scrolled to 156 px) → a chat room: 1 transition; Back: no new
+    transition, scroll restored to 156 px.
+  - Discover (scrolled to 400 px) → a card's `/c` sheet: no transition, the
+    page beneath is the same DOM node, scroll still 400 px, sheet open;
+    close via Back: no transition, scroll still 400 px.
+  - Chats "Drafts" tab (replaceState) and `/s` sort (`router.replace` with a
+    query): no transition.
+  - `/i/<id>` → its neighbour via `router.replace` (the call the swipe and
+    arrow keys make): URL changed, no transition.
+  - A made-up URL and a made-up `/c/<id>`: HTTP 404. `/settings` logged out:
+    HTTP 307 to `/login?next=%2Fsettings`.
+  - 1280×800, Characters → Personas: a transition starts with every
+    animation at 0 ms (the knob reads `0s`): unchanged for the eye.
+  - Reduced motion: the compiled stylesheet has `--page-transition: 0s` under
+    `(min-width: 64rem), (prefers-reduced-motion: reduce)`; the visual suite
+    runs its browser with `reducedMotion: "reduce"` and `animations:
+    "disabled"`, so it hits that rule.
+  - `npm run typecheck`, `npm run lint`, `npm test` (189 files, 1751 tests),
+    `npm run test:guards`: all clean, full output read.
 - **Not checked:**
+  - **The feel on the phone.** On staging (the dev server is slow and its
+    first hit of each page compiles it, which hides the motion): tap Chats,
+    Characters, More → Settings and back to Discover; open a chat from the
+    list; open a card on Discover and close it with the ‹ or a swipe down;
+    swipe between pictures in a gallery. The body should fade in about a
+    sixth of a second; the header and tab bar should not move at all. If it
+    feels slow or too quick, the knob is `--page-transition` in
+    `src/app/globals.css` (one line, in ms). Back is meant to NOT animate
+    (see Leftovers).
+  - Reduced motion could not be emulated in the test browser (the CDP method
+    is not on its allowlist); verified through the stylesheet rule only.
+  - The swipe gesture itself was not driven; the navigation call it makes
+    was.
+  - Visual baselines: none expected to change — under the suite's reduced
+    motion the transition is a one-frame no-op, and no markup changed.
 - **Leftovers:**
+  - **Decision taken: Back does not animate.** Chrome on Android and iOS
+    draw their own back-swipe motion, and the owner's must-not-animate list
+    had two Back actions (the bell, the `/c` close). To animate Back too,
+    drop the `traverse` condition in `isPageChange`.
+  - **Decision taken: desktop unchanged** (the session rule). To turn it on
+    from `lg`, remove `(min-width: 64rem)` from the media query in
+    `globals.css`.
+  - The bell's fallback on a hard-loaded `/inbox` (a link to Discover, not a
+    Back) is a real page change and animates like one.
+  - A page with a `loading.tsx` fades old → skeleton; skeleton → content is
+    a hard swap as before (the URL has committed, so the flag is off).
+  - Two React/Next facts, measured and recorded in the shell doc so nobody
+    re-learns them: React drops an UNNAMED boundary's enter/exit when a DOM
+    ancestor is what gets swapped (every layout change remounts the shell),
+    hence the named `page-body` boundary with `share`; and `addTransitionType`
+    is consumed by the first transition commit, which for a dynamic page is
+    an interim router commit, not the one that lands the page — hence the
+    store flag. The first attempt used types and only animated same-layout
+    navigations.
 
 ---
 
