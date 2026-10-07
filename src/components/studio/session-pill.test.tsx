@@ -152,4 +152,27 @@ describe("SessionPill", () => {
       expect(push).toHaveBeenCalledWith("/studio/char2345abcd/fresh2345abc"),
     );
   });
+
+  it("a failed rename shows its reason under the list and still revalidates", async () => {
+    apiSend.mockRejectedValueOnce(new Error("Title too long"));
+    pill();
+    open();
+    fireEvent.click(screen.getByRole("button", { name: /rename cliff series/i }));
+    const input = screen.getByLabelText(/session title/i);
+    fireEvent.change(input, { target: { value: "Rooftop set" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Title too long");
+    expect(onChanged).toHaveBeenCalled();
+  });
+
+  it("a failed + New session shows its reason and stays open for a retry", async () => {
+    apiSend.mockRejectedValueOnce(new Error("Studio is paused"));
+    pill();
+    open();
+    fireEvent.click(screen.getByRole("button", { name: /\+ new session/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Studio is paused");
+    expect(push).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /\+ new session/i })).toBeEnabled();
+  });
+
 });

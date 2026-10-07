@@ -42,7 +42,6 @@ export function SessionPill({
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   // The dialog stacks above the open dropdown (dialog-stack: Escape closes the
@@ -52,19 +51,20 @@ export function SessionPill({
 
   const title = currentTitle || "New session";
 
-  async function saveRename(s: StudioSessionListItem) {
+  // A failed rename or create shows its reason under the list (rule 13); the
+  // list revalidates either way so a half-applied rename reads as the truth.
+  const rename = useAsyncAction(async (s: StudioSessionListItem, value: string) => {
+    try {
+      await apiSend("PATCH", studioSessionApi(s.id), { title: value });
+    } finally {
+      onChanged();
+    }
+  });
+  function saveRename(s: StudioSessionListItem) {
     const value = draft.trim();
     setEditingId(null);
     if (!value || value === s.title) return;
-    try {
-      await apiSend("PATCH", studioSessionApi(s.id), {
-        title: value,
-      });
-      onChanged();
-    } catch {
-      // The list revalidation shows the truth; renames are low-stakes.
-      onChanged();
-    }
+    void rename.run(s, value);
   }
 
   // A failed delete keeps the dialog open with the reason in it, so the confirm
@@ -79,21 +79,13 @@ export function SessionPill({
     }
   });
 
-  async function newSession() {
-    setBusy(true);
-    try {
-      const data = await apiSend(
-        "POST",
-        STUDIO_SESSIONS_API,
-        { characterRef },
-        StudioSessionCreatedSchema,
-      );
-      setOpen(false);
-      router.push(studioUrl(characterRef, data.session.id));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const create = useAsyncAction(async () => {
+    const data = await apiSend("POST", STUDIO_SESSIONS_API, { characterRef }, StudioSessionCreatedSchema);
+    setOpen(false);
+    router.push(studioUrl(characterRef, data.session.id));
+  });
+  const busy = create.busy || rename.busy;
+  const actionError = create.error ?? rename.error;
 
   return (
     <div className="relative min-w-0">
@@ -133,10 +125,10 @@ export function SessionPill({
                         value={draft}
                         onChange={(e) => setDraft(e.target.value)}
                         onKeyDown={(e) => {
-                          if (e.key === "Enter") void saveRename(s);
+                          if (e.key === "Enter") saveRename(s);
                           if (e.key === "Escape") setEditingId(null);
                         }}
-                        onBlur={() => void saveRename(s)}
+                        onBlur={() => saveRename(s)}
                         aria-label="Session title"
                         enterKeyHint="done"
                         className="h-9 px-2"
@@ -207,9 +199,14 @@ export function SessionPill({
                 </li>
               ))}
             </ul>
+            {actionError ? (
+              <p role="alert" className="px-2.5 py-1.5 text-xs text-destructive">
+                {actionError}
+              </p>
+            ) : null}
             <button
               type="button"
-              onClick={() => void newSession()}
+              onClick={() => void create.run()}
               disabled={busy}
               className="flex min-h-11 w-full items-center rounded-lg px-2.5 py-2 text-left text-primary hover:bg-accent/50 disabled:opacity-50 lg:min-h-0"
             >
