@@ -45,7 +45,7 @@ const samples = [
   topupReceiptEmail(TO, 20, 23.47, "pi_sample_1234", WHO),
   lowBalanceNoticeEmail(TO, 0.42, "http://127.0.0.1:3000/settings/billing", WHO, published),
   lowBalanceNoticeEmail(TO, 0.42, "http://127.0.0.1:3000/settings/billing", { name: "Navid" }, privateChar),
-  deletionReceiptEmail(TO, WHO, { retentionDays: 30, balanceUsd: 4.2 }),
+  deletionReceiptEmail(TO, WHO, { retentionDays: 30, balanceUsd: 4.2, refundRequestedUsd: 3 }),
   { to: "admin@example.com", ...priorityReportEmail({
     reason: "underage",
     targetKind: "character",

@@ -1,3 +1,4 @@
+import { REFUND_HANDLING_DAYS } from "@/lib/billing/refund-policy";
 import type { EmailMessage } from "@/lib/email/send";
 import { resolveAppUrl } from "@/lib/billing/app-url";
 import { publicAvatarApi } from "@/lib/api-urls";
@@ -265,7 +266,7 @@ export function topupReceiptEmail(
       "",
       "Credit is spent as you chat — metered per token, so it goes exactly as far as you take it.",
       "",
-      "Changed your mind, or something looks off? Reply to this email and we'll refund you in full — no questions asked.",
+      "Changed your mind, or something looks off? Reply to this email and we'll refund purchased credit to your original payment method.",
     ].join("\n") + textFooter();
 
   const html = frame(
@@ -286,7 +287,7 @@ export function topupReceiptEmail(
       ) +
       rule +
       fine(
-        "Changed your mind, or something looks off? Reply to this email and we'll refund you in full — no questions asked.",
+        "Changed your mind, or something looks off? Reply to this email and we'll refund purchased credit to your original payment method.",
         true
       )
   );
@@ -499,20 +500,26 @@ export function verificationEmail(to: string, url: string, who?: Greetable): Ema
  * it never promises a restore, because there is no undelete: the auth rows are
  * gone and a re-signup is a new account. What it can promise is that for the
  * window the content still exists, so a hijacked deletion can be looked into.
- * `balanceUsd` > 0 adds the refund line; zero says nothing about money at all.
+ * `refundRequestedUsd` > 0 confirms the request made in the delete dialog,
+ * `balanceUsd` > 0 says how to ask; zero says nothing about money at all.
  */
 export function deletionReceiptEmail(
   to: string,
   who: Greetable,
-  facts: { retentionDays: number; balanceUsd: number }
+  facts: { retentionDays: number; balanceUsd: number; refundRequestedUsd: number }
 ): EmailMessage {
   const subject = "Your Char account has been deleted";
   const name = greetingName(who);
   const days = `${facts.retentionDays} days`;
+  // Three-way, matching what the delete dialog said: a ticked refund box
+  // states the figure and that a person handles it; money left without a
+  // request says how to ask; zero says nothing about money at all.
   const refund =
-    facts.balanceUsd > 0
-      ? `Your remaining balance was ${usd(facts.balanceUsd)}. Reply to this email and we'll refund it — no questions asked.`
-      : null;
+    facts.refundRequestedUsd > 0
+      ? `You asked us to refund ${usd(facts.refundRequestedUsd)} to your original payment method. A person handles refunds — expect it within ${REFUND_HANDLING_DAYS}.`
+      : facts.balanceUsd > 0
+        ? `Your remaining balance was ${usd(facts.balanceUsd)}. Purchased credit can be refunded to your original payment method — reply to this email.`
+        : null;
 
   const text =
     [
@@ -548,7 +555,11 @@ export function deletionReceiptEmail(
       </table>` +
       (refund
         ? `<div style="background: ${CHIP}; border: 1px solid ${BORDER}; border-radius: 12px; padding: 12px 14px; margin: 0 0 18px;">
-        <p style="font-size: 13px; line-height: 1.5; color: ${FG}; margin: 0;">Your remaining balance was <strong style="color: ${SUCCESS};">${usd(facts.balanceUsd)}</strong>. Reply to this email and we'll refund it — no questions asked.</p>
+        <p style="font-size: 13px; line-height: 1.5; color: ${FG}; margin: 0;">${
+          facts.refundRequestedUsd > 0
+            ? `You asked us to refund <strong style="color: ${SUCCESS};">${usd(facts.refundRequestedUsd)}</strong> to your original payment method. A person handles refunds — expect it within ${REFUND_HANDLING_DAYS}.`
+            : `Your remaining balance was <strong style="color: ${SUCCESS};">${usd(facts.balanceUsd)}</strong>. Purchased credit can be refunded to your original payment method — reply to this email.`
+        }</p>
       </div>`
         : "") +
       `<p style="font-size: 13px; line-height: 1.55; color: ${FG}; margin: 0; padding: 12px 14px; border-left: 3px solid ${WARNING}; background: ${CHIP}; border-radius: 0 10px 10px 0;">
@@ -594,7 +605,7 @@ export function welcomeEmail(
       `Create — one sentence in, a cast of characters out: ${createUrl}`,
       `Studio — turn any character into images: ${studio}`,
       "",
-      "How it works: prepaid credit, no subscription. You're metered per token as you chat and can top up any time. Something off? Reply to this email — refunds, no questions asked.",
+      "How it works: prepaid credit, no subscription. You're metered per token as you chat and can top up any time. Something off? Reply to this email — purchased credit refunds to your original payment method.",
       "",
       "This is the one welcome you'll get. No series, no drip — the next mail from us is one you asked for.",
     ].join("\n") +
@@ -626,7 +637,7 @@ export function welcomeEmail(
       </table>` +
       `<div style="background: ${CHIP}; border: 1px solid ${BORDER}; border-radius: 12px; padding: 12px 14px; margin: 0 0 18px;">
         <p style="font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: ${SUCCESS}; margin: 0 0 4px;">How it works</p>
-        <p style="font-size: 13px; line-height: 1.5; color: ${FG}; margin: 0;">Prepaid credit, no subscription. You're metered per token as you chat and can top up any time. Something off? Reply to this email — refunds, no questions asked.</p>
+        <p style="font-size: 13px; line-height: 1.5; color: ${FG}; margin: 0;">Prepaid credit, no subscription. You're metered per token as you chat and can top up any time. Something off? Reply to this email — purchased credit refunds to your original payment method.</p>
       </div>` +
       fine(
         "This is the one welcome you'll get. No series, no drip — the next mail from us is one you asked for.",

@@ -29,7 +29,7 @@ function everyMail() {
     resetPasswordEmail(TO, LINK, WHO),
     verificationEmail(TO, LINK, WHO),
     welcomeEmail(TO, WHO, null),
-    deletionReceiptEmail(TO, WHO, { retentionDays: 30, balanceUsd: 0 }),
+    deletionReceiptEmail(TO, WHO, { retentionDays: 30, balanceUsd: 0, refundRequestedUsd: 0 }),
     twoFactorOtpEmail(TO, "123456"),
     topupReceiptEmail(TO, 20, 23.47, "pi_1", WHO),
     lowBalanceNoticeEmail(TO, 0.42, "https://char.test/settings/billing", WHO, null),
@@ -108,7 +108,7 @@ describe("greeting", () => {
 
 describe("deletion receipt", () => {
   it("is a receipt: no action link, no Discord, no restore promise, the window stated once", () => {
-    const m = deletionReceiptEmail(TO, WHO, { retentionDays: 30, balanceUsd: 0 });
+    const m = deletionReceiptEmail(TO, WHO, { retentionDays: 30, balanceUsd: 0, refundRequestedUsd: 0 });
     expect(m.subject).toBe("Your Char account has been deleted");
     expect(m.html).toContain("Your account is gone, @vossin.");
     const anchors = m.html.match(/<a\s[^>]*href="([^"]*)"/g) ?? [];
@@ -121,17 +121,31 @@ describe("deletion receipt", () => {
   });
 
   it("mentions money only when there is some", () => {
-    const zero = deletionReceiptEmail(TO, WHO, { retentionDays: 30, balanceUsd: 0 });
+    const zero = deletionReceiptEmail(TO, WHO, { retentionDays: 30, balanceUsd: 0, refundRequestedUsd: 0 });
     expect(zero.html).not.toMatch(/balance|refund|\$/);
     expect(zero.text).not.toMatch(/balance|refund|\$/);
-    const some = deletionReceiptEmail(TO, WHO, { retentionDays: 30, balanceUsd: 4.2 });
+    const some = deletionReceiptEmail(TO, WHO, { retentionDays: 30, balanceUsd: 4.2, refundRequestedUsd: 0 });
     expect(some.html).toContain("$4.20");
-    expect(some.html).toContain("refund");
+    expect(some.html).toContain("original payment method");
     expect(some.text).toContain("$4.20");
+    expect(some.text).not.toContain("You asked us");
+  });
+
+  it("a ticked refund box confirms the REQUESTED figure, not the whole balance", () => {
+    const m = deletionReceiptEmail(TO, WHO, { retentionDays: 30, balanceUsd: 4.2, refundRequestedUsd: 3 });
+    expect(m.text).toContain("You asked us to refund $3.00 to your original payment method");
+    expect(m.html).toContain("$3.00");
+    expect(m.html).not.toContain("$4.20");
+    expect(m.text).toContain("A person handles refunds");
+  });
+
+  it("never promises 'no questions asked' — the Terms govern refunds", () => {
+    const m = deletionReceiptEmail(TO, WHO, { retentionDays: 30, balanceUsd: 4.2, refundRequestedUsd: 0 });
+    expect(m.text).not.toMatch(/no questions asked/i);
   });
 
   it("reads the window from the caller, never a retyped number", () => {
-    const m = deletionReceiptEmail(TO, WHO, { retentionDays: 7, balanceUsd: 0 });
+    const m = deletionReceiptEmail(TO, WHO, { retentionDays: 7, balanceUsd: 0, refundRequestedUsd: 0 });
     expect(m.html).toContain("7 days");
     expect(m.html).not.toContain("30 days");
   });
