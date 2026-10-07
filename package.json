@@ -132,6 +132,7 @@
     "test:provider-signal": "node scripts/provider-signal-guard.mjs",
     "test:summariser-hang": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/summariser-hang-tests.ts",
     "test:account-erasure": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/account-erasure-tests.ts",
+    "test:account-refund": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/account-refund-tests.ts",
     "test:onboarding": "node scripts/onboarding-gate-tests.mjs",
     "test:profile": "node scripts/profile-tests.mjs",
     "test:persona-publish": "node scripts/persona-publish-tests.mjs",

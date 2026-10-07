@@ -16,6 +16,8 @@ const SUITES = [
   ["test:rollback", { ALLOW_ROLLBACK_TEST: "1" }],
   ["test:secrets", {}],
   ["test:account-sessions", {}],
+  // Refund-on-delete: the wallet split, the tombstone fields, the afterDelete hook.
+  ["test:account-refund", {}],
   ["test:concurrency", {}],
   ["test:chat-store", {}],
   ["test:chat-export", {}],
