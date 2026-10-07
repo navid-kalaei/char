@@ -190,7 +190,6 @@ export function ChatListRow({ row, sort }: { row: ChatRow; sort: ChatSort }) {
           chatRef={row.chatRef}
           title={row.title}
           archived={row.archived}
-          layout="icons"
         />
       </div>
     </li>

@@ -21,14 +21,6 @@ interface ChatActionsProps {
   /** Human label for the chat, used in the delete confirmation copy. */
   title: string;
   archived: boolean;
-  /**
-   * "icons" = compact icon-only buttons (list rows / rail — always visible,
-   * tappable on touch, no dropdown to get clipped by a scroll container).
-   * "inline" = labelled buttons on a card backing (roomier surfaces).
-   */
-  layout?: "icons" | "inline";
-  /** Slightly smaller icon buttons for dense surfaces like the chat rail. */
-  compact?: boolean;
   className?: string;
 }
 
@@ -41,8 +33,6 @@ export function ChatActions({
   chatRef,
   title,
   archived,
-  layout = "icons",
-  compact = false,
   className,
 }: ChatActionsProps) {
   const router = useRouter();
@@ -111,134 +101,84 @@ export function ChatActions({
     />
   );
 
-  // Icon-only layout: two compact buttons, always present. Below `sm` they fold
-  // into one ⋯ menu, so a 320px row gives its width to the name and preview.
-  if (layout === "icons") {
-    // Grow to a 40px touch target on coarse pointers; mouse keeps the compact size.
-    const sizeCls = compact
-      ? "h-8 w-8 pointer-coarse:h-10 pointer-coarse:w-10"
-      : "h-9 w-9 pointer-coarse:h-10 pointer-coarse:w-10";
-    return (
-      <div className={cn("relative flex items-center gap-0.5", className)} onClick={stop}>
-        <DropdownMenu onOpenChangeComplete={afterClose.onOpenChangeComplete}>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                disabled={busy}
-                aria-label="Chat actions"
-                className={cn(sizeCls, "text-muted-foreground hover:text-foreground sm:hidden")}
-              />
+  // Two icon buttons, always present. Below `sm` they fold into one ⋯ menu, so
+  // a 320px row gives its width to the name and preview. Grow to a 40px touch
+  // target on coarse pointers; mouse keeps the compact size.
+  const sizeCls = "h-9 w-9 pointer-coarse:h-10 pointer-coarse:w-10";
+  return (
+    <div className={cn("relative flex items-center gap-0.5", className)} onClick={stop}>
+      <DropdownMenu onOpenChangeComplete={afterClose.onOpenChangeComplete}>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              disabled={busy}
+              aria-label="Chat actions"
+              className={cn(sizeCls, "text-muted-foreground hover:text-foreground sm:hidden")}
+            />
+          }
+        >
+          <MoreHorizontal className="h-4 w-4" aria-hidden />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onClick={() => void setArchived(!archived)}>
+            <ArchiveIcon className="h-4 w-4" aria-hidden />
+            {archived ? "Restore" : "Archive"}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            variant="destructive"
+            onClick={() =>
+              afterClose.queue(() => {
+                setError(null);
+                setConfirmDelete(true);
+              })
             }
           >
-            <MoreHorizontal className="h-4 w-4" aria-hidden />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={() => void setArchived(!archived)}>
-              <ArchiveIcon className="h-4 w-4" aria-hidden />
-              {archived ? "Restore" : "Archive"}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              variant="destructive"
-              onClick={() =>
-                afterClose.queue(() => {
-                  setError(null);
-                  setConfirmDelete(true);
-                })
-              }
-            >
-              <Trash2 className="h-4 w-4" aria-hidden />
-              Delete
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          disabled={busy}
-          aria-label={archiveLabel}
-          title={archiveLabel}
-          onClick={(e) => {
-            stop(e);
-            void setArchived(!archived);
-          }}
-          className={cn(sizeCls, "text-muted-foreground hover:text-foreground max-sm:hidden")}
-        >
-          <ArchiveIcon className="h-4 w-4" />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          disabled={busy}
-          aria-label="Delete chat"
-          title="Delete chat"
-          onClick={(e) => {
-            stop(e);
-            setError(null);
-            setConfirmDelete(true);
-          }}
-          className={cn(sizeCls, "text-muted-foreground hover:bg-destructive/10 hover:text-destructive max-sm:hidden")}
-        >
-          <Trash2 className="h-4 w-4" />
-        </Button>
-
-        {deleteDialog}
-
-        {error && !confirmDelete ? (
-          <span className="absolute right-full top-1/2 mr-2 -translate-y-1/2 whitespace-nowrap rounded-md border border-destructive/40 bg-card px-2 py-1 text-xs text-destructive shadow-lg">
-            {error}
-          </span>
-        ) : null}
-      </div>
-    );
-  }
-
-  // Labelled layout: buttons on a solid backing for roomier surfaces.
-  return (
-    <div
-      className={cn(
-        "flex items-center gap-1 rounded-lg border bg-card/95 px-1 py-0.5 shadow-md backdrop-blur-xs",
-        className
-      )}
-      onClick={stop}
-    >
+            <Trash2 className="h-4 w-4" aria-hidden />
+            Delete
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
       <Button
         type="button"
         variant="ghost"
-        size="sm"
+        size="icon"
         disabled={busy}
+        aria-label={archiveLabel}
+        title={archiveLabel}
         onClick={(e) => {
           stop(e);
           void setArchived(!archived);
         }}
+        className={cn(sizeCls, "text-muted-foreground hover:text-foreground max-sm:hidden")}
       >
-        <ArchiveIcon className="mr-1.5 h-4 w-4" />
-        {archived ? "Restore" : "Archive"}
+        <ArchiveIcon className="h-4 w-4" />
       </Button>
       <Button
         type="button"
         variant="ghost"
-        size="sm"
+        size="icon"
         disabled={busy}
+        aria-label="Delete chat"
+        title="Delete chat"
         onClick={(e) => {
           stop(e);
           setError(null);
           setConfirmDelete(true);
         }}
-        className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+        className={cn(sizeCls, "text-muted-foreground hover:bg-destructive/10 hover:text-destructive max-sm:hidden")}
       >
-        <Trash2 className="mr-1.5 h-4 w-4" />
-        Delete
+        <Trash2 className="h-4 w-4" />
       </Button>
 
       {deleteDialog}
 
       {error && !confirmDelete ? (
-        <span className="px-1 text-xs text-destructive">{error}</span>
+        <span className="absolute right-full top-1/2 mr-2 -translate-y-1/2 whitespace-nowrap rounded-md border border-destructive/40 bg-card px-2 py-1 text-xs text-destructive shadow-lg">
+          {error}
+        </span>
       ) : null}
     </div>
   );
