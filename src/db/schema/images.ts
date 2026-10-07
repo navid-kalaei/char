@@ -13,6 +13,7 @@ import {
 import { sql } from "drizzle-orm";
 import { characterLineage } from "./character";
 import { persona } from "./persona";
+import { chat } from "./chat";
 import { IMAGE_SCREEN_VERDICTS } from "../../lib/community/types";
 
 // Community slice 2 — the private generated-image registry
@@ -62,6 +63,14 @@ export const generatedImage = pgTable(
     screenVerdict: text("screen_verdict").notNull(),
     screenReason: text("screen_reason"),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    // Where in a chat this image was asked for: the chat and the index of the
+    // message its result card sits under. The chat page rebuilds its in-thread
+    // cards from this on reload — before 0096 a card was session-only React
+    // state and a refresh dropped it. NULL for every non-chat origin (studio,
+    // portraits, avatars). SET NULL on chat delete: the image stays in the
+    // library, it just stops being anchored anywhere.
+    chatId: text("chat_id"),
+    anchorIndex: integer("anchor_index"),
   },
   (table) => [
     uniqueIndex("generated_image_short_id_uq").using("btree", table.shortId.asc().nullsLast()),
@@ -90,6 +99,11 @@ export const generatedImage = pgTable(
       foreignColumns: [persona.id],
       name: "generated_image_persona_id_fkey",
     }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.chatId],
+      foreignColumns: [chat.id],
+      name: "generated_image_chat_id_fkey",
+    }).onDelete("set null"),
     // Exactly one subject — the §10.2 rooting invariant, enforced by the DB so no
     // future write path can produce an unrooted image.
     check(
@@ -162,6 +176,9 @@ export const imageRenderTask = pgTable(
     error: text(),
     submittedAt: bigint("submitted_at", { mode: "number" }).notNull(),
     updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+    /** generated_image.chat_id / anchor_index, carried to a late (sweeper) delivery. */
+    chatId: text("chat_id"),
+    anchorIndex: integer("anchor_index"),
   },
   (table) => [
     uniqueIndex("image_render_task_short_id_uq").using("btree", table.shortId.asc().nullsLast()),
@@ -187,6 +204,11 @@ export const imageRenderTask = pgTable(
       foreignColumns: [persona.id],
       name: "image_render_task_persona_id_fkey",
     }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.chatId],
+      foreignColumns: [chat.id],
+      name: "image_render_task_chat_id_fkey",
+    }).onDelete("set null"),
     check("image_render_task_one_subject", sql`(character_lineage_id IS NULL) <> (persona_id IS NULL)`),
     check("image_render_task_status", sql.raw(`status IN (${TASK_STATUSES})`)),
     check("image_render_task_origin", sql.raw(`origin IN (${TASK_ORIGINS})`)),

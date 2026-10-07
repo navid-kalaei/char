@@ -673,6 +673,13 @@
       "when": 1791083050153,
       "tag": "0095_creator_deal_auto_build",
       "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1791384756105,
+      "tag": "0096_image_chat_anchor",
+      "breakpoints": true
     }
   ]
 }
