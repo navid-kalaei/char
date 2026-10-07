@@ -107,7 +107,7 @@ export const PUT = withUser(async (req, { params }: Ctx, userId) => {
   }
 
   const avatarField = form.get("avatar");
-  let avatar: File | null = null;
+  let avatar: Buffer | null = null;
   if (avatarField instanceof File && avatarField.size > 0) {
     // A PUBLISHED character's portrait is generated on Char (§10.2): an upload
     // here could never go public and would only surface as a refusal at the
@@ -125,13 +125,13 @@ export const PUT = withUser(async (req, { params }: Ctx, userId) => {
         { status: 422 },
       );
     }
-    // Enforce the size cap (413) AND that it's really an image (415) — the bytes
-    // are re-read from the File inside updateCharacterCard (a Blob re-reads fine).
-    const valid = await readValidatedImage(avatarField, MAX_AVATAR_BYTES);
+    // Size cap (413), magic bytes (415), then a full re-encode — the store gets
+    // the CLEAN bytes, never the uploaded File.
+    const valid = await readValidatedImage(avatarField, MAX_AVATAR_BYTES, userId);
     if (!valid.ok) {
       return NextResponse.json({ error: valid.message }, { status: valid.status });
     }
-    avatar = avatarField;
+    avatar = valid.bytes;
   }
 
   try {

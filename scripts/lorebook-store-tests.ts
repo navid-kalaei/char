@@ -44,7 +44,7 @@ async function main() {
     const card = emptyCharacterCard();
     card.name = name;
     card.firstMessage = "hi";
-    const avatar = new File([Buffer.from("AV")], "a.png", { type: "image/png" });
+    const avatar = Buffer.from("AV");
     const made = await createCharacterCard(userId, card, avatar);
     return { id: made.lineageId, ref: made.ref };
   }

@@ -1,4 +1,4 @@
-import sharp from "sharp";
+import { ImageDecodeError, reencodeImage } from "@/lib/image-validation";
 import type { CharacterSampling, DepthPrompt } from "@/lib/characters/character-card";
 import { toDepthPromptRole } from "@/lib/characters/character-card";
 import { MAX_MESSAGE_CHARS } from "@/lib/text-limits";
@@ -40,10 +40,6 @@ export class CardSanitizeError extends Error {
 // Limits
 // ---------------------------------------------------------------------------
 
-/** Decoded pixel cap — rejects decompression bombs before sharp allocates. */
-const MAX_INPUT_PIXELS = 36_000_000; // ~6000x6000
-/** Longest output edge; cards are typically 400x600, keep generous headroom. */
-const MAX_OUTPUT_EDGE = 2048;
 /** Cap on a single decoded metadata payload (large embedded lorebooks fit). */
 const MAX_CARD_JSON_BYTES = 8 * 1024 * 1024;
 /** Long prose fields (description, greetings, lorebook content, ...). Shares the
@@ -526,27 +522,19 @@ function extractCardFromPng(bytes: Uint8Array): unknown {
   }
 }
 
-/** Decode + re-encode the image so no original bytes survive. */
-async function reencodeImage(bytes: Uint8Array): Promise<Buffer> {
+/** Decode + re-encode the image so no original bytes survive — the ONE
+ *  re-encode shared with the avatar upload routes (`lib/image-validation`). */
+async function reencodeCardImage(bytes: Uint8Array): Promise<Buffer> {
   try {
-    return await sharp(bytes, {
-      limitInputPixels: MAX_INPUT_PIXELS,
-      // Single frame only — APNG/animation frames are dropped with the rest.
-      pages: 1,
-    })
-      .resize({
-        width: MAX_OUTPUT_EDGE,
-        height: MAX_OUTPUT_EDGE,
-        fit: "inside",
-        withoutEnlargement: true,
-      })
-      .png({ compressionLevel: 9 })
-      .toBuffer();
+    return await reencodeImage(bytes);
   } catch (err) {
-    if (err instanceof CardSanitizeError) throw err;
-    throw new CardSanitizeError(
-      "The image could not be decoded — it may be corrupt or too large."
-    );
+    if (err instanceof ImageDecodeError) {
+      throw new CardSanitizeError(
+        "The image could not be decoded — it may be corrupt or too large.",
+        err.status,
+      );
+    }
+    throw err;
   }
 }
 

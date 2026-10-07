@@ -819,11 +819,13 @@ export interface CharacterMutationResult {
 export async function createCharacterCard(
   userId: string,
   input: CharacterCardInput,
-  avatar: File | null
+  /** Clean bytes — a route passes `readValidatedImage(...).bytes`, never the
+   *  uploaded File (the re-encode is what keeps polyglots/EXIF out of storage). */
+  avatar: Uint8Array | null
 ): Promise<CharacterMutationResult> {
   let avatarHash: string | null = null;
   if (avatar) {
-    avatarHash = await cstore.putAvatar(Buffer.from(await avatar.arrayBuffer()));
+    avatarHash = await cstore.putAvatar(Buffer.from(avatar));
   }
   const now = Date.now();
   const card = buildCardJson(input);
@@ -855,7 +857,7 @@ export async function updateCharacterCard(
   userId: string,
   lineageId: string,
   input: CharacterCardInput,
-  avatar: File | null,
+  avatar: Uint8Array | null,
   baseCardId: string
 ): Promise<CharacterMutationResult & { changed: boolean; version: number | null }> {
   // Concurrent edits/reverts of the same lineage (two tabs / double-click Save)
@@ -884,7 +886,7 @@ export async function updateCharacterCard(
   }
   let avatarHash: string | null = currentRec?.avatarHash ?? null;
   if (avatar) {
-    avatarHash = await cstore.putAvatar(Buffer.from(await avatar.arrayBuffer()));
+    avatarHash = await cstore.putAvatar(Buffer.from(avatar));
   }
   const now = Date.now();
   const card = buildCardJson(input);

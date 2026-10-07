@@ -95,13 +95,13 @@ export const PUT = withUser(async (req, { params }: Ctx, userId) => {
   }
 
   const avatarField = form.get("avatar");
-  let avatar: File | null = null;
+  let avatar: Buffer | null = null;
   if (avatarField instanceof File && avatarField.size > 0) {
-    const valid = await readValidatedImage(avatarField, MAX_AVATAR_BYTES);
+    const valid = await readValidatedImage(avatarField, MAX_AVATAR_BYTES, userId);
     if (!valid.ok) {
       return NextResponse.json({ error: valid.message }, { status: valid.status });
     }
-    avatar = avatarField;
+    avatar = valid.bytes;
   }
 
   try {

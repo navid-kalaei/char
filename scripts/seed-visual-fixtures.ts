@@ -643,9 +643,6 @@ async function seedImage(args: {
   return { id, shortId: args.shortId, hash, bytes };
 }
 
-const pngFile = (bytes: Buffer, name: string): File =>
-  new File([new Uint8Array(bytes)], name, { type: "image/png" });
-
 // ── Character copy ──────────────────────────────────────────────────────────
 // Long-content stress data is the point: real layout bugs come from real widths,
 // so one card carries a maximum-plausible name and a wall of description and
@@ -972,7 +969,7 @@ async function seedRich(richId: string, adminId: string, emptyId: string): Promi
         world: "",
         depthPrompt: { prompt: "", depth: 4, role: "system" },
       },
-      pngFile(avatar, "avatar.png"),
+      avatar,
     );
     const ref = fixedId("char", i);
     await db
@@ -1541,7 +1538,7 @@ async function seedIdeas(richId: string): Promise<void> {
         depthPrompt: { prompt: "", depth: 4, role: "system" },
         desire: spec.character.desire,
       },
-      spec.status === "ready" ? pngFile(await imageBytes(`cast-${i}`), "avatar.png") : null,
+      spec.status === "ready" ? await imageBytes(`cast-${i}`) : null,
     );
     await db
       .update(characterLineage)

@@ -62,7 +62,7 @@ async function main() {
     c.firstMessage = "hi";
     return c;
   }
-  const avatar = () => new File([Buffer.from("AV")], "a.png", { type: "image/png" });
+  const avatar = () => Buffer.from("AV");
   // BOTH id spaces, on purpose (§10 A2). The lorebook API speaks `characterRefs`
   // — the humane short ids — while the junction table and every store call stay
   // on the lineage uuid. Holding them separately is what makes a currency slip

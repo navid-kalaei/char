@@ -24,7 +24,10 @@ export const GET = withUser(async (
   if (!buf) return new NextResponse("not found", { status: 404 });
   return new NextResponse(new Uint8Array(buf), {
     headers: {
+      // Always a PNG (the upload is re-encoded) — force the type and forbid
+      // sniffing, as the sibling /api/avatars route does.
       "Content-Type": "image/png",
+      "X-Content-Type-Options": "nosniff",
       // The bytes for a given URL never change (saveAvatar bumps the ?v= query
       // on every upload), so the browser can hold this for a long time and skip
       // the re-download that the old "no-cache" forced on every navigation.
@@ -55,7 +58,7 @@ export const POST = withUser(async (
   if (file.size === 0) {
     return NextResponse.json({ error: "File is empty" }, { status: 400 });
   }
-  const valid = await readValidatedImage(file, MAX_BYTES);
+  const valid = await readValidatedImage(file, MAX_BYTES, userId);
   if (!valid.ok) {
     return NextResponse.json({ error: valid.message }, { status: valid.status });
   }

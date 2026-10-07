@@ -57,15 +57,15 @@ export const POST = withUser(async (req, _ctx, userId) => {
   }
 
   const avatarField = form.get("avatar");
-  let avatar: File | null = null;
+  let avatar: Buffer | null = null;
   if (avatarField instanceof File && avatarField.size > 0) {
-    // Enforce the size cap (413) AND that it's really an image (415) — the bytes
-    // are re-read from the File inside createCharacterCard (a Blob re-reads fine).
-    const valid = await readValidatedImage(avatarField, MAX_AVATAR_BYTES);
+    // Size cap (413), magic bytes (415), then a full re-encode — the store gets
+    // the CLEAN bytes, never the uploaded File.
+    const valid = await readValidatedImage(avatarField, MAX_AVATAR_BYTES, userId);
     if (!valid.ok) {
       return NextResponse.json({ error: valid.message }, { status: valid.status });
     }
-    avatar = avatarField;
+    avatar = valid.bytes;
   }
 
   try {

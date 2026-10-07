@@ -69,7 +69,7 @@ async function main() {
   input.tags = ["Fantasy", "OC"];
   input.depthPrompt = { prompt: "Seraphina is bound to the forest.", depth: 4, role: "system" };
 
-  const avatar = new File([Buffer.from("PNG-bytes-for-seraphina")], "sera.png", { type: "image/png" });
+  const avatar = Buffer.from("PNG-bytes-for-seraphina");
   // TWO ids, deliberately (§10 A2): `lineageId` is the internal uuid every store
   // call takes, `ref` is the humane short id that IS `Character.id` on every
   // surface. Asserting both here is what catches the day a producer flips one

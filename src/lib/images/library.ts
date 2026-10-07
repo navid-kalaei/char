@@ -388,7 +388,7 @@ export async function applyImageAsAvatar(
     userId,
     target.characterLineageId,
     characterToCardInput(character),
-    new File([new Uint8Array(bytes)], "avatar.png", { type: "image/png" }),
+    bytes,
     character.cardId,
   );
   // The picked image is now the character's canonical reference: studio turns

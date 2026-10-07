@@ -91,7 +91,7 @@ async function main() {
   base.name = "Aria";
   base.description = "A wandering bard.";
   base.firstMessage = "*strums a lute* Care for a song?";
-  const avatar = new File([Buffer.from("AVATAR-V1")], "aria.png", { type: "image/png" });
+  const avatar = Buffer.from("AVATAR-V1");
   const created = await createCharacterCard(USER, base, avatar);
   const L = created.lineageId;
   const C1 = created.cardId;

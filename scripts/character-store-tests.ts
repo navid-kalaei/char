@@ -117,7 +117,7 @@ async function main() {
   // --- avatar replace resets the focal point (audit L1) ----------------------
   {
     const { createCharacterCard, updateCharacterCard, revertCharacter } = await import("../src/lib/characters/characters.ts");
-    const png = (s: string) => new File([Buffer.from(s)], "a.png", { type: "image/png" });
+    const png = (s: string) => Buffer.from(s);
     const card = { ...emptyCharacterCard(), name: "Focal" };
     const made = await createCharacterCard(USER_A, card, png("FOCAL-AVATAR-1"));
     const lin = made.lineageId;
