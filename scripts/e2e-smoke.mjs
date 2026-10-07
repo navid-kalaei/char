@@ -19,6 +19,7 @@
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import pg from "pg";
+import sharp from "sharp";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 
 const PORT = Number(process.env.E2E_PORT ?? 3199);
@@ -235,8 +236,19 @@ async function runSmoke() {
   // upload → PG → serve path through the real routes AND that the content-type +
   // size gates reject bad uploads (the character routes had NO check before).
   console.log("\nAvatar upload/serve round-trip (Postgres bytea)");
-  const pngHeader = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-  const avatarBytes = Buffer.from([...pngHeader, ...Array.from({ length: 48 }, (_, i) => (i * 7) % 256)]);
+  // A POLYGLOT upload: a real 6×4 PNG with a script payload appended after IEND.
+  // The route must accept it (it IS an image) but what gets stored and served is
+  // OUR re-encode — the payload never reaches the origin (backlog #5).
+  const polyglotPayload = Buffer.from("<script>alert('polyglot')</script>");
+  const avatarBytes = Buffer.concat([
+    await sharp({ create: { width: 6, height: 4, channels: 3, background: "#4080c0" } }).png().toBuffer(),
+    polyglotPayload,
+  ]);
+  const isCleanReencode = async (served) => {
+    if (!served || served.includes(polyglotPayload) || served.equals(avatarBytes)) return false;
+    const meta = await sharp(served).metadata().catch(() => null);
+    return meta?.format === "png" && meta.width === 6 && meta.height === 4;
+  };
 
   const avForm = new FormData();
   avForm.append("payload", JSON.stringify({ name: "E2E Avatar Char", firstMessage: "hi" }));
@@ -249,7 +261,7 @@ async function runSmoke() {
     const getAv = await f(`/api/avatars/${encodeURIComponent(cardId)}`);
     const served = getAv.ok ? Buffer.from(await getAv.arrayBuffer()) : null;
     check("GET /api/avatars/:id → 200 image/png (served from Postgres)", getAv.status === 200 && (getAv.headers.get("content-type") ?? "").includes("image/png"), `status ${getAv.status}`);
-    check("served character avatar bytes match the upload (round-trip via PG)", !!served && avatarBytes.equals(served));
+    check("served character avatar is OUR re-encode: same pixels, polyglot payload gone (round-trip via PG)", await isCleanReencode(served));
   }
   // Non-image + oversized uploads are refused at the route (415 / 413).
   const txtForm = new FormData();
@@ -277,7 +289,8 @@ async function runSmoke() {
     check("POST persona avatar → 200", pUp.status === 200, `status ${pUp.status}`);
     const pGet = await f(`/api/personas/${encodeURIComponent(avpId)}/avatar`);
     const pServed = pGet.ok ? Buffer.from(await pGet.arrayBuffer()) : null;
-    check("GET persona avatar → bytes match (round-trip via PG)", pGet.status === 200 && !!pServed && avatarBytes.equals(pServed));
+    check("GET persona avatar → OUR re-encode: same pixels, polyglot payload gone (round-trip via PG)", pGet.status === 200 && (await isCleanReencode(pServed)));
+    check("GET persona avatar → nosniff PNG", (pGet.headers.get("content-type") ?? "").includes("image/png") && pGet.headers.get("x-content-type-options") === "nosniff");
     const pBad = new FormData();
     pBad.append("avatar", new Blob([Buffer.from("nope")], { type: "text/plain" }), "p.txt");
     check("POST persona non-image avatar → 415", (await f(`/api/personas/${encodeURIComponent(avpId)}/avatar`, { method: "POST", body: pBad })).status === 415);

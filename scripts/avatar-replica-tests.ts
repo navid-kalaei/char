@@ -8,7 +8,9 @@
 //   2. the cross-REPLICA read (the exact bug) — a 2nd OS process reads what the
 //      first wrote, purely through shared Postgres (no in-process state)
 //   3. per-user isolation — user B cannot read/overwrite user A's persona avatar
-//   4. oversized / bad-content-type rejection (the shared upload validator)
+//   4. the shared upload validator: oversized / bad-content-type rejection, and
+//      the re-encode — a polyglot's appended payload and a header-only fake do
+//      NOT reach storage (backlog #5)
 //   5. disk → PG fallback during rollout — a disk-only blob still serves, then
 //      backfills into PG and serves from PG after the disk file is gone
 //
@@ -21,6 +23,7 @@ import { fork } from "node:child_process";
 import { promises as fs } from "fs";
 import path from "path";
 import { createHash, randomBytes } from "crypto";
+import sharp from "sharp";
 import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
 
 ensureDatabaseUrl();
@@ -145,11 +148,28 @@ async function main() {
     looksLikeImage(Buffer.from([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50])),
   );
   check("looksLikeImage: plain text rejected", !looksLikeImage(Buffer.from("not an image at all")));
-  const okImg = await readValidatedImage(fileFromBytes(pngBytes("valid"), "a.png"), 5 * 1024 * 1024);
+  const CAP = 5 * 1024 * 1024;
+  const realPng = await sharp({ create: { width: 6, height: 4, channels: 3, background: "#4080c0" } }).png().toBuffer();
+  const okImg = await readValidatedImage(fileFromBytes(realPng, "a.png"), CAP, USER_A);
   check("readValidatedImage: real PNG → ok", okImg.ok === true);
-  const badType = await readValidatedImage(fileFromBytes(Buffer.from("hello, world"), "a.txt", "text/plain"), 5 * 1024 * 1024);
+  // The re-encode (backlog #5): a polyglot — valid PNG + an appended payload —
+  // is accepted, but what comes out is OUR PNG of the same pixels, without the
+  // payload; the stored bytes are never the uploaded ones.
+  const payload = Buffer.from("<script>alert('polyglot')</script>");
+  const polyglot = Buffer.concat([realPng, payload]);
+  const cleaned = await readValidatedImage(fileFromBytes(polyglot, "a.png"), CAP, USER_A);
+  const cleanedMeta = cleaned.ok ? await sharp(cleaned.bytes).metadata() : null;
+  check(
+    "readValidatedImage: polyglot → re-encoded PNG of the same pixels, payload gone",
+    cleaned.ok && !cleaned.bytes.includes(payload) && !cleaned.bytes.equals(polyglot) &&
+      cleanedMeta?.format === "png" && cleanedMeta.width === 6 && cleanedMeta.height === 4,
+  );
+  // A magic-byte header on garbage used to pass; it is not a decodable image.
+  const headerOnly = await readValidatedImage(fileFromBytes(pngBytes("fake"), "a.png"), CAP, USER_A);
+  check("readValidatedImage: PNG header on garbage → 415", headerOnly.ok === false && headerOnly.status === 415);
+  const badType = await readValidatedImage(fileFromBytes(Buffer.from("hello, world"), "a.txt", "text/plain"), CAP, USER_A);
   check("readValidatedImage: non-image → 415", badType.ok === false && badType.status === 415);
-  const tooBig = await readValidatedImage(fileFromBytes(pngBytes("big"), "a.png"), 8); // 8-byte cap
+  const tooBig = await readValidatedImage(fileFromBytes(realPng, "a.png"), 8, USER_A); // 8-byte cap
   check("readValidatedImage: oversize → 413", tooBig.ok === false && tooBig.status === 413);
 
   // ── 5. Disk → PG fallback during rollout ────────────────────────────────────
