@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth/auth";
 import { getSession } from "@/lib/auth/current-user";
+import { getRefundableSplit } from "@/lib/billing/refund-on-delete";
 import { AccountForm } from "./account-form";
 
 export const dynamic = "force-dynamic";
@@ -30,6 +31,11 @@ export default async function AccountSettingsPage(props: {
     /* keep the safe default */
   }
 
+  // What the delete dialog tells the user about their money BEFORE they
+  // confirm (billing-open-gaps §B4). null = couldn't read — the dialog says so
+  // and stays submittable (hygiene rule 13); the hook re-reads at deletion.
+  const refund = await getRefundableSplit(session.user.id).catch(() => null);
+
   return (
     <>
       <p className="mb-6 text-sm text-muted-foreground">
@@ -39,6 +45,7 @@ export default async function AccountSettingsPage(props: {
         email={session.user.email ?? ""}
         hasPassword={hasPassword}
         promptEnroll2fa={promptEnroll}
+        refund={refund}
       />
     </>
   );

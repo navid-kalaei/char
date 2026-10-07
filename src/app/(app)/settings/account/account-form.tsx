@@ -9,6 +9,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
+import {
+  REFUND_FLOOR_MICRO,
+  REFUND_REQUESTED_HEADER,
+  REFUND_WINDOW_DAYS,
+  type RefundSplit,
+} from "@/lib/billing/refund-policy";
+import { assertNever } from "@/lib/utils";
 import { TwoFactorSection } from "./two-factor-section";
 
 /**
@@ -19,8 +27,12 @@ import { TwoFactorSection } from "./two-factor-section";
  *  - sessions          → list through our own `ACCOUNT_SESSIONS_API` (Better
  *                        Auth's list is fresh-gated and 403'd after a day,
  *                        VT-118); revoke through Better Auth, still fresh-gated
- *  - delete account    → type-to-confirm + password; the server hook removes
- *                        the auth rows, data/users/<id> dir, and ST account
+ *  - delete account    → type-to-confirm + password; the server hook retires
+ *                        everything outside the auth DB (account-cleanup.ts).
+ *                        The dialog states the wallet split FIRST (a user who
+ *                        deletes with money on the table has been told) and a
+ *                        ticked "refund me" rides to the hook as a header —
+ *                        refunds are handled by a person (billing-open-gaps §B4)
  */
 
 const DELETE_PHRASE = "delete my account";
@@ -52,6 +64,78 @@ function Section({
   );
 }
 
+/** Money-standard two decimals — a balance line is never sub-cent. */
+const usd = (micro: number) => `$${(micro / MICRO_PER_USD).toFixed(2)}`;
+
+/** Why nothing is auto-refundable, in one sentence; null = no money line. */
+function refundLimit(r: RefundSplit): string | null {
+  switch (r.reason) {
+    case "refundable":
+    case "zero":
+      return null;
+    case "bonus_only":
+      return "Bonus credit and comps aren’t refundable, so nothing is sent back.";
+    case "below_floor":
+      return `Refunds start at ${usd(REFUND_FLOOR_MICRO)} (the card network keeps its fee), so this one is too small to send back.`;
+    case "outside_window":
+      return `Your top-ups are older than ${REFUND_WINDOW_DAYS} days, which is past the card network’s refund window.`;
+    case "crypto_only":
+      return "Crypto top-ups are refunded by hand — reply to the deletion receipt and we’ll sort it out.";
+    default:
+      return assertNever(r.reason);
+  }
+}
+
+/**
+ * The money part of the delete dialog. A failed read is its OWN state: it says
+ * so and never disables the delete (the server re-reads at deletion and the
+ * receipt says how to ask). Zero balance renders nothing.
+ */
+function RefundNotice({
+  refund,
+  requested,
+  onChange,
+}: {
+  refund: RefundSplit | null;
+  requested: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  if (refund === null) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        Couldn’t load your balance. Purchased credit can still be refunded — reply to the
+        deletion receipt email.
+      </p>
+    );
+  }
+  if (refund.reason === "zero") return null;
+  // Everything that isn't refundable purchased money (promo, comps, money
+  // already sent back) reads as one figure — the user sees two numbers that add up.
+  const split = `${usd(refund.availableMicro)} left — ${usd(refund.purchasedMicro)} purchased, ${usd(refund.availableMicro - refund.purchasedMicro)} bonus or comped.`;
+  const limit = refundLimit(refund);
+  return (
+    <div className="space-y-2 rounded-lg border bg-muted/40 p-3 text-sm">
+      <p className="text-foreground">{split}</p>
+      {limit ? (
+        <p className="text-muted-foreground">{limit}</p>
+      ) : (
+        <label className="flex items-start gap-2">
+          <input
+            type="checkbox"
+            checked={requested}
+            onChange={(e) => onChange(e.target.checked)}
+            className="mt-0.5 h-4 w-4 rounded border-input bg-background accent-primary"
+          />
+          <span>
+            Refund {usd(refund.refundableMicro)} to my original payment method. A person
+            handles it; bonus credit isn’t included.
+          </span>
+        </label>
+      )}
+    </div>
+  );
+}
+
 function fmtDate(value: string | Date): string {
   const d = value instanceof Date ? value : new Date(value);
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleString();
@@ -72,10 +156,14 @@ export function AccountForm({
   email,
   hasPassword,
   promptEnroll2fa = false,
+  refund,
 }: {
   email: string;
   hasPassword: boolean;
   promptEnroll2fa?: boolean;
+  /** The wallet split the delete dialog shows; null = couldn't be read (its
+   *  own state, never "nothing to refund" — hygiene rule 13). */
+  refund: RefundSplit | null;
 }) {
   const { data: current } = useSession();
   const currentToken = current?.session?.token ?? null;
@@ -155,6 +243,9 @@ export function AccountForm({
   const [deletePassword, setDeletePassword] = React.useState("");
   const [deleteBusy, setDeleteBusy] = React.useState(false);
   const [deleteError, setDeleteError] = React.useState<string | null>(null);
+  const refundable = refund?.reason === "refundable";
+  // Default ON: the policy is refund-to-source unless the user opts out.
+  const [refundRequested, setRefundRequested] = React.useState(refundable);
 
   function closeDelete() {
     if (deleteBusy) return;
@@ -162,6 +253,7 @@ export function AccountForm({
     setDeletePhrase("");
     setDeletePassword("");
     setDeleteError(null);
+    setRefundRequested(refundable);
   }
 
   async function onDelete() {
@@ -175,7 +267,14 @@ export function AccountForm({
       return;
     }
     setDeleteBusy(true);
-    const res = await authClient.deleteUser({ password: deletePassword });
+    // The choice rides as a header: Better Auth's body schema drops unknown
+    // keys, and the afterDelete hook reads the request. Absent = not requested.
+    const res = await authClient.deleteUser({
+      password: deletePassword,
+      ...(refundable && refundRequested
+        ? { fetchOptions: { headers: { [REFUND_REQUESTED_HEADER]: "1" } } }
+        : {}),
+    });
     if (res.error) {
       setDeleteBusy(false);
       setDeleteError(res.error.message ?? "Could not delete account.");
@@ -329,6 +428,7 @@ export function AccountForm({
         onCancel={closeDelete}
       >
         <div className="space-y-3">
+          <RefundNotice refund={refund} requested={refundRequested} onChange={setRefundRequested} />
           <div className="space-y-1.5">
             <Label htmlFor="delete-phrase">
               Type <span className="font-mono font-semibold">{DELETE_PHRASE}</span> to confirm
