@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Search, X } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { blurOnEnter, cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
@@ -226,6 +226,7 @@ export function UsageTable(props: UsageTableProps) {
             placeholder="Search model, provider, character…"
             aria-label="Search usage"
             enterKeyHint="search"
+            onKeyDown={blurOnEnter}
             autoComplete="off"
             spellCheck={false}
             className="pl-9 pr-8"

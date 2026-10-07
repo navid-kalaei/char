@@ -2,7 +2,7 @@ import * as React from "react";
 import { Search, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { cn } from "@/lib/utils";
+import { blurOnEnter, cn } from "@/lib/utils";
 
 /**
  * The search + sort + time bar shared by every list page that has one —
@@ -52,6 +52,7 @@ export function SearchField({
       <Input
         type="search"
         enterKeyHint="search"
+        onKeyDown={blurOnEnter}
         autoComplete="off"
         spellCheck={false}
         {...inputProps}

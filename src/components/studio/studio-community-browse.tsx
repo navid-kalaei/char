@@ -21,7 +21,7 @@ import { hasTagKey, popularTags } from "@/lib/community/tags";
 import { tagKey } from "@/lib/community/types";
 import { Modal, MODAL_SEARCH } from "@/components/ui/modal";
 import { StudioTile } from "@/components/studio/studio-tile";
-import { cn } from "@/lib/utils";
+import { blurOnEnter, cn } from "@/lib/utils";
 import { communityMeta } from "@/components/studio/studio-finder-rows";
 import type { StudioCommunityCharacter } from "@/lib/studio/studio-schema";
 import { characterCloneApi } from "@/lib/api-urls";
@@ -169,6 +169,7 @@ function BrowseBody({
             placeholder="Search community characters…"
             aria-label="Search community characters"
             enterKeyHint="search"
+            onKeyDown={blurOnEnter}
             autoComplete="off"
             spellCheck={false}
             // The dialog chrome lands initial focus here (auto-focused search).

@@ -1,3 +1,4 @@
+import type { KeyboardEvent } from "react";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 
@@ -89,3 +90,12 @@ export function compactCount(n: number): string {
  * neighbour overlap — separate those controls instead.
  */
 export const TOUCH_ZONE = "touch-zone";
+
+/**
+ * `onKeyDown` for a live-filter search box (the list filters as you type, so
+ * Enter has nothing to submit). Blurring on Enter lets the phone's Search key
+ * dismiss the soft keyboard instead of leaving it up over the results.
+ */
+export function blurOnEnter(e: KeyboardEvent<HTMLInputElement>) {
+  if (e.key === "Enter") e.currentTarget.blur();
+}

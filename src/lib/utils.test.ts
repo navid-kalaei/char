@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sweepMap } from "@/lib/utils";
+import { blurOnEnter, sweepMap } from "@/lib/utils";
 
 describe("sweepMap", () => {
   it("no-ops while the map is at or under maxSize", () => {
@@ -40,5 +40,16 @@ describe("sweepMap", () => {
     ]);
     sweepMap(map, 1, (s) => !s.timer && now - s.last > windowMs);
     expect([...map.keys()]).toEqual(["expired-with-timer", "recent"]);
+  });
+});
+
+describe("blurOnEnter", () => {
+  it("blurs the field on Enter only", () => {
+    const calls: string[] = [];
+    const ev = (key: string) =>
+      ({ key, currentTarget: { blur: () => calls.push(key) } }) as unknown as Parameters<typeof blurOnEnter>[0];
+    blurOnEnter(ev("a"));
+    blurOnEnter(ev("Enter"));
+    expect(calls).toEqual(["Enter"]);
   });
 });

@@ -4,6 +4,7 @@ import * as React from "react";
 import { Search, Shuffle, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { blurOnEnter } from "@/lib/utils";
 import { Select } from "@/components/ui/select";
 import { DISCOVER_SORTS, sortLabel, type SortKey } from "@/lib/discover/discover-rank";
 
@@ -56,6 +57,7 @@ export function DiscoverToolbar({
             }
             aria-label="Search characters"
             enterKeyHint="search"
+            onKeyDown={blurOnEnter}
             autoComplete="off"
             spellCheck={false}
             data-attr="discover:search"
