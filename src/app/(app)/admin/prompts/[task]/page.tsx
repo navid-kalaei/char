@@ -2,7 +2,7 @@ import { Page, PageTitle } from "@/components/page";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireAdmin } from "@/lib/auth/current-user";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { llmTaskSchema } from "@/lib/prompts/tasks";
 import { getPromptDetailView, catalogModelChoices } from "@/lib/prompts/admin-prompts";
 import { PromptDetailView } from "./prompt-detail-view";
@@ -29,11 +29,7 @@ export default async function AdminPromptDetailPage({
   return (
     <Page>
       <div className="mb-6">
-        <Link href="/admin/prompts">
-          <Button variant="ghost" size="sm">
-            ← Prompts
-          </Button>
-        </Link>
+        <Link href="/admin/prompts" className={buttonVariants({ variant: "ghost", size: "sm" })}>← Prompts</Link>
       </div>
       <header className="mb-8 space-y-1">
         <PageTitle>{task}</PageTitle>

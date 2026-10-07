@@ -6,7 +6,7 @@ import { listPersonas } from "@/lib/personas/personas";
 import { livePublishedBySource } from "@/lib/community/published-personas";
 import { upstreamOffersFor } from "@/lib/community/persona-copies";
 import { personaUrl } from "@/lib/community/urls";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { PersonaListActions } from "./persona-list-actions";
@@ -35,9 +35,7 @@ export default async function PersonasPage() {
           </>
         }
         action={
-          <Link href="/personas/new">
-            <Button>+ New persona</Button>
-          </Link>
+          <Link href="/personas/new" className={buttonVariants()}>+ New persona</Link>
         }
       />
 
@@ -46,9 +44,7 @@ export default async function PersonasPage() {
           <p className="mb-4 text-muted-foreground">
             No personas yet. Create one and it'll be used as your identity in every chat.
           </p>
-          <Link href="/personas/new">
-            <Button>+ Create your first persona</Button>
-          </Link>
+          <Link href="/personas/new" className={buttonVariants()}>+ Create your first persona</Link>
         </div>
       ) : (
         <ul className="space-y-4">

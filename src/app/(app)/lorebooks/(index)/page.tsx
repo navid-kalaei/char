@@ -5,7 +5,7 @@ import { requireUserId } from "@/lib/auth/current-user";
 import { listLorebooks, type Lorebook } from "@/lib/lorebooks/lorebooks";
 import { listCharacters } from "@/lib/characters/characters";
 import { listPersonas } from "@/lib/personas/personas";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { LorebookBindingPaths } from "@/components/lorebook-binding-paths";
 import { LorebookListActions } from "./list-actions";
@@ -52,9 +52,7 @@ export default async function LorebooksPage() {
           </>
         }
         action={
-          <Link href="/lorebooks/new">
-            <Button>+ New lore book</Button>
-          </Link>
+          <Link href="/lorebooks/new" className={buttonVariants()}>+ New lore book</Link>
         }
       />
 
@@ -66,9 +64,7 @@ export default async function LorebooksPage() {
             No lore books yet. The easiest way to start is from a character — open one and attach
             lore there. You can also create a standalone book here.
           </p>
-          <Link href="/lorebooks/new">
-            <Button>+ Create a lore book</Button>
-          </Link>
+          <Link href="/lorebooks/new" className={buttonVariants()}>+ Create a lore book</Link>
         </div>
       ) : (
         <ul className="space-y-4">

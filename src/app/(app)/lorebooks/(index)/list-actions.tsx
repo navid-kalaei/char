@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { apiSend } from "@/lib/api-client";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { lorebookEditorUrl } from "@/lib/app-urls";
 import { lorebookApi } from "@/lib/api-urls";
@@ -29,11 +29,7 @@ export function LorebookListActions({
 
   return (
     <div className="flex gap-2">
-      <Link href={lorebookEditorUrl(lorebookRef)}>
-        <Button variant="outline" size="sm">
-          Open
-        </Button>
-      </Link>
+      <Link href={lorebookEditorUrl(lorebookRef)} className={buttonVariants({ variant: "outline", size: "sm" })}>Open</Link>
       <Button
         variant="ghost"
         size="sm"

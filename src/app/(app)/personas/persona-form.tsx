@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { ApiError, apiSend } from "@/lib/api-client";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -279,11 +279,7 @@ export function PersonaForm({ persona, isDefault, published, publisher }: Person
       ) : null}
 
       <div className="flex items-center justify-end gap-3">
-        <Link href="/personas">
-          <Button type="button" variant="ghost">
-            Cancel
-          </Button>
-        </Link>
+        <Link href="/personas" className={buttonVariants({ variant: "ghost" })}>Cancel</Link>
         <Button type="submit" disabled={submitting}>
           {submitting ? "Saving…" : isEdit ? "Save changes" : "Create persona"}
         </Button>

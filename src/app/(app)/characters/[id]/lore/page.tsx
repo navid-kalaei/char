@@ -6,7 +6,7 @@ import { resolveLineageRef } from "@/lib/characters/character-store";
 import { characterEditorUrl } from "@/lib/app-urls";
 import { getCharacterById, characterToCardInput } from "@/lib/characters/characters";
 import { characterLoreView } from "@/lib/lorebooks/lorebooks";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { CharacterLoreSection } from "../CharacterLoreSection";
 
 export const dynamic = "force-dynamic";
@@ -39,11 +39,7 @@ export default async function CharacterLorePage(props: {
   return (
     <Page width="form">
       <div className="mb-6">
-        <Link href={characterEditorUrl(resolved.shortId)}>
-          <Button variant="ghost" size="sm">
-            ← Back to {character.name}
-          </Button>
-        </Link>
+        <Link href={characterEditorUrl(resolved.shortId)} className={buttonVariants({ variant: "ghost", size: "sm" })}>← Back to {character.name}</Link>
       </div>
       <header className="mb-8 space-y-1">
         <PageTitle>Lore</PageTitle>

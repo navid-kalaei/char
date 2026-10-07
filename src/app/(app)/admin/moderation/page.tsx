@@ -1,7 +1,7 @@
 import { Page } from "@/components/page";
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth/current-user";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { formatRelativeTime } from "@/lib/relative-time";
 import {
   QUEUE_LIMIT,
@@ -302,16 +302,8 @@ function QueueEmpty({
           : `No resolved${scope} items. Decisions appear here once a report has been dismissed, removed or answered by a ban.`}
       </p>
       <div className="mt-4 flex flex-wrap justify-center gap-2">
-        <Link href={`/admin/moderation?status=${status === "open" ? "resolved" : "open"}`}>
-          <Button variant="outline" size="sm">
-            {status === "open" ? "View resolved" : "View open"}
-          </Button>
-        </Link>
-        <Link href="/admin/moderation/audit">
-          <Button variant="outline" size="sm">
-            Audit log
-          </Button>
-        </Link>
+        <Link href={`/admin/moderation?status=${status === "open" ? "resolved" : "open"}`} className={buttonVariants({ variant: "outline", size: "sm" })}>{status === "open" ? "View resolved" : "View open"}</Link>
+        <Link href="/admin/moderation/audit" className={buttonVariants({ variant: "outline", size: "sm" })}>Audit log</Link>
       </div>
     </div>
   );

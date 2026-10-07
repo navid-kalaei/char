@@ -26,7 +26,7 @@ import {
   type Timeframe,
 } from "@/lib/timeframe";
 import { firstValue, type RawSearchParams } from "@/lib/url-params";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { ListPageHeader } from "@/components/list-page-header";
 import { PublicShell } from "@/components/public-shell";
 import { StoriesToolbar } from "@/components/community/stories-toolbar";
@@ -197,9 +197,7 @@ export default async function StoriesPage(props: PageProps) {
              "New lore book") — so users learn one place to look. Logged-out
              visitors ride the proxy's /login?next= bounce. */
           action={
-            <Link href={CHATS_PATH} data-attr="stories:publish">
-              <Button>Publish yours</Button>
-            </Link>
+            <Link href={CHATS_PATH} data-attr="stories:publish" className={buttonVariants()}>Publish yours</Link>
           }
         />
 
@@ -213,16 +211,12 @@ export default async function StoriesPage(props: PageProps) {
                   {q ? `No stories match “${q}”` : "No stories in that time range"}
                   {q && time !== DEFAULT_TIMEFRAME ? " in that time range" : ""}.
                 </p>
-                <Link href={storiesIndexUrl({ sort })}>
-                  <Button variant="outline">Clear filters</Button>
-                </Link>
+                <Link href={storiesIndexUrl({ sort })} className={buttonVariants({ variant: "outline" })}>Clear filters</Link>
               </div>
             ) : (
               <div className="rounded-xl border border-dashed bg-card/40 p-10 text-center text-muted-foreground">
                 <p className="mb-4">No stories yet — publish a chat from your history to be first.</p>
-                <Link href="/">
-                  <Button>Browse characters</Button>
-                </Link>
+                <Link href="/" className={buttonVariants()}>Browse characters</Link>
               </div>
             )
           ) : (

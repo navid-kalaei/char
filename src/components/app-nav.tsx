@@ -33,14 +33,14 @@ import { usePendingPath } from "@/lib/hooks/nav-progress";
 import { PageTransition } from "@/components/page-transition";
 import { withParam } from "@/lib/url-params";
 import { FAVORITES_PATH, GALLERY_PATH, INBOX_PATH, STORIES_PATH } from "@/lib/community/urls";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { BottomSheet, DrawerHandle } from "@/components/ui/drawer";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { BrandMark, DiscordIcon } from "@/components/brand-icons";
 import { SocialIconLink } from "@/components/social-links";
 import { MyImagesRow, useNavImages, YourLatestCard } from "@/components/nav-images";
 import { useWalletBalance, WalletRow } from "@/components/nav-wallet";
-import { cn, initialsFrom } from "@/lib/utils";
+import { cn, initialsFrom, TOUCH_ZONE } from "@/lib/utils";
 import {
   BILLING_PATH,
   CHARACTERS_PATH,
@@ -893,14 +893,8 @@ export function AppNav({
           </Link>
         ) : (
           <div className="mt-2 flex w-full flex-col gap-1.5">
-            <Link href={authHref("/signup")} data-attr="nav:create-account">
-              <Button className="w-full">Create account</Button>
-            </Link>
-            <Link href={authHref("/login")} data-attr="nav:sign-in">
-              <Button variant="ghost" className="w-full">
-                Sign in
-              </Button>
-            </Link>
+            <Link href={authHref("/signup")} data-attr="nav:create-account" className={cn(buttonVariants(), "w-full")}>Create account</Link>
+            <Link href={authHref("/login")} data-attr="nav:sign-in" className={cn(buttonVariants({ variant: "ghost" }), "w-full")}>Sign in</Link>
           </div>
         )
       ) : (
@@ -1046,11 +1040,7 @@ export function AppNav({
             // links onward to signup); the sheet carries the full pair.
             // Quiet, like desktop's (the page's own CTA carries the accent). The
             // 44px touch target lives on the LINK, not the visible button.
-            <Link href={authHref("/login")} data-attr="nav:sign-in" className="flex h-11 items-center">
-              <Button size="sm" variant="outline">
-                Sign in
-              </Button>
-            </Link>
+            <Link href={authHref("/login")} data-attr="nav:sign-in" className={cn(buttonVariants({ variant: "outline", size: "sm" }), TOUCH_ZONE)}>Sign in</Link>
           ) : (
           <div className="flex items-center gap-1.5">
           {/* Wireframe §3a: the bell sits top-right of the mobile header, since

@@ -16,7 +16,7 @@
 
 import { useCallback, useState } from "react";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
@@ -416,11 +416,7 @@ export function AvatarGenerationModal({
                     : "No images of this subject yet — generate the first one."}
                 </p>
                 {pickOnly ? (
-                  <Link href={CHARACTERS_PATH}>
-                    <Button type="button" className="min-h-11">
-                      Go to my characters
-                    </Button>
-                  </Link>
+                  <Link href={CHARACTERS_PATH} className={cn(buttonVariants(), "min-h-11")}>Go to my characters</Link>
                 ) : null}
               </div>
             ) : (

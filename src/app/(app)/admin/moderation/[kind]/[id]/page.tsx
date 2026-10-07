@@ -2,7 +2,7 @@ import { Page } from "@/components/page";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireAdmin } from "@/lib/auth/current-user";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { formatRelativeTime } from "@/lib/relative-time";
 import {
   cascadePreview,
@@ -120,11 +120,7 @@ export default async function ModerationItemPage({
               item #{item.targetId}
             </span>
             {liveHref ? (
-              <Link href={liveHref} target="_blank" rel="noreferrer">
-                <Button variant="outline" size="sm">
-                  View live page ↗
-                </Button>
-              </Link>
+              <Link href={liveHref} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline", size: "sm" })}>View live page ↗</Link>
             ) : (
               <span className="font-mono text-[10.5px] text-muted-foreground">
                 no reachable public page
@@ -133,10 +129,10 @@ export default async function ModerationItemPage({
           </div>
         </div>
 
-        <div className="grid grid-cols-[minmax(0,1fr)_392px]">
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_392px]">
           {/* Left — the content, as close to what the public sees as an admin
               tool can get without re-implementing seven public surfaces. */}
-          <section className="border-r p-5">
+          <section className="border-b p-5 lg:border-r lg:border-b-0">
             <ColHead>Content as users see it</ColHead>
             <div className="mt-2.5 overflow-hidden rounded-xl border bg-card">
               <div className="flex gap-3.5 p-4">
@@ -223,7 +219,7 @@ export default async function ModerationItemPage({
               <ColHead>Author</ColHead>
               {item.author && authorLabel ? (
                 <>
-                  <div className="mt-2.5 flex items-center gap-3">
+                  <div className="mt-2.5 flex flex-wrap items-center gap-3">
                     {item.author.avatarUrl ? (
                       /* eslint-disable-next-line @next/next/no-img-element --
                          admin-only 40px avatar over the /img/[hash] route; same
@@ -246,18 +242,13 @@ export default async function ModerationItemPage({
                         {authorHistory.length === 1 ? "" : "s"}
                       </p>
                     </div>
-                    {item.author.handle ? (
-                      <Link href={profileUrl(item.author.handle)} target="_blank" rel="noreferrer">
-                        <Button variant="ghost" size="sm">
-                          Profile ↗
-                        </Button>
-                      </Link>
-                    ) : null}
-                    <Link href={adminUserUrl(item.author.userRef)}>
-                      <Button variant="ghost" size="sm">
-                        Record →
-                      </Button>
-                    </Link>
+                    {/* On a phone the pair takes its own row; the name keeps its width. */}
+                    <span className="flex gap-1 max-sm:basis-full">
+                      {item.author.handle ? (
+                        <Link href={profileUrl(item.author.handle)} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "ghost", size: "sm" })}>Profile ↗</Link>
+                      ) : null}
+                      <Link href={adminUserUrl(item.author.userRef)} className={buttonVariants({ variant: "ghost", size: "sm" })}>Record →</Link>
+                    </span>
                   </div>
 
                   <HistoryCard
@@ -337,11 +328,7 @@ function NotInQueue({ kind, id }: { kind?: string; id?: string }) {
             </p>
           ) : null}
           <div className="mt-4">
-            <Link href="/admin/moderation">
-              <Button variant="outline" size="sm">
-                Back to the queue
-              </Button>
-            </Link>
+            <Link href="/admin/moderation" className={buttonVariants({ variant: "outline", size: "sm" })}>Back to the queue</Link>
           </div>
         </div>
       </div>

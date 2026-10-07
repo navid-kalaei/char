@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { modelDetail, rangeDays } from "@/lib/analytics/admin-analytics";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { Card, StatCard, BarList, LineChart, fillDailySeries, TopUsersTable, fmtNum, fmtUsd } from "../../charts";
 import { RANGES, rangeFromKey, firstParam, qs } from "../../ui";
 
@@ -28,9 +28,7 @@ export default async function ModelDetailPage(
   return (
     <Page>
       <div className="mb-6">
-        <Link href={qs("/admin/analytics/models", { range: rangeKey })}>
-          <Button variant="ghost" size="sm">← All models</Button>
-        </Link>
+        <Link href={qs("/admin/analytics/models", { range: rangeKey })} className={buttonVariants({ variant: "ghost", size: "sm" })}>← All models</Link>
       </div>
       <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <h1 className="truncate text-2xl font-semibold tracking-tight">{d.model}</h1>

@@ -17,7 +17,7 @@ import { chatUrl } from "@/lib/app-urls";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Wand2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { apiSend } from "@/lib/api-client";
 import {
@@ -379,11 +379,7 @@ function CreatedScreen({
         </p>
       ) : null}
       <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
-        <Link href={chatUrl(created.ref)}>
-          <Button type="button" size="lg">
-            Start chatting
-          </Button>
-        </Link>
+        <Link href={chatUrl(created.ref)} className={buttonVariants({ size: "lg" })}>Start chatting</Link>
         <Button type="button" variant="outline" size="lg" onClick={onAnother}>
           Create another
         </Button>

@@ -2,7 +2,7 @@ import { Page } from "@/components/page";
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { modelList, type ModelListRow } from "@/lib/analytics/admin-analytics";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { fmtNum, fmtUsd } from "../charts";
 import { RANGES, rangeFromKey, firstParam, qs, RangeSelector, AnalyticsTable, type Column } from "../ui";
 
@@ -41,9 +41,7 @@ export default async function ModelsListPage(
   return (
     <Page>
       <div className="mb-6">
-        <Link href={qs("/admin/analytics", { tab: "models", range: rangeKey })}>
-          <Button variant="ghost" size="sm">← Analytics</Button>
-        </Link>
+        <Link href={qs("/admin/analytics", { tab: "models", range: rangeKey })} className={buttonVariants({ variant: "ghost", size: "sm" })}>← Analytics</Link>
       </div>
       <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>

@@ -14,7 +14,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { COMMENT_BODY_MAX, CommentCreatedSchema } from "@/lib/community/validators";
@@ -89,11 +89,9 @@ export function CommentComposer({
         />
         <Link
           href={`/login${returnTo ? `?next=${encodeURIComponent(returnTo)}` : ""}`}
-          className="shrink-0"
+          className={cn(buttonVariants({ size: "sm" }), "shrink-0 min-h-11")}
         >
-          <Button type="button" size="sm" className="min-h-11">
-            Sign in
-          </Button>
+          Sign in
         </Link>
       </div>
     );

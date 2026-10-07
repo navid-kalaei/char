@@ -14,7 +14,7 @@ import { plainExcerpt } from "@/lib/community/excerpt";
 import { livePublishedChatsBySource } from "@/lib/community/published-chats";
 import { getStoryReactionCountMap } from "@/lib/community/reactions";
 import { publishedChatUrl } from "@/lib/community/urls";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { DiscordNudge } from "@/components/discord-nudge";
 import { ListPageHeader } from "@/components/list-page-header";
 import type { ChatRow } from "./chat-list-row";
@@ -119,9 +119,7 @@ function EmptyState() {
   return (
     <div className="rounded-xl border border-dashed bg-card/40 p-10 text-center text-muted-foreground">
       <p className="mb-4">No chats yet — pick a character to start one.</p>
-      <Link href="/">
-        <Button>Browse characters</Button>
-      </Link>
+      <Link href="/" className={buttonVariants()}>Browse characters</Link>
       <DiscordNudge context="empty_state" className="mx-auto mt-6 max-w-md" />
     </div>
   );

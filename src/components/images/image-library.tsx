@@ -12,7 +12,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronRight, CornerUpLeft, MessageCircle } from "lucide-react";
 import { ReactionCount } from "@/components/community/reaction-count";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
@@ -124,11 +124,7 @@ export function ImageLibraryEmpty({
         ) : null}
         . Prompts are written for you from the card.
       </p>
-      <Link href={studioHref}>
-        <Button type="button" className="min-h-11">
-          Open the studio
-        </Button>
-      </Link>
+      <Link href={studioHref} className={cn(buttonVariants(), "min-h-11")}>Open the studio</Link>
     </div>
   );
 }
@@ -179,11 +175,7 @@ export function CharacterImageLibrary({
       <div className="flex flex-wrap items-center gap-2.5 border-b px-5 py-3.5">
         <h2 className="text-sm font-bold">Images</h2>
         <span className="text-xs text-muted-foreground">Private · only you</span>
-        <Link href={studioHref} className="ml-auto">
-          <Button type="button" variant="outline" size="sm" className="min-h-9 pointer-coarse:min-h-11">
-            Open studio
-          </Button>
-        </Link>
+        <Link href={studioHref} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "ml-auto", "min-h-9 pointer-coarse:min-h-11")}>Open studio</Link>
       </div>
 
       <div className="px-5 py-4">
@@ -349,11 +341,7 @@ export function ImageViewer({
         ) : null}
         <div className="flex flex-wrap items-center gap-2">
           {reusePromptHref && image.prompt ? (
-            <Link href={reusePromptHref(image)} className="max-sm:w-full">
-              <Button type="button" className="min-h-11 max-sm:w-full">
-                Reuse this prompt
-              </Button>
-            </Link>
+            <Link href={reusePromptHref(image)} className={cn(buttonVariants(), "max-sm:w-full", "min-h-11 max-sm:w-full")}>Reuse this prompt</Link>
           ) : null}
           {onSetAsAvatar ? (
             <Button

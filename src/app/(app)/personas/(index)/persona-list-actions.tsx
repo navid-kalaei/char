@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { apiSend } from "@/lib/api-client";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { personaEditorUrl } from "@/lib/app-urls";
 import { PERSONA_ACTIVE_API, personaApi } from "@/lib/api-urls";
@@ -45,11 +45,7 @@ export function PersonaListActions({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap gap-2">
-        <Link href={personaEditorUrl(personaRef)}>
-          <Button variant="outline" size="sm">
-            Edit
-          </Button>
-        </Link>
+        <Link href={personaEditorUrl(personaRef)} className={buttonVariants({ variant: "outline", size: "sm" })}>Edit</Link>
         {!isActive ? (
           <Button
             variant="secondary"

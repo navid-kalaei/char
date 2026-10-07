@@ -8,7 +8,7 @@ import { useIsClient } from "usehooks-ts";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowRight, Check, Info, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { FadeInImage } from "@/components/fade-in-image";
 import { TagChip } from "@/components/community/tag-chip";
@@ -237,11 +237,9 @@ export function CharacterPeekButton({ peek, label, className }: Props) {
                         {copying ? "Copying…" : "Make a copy to edit"}
                       </Button>
                     )}
-                    <Link href={peek.href}>
-                      <Button className="gap-1.5">
+                    <Link href={peek.href} className={cn(buttonVariants(), "gap-1.5")}>
                         {peek.saved ? "Continue chatting" : "Start chatting"}
                         <ArrowRight className="h-4 w-4" />
-                      </Button>
                     </Link>
                   </div>
                 </footer>

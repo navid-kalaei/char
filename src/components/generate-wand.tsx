@@ -23,7 +23,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Wand2, Loader2, RefreshCw, X } from "lucide-react";
 import { IconButton } from "@/components/ui/icon-button";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
@@ -487,11 +487,7 @@ export function useGenerateWand({
           <span className="flex-1">
             You’re out of credit. Add funds to keep generating.
           </span>
-          <Link href="/settings/billing">
-            <Button type="button" size="sm">
-              Top up
-            </Button>
-          </Link>
+          <Link href="/settings/billing" className={buttonVariants({ size: "sm" })}>Top up</Link>
           <Button type="button" variant="ghost" size="sm" onClick={reset}>
             Dismiss
           </Button>

@@ -12,7 +12,8 @@
 import * as React from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { filterChipClass } from "@/components/community/filter-chip";
 import { imageListKey, ImageGridView } from "@/components/images/image-library";
 import { MarkImagesSeen } from "@/components/images/mark-images-seen";
@@ -172,11 +173,7 @@ export function MyImages() {
           Images you generate for your characters and personas collect here. Open a character and
           use ✨ Image in the chat bar, or the studio.
         </p>
-        <Link href={CHARACTERS_PATH} className="mt-1">
-          <Button type="button" size="sm">
-            Pick a character
-          </Button>
-        </Link>
+        <Link href={CHARACTERS_PATH} className={cn(buttonVariants({ size: "sm" }), "mt-1")}>Pick a character</Link>
       </div>
     );
   }

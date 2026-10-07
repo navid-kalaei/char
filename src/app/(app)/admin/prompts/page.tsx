@@ -1,7 +1,7 @@
 import { Page, PageTitle } from "@/components/page";
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth/current-user";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { getPromptsListView } from "@/lib/prompts/admin-prompts";
@@ -22,11 +22,7 @@ export default async function AdminPromptsPage() {
       <header className="mb-8 space-y-1">
         <div className="flex items-center justify-between">
           <PageTitle>Prompts</PageTitle>
-          <Link href="/admin/prompts/flows">
-            <Button variant="outline" size="sm">
-              Flow playground →
-            </Button>
-          </Link>
+          <Link href="/admin/prompts/flows" className={buttonVariants({ variant: "outline", size: "sm" })}>Flow playground →</Link>
         </div>
         <p className="text-sm text-muted-foreground">
           Managed LLM task prompts — edit, version, and roll back live, no deploy.
@@ -92,11 +88,7 @@ export default async function AdminPromptsPage() {
                     {r.lastEditedAt ? formatRelativeTime(new Date(r.lastEditedAt).getTime()) : "—"}
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <Link href={`/admin/prompts/${r.task}`}>
-                      <Button variant="ghost" size="sm">
-                        Manage →
-                      </Button>
-                    </Link>
+                    <Link href={`/admin/prompts/${r.task}`} className={buttonVariants({ variant: "ghost", size: "sm" })}>Manage →</Link>
                   </td>
                 </tr>
               ))}

@@ -30,7 +30,8 @@ import { CastAvatars } from "@/components/creator/cast-avatars";
 import { CharacterActions } from "@/components/character-actions";
 import { CharacterPeekButton } from "@/components/discover/character-peek";
 import { buildCharacterPeek } from "@/components/discover/peek-data";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { DiscordNudge } from "@/components/discord-nudge";
 
 export const dynamic = "force-dynamic";
@@ -270,19 +271,15 @@ export default async function CharactersPage(props: {
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
           {archivedCount > 0 ? (
-            <Link href={ARCHIVED_PATH}>
-              <Button variant="outline" size="sm">
+            <Link href={ARCHIVED_PATH} className={buttonVariants({ variant: "outline", size: "sm" })}>
                 <Archive className="mr-1.5 h-4 w-4" />
                 Archived ({archivedCount})
-              </Button>
             </Link>
           ) : null}
           {/* Desktop only: below lg the tab bar's centre "+" is the create door
               (as on Discover), and beside the title it squeezed the summary
               into four short lines on a phone. */}
-          <Link href={IDEA_NEW_PATH} className="hidden lg:block">
-            <Button size="sm">+ Create a character</Button>
-          </Link>
+          <Link href={IDEA_NEW_PATH} className={cn(buttonVariants({ size: "sm" }), "hidden lg:inline-flex")}>+ Create a character</Link>
         </div>
       </header>
 
@@ -293,15 +290,9 @@ export default async function CharactersPage(props: {
             from Discover.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3">
-            <Link href={IDEA_NEW_PATH}>
-              <Button>+ Create a character</Button>
-            </Link>
-            <Link href={CHAT_IMPORT_PATH}>
-              <Button variant="outline">Import a card</Button>
-            </Link>
-            <Link href="/">
-              <Button variant="ghost">Browse Discover</Button>
-            </Link>
+            <Link href={IDEA_NEW_PATH} className={buttonVariants()}>+ Create a character</Link>
+            <Link href={CHAT_IMPORT_PATH} className={buttonVariants({ variant: "outline" })}>Import a card</Link>
+            <Link href="/" className={buttonVariants({ variant: "ghost" })}>Browse Discover</Link>
           </div>
           <DiscordNudge context="empty_state" className="mx-auto mt-6 max-w-md" />
         </div>
@@ -499,9 +490,7 @@ async function ArchivedGrid({ userId }: { userId: string }) {
       {archived.length === 0 ? (
         <div className="rounded-xl border border-dashed bg-card/40 p-10 text-center">
           <p className="mb-4 text-muted-foreground">Nothing archived.</p>
-          <Link href={CHARACTERS_PATH}>
-            <Button variant="outline">Back to my characters</Button>
-          </Link>
+          <Link href={CHARACTERS_PATH} className={buttonVariants({ variant: "outline" })}>Back to my characters</Link>
         </div>
       ) : (
         // Two per row on a phone, like the main grid (M-17); Restore / Delete

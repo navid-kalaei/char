@@ -38,7 +38,8 @@ import { getResumeInfoMap } from "@/lib/chat/chats";
 import { CHARACTERS_PATH, IDEA_NEW_PATH, chatUrl } from "@/lib/app-urls";
 import { applyTemplating } from "@/lib/prompts/templating";
 import { getDiscordOnlineCount } from "@/lib/discord/discord-widget";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { PublicShell } from "@/components/public-shell";
 import { DiscordShowcase } from "@/components/discord-showcase";
 import { type DiscoverCardData } from "@/components/discover/discover-card";
@@ -461,11 +462,9 @@ export default async function Home(
           </p>
         </div>
         {/* Desktop only: below lg the tab bar's centre "+" is the create door. */}
-        <Link href={IDEA_NEW_PATH} className="hidden shrink-0 lg:block">
-          <Button>
+        <Link href={IDEA_NEW_PATH} className={cn(buttonVariants(), "hidden shrink-0 lg:inline-flex")}>
             <Plus className="mr-1.5 h-3.5 w-3.5" strokeWidth={2.4} />
             Create character
-          </Button>
         </Link>
       </div>
 
@@ -476,21 +475,13 @@ export default async function Home(
             </p>
             {userId ? (
               <div className="flex items-center justify-center gap-3">
-                <Link href={CHARACTERS_PATH}>
-                  <Button>Go to my characters</Button>
-                </Link>
-                <Link href={IDEA_NEW_PATH}>
-                  <Button variant="outline">+ Create a character</Button>
-                </Link>
+                <Link href={CHARACTERS_PATH} className={buttonVariants()}>Go to my characters</Link>
+                <Link href={IDEA_NEW_PATH} className={buttonVariants({ variant: "outline" })}>+ Create a character</Link>
               </div>
             ) : (
               <div className="flex items-center justify-center gap-3">
-                <Link href="/signup">
-                  <Button>Create an account</Button>
-                </Link>
-                <Link href="/login">
-                  <Button variant="outline">Sign in</Button>
-                </Link>
+                <Link href="/signup" className={buttonVariants()}>Create an account</Link>
+                <Link href="/login" className={buttonVariants({ variant: "outline" })}>Sign in</Link>
               </div>
             )}
           </div>

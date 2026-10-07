@@ -11,7 +11,7 @@ import { buildUserChatExport, type ExportedUser } from "@/lib/chat/chat-export";
 import { chatModelTimelines } from "@/lib/analytics/admin-analytics";
 import { ageFromBirthdate, genderLabel } from "@/lib/auth/demographics";
 import { ONLINE_WINDOW_MS } from "@/lib/auth/presence";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { AdminUserActions } from "./admin-user-actions";
 import { AdminUserDetail, type DetailTab } from "./admin-user-detail";
@@ -248,12 +248,8 @@ export default async function AdminUserPage(props: { params: Promise<{ userId: s
       </div>
 
       <div className="flex flex-wrap gap-2">
-        <Link href={`/admin/usage?user=${encodeURIComponent(user.id)}`}>
-          <Button variant="outline" size="sm">View usage →</Button>
-        </Link>
-        <Link href={adminUserChatsUrl(user.id)}>
-          <Button variant="outline" size="sm">Open chats full-screen →</Button>
-        </Link>
+        <Link href={`/admin/usage?user=${encodeURIComponent(user.id)}`} className={buttonVariants({ variant: "outline", size: "sm" })}>View usage →</Link>
+        <Link href={adminUserChatsUrl(user.id)} className={buttonVariants({ variant: "outline", size: "sm" })}>Open chats full-screen →</Link>
       </div>
 
       {user.banned && (
@@ -290,9 +286,7 @@ export default async function AdminUserPage(props: { params: Promise<{ userId: s
   return (
     <Page>
       <div className="mb-6">
-        <Link href={ADMIN_USERS_PATH}>
-          <Button variant="ghost" size="sm">← Users</Button>
-        </Link>
+        <Link href={ADMIN_USERS_PATH} className={buttonVariants({ variant: "ghost", size: "sm" })}>← Users</Link>
       </div>
 
       <header className="mb-8 flex flex-wrap items-start justify-between gap-4">

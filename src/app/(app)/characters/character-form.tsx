@@ -15,7 +15,7 @@ import Link from "next/link";
 import { AlertTriangle, Info, X } from "lucide-react";
 import { apiSend, ApiError } from "@/lib/api-client";
 import { takeCopiedToEdit } from "@/lib/copied-to-edit";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -480,11 +480,7 @@ export function EditCharacterForm({
             <span className="font-semibold">Lore — what this character knows</span>
             <span className="ml-2 text-xs text-muted-foreground">{lore.summary}</span>
           </div>
-          <Link href={lore.href}>
-            <Button variant="outline" size="sm">
-              Manage lore →
-            </Button>
-          </Link>
+          <Link href={lore.href} className={buttonVariants({ variant: "outline", size: "sm" })}>Manage lore →</Link>
         </div>
         <CharacterImageLibrary lineageRef={lineageRef} {...library} />
       </div>
@@ -524,19 +520,16 @@ export function EditCharacterForm({
         </Button>
         <div className="flex items-center justify-between gap-3">
           <span className="text-xs text-muted-foreground max-sm:hidden">{versionNote}</span>
-          <Link href={CHARACTERS_PATH}>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={(e) => {
-                if (!dirty) return;
-                e.preventDefault();
-                setConfirmingDiscard(true);
-              }}
-            >
-              Cancel
-            </Button>
+          <Link
+            href={CHARACTERS_PATH}
+            className={buttonVariants({ variant: "ghost", size: "sm" })}
+            onClick={(e) => {
+              if (!dirty) return;
+              e.preventDefault();
+              setConfirmingDiscard(true);
+            }}
+          >
+            Cancel
           </Link>
         </div>
         <ConfirmDialog

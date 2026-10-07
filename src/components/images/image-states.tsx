@@ -16,7 +16,7 @@
 // the failure moment, green = money and "you were not charged".
 
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { usdFromMicro } from "@/components/images/price";
 import { cn } from "@/lib/utils";
 
@@ -108,11 +108,7 @@ export function InsufficientBalance({
       {children}
       {/* ml-auto: when the banner wraps (phones), Top up right-aligns on its row
           instead of landing bottom-left under the floating nav avatar. */}
-      <Link href="/settings/billing" className="ml-auto shrink-0">
-        <Button type="button" size="sm" className="min-h-9 px-3.5 text-xs pointer-coarse:min-h-11">
-          Top up
-        </Button>
-      </Link>
+      <Link href="/settings/billing" className={cn(buttonVariants({ size: "sm" }), "ml-auto shrink-0", "min-h-9 px-3.5 text-xs pointer-coarse:min-h-11")}>Top up</Link>
     </div>
   );
 }
