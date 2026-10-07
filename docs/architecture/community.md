@@ -286,7 +286,14 @@ metering on the billing spine, the at-generation `explicit` flag + screen):
   `image_prompt`) and stays server-side; `user_prompt` is the words the user
   typed, the ONLY prompt the owner's library, viewer and "reuse this prompt"
   get (`GeneratedImageView.prompt`). NULL when there were none (a portrait
-  written from the card) — the viewer then shows no prompt at all. The hash column doubles as the **provenance registry** the
+  written from the card) — the viewer then shows no prompt at all. A chat
+  anchor (migration 0096): `chat_id` (FK chat, SET NULL on delete) +
+  `anchor_index` — the chat and the message index a chat-image-mode result
+  card sits under. `POST /api/images` takes it as `anchor: { chatRef,
+  afterIndex }` (chat resolved userId-scoped, else 404), the list serves it as
+  `GeneratedImageView.anchor`, and the chat page rebuilds its in-thread cards
+  from it on reload (before 0096 a card was session-only React state). NULL
+  for every other origin. The hash column doubles as the **provenance registry** the
   publish gate checks (§10).
 - **Storage (decided 2026-07-25): generated/published image bytes live in
   Cloudflare R2, NOT Postgres.** Key = content hash (dedup free); bucket
