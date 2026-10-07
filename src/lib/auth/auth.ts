@@ -12,6 +12,8 @@ import { db } from "@/db/index";
 import { user } from "@/db/schema/auth";
 import { retireDeletedUser } from "@/lib/auth/account-cleanup";
 import { sendDeletionReceipt } from "@/lib/auth/deletion-email";
+import { getRefundableSplit } from "@/lib/billing/refund-on-delete";
+import { REFUND_REQUESTED_HEADER } from "@/lib/billing/refund-policy";
 import { truthyEnv } from "@/lib/env-flags";
 import { newPublicId } from "@/lib/short-id";
 import {
@@ -257,15 +259,25 @@ export const auth = betterAuth({
     // user's chats/characters stay inspectable. See account-cleanup.ts.
     deleteUser: {
       enabled: true,
-      afterDelete: async (user) => {
-        // Retirement and the receipt are independent and both best-effort; the
-        // receipt reads the wallet by the old id (a financial record that
-        // survives deletion), so neither needs the other to have run.
+      afterDelete: async (user, request) => {
+        // The dialog's "refund to my original payment method" choice rides as
+        // a header (the body schema drops unknown keys). `request` is absent
+        // for a server-side auth.api.deleteUser — then no refund was asked for.
+        const refundRequested = request?.headers.get(REFUND_REQUESTED_HEADER) === "1";
+        // The wallet survives deletion (a financial record), so the split is a
+        // normal read by the old id; read it ONCE for the tombstone and the
+        // receipt. null = couldn't read — the tombstone says so and the alert
+        // still fires when a refund was asked for.
+        const refund = await getRefundableSplit(user.id).catch((err: unknown) => {
+          console.error("[auth] refund split unavailable for", user.id, err);
+          return null;
+        });
+        // Retirement and the receipt are independent and both best-effort.
         await Promise.all([
-          retireDeletedUser(user).catch((err) => {
+          retireDeletedUser(user, { refundRequested, refund }).catch((err) => {
             console.error("[auth] post-delete retirement failed for", user.id, err);
           }),
-          sendDeletionReceipt(user),
+          sendDeletionReceipt(user, { refundRequested, refund }),
         ]);
       },
     },

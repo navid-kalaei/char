@@ -3,7 +3,8 @@ import { writeDoc } from "@/lib/db/doc-store";
 import { deleteUserTaskRuns } from "@/lib/prompts/run-lifecycle";
 import { tombstoneAllUserContent } from "@/lib/community/removal";
 import { deleteAllSecretsForUser } from "@/lib/connection/secrets";
-import { reportError } from "@/lib/report-error";
+import { RefundSplitSchema, type RefundSplit } from "@/lib/billing/refund-policy";
+import { alertPaymentAnomaly, reportError } from "@/lib/report-error";
 
 /**
  * What happens OUTSIDE the auth DB when a user deletes their account. Better
@@ -55,17 +56,29 @@ export const DeletedAccountSchema = z.object({
    *  so it must only ever be written AFTER a fully successful erase. Optional so
    *  tombstones written before the sweep existed still validate on read. */
   contentErasedAt: z.string().nullish(),
+  /** B4 slice 1: did the user tick "refund to my original payment method" in
+   *  the delete dialog, and what the wallet looked like at that moment. Refunds
+   *  are MANUAL — the operator reads this (and the Discord alert) and refunds in
+   *  the Stripe dashboard; `charge.refunded` then claws the surviving wallet
+   *  back. Nullish so tombstones predating the field still validate. */
+  refundRequested: z.boolean().nullish(),
+  refund: RefundSplitSchema.nullish(),
 });
 
 export type DeletedAccount = z.infer<typeof DeletedAccountSchema>;
 
-export async function retireDeletedUser(user: {
-  id: string;
-  email?: string | null;
-  name?: string | null;
-}): Promise<void> {
+export async function retireDeletedUser(
+  user: {
+    id: string;
+    email?: string | null;
+    name?: string | null;
+  },
+  opts: { refundRequested?: boolean; refund?: RefundSplit | null } = {}
+): Promise<void> {
   // Tombstone: who owned this id, deleted when — an audit record that survives
   // the auth-row deletion.
+  const refundRequested = opts.refundRequested ?? false;
+  const refund = opts.refund ?? null;
   try {
     await writeDoc(
       AUDIT_TABLE,
@@ -75,11 +88,30 @@ export async function retireDeletedUser(user: {
         email: user.email ?? null,
         name: user.name ?? null,
         deletedAt: new Date().toISOString(),
+        refundRequested,
+        refund,
       },
       DeletedAccountSchema
     );
   } catch (err) {
     console.error("[account] failed to write deletion tombstone for", user.id, err);
+  }
+
+  // A refund request is a money obligation on an account nobody can log into
+  // any more, so it goes to the operator channel, not just the tombstone. Also
+  // fires when the split could not be read (refund === null): the operator must
+  // look. `refId` is REQUIRED — the alert throttle keys on it, and without it
+  // two deletions ten minutes apart share one slot and the second is dropped.
+  if (refundRequested && (refund === null || refund.refundableMicro > 0)) {
+    alertPaymentAnomaly("account-deletion-refund-requested", {
+      refId: user.id,
+      userId: user.id,
+      email: user.email ?? null,
+      stripeCustomerRef: refund?.stripeCustomerRef ?? null,
+      refundableMicro: refund?.refundableMicro ?? null,
+      availableMicro: refund?.availableMicro ?? null,
+      reason: refund?.reason ?? "split_unavailable",
+    });
   }
 
   // Community §5: "account deletion → tombstone ALL the user's published
