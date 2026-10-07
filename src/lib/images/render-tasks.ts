@@ -327,7 +327,8 @@ export async function sweepImageRenderTasks(now = nowMs()): Promise<RenderTaskSw
       const outcome = await sweepOne(row, now);
       if (outcome !== "polled") out[outcome] += 1; // `polled` already counted the lease
     } catch (err) {
-      // Left leased; the next tick retries after LEASE_MS.
+      // Left leased; the next tick retries after LEASE_MS — until the row's
+      // retention window closes, which `sweepOne` decides before any load.
       reportError("images.render-tasks/sweep", err, { taskId: row.taskId, provider: row.provider });
     }
   }
@@ -349,22 +350,39 @@ async function sweepOne(row: TaskRow, now: number): Promise<"delivered" | "faile
     await notifyOriginDelivered(row, row.imageId);
     return "delivered";
   }
-  const cfg = await loadImageCatalog();
+  // Expiry is decided from the ROW, before anything that can throw (audit S7):
+  // the catalog load below fails hard when the doc is undecryptable after a
+  // key rotation, and a throw leaves the row leased for the next tick. Decided
+  // after the load, that row re-alerted every lease forever; decided here, it
+  // terminates once the window closes. The job's own `executionTimeout` is the
+  // same window, so an uncancellable job still dies on the provider on time.
+  const expired = now - row.submittedAt > TASK_RETENTION_MS;
+  let cfg: Awaited<ReturnType<typeof loadImageCatalog>>;
+  try {
+    cfg = await loadImageCatalog();
+  } catch (err) {
+    if (!expired) throw err; // left leased; bounded by `expired` above
+    reportError("images.render-tasks/catalog", err, { taskId: row.taskId, provider: row.provider });
+    cfg = null;
+  }
   const model = cfg?.catalog.find((m) => m.id === row.modelId);
   const params = generatedImageParamsSchema.safeParse(row.params);
   if (!model || !params.success) {
     // Nothing to deliver against — release the hold, record the failure.
     if (row.reserveId) await releaseReserve(row.userId, row.reserveId).catch(() => {});
-    await finish(row, "failed", null, "Something went wrong on our side.");
-    await notifyOriginFailure(row, "generation_failed");
-    reportError("images.render-tasks/orphan", new Error(`task ${row.id}: model ${row.modelId} gone or params unparseable`));
-    return "failed";
+    const status = expired ? "expired" : "failed";
+    await finish(row, status, null, expired ? null : "Something went wrong on our side.");
+    await notifyOriginFailure(row, expired ? "generation_timeout" : "generation_failed");
+    if (!expired) {
+      reportError("images.render-tasks/orphan", new Error(`task ${row.id}: model ${row.modelId} gone or params unparseable`));
+    }
+    return status;
   }
   const ctx = contextOf(row, model, params.data);
   const track: { stage: RenderStage; hash: string | null } = { stage: "generate", hash: null };
   const apiKey = await imageCredentialKey(model);
 
-  if (now - row.submittedAt > TASK_RETENTION_MS) {
+  if (expired) {
     await cancelRenderTask(model.backend, apiKey, row.taskId).catch(() => {});
     const timeout = new Error("Runpod generation timed out (task expired)");
     timeout.name = "TimeoutError";

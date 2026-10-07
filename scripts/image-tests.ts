@@ -1715,6 +1715,27 @@ async function testRenderTasks(
   check("poll → expired", (await pollOf(owner, t3)).body.status === "expired");
   check("expired job: hold released, no debit", (await heldOf(ownerId)) === heldBefore && (await debitCount(ownerId)) === debits2);
 
+  // Audit S7: a catalog the sweeper cannot LOAD (undecryptable after a key
+  // rotation) must not pin a row open forever. The live row stays leased and
+  // is retried; the row past its window terminates anyway, hold released.
+  const t5 = await taskOf(await gen(owner, "portrait FAKE_IMAGE_PENDING"));
+  const heldWithT5 = await heldOf(ownerId);
+  const t6 = await taskOf(await gen(owner, "portrait FAKE_IMAGE_PENDING"));
+  await pgPool.query(`UPDATE image_render_task SET submitted_at = submitted_at - 3600000 WHERE short_id = $1`, [t6]);
+  await pgPool.query(`UPDATE image_catalog SET data = '{"catalog":"broken"}'::jsonb, updated_at = updated_at + 1 WHERE id = 'global'`);
+  const swept5 = await sweepImageRenderTasks();
+  check(
+    "unloadable catalog: the live row is left leased, the expired row still terminates",
+    swept5.polled === 2 && swept5.expired === 1 && swept5.failed === 0 && swept5.delivered === 0,
+    JSON.stringify(swept5),
+  );
+  check("…live row still polls as pending", (await pollOf(owner, t5)).body.status === "pending");
+  check("…expired row → expired with its hold released, the live hold kept", (await pollOf(owner, t6)).body.status === "expired" && (await heldOf(ownerId)) === heldWithT5);
+  await reimportImageCatalogFromFile();
+  const swept5b = await sweepImageRenderTasks(Date.now() + 4 * 60_000); // past the lease the throw left behind
+  check("catalog back: the leased row is retried and delivered", swept5b.delivered === 1 && swept5b.failed === 0, JSON.stringify(swept5b));
+  check("…poll → delivered", (await pollOf(owner, t5)).body.status === "delivered");
+
   // Still pending at the poll (audit S1): the row re-arms at the poll interval,
   // not the lease, so a job that finishes seconds later is delivered seconds
   // later — and the next tick (not a minute-late one) collects it.
