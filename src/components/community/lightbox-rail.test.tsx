@@ -43,4 +43,17 @@ describe("LightboxRail drag zones", () => {
     fireEvent.touchEnd(picker, touch(200));
     expect(handle()).toHaveAccessibleName("Expand comments");
   });
+
+  it("a tap on the portaled picker does not expand the peeking rail", () => {
+    rail();
+    fireEvent.click(screen.getByTestId("picker"));
+    expect(handle()).toHaveAccessibleName("Expand comments");
+  });
+
+  it("a tap on the sheet's own non-interactive area does", () => {
+    rail();
+    fireEvent.click(screen.getByTestId("pinned"));
+    expect(handle()).toHaveAccessibleName("Collapse details");
+  });
+
 });

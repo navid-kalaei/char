@@ -79,6 +79,9 @@ export function LightboxRail({
   function onClick(e: React.MouseEvent) {
     if (pos !== "peek") return;
     const t = e.target;
+    // Same own-DOM rule as the drag zones: a tap on the portaled picker's
+    // text is not a tap on the sheet.
+    if (!(t instanceof Node && e.currentTarget.contains(t))) return;
     if (t instanceof Element && t.closest("a,button,input,textarea,[role='menu']")) return;
     move("up");
   }
