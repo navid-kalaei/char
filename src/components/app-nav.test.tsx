@@ -17,6 +17,12 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), back }),
 }));
 
+// The body's view-transition boundary is React canary; the npm `react` here
+// has no ViewTransition, so the wrapper is a passthrough in this render.
+vi.mock("@/components/page-transition", () => ({
+  PageTransition: ({ children }: { children: React.ReactNode }) => children,
+}));
+
 vi.mock("next/link", () => ({
   default: ({
     href,
@@ -177,7 +183,7 @@ describe("AppNav lights the destination while a navigation is in flight", () => 
         (a) => a.getAttribute("href"),
       );
     expect(new Set(current())).toEqual(new Set(["/"]));
-    act(() => navigationStarted("/chats"));
+    act(() => navigationStarted("/chats", "push"));
     expect(new Set(current())).toEqual(new Set(["/chats"]));
     act(() => navigationSettled());
     expect(new Set(current())).toEqual(new Set(["/"]));

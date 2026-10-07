@@ -237,6 +237,47 @@
   z-index: 100;
 }
 
+/* Page transition — the page BODY fades between pages below `lg`, the way a
+   native screen does; the header, tab bar and sidebar never move. The boundary
+   is `components/page-transition.tsx` (mounted once, in AppNav), and
+   `lib/hooks/nav-progress.ts` decides which navigations count as a page
+   change. `--page-transition` is the ONE knob: tune it after trying it on the
+   phone. Desktop and reduced motion zero it, which makes the transition a
+   one-frame no-op (the root group is pinned to `none` so the chrome never
+   crossfades either). Opacity/translate only — compositor-friendly. */
+:root {
+  --page-transition: 160ms;
+}
+@media (width >= --theme(--breakpoint-lg)), (prefers-reduced-motion: reduce) {
+  :root {
+    --page-transition: 0ms;
+  }
+}
+::view-transition-group(root),
+::view-transition-old(root),
+::view-transition-new(root),
+::view-transition-group(.page) {
+  animation: none;
+}
+::view-transition-old(.page) {
+  animation: var(--page-transition) ease-out both page-out;
+  mix-blend-mode: normal;
+}
+::view-transition-new(.page) {
+  animation: var(--page-transition) ease-out both page-in;
+}
+@keyframes page-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+
 /* The mobile tab bar's clearance — the ONE offset every fixed/sticky mobile bar
    docks above (`bottom-(--tab-bar-clearance)`). AppNav mounts the bar below `lg`
    in EVERY full AppShell, guests included (PublicShell), so the offset follows

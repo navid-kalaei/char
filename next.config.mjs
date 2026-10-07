@@ -71,6 +71,14 @@ const nextConfig = {
   experimental: {
     proxyClientMaxBodySize: "24mb",
 
+    // React's <ViewTransition> on route navigations: the page body fades
+    // between pages below `lg` (components/page-transition.tsx owns the one
+    // boundary, globals.css the motion, lib/hooks/nav-progress.ts decides
+    // which navigations count as a page change). Experimental in Next 16.2;
+    // test:body-ceiling parses this file with Next's own schema, so a rename
+    // of the key trips it rather than silently going inert.
+    viewTransition: true,
+
     // `usehooks-ts` is a barrel: importing one hook pulls the whole library into
     // the client chunk. 17 client files do exactly that (useIsClient,
     // useLocalStorage, useMediaQuery, useSessionStorage). Unlike lucide-react it

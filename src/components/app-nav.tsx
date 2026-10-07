@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { signOut } from "@/lib/auth/client";
 import { usePendingPath } from "@/lib/hooks/nav-progress";
+import { PageTransition } from "@/components/page-transition";
 import { withParam } from "@/lib/url-params";
 import { FAVORITES_PATH, GALLERY_PATH, INBOX_PATH, STORIES_PATH } from "@/lib/community/urls";
 import { Button } from "@/components/ui/button";
@@ -1134,7 +1135,9 @@ export function AppNav({
             the wrapper grows to its content and a viewport-owning page (the
             studio session below lg) scrolls the document instead of its own
             inner scroller, taking the composer below the fold. */}
-        <div className={isRail ? "min-h-0 flex-1" : "flex-1"}>{children}</div>
+        <PageTransition>
+          <div className={isRail ? "min-h-0 flex-1" : "flex-1"}>{children}</div>
+        </PageTransition>
       </div>
 
       {/* ── Mobile bottom tab bar ───────────────────────────────────────── */}
