@@ -36,7 +36,7 @@ import type { EntityViewProps, ShareChannel } from "@/lib/community/analytics";
 import { Modal } from "@/components/ui/modal";
 import { usePopoverDismiss } from "@/lib/hooks/use-popover-dismiss";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
-import { cn } from "@/lib/utils";
+import { cn, copyText } from "@/lib/utils";
 
 export interface ShareSheetProps {
   /** Canonical site-relative path — ALWAYS from `lib/community/urls.ts`. */
@@ -150,17 +150,15 @@ export function SharePanel({
   /** Writes the link to the clipboard and reports whether it landed — shared by
    *  the Copy row and the Discord row, which is a copy plus a hand-off. */
   async function copyLink(): Promise<boolean> {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopyState("done");
-      // Bare one-shot timer: it fires once and React ignores a setState on an
-      // unmounted tree (see scripts/client-cleanup-guard.mjs's scope note).
-      setTimeout(() => setCopyState("idle"), COPIED_MS);
-      return true;
-    } catch {
+    if (!(await copyText(url))) {
       setCopyState("failed");
       return false;
     }
+    setCopyState("done");
+    // Bare one-shot timer: it fires once and React ignores a setState on an
+    // unmounted tree (see scripts/client-cleanup-guard.mjs's scope note).
+    setTimeout(() => setCopyState("idle"), COPIED_MS);
+    return true;
   }
 
   function copy() {

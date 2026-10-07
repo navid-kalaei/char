@@ -19,6 +19,7 @@ import { Field, NumberField, ProviderFieldInput } from "./connection-form-fields
 import { ApiKeyField, ByokModelPicker, CharModelPicker } from "./connection-form-sections";
 import { CONNECTION_KEY_API, SETTINGS_API } from "@/lib/api-urls";
 import { ReplyLengthPicker } from "@/components/reply-length-picker";
+import { uuid } from "@/lib/utils";
 
 export function ConnectionForm({
   initial,
@@ -202,7 +203,7 @@ export function ConnectionForm({
       let nextActiveId = activeId;
       if (opts?.asNewProfileName !== undefined) {
         const profile: ConnectionProfile = {
-          id: crypto.randomUUID(),
+          id: uuid(),
           name: opts.asNewProfileName.trim() || profileLabel(form),
           connection: form,
         };

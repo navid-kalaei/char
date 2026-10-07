@@ -1,5 +1,6 @@
 "use client";
 
+import { copyText } from "@/lib/utils";
 import * as React from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -56,15 +57,12 @@ export function BackupCodesPanel({ codes }: { codes: string[] }) {
         size="sm"
         aria-live="polite"
         onClick={() => {
-          const clip = navigator.clipboard?.writeText(codes.join("\n"));
-          if (!clip) return; // clipboard unavailable (insecure context) — codes are still visible
-          void clip.then(
-            () => {
-              setCopied(true);
-              window.setTimeout(() => setCopied(false), 2000);
-            },
-            () => {},
-          );
+          void copyText(codes.join("\n")).then((ok) => {
+            // A blocked clipboard is not a copy; the codes stay visible to copy by hand.
+            if (!ok) return;
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 2000);
+          });
         }}
       >
         {copied ? "Copied ✓" : "Copy codes"}

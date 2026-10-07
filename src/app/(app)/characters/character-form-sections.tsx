@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { TokenBadge } from "@/components/token-count";
-import { cn } from "@/lib/utils";
+import { cn, uuid } from "@/lib/utils";
 import type { CharacterSampling } from "@/lib/characters/character-card";
 
 /** A labelled form row with an optional live token count and hint. */
@@ -251,13 +251,13 @@ export function GreetingsSection({
   // of 3 re-binds every surviving textarea to a DIFFERENT DOM node — focus,
   // cursor position, scroll offset and IME composition all jump a row. Values
   // stay correct (they're controlled), which is why it looks fine until you type.
-  const [ids, setIds] = useState<string[]>(() => greetings.map(() => crypto.randomUUID()));
+  const [ids, setIds] = useState<string[]>(() => greetings.map(() => uuid()));
   // Realign when `greetings` is replaced from OUTSIDE (form load, revert) or
   // grown by Add — new rows get fresh ids, surviving rows keep theirs. Removal
   // does NOT come through here: dropping the trailing id would hand the removed
   // row's key to a survivor, which is the exact bug above.
   if (ids.length !== greetings.length) {
-    setIds(greetings.map((_, i) => ids[i] ?? crypto.randomUUID()));
+    setIds(greetings.map((_, i) => ids[i] ?? uuid()));
   }
   const removeAt = (i: number) => {
     setIds(ids.filter((_, idx) => idx !== i));

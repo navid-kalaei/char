@@ -3,6 +3,7 @@
 // Codes table + generation for a redemption_code campaign. Killing a leaked
 // code is ONE click (runbook §5) — no confirm on the disable toggle.
 
+import { copyText } from "@/lib/utils";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -58,15 +59,13 @@ export function CodesPanel({
     []
   );
   const copy = (id: string, code: string) => {
-    navigator.clipboard
-      .writeText(code)
-      .then(() => {
-        setCopiedId(id);
-        if (copyTimer.current) clearTimeout(copyTimer.current);
-        copyTimer.current = setTimeout(() => setCopiedId(null), 1500);
-      })
-      // Clipboard permission denied → no "Copied ✓" lie, no unhandled rejection.
-      .catch(() => {});
+    // Clipboard blocked → no "Copied ✓" lie.
+    void copyText(code).then((ok) => {
+      if (!ok) return;
+      setCopiedId(id);
+      if (copyTimer.current) clearTimeout(copyTimer.current);
+      copyTimer.current = setTimeout(() => setCopiedId(null), 1500);
+    });
   };
 
   const [togglingId, setTogglingId] = React.useState<string | null>(null);

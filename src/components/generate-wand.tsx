@@ -26,7 +26,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { cn } from "@/lib/utils";
+import { cn, uuid } from "@/lib/utils";
 import { apiGet, apiSend, ApiError } from "@/lib/api-client";
 import { recordEvent } from "@/lib/analytics/analytics-events-client";
 import type { PromptFunnelEvent } from "@/lib/analytics/prompt-funnel-events";
@@ -209,7 +209,7 @@ export function useGenerateWand({
       if (regenerate) {
         attemptRef.current += 1;
       } else {
-        groupRef.current = crypto.randomUUID();
+        groupRef.current = uuid();
         attemptRef.current = 1;
         funnel("prompt_wand_clicked"); // funnel: the initial click, not a regenerate
       }

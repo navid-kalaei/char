@@ -18,6 +18,10 @@ function generateCodeVerifier(): string {
 
 /** PKCE S256 challenge: base64url(SHA-256(verifier)). */
 async function generateCodeChallenge(verifier: string): Promise<string> {
+  // `crypto.subtle` exists only in a secure context (https / localhost). Over
+  // plain http (a phone on a dev server) it is undefined, which read as
+  // "Cannot read properties of undefined (reading 'digest')".
+  if (!crypto.subtle) throw new Error("Connecting OpenRouter needs a secure (https) page.");
   const data = new TextEncoder().encode(verifier);
   const digest = await crypto.subtle.digest("SHA-256", data);
   return base64UrlEncode(digest);

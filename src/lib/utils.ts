@@ -99,3 +99,51 @@ export const TOUCH_ZONE = "touch-zone";
 export function blurOnEnter(e: KeyboardEvent<HTMLInputElement>) {
   if (e.key === "Enter") e.currentTarget.blur();
 }
+
+/**
+ * A v4 UUID in the browser. `crypto.randomUUID` exists only in a SECURE
+ * context (https or localhost): on a phone reaching a dev server over plain
+ * http it is undefined, and "crypto.randomUUID is not a function" broke the
+ * chat's image button (A52, 2026-10-07). `getRandomValues` has no such gate.
+ */
+export function uuid(): string {
+  // eslint-disable-next-line no-restricted-properties -- the one guarded call site
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  // ponytail: RFC 4122 v4 by hand — version nibble and variant bits only.
+  b[6] = ((b[6] ?? 0) & 0x0f) | 0x40;
+  b[8] = ((b[8] ?? 0) & 0x3f) | 0x80;
+  const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+/**
+ * Copy text to the clipboard and say whether it landed. `navigator.clipboard`
+ * is undefined outside a secure context (a phone on a dev server over http),
+ * which made one Copy button throw and two do nothing; the deprecated
+ * `execCommand("copy")` path still works there, so it is the fallback.
+ */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // permission denied or no focus — try the legacy path below
+  }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    ta.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}

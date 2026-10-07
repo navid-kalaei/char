@@ -28,7 +28,7 @@ import {
   TopupIntentResponseSchema,
   type SavedCard,
 } from "@/lib/validators";
-import { cn } from "@/lib/utils";
+import { cn, uuid } from "@/lib/utils";
 import { BILLING_BALANCE_API, BILLING_PAYMENT_METHODS_API, BILLING_TOPUPS_API, BILLING_TOPUP_INTENT_API } from "@/lib/api-urls";
 
 const PACKS = [5, 12, 30] as const;
@@ -87,7 +87,7 @@ export function TopUpSheet({
   // and collapse nothing. Cleared on close (the only close path), so the next
   // open is a genuinely new attempt and a repeat purchase is never swallowed.
   const attemptKeyRef = useRef<string | null>(null);
-  const attemptKey = () => (attemptKeyRef.current ??= crypto.randomUUID());
+  const attemptKey = () => (attemptKeyRef.current ??= uuid());
 
   // The SAME schema every consumer of this SWR key parses with (see
   // balance-schema.test.ts) — a narrower schema would poison the shared cache.
