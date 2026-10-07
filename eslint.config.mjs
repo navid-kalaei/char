@@ -184,6 +184,12 @@ export default defineConfig([
             "Route DB access through the Drizzle client `db`: db.execute(sql`…`) for raw SQL, or the query builder. Direct pgPool.query bypasses the single client seam.",
         },
         {
+          object: "crypto",
+          property: "randomUUID",
+          message:
+            "crypto.randomUUID exists only in a secure context (https/localhost) and is undefined on a phone reaching dev over http. Use uuid() from src/lib/utils in the browser, or `import { randomUUID } from \"node:crypto\"` on the server.",
+        },
+        {
           object: "pgPool",
           property: "connect",
           message:
