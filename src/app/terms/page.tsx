@@ -2,6 +2,8 @@ import { Page, PageTitle } from "@/components/page";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { readAdminSettings } from "@/lib/settings/settings";
+import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
+import { REFUND_FLOOR_MICRO, REFUND_WINDOW_DAYS } from "@/lib/billing/refund-policy";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +27,7 @@ export default async function TermsPage() {
     <Page width="3xl" className="px-4 sm:py-12">
       <PageTitle>Terms of Service</PageTitle>
       <p className="mt-2 text-sm text-muted-foreground">
-        Char — AI character chat for adults. Last updated August 2026.
+        Char — AI character chat for adults. Last updated October 2026.
       </p>
 
       <div className="mt-8 space-y-8 text-sm leading-relaxed text-muted-foreground">
@@ -164,7 +166,23 @@ export default async function TermsPage() {
         </section>
 
         <section>
-          <h2 className="text-lg font-semibold text-foreground">7. Reporting</h2>
+          <h2 className="text-lg font-semibold text-foreground">7. Prepaid credit</h2>
+          <p className="mt-2">
+            Char is prepaid: you top up a balance and it is metered down as you use the
+            service. There is no subscription. Credit you purchased can be refunded, on
+            request, to the payment method you bought it with — never to a different card
+            or account. Bonus credit, promotional credit and credit granted as a courtesy
+            is not refundable. Refunds are limited to what you purchased minus what you
+            have used, to purchases made within the last {REFUND_WINDOW_DAYS} days, and to
+            amounts of at least ${REFUND_FLOOR_MICRO / MICRO_PER_USD} (the card network
+            keeps its fee on a refund). Crypto top-ups are refunded case by case. You can
+            request a refund when you delete your account, or by replying to any receipt
+            email; a person handles each request.
+          </p>
+        </section>
+
+        <section>
+          <h2 className="text-lg font-semibold text-foreground">8. Reporting</h2>
           <p className="mt-2">
             Every piece of public content carries a report control in its ⋯ menu. Reports
             are reviewed by a person: content reported as involving a minor or as
