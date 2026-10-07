@@ -81,7 +81,7 @@ function appBaseUrl(origin?: string): string {
 
 // --- customer mapping -------------------------------------------------------
 
-async function storedCustomer(userId: string): Promise<string | null> {
+export async function storedCustomer(userId: string): Promise<string | null> {
   const rows = await db
     .select({ customerRef: paymentCustomer.customerRef })
     .from(paymentCustomer)
