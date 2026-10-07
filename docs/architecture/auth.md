@@ -515,6 +515,19 @@ system is correct.**
    skipping the gate. A genuinely public new route is added to both that
    allowlist and `PUBLIC_PATHS` in `src/proxy.ts`.
 
+10. **A URL the server will fetch on a user's behalf goes through `src/lib/ssrf.ts`.**
+    That is import-by-URL (`safeFetch`) AND the BYOK connection fields a user can
+    type — `reverseProxy`, `customUrl`, `azureBaseUrl` (the ONE list:
+    `lib/connection/byok-urls.ts`). They are vetted on save (`PUT /api/settings`,
+    `POST /api/connection/test` → 400) and again at the inference seam before every
+    non-managed call (`assertByokRouting` in `inference/provider.ts`). `managed: true`
+    is the only exemption — a catalog credential is operator-configured. Until
+    2026-10-07 BYOK was exempt wholesale ("inference legitimately targets localhost",
+    the single-user SillyTavern posture), so any user could stream Postgres, GlitchTip
+    or the cloud metadata endpoint back through the chat. Local Ollama/LM Studio in
+    development: `CHAR_ALLOW_PRIVATE_BYOK=1` (`check:env` refuses it in staging/prod).
+    Suites: `ssrf.test.ts`, `byok-urls.test.ts`, `npm run test:inference`.
+
 If you add a route that genuinely must be unauthenticated (a webhook, a health
 probe), it still goes through `PUBLIC_PATHS` and must do its own verification
 (e.g. signature check) — see the Stripe webhook and `/api/health` precedents in

@@ -317,6 +317,17 @@ ignores these rules opens a hole**. Full detail + rationale:
     (`isInfraFailure` in `characters/card-moderation.ts`); a rejected credential
     is the second, never the first. Suite: `test:card-moderation`.
 
+11. **Any URL the server fetches on a user's behalf goes through `src/lib/ssrf.ts`** —
+    import-by-URL (`safeFetch`) AND the BYOK connection fields (`reverseProxy`,
+    `customUrl`, `azureBaseUrl`; ONE list in `lib/connection/byok-urls.ts`), vetted
+    on save (400) and again at the inference seam before every non-managed call.
+    `managed: true` is the only exemption (operator-configured catalog credential).
+    BYOK was exempt wholesale until 2026-10-07 and any user could stream
+    Postgres/GlitchTip/cloud-metadata back through the chat. Local Ollama in dev:
+    `CHAR_ALLOW_PRIVATE_BYOK=1`, which `check:env` refuses in staging/prod.
+    Open follow-up (DNS-rebinding TOCTOU, resolve-then-pin):
+    `docs/roadmap/engineering/ssrf-request-filtering-agent-migration.md`.
+
 > ### ⚠️ The route-group gating trap (caused a real access-control bug)
 > **Gates are bound to LAYOUTS / route groups, not to "being authenticated" — a
 > page placed outside a gated group inherits NO gate.** The onboarding gate had

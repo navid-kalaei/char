@@ -77,8 +77,9 @@ Detail for every row is in the sections below (same order).
 
 ## 2. Engineering backlog (code)
 
-- [ ] **SSRF migration to `request-filtering-agent`** — 0 of 5 steps done; the
-      rebinding TOCTOU in `src/lib/ssrf.ts` is still live.
+- [ ] **SSRF resolve-then-pin (rebinding TOCTOU)** — 0 of 5 steps done; the
+      rebinding TOCTOU in `src/lib/ssrf.ts` is still live on import-by-URL AND the
+      BYOK base-URL fetches (scope widened + undici-dispatcher path preferred, 2026-10-07 addendum).
       [`roadmap/engineering/ssrf-request-filtering-agent-migration.md`](roadmap/engineering/ssrf-request-filtering-agent-migration.md)
 - [ ] **Dependency upgrades phase 2** — 0 of 5 bumps landed (transformers, sharp,
       lucide, js-yaml, TS 6); §2.5's toolchain-compat claim predates Next 16, re-check first.
