@@ -142,8 +142,39 @@ export const NOTIFICATION_KIND_LABELS: Record<NotificationKind, string> = {
  * Slice 7a executes `remove` and `ban`; `dismiss` is the queue UI's (7b) — it
  * writes an action row and touches no content.
  */
-export const MODERATION_ACTIONS = ["dismiss", "remove", "ban"] as const;
+export const MODERATION_ACTIONS = ["dismiss", "remove", "ban", "hold", "release_hold"] as const;
 export type ModerationActionKind = (typeof MODERATION_ACTIONS)[number];
+
+/**
+ * Why an account (or one image) is under a legal hold (L1,
+ * `src/lib/community/legal-hold.ts`). A hold freezes every destructive path for
+ * the held user until an admin releases it or `until` passes:
+ *  - `csam_report` — apparent CSAM (18 U.S.C. § 2258A one-year preservation;
+ *    Canada's Mandatory Reporting Act). The upload screen places one on a match.
+ *  - `takedown`, `law_enforcement`, `other` — admin-placed.
+ */
+export const LEGAL_HOLD_REASONS = ["csam_report", "takedown", "law_enforcement", "other"] as const;
+export type LegalHoldReason = (typeof LEGAL_HOLD_REASONS)[number];
+
+export const LEGAL_HOLD_REASON_LABELS: Record<LegalHoldReason, string> = {
+  csam_report: "CSAM report (NCMEC / Canadian police)",
+  takedown: "Takedown request",
+  law_enforcement: "Law-enforcement request",
+  other: "Other",
+};
+
+/**
+ * The `moderation_action.reason` a hold's place/release row records — that
+ * column is CHECK-pinned to the report reasons, so each hold reason names the
+ * report category it belongs to. A `Record`, so a new hold reason is a compile
+ * error here rather than a CHECK violation at runtime.
+ */
+export const LEGAL_HOLD_ACTION_REASON: Record<LegalHoldReason, ReportReason> = {
+  csam_report: "underage",
+  takedown: "nonconsensual",
+  law_enforcement: "other",
+  other: "other",
+};
 
 /**
  * What a `moderation_action` row can point at: any social target, plus

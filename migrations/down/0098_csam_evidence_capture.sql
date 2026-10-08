@@ -1,0 +1,13 @@
+ALTER TABLE "upload_quarantine" DROP CONSTRAINT IF EXISTS "upload_quarantine_upload_route";
+ALTER TABLE "upload_quarantine" DROP COLUMN IF EXISTS "uploader_snapshot";
+ALTER TABLE "upload_quarantine" DROP COLUMN IF EXISTS "session_id";
+ALTER TABLE "upload_quarantine" DROP COLUMN IF EXISTS "source_url";
+ALTER TABLE "upload_quarantine" DROP COLUMN IF EXISTS "upload_route";
+ALTER TABLE "upload_quarantine" DROP COLUMN IF EXISTS "user_agent";
+ALTER TABLE "upload_quarantine" DROP COLUMN IF EXISTS "client_ip";
+ALTER TABLE "upload_quarantine" DROP COLUMN IF EXISTS "key_id";
+ALTER TABLE "upload_quarantine" DROP COLUMN IF EXISTS "original_mime";
+ALTER TABLE "upload_quarantine" DROP COLUMN IF EXISTS "original_filename";
+ALTER TABLE "upload_quarantine" DROP COLUMN IF EXISTS "original_md5";
+ALTER TABLE "upload_quarantine" DROP COLUMN IF EXISTS "original_sha256";
+ALTER TABLE "upload_quarantine" DROP COLUMN IF EXISTS "original_bytes";

@@ -28,6 +28,7 @@ import {
   REPORT_REASONS,
   REPORT_TARGET_KINDS,
   VIEW_TARGET_KINDS,
+  LEGAL_HOLD_REASONS,
 } from "../../lib/community/types";
 import { STORED_ROLES } from "../../lib/inference/message-roles";
 
@@ -572,6 +573,39 @@ export const notification = pgTable(
 // `src/lib/community/removal.ts`; author deletes and account deletions execute
 // the same cascade matrix but write no row here — this is the ADMIN audit trail
 // (an account deletion's trail is `deleted_account_audit`).
+// ── L1 legal hold (legal-resilience-plan.md §4.1) ────────────────────────────
+// ONE table, ONE module (src/lib/community/legal-hold.ts — no other module
+// reads or writes it). `user_id` has NO foreign key: a hold must outlive the
+// user row (Better Auth hard-deletes `user`). Release is a WRITE, never a
+// delete — the row is the audit. `image_hash` NULL = the whole account.
+export const legalHold = pgTable(
+  "legal_hold",
+  {
+    id: text().primaryKey().notNull(),
+    userId: text("user_id").notNull(),
+    imageHash: text("image_hash"),
+    reason: text().notNull(),
+    /** CyberTipline / Cybertip.ca / request number — never content. */
+    reference: text(),
+    /** Admin user id, or `system:<source>` for an automatic hold. No FK. */
+    placedBy: text("placed_by").notNull(),
+    placedAt: bigint("placed_at", { mode: "number" }).notNull(),
+    until: bigint({ mode: "number" }).notNull(),
+    releasedAt: bigint("released_at", { mode: "number" }),
+    releasedBy: text("released_by"),
+    /** The user's login sessions (IP, user agent) at placement, appended to by
+     *  every ban/revoke under the hold BEFORE it deletes them — so the only IP
+     *  records the platform has survive the "ban" step of the runbook.
+     *  `HeldSessionSchema[]` (legal-hold.ts), safeParsed on read. */
+    sessionSnapshot: jsonb("session_snapshot").notNull().default(sql`'[]'::jsonb`),
+  },
+  (table) => [
+    index("legal_hold_user_active_idx").on(table.userId).where(sql`released_at IS NULL`),
+    index("legal_hold_hash_active_idx").on(table.imageHash).where(sql`released_at IS NULL`),
+    check("legal_hold_reason", sql.raw(`reason IN (${sqlList(LEGAL_HOLD_REASONS)})`)),
+  ],
+);
+
 export const moderationAction = pgTable(
   "moderation_action",
   {

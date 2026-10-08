@@ -26,6 +26,7 @@ import {
   reactionsFor,
   REPORT_REASONS,
   USER_REPORT_REASONS,
+  LEGAL_HOLD_REASONS,
   TAG_SEGMENTS,
   tagKey,
   type CommentSort,
@@ -671,9 +672,16 @@ export const CascadeAuditSchema = z.object({
   /** `content_report` ids this action closed (J2's "which reports it
    *  resolved") — every open report on a removed/dismissed target. */
   resolvedReports: z.array(z.string()).default([]),
+  /** L1: a `hold` / `release_hold` row names the hold it placed or released. */
+  hold: z
+    .object({ id: z.string(), until: z.number(), imageHash: z.string().nullable().optional() })
+    .optional(),
 });
 
 export type CascadeAudit = z.infer<typeof CascadeAuditSchema>;
+
+/** The hold reference field's cap — a report number, not a note. */
+export const LEGAL_HOLD_REFERENCE_MAX = 200;
 
 // ── The moderation queue's one mutation door (slice 7b — §4/§5, Epic J2) ─────
 
@@ -709,7 +717,22 @@ export const ModerationCommandSchema = z.discriminatedUnion("action", [
     userRef: z.string().min(1).max(128),
     reason: z.enum(REPORT_REASONS),
   }),
+  z.object({
+    action: z.literal("hold"),
+    /** The account to hold, by its admin-surface ref (§10 A2). */
+    userRef: z.string().min(1).max(128),
+    reason: z.enum(LEGAL_HOLD_REASONS),
+    /** Epoch ms. The route refuses a date that is not in the future. */
+    until: z.number().int().positive(),
+    /** CyberTipline / Cybertip.ca / request number — never content. */
+    reference: z.string().trim().max(LEGAL_HOLD_REFERENCE_MAX).optional(),
+  }),
+  z.object({
+    action: z.literal("release_hold"),
+    holdId: z.string().min(1).max(128),
+  }),
 ]);
+
 
 export type ModerationCommand = z.infer<typeof ModerationCommandSchema>;
 
@@ -719,7 +742,7 @@ export type ModerationCommand = z.infer<typeof ModerationCommandSchema>;
  * the reports were closed with a dismiss instead (7a's `moderationDismiss`,
  * which deliberately has no liveness check).
  */
-export const MODERATION_OUTCOMES = ["removed", "dismissed", "banned", "auto_resolved"] as const;
+export const MODERATION_OUTCOMES = ["removed", "dismissed", "banned", "auto_resolved", "held", "released"] as const;
 
 export const ModerationResultSchema = z.object({
   ok: z.literal(true),
