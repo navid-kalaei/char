@@ -14,7 +14,7 @@
 //
 //   npm run test:card-moderation
 
-import { ensureDatabaseUrl, setTestModerationConfig, wipeUsers } from "./test-support.ts";
+import { ensureDatabaseUrl, setTestModerationConfig, wipeUsers, testUploadContext } from "./test-support.ts";
 ensureDatabaseUrl();
 
 // The seam is read per call via isFakeInferenceEnabled() — set before any import.
@@ -88,6 +88,7 @@ async function main(): Promise<void> {
   const managed = await importCardFile(MANAGED_USER, cardBytes("ManagedAria", "A benign librarian."), "a.json", {
     fileType: "json",
     moderate: true,
+    upload: testUploadContext("card_import"),
   });
   check("managed: benign card imports", managed.ok === true, managed.ok ? "" : `${managed.status} ${managed.error}`);
   const managedRows = await screenRows(MANAGED_USER);
@@ -109,7 +110,7 @@ async function main(): Promise<void> {
     MANAGED_USER,
     cardBytes("BlockedAria", "FAKE_SCREEN_REFUSE — prohibited content."),
     "b.json",
-    { fileType: "json", moderate: true },
+    { fileType: "json", moderate: true, upload: testUploadContext("card_import") },
   );
   check("managed: a refused card is BLOCKED (422)", blocked.ok === false && blocked.status === 422, JSON.stringify(blocked));
   check(
@@ -127,7 +128,7 @@ async function main(): Promise<void> {
     MANAGED_USER,
     cardBytes("FlaggedAria", "FAKE_SCREEN_FLAG — borderline."),
     "f.json",
-    { fileType: "json", moderate: true },
+    { fileType: "json", moderate: true, upload: testUploadContext("card_import") },
   );
   check("managed: a flagged card still imports", flagged.ok === true);
 
@@ -138,6 +139,7 @@ async function main(): Promise<void> {
   const byok = await importCardFile(BYOK_USER, cardBytes("ByokAria", "A benign cartographer."), "c.json", {
     fileType: "json",
     moderate: true,
+    upload: testUploadContext("card_import"),
   });
   check("byok: benign card imports", byok.ok === true, byok.ok ? "" : `${byok.status} ${byok.error}`);
   const byokRows = await screenRows(BYOK_USER);
@@ -152,7 +154,7 @@ async function main(): Promise<void> {
     BYOK_USER,
     cardBytes("ByokBlocked", "FAKE_SCREEN_REFUSE — prohibited content."),
     "d.json",
-    { fileType: "json", moderate: true },
+    { fileType: "json", moderate: true, upload: testUploadContext("card_import") },
   );
   check("byok: the platform verdict binds a BYOK user's import", byokBlocked.ok === false && byokBlocked.status === 422);
 
@@ -162,7 +164,7 @@ async function main(): Promise<void> {
     MANAGED_USER,
     cardBytes("InfraAria", "FAKE_SCREEN_INFRA — provider is down."),
     "e.json",
-    { fileType: "json", moderate: true },
+    { fileType: "json", moderate: true, upload: testUploadContext("card_import") },
   );
   check("infra failure (provider 503) fails OPEN — the import proceeds", infra.ok === true, JSON.stringify(infra));
 
@@ -171,7 +173,7 @@ async function main(): Promise<void> {
     MANAGED_USER,
     cardBytes("BrokenAria", "FAKE_SCREEN_ERROR — the screen itself blew up."),
     "g.json",
-    { fileType: "json", moderate: true },
+    { fileType: "json", moderate: true, upload: testUploadContext("card_import") },
   );
   check(
     "a non-infra screen failure fails CLOSED (503, not ALLOW)",
@@ -200,7 +202,7 @@ async function main(): Promise<void> {
     MANAGED_USER,
     new Uint8Array(Buffer.from(JSON.stringify(oversizedCard), "utf8")),
     "h.json",
-    { fileType: "json", moderate: true },
+    { fileType: "json", moderate: true, upload: testUploadContext("card_import") },
   );
   check(
     "a card too large to screen is REFUSED, not waved through",
@@ -214,7 +216,7 @@ async function main(): Promise<void> {
     MANAGED_USER,
     cardBytes("SwitchedOff", "FAKE_SCREEN_REFUSE — but moderation is disabled."),
     "i.json",
-    { fileType: "json", moderate: true },
+    { fileType: "json", moderate: true, upload: testUploadContext("card_import") },
   );
   process.env.CHAR_CARD_SCREEN = "on";
   check("CHAR_CARD_SCREEN=off skips the screen entirely", off.ok === true);

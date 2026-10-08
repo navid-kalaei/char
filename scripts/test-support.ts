@@ -5,6 +5,7 @@
 // per-user rows for the given test users across the app's tables.
 
 import { readFileSync } from "fs";
+import type { UploadContext, UploadRoute } from "../src/lib/images/upload-context.ts";
 
 /**
  * Load every `KEY=value` from a dotenv file into `process.env`, never clobbering
@@ -48,6 +49,11 @@ export function ensureDatabaseUrl(): void {
   }
 }
 
+/** Base64 of the 32 ASCII bytes "char-ci-quarantine-key-not-real!" — the
+ *  evidence key every CI/test environment uses. NOT a secret, on purpose:
+ *  scripts/check-env.mjs refuses this exact value under CHAR_ENV=staging|production. */
+export const TEST_QUARANTINE_KEY = "Y2hhci1jaS1xdWFyYW50aW5lLWtleS1ub3QtcmVhbCE=";
+
 /**
  * Declare this test process's moderation posture (src/lib/moderation-config.ts).
  *
@@ -84,6 +90,8 @@ export function testModerationEnv(overrides: ModerationOverrides = {}): Record<s
     CHAR_CSAM_SCREEN: overrides.csamScreen ?? "on",
     // The screen's provider: the fake (magic-marker) adapter, never a vendor.
     CHAR_CSAM_PROVIDER: "fake",
+    // The public CI evidence key (check:env refuses it in staging/production).
+    CHAR_QUARANTINE_KEY: TEST_QUARANTINE_KEY,
     CHAR_MODERATION_POLICY: overrides.policy ?? "config/moderation-policy.yaml",
     CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS: String(overrides.chatChunks ?? 12),
   };
@@ -113,4 +121,21 @@ interface MinimalPool {
  */
 export async function wipeUsers(pool: MinimalPool, userIds: string[]): Promise<void> {
   await wipeTestFootprint(pool, { ids: userIds, keepUsers: true });
+}
+
+/** A synthetic upload request context for in-process suites (the routes build
+ *  the real one from the request via `uploadContext(req, door)`). The IP is a
+ *  documentation address (RFC 5737) so a suite's quarantine rows are
+ *  recognisable. */
+export const TEST_UPLOAD_IP = "203.0.113.50";
+export function testUploadContext(route: UploadRoute = "persona_avatar"): UploadContext {
+  return {
+    route,
+    ip: TEST_UPLOAD_IP,
+    userAgent: "char-test-suite",
+    headers: new Headers(),
+    filename: null,
+    mime: null,
+    sourceUrl: null,
+  };
 }

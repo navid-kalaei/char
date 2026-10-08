@@ -4,7 +4,7 @@
 //
 //   npm run test:import-native
 
-import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
+import { ensureDatabaseUrl, wipeUsers, testUploadContext } from "./test-support.ts";
 import { isPublicId } from "../src/lib/short-id.ts";
 import { checkPublicUrl } from "../src/lib/ssrf.ts";
 ensureDatabaseUrl();
@@ -59,7 +59,7 @@ async function main() {
     },
   };
   const bytes = new Uint8Array(Buffer.from(JSON.stringify(card), "utf8"));
-  const result = await importCardFile(USER, bytes, "aria.json", { fileType: "json" });
+  const result = await importCardFile(USER, bytes, "aria.json", { fileType: "json", upload: testUploadContext("card_import") });
   check("import(json): ok", result.ok === true);
   // Both ids: the lineage uuid the store takes, and the humane ref that IS
   // `Character.id` on every surface (§10 A2). importCardFile returns both, so
@@ -78,12 +78,13 @@ async function main() {
   const yamlBytes = new Uint8Array(Buffer.from("name: x", "utf8"));
   const yamlRes = await importCardFile(USER, yamlBytes, "c.yaml", {
     fileType: "yaml",
+    upload: testUploadContext("card_import"),
     allowUnsafeFormats: true,
   });
   check("import(yaml): refused in native mode (415)", yamlRes.ok === false && yamlRes.status === 415);
 
   // --- import-by-URL SSRF rejection (no network) ----------------------------
-  const badUrl = await importCardFromUrl(USER, "http://127.0.0.1/evil.png");
+  const badUrl = await importCardFromUrl(USER, "http://127.0.0.1/evil.png", { upload: testUploadContext("card_import_url") });
   check("import-url: SSRF-blocked private URL", badUrl.ok === false && badUrl.status === 400);
 
   // --- import-by-URL download cap (stubbed fetch; IP-literal host resolves
@@ -98,7 +99,7 @@ async function main() {
         status: 200,
         headers: { "content-length": String(26 * MB), "content-type": "application/json" },
       }));
-    const declared = await importCardFromUrl(USER, CARD_URL);
+    const declared = await importCardFromUrl(USER, CARD_URL, { upload: testUploadContext("card_import_url") });
     check("import-url: oversized content-length → 413", declared.ok === false && declared.status === 413);
 
     // Actual oversize with NO content-length: the streamed cap must catch it.
@@ -112,7 +113,7 @@ async function main() {
       });
       return new Response(body, { status: 200, headers: { "content-type": "application/json" } });
     });
-    const streamed = await importCardFromUrl(USER, CARD_URL);
+    const streamed = await importCardFromUrl(USER, CARD_URL, { upload: testUploadContext("card_import_url") });
     check("import-url: oversized body → 413 mid-stream", streamed.ok === false && streamed.status === 413);
 
     // A normal-size card still imports end-to-end through the capped reader.
@@ -121,7 +122,7 @@ async function main() {
         status: 200,
         headers: { "content-type": "application/json" },
       }));
-    const viaUrl = await importCardFromUrl(USER, CARD_URL);
+    const viaUrl = await importCardFromUrl(USER, CARD_URL, { upload: testUploadContext("card_import_url") });
     check("import-url: normal card imports through the cap", viaUrl.ok === true);
   } finally {
     globalThis.fetch = realFetch;

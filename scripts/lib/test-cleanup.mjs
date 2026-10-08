@@ -25,6 +25,8 @@ const USER_ID_TABLES = [
   // The CSAM upload screen's sealed quarantine (survives erasure in PRODUCT
   // code; a test footprint is wiped like any other row).
   "upload_quarantine",
+  // L1 legal holds (no FK by design — a hold outlives the user in product).
+  "legal_hold",
   "character_pointer",
   // image_render_task references generated_image.id (no FK) and the subject
   // tables (FK cascade) — wipe it before the image rows it points at.

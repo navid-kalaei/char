@@ -15,6 +15,7 @@
     "test:watch": "vitest",
     "test:lorebooks": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/lorebook-tests.ts",
     "test:lorebook-matching": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/lorebook-matching-tests.ts",
+    "test:legal-hold": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/legal-hold-tests.ts",
     "test:csam-screen": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/csam-screen-tests.ts",
     "test:upload-seam": "node scripts/upload-seam-guard.mjs",
     "test:card-sanitizer": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/card-sanitizer-tests.ts",

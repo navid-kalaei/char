@@ -24,7 +24,7 @@ import { promises as fs } from "fs";
 import path from "path";
 import { createHash, randomBytes } from "crypto";
 import sharp from "sharp";
-import { ensureDatabaseUrl, setTestModerationConfig, wipeUsers } from "./test-support.ts";
+import { ensureDatabaseUrl, setTestModerationConfig, wipeUsers, testUploadContext } from "./test-support.ts";
 
 ensureDatabaseUrl();
 // readValidatedImage runs the CSAM upload screen, which reads the mandatory
@@ -153,14 +153,14 @@ async function main() {
   check("looksLikeImage: plain text rejected", !looksLikeImage(Buffer.from("not an image at all")));
   const CAP = 5 * 1024 * 1024;
   const realPng = await sharp({ create: { width: 6, height: 4, channels: 3, background: "#4080c0" } }).png().toBuffer();
-  const okImg = await readValidatedImage(fileFromBytes(realPng, "a.png"), CAP, USER_A);
+  const okImg = await readValidatedImage(fileFromBytes(realPng, "a.png"), CAP, USER_A, testUploadContext());
   check("readValidatedImage: real PNG → ok", okImg.ok === true);
   // The re-encode (backlog #5): a polyglot — valid PNG + an appended payload —
   // is accepted, but what comes out is OUR PNG of the same pixels, without the
   // payload; the stored bytes are never the uploaded ones.
   const payload = Buffer.from("<script>alert('polyglot')</script>");
   const polyglot = Buffer.concat([realPng, payload]);
-  const cleaned = await readValidatedImage(fileFromBytes(polyglot, "a.png"), CAP, USER_A);
+  const cleaned = await readValidatedImage(fileFromBytes(polyglot, "a.png"), CAP, USER_A, testUploadContext());
   const cleanedMeta = cleaned.ok ? await sharp(cleaned.bytes).metadata() : null;
   check(
     "readValidatedImage: polyglot → re-encoded PNG of the same pixels, payload gone",
@@ -168,11 +168,11 @@ async function main() {
       cleanedMeta?.format === "png" && cleanedMeta.width === 6 && cleanedMeta.height === 4,
   );
   // A magic-byte header on garbage used to pass; it is not a decodable image.
-  const headerOnly = await readValidatedImage(fileFromBytes(pngBytes("fake"), "a.png"), CAP, USER_A);
+  const headerOnly = await readValidatedImage(fileFromBytes(pngBytes("fake"), "a.png"), CAP, USER_A, testUploadContext());
   check("readValidatedImage: PNG header on garbage → 415", headerOnly.ok === false && headerOnly.status === 415);
-  const badType = await readValidatedImage(fileFromBytes(Buffer.from("hello, world"), "a.txt", "text/plain"), CAP, USER_A);
+  const badType = await readValidatedImage(fileFromBytes(Buffer.from("hello, world"), "a.txt", "text/plain"), CAP, USER_A, testUploadContext());
   check("readValidatedImage: non-image → 415", badType.ok === false && badType.status === 415);
-  const tooBig = await readValidatedImage(fileFromBytes(realPng, "a.png"), 8, USER_A); // 8-byte cap
+  const tooBig = await readValidatedImage(fileFromBytes(realPng, "a.png"), 8, USER_A, testUploadContext()); // 8-byte cap
   check("readValidatedImage: oversize → 413", tooBig.ok === false && tooBig.status === 413);
 
   // ── 5. Disk → PG fallback during rollout ────────────────────────────────────

@@ -23,11 +23,12 @@
 //   npm run test:csam-screen   (needs DATABASE_URL / .env.local + migrated DB)
 
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { crc32 } from "node:zlib";
-import { ensureDatabaseUrl, setTestModerationConfig, wipeUsers } from "./test-support.ts";
+import { ensureDatabaseUrl, setTestModerationConfig, wipeUsers, testUploadContext, TEST_UPLOAD_IP } from "./test-support.ts";
 
 ensureDatabaseUrl();
 setTestModerationConfig(); // csam screen ON, provider = fake
@@ -35,6 +36,9 @@ const EMAIL_LOG = path.join(mkdtempSync(path.join(tmpdir(), "csam-screen-")), "e
 process.env.CHAR_FAKE_EMAIL_LOG = EMAIL_LOG;
 
 const USER_A = "csam-test-a";
+/** A LOGIN session IP for user A — distinct from the upload IP, so the
+ *  snapshot assertion proves the session table was read. */
+const SESSION_IP = "198.51.100.77";
 const USER_B = "csam-test-b";
 const ADMIN = "csam-test-admin";
 const ADMIN_EMAIL = "csam-test-admin@example.test";
@@ -79,6 +83,7 @@ async function main(): Promise<void> {
   const { fakeCsamFixturePng } = await import("../src/lib/images/csam-provider.ts");
   const { CSAM_REJECTION, CSAM_UNAVAILABLE } = await import("../src/lib/images/csam-screen.ts");
   const { importCardFile } = await import("../src/lib/characters/import.ts");
+  const { evidenceKeyId, openEvidence } = await import("../src/lib/crypto/evidence-box.ts");
 
   const users = [USER_A, USER_B, ADMIN];
   await wipeUsers(pgPool, users);
@@ -89,12 +94,27 @@ async function main(): Promise<void> {
       [u, u === ADMIN ? ADMIN_EMAIL : `${u}@example.test`, u.slice(0, 12), u === ADMIN ? "admin" : "user"],
     );
   }
+  await pgPool.query(
+    `INSERT INTO session (id, "expiresAt", token, "createdAt", "updatedAt", "ipAddress", "userAgent", "userId")
+     VALUES ($1, now() + interval '7 days', $1, now(), now(), $2, 'login-ua', $3)`,
+    [`csam-test-session-${Date.now()}`, SESSION_IP, USER_A],
+  );
 
   const quarantineRows = async (userId: string) =>
     (await pgPool.query(`SELECT * FROM upload_quarantine WHERE user_id = $1`, [userId])).rows as Array<{
       id: string;
       sha256: string;
       bytes: Buffer;
+      original_bytes: Buffer;
+      original_sha256: string;
+      original_md5: string;
+      original_filename: string | null;
+      original_mime: string | null;
+      key_id: string;
+      client_ip: string | null;
+      user_agent: string | null;
+      upload_route: string;
+      uploader_snapshot: { email: string | null; found: boolean; sessions: Array<{ ipAddress: string | null }> };
       provider: string;
       provider_ref: string | null;
       report_id: string | null;
@@ -121,7 +141,7 @@ async function main(): Promise<void> {
     // ── 1. clear ──────────────────────────────────────────────────────────
     console.log("\n1. a clear upload");
     {
-      const out = await readValidatedImage(fileOf(await fakeCsamFixturePng(null)), CAP, USER_A);
+      const out = await readValidatedImage(fileOf(await fakeCsamFixturePng(null)), CAP, USER_A, testUploadContext());
       check("passes the validator", out.ok, JSON.stringify(out));
       check("bytes are our PNG", out.ok && out.bytes.subarray(1, 4).toString("latin1") === "PNG");
       check("zero quarantine rows", (await quarantineRows(USER_A)).length === 0);
@@ -131,7 +151,10 @@ async function main(): Promise<void> {
     // ── 2. match ──────────────────────────────────────────────────────────
     console.log("\n2. a hash MATCH");
     {
-      const out = await readValidatedImage(fileOf(await fakeCsamFixturePng("match")), CAP, USER_A);
+      // The upload carries bytes AFTER IEND: the re-encode drops them, the
+      // preserved ORIGINAL must keep them — proof it is the file as sent.
+      const upload = Buffer.concat([await fakeCsamFixturePng("match"), Buffer.from("TRAILING-EVIDENCE")]);
+      const out = await readValidatedImage(fileOf(upload), CAP, USER_A, testUploadContext());
       check("uploader gets the generic 422", !out.ok && out.status === 422, JSON.stringify(out));
       check(
         "the message never says why",
@@ -140,10 +163,49 @@ async function main(): Promise<void> {
       const q = await quarantineRows(USER_A);
       check("exactly ONE upload_quarantine row", q.length === 1, `${q.length}`);
       const row = q[0];
-      check("row sha256 is sha256(bytes)", !!row && row.sha256 === sha256(row.bytes));
       check("row names the provider + its ref", row?.provider === "fake" && row?.provider_ref === "fake-track-id");
-      check("the quarantined bytes are our PNG (post re-encode)", !!row && row.bytes.subarray(1, 4).toString("latin1") === "PNG");
-      check("nothing with those bytes in a serving store", !!row && (await servedCount(row.sha256)) === 0);
+      // Encrypted at rest: neither column is the plaintext; both open with the key.
+      check("stored copy is CIPHERTEXT at rest (no PNG signature)", !!row && row.bytes.subarray(1, 4).toString("latin1") !== "PNG");
+      check("original is CIPHERTEXT at rest (trailer not visible)", !!row && !row.original_bytes.includes(Buffer.from("TRAILING-EVIDENCE")));
+      check("rows record the key that sealed them", row?.key_id === evidenceKeyId());
+      const storedPlain = row ? openEvidence(row.bytes) : Buffer.alloc(0);
+      const originalPlain = row ? openEvidence(row.original_bytes) : Buffer.alloc(0);
+      check("stored copy opens to our re-encoded PNG", storedPlain.subarray(1, 4).toString("latin1") === "PNG" && !storedPlain.includes(Buffer.from("TRAILING-EVIDENCE")));
+      check("row sha256 is sha256 of the stored copy", !!row && row.sha256 === sha256(storedPlain));
+      check("the ORIGINAL opens to the exact uploaded bytes (trailer intact)", originalPlain.equals(upload));
+      check(
+        "original sha256 + md5 are of the bytes as uploaded",
+        row?.original_sha256 === sha256(upload) && row?.original_md5 === createHash("md5").update(upload).digest("hex"),
+      );
+      check(
+        "request context recorded: IP, user agent, door, filename, mime",
+        row?.client_ip === TEST_UPLOAD_IP && row?.user_agent === "char-test-suite" && row?.upload_route === "persona_avatar" &&
+          row?.original_filename === "a.png" && row?.original_mime === "image/png",
+        JSON.stringify({ ip: row?.client_ip, route: row?.upload_route, fn: row?.original_filename }),
+      );
+      const snap = row?.uploader_snapshot;
+      check("uploader snapshot: email + the login IP a ban would delete", snap?.found === true && snap.email === `${USER_A}@example.test` && snap.sessions.some((x) => x.ipAddress === SESSION_IP), JSON.stringify(snap));
+      // The one export path (scripts/quarantine-export.ts) gives back the exact
+      // original, and refuses to write inside the repository.
+      if (row) {
+        const outDir = mkdtempSync(path.join(tmpdir(), "csam-export-"));
+        const run = (dir: string) =>
+          spawnSync(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", "--import", "./scripts/ts-register.mjs", "scripts/quarantine-export.ts", row.id, dir], {
+            env: process.env,
+            encoding: "utf8",
+          });
+        const ok = run(outDir);
+        const exported = readdirSync(outDir).find((f) => f.includes(".original."));
+        check(
+          "quarantine:export writes the exact original + a manifest with its fingerprints",
+          ok.status === 0 && !!exported && readFileSync(path.join(outDir, exported)).equals(upload) && ok.stdout.includes(sha256(upload)),
+          ok.stderr.slice(0, 200),
+        );
+        rmSync(outDir, { recursive: true, force: true });
+        const inRepo = run(path.join(process.cwd(), "tmp-evidence-should-not-exist"));
+        check("quarantine:export refuses a directory inside the repo", inRepo.status === 2 && !existsSync(path.join(process.cwd(), "tmp-evidence-should-not-exist")), inRepo.stderr.slice(0, 200));
+      }
+      check("nothing with those bytes in a serving store", (await servedCount(sha256(storedPlain))) === 0 && (await servedCount(sha256(upload))) === 0);
       const r = await reportRows(USER_A);
       check("exactly ONE content_report", r.length === 1, `${r.length}`);
       check(
@@ -151,6 +213,18 @@ async function main(): Promise<void> {
         r[0]?.target_kind === "upload" && r[0]?.target_id === row?.id && r[0]?.reason === "csam_hash_match",
       );
       check("quarantine row links back to the report", !!row && row.report_id === r[0]?.id);
+      // L1: the match put the uploader on a csam_report hold, linked to the row.
+      const holds = (
+        await pgPool.query(
+          `SELECT reason, placed_by, reference, until, session_snapshot FROM legal_hold WHERE user_id = $1 AND released_at IS NULL`,
+          [USER_A],
+        )
+      ).rows as Array<{ reason: string; placed_by: string; reference: string; until: string; session_snapshot: Array<{ ipAddress: string | null }> }>;
+      const h = holds[0];
+      check("the uploader is on an active csam_report legal hold", holds.length === 1 && h?.reason === "csam_report", JSON.stringify(holds));
+      check("…placed by the system, referencing the quarantine row", h?.placed_by === "system:csam-screen" && h?.reference === `quarantine:${row?.id}`);
+      check("…for one year from the match", !!h && Math.abs(Number(h.until) - (Date.now() + 365 * 86_400_000)) < 120_000);
+      check("…with the login sessions preserved in it", !!h && h.session_snapshot.some((x) => x.ipAddress === SESSION_IP));
       let mailed: Array<{ to: string; subject: string }> = [];
       try {
         mailed = readFileSync(EMAIL_LOG, "utf8")
@@ -170,7 +244,7 @@ async function main(): Promise<void> {
     console.log("\n3. provider down (timeout / 5xx)");
     {
       const before = (await quarantineRows(USER_A)).length;
-      const out = await readValidatedImage(fileOf(await fakeCsamFixturePng("infra")), CAP, USER_A);
+      const out = await readValidatedImage(fileOf(await fakeCsamFixturePng("infra")), CAP, USER_A, testUploadContext());
       check("refused with the 503 'try again later'", !out.ok && out.status === 503 && out.message === CSAM_UNAVAILABLE.message, JSON.stringify(out));
       check("ZERO new quarantine rows", (await quarantineRows(USER_A)).length === before);
       check("ZERO new report rows", (await reportRows(USER_A)).length === 1);
@@ -179,7 +253,7 @@ async function main(): Promise<void> {
     // ── 4. rejected credential ────────────────────────────────────────────
     console.log("\n4. rejected credential (misconfig)");
     {
-      const out = await readValidatedImage(fileOf(await fakeCsamFixturePng("misconfig")), CAP, USER_A);
+      const out = await readValidatedImage(fileOf(await fakeCsamFixturePng("misconfig")), CAP, USER_A, testUploadContext());
       check("refused with 503 — never 'allowed'", !out.ok && out.status === 503, JSON.stringify(out));
       check("ZERO new quarantine rows", (await quarantineRows(USER_A)).length === 1);
       check("ZERO new report rows", (await reportRows(USER_A)).length === 1);
@@ -189,14 +263,22 @@ async function main(): Promise<void> {
     console.log("\n5. card import (PNG card) — the second door");
     {
       const card = { spec: "chara_card_v2", data: { name: "Marker", description: "x", first_mes: "hi" } };
-      const bad = await importCardFile(USER_A, cardPng(await fakeCsamFixturePng("match"), card), "marker.png", {
+      const markedCard = cardPng(await fakeCsamFixturePng("match"), card);
+      const bad = await importCardFile(USER_A, markedCard, "marker.png", {
         moderate: false,
+        upload: testUploadContext("card_import"),
       });
       check("a marked card is refused with the generic 422", !bad.ok && bad.status === 422, JSON.stringify(bad));
       check("…and quarantined (now TWO rows for the uploader)", (await quarantineRows(USER_A)).length === 2);
       check("…with its own report", (await reportRows(USER_A)).length === 2);
+      const cardRow = (await quarantineRows(USER_A)).find((x) => x.upload_route === "card_import");
+      check(
+        "…recording the card-import door, its filename and the ORIGINAL card (chara chunk intact)",
+        !!cardRow && cardRow.original_filename === "marker.png" && openEvidence(cardRow.original_bytes).equals(markedCard),
+      );
       const ok = await importCardFile(USER_A, cardPng(await fakeCsamFixturePng(null), card), "clear.png", {
         moderate: false,
+        upload: testUploadContext("card_import"),
       });
       check("a clear card still imports", ok.ok, JSON.stringify(ok));
     }
@@ -205,7 +287,7 @@ async function main(): Promise<void> {
     console.log("\n6. CHAR_CSAM_SCREEN=off");
     {
       setTestModerationConfig({ csamScreen: "off" });
-      const out = await readValidatedImage(fileOf(await fakeCsamFixturePng("match")), CAP, USER_B);
+      const out = await readValidatedImage(fileOf(await fakeCsamFixturePng("match")), CAP, USER_B, testUploadContext());
       check("the provider is not consulted — the match fixture passes", out.ok, JSON.stringify(out));
       check("ZERO rows written", (await quarantineRows(USER_B)).length === 0 && (await reportRows(USER_B)).length === 0);
       setTestModerationConfig();

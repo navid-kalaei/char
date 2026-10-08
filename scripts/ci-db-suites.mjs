@@ -38,6 +38,9 @@ const SUITES = [
   // CSAM upload screen (L19): quarantine + report rows on a match, zero rows on
   // an outage/misconfig, the off posture. Uses the fake provider via test-support.
   ["test:csam-screen", {}],
+  // L1 legal hold: every gated door, the erasure sweep, ban + release, and
+  // (booted server) the 409 / delete-user 403 over HTTP.
+  ["test:legal-hold", {}],
   ["test:validation", {}],
   ["test:analytics", {}],
   ["test:host-health", {}],

@@ -1819,6 +1819,9 @@ async function testCheckEnv(): Promise<void> {
     "CHAR_CSAM_SCREEN=on",
     "CHAR_CSAM_PROVIDER=photodna",
     "PHOTODNA_SUBSCRIPTION_KEY=0123456789abcdef0123456789abcdef",
+    // A random-looking (NOT the public CI) evidence key, so the prod-like
+    // fixtures pass the "CI key in production" refusal.
+    "CHAR_QUARANTINE_KEY=AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=",
     "CHAR_MODERATION_POLICY=config/moderation-policy.yaml",
     "CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS=12",
   ];

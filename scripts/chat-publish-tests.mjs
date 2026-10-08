@@ -233,6 +233,7 @@ function bootServer(extraEnv = {}) {
       CHAR_CARD_SCREEN: "on",
       CHAR_CSAM_SCREEN: "on",
       CHAR_CSAM_PROVIDER: "fake",
+      CHAR_QUARANTINE_KEY: "Y2hhci1jaS1xdWFyYW50aW5lLWtleS1ub3QtcmVhbCE=",
       CHAR_MODERATION_POLICY: "config/moderation-policy.yaml",
       CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS: "12",
       // The suite publishes faster than any human; the 429 path is asserted at
