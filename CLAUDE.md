@@ -68,7 +68,7 @@ noise; fix the code, don't disable the rule (a genuine exception uses a scoped
    `process.env.X === "1"` or `Number(process.env.X)`. *(lint.)*
    **Exception — MODERATION settings have no defaults at all**
    (`src/lib/moderation-config.ts`): `CHAR_PUBLISH_SCREEN`, `CHAR_IMAGE_SCREEN`,
-   `CHAR_CARD_SCREEN`, `CHAR_MODERATION_POLICY` and
+   `CHAR_CARD_SCREEN`, `CHAR_CSAM_SCREEN`, `CHAR_MODERATION_POLICY` and
    `CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS` are MANDATORY in every env file and
    parsed STRICTLY (only `on/1/true/yes` / `off/0/false/no`; anything else,
    including blank, throws). A default is a safety posture nobody typed — the
@@ -277,7 +277,12 @@ ignores these rules opens a hole**. Full detail + rationale:
    the only thing that keeps a polyglot (PNG header + appended script) and
    EXIF/GPS out of bytes we serve from our own origin; a magic-byte check alone
    does not. The one exception is built in (bytes this user generated on Char
-   stay verbatim, so the §10.2 provenance hash survives).
+   stay verbatim, so the §10.2 provenance hash survives). The same call runs the
+   **CSAM hash screen** (`lib/images/csam-screen.ts`, L19) on the bytes it
+   returns — a match is sealed in `upload_quarantine` and reported, never
+   stored or served — so a new upload route that stores bytes WITHOUT it is the
+   hole. The card-import path is the one other door. *(guard: `npm run
+   test:upload-seam`, in `test:guards`.)*
 
 7. **To change who must use 2FA**, edit the single predicate `twoFactorRequired()`
    in `src/lib/auth/current-user.ts` — and add the same enrollment check to

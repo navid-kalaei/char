@@ -24,6 +24,7 @@ one as an unstaffed SLA.
 | Author notification on removal | ⬜ slice 7 |
 | Automated publish screen (pre-publication) | ✅ shipped — fail-closed, strictest on apparent-minor and real-person likeness |
 | Cloudflare CSAM Scanning at the edge | ⬜ ops task, not yet enabled (deployment §8·4) |
+| CSAM hash screen on user UPLOADS (L19) | ✅ code shipped 2026-10-08 (`src/lib/images/csam-screen.ts`) — ⬜ not live until the PhotoDNA key is set (§7·5); staging runs it `off` |
 
 ## 1. The SLA (architecture §10.4)
 
@@ -80,6 +81,15 @@ possible*, and must **preserve** the reported material and related data for
    it — preservation obligations override the bounded-retention policy.
 5. **Ban the account** (§4). A CSAM hit is not a warning-and-education case.
 6. **Record it** (§5) with the CyberTipline report number.
+
+**An upload-screen match arrives already preserved.** When the in-app hash
+screen matches an upload (a priority email titled "CSAM hash match (upload
+screen)" on target kind `upload`), the bytes were never stored or served: they
+sit in the sealed `upload_quarantine` row the email's target id names, with
+`sha256`, `user_id`, `provider_ref` (PhotoDNA's `TrackingId`) and a link to the
+`content_report`. Steps 1–2 are already done; start at step 3. There is no admin
+UI for that table yet — read it by id in `psql`, and never export the `bytes`
+column anywhere except the CyberTipline upload.
 
 **Do not** email the material, attach it to a ticket, or put it in Slack/Discord.
 Reference it by id and URL only.
@@ -185,3 +195,7 @@ remove EU obligations — the EU is served.
    hole in the 24 h SLA. There is deliberately no separate alias env var.
 4. **Legal review** of this runbook and the `/terms` community additions when
    revenue justifies counsel.
+5. **Arm the upload CSAM screen** — apply for PhotoDNA Cloud Service, set the
+   key, prove it with `npm run check:photodna` (operator-backlog.md → CSAM
+   upload screen). Until then prod deploys are blocked by design and staging
+   uploads are unscreened.

@@ -83,6 +83,43 @@ new owner-actions here as they come up.
 - [ ] **Write the real-person-likeness policy** for image gen (the screen
       already enforces a likeness axis; the written policy is the missing half).
 
+## CSAM upload screen (L19) — detail: [`deployment.md`](deployment.md) §8 (`CHAR_CSAM_SCREEN`) · [`moderation-runbook.md`](moderation-runbook.md) §3, §7
+
+The engineering half shipped 2026-10-08 and is tested against the FAKE
+provider only. It is **not live-fired**: no PhotoDNA credential exists yet.
+Production's encrypted env already says `CHAR_CSAM_SCREEN=on` +
+`CHAR_CSAM_PROVIDER=photodna` with a blank key, so `check:env` and the PhotoDNA
+preflight **block every prod deploy until the key is set**. Staging runs the
+screen `off` (a warning) because the fake provider is refused there.
+
+- [ ] **Apply for Microsoft PhotoDNA Cloud Service** —
+      <https://www.microsoft.com/en-us/photodna/cloudservice> (free for
+      qualified services; a third-party vetting step issues the key). From the
+      API portal (<https://developer.microsoftmoderator.com/apis>) copy
+      subscription Key 1, and confirm the Match endpoint the portal documents
+      is `https://api.microsoftmoderator.com/photodna/v1.0/Match` (if not, set
+      `PHOTODNA_MATCH_URL` to it).
+- [ ] **Set the key in production**: `npm run env:edit -- .env.production.enc`
+      → `PHOTODNA_SUBSCRIPTION_KEY=<key>` (`CHAR_CSAM_SCREEN=on` and
+      `CHAR_CSAM_PROVIDER=photodna` are already there). Prove it:
+      `npm run check:env -- <decrypted file>` shows `✓ PHOTODNA_SUBSCRIPTION_KEY
+      set`, and `npm run check:photodna -- .env.production.enc` must print
+      `✓ key authenticates; Match endpoint accepts the adapter's request
+      (Status 3000, IsMatch=false …)`. A 401/403 or a non-3000 Status means the
+      key or the adapter's request shape is wrong — fix before deploying.
+- [ ] **Arm staging too**: `npm run env:edit -- .env.staging.enc` →
+      `CHAR_CSAM_SCREEN=on`, `CHAR_CSAM_PROVIDER=photodna`,
+      `PHOTODNA_SUBSCRIPTION_KEY=<key>`; then
+      `npm run check:photodna -- .env.staging.enc`.
+- [ ] **Post-deploy live check** (the one leg no preflight reaches): upload an
+      ordinary persona avatar on the deployed host and confirm it saves; then
+      confirm in GlitchTip there is no `csam-screen.misconfig` event.
+- [ ] **Enable the Cloudflare CSAM Scanning Tool** on the zone (deployment.md
+      §8·4) — the edge backstop on cached public bytes, independent of the
+      in-app screen.
+- [ ] **Register as an ESP with NCMEC** so a CyberTipline report can be filed
+      the day a match lands (moderation-runbook.md §3, §7·1).
+
 ## Email
 
 - [ ] **Production email is live**: Resend domain verified, `RESEND_API_KEY` +

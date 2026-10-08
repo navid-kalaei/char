@@ -495,7 +495,12 @@ system is correct.**
    sharp decode + re-encode — the route stores its `.bytes`, never the File, so
    a polyglot upload or EXIF/GPS never reaches storage. Bytes this user generated
    on Char are the one verbatim exception (the §10.2 provenance hash must
-   survive the creator's multipart apply).
+   survive the creator's multipart apply). The same call then runs the CSAM
+   hash screen (`src/lib/images/csam-screen.ts`, L19) — fail-closed: a match is
+   quarantined and refused with a generic 422, an outage or misconfigured
+   provider refuses with a 503. Card import (`characters/import.ts`) is the only
+   other door onto that screen; `npm run test:upload-seam` fails when a
+   `formData()` route reaches storage through neither.
 
 7. **To change who must use 2FA, edit `twoFactorRequired()`** (§11) — and gate
    `requireUserId`/`withUser` too if the new cohort isn't admins.

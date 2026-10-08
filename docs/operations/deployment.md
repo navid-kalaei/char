@@ -53,10 +53,12 @@ repo checkout on the server, with `.env.production` already filled in.
 git pull
 # One gated command — deploy.sh runs the whole ordered sequence:
 #   1/8 decrypt env (.enc via sops, transient)
-#   2/8 check:env + LIVE preflights: Stripe + Discord block only on a PROVEN
-#       misconfig (a vendor outage warns); GlitchTip + Langfuse (self-hosted)
-#       block on ANY failure incl. unreachable — the boot gate would refuse
-#       those containers anyway
+#   2/8 check:env + LIVE preflights: Stripe + Discord + PhotoDNA block only on
+#       a PROVEN misconfig (a vendor outage warns); GlitchTip + Langfuse
+#       (self-hosted) block on ANY failure incl. unreachable — the boot gate
+#       would refuse those containers anyway. PhotoDNA runs only when
+#       CHAR_CSAM_PROVIDER=photodna: a synthetic JPEG must come back
+#       Status 3000 / IsMatch=false; a 401/403 key blocks
 #       3/8 check:catalog (+ live Novita key auth on the image catalog:
 #       401/403 blocks, a Novita outage warns — vendor doctrine; + the Runpod
 #       preflight: GET <endpoint>/health with credentials.runpod — 401/403 or a
@@ -1389,7 +1391,8 @@ Setup:
    changes nothing else — but do NOT count it as coverage for private generated
    images. The in-app `image_screen` gate (fail-closed, at generation) is what
    actually decides whether bytes are ever delivered; this is the edge backstop
-   on already-public bytes.
+   on already-public bytes. User UPLOADS are covered in-app by the CSAM upload
+   screen (`CHAR_CSAM_SCREEN`, below) before they are ever stored.
    **There is no dev/local equivalent** — it is bound to a proxied Cloudflare
    zone, so a dev server that never passes through the edge cannot be scanned.
 
@@ -1418,10 +1421,11 @@ Setup:
      preflight proves reachability, not that the worker's ComfyUI can load the
      files). The Novita rows stay in the catalog `enabled: false` as dormant
      failover.
-   - **The five moderation settings are MANDATORY in every env file** — there
+   - **The six moderation settings are MANDATORY in every env file** — there
      are no defaults (`src/lib/moderation-config.ts`, owner rule 2026-09-19):
      `CHAR_PUBLISH_SCREEN`, `CHAR_IMAGE_SCREEN`, `CHAR_CARD_SCREEN`,
-     `CHAR_MODERATION_POLICY` and `CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS`. A
+     `CHAR_CSAM_SCREEN`, `CHAR_MODERATION_POLICY` and
+     `CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS`. A
      missing or unrecognised value fails in three places, earliest first:
      `check:env` (deploy.sh step 2/8) → `docker compose up` (the keys use `:?`,
      so it aborts naming the key) → the app's boot gate (refuses to start).
@@ -1438,6 +1442,26 @@ Setup:
      - With `CHAR_PUBLISH_SCREEN=off` every persona, character and chat publish
        goes public unscreened and unflagged, and the chat publish size budget
        lifts with it (it only ever bounded screen cost).
+     - **`CHAR_CSAM_SCREEN`** (L19) hash-checks every user-UPLOADED image
+       after the re-encode (`src/lib/images/csam-screen.ts`). While on it
+       needs `CHAR_CSAM_PROVIDER=photodna` + `PHOTODNA_SUBSCRIPTION_KEY`
+       (`PHOTODNA_MATCH_URL` optional; blank = the documented Match endpoint):
+       `check:env` errors on a blank key, a key that is not one run of
+       letters/digits (paste artifact), a non-https URL, and on
+       `CHAR_CSAM_PROVIDER=fake` under `CHAR_ENV=staging|production`; the boot
+       gate refuses an armed screen with no usable provider. Off is fatal in a
+       production env file and a warning elsewhere. On a match the bytes go to
+       the sealed `upload_quarantine` table (never served; kept through account
+       deletion for the 18 U.S.C. § 2258A one-year preservation), a
+       `content_report` with reason `csam_hash_match` is filed and every admin
+       is emailed; the uploader sees a generic refusal. A PhotoDNA outage
+       refuses uploads with a 503 until it recovers.
+       **State on 2026-10-08:** staging is `off` (no credential yet; `fake` is
+       refused there), production is `on`/`photodna` with a BLANK key, so
+       `check:env` and `npm run check:photodna` block a prod deploy until the
+       owner adds the key (operator-backlog.md → CSAM upload screen). The
+       adapter is built and tested against the fake provider only — NOT yet
+       live-fired.
      - A screen that is deliberately off logs a `⚠` line at boot and raises a
        `moderation.screen-disabled` breadcrumb in GlitchTip — the only trail
        there is, since an unscreened row stores `screen_verdict='allow'` like
