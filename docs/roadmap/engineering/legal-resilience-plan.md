@@ -19,13 +19,13 @@
 
 | # | Slice | Action-plan item | Est. (½ days) | Blocks on owner | Status |
 |---|---|---|---|---|---|
-| S1 | Legal hold — one predicate, nine doors | T1-1 | 3 | none (T1-2 registration is parallel) | ⬜ |
+| S1 | Legal hold — one predicate, nine doors | T1-1 | 3 | none (T1-2 registration is parallel) | ✅ DONE 2026-10-08 `837d6de41` |
 | S2 | Logged-out `/report` intake with a due clock | T1-3 | 4 | Turnstile keys in prod (`T1-8`-adjacent) | ⬜ |
 | S3 | The refusal set, written down | T1-4 | 1 (+½ after D1) | D1 for the policy half | ⬜ |
 | S3b | Screen decision log (what was refused, for whom, why) | owner ask 2026-09-20 | 2 | none | ⬜ |
 | S4 | Admin access log on private-chat reads | T1-5 | 1 | none | ⬜ |
 | S5 | AI disclosure line + `/safety` | T1-6 | 1 | none | ⬜ |
-| S6 | Fold §1 corrections + retention truth into the docs | T1-9, T2-7 | 1 | none | ⬜ |
+| S6 | Fold §1 corrections + retention truth into the docs | T1-9, T2-7 | 1 | none | ◐ runbook §3 periods + MRA done 2026-10-08 `f67271d60`; rest open |
 | S7 | Public = SFW, server-side | T2-1 | 6 | owner accepts the §8.1 SEO reversal | ⬜ |
 | S8 | Keyword deny-list on public strings | T2-2 | 2 | D1 (family/step wording) | ⬜ |
 | S9 | Statement of reasons + appeal | T2-3 | 3 | none | ⬜ |
@@ -1096,7 +1096,7 @@ closing line) and against the tree. Fixed in this pass:
 - No block reads `userId` from a request, defaults a moderation var, or widens
   fail-open — re-checked line by line.
 
-### S1 — Legal hold
+### S1 — Legal hold — ✅ DONE 2026-10-08 (`01dc06c4c` schema · `837d6de41` code · `7cc5c5002` tests · `f67271d60` docs)
 
 ```text
 SESSION: Fable 5.1, effort high, mode plan mode → /feature. Work in this repository; the plan file
@@ -1205,6 +1205,25 @@ docs/roadmap/engineering/legal-resilience-plan.md, and add a short 'Leftovers' l
 this block (untested paths, skipped items, owner follow-ups).
 Report what is tested versus not. Do not commit.
 ```
+
+**Leftovers (S1, 2026-10-08):**
+- **Not done:** `src/app/api/admin/users/route.ts` still bans via Better Auth
+  (`auth.api.banUser`) instead of `banUser()`. That route supports temporary
+  bans with free-text reasons; `banUser()` is permanent and tombstones all
+  content, so unifying them is a product decision. The route now calls
+  `preserveSessionsIfHeld` before its ban/revoke, so a hold loses nothing there.
+- **Untested behaviourally:** the `llm_task_run` raw-body prune door (door 1b) —
+  a test would need a zero-day retention run that scrubs every raw task body in
+  the dev DB. Its wiring is pinned by `legal-hold.test.ts`.
+- **Beyond the spec:** holds carry a `session_snapshot` (login IPs) appended to
+  by every ban/revoke under the hold; the CSAM upload screen places a
+  `csam_report` hold automatically (`placed_by = system:csam-screen`).
+- **Tip-off:** a held user's refused action answers a generic 409 / 403
+  ("isn't available right now" / "can't be deleted right now. Please contact
+  support"). Whether even that is a tip-off under the MRA is counsel question 7
+  in `csam-evidence-capture-and-preservation.md`.
+- **EXPLAINed** at 200k rows: the per-user and per-hash lookups both use their
+  partial indexes (~0.02 ms).
 
 ### S2 — Logged-out `/report` intake with a due clock
 
