@@ -5,6 +5,7 @@ import {
   cardScreenEnabled,
   chatPublishMaxScreenChunks,
   collectModerationConfigProblems,
+  csamScreenEnabled,
   imageScreenEnabled,
   moderationPolicyPath,
   publishScreenEnabled,
@@ -20,6 +21,8 @@ function setValid(): void {
   vi.stubEnv("CHAR_PUBLISH_SCREEN", "on");
   vi.stubEnv("CHAR_IMAGE_SCREEN", "on");
   vi.stubEnv("CHAR_CARD_SCREEN", "on");
+  vi.stubEnv("CHAR_CSAM_SCREEN", "on");
+  vi.stubEnv("CHAR_CSAM_PROVIDER", "fake");
   vi.stubEnv("CHAR_MODERATION_POLICY", "config/moderation-policy.yaml");
   vi.stubEnv("CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS", "12");
   vi.stubEnv("CHAR_IMPORT_MODERATION", "");
@@ -29,6 +32,7 @@ const READERS: Array<[string, () => unknown]> = [
   ["CHAR_PUBLISH_SCREEN", publishScreenEnabled],
   ["CHAR_IMAGE_SCREEN", imageScreenEnabled],
   ["CHAR_CARD_SCREEN", cardScreenEnabled],
+  ["CHAR_CSAM_SCREEN", csamScreenEnabled],
   ["CHAR_MODERATION_POLICY", moderationPolicyPath],
   ["CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS", chatPublishMaxScreenChunks],
 ];
@@ -141,6 +145,30 @@ describe("the boot gate", () => {
     setValid();
     vi.stubEnv("CHAR_MODERATION_POLICY", "/nope/does-not-exist-policy.yaml");
     await expect(verifyModerationConfigAtBoot()).rejects.toThrow(/could not be read/);
+  });
+
+  it("an ARMED CSAM screen with no usable provider refuses the boot, naming the var", () => {
+    setValid();
+    vi.stubEnv("CHAR_CSAM_PROVIDER", "");
+    expect(collectModerationConfigProblems().join()).toMatch(/CHAR_CSAM_PROVIDER is REQUIRED/);
+    vi.stubEnv("CHAR_CSAM_PROVIDER", "photodna");
+    vi.stubEnv("PHOTODNA_SUBSCRIPTION_KEY", "");
+    expect(collectModerationConfigProblems().join()).toMatch(/PHOTODNA_SUBSCRIPTION_KEY is REQUIRED/);
+    // Off: the provider is not consulted, so a blank one is not a problem.
+    vi.stubEnv("CHAR_CSAM_SCREEN", "off");
+    vi.stubEnv("CHAR_CSAM_PROVIDER", "");
+    expect(collectModerationConfigProblems()).toEqual([]);
+  });
+
+  it("a disarmed CSAM screen logs the same ⚠ + screen-disabled breadcrumb as the others", async () => {
+    setValid();
+    vi.stubEnv("CHAR_CSAM_SCREEN", "off");
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    await verifyModerationConfigAtBoot();
+    const warned = err.mock.calls.flat().join(" ");
+    expect(warned).toMatch(/CHAR_CSAM_SCREEN=off/);
+    expect(warned).toMatch(/CSAM hash database/);
   });
 
   it("makes a disarmed screen LOUD — the off switch's only audit trail", async () => {

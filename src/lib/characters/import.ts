@@ -1,4 +1,5 @@
 import { logUpstreamError } from "@/lib/inference/upstream-error";
+import { screenUploadForCsam } from "@/lib/images/csam-screen";
 import { reportError } from "@/lib/report-error";
 import {
   CardSanitizeError,
@@ -145,6 +146,14 @@ export async function importCardFile(
         status: 400,
         error: "The card could not be processed — it may be malformed.",
       };
+    }
+
+    // The CSAM hash screen on the card's IMAGE (L19). The sanitizer re-encodes
+    // the PNG itself rather than going through readValidatedImage, so this is
+    // the second door onto the ONE screen; the upload-seam guard pins it.
+    if (inferred === "png") {
+      const screen = await screenUploadForCsam(Buffer.from(sanitized.bytes), userId);
+      if (!screen.ok) return { ok: false, status: screen.status, error: screen.message };
     }
 
     // Content moderation on the rebuilt text (sanitization can't catch a card

@@ -22,13 +22,15 @@
 // vars invisible to the compose-forwarding and no-mystery-config guards.
 
 import path from "path";
+import { csamProviderConfigProblems, csamProviderName } from "@/lib/images/csam-provider";
 
-/** The five settings, for check-env.mjs, the docs and the boot report. Names
+/** The six settings, for check-env.mjs, the docs and the boot report. Names
  *  only — every actual read below is a literal (see the header). */
 export const MODERATION_ENV_VARS = [
   "CHAR_PUBLISH_SCREEN",
   "CHAR_IMAGE_SCREEN",
   "CHAR_CARD_SCREEN",
+  "CHAR_CSAM_SCREEN",
   "CHAR_MODERATION_POLICY",
   "CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS",
 ] as const;
@@ -88,7 +90,7 @@ function requirePath(name: string, raw: string | undefined): string {
   return path.isAbsolute(v) ? v : path.join(process.cwd(), v);
 }
 
-// ── The five readers ─────────────────────────────────────────────────────────
+// ── The six readers ──────────────────────────────────────────────────────────
 // Read per call, never cached: an operator flip takes effect on the next
 // request, and one booted test server can drive both states.
 
@@ -105,6 +107,13 @@ export function imageScreenEnabled(): boolean {
 /** Card-import screen (was CHAR_IMPORT_MODERATION). */
 export function cardScreenEnabled(): boolean {
   return requireBool("CHAR_CARD_SCREEN", process.env.CHAR_CARD_SCREEN);
+}
+
+/** Upload-time CSAM hash screen (L19) — every user-uploaded image, after the
+ *  re-encode (`lib/images/csam-screen.ts`). The provider it calls is its own
+ *  mandatory setting when this is on (`CHAR_CSAM_PROVIDER`, csam-provider.ts). */
+export function csamScreenEnabled(): boolean {
+  return requireBool("CHAR_CSAM_SCREEN", process.env.CHAR_CSAM_SCREEN);
 }
 
 /** The hard-block category file both text screens inject. */
@@ -136,6 +145,7 @@ export function collectModerationConfigProblems(): string[] {
     publishScreenEnabled,
     imageScreenEnabled,
     cardScreenEnabled,
+    csamScreenEnabled,
     moderationPolicyPath,
     chatPublishMaxScreenChunks,
   ];
@@ -145,6 +155,11 @@ export function collectModerationConfigProblems(): string[] {
     } catch (err) {
       problems.push(err instanceof Error ? err.message.replace("[moderation-config] ", "") : String(err));
     }
+  }
+  // An armed CSAM screen with no usable provider would reject EVERY upload at
+  // runtime (fail-closed) — refuse the boot instead, naming the var.
+  if (problems.length === 0 && csamScreenEnabled()) {
+    problems.push(...csamProviderConfigProblems());
   }
   return problems;
 }
@@ -184,10 +199,12 @@ export async function verifyModerationConfigAtBoot(): Promise<void> {
     publish: publishScreenEnabled(),
     image: imageScreenEnabled(),
     card: cardScreenEnabled(),
+    csam: csamScreenEnabled(),
   };
   console.log(
     `[moderation-config] ✓ publish_screen ${posture.publish ? "ON" : "OFF"} · ` +
       `image_screen ${posture.image ? "ON" : "OFF"} · card_screen ${posture.card ? "ON" : "OFF"} · ` +
+      `csam_screen ${posture.csam ? `ON (${csamProviderName()})` : "OFF"} · ` +
       `policy ${moderationPolicyPath()} · chat budget ${chatPublishMaxScreenChunks()} chunks`,
   );
 
@@ -195,6 +212,7 @@ export async function verifyModerationConfigAtBoot(): Promise<void> {
     posture.publish ? null : ["CHAR_PUBLISH_SCREEN", "personas, characters and chats publish UNSCREENED and unflagged"],
     posture.image ? null : ["CHAR_IMAGE_SCREEN", "the apparent-minor block is DISARMED; every image is stamped explicit=true"],
     posture.card ? null : ["CHAR_CARD_SCREEN", "imported card text is NOT screened"],
+    posture.csam ? null : ["CHAR_CSAM_SCREEN", "uploaded images are NOT checked against the CSAM hash database"],
   ].filter((x): x is [string, string] => x !== null);
   if (off.length === 0) return;
 

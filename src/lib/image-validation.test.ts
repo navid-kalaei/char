@@ -8,6 +8,14 @@ const owns = vi.fn<(userId: string, hash: string) => Promise<boolean>>(async () 
 vi.mock("@/lib/images/provenance", () => ({
   ownsGeneratedHash: (userId: string, hash: string) => owns(userId, hash),
 }));
+// The CSAM screen has its own decision-table test (images/csam-screen.test.ts)
+// and DB suite; here it is a pass-through so the re-encode is what's under test.
+const screen = vi.fn<(bytes: Buffer, userId: string) => Promise<{ ok: true } | { ok: false; status: 422 | 503; message: string }>>(
+  async () => ({ ok: true }),
+);
+vi.mock("@/lib/images/csam-screen", () => ({
+  screenUploadForCsam: (bytes: Buffer, userId: string) => screen(bytes, userId),
+}));
 
 const { readValidatedImage, reencodeImage, ImageDecodeError, MAX_OUTPUT_EDGE } = await import(
   "@/lib/image-validation"
@@ -86,6 +94,20 @@ describe("readValidatedImage re-encodes every upload", () => {
   it("over the byte cap is 413 before any decode", async () => {
     const out = await readValidatedImage(file(await png(2, 2)), 8, "u1");
     expect(out).toMatchObject({ ok: false, status: 413 });
+  });
+
+  it("EVERY result crosses the CSAM screen with the bytes that will be stored — the verbatim branch too", async () => {
+    screen.mockClear();
+    const upload = await png(5, 5);
+    const out = await readValidatedImage(file(upload), CAP, "u1");
+    expect(out.ok && screen.mock.calls[0]?.[0].equals(out.bytes)).toBe(true);
+    owns.mockResolvedValueOnce(true);
+    await readValidatedImage(file(upload), CAP, "u1");
+    expect(screen).toHaveBeenCalledTimes(2);
+    expect(screen.mock.calls[1]?.[0].equals(upload)).toBe(true);
+    // A refusal from the screen is the validator's refusal, untouched.
+    screen.mockResolvedValueOnce({ ok: false, status: 422, message: "no" });
+    expect(await readValidatedImage(file(upload), CAP, "u1")).toEqual({ ok: false, status: 422, message: "no" });
   });
 
   it("bytes this user generated on Char are stored VERBATIM (the §10.3 copy keeps its hash)", async () => {

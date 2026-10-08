@@ -17,9 +17,16 @@
 // (`ownsGeneratedHash`). Re-encoding those would change the hash and lock every
 // creator-made portrait out of publishing, so they are stored verbatim — they
 // are provider output we already screened, not user-controlled bytes.
+//
+// AFTER the re-encode (or the verbatim branch), every result crosses the CSAM
+// hash screen (`images/csam-screen.ts`, L19): a match is quarantined and the
+// upload refused with a generic 422; a provider outage or a misconfigured
+// gate refuses it with a 503 — never silently allowed. The screen is inside
+// THIS function so a route cannot store a File without it.
 
 import { createHash } from "node:crypto";
 import sharp from "sharp";
+import { screenUploadForCsam } from "@/lib/images/csam-screen";
 import { ownsGeneratedHash } from "@/lib/images/provenance";
 
 // Magic-byte allowlist: PNG / JPEG / WebP (the set the avatar forms accept).
@@ -90,13 +97,15 @@ export async function reencodeImage(bytes: Uint8Array): Promise<Buffer> {
 
 export type ImageValidation =
   | { ok: true; bytes: Buffer }
-  | { ok: false; status: 413 | 415; message: string };
+  | { ok: false; status: 413 | 415 | 422 | 503; message: string };
 
 /**
  * Read an uploaded image File into CLEAN bytes: the size cap (413), the
- * magic-byte allowlist (415), then a full sharp re-encode (413/415 on refusal).
- * `userId` is the verified session's — bytes whose sha256 is one of THIS user's
- * generated images are returned verbatim (see the header). Callers handle
+ * magic-byte allowlist (415), a full sharp re-encode (413/415 on refusal), then
+ * the CSAM hash screen (422 on a match, 503 when it cannot run — see the
+ * header). `userId` is the verified session's — bytes whose sha256 are one of
+ * THIS user's generated images skip the re-encode and are returned verbatim
+ * (see the header) but are screened all the same. Callers handle
  * field-presence / emptiness (which differ per route) and store `bytes`, never
  * the original File.
  */
@@ -117,13 +126,20 @@ export async function readValidatedImage(
     return { ok: false, status: 415, message: "Avatar must be a PNG, JPEG, or WebP image" };
   }
   const hash = createHash("sha256").update(raw).digest("hex");
-  if (await ownsGeneratedHash(userId, hash)) return { ok: true, bytes: raw };
-  try {
-    return { ok: true, bytes: await reencodeImage(raw) };
-  } catch (err) {
-    if (err instanceof ImageDecodeError) {
-      return { ok: false, status: err.status, message: err.message };
+  let bytes: Buffer;
+  if (await ownsGeneratedHash(userId, hash)) {
+    bytes = raw;
+  } else {
+    try {
+      bytes = await reencodeImage(raw);
+    } catch (err) {
+      if (err instanceof ImageDecodeError) {
+        return { ok: false, status: err.status, message: err.message };
+      }
+      throw err;
     }
-    throw err;
   }
+  const screen = await screenUploadForCsam(bytes, userId);
+  if (!screen.ok) return screen;
+  return { ok: true, bytes };
 }
