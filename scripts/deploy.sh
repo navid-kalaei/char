@@ -71,7 +71,7 @@ PROJECT="$(envval COMPOSE_PROJECT_NAME)"
 GIT_SHA="$(git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
 export GIT_SHA   # compose interpolates it into the image tags + build arg
 
-echo "==> 2/8 Validating env file (check:env + live Stripe/Discord/GlitchTip preflights)"
+echo "==> 2/8 Validating env file (check:env + live Stripe/Discord/GlitchTip/PhotoDNA preflights)"
 node scripts/check-env.mjs "$ENV_FILE"
 # Live half: the key authenticates, mode matches CHAR_ENV, and the webhook
 # endpoint subscribes to every handled event. Blocks only on PROVEN misconfig;
@@ -90,6 +90,11 @@ node scripts/glitchtip-preflight.mjs "$ENV_FILE"
 # self-hosted block-on-anything posture. Docker-internal hosts defer to the
 # in-network boot gate (which still fails the deploy at step 7).
 node scripts/langfuse-preflight.mjs "$ENV_FILE"
+# The CSAM upload screen's provider (only when CHAR_CSAM_PROVIDER=photodna):
+# POSTs a synthetic image — a rejected key (401/403) or a Status code that
+# says the request shape is wrong blocks (every upload would be refused);
+# a PhotoDNA outage warns.
+node scripts/photodna-preflight.mjs "$ENV_FILE"
 
 echo "==> 3/8 Validating managed model catalog — reasoning reserves (check:catalog)"
 # Hand the catalog check the managed key for AUTHORITATIVE OpenRouter detection.

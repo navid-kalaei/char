@@ -595,7 +595,7 @@ const ON_TOKENS = new Set(["on", "1", "true", "yes"]);
 // backup and the build — so the failure costs seconds, not a rollback.
 // Keep the token sets and the var list in agreement with moderation-config.ts.
 {
-  const bools = ["CHAR_PUBLISH_SCREEN", "CHAR_IMAGE_SCREEN", "CHAR_CARD_SCREEN"];
+  const bools = ["CHAR_PUBLISH_SCREEN", "CHAR_IMAGE_SCREEN", "CHAR_CARD_SCREEN", "CHAR_CSAM_SCREEN"];
   for (const k of bools) {
     const v = (env[k] ?? "").trim().toLowerCase();
     if (v === "") E(`${k} is REQUIRED but blank/missing — moderation config has no defaults (the app refuses to boot)`);
@@ -651,6 +651,50 @@ if (OFF_TOKENS.has((env.CHAR_IMAGE_GENERATION ?? "").trim().toLowerCase()))
     );
   else if (ON_TOKENS.has(screen))
     OK(`CHAR_IMAGE_SCREEN is on — apparent-minor block armed on every generation`);
+}
+// The upload-time CSAM hash screen (L19, src/lib/images/csam-screen.ts). Off is
+// a legitimate dev value and FATAL in a production env file: an unchecked
+// upload is the one exposure every legal doc calls the launch blocker. On
+// requires a provider, and the provider's credential ships WITH its format
+// check (CLAUDE.md DoD §6) — the live half is scripts/photodna-preflight.mjs.
+{
+  const screen = (env.CHAR_CSAM_SCREEN ?? "").trim().toLowerCase();
+  const provider = (env.CHAR_CSAM_PROVIDER ?? "").trim().toLowerCase();
+  const prodLike = charEnv === "production" || charEnv === "staging";
+  if (OFF_TOKENS.has(screen)) {
+    (charEnv === "production" ? E : W)(
+      `CHAR_CSAM_SCREEN is off — uploaded images are NOT checked against the CSAM hash database (18 U.S.C. § 2258A exposure begins at upload). Set "on" to arm it.`,
+    );
+  } else if (ON_TOKENS.has(screen)) {
+    if (provider === "")
+      E(`CHAR_CSAM_SCREEN=on but CHAR_CSAM_PROVIDER is blank — set photodna (the app refuses to boot without a provider)`);
+    else if (provider === "fake") {
+      if (prodLike)
+        E(`CHAR_CSAM_PROVIDER=fake under CHAR_ENV=${charEnv} — the magic-marker fake matches nothing real; dev-laptop only (the app also refuses it under NODE_ENV=production)`);
+      else W(`CHAR_CSAM_PROVIDER=fake — the upload screen matches only the test fixture, never real material`);
+    } else if (provider === "photodna") {
+      const key = env.PHOTODNA_SUBSCRIPTION_KEY ?? "";
+      if (!set("PHOTODNA_SUBSCRIPTION_KEY"))
+        E(`CHAR_CSAM_PROVIDER=photodna but PHOTODNA_SUBSCRIPTION_KEY is blank — every upload would be refused (fail-closed); apply at https://www.microsoft.com/en-us/photodna/cloudservice`);
+      // FULL-string match: an APIM subscription key is one run of
+      // alphanumerics. A quote, a space, a trailing '=' passes a prefix check
+      // and 401s on EVERY upload — the paste-artifact class stripe caught.
+      else if (!/^[A-Za-z0-9]+$/.test(key))
+        E(`PHOTODNA_SUBSCRIPTION_KEY is malformed (expected one run of letters/digits, got a stray character — paste artifact?) — PhotoDNA would reject every call and every upload would be refused`);
+      else if (key.length !== 32)
+        W(`PHOTODNA_SUBSCRIPTION_KEY is ${key.length} chars — APIM subscription keys are 32; verify against the portal`);
+      else OK(`PHOTODNA_SUBSCRIPTION_KEY set`);
+      const url = (env.PHOTODNA_MATCH_URL ?? "").trim();
+      if (url === "") OK(`PHOTODNA_MATCH_URL blank — the documented default Match endpoint is used`);
+      else if (!/^https:\/\/[A-Za-z0-9.-]+\/\S*$/.test(url))
+        E(`PHOTODNA_MATCH_URL="${url}" is not an https URL — the adapter refuses it at boot`);
+      else if (!/\.microsoftmoderator\.com\//.test(url))
+        W(`PHOTODNA_MATCH_URL (${url}) is not on microsoftmoderator.com — PhotoDNA's documented host; double-check`);
+      else OK(`PHOTODNA_MATCH_URL set (${url})`);
+    } else E(`CHAR_CSAM_PROVIDER="${provider}" is not a provider — expected photodna (or fake on a dev laptop)`);
+  }
+  if (!ON_TOKENS.has(screen) && set("PHOTODNA_SUBSCRIPTION_KEY"))
+    W(`PHOTODNA_SUBSCRIPTION_KEY is set but CHAR_CSAM_SCREEN is not on — the key is unused`);
 }
 // The admin prompt playground's DEDICATED test credential. Playground runs
 // refuse to touch the catalog production key by design — unset means admins
