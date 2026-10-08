@@ -125,6 +125,21 @@ One fix fell out of the audit: `publicTargetPath("image", …)` still returned
 `null` ("no public surface yet") from before slice 5c, so the §10.4 priority
 email for a reported image linked nowhere. It now resolves the lightbox URL.
 
+## Legal hold (L1, 2026-10-08)
+
+A hold freezes every destructive path for one account (or one image hash) until
+an admin releases it or it ends: account self-deletion, image / character /
+persona / chat-history deletions, the deleted-account erasure sweep, the raw
+task-body prune, and the blob probe every byte-loss path converges on. It
+**never** blocks tombstoning (removal, ban — "remove first" destroys nothing) or
+the CDN purge. A ban under a hold copies the sessions it deletes into the hold.
+Placed and released on the admin user page (Account tab), through the queue's
+one mutation door (`hold` / `release_hold` on `/api/admin/moderation/actions`),
+audited as `moderation_action` rows; the CSAM upload screen places one
+automatically on a match. A held user's blocked action answers a generic 409
+that never says why. One module: `src/lib/community/legal-hold.ts`; suite:
+`npm run test:legal-hold`.
+
 ## Tests
 
 `npm run test:moderation-queue` — 82 checks (port 3183, in `ci-http-suites.mjs`,

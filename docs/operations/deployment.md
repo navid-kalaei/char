@@ -1456,6 +1456,16 @@ Setup:
        `content_report` with reason `csam_hash_match` is filed and every admin
        is emailed; the uploader sees a generic refusal. A PhotoDNA outage
        refuses uploads with a 503 until it recovers.
+       **`CHAR_QUARANTINE_KEY`** (required while the screen is on) seals a
+       match's original file and our re-encode in `upload_quarantine`, so
+       backups carry only ciphertext: 32 random bytes, base64
+       (`openssl rand -base64 32`). `check:env` errors on a malformed value and
+       on the public CI test key in staging/production; the boot gate refuses an
+       armed screen without it. Both encrypted env files got their own key on
+       2026-10-08. **Never rotate or lose it** — rows sealed under it become
+       unreadable evidence; the SOPS file in git is its off-server backup.
+       Evidence comes out only through `npm run quarantine:export` (see
+       moderation-runbook.md §3).
        **State on 2026-10-08:** staging is `off` (no credential yet; `fake` is
        refused there), production is `on`/`photodna` with a BLANK key, so
        `check:env` and `npm run check:photodna` block a prod deploy until the

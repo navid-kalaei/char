@@ -119,6 +119,17 @@ screen `off` (a warning) because the fake provider is refused there.
       in-app screen.
 - [ ] **Register as an ESP with NCMEC** so a CyberTipline report can be filed
       the day a match lands (moderation-runbook.md §3, §7·1).
+- [ ] **Know where the evidence key lives.** `CHAR_QUARANTINE_KEY` was generated
+      for staging and production on 2026-10-08 and is stored ONLY in the
+      SOPS-encrypted env files. It decrypts every quarantined CSAM match; if the
+      age key that opens those files is lost, the evidence is lost. Keep the age
+      key backed up off the server, and never rotate `CHAR_QUARANTINE_KEY`
+      without re-sealing existing rows.
+- [ ] **Read the new incident procedure once** (moderation-runbook.md §3):
+      legal hold first (admin user page → Account → Legal hold), remove, ban,
+      file the reports, record the number, release only after the window. A
+      CSAM upload match already places the hold and emails the details; the file
+      for the report comes out with `npm run quarantine:export`.
 
 ## Email
 

@@ -179,6 +179,7 @@ docs/
 
 - [roadmap.md](roadmap/roadmap.md) — the ordered priority list for what to build next (with a shipped section)
 - [image-storage-and-moderation.md](roadmap/image-storage-and-moderation.md) — avatar storage shipped (Postgres `bytea`); the P0 CSAM **hash-match screen on uploads shipped 2026-10-08** but is not live until the owner's PhotoDNA key lands (operator-backlog); the AI-classifier half remains open
+- [engineering/csam-evidence-capture-and-preservation.md](roadmap/engineering/csam-evidence-capture-and-preservation.md) — what a CSAM upload match records today, what US/Canadian law asks to preserve, and the proposed evidence-capture slice (original file, upload IP, encrypted quarantine, legal hold)
 - [character-editing-and-revisions.md](roadmap/character-editing-and-revisions.md) — v1 shipped (see `features/character-editing.md`); this now tracks only **Phase 2** named revisions. §0–§9 are preserved as the v1 as-built record
 - [community/slice-3a-followups.md](roadmap/community/slice-3a-followups.md) — the open residue of the otherwise-complete community program: §3 production ops gates, §4 the publish-anonymously decision, §5 publish-after-edit friction
 

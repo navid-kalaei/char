@@ -25,6 +25,8 @@ one as an unstaffed SLA.
 | Automated publish screen (pre-publication) | ✅ shipped — fail-closed, strictest on apparent-minor and real-person likeness |
 | Cloudflare CSAM Scanning at the edge | ⬜ ops task, not yet enabled (deployment §8·4) |
 | CSAM hash screen on user UPLOADS (L19) | ✅ code shipped 2026-10-08 (`src/lib/images/csam-screen.ts`) — ⬜ not live until the PhotoDNA key is set (§7·5); staging runs it `off` |
+| Evidence capture on a match (original file, upload IP, uploader snapshot, encrypted at rest) | ✅ 2026-10-08 (`src/lib/images/csam-quarantine.ts`) |
+| Legal hold (L1) — place / release on the admin user page; blocks deletion + erasure | ✅ 2026-10-08 (`src/lib/community/legal-hold.ts`) |
 
 ## 1. The SLA (architecture §10.4)
 
@@ -52,44 +54,84 @@ Open the link. Decide one of:
 - **Apparent CSAM** → §3, and do **not** download, copy, forward, or re-host the
   material. Removal + preservation happen server-side.
 
-## 3. Apparent CSAM — NCMEC reporting (US)
+## 3. Apparent CSAM — reporting and preservation (US and Canada)
 
-Char is a US-facing platform, so 18 U.S.C. §2258A applies: an electronic service
-provider that obtains **actual knowledge** of apparent child sexual abuse
-material must report it to the **NCMEC CyberTipline** *as soon as reasonably
-possible*, and must **preserve** the reported material and related data for
-**90 days** from the report.
+> Corrected 2026-10-08 (open item L16): the US preservation period is **one
+> year**, not 90 days, and the Canadian procedure was missing. This is the
+> team's reading of the statutes, not legal advice — the open questions for
+> counsel are in `docs/roadmap/engineering/csam-evidence-capture-and-preservation.md` §7.
+
+**United States — 18 U.S.C. § 2258A, as amended by the REPORT Act (2024).** An
+electronic service provider that obtains **actual knowledge** of apparent child
+sexual abuse material must report it to the **NCMEC CyberTipline** *as soon as
+reasonably possible*. Submitting the report obliges the provider to **preserve**
+its contents — and related files and data that are "reasonably accessible and
+may provide context" about the material or the person — for **one year** from
+submission, in a secure location with access limited to what compliance needs,
+handled consistently with the NIST Cybersecurity Framework. Keeping it longer
+to reduce child exploitation is allowed. Police may extend it with a
+preservation request (18 U.S.C. § 2703(f)).
+
+**Canada — Mandatory Reporting Act (S.C. 2011, c. 4).** Char is an internet
+content host, so it must: report any URL where the material may be publicly
+available to **Cybertip.ca**; **notify police** as soon as feasible when it has
+reasonable grounds to believe its service was used for an offence; and
+**preserve** the related computer data for **21 days** after notifying police
+(Bill C-16 raises this to **12 months** once proclaimed — confirm the in-force
+date before relying on 21 days). It must **not tip off** the user. There is no
+duty to monitor. Whether one incident goes to both NCMEC and Canadian
+authorities is a counsel question; until answered, file both.
 
 **The procedure, in order:**
 
-1. **Remove the content from public view first** (§4). Do not wait for the
-   report to be filed.
-2. **Do not delete the rows or the bytes.** Everything on Char tombstones rather
-   than deletes, which is what makes preservation the default — but confirm the
-   underlying image blob was not purged (a screen-refused image is purged on
-   purpose; a *published* one is not). Note the `generated_image.hash`,
-   `content_report.id`, and the target's public id.
-3. **File the CyberTipline report** at <https://report.cybertip.org/> (provider
-   reporting requires a registered ESP account — registering is an owner action
-   item that must be done BEFORE it is needed, not during an incident).
-   Include: the URL(s), the account identifiers (user id, email, signup
-   timestamp, last-seen IP if available), the report timestamp, and the
-   generation prompt + model if the image was generated on Char (this is
-   material context: it evidences intent).
-4. **Preserve for 90 days** from filing. Do not run the retention sweep against
-   the affected account in that window, and do not honour a deletion request for
-   it — preservation obligations override the bounded-retention policy.
-5. **Ban the account** (§4). A CSAM hit is not a warning-and-education case.
-6. **Record it** (§5) with the CyberTipline report number.
+1. **Place a legal hold** on the account first: admin → Users → the account →
+   *Account* tab → **Legal hold** → reason *CSAM report*, the **US · 365 days**
+   preset, Place hold. A hold freezes account self-deletion, the user's image /
+   character / persona / chat deletions and the retention sweeps
+   (`src/lib/community/legal-hold.ts`), and copies the account's login sessions
+   (IP, user agent) into the hold. An upload-screen match places this hold
+   automatically — confirm it is there.
+2. **Remove the content from public view** (§4). Do not wait for the report to
+   be filed. Tombstoning is never blocked by a hold.
+3. **Ban the account** (§4). A CSAM hit is not a warning-and-education case. Under
+   a hold the ban still signs the user out; the sessions it deletes are copied
+   into the hold first, so the IP records survive.
+4. **File the reports.** CyberTipline at <https://report.cybertip.org/> (needs a
+   registered ESP account — register BEFORE it is needed). Canada: Cybertip.ca
+   for the URL and the police notification. Include the URL(s), the account
+   identifiers (user id, email, signup time, IP addresses with timestamps), the
+   time of the incident, the file fingerprints, and for an image generated on
+   Char the generation prompt and model (it evidences intent).
+5. **Record the report number** in the hold's reference (place a second hold
+   with the number if the first was automatic) and in the moderation log (§5).
+6. **Release the hold only after the window**: one year from the CyberTipline
+   submission (US); 21 days — or 12 months once C-16 is in force — from the
+   police notification (Canada); later if police asked. Never release to honour a
+   deletion request: preservation overrides the bounded-retention policy.
+
+Do not tell the user why their account is restricted. Every gated action answers
+with a generic "isn't available right now" message on purpose.
 
 **An upload-screen match arrives already preserved.** When the in-app hash
-screen matches an upload (a priority email titled "CSAM hash match (upload
-screen)" on target kind `upload`), the bytes were never stored or served: they
-sit in the sealed `upload_quarantine` row the email's target id names, with
-`sha256`, `user_id`, `provider_ref` (PhotoDNA's `TrackingId`) and a link to the
-`content_report`. Steps 1–2 are already done; start at step 3. There is no admin
-UI for that table yet — read it by id in `psql`, and never export the `bytes`
-column anywhere except the CyberTipline upload.
+screen matches an upload, every admin gets an email titled "CSAM hash match on
+an upload" carrying the uploader (id, email, handle, signup), the upload's IP
+and user agent, the upload door and filename, the original file's SHA-256 and
+MD5, the quarantine and report row ids, and the hold's end date. The bytes were
+never stored or served: the original file and our re-encode sit ENCRYPTED in the
+`upload_quarantine` row (key `CHAR_QUARANTINE_KEY`), with an uploader snapshot
+taken at the moment of the match (email, handle, birthdate, every login session
+with its IP) that survives a later ban or deletion. The legal hold (step 1) is
+already placed and step 2 does not apply; start at step 3.
+
+To attach the file to the CyberTipline report, decrypt that one row to a
+directory OUTSIDE the repository, upload, then delete the files:
+
+```bash
+npm run quarantine:export -- <quarantine id from the email> /secure/tmp/case-<n>
+```
+
+It prints the fingerprints and metadata to quote in the report and refuses to
+write inside the repo. The sealed row stays the preserved copy.
 
 **Do not** email the material, attach it to a ticket, or put it in Slack/Discord.
 Reference it by id and URL only.

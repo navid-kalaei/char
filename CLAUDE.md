@@ -110,7 +110,12 @@ noise; fix the code, don't disable the rule (a genuine exception uses a scoped
 7. **Never swallow a load error into an empty product state** — distinguish
    "couldn't load" from "empty" (`Loaded<T>`); an outage must surface, not read
    as "$0 / no data".
-8. **DB access goes through the `db` client, scoped and lock-safe.** No raw
+8. **DB access goes through the `db` client, scoped and lock-safe.** **Every
+   destructive path honours the legal hold** (`src/lib/community/legal-hold.ts`,
+   L1): a new hard delete of user data, or a sweep that erases it, calls
+   `assertNotHeld` / `heldUserIdsSubquery` / `activeHoldForHash` like the nine
+   existing doors, and code that deletes a user's sessions calls
+   `preserveSessionsIfHeld` first. *(guard: `legal-hold.test.ts`.)* No raw
    `pgPool.query`/`pgPool.connect` in app code *(lint)*. Scope every user-data
    query by `userId` (rule 6). A read-modify-write that must stay correct across
    replicas goes through `mutateDoc` / `withChatTx` (advisory-locked transaction),
