@@ -130,6 +130,9 @@ export const ERASURE_COVERAGE = {
     reaction: "public social signal, no prose",
     favorite: "public social signal, no prose",
     notification: "public social signal; tombstoned with its target",
+    upload_quarantine:
+      "EVIDENCE — a CSAM-hash-matched upload under 18 U.S.C. § 2258A preservation (one year); " +
+      "never served, never erased with the account (lib/images/csam-quarantine.ts; L1 legal hold attaches here)",
   },
 } as const;
 

@@ -95,5 +95,6 @@
   "0093_reaction_emotion_emoji.sql": "c65216d6feef37af7d88e44238554ca3d47c230579ac600436d745d12c7a46cf",
   "0094_image_user_prompt.sql": "180b25e009b1367471832a4ae35ef2068ccd0add0c7d539e2f7c639e63b14202",
   "0095_creator_deal_auto_build.sql": "f798ffb42ee97fa428c0b0e03c6c5c412418ce585d3778f05eb235113316c6cf",
-  "0096_image_chat_anchor.sql": "9f241cf1daebe395f71c7528b3d9fb9709d707d7edca8236ee3af51a3715cc79"
+  "0096_image_chat_anchor.sql": "9f241cf1daebe395f71c7528b3d9fb9709d707d7edca8236ee3af51a3715cc79",
+  "0097_csam_upload_quarantine.sql": "41c2474d3ef1399dd01fe48f2404be8e3019c4cf70d0fcf369f7139e93bbb727"
 }

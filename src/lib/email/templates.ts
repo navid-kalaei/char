@@ -6,8 +6,8 @@ import { IDEA_NEW_PATH, studioUrl } from "@/lib/app-urls";
 import { characterUrl } from "@/lib/community/urls";
 import {
   REPORT_REASON_LABELS,
-  type CommunityTargetKind,
   type ReportReason,
+  type ReportTargetKind,
 } from "@/lib/community/types";
 
 /**
@@ -404,7 +404,7 @@ export function twoFactorOtpEmail(to: string, code: string): EmailMessage {
  */
 export function priorityReportEmail(report: {
   reason: ReportReason;
-  targetKind: CommunityTargetKind;
+  targetKind: ReportTargetKind;
   targetId: string;
   /** Absolute URL of the reported item, or null when its surface isn't built yet. */
   url: string | null;

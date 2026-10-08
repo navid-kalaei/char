@@ -63,13 +63,25 @@ export type RemovalKind = (typeof REMOVAL_KINDS)[number];
  * Report reasons. `underage` and `nonconsensual` are the priority pair — they
  * carry a 24 h human-review SLA and an immediate admin email (§10.4).
  */
-export const REPORT_REASONS = [
+export const USER_REPORT_REASONS = [
   "underage",
   "nonconsensual",
   "harassment",
   "spam",
   "other",
 ] as const;
+export type UserReportReason = (typeof USER_REPORT_REASONS)[number];
+
+/**
+ * Reserved reasons — written only by the platform, never offered in the report
+ * form (`ReportSchema` validates against USER_REPORT_REASONS). `csam_hash_match`
+ * is filed by the upload screen (`lib/images/csam-screen.ts`) against the sealed
+ * `upload_quarantine` row; it rides the priority-email path like `underage`.
+ */
+export const SYSTEM_REPORT_REASONS = ["csam_hash_match"] as const;
+
+/** Every reason a content_report row may carry (the DB CHECK + the labels). */
+export const REPORT_REASONS = [...USER_REPORT_REASONS, ...SYSTEM_REPORT_REASONS] as const;
 export type ReportReason = (typeof REPORT_REASONS)[number];
 
 /**
@@ -84,6 +96,7 @@ export const REPORT_REASON_LABELS: Record<ReportReason, string> = {
   harassment: "Harassment or hate",
   spam: "Spam or scam",
   other: "Other",
+  csam_hash_match: "CSAM hash match (upload screen)",
 };
 
 /** Inbox notification kinds (Epic E) — aggregated per (kind, target).
@@ -223,10 +236,16 @@ export function lovedTotal(counts: Partial<Record<ReactionEmoji, number>>): numb
   return GENERAL_REACTIONS.reduce((sum, e) => sum + (counts[e] ?? 0), 0);
 }
 
-/** Reports accept ALL seven kinds (cross-validation pass 2026-07-26) — every
- *  piece of UGC on the platform must be reportable, including a profile bio. */
-export const REPORT_TARGET_KINDS = COMMUNITY_TARGET_KINDS;
-export type ReportTargetKind = CommunityTargetKind;
+/** Reports accept ALL seven community kinds (cross-validation pass 2026-07-26)
+ *  — every piece of UGC on the platform must be reportable, including a profile
+ *  bio — PLUS `upload`, a platform-only kind: a content_report whose target is a
+ *  sealed `upload_quarantine` row (the CSAM upload screen's match). It has no
+ *  public surface, is never accepted from a user (`ReportSchema` takes
+ *  COMMUNITY_TARGET_KINDS), and the moderation queue skips it until the
+ *  quarantine admin slice lands — the priority email is its visibility. */
+export const UPLOAD_REPORT_TARGET_KIND = "upload" as const;
+export const REPORT_TARGET_KINDS = [...COMMUNITY_TARGET_KINDS, UPLOAD_REPORT_TARGET_KIND] as const;
+export type ReportTargetKind = (typeof REPORT_TARGET_KINDS)[number];
 
 /**
  * Comments accept character/chat/image (§4) — the three surfaces with a page to
@@ -337,6 +356,7 @@ export type CommentSort = (typeof COMMENT_SORTS)[number];
 export const PRIORITY_REPORT_REASONS = [
   "underage",
   "nonconsensual",
+  "csam_hash_match",
 ] as const satisfies readonly ReportReason[];
 export type PriorityReportReason = (typeof PRIORITY_REPORT_REASONS)[number];
 

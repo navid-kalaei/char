@@ -23,7 +23,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { REPORT_NOTE_MAX } from "@/lib/community/validators";
 import {
-  REPORT_REASONS,
+  USER_REPORT_REASONS,
   REPORT_REASON_LABELS,
   type CommunityTargetKind,
   type ReportReason,
@@ -263,7 +263,7 @@ function ReportModalOpen({
       <div className="flex flex-col gap-3">
         <fieldset className="flex flex-col gap-1.5">
           <legend className="sr-only">Reason</legend>
-          {REPORT_REASONS.map((r) => (
+          {USER_REPORT_REASONS.map((r) => (
             <label
               key={r}
               className={cn(

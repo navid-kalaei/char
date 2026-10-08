@@ -37,8 +37,10 @@ import {
 import {
   isPriorityReason,
   parseChatMessageTargetId,
+  UPLOAD_REPORT_TARGET_KIND,
   type CommunityTargetKind,
   type ReportReason,
+  type ReportTargetKind,
 } from "@/lib/community/types";
 import { reportError } from "@/lib/report-error";
 import { assertNever } from "@/lib/utils";
@@ -89,6 +91,30 @@ export async function createReport(
 }
 
 /**
+ * The report the CSAM upload screen files (`lib/images/csam-quarantine.ts`).
+ * Its target is the sealed `upload_quarantine` row — nothing public exists, so
+ * `publicTargetExists` is deliberately not consulted — and `reporterUserId` is
+ * the UPLOADER: the account the 24 h review acts on. The email is AWAITED here
+ * (unlike `createReport`): a hit is rare, latency is irrelevant, and until the
+ * quarantine admin slice lands this email is the only way a human learns.
+ * Returns the report id.
+ */
+export async function fileQuarantineReport(uploaderUserId: string, quarantineId: string): Promise<string> {
+  const id = randomUUID();
+  await db.insert(contentReport).values({
+    id,
+    targetKind: UPLOAD_REPORT_TARGET_KIND,
+    targetId: quarantineId,
+    reporterUserId: uploaderUserId,
+    reason: "csam_hash_match",
+    note: null,
+    createdAt: nowMs(),
+  });
+  await notifyPriorityReport(UPLOAD_REPORT_TARGET_KIND, quarantineId, "csam_hash_match", null);
+  return id;
+}
+
+/**
  * The §10.4 immediate admin email. Recipients are every current `role = 'admin'`
  * account (owner call 2026-07-27 — no separate ops-alias env var: the admin list
  * is already the source of truth for who can action a report, needs no config to
@@ -99,7 +125,7 @@ export async function createReport(
  * report is exactly the failure the 24 h SLA is about.
  */
 async function notifyPriorityReport(
-  targetKind: CommunityTargetKind,
+  targetKind: ReportTargetKind,
   targetId: string,
   reason: ReportReason,
   note: string | null,
@@ -124,7 +150,10 @@ async function notifyPriorityReport(
       return;
     }
 
-    const path = await publicTargetPath(targetKind, targetId);
+    // A quarantined upload has no public page by design — the email carries
+    // the quarantine row id and the moderator looks it up directly.
+    const path =
+      targetKind === UPLOAD_REPORT_TARGET_KIND ? null : await publicTargetPath(targetKind, targetId);
     const message = priorityReportEmail({
       reason,
       targetKind,

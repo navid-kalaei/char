@@ -1,0 +1,10 @@
+ALTER TABLE "notification" DROP CONSTRAINT IF EXISTS "notification_reason";
+ALTER TABLE "moderation_action" DROP CONSTRAINT IF EXISTS "moderation_action_reason";
+ALTER TABLE "content_report" DROP CONSTRAINT IF EXISTS "content_report_reason";
+ALTER TABLE "content_report" DROP CONSTRAINT IF EXISTS "content_report_target_kind";
+ALTER TABLE "content_report" ADD CONSTRAINT "content_report_target_kind" CHECK (target_kind IN ('character', 'chat', 'image', 'persona', 'chat_message', 'comment', 'bio'));
+ALTER TABLE "content_report" ADD CONSTRAINT "content_report_reason" CHECK (reason IN ('underage', 'nonconsensual', 'harassment', 'spam', 'other'));
+ALTER TABLE "moderation_action" ADD CONSTRAINT "moderation_action_reason" CHECK (reason IN ('underage', 'nonconsensual', 'harassment', 'spam', 'other'));
+ALTER TABLE "notification" ADD CONSTRAINT "notification_reason" CHECK (reason IS NULL OR reason IN ('underage', 'nonconsensual', 'harassment', 'spam', 'other'));
+DROP INDEX IF EXISTS "upload_quarantine_user_idx";
+DROP TABLE IF EXISTS "upload_quarantine";

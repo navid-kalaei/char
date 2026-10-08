@@ -25,7 +25,7 @@ import {
   REACTION_TARGET_KINDS,
   reactionsFor,
   REPORT_REASONS,
-  REPORT_TARGET_KINDS,
+  USER_REPORT_REASONS,
   TAG_SEGMENTS,
   tagKey,
   type CommentSort,
@@ -280,11 +280,13 @@ export const ReactionStateSchema = z.object({
  *  a signal, not a message thread, so the cap is small on purpose. */
 export const REPORT_NOTE_MAX = 500;
 
-/** POST /api/community/reports. Reports accept ALL seven target kinds. */
+/** POST /api/community/reports. Reports accept ALL seven community target
+ *  kinds and only the USER reasons — the reserved `upload` kind and the
+ *  `csam_hash_match` reason are written by the platform, never accepted here. */
 export const ReportSchema = z.object({
-  targetKind: z.enum(REPORT_TARGET_KINDS),
+  targetKind: z.enum(COMMUNITY_TARGET_KINDS),
   targetId: z.string().min(1).max(128),
-  reason: z.enum(REPORT_REASONS),
+  reason: z.enum(USER_REPORT_REASONS),
   note: z.string().trim().max(REPORT_NOTE_MAX).optional(),
 });
 
