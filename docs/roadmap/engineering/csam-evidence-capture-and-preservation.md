@@ -1,7 +1,7 @@
 # CSAM matches: evidence capture, preservation and reporting
 
 Status: **mostly BUILT 2026-10-08** (see "Build status" below) · written 2026-10-08 · owner: Navid
-Follows: L19 (the upload hash screen, shipped 2026-10-08 in `3512513e6`) ·
+Follows: L19 (the upload hash screen, shipped 2026-10-08 in `e49eef327`) ·
 related open items: **L1** legal hold, **L16** runbook preservation period.
 
 This document is self-contained. It explains what the CSAM upload screen does

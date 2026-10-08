@@ -66,7 +66,7 @@ This is already ahead of most apps. The real gaps are narrower:
 
 ### P0 — Content moderation / CSAM scanning (launch blocker)
 
-**Hash-match half SHIPPED 2026-10-08 (`3512513e6`) — tested against the fake
+**Hash-match half SHIPPED 2026-10-08 (`e49eef327`) — tested against the fake
 provider, NOT yet live-fired.** `src/lib/images/csam-screen.ts` runs inside
 `readValidatedImage` (every multipart avatar route) and the card-import path,
 after the re-encode, gated by the mandatory `CHAR_CSAM_SCREEN`. Provider:

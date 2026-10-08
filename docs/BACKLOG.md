@@ -57,7 +57,7 @@ Detail for every row is in the sections below (same order).
 ## 1. Launch blockers
 
 - [x] **CSAM screening on the UPLOAD paths** — ✅ engineering half shipped
-      2026-10-08 (`3512513e6`, series `ef797f80d`…`d4782eee7`): every upload is
+      2026-10-08 (`e49eef327`, series `48c1e4a36`…`e5e318916`): every upload is
       hash-checked after the re-encode (`src/lib/images/csam-screen.ts`), a match
       is sealed in `upload_quarantine` + reported, fail-closed on outage and
       misconfig. **Tested against the fake provider only — not live-fired.** The
