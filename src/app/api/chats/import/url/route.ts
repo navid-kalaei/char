@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { uploadContext } from "@/lib/images/upload-context";
 import { z } from "zod";
 import { importCardFromUrl } from "@/lib/characters/import";
 import { ageRestrictedResponse, getSession, isActiveAdmin } from "@/lib/auth/current-user";
@@ -47,6 +48,7 @@ export async function POST(req: Request) {
   const result = await importCardFromUrl(userId, url, {
     allowUnsafeFormats: isAdmin,
     moderate: true,
+    upload: uploadContext(req, "card_import_url"),
   });
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: result.status });

@@ -27,6 +27,7 @@
 import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { screenUploadForCsam } from "@/lib/images/csam-screen";
+import type { UploadContext } from "@/lib/images/upload-context";
 import { ownsGeneratedHash } from "@/lib/images/provenance";
 
 // Magic-byte allowlist: PNG / JPEG / WebP (the set the avatar forms accept).
@@ -113,6 +114,9 @@ export async function readValidatedImage(
   file: File,
   maxBytes: number,
   userId: string,
+  /** The request this upload rode in on (`uploadContext(req, door)`) — recorded
+   *  only if the CSAM screen matches. Required, so no door can skip it. */
+  ctx: UploadContext,
 ): Promise<ImageValidation> {
   if (file.size > maxBytes) {
     return {
@@ -139,7 +143,12 @@ export async function readValidatedImage(
       throw err;
     }
   }
-  const screen = await screenUploadForCsam(bytes, userId);
+  const screen = await screenUploadForCsam({
+    userId,
+    stored: bytes,
+    original: raw,
+    ctx: { ...ctx, filename: file.name || null, mime: file.type || null },
+  });
   if (!screen.ok) return screen;
   return { ok: true, bytes };
 }

@@ -21,6 +21,7 @@ import {
   cardBodyError,
 } from "@/lib/characters/character-card";
 import { readValidatedImage } from "@/lib/image-validation";
+import { uploadContext } from "@/lib/images/upload-context";
 import { enforceTransferLimit } from "@/lib/chat/chat-transfer-rate";
 
 export const runtime = "nodejs";
@@ -102,7 +103,7 @@ export const PUT = withUser(async (req, { params }: Ctx, userId) => {
     // the decode, so rejected garbage spends the budget too.
     const limited = await enforceTransferLimit(req, userId, "image_upload");
     if (limited) return limited;
-    const valid = await readValidatedImage(avatarField, MAX_AVATAR_BYTES, userId);
+    const valid = await readValidatedImage(avatarField, MAX_AVATAR_BYTES, userId, uploadContext(req, "cast_card"));
     if (!valid.ok) {
       return NextResponse.json({ error: valid.message }, { status: valid.status });
     }

@@ -1,5 +1,6 @@
 import { logUpstreamError } from "@/lib/inference/upstream-error";
 import { screenUploadForCsam } from "@/lib/images/csam-screen";
+import type { UploadContext } from "@/lib/images/upload-context";
 import { reportError } from "@/lib/report-error";
 import {
   CardSanitizeError,
@@ -63,6 +64,9 @@ export interface ImportOptions {
    * admin-reviewed copies (publish / clone).
    */
   moderate?: boolean;
+  /** The request this file rode in on — recorded only if the CSAM screen
+   *  matches the card's image. Required, so no import door can skip it. */
+  upload: UploadContext;
 }
 
 function asRecord(v: unknown): Record<string, unknown> {
@@ -106,7 +110,7 @@ export async function importCardFile(
   userId: string,
   buffer: ArrayBuffer | Uint8Array,
   filename: string,
-  options: ImportOptions = {}
+  options: ImportOptions
 ): Promise<ImportOutcome> {
   const inferred = options.fileType ?? extToFileType(filename);
   if (!inferred) {
@@ -152,7 +156,12 @@ export async function importCardFile(
     // the PNG itself rather than going through readValidatedImage, so this is
     // the second door onto the ONE screen; the upload-seam guard pins it.
     if (inferred === "png") {
-      const screen = await screenUploadForCsam(Buffer.from(sanitized.bytes), userId);
+      const screen = await screenUploadForCsam({
+        userId,
+        stored: Buffer.from(sanitized.bytes),
+        original: Buffer.from(bytes),
+        ctx: { ...options.upload, filename: options.upload.filename ?? filename },
+      });
       if (!screen.ok) return { ok: false, status: screen.status, error: screen.message };
     }
 
@@ -268,7 +277,7 @@ async function readBodyCapped(res: Response, maxBytes: number): Promise<Uint8Arr
 export async function importCardFromUrl(
   userId: string,
   url: string,
-  options: Pick<ImportOptions, "allowUnsafeFormats" | "moderate"> = {}
+  options: Pick<ImportOptions, "allowUnsafeFormats" | "moderate" | "upload">
 ): Promise<ImportOutcome> {
   // char fetches the remote card itself. Guard the user-supplied URL against
   // SSRF — non-http(s), private/loopback literals, hostnames that *resolve*
@@ -325,5 +334,6 @@ export async function importCardFromUrl(
     fileType,
     allowUnsafeFormats: options.allowUnsafeFormats,
     moderate: options.moderate,
+    upload: { ...options.upload, filename: downloadedName, mime: contentType, sourceUrl: url },
   });
 }

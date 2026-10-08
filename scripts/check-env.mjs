@@ -692,6 +692,19 @@ if (OFF_TOKENS.has((env.CHAR_IMAGE_GENERATION ?? "").trim().toLowerCase()))
         W(`PHOTODNA_MATCH_URL (${url}) is not on microsoftmoderator.com — PhotoDNA's documented host; double-check`);
       else OK(`PHOTODNA_MATCH_URL set (${url})`);
     } else E(`CHAR_CSAM_PROVIDER="${provider}" is not a provider — expected photodna (or fake on a dev laptop)`);
+    // The evidence key that seals a match (lib/crypto/evidence-box.ts). Same
+    // full-string rule as the app: exactly 32 bytes of canonical base64 — a
+    // quote, space or truncated paste would make every match unsealable, which
+    // the screen turns into a refused upload AND lost evidence.
+    const qk = (env.CHAR_QUARANTINE_KEY ?? "").trim();
+    const qkBytes = Buffer.from(qk, "base64");
+    if (qk === "")
+      E(`CHAR_CSAM_SCREEN=on but CHAR_QUARANTINE_KEY is blank — a match could not be sealed (the app refuses to boot); generate with: openssl rand -base64 32`);
+    else if (qkBytes.length !== 32 || qkBytes.toString("base64") !== qk)
+      E(`CHAR_QUARANTINE_KEY is malformed (expected exactly 32 bytes of base64 — paste artifact?); generate with: openssl rand -base64 32`);
+    else if (qk === "Y2hhci1jaS1xdWFyYW50aW5lLWtleS1ub3QtcmVhbCE=" && prodLike)
+      E(`CHAR_QUARANTINE_KEY is the PUBLIC CI test key under CHAR_ENV=${charEnv} — anyone with the repo could decrypt quarantined evidence; generate a real one`);
+    else OK(`CHAR_QUARANTINE_KEY set (evidence sealing armed)`);
   }
   if (!ON_TOKENS.has(screen) && set("PHOTODNA_SUBSCRIPTION_KEY"))
     W(`PHOTODNA_SUBSCRIPTION_KEY is set but CHAR_CSAM_SCREEN is not on — the key is unused`);

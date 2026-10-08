@@ -5,6 +5,7 @@ import { publicErrorMessage } from "@/lib/inference/upstream-error";
 import { createCharacterCard } from "@/lib/characters/characters";
 import { normalizeCharacterCard, CharacterCardInputSchema, cardBodyError } from "@/lib/characters/character-card";
 import { readValidatedImage } from "@/lib/image-validation";
+import { uploadContext } from "@/lib/images/upload-context";
 import { enforceTransferLimit } from "@/lib/chat/chat-transfer-rate";
 
 export const runtime = "nodejs";
@@ -66,7 +67,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
     // the decode, so rejected garbage spends the budget too.
     const limited = await enforceTransferLimit(req, userId, "image_upload");
     if (limited) return limited;
-    const valid = await readValidatedImage(avatarField, MAX_AVATAR_BYTES, userId);
+    const valid = await readValidatedImage(avatarField, MAX_AVATAR_BYTES, userId, uploadContext(req, "character_avatar"));
     if (!valid.ok) {
       return NextResponse.json({ error: valid.message }, { status: valid.status });
     }

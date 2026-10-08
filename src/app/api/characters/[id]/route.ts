@@ -18,6 +18,8 @@ import { normalizeCharacterCard, CharacterCardInputSchema, cardBodyError } from 
 import { archiveCharacter, restoreCharacter } from "@/lib/characters/character-archive";
 import { LineageNotFoundError } from "@/lib/characters/character-store";
 import { readValidatedImage } from "@/lib/image-validation";
+import { LegalHoldError, legalHoldResponse } from "@/lib/community/legal-hold";
+import { uploadContext } from "@/lib/images/upload-context";
 import { enforceTransferLimit } from "@/lib/chat/chat-transfer-rate";
 import { publishedStateForLineage } from "@/lib/characters/published-catalog";
 
@@ -132,7 +134,7 @@ export const PUT = withUser(async (req, { params }: Ctx, userId) => {
     // the decode, so rejected garbage spends the budget too.
     const limited = await enforceTransferLimit(req, userId, "image_upload");
     if (limited) return limited;
-    const valid = await readValidatedImage(avatarField, MAX_AVATAR_BYTES, userId);
+    const valid = await readValidatedImage(avatarField, MAX_AVATAR_BYTES, userId, uploadContext(req, "character_avatar"));
     if (!valid.ok) {
       return NextResponse.json({ error: valid.message }, { status: valid.status });
     }
@@ -251,6 +253,7 @@ export const DELETE = withUser(async (req, { params }: Ctx, userId) => {
     if (err instanceof LineageNotFoundError) {
       return NextResponse.json({ error: "Character not found." }, { status: 404 });
     }
+    if (err instanceof LegalHoldError) return legalHoldResponse();
     const message = publicErrorMessage(err, "Failed to delete the character. Try again.");
     return NextResponse.json({ error: message }, { status: 502 });
   }

@@ -221,6 +221,9 @@ services:
       CHAR_CSAM_PROVIDER: ${CHAR_CSAM_PROVIDER:-}
       PHOTODNA_SUBSCRIPTION_KEY: ${PHOTODNA_SUBSCRIPTION_KEY:-}
       PHOTODNA_MATCH_URL: ${PHOTODNA_MATCH_URL:-}
+      # Evidence key for the sealed CSAM quarantine (required while the screen
+      # is on — boot gate + check:env). SECRET.
+      CHAR_QUARANTINE_KEY: ${CHAR_QUARANTINE_KEY:-}
       # Persona publishing (community slice 3a) — per-user publish brake.
       CHAR_PERSONA_PUBLISH_RATE_PER_MIN: ${CHAR_PERSONA_PUBLISH_RATE_PER_MIN:-5}
       CHAR_PERSONA_PUBLISH_RATE_PER_DAY: ${CHAR_PERSONA_PUBLISH_RATE_PER_DAY:-50}

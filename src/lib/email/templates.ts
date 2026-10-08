@@ -451,6 +451,75 @@ export function priorityReportEmail(report: {
 }
 
 /**
+ * The admin notice for a CSAM upload-screen match (L19). Carries everything the
+ * CyberTipline form asks for that we hold — WHO (id, email, handle, name,
+ * signup), WHERE FROM (the upload's IP + user agent), WHEN, WHICH DOOR — and
+ * the ids to find the sealed evidence. Deliberately NEVER the image, a link to
+ * it, or a thumbnail: the material must not travel by email
+ * (moderation-runbook.md §3).
+ */
+export function csamMatchEmail(m: {
+  quarantineId: string;
+  reportId: string;
+  matchedAt: string;
+  uploader: { id: string; email: string | null; name: string | null; handle: string | null; signedUpAt: string | null };
+  ip: string | null;
+  userAgent: string | null;
+  route: string;
+  filename: string | null;
+  sourceUrl: string | null;
+  originalSha256: string;
+  originalMd5: string;
+  providerRef: string | null;
+  holdUntil: string | null;
+}): Omit<EmailMessage, "to"> {
+  const subject = "[Char · action within 24h] CSAM hash match on an upload";
+  const rows: Array<[string, string]> = [
+    ["Matched at (UTC)", m.matchedAt],
+    ["Uploader id", m.uploader.id],
+    ["Uploader email", m.uploader.email ?? "(unknown)"],
+    ["Uploader handle", m.uploader.handle ?? "(none)"],
+    ["Uploader name", m.uploader.name ?? "(none)"],
+    ["Signed up (UTC)", m.uploader.signedUpAt ?? "(unknown)"],
+    ["Upload IP", m.ip ?? "(not determinable)"],
+    ["User agent", m.userAgent ?? "(none)"],
+    ["Upload door", m.route],
+    ["Original filename", m.filename ?? "(none)"],
+    ...(m.sourceUrl ? ([["Fetched from URL", m.sourceUrl]] as Array<[string, string]>) : []),
+    ["Original SHA-256", m.originalSha256],
+    ["Original MD5", m.originalMd5],
+    ["Provider reference", m.providerRef ?? "(none)"],
+    ["Quarantine row", m.quarantineId],
+    ["Report row", m.reportId],
+    ["Legal hold until (UTC)", m.holdUntil ?? "NOT PLACED — place one now"],
+  ];
+  const steps =
+    "The upload was refused and never stored or served. The original file is sealed in upload_quarantine. " +
+    "Next: review, file the CyberTipline report, record its number — moderation-runbook.md §3. " +
+    "The image is deliberately not attached or linked.";
+
+  const text =
+    ["A CSAM hash match was quarantined.", "", ...rows.map(([k, v]) => `${k}: ${v}`), "", steps].join("\n") +
+    textFooter();
+
+  const html = frame(
+    "CSAM hash match · 24h SLA",
+    "Priority · 24h SLA",
+    DANGER,
+    h1("CSAM hash match on an upload") +
+      `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width: 100%; margin: 0 0 20px; font-size: 13px; line-height: 1.5;">${rows
+        .map(
+          ([k, v]) =>
+            `<tr><td style="color: ${MUTED}; padding: 3px 12px 3px 0; vertical-align: top; white-space: nowrap;">${esc(k)}</td><td style="color: ${FG}; padding: 3px 0; font-family: ${MONO}; word-break: break-all;">${esc(v)}</td></tr>`,
+        )
+        .join("")}</table>` +
+      rule +
+      fine(esc(steps), true),
+  );
+  return { subject, html, text };
+}
+
+/**
  * Email-verification message. Sent on signup (and on a failed unverified login);
  * it is a hard gate only when REQUIRE_EMAIL_VERIFICATION is on, so the copy
  * claims nothing about the account "going live" — it asks for one tap and says

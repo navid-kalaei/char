@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { uploadContext } from "@/lib/images/upload-context";
 import { importCardFile, MAX_IMPORT_BYTES } from "@/lib/characters/import";
 import { ageRestrictedResponse, getSession, isActiveAdmin } from "@/lib/auth/current-user";
 import { isMinor } from "@/lib/auth/demographics";
@@ -57,6 +58,7 @@ export async function POST(req: Request) {
   const result = await importCardFile(userId, buffer, file.name, {
     allowUnsafeFormats: isAdmin,
     moderate: true,
+    upload: { ...uploadContext(req, "card_import"), filename: file.name, mime: file.type || null },
   });
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: result.status });

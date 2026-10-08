@@ -23,7 +23,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { db, comment, contentReport } from "@/db/index";
 import { user } from "@/db/schema/auth";
 import { resolveAppUrl } from "@/lib/billing/app-url";
-import { sendEmailBestEffort } from "@/lib/email/send";
+import { sendEmailBestEffort, type EmailMessage } from "@/lib/email/send";
 import { priorityReportEmail } from "@/lib/email/templates";
 import { getPublishedImage } from "@/lib/community/published-images";
 import { publicTargetExists } from "@/lib/community/targets";
@@ -40,7 +40,6 @@ import {
   UPLOAD_REPORT_TARGET_KIND,
   type CommunityTargetKind,
   type ReportReason,
-  type ReportTargetKind,
 } from "@/lib/community/types";
 import { reportError } from "@/lib/report-error";
 import { assertNever } from "@/lib/utils";
@@ -94,14 +93,18 @@ export async function createReport(
  * The report the CSAM upload screen files (`lib/images/csam-quarantine.ts`).
  * Its target is the sealed `upload_quarantine` row — nothing public exists, so
  * `publicTargetExists` is deliberately not consulted — and `reporterUserId` is
- * the UPLOADER: the account the 24 h review acts on. The email is AWAITED here
- * (unlike `createReport`): a hit is rare, latency is irrelevant, and until the
- * quarantine admin slice lands this email is the only way a human learns.
- * Returns the report id.
+ * the UPLOADER: the account the 24 h review acts on. Written inside the
+ * quarantine's transaction (`exec`), so a report never points at nothing. The
+ * admin email is the quarantine module's job (it carries the evidence fields
+ * `priorityReportEmail` has no slot for). Returns the report id.
  */
-export async function fileQuarantineReport(uploaderUserId: string, quarantineId: string): Promise<string> {
+export async function fileQuarantineReport(
+  exec: Pick<typeof db, "insert">,
+  uploaderUserId: string,
+  quarantineId: string,
+): Promise<string> {
   const id = randomUUID();
-  await db.insert(contentReport).values({
+  await exec.insert(contentReport).values({
     id,
     targetKind: UPLOAD_REPORT_TARGET_KIND,
     targetId: quarantineId,
@@ -110,65 +113,71 @@ export async function fileQuarantineReport(uploaderUserId: string, quarantineId:
     note: null,
     createdAt: nowMs(),
   });
-  await notifyPriorityReport(UPLOAD_REPORT_TARGET_KIND, quarantineId, "csam_hash_match", null);
   return id;
 }
 
 /**
- * The §10.4 immediate admin email. Recipients are every current `role = 'admin'`
- * account (owner call 2026-07-27 — no separate ops-alias env var: the admin list
- * is already the source of truth for who can action a report, needs no config to
+ * Email every admin. Recipients are every current `role = 'admin'` account
+ * (owner call 2026-07-27 — no separate ops-alias env var: the admin list is
+ * already the source of truth for who can action a report, needs no config to
  * be right in dev/staging/prod, and can't rot into a dead alias).
  *
- * Best-effort and self-contained: it never throws into the report write path,
- * but a failure to REACH any admin is reported to Sentry — an unseen priority
- * report is exactly the failure the 24 h SLA is about.
+ * A raw `role = 'admin'` read, and deliberately NOT `isActiveAdmin` (auth.md
+ * §12·4): that helper decides who may EXERCISE admin power, and it excludes
+ * un-enrolled admins. This grants nothing — it picks who gets told — and an
+ * admin who hasn't finished 2FA enrollment still needs to know a CSAM report
+ * was filed. Narrowing here would create silent gaps in the SLA.
+ *
+ * Best-effort and self-contained: it never throws, but a failure to REACH any
+ * admin is reported to Sentry under `scope` — an unseen priority report is
+ * exactly the failure the 24 h SLA is about. `context` is ids only.
  */
-async function notifyPriorityReport(
-  targetKind: ReportTargetKind,
-  targetId: string,
-  reason: ReportReason,
-  note: string | null,
+export async function notifyAdmins(
+  message: Omit<EmailMessage, "to">,
+  scope: string,
+  context: Record<string, string>,
 ): Promise<void> {
   try {
-    // A raw `role = 'admin'` read, and deliberately NOT `isActiveAdmin` (auth.md
-    // §12·4): that helper decides who may EXERCISE admin power, and it excludes
-    // un-enrolled admins. This grants nothing — it picks who gets told — and an
-    // admin who hasn't finished 2FA enrollment still needs to know a CSAM report
-    // was filed. Narrowing here would create silent gaps in the SLA.
     const admins = await db
       .select({ email: user.email })
       .from(user)
       .where(and(eq(user.role, "admin"), sql`${user.banned} IS NOT TRUE`));
-
     if (admins.length === 0) {
       reportError(
-        "community.report.priority-no-admins",
-        new Error("priority report filed but no admin accounts exist to notify"),
-        { targetKind, targetId, reason },
+        `${scope}-no-admins`,
+        new Error("priority notice raised but no admin accounts exist to notify"),
+        context,
       );
       return;
     }
-
-    // A quarantined upload has no public page by design — the email carries
-    // the quarantine row id and the moderator looks it up directly.
-    const path =
-      targetKind === UPLOAD_REPORT_TARGET_KIND ? null : await publicTargetPath(targetKind, targetId);
-    const message = priorityReportEmail({
-      reason,
-      targetKind,
-      targetId,
-      url: path ? `${resolveAppUrl()}${path}` : null,
-      note,
-    });
-    await Promise.all(
-      admins.map((a) => sendEmailBestEffort({ ...message, to: a.email }, "community.report.priority")),
-    );
+    await Promise.all(admins.map((a) => sendEmailBestEffort({ ...message, to: a.email }, scope)));
   } catch (err) {
     // The row is already committed — this is a visibility failure, not a data
     // one, and it's the one the SLA depends on. Alert, never re-throw.
-    reportError("community.report.priority-email", err, { targetKind, targetId, reason });
+    reportError(`${scope}-email`, err, context);
   }
+}
+
+/** The §10.4 immediate admin email for a user-filed priority report. */
+async function notifyPriorityReport(
+  targetKind: CommunityTargetKind,
+  targetId: string,
+  reason: ReportReason,
+  note: string | null,
+): Promise<void> {
+  let url: string | null = null;
+  try {
+    const path = await publicTargetPath(targetKind, targetId);
+    url = path ? `${resolveAppUrl()}${path}` : null;
+  } catch (err) {
+    // A link is a convenience; the email must still go out without it.
+    reportError("community.report.priority-link", err, { targetKind, targetId, reason });
+  }
+  await notifyAdmins(
+    priorityReportEmail({ reason, targetKind, targetId, url, note }),
+    "community.report.priority",
+    { targetKind, targetId, reason },
+  );
 }
 
 /**

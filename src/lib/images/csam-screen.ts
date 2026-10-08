@@ -17,7 +17,11 @@
 // logged the ⚠ + `moderation.screen-disabled` breadcrumb for that posture.
 
 import { csamProvider, CsamProviderError, CSAM_PROVIDER_TIMEOUT_MS } from "@/lib/images/csam-provider";
-import { quarantineUpload } from "@/lib/images/csam-quarantine";
+import { HOLD_DAYS_US, holdUntil, placeHold, SYSTEM_CSAM_SCREEN } from "@/lib/community/legal-hold";
+import { notifyAdmins } from "@/lib/community/reports";
+import { csamMatchEmail } from "@/lib/email/templates";
+import { quarantineUpload, type QuarantineRecord } from "@/lib/images/csam-quarantine";
+import type { UploadContext } from "@/lib/images/upload-context";
 import { csamScreenEnabled } from "@/lib/moderation-config";
 import { reportError } from "@/lib/report-error";
 
@@ -40,8 +44,18 @@ export const CSAM_UNAVAILABLE: UploadScreenRefusal = {
   message: "Image uploads are temporarily unavailable. Please try again later.",
 };
 
-export async function screenUploadForCsam(bytes: Buffer, userId: string): Promise<UploadScreen> {
+export interface UploadScreenInput {
+  userId: string;
+  /** The bytes that would be stored (our re-encode, or own-generated verbatim). */
+  stored: Buffer;
+  /** The file exactly as uploaded — kept as evidence on a match. */
+  original: Buffer;
+  ctx: UploadContext;
+}
+
+export async function screenUploadForCsam(input: UploadScreenInput): Promise<UploadScreen> {
   if (!csamScreenEnabled()) return { ok: true };
+  const { userId } = input;
 
   let verdict;
   let providerName: string;
@@ -51,7 +65,7 @@ export async function screenUploadForCsam(bytes: Buffer, userId: string): Promis
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), CSAM_PROVIDER_TIMEOUT_MS);
     try {
-      verdict = await provider.match(bytes, ctrl.signal);
+      verdict = await provider.match(input.stored, ctrl.signal);
     } finally {
       clearTimeout(timer);
     }
@@ -70,13 +84,80 @@ export async function screenUploadForCsam(bytes: Buffer, userId: string): Promis
 
   if (verdict.verdict === "clear") return { ok: true };
 
+  let record: QuarantineRecord;
   try {
-    await quarantineUpload({ userId, bytes, provider: providerName, providerRef: verdict.providerRef });
+    record = await quarantineUpload({
+      userId,
+      stored: input.stored,
+      original: input.original,
+      provider: providerName,
+      providerRef: verdict.providerRef,
+      ctx: input.ctx,
+    });
   } catch (err) {
     // The bytes are still NOT stored anywhere served. Losing the evidence row
     // is the failure to page on; the uploader still sees a refusal.
     reportError("csam-screen.quarantine-failed", err, { userId });
     return CSAM_UNAVAILABLE;
   }
+
+  await afterQuarantine(record, input, verdict.providerRef);
   return CSAM_REJECTION;
+}
+
+/** After the evidence is durable: hold the account (L1), then make the match
+ *  visible — the error-tracker event (so a mail outage cannot hide it) and the
+ *  admin email. Never throws — the upload is refused either way. Ids only in
+ *  the error tracker; the uploader's email and IP go to admins by email, never
+ *  to Sentry. */
+async function afterQuarantine(
+  record: QuarantineRecord,
+  input: UploadScreenInput,
+  providerRef: string | null,
+): Promise<void> {
+  const ids = { quarantineId: record.quarantineId, reportId: record.reportId, userId: input.userId };
+  reportError("csam-screen.match", new Error("CSAM hash match quarantined"), ids);
+  // The § 2258A one-year preservation clock formally starts at the
+  // CyberTipline filing; holding from the match covers the gap, and an admin
+  // extends or releases it from the user's admin page.
+  let holdUntilMs: number | null = null;
+  try {
+    const hold = await placeHold({
+      userId: input.userId,
+      placedBy: SYSTEM_CSAM_SCREEN,
+      reason: "csam_report",
+      until: holdUntil(HOLD_DAYS_US, record.matchedAt),
+      reference: `quarantine:${record.quarantineId}`,
+    });
+    holdUntilMs = hold.until;
+  } catch (err) {
+    // The email below then says "NOT PLACED — place one now".
+    reportError("csam-screen.hold-failed", err, ids);
+  }
+  const { snapshot } = record;
+  await notifyAdmins(
+    csamMatchEmail({
+      quarantineId: record.quarantineId,
+      reportId: record.reportId,
+      matchedAt: new Date(record.matchedAt).toISOString(),
+      uploader: {
+        id: input.userId,
+        email: snapshot.email,
+        name: snapshot.name,
+        handle: snapshot.handle,
+        signedUpAt: snapshot.signedUpAt,
+      },
+      ip: input.ctx.ip,
+      userAgent: input.ctx.userAgent,
+      route: input.ctx.route,
+      filename: input.ctx.filename,
+      sourceUrl: input.ctx.sourceUrl,
+      originalSha256: record.originalSha256,
+      originalMd5: record.originalMd5,
+      providerRef,
+      holdUntil: holdUntilMs === null ? null : new Date(holdUntilMs).toISOString(),
+    }),
+    "csam-screen.notify",
+    ids,
+  );
 }

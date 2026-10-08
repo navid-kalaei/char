@@ -22,6 +22,7 @@
 // vars invisible to the compose-forwarding and no-mystery-config guards.
 
 import path from "path";
+import { evidenceKeyProblems } from "@/lib/crypto/evidence-box";
 import { csamProviderConfigProblems, csamProviderName } from "@/lib/images/csam-provider";
 
 /** The six settings, for check-env.mjs, the docs and the boot report. Names
@@ -159,7 +160,7 @@ export function collectModerationConfigProblems(): string[] {
   // An armed CSAM screen with no usable provider would reject EVERY upload at
   // runtime (fail-closed) — refuse the boot instead, naming the var.
   if (problems.length === 0 && csamScreenEnabled()) {
-    problems.push(...csamProviderConfigProblems());
+    problems.push(...csamProviderConfigProblems(), ...evidenceKeyProblems());
   }
   return problems;
 }
