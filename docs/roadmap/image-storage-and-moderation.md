@@ -4,7 +4,8 @@
 > Avatars now live in Postgres `bytea` (`character_avatar.bytes` deduped by hash +
 > `persona.avatar_blob`, per-user) for cross-replica correctness — fragility audit #16, see the
 > §1 update note and `docs/architecture/data-storage.md` §3. What's still open is the moderation
-> pipeline (P0 CSAM scanning — a launch blocker) and the P3 hardening list. This doc keeps the
+> pipeline (P0 — hash-match half SHIPPED 2026-10-08, see §P0; the classifier half and the
+> owner's PhotoDNA credential remain) and the P3 hardening list. This doc keeps the
 > full storage assessment as design record.
 >
 > **Audit 2026-08-22:** **P2 is DONE** (`src/lib/images/blobs.ts` — R2/S3 abstraction,
@@ -64,6 +65,22 @@ This is already ahead of most apps. The real gaps are narrower:
 ## 3. Gaps & prioritized recommendations
 
 ### P0 — Content moderation / CSAM scanning (launch blocker)
+
+**Hash-match half SHIPPED 2026-10-08 (`3512513e6`) — tested against the fake
+provider, NOT yet live-fired.** `src/lib/images/csam-screen.ts` runs inside
+`readValidatedImage` (every multipart avatar route) and the card-import path,
+after the re-encode, gated by the mandatory `CHAR_CSAM_SCREEN`. Provider:
+Microsoft PhotoDNA Cloud Service (`csam-provider.ts`), with a magic-marker fake
+for dev/CI that `check:env` refuses in staging/production. Fail-closed: a
+provider outage refuses the upload (503), a rejected credential refuses it AND
+reports it. On a match the bytes are **quarantined, not discarded** — sealed in
+`upload_quarantine` (no reader route; survives account erasure for the
+§ 2258A one-year preservation), a `content_report` with reason
+`csam_hash_match` is filed and every admin is emailed; the uploader sees a
+generic refusal. Still open: (2) below — an AI classifier for novel material,
+which hash matching cannot see — plus the owner's PhotoDNA key, the Cloudflare
+tool and NCMEC ESP registration (`operations/operator-backlog.md`), and the
+legal-hold hook (L1). The design body below is the original assessment.
 We are an NSFW-capable, age-gated platform that accepts user image uploads
 (persona avatars, imported character cards).
 
@@ -138,8 +155,9 @@ vertical disk scaling.
 
 ## 4. Suggested sequencing
 1. **P1 (sharp re-encode for persona avatars)** — contained, low-risk, do first.
-2. **P0 (CSAM/moderation hook)** — design the quarantine + human-review +
-   NCMEC-report flow; treat as a launch gate.
+2. **P0 (CSAM/moderation hook)** — hash match + quarantine + report SHIPPED
+   2026-10-08; human review is the runbook (§3 of `moderation-runbook.md`);
+   classifier + live credential remain.
 3. **P2 (object storage abstraction)** — introduce the store interface; defer the
    R2 backend until multi-host.
 4. **P3** — fold in opportunistically.

@@ -24,7 +24,7 @@ Detail for every row is in the sections below (same order).
 
 | # | Item | Priority | Effort | Side |
 | --- | --- | --- | --- | --- |
-| 1 | CSAM screening on upload paths | P0 | L | Engineering |
+| 1 | ~~CSAM screening on upload paths~~ ✅ eng 2026-10-08 — owner half open | P0 | L | Engineering → Owner |
 | 2 | Card-import moderation skips managed users | P0 | S | Engineering |
 | 3 | Production bring-up gates | P0 | M | Ops |
 | 4 | Stripe webhook event subscriptions | P0 | S | Ops |
@@ -56,7 +56,14 @@ Detail for every row is in the sections below (same order).
 
 ## 1. Launch blockers
 
-- [ ] **CSAM screening on the UPLOAD paths** — the LLM `image_screen` covers
+- [x] **CSAM screening on the UPLOAD paths** — ✅ engineering half shipped
+      2026-10-08 (`3512513e6`, series `ef797f80d`…`d4782eee7`): every upload is
+      hash-checked after the re-encode (`src/lib/images/csam-screen.ts`), a match
+      is sealed in `upload_quarantine` + reported, fail-closed on outage and
+      misconfig. **Tested against the fake provider only — not live-fired.** The
+      owner half (PhotoDNA key, Cloudflare tool, NCMEC ESP) is open in
+      [`operations/operator-backlog.md`](operations/operator-backlog.md) → CSAM
+      upload screen. Original item: the LLM `image_screen` covers
       *generated* bytes only; persona-avatar uploads and imported cards get size
       + magic-byte checks, no content screen. Hash-match/classifier + quarantine
       flow: [`roadmap/image-storage-and-moderation.md`](roadmap/image-storage-and-moderation.md) §P0.
