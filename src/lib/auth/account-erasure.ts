@@ -23,6 +23,7 @@ import { AUDIT_TABLE, DeletedAccountSchema } from "@/lib/auth/account-cleanup";
 import { deleteCreatorDataForUser } from "@/lib/characters/creator-store";
 import { reportError } from "@/lib/report-error";
 import { MS_PER_DAY } from "@/lib/now";
+import { heldUserIdsSubquery } from "@/lib/community/legal-hold";
 
 /**
  * How long a deleted account's chat content survives before erasure, in days.
@@ -130,6 +131,9 @@ export const ERASURE_COVERAGE = {
     reaction: "public social signal, no prose",
     favorite: "public social signal, no prose",
     notification: "public social signal; tombstoned with its target",
+    legal_hold:
+      "the HOLD itself — it is what stops this sweep (and every other destructive path) for a held account; " +
+      "release is a write, the row is the audit (lib/community/legal-hold.ts)",
     upload_quarantine:
       "EVIDENCE — a CSAM-hash-matched upload under 18 U.S.C. § 2258A preservation (one year); " +
       "never served, never erased with the account (lib/images/csam-quarantine.ts; L1 legal hold attaches here)",
@@ -241,6 +245,9 @@ export async function eraseExpiredDeletedAccounts(opts?: {
     SELECT id FROM ${sql.identifier(AUDIT_TABLE)}
      WHERE (data->>'deletedAt') < ${cutoff}
        AND (data->>'contentErasedAt') IS NULL
+       -- L1: a held account is never erased; it stays unstamped and is picked
+       -- up again by the first sweep after the hold is released or expires.
+       AND id NOT IN (${heldUserIdsSubquery()})
      ORDER BY (data->>'deletedAt') ASC
      LIMIT ${limit}
   `);

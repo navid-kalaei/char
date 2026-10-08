@@ -33,6 +33,8 @@ const ACTION_LABELS: Record<ModerationActionKind, string> = {
   dismiss: "Dismissed",
   remove: "Removed",
   ban: "Banned",
+  hold: "Legal hold placed",
+  release_hold: "Legal hold released",
 };
 
 const WINDOW_LABELS: Record<AuditWindow, string> = {

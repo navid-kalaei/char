@@ -14,6 +14,16 @@ import { ONLINE_WINDOW_MS } from "@/lib/auth/presence";
 import { buttonVariants } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { AdminUserActions } from "./admin-user-actions";
+import { AdminLegalHold, type HoldPresets, type HoldView } from "./admin-legal-hold";
+import { z } from "zod";
+import {
+  HOLD_DAYS_CA,
+  HOLD_DAYS_US,
+  HeldSessionSchema,
+  holdUntil,
+  listHoldsForUser,
+} from "@/lib/community/legal-hold";
+import { LEGAL_HOLD_REASONS } from "@/lib/community/types";
 import { AdminUserDetail, type DetailTab } from "./admin-user-detail";
 import { AdminChatViewer } from "./chats/admin-chat-viewer";
 import { UserActivitySection } from "./user-activity";
@@ -60,6 +70,16 @@ interface SessionRow {
  * client boundary that formats after mount (the `useIsClient` pattern); worth it
  * if reading these ever gets annoying, but honesty is the actual bug here.
  */
+/** "2026-10-08 14:03 UTC" — the hold block's timestamps (epoch ms in). */
+function utcStamp(ms: number): string {
+  return `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+}
+/** yyyy-mm-dd (UTC) — the value an <input type="date"> takes. */
+function utcDate(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+const HeldSessionsSchema = z.array(HeldSessionSchema);
+
 function fmtDate(d: string | Date | null): string {
   if (!d) return "—";
   try {
@@ -194,10 +214,31 @@ export default async function AdminUserPage(props: { params: Promise<{ userId: s
   const session = await fetchSession(uuid);
 
   const target: ExportedUser = { id: uuid, email: user.email, name: user.name };
-  const [doc, modelTimelines] = await Promise.all([
+  const [doc, modelTimelines, holdRows] = await Promise.all([
     buildUserChatExport(target, { id: adminId, email: null, name: null }, new Date().toISOString()),
     chatModelTimelines(uuid),
+    listHoldsForUser(uuid),
   ]);
+  const holdNow = nowMs();
+  const holds: HoldView[] = holdRows.map((h) => ({
+    id: h.id,
+    reason: LEGAL_HOLD_REASONS.find((r) => r === h.reason) ?? "other",
+    reference: h.reference,
+    placedBy: h.placedBy,
+    placedAt: utcStamp(h.placedAt),
+    until: utcStamp(h.until),
+    releasedAt: h.releasedAt === null ? null : utcStamp(h.releasedAt),
+    imageHash: h.imageHash,
+    active: h.releasedAt === null && h.until > holdNow,
+    sessionsPreserved: HeldSessionsSchema.safeParse(h.sessionSnapshot).data?.length ?? 0,
+  }));
+  const holdPresets: HoldPresets = {
+    us: utcDate(holdUntil(HOLD_DAYS_US, holdNow)),
+    ca: utcDate(holdUntil(HOLD_DAYS_CA, holdNow)),
+    min: utcDate(holdUntil(1, holdNow)),
+    usDays: HOLD_DAYS_US,
+    caDays: HOLD_DAYS_CA,
+  };
 
   const isSelf = uuid === adminId;
   const age = ageFromBirthdate(user.birthdate);
@@ -251,6 +292,8 @@ export default async function AdminUserPage(props: { params: Promise<{ userId: s
         <Link href={`/admin/usage?user=${encodeURIComponent(user.id)}`} className={buttonVariants({ variant: "outline", size: "sm" })}>View usage →</Link>
         <Link href={adminUserChatsUrl(user.id)} className={buttonVariants({ variant: "outline", size: "sm" })}>Open chats full-screen →</Link>
       </div>
+
+      <AdminLegalHold userRef={user.id} holds={holds} presets={holdPresets} />
 
       {user.banned && (
         <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4">

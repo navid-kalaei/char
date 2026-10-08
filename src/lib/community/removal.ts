@@ -77,6 +77,7 @@ import {
 import { nowMs } from "@/lib/now";
 import { reportError } from "@/lib/report-error";
 import { assertNever } from "@/lib/utils";
+import { preserveSessionsIfHeld } from "@/lib/community/legal-hold";
 
 export type { CascadeAudit };
 
@@ -635,6 +636,9 @@ export async function banUser(input: {
       .limit(1);
     return { ok: false, code: rows.length > 0 ? "already_banned" : "not_found" };
   }
+  // L1: the sessions are the only IP records there are — under a hold, copy
+  // them into the hold before the sign-out deletes them.
+  await preserveSessionsIfHeld(input.userId, `ban:${input.adminUserId}`);
   await db.delete(session).where(eq(session.userId, input.userId));
 
   const cascade = await tombstoneAllUserContent(input.userId);

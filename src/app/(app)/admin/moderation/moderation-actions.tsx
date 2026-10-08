@@ -187,6 +187,8 @@ const OUTCOME_COPY: Record<ModerationResult["outcome"], string> = {
   banned: "Account banned and signed out; all their public content is tombstoned.",
   // J2: the author got there first. Nothing to remove, reports closed anyway.
   auto_resolved: "Already deleted by its author — reports dismissed, no content changed.",
+  held: "Legal hold placed — deletion and erasure are frozen for this account.",
+  released: "Legal hold released.",
 };
 
 type Pending = "dismiss" | "remove" | "ban";

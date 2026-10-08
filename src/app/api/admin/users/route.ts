@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { z } from "zod";
 import { auth } from "@/lib/auth/auth";
 import { withAdmin } from "@/lib/auth/current-user";
+import { preserveSessionsIfHeld } from "@/lib/community/legal-hold";
 import { resolveUserRef } from "@/lib/auth/user-refs";
 import { readJsonBody } from "@/lib/validation";
 import { publicErrorMessage } from "@/lib/inference/upstream-error";
@@ -72,6 +73,11 @@ export const POST = withAdmin(async (req, _ctx, _userId) => {
   const banReason = typeof reason === "string" ? reason.trim().slice(0, MAX_REASON_LEN) || undefined : undefined;
 
   try {
+    if (action === "ban" || action === "revoke") {
+      // L1: both delete every session — the only IP records — so a held
+      // account's sessions are copied into its hold first.
+      await preserveSessionsIfHeld(userId, `${action}:${session?.user?.id ?? "admin"}`);
+    }
     if (action === "ban") {
       await auth.api.banUser({ body: { userId, banReason, banExpiresIn }, headers: await headers() });
       // Ban only blocks new logins; kill existing sessions so it takes effect now.

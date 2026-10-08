@@ -19,6 +19,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { db, persona as personaTable, personaPref } from "@/db/index";
 import { tombstoneOwnPersona } from "@/lib/community/published-personas";
 import { personaAvatarApi } from "@/lib/api-urls";
+import { assertNotHeld } from "@/lib/community/legal-hold";
 
 export {
   type Persona,
@@ -224,6 +225,8 @@ export async function updatePersona(
 }
 
 export async function deletePersona(userId: string, ref: string): Promise<void> {
+  // L1: the FK cascade would silently take this persona's generated images.
+  await assertNotHeld(userId, "deletePersona");
   const resolved = await resolvePersonaRef(userId, ref);
   if (!resolved) throw new PersonaError(404, "Persona not found");
   const id = resolved.id;

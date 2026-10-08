@@ -11,6 +11,8 @@ import { db } from "@/db/index";
 // typed handle here for the query builder.
 import { user } from "@/db/schema/auth";
 import { retireDeletedUser } from "@/lib/auth/account-cleanup";
+import { activeHoldForUser } from "@/lib/community/legal-hold";
+import { reportError } from "@/lib/report-error";
 import { sendDeletionReceipt } from "@/lib/auth/deletion-email";
 import { getRefundableSplit } from "@/lib/billing/refund-on-delete";
 import { REFUND_REQUESTED_HEADER } from "@/lib/billing/refund-policy";
@@ -259,6 +261,19 @@ export const auth = betterAuth({
     // user's chats/characters stay inspectable. See account-cleanup.ts.
     deleteUser: {
       enabled: true,
+      // L1 door 2: under a legal hold the account must not be deleted — the hard
+      // delete drops the user row (email, signup time: what a report files) and
+      // retireDeletedUser immediately purges llm_task_run + user_secret. Refused
+      // BEFORE anything is touched, with a message that never says why (the
+      // Canadian MRA forbids tipping the user off).
+      beforeDelete: async (user) => {
+        if (await activeHoldForUser(user.id)) {
+          reportError("legal-hold/gate", new Error("account deletion refused under legal hold"), { door: "deleteUser", userId: user.id }, "warning");
+          throw new APIError("FORBIDDEN", {
+            message: "Your account can't be deleted right now. Please contact support.",
+          });
+        }
+      },
       afterDelete: async (user, request) => {
         // The dialog's "refund to my original payment method" choice rides as
         // a header (the body schema drops unknown keys). `request` is absent

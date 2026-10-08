@@ -32,6 +32,7 @@ import { POINTERS_KEY, lockKey, withChatTx, type Tx } from "@/lib/chat/chat-lock
 // from here, and neither binding is used at module-eval time.
 import { scheduleStatsRefresh } from "@/lib/chat/chat-stats";
 import type { StoredRole } from "@/lib/inference/message-roles";
+import { assertNotHeld } from "@/lib/community/legal-hold";
 
 export interface ChatMessage {
   /**
@@ -1503,6 +1504,7 @@ export async function truncateMessages(
   chatId: string,
   fromIndex: number
 ): Promise<ChatSession> {
+  await assertNotHeld(userId, "truncateMessages"); // L1: a hard delete of messages
   return mutateChat(userId, chatId, async (chat, tx) => {
     if (fromIndex < 0) throw new Error("Bad index");
     chat.messages = chat.messages.slice(0, fromIndex);
@@ -1609,6 +1611,7 @@ export async function deleteChat(userId: string, chatId: string): Promise<void> 
  * the user is not yanked to a new URL).
  */
 export async function clearChat(userId: string, chatId: string): Promise<ChatSession> {
+  await assertNotHeld(userId, "clearChat"); // L1: a hard delete of messages
   return mutateChat(userId, chatId, async (chat, tx) => {
     chat.messages = [];
     chat.summary = "";
@@ -1706,6 +1709,7 @@ export async function deleteChatsForCharacter(
   userId: string,
   lineageId: string
 ): Promise<void> {
+  await assertNotHeld(userId, "deleteChatsForCharacter"); // L1: hard-deletes chats
   const rows = await db
     .select({ id: chatTable.id })
     .from(chatTable)

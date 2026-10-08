@@ -9,6 +9,8 @@ import {
   type CascadeAudit,
 } from "@/lib/community/removal";
 import { ModerationCommandSchema } from "@/lib/community/validators";
+import { placeHold, releaseHold } from "@/lib/community/legal-hold";
+import { nowMs } from "@/lib/now";
 import { assertNever } from "@/lib/utils";
 
 export const runtime = "nodejs";
@@ -132,6 +134,48 @@ export const POST = withAdmin(async (req, _ctx, adminUserId) => {
         outcome: "banned",
         cascade: res.cascade satisfies CascadeAudit,
         resolvedReports: res.cascade.resolvedReports.length,
+      });
+    }
+
+    case "hold": {
+      // L1. The account is named by ref (§10 A2); an unknown ref is a plain 404.
+      // Unlike a ban there is no self-guard: holding your own account destroys
+      // nothing and an admin may be the subject of a preservation request.
+      const targetUserId = await resolveUserRef(cmd.userRef);
+      if (!targetUserId) {
+        return NextResponse.json({ error: "That account no longer exists." }, { status: 404 });
+      }
+      if (cmd.until <= nowMs()) {
+        return NextResponse.json({ error: "Pick a hold end date in the future." }, { status: 400 });
+      }
+      const hold = await placeHold({
+        userId: targetUserId,
+        placedBy: adminUserId,
+        reason: cmd.reason,
+        until: cmd.until,
+        reference: cmd.reference ?? null,
+      });
+      return NextResponse.json({
+        ok: true,
+        outcome: "held",
+        cascade: { removed: [], scrubbed: [], flagged: [], purgedUrls: [], resolvedReports: [], hold: { id: hold.id, until: hold.until } } satisfies CascadeAudit,
+        resolvedReports: 0,
+      });
+    }
+
+    case "release_hold": {
+      const res = await releaseHold(cmd.holdId, adminUserId);
+      if (!res.ok) {
+        return NextResponse.json(
+          { error: res.code === "already_released" ? "That hold is already released." : "No such hold." },
+          { status: res.code === "already_released" ? 409 : 404 },
+        );
+      }
+      return NextResponse.json({
+        ok: true,
+        outcome: "released",
+        cascade: { removed: [], scrubbed: [], flagged: [], purgedUrls: [], resolvedReports: [], hold: { id: res.hold.id, until: res.hold.until } } satisfies CascadeAudit,
+        resolvedReports: 0,
       });
     }
 

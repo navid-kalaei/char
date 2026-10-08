@@ -7,6 +7,7 @@ import { db } from "@/db/index";
 import { getPromptPlatform, promptPlatformKind } from "@/lib/prompts/platform";
 import { MS_PER_DAY } from "@/lib/now";
 import { reportError } from "@/lib/report-error";
+import { heldUserIdsSubquery } from "@/lib/community/legal-hold";
 
 /**
  * Raw-body retention window, in days (D10c). Aggregate per-version stats
@@ -71,6 +72,8 @@ export async function pruneRawTaskBodies(opts?: {
         SELECT id FROM llm_task_run
          WHERE created_at < ${cutoff}
            AND (input <> '' OR output IS NOT NULL OR final_text IS NOT NULL)
+           -- L1: a held account's task bodies are evidence; keep them raw.
+           AND user_id NOT IN (${heldUserIdsSubquery()})
          ORDER BY created_at
          LIMIT ${batchSize}
       )

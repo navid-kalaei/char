@@ -11,6 +11,7 @@ import { publishedImage } from "@/db/schema/community";
 import { deleteBlob, tileKey } from "@/lib/images/blobs";
 import { newPublicId } from "@/lib/short-id";
 import type { ImageScreenVerdict } from "@/lib/community/types";
+import { activeHoldForHash } from "@/lib/community/legal-hold";
 
 /** The `params` jsonb contract — what was ACTUALLY sent upstream, recorded for
  *  reproducibility. zod-parsed at every read boundary (fragility rule 4). */
@@ -110,6 +111,9 @@ export async function deleteBlobIfUnreferenced(hash: string): Promise<void> {
     .from(publishedImage)
     .where(and(eq(publishedImage.hash, hash), isNull(publishedImage.removedAt)));
   if ((pub[0]?.n ?? 0) > 0) return;
+  // L1: the third probe. Every byte-loss path converges here, so a hold on the
+  // hash — or on any account that generated or published it — keeps the object.
+  if (await activeHoldForHash(hash)) return;
   // The tile derivative shares the PNG's lifecycle (missing = success for both).
   await Promise.all([deleteBlob(hash), deleteBlob(tileKey(hash))]);
 }

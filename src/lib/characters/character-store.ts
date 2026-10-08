@@ -29,6 +29,7 @@ import {
 } from "@/db/index";
 import { parseOrThrow } from "@/lib/validation";
 import { AvatarFocalYSchema } from "@/lib/characters/avatar-focal";
+import { assertNotHeld } from "@/lib/community/legal-hold";
 
 // Card validation backstop. The card is an EXTERNAL V2/V3 interchange document
 // (already metadata-allowlisted at import by card-sanitizer); this only enforces
@@ -648,6 +649,8 @@ export class LineageNotFoundError extends Error {
  *  `LineageNotFoundError` if the caller doesn't own the lineage, so nothing is
  *  deleted — and additionally scope the child deletes through the owned lineage. */
 export async function deleteLineage(userId: string, lineageId: string): Promise<void> {
+  // L1: the FK cascade would silently take this lineage's generated images.
+  await assertNotHeld(userId, "deleteLineage");
   await db.transaction(async (tx) => {
     const owned = await tx
       .select({ id: characterLineage.id })

@@ -8,6 +8,7 @@ import { auth } from "@/lib/auth/auth";
 import { AGE_RESTRICTED_PATH, ENROLL_2FA_PATH, TWO_FACTOR_REQUIRED_CODE } from "@/lib/auth/auth-paths";
 import { isMinor, UNDERAGE_ERROR } from "@/lib/auth/demographics";
 import { touchUser } from "@/lib/auth/presence";
+import { LegalHoldError, legalHoldResponse } from "@/lib/community/legal-hold";
 
 /**
  * The single source of request identity. `userId` is ALWAYS read from the
@@ -248,7 +249,14 @@ export function withUser<C extends RouteCtx = RouteCtx>(handler: Handler<C>) {
       }
       throw err;
     }
-    return handler(req, ctx, userId);
+    try {
+      return await handler(req, ctx, userId);
+    } catch (err) {
+      // L1: a store function refused under a legal hold. ONE mapping for every
+      // route, so no door can forget it — generic 409, never "legal hold".
+      if (err instanceof LegalHoldError) return legalHoldResponse();
+      throw err;
+    }
   };
 }
 

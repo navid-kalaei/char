@@ -33,6 +33,7 @@ import { getCharacterById, characterToCardInput, updateCharacterCard } from "@/l
 import { setMemberReferenceImage } from "@/lib/characters/creator-store";
 import { getPersona, saveAvatar } from "@/lib/personas/personas";
 import type { GeneratedImageView } from "@/lib/validators";
+import { activeHoldForHash, assertNotHeld, LegalHoldError } from "@/lib/community/legal-hold";
 
 /**
  * How many images one listing returns. The library strip and the pick-from-
@@ -279,8 +280,11 @@ export async function findUserImageById(userId: string, id: string): Promise<Own
  * registry, which would let a "deleted" image still authorize a publish.
  */
 export async function deleteUserImage(userId: string, ref: string): Promise<boolean> {
+  await assertNotHeld(userId, "deleteUserImage");
   const image = await findUserImage(userId, ref);
   if (!image) return false;
+  // A hold narrowed to this one image (no account hold) protects it too.
+  if (await activeHoldForHash(image.hash)) throw new LegalHoldError("deleteUserImage");
   await db
     .delete(generatedImage)
     .where(and(eq(generatedImage.shortId, ref), eq(generatedImage.userId, userId)));
