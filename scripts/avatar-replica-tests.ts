@@ -24,9 +24,12 @@ import { promises as fs } from "fs";
 import path from "path";
 import { createHash, randomBytes } from "crypto";
 import sharp from "sharp";
-import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
+import { ensureDatabaseUrl, setTestModerationConfig, wipeUsers } from "./test-support.ts";
 
 ensureDatabaseUrl();
+// readValidatedImage runs the CSAM upload screen, which reads the mandatory
+// moderation posture; an in-process suite states its own (fake provider).
+setTestModerationConfig();
 
 const USER_A = "avatar-test-a";
 const USER_B = "avatar-test-b";

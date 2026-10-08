@@ -16,8 +16,8 @@
 // column below, mirrored in nightly.yml's "Start server" step).
 //
 // EVERY server also needs the mandatory moderation config (CHAR_PUBLISH_SCREEN,
-// CHAR_IMAGE_SCREEN, CHAR_CARD_SCREEN, CHAR_MODERATION_POLICY,
-// CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS — src/lib/moderation-config.ts): without
+// CHAR_IMAGE_SCREEN, CHAR_CARD_SCREEN, CHAR_CSAM_SCREEN + CHAR_CSAM_PROVIDER=fake,
+// CHAR_MODERATION_POLICY, CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS — src/lib/moderation-config.ts): without
 // them it refuses to boot, so `waitForServer` times out and EVERY suite here
 // fails at once. It is not in the per-suite column because it is not per-suite;
 // it lives in nightly.yml's job-level env.

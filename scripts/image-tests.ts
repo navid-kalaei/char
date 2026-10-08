@@ -1814,6 +1814,11 @@ async function testCheckEnv(): Promise<void> {
     "CHAR_PUBLISH_SCREEN=on",
     "CHAR_IMAGE_SCREEN=on",
     "CHAR_CARD_SCREEN=on",
+    // The CSAM upload screen's provider must be real in a prod-like file (fake
+    // is refused there); a well-formed dummy key passes the static rules.
+    "CHAR_CSAM_SCREEN=on",
+    "CHAR_CSAM_PROVIDER=photodna",
+    "PHOTODNA_SUBSCRIPTION_KEY=0123456789abcdef0123456789abcdef",
     "CHAR_MODERATION_POLICY=config/moderation-policy.yaml",
     "CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS=12",
   ];
@@ -1884,6 +1889,7 @@ async function testCheckEnv(): Promise<void> {
       "CHAR_PUBLISH_SCREEN",
       "CHAR_IMAGE_SCREEN",
       "CHAR_CARD_SCREEN",
+      "CHAR_CSAM_SCREEN",
       "CHAR_MODERATION_POLICY",
       "CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS",
     ]) {

@@ -35,6 +35,9 @@ const SUITES = [
   // Card-import moderation (audit F1) — needs the fake-inference seam: the suite
   // sets CHAR_FAKE_INFERENCE itself, so no env entry is required here.
   ["test:card-moderation", {}],
+  // CSAM upload screen (L19): quarantine + report rows on a match, zero rows on
+  // an outage/misconfig, the off posture. Uses the fake provider via test-support.
+  ["test:csam-screen", {}],
   ["test:validation", {}],
   ["test:analytics", {}],
   ["test:host-health", {}],

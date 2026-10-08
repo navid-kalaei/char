@@ -207,6 +207,7 @@ async function main() {
     ["a MISSING switch", { CHAR_PUBLISH_SCREEN: "" }, "CHAR_PUBLISH_SCREEN is REQUIRED"],
     ["an UNRECOGNISED value", { CHAR_IMAGE_SCREEN: "onn" }, "invalid value"],
     ["a RETIRED key", { CHAR_IMPORT_MODERATION: "on" }, "renamed to CHAR_CARD_SCREEN"],
+    ["an ARMED CSAM screen with no provider", { CHAR_CSAM_SCREEN: "on", CHAR_CSAM_PROVIDER: "" }, "CHAR_CSAM_PROVIDER is REQUIRED"],
   ]) {
     try {
       console.log(`\nBooting :${PORT} with ${label} …`);

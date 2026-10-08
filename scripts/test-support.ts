@@ -69,6 +69,7 @@ type ModerationOverrides = {
   publishScreen?: "on" | "off";
   imageScreen?: "on" | "off";
   cardScreen?: "on" | "off";
+  csamScreen?: "on" | "off";
   policy?: string;
   chatChunks?: number;
 };
@@ -80,6 +81,9 @@ export function testModerationEnv(overrides: ModerationOverrides = {}): Record<s
     CHAR_PUBLISH_SCREEN: overrides.publishScreen ?? "on",
     CHAR_IMAGE_SCREEN: overrides.imageScreen ?? "on",
     CHAR_CARD_SCREEN: overrides.cardScreen ?? "on",
+    CHAR_CSAM_SCREEN: overrides.csamScreen ?? "on",
+    // The screen's provider: the fake (magic-marker) adapter, never a vendor.
+    CHAR_CSAM_PROVIDER: "fake",
     CHAR_MODERATION_POLICY: overrides.policy ?? "config/moderation-policy.yaml",
     CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS: String(overrides.chatChunks ?? 12),
   };

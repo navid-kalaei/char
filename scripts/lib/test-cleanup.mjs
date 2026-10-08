@@ -22,6 +22,9 @@
  *  subquery dependency are handled explicitly before this loop runs). */
 const USER_ID_TABLES = [
   "user_secret",
+  // The CSAM upload screen's sealed quarantine (survives erasure in PRODUCT
+  // code; a test footprint is wiped like any other row).
+  "upload_quarantine",
   "character_pointer",
   // image_render_task references generated_image.id (no FK) and the subject
   // tables (FK cascade) — wipe it before the image rows it points at.
