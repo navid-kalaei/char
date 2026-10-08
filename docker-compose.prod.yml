@@ -229,6 +229,10 @@ services:
       CHAR_REACT_RATE_PER_DAY: ${CHAR_REACT_RATE_PER_DAY:-2000}
       CHAR_REPORT_RATE_PER_MIN: ${CHAR_REPORT_RATE_PER_MIN:-5}
       CHAR_REPORT_RATE_PER_DAY: ${CHAR_REPORT_RATE_PER_DAY:-50}
+      # Multipart image uploads (avatars, cast cards) — per-user + per-IP brake
+      # (chat-transfer-rate.ts `image_upload`). Blank uses the defaults (10/min, 200/day).
+      CHAR_IMAGE_UPLOAD_RATE_PER_MIN: ${CHAR_IMAGE_UPLOAD_RATE_PER_MIN:-}
+      CHAR_IMAGE_UPLOAD_RATE_PER_DAY: ${CHAR_IMAGE_UPLOAD_RATE_PER_DAY:-}
       CHAR_PERSONA_COPY_RATE_PER_MIN: ${CHAR_PERSONA_COPY_RATE_PER_MIN:-20}
       CHAR_PERSONA_COPY_RATE_PER_DAY: ${CHAR_PERSONA_COPY_RATE_PER_DAY:-200}
       # Chat publishing (community slice 4a) — publish + published-story meta edits.
