@@ -1532,3 +1532,52 @@ same chevron weight; `/i` mobile bar ✕ · counter · star/share/⋯ consistent
 **Checked.** Typecheck, lint, chat + ui suites (133). At 412px with touch
 styles forced on: glyphs measure 20px, the back arrow at x=16, ⋯ ending 16px
 from the right, 44px pitch.
+
+---
+
+## M-21 — Chat page: the images button in the header looks awkward
+
+**Status:** fixed 2026-10-09
+
+**Report.** On the chat page, the button for the images in the header looks
+awkward.
+
+**Verified.** Yes. `MobileGalleryPill` (`src/app/chats/[id]/gallery-panel.tsx`),
+bottom-right of the mobile art header, was a 44px glass pill holding three
+things: a 10px "▤" TEXT glyph, an 11px count and a 22px thumbnail of the
+newest image.
+- "▤" is not an icon. At 10px it reads as a list/menu symbol, and it is the
+  only text glyph in a row of lucide icons (cf. M-20's "‹"/"✕").
+- The 22px thumb is a postage stamp: too small to recognise, so it reads as
+  clutter.
+- The pill is 44px tall beside the 28px "About" pill, so it hangs between the
+  name row and the title row instead of lining up with either.
+- It is ~75px wide, which squeezed the title line.
+
+Mobile only: desktop uses the labelled `GalleryDoor` icon button in the
+header.
+
+**Best practice.** The chat-app "media" shortcut (WhatsApp/Telegram chat
+info, the camera's last-photo tile): the newest image IS the button, a count
+as a corner badge. One idea per control. The image says "images" better than
+any glyph.
+
+**Fix.** The pill became a 44px rounded square tile:
+- the newest image fills it (`object-cover`), with a glass border and shadow
+  to lift it off the art;
+- the count is the neutral corner badge the other header buttons use (M-18);
+- unseen renders show the primary dot, top-right;
+- no image yet (card art only) shows the lucide `Images` icon (20px, M-20) on
+  the same glass tile;
+- press feedback is `active:scale-95` (reduced-motion off).
+
+Same props, same call site, same aria-labels ("Gallery — N images" /
+"Gallery — N new").
+
+Side effect, wanted: the tile is ~30px narrower than the pill, so at 412px the
+title line now has room for the scene chip.
+
+**Checked.** Typecheck, lint, chat suites (126). Screenshot at 412px with
+touch styles forced on (image tile, count badge, unseen dot).
+**Not checked:** the no-image fallback was not rendered; the QA chat has
+images. It is one branch with a lucide icon.

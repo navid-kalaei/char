@@ -24,6 +24,7 @@ import Link from "next/link";
 import {
   Download,
   Image as ImageIcon,
+  Images,
   MoreHorizontal,
   Sparkles,
   Trash2,
@@ -580,10 +581,13 @@ export function GalleryDoor({
 }
 
 /**
- * The MOBILE gallery pill (4c) — 44px, glass, bottom-right of the art header
- * against the scrim: the count plus a live 22px thumb of the newest image. The
- * thumb IS the preview, which is why this one carries art and the desktop door
- * carries a label: the phone has no room for both. Neutral like the door (H5).
+ * The MOBILE gallery door (4c) — bottom-right of the art header against the
+ * scrim: the newest image AS the button (the chat-app "media" shortcut), the
+ * count as a corner badge, a primary dot when renders are unseen. A 44px
+ * square tile, not a pill: the old pill (a "▤" text glyph + count + 22px
+ * stamp) read as a list menu, three things in one control (M-21). No newest
+ * image (card art only) → the lucide Images glyph on the same glass tile.
+ * Neutral badge, like the desktop door (H5, M-18).
  */
 export function MobileGalleryPill({
   count,
@@ -605,23 +609,27 @@ export function MobileGalleryPill({
       onClick={onClick}
       aria-label={label}
       // Positioned by its host (the art header's bottom scrim lays it out in
-      // flow beside the title, audit M3) — the pill itself carries no offsets.
-      className="relative flex min-h-11 items-center gap-1.5 rounded-full border border-border/80 bg-background/85 py-[5px] pl-3 pr-[5px] text-[11px] font-semibold text-foreground backdrop-blur-xs transition-colors hover:bg-background"
+      // flow beside the title, audit M3) — the tile itself carries no offsets.
+      className="relative flex size-11 shrink-0 items-center justify-center rounded-lg border border-white/20 bg-background/60 text-foreground shadow-md backdrop-blur-sm transition-transform active:scale-95 motion-reduce:transition-none"
     >
-      <span aria-hidden className="text-[10px] leading-none">{"▤"}</span>
-      {count !== null ? <span className="tabular-nums leading-none">{count}</span> : null}
       {newestUrl ? (
         // eslint-disable-next-line @next/next/no-img-element -- authorizing route
-        <img
-          src={newestUrl}
-          alt=""
-          className="size-[22px] rounded-5 border border-border object-cover"
-        />
+        <img src={newestUrl} alt="" className="size-full rounded-[7px] object-cover" />
+      ) : (
+        <Images className="size-5" aria-hidden />
+      )}
+      {count !== null ? (
+        <span
+          aria-hidden
+          className="absolute -bottom-1.5 -right-1.5 min-w-4 rounded-full border bg-card px-1 font-mono text-[9px] font-semibold leading-[14px] tabular-nums text-muted-foreground"
+        >
+          {count}
+        </span>
       ) : null}
       {unseen > 0 ? (
         <span
           aria-hidden
-          className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-primary ring-2 ring-background"
+          className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-primary ring-2 ring-background"
         />
       ) : null}
     </button>
