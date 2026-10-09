@@ -1072,17 +1072,20 @@ export function AppNav({
               onInbox ? "bg-secondary text-primary" : "text-muted-foreground",
             )}
           >
-            <Bell className="h-[18px] w-[18px]" strokeWidth={2} />
-            {unreadNotifications > 0 ? (
-              <span
-                aria-hidden
-                // The unread badge, mobile chrome: masked in visual captures (§5).
-                data-visual="volatile"
-                className="absolute right-0.5 top-0.5 min-w-[15px] rounded-full bg-primary px-1 text-[9.5px] font-semibold leading-[15px] tabular-nums text-primary-foreground"
-              >
-                {unreadLabel(unreadNotifications)}
-              </span>
-            ) : null}
+            {/* Badge anchored to the glyph, not the 44px box (M-18). */}
+            <span className="relative flex">
+              <Bell className="h-[18px] w-[18px]" strokeWidth={2} />
+              {unreadNotifications > 0 ? (
+                <span
+                  aria-hidden
+                  // The unread badge, mobile chrome: masked in visual captures (§5).
+                  data-visual="volatile"
+                  className="absolute -right-2.5 -top-2 min-w-[15px] rounded-full bg-primary px-1 text-[9.5px] font-semibold leading-[15px] tabular-nums text-primary-foreground"
+                >
+                  {unreadLabel(unreadNotifications)}
+                </span>
+              ) : null}
+            </span>
           </Link>
           <div data-account-menu className="relative">
             <button

@@ -405,6 +405,19 @@ export function MemoryButton({
     .filter(Boolean)
     .join(" · ");
   const labelled = variant === "header";
+  const badge =
+    count !== null ? (
+      <span
+        aria-hidden
+        data-testid="memory-count"
+        className={cn(
+          "min-w-4 rounded-full border bg-card px-1 font-mono text-[9px] font-semibold leading-[14px] tabular-nums text-muted-foreground",
+          !labelled && "absolute -bottom-1.5 -right-2.5",
+        )}
+      >
+        {count}
+      </span>
+    ) : null;
   return (
     <IconButton
       variant={variant}
@@ -417,25 +430,19 @@ export function MemoryButton({
       // only the width grows to carry the label.
       className={labelled ? "w-auto gap-1.5 px-2.5 text-[13px] font-medium pointer-coarse:w-auto" : undefined}
     >
-      <Brain className="h-4 w-4" aria-hidden />
+      {/* Badge and dot anchor to the GLYPH, not the button box — on a 44px
+          touch target the box corner sits ~14px off the icon (M-18). */}
+      <span className="relative flex">
+        <Brain className="h-4 w-4" aria-hidden />
+        {labelled ? null : badge}
+        {loreError ? (
+          <span className="absolute -right-1 -top-1 h-1.5 w-1.5 rounded-full bg-warning" aria-hidden />
+        ) : loreCount > 0 && !count ? (
+          <span className="absolute -right-1 -top-1 h-1.5 w-1.5 rounded-full bg-muted-foreground" aria-hidden />
+        ) : null}
+      </span>
       {labelled ? <span aria-hidden>{"Memory"}</span> : null}
-      {count !== null ? (
-        <span
-          aria-hidden
-          data-testid="memory-count"
-          className={cn(
-            "min-w-4 rounded-full border bg-card px-1 font-mono text-[9px] font-semibold leading-[14px] tabular-nums text-muted-foreground",
-            !labelled && "absolute -bottom-0.5 -right-0.5",
-          )}
-        >
-          {count}
-        </span>
-      ) : null}
-      {loreError ? (
-        <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-warning" aria-hidden />
-      ) : loreCount > 0 && !count ? (
-        <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-muted-foreground" aria-hidden />
-      ) : null}
+      {labelled ? badge : null}
     </IconButton>
   );
 }

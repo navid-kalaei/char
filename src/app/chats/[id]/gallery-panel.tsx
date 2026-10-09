@@ -557,21 +557,24 @@ export function GalleryDoor({
       title={label}
       aria-expanded={open}
     >
-      <ImageIcon className="h-4 w-4" aria-hidden />
-      {count !== null ? (
-        <span
-          aria-hidden
-          className="absolute -bottom-0.5 -right-0.5 min-w-4 rounded-full border bg-card px-1 font-mono text-[9px] font-semibold leading-[14px] tabular-nums text-muted-foreground"
-        >
-          {count}
-        </span>
-      ) : null}
-      {unseen > 0 ? (
-        <span
-          aria-hidden
-          className="absolute right-1 top-1 h-2 w-2 rounded-full bg-primary ring-2 ring-background"
-        />
-      ) : null}
+      {/* Anchored to the glyph, not the button box (M-18). */}
+      <span className="relative flex">
+        <ImageIcon className="h-4 w-4" aria-hidden />
+        {count !== null ? (
+          <span
+            aria-hidden
+            className="absolute -bottom-1.5 -right-2.5 min-w-4 rounded-full border bg-card px-1 font-mono text-[9px] font-semibold leading-[14px] tabular-nums text-muted-foreground"
+          >
+            {count}
+          </span>
+        ) : null}
+        {unseen > 0 ? (
+          <span
+            aria-hidden
+            className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-primary ring-2 ring-background"
+          />
+        ) : null}
+      </span>
     </IconButton>
   );
 }

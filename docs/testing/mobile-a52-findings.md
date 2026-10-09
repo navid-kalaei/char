@@ -1370,3 +1370,62 @@ Screenshots at 412px and 320px with touch styles on.
 - States the test account doesn't have: empty lists other than Favorites,
   an in-progress build on the member sheet, a public character with a locked
   portrait in the editor.
+
+---
+
+## M-18 — Chat page: the memory count badge floats away from its icon
+
+**Status:** fixed 2026-10-09
+
+**Report.** In the chat room's art header, the number badge on the memory
+(brain) icon sits far from the icon and looks detached.
+
+**Verified.** Yes. `MemoryButton` (`src/app/chats/[id]/chat-header.tsx`)
+anchored the badge to the BUTTON box (`absolute -bottom-0.5 -right-0.5`), not
+the glyph. On touch the button is 44px with a 16px icon centred in it, so the
+badge's corner landed ~14px off the icon on both axes. It was entirely outside
+the icon and read as a stray chip. Desktop has the same flaw at a smaller scale
+(36px box, ~8px gap).
+
+**Best practice.** Material 3 and Apple HIG both anchor a badge to the ICON,
+overlapping its corner, never to the touch target. The target can grow to
+44/48px for fingers while the badge stays attached to what it counts.
+
+**Root cause.** The touch-target growth (`pointer-coarse:h-11 w-11` on the
+shared `IconButton` CHROME) moved the box corner. Every badge positioned
+against that box drifted with it.
+
+**Siblings (same class, fixed the same way).**
+- Gallery door, desktop header (`gallery-panel.tsx`): count badge and the
+  "new" dot were anchored to the 36px box.
+- Mobile header bell (`app-nav.tsx`): the unread badge was anchored to the
+  44px box, ~10px off the 18px bell.
+- Memory's authored-lore dot (same button).
+
+**Full sweep (every absolutely-positioned badge/dot in `src/`), left alone on
+purpose:**
+- Sidebar rail dots (Notifications, Discord online, My images unseen —
+  `app-nav.tsx`, `nav-images.tsx`). The rail row is `p-2` around a 17px icon
+  (33px box), so `right-1 top-1` already overlaps the glyph's corner by ~2px.
+  Correctly attached, and the rail has no `pointer-coarse` growth.
+- Mobile gallery pill's "new" dot (`gallery-panel.tsx` `GalleryPill`). The pill
+  is a labelled container (glyph + count + thumbnail), so the dot belongs on
+  the pill's corner, the way a badge sits on a chip.
+- Inbox notification avatar's type badge (`inbox/page.tsx`). Anchored to the
+  avatar it annotates.
+- Card corner chips (Discover "Continue", image tiles, studio/library hover
+  buttons). Overlays on a card, not icon badges.
+
+**Fix.** Wrap the glyph in `<span className="relative flex">` and position the
+badge and dot against that span: the count overlaps the icon's bottom-right
+(`-bottom-1.5 -right-2.5`, the count's existing corner, so it never collides
+with the top-right status dot), dots at the top-right (`-right-1 -top-1`), and
+the bell's unread count at the top-right (`-right-2.5 -top-2`). It is
+breakpoint-independent: the badge follows the glyph whatever size the button
+is. The desktop labelled "Memory" button keeps its inline count.
+
+**Checked.** Typecheck, lint, `chat-header.test.tsx` (15). Screenshots with
+touch styles forced on at 412px (memory badge now overlaps the brain's
+corner) and at 1280px (gallery count and dot on the icon, labelled Memory
+unchanged). The bell was checked with an injected badge, since the QA account
+had no unread notifications.
