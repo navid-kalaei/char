@@ -49,6 +49,7 @@ import { Comments } from "@/components/community/comments";
 import { MessageContent } from "@/components/message-content";
 import { MESSAGE_BODY_TEXT, MESSAGE_META_TEXT, MESSAGE_SPEAKER_TEXT } from "@/components/message-type";
 import { publicAvatarApi, publicPersonaAvatarApi } from "@/lib/api-urls";
+import { AI_DISCLOSURE_SHORT } from "@/components/ai-disclosure";
 
 /**
  * The read-only published-chat ("story") page — `/s/[id]` (community §3.2/§7,
@@ -280,6 +281,11 @@ export default async function PublishedChatPage(props: PageProps) {
         <span className="font-mono text-[9.5px] font-medium uppercase tracking-[0.08em] text-warning/90">
           <span className="sm:hidden">◱ Read-only story</span>
           <span className="hidden sm:inline">◱ Read-only · published story</span>
+        </span>
+        {/* L5: the story is a conversation with an AI — say so where the
+            reader always sees it (the ribbon is sticky). */}
+        <span className="font-mono text-[9.5px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
+          · {AI_DISCLOSURE_SHORT}
         </span>
         <span className="ml-auto hidden truncate font-mono text-[10px] text-muted-foreground/70 sm:block">
           char.chat{canonicalPath}

@@ -99,6 +99,7 @@ import { cardArtImages } from "./gallery-segments";
 import { ChatErrorBanner } from "./chat-error-banner";
 import { ChatCreditNotice } from "./chat-credit-notice";
 import { ChatTruncationNotice } from "./chat-truncation-notice";
+import { AiDisclosure } from "@/components/ai-disclosure";
 import type { TruncationNotice } from "@/lib/inference/protocol";
 import { TypingIndicator } from "./typing-indicator";
 import {
@@ -1518,6 +1519,9 @@ export function ChatPanel({
               />
             )}
           </div>
+          {/* L5: the in-conversation AI disclosure. Outside the hint row on
+              purpose — that row hides on phones, in zen and in image mode. */}
+          <AiDisclosure className="mt-1.5" />
           </div>
         </div>
 

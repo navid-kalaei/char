@@ -56,7 +56,10 @@ export default async function TermsPage() {
           </p>
         </section>
 
-        <section>
+        {/* #safety: the chat room's AI-disclosure line links here (SAFETY_HREF,
+            components/ai-disclosure.tsx) — keep the id if this section moves.
+            scroll-mt clears the 56px app header on a hash jump. */}
+        <section id="safety" className="scroll-mt-20">
           <h2 className="text-lg font-semibold text-foreground">3. Your wellbeing</h2>
           <p className="mt-2">
             Char is entertainment, and it should stay that way. If you are in emotional
