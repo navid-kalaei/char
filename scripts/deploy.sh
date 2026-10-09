@@ -71,7 +71,7 @@ PROJECT="$(envval COMPOSE_PROJECT_NAME)"
 GIT_SHA="$(git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
 export GIT_SHA   # compose interpolates it into the image tags + build arg
 
-echo "==> 2/8 Validating env file (check:env + live Stripe/Discord/GlitchTip/PhotoDNA preflights)"
+echo "==> 2/8 Validating env file (check:env + live Stripe/Discord/GlitchTip/PhotoDNA/R2/NOWPayments preflights)"
 node scripts/check-env.mjs "$ENV_FILE"
 # Live half: the key authenticates, mode matches CHAR_ENV, and the webhook
 # endpoint subscribes to every handled event. Blocks only on PROVEN misconfig;
@@ -95,6 +95,13 @@ node scripts/langfuse-preflight.mjs "$ENV_FILE"
 # says the request shape is wrong blocks (every upload would be refused);
 # a PhotoDNA outage warns.
 node scripts/photodna-preflight.mjs "$ENV_FILE"
+# Image store: put → read back → delete a probe object with the env's R2 key
+# (a 4xx or a dead endpoint blocks; an R2 outage warns). Under production it
+# also refuses a bucket, R2 key or restic repo shared with staging.
+node scripts/r2-preflight.mjs "$ENV_FILE"
+# Crypto rail: the API key authenticates against the production API (a
+# rejected/sandbox key blocks; ⊘ when the rail is off).
+node scripts/nowpayments-preflight.mjs "$ENV_FILE"
 
 echo "==> 3/8 Validating managed model catalog — reasoning reserves (check:catalog)"
 # Hand the catalog check the managed key for AUTHORITATIVE OpenRouter detection.

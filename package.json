@@ -66,6 +66,8 @@
     "check:discord": "node scripts/discord-preflight.mjs",
     "check:glitchtip": "node scripts/glitchtip-preflight.mjs",
     "check:photodna": "node scripts/photodna-preflight.mjs",
+    "check:r2": "node scripts/r2-preflight.mjs",
+    "check:nowpayments": "node scripts/nowpayments-preflight.mjs",
     "quarantine:export": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/quarantine-export.ts",
     "check:novita": "node scripts/novita-preflight.mjs",
     "check:runpod": "node scripts/runpod-preflight.mjs",

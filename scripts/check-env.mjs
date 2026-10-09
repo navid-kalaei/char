@@ -722,6 +722,8 @@ if (OFF_TOKENS.has((env.CHAR_IMAGE_GENERATION ?? "").trim().toLowerCase()))
     );
   else if (/CHANGE_ME|REPLACE/i.test(testKey) || /\s/.test(testKey))
     E(`CHAR_PROMPT_TEST_API_KEY looks like a placeholder or contains whitespace — paste the real test credential`);
+  else if (testKey === (env.OPENROUTER_MANAGED_KEY ?? "").trim())
+    E(`CHAR_PROMPT_TEST_API_KEY is the SAME key as OPENROUTER_MANAGED_KEY — test spend must be isolated on the provider side; create a dedicated key`);
   else OK(`CHAR_PROMPT_TEST_API_KEY set — prompt playground armed on a dedicated test credential`);
 }
 // The slice-6c LAUNCH gate, and the mirror image of the two above: `/i`
