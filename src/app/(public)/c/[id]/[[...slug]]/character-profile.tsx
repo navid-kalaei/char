@@ -1,4 +1,4 @@
-import { Pencil } from "lucide-react";
+import { ChevronLeft, Pencil } from "lucide-react";
 import { characterEditorUrl, studioUrl } from "@/lib/app-urls";
 import Link from "next/link";
 import { cache } from "react";
@@ -60,7 +60,7 @@ import { PUBLISHED_CHAT_SORTS, PUBLISHED_CHAT_SORT_LABELS, lovedTotal } from "@/
 import { parseCommentSort, parsePublishedChatSort } from "@/lib/community/validators";
 import { BranchFromHere } from "@/components/community/fork-chat";
 import { ImageHideToggle } from "@/components/community/image-controls";
-import { assertNever, cn } from "@/lib/utils";
+import { assertNever, cn, TOUCH_ICON } from "@/lib/utils";
 import { TrackEntityView } from "@/components/community/track-entity-view";
 import { FavoriteStar } from "@/components/community/favorite-star";
 import { AttributionChip, type Attribution } from "@/components/community/attribution-chip";
@@ -144,8 +144,7 @@ const NUMBER_FORMAT = new Intl.NumberFormat("en-US", { notation: "compact" });
 /** The About section's id — the clamped tagline's "more" jumps here (audit N3). */
 const ABOUT_ANCHOR = "about";
 /** The mobile art header's "‹" — one look whether it is a link home or a close. */
-export const ART_BACK_CLASS =
-  "flex h-9 w-9 items-center justify-center rounded-lg border border-border/70 bg-background/70 text-lg text-foreground backdrop-blur pointer-coarse:h-11 pointer-coarse:w-11";
+export const ART_BACK_CLASS = `flex h-9 w-9 items-center justify-center rounded-lg border border-border/70 bg-background/70 text-foreground backdrop-blur pointer-coarse:h-11 pointer-coarse:w-11 ${TOUCH_ICON}`;
 
 export async function CharacterProfile({
   presentation,
@@ -409,11 +408,11 @@ export async function CharacterProfile({
                 // The sheet's close below `sm` — and its focus landing there,
                 // where the desktop ✕ is display:none (audit F13).
                 <RouteModalClose aria-label="Back to Discover" data-autofocus className={ART_BACK_CLASS}>
-                  ‹
+                  <ChevronLeft className="h-4 w-4" aria-hidden />
                 </RouteModalClose>
               ) : (
                 <Link href="/" aria-label="Back to Discover" className={ART_BACK_CLASS}>
-                  ‹
+                  <ChevronLeft className="h-4 w-4" aria-hidden />
                 </Link>
               )}
               <div className="flex items-start gap-1.5">
@@ -446,7 +445,7 @@ export async function CharacterProfile({
                   <Link
                     href={ownEditPath}
                     aria-label="Edit character"
-                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-background/80 text-muted-foreground backdrop-blur-sm pointer-coarse:h-11 pointer-coarse:w-11 transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:w-11"
+                    className={`flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-background/80 text-muted-foreground backdrop-blur-sm pointer-coarse:h-11 pointer-coarse:w-11 ${TOUCH_ICON} transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring`}
                   >
                     <Pencil className="h-4 w-4" aria-hidden />
                   </Link>

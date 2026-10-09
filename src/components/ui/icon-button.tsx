@@ -21,7 +21,9 @@ const VARIANT: Record<Variant, string> = {
   // Desktop chat header: muted until hovered.
   header: `${CHROME} rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground`,
   // Mobile art-header scrim: foreground over the art, a translucent hover wash.
-  scrim: `${CHROME} rounded-full text-foreground hover:bg-background/40`,
+  // 20px glyphs (beats a call site's h-4): a phone top bar's icon is ~half its
+  // target (Material 24-in-48); 16px in 44px read as sparse, tiny icons (M-20).
+  scrim: `${CHROME} rounded-full text-foreground hover:bg-background/40 [&_svg]:size-5`,
   // The chat message-row action button (32px, 40px on coarse pointers).
   muted:
     "h-8 w-8 pointer-coarse:h-10 pointer-coarse:w-10 rounded-md transition-colors hover:bg-muted hover:text-foreground",

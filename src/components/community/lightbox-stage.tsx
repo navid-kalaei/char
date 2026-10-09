@@ -15,6 +15,7 @@ import { LightboxClose } from "@/components/community/lightbox-close";
 import { FilmstripList } from "@/components/community/filmstrip-scroll-into-view";
 import { TagChip } from "@/components/community/tag-chip";
 import { ScrollRow } from "@/components/ui/scroll-row";
+import { TOUCH_ICON } from "@/lib/utils";
 
 /** Lightbox hi-fi 2a: ✕ · counter pill · the page's own action cluster. The
  *  trailing cluster always renders (empty on the private viewer) so
@@ -35,7 +36,7 @@ export function LightboxScrim({
     <div className="absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 bg-linear-to-b from-sidebar/80 to-transparent p-3 pb-8 lg:hidden">
       <LightboxClose
         closeHref={closeHref}
-        className="flex h-8 w-8 items-center justify-center rounded-full border border-border bg-card/85 text-sm text-foreground backdrop-blur pointer-coarse:h-11 pointer-coarse:w-11"
+        className={`flex h-8 w-8 items-center justify-center rounded-full border border-border bg-card/85 text-foreground backdrop-blur pointer-coarse:h-11 pointer-coarse:w-11 ${TOUCH_ICON}`}
       />
       {index >= 0 ? (
         // Level with ✕ (32px, 44px on touch) and readable: it was 10px mono.
@@ -66,7 +67,7 @@ export function LightboxDesktopControls({
     <>
       <LightboxClose
         closeHref={closeHref}
-        className="absolute left-4 top-3.5 hidden h-8 w-8 items-center justify-center rounded-lg border border-border bg-card/90 text-sm text-foreground backdrop-blur transition-colors hover:bg-secondary lg:flex"
+        className="absolute left-4 top-3.5 hidden h-8 w-8 items-center justify-center rounded-lg border border-border bg-card/90 text-foreground backdrop-blur transition-colors hover:bg-secondary lg:flex"
       />
       {prevHref ? (
         <Link replace href={prevHref} aria-label="Previous image" className={`left-4 ${ARROW}`}>

@@ -14,6 +14,7 @@
 // to /i/B is still a cold visit — hence the comparison is on the namespace
 // (`/i/`, `/images/`), never on the full URL.
 
+import { X } from "lucide-react";
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -63,7 +64,7 @@ export function LightboxClose({ closeHref, className }: { closeHref: string; cla
         closeLightbox(router, closeHref);
       }}
     >
-      ✕
+      <X className="h-4 w-4" aria-hidden />
     </Link>
   );
 }

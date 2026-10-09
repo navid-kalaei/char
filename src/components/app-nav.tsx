@@ -1074,7 +1074,7 @@ export function AppNav({
           >
             {/* Badge anchored to the glyph, not the 44px box (M-18). */}
             <span className="relative flex">
-              <Bell className="h-[18px] w-[18px]" strokeWidth={2} />
+              <Bell className="h-5 w-5" strokeWidth={2} />
               {unreadNotifications > 0 ? (
                 <span
                   aria-hidden

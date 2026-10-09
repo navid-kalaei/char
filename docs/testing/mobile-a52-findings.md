@@ -1461,3 +1461,74 @@ character" (`memory-drawer.tsx`). There it really does add a character, so it
 is correct.
 
 **Checked.** Typecheck and lint. Screenshot at 412px with touch styles on.
+
+---
+
+## M-20 — Chat page: the top bar's icons feel too far apart
+
+**Status:** fixed 2026-10-09
+
+**Report.** The spacing in the chat room's top bar looks too big. Are the
+button and icon sizes in line with UI/UX and shadcn practice?
+
+**Verified.** Partly. The TARGETS were right, the GLYPHS and the extras were
+not. On touch the mobile art-header row (`MobileArtHeader`, `IconButton`
+`scrim`) is 44px targets (Apple's minimum; Material asks 48) holding **16px**
+icons, plus a 4px `gap-1` between targets. So glyph centres were 48px apart
+with 32px of empty art between 16px icons. The back arrow beside them is
+20px, so the row also mixed two icon sizes. The row's `px-3` put the back
+arrow's glyph 24px from the edge while the name row below starts at 16px.
+
+**Best practice.**
+- Material 3 top app bar: 48dp targets, **24dp** icons, trailing buttons
+  ADJACENT (the target is the spacing), edge glyphs on the 16dp margin.
+- Apple HIG: 44pt targets, bar icons ~22pt.
+- shadcn's `size="icon"` (36px box, 16px `size-4` icon) is a desktop-density
+  default. It is right for the desktop header (which keeps it, unchanged) and
+  too small a glyph for a phone bar.
+
+**Fix.**
+- `scrim` variant (`ui/icon-button.tsx`): `[&_svg]:size-5`, so every glyph in
+  the row is 20px, matching the back arrow. One place, so a future button in
+  the row inherits it.
+- Controls group (`chat-panel.tsx`): `gap-1` removed. Adjacent 44px targets,
+  centres 44px apart, 24px of air between 20px glyphs.
+- Top row (`chat-header.tsx`): `px-3` → `px-1`. On touch the back arrow and ⋯
+  glyphs land 16px from the edges, aligned with the name row.
+
+Side effect, wanted: at 320px the collapsed bar's name gets ~28px more room
+(the row's controls lost 12px of gaps and 16px of padding).
+
+**Sweep: the same flaw elsewhere (fixed).** Every square icon button whose box
+grows to 44px on touch (`pointer-coarse:h-11 w-11` / `size-11`) was checked.
+Those that kept a 16px glyph now take `TOUCH_ICON` (`src/lib/utils.ts`,
+`pointer-coarse:[&_svg]:size-5`, beside `TOUCH_ZONE`). Desktop is unchanged
+because it is `pointer-coarse:` only.
+- `FavoriteStar` (character page, image viewer, cards), `ShareButton` icon
+  variant, `ReportMenu` ⋯, `LightboxMenu` ⋯, `/c` owner's Edit pencil, the
+  image library's "Open library grid" chevron.
+- `/c` mobile art back (`ART_BACK_CLASS`, page + overlay loading skeleton) and
+  the lightbox ✕ (`LightboxClose`) were TEXT glyphs ("‹" at text-lg, "✕" at
+  text-sm). Beside 20px icons they read as smaller and in another style. They
+  are now lucide `ChevronLeft` / `X` with `TOUCH_ICON` on the mobile scrim.
+- Fixed sizes: the touch-only Regenerate button (`message-row.tsx`, always
+  44px) 16 → 20px; the studio room's mobile back arrow 16 → 20px (the chat
+  room's back arrow is 20px); the mobile header bell 18 → 20px.
+
+**Left alone.**
+- The desktop chat header (36px targets, 16px icons, `gap-1`): that is
+  shadcn's default density for a pointer UI.
+- Labelled buttons that grow to 44px (`buttonVariants size:"sm"` +
+  `pointer-coarse:h-11`, e.g. "New idea", "Remember"). The label sets the
+  scale there, and a 14–16px icon beside text is standard.
+- `SwipePill` ‹ › (14px glyphs, 28→44px targets). A compact inline pager
+  inside a message, not a bar. Its visible pill does not grow.
+- Send / Generate (already 20px in 44px).
+
+**Checked (sweep).** Typecheck, lint, community + public suites (84). At 412px
+with touch styles forced on: `/c` star/share/⋯ measure 20px in 44px, ‹ is the
+same chevron weight; `/i` mobile bar ✕ · counter · star/share/⋯ consistent.
+
+**Checked.** Typecheck, lint, chat + ui suites (133). At 412px with touch
+styles forced on: glyphs measure 20px, the back arrow at x=16, ⋯ ending 16px
+from the right, 44px pitch.

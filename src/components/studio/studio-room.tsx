@@ -176,7 +176,8 @@ export function StudioRoom(props: StudioRoomData) {
             aria-label="Back"
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground pointer-coarse:h-11 pointer-coarse:w-11 lg:hidden"
           >
-            <ArrowLeft className="h-4 w-4" aria-hidden />
+            {/* 20px, the chat room's back arrow (M-20). */}
+            <ArrowLeft className="h-5 w-5" aria-hidden />
           </button>
           <div className="flex min-w-0 flex-1 flex-col">
             <StudioCharacterPicker

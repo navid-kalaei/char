@@ -29,7 +29,7 @@ import {
   type ReportReason,
 } from "@/lib/community/types";
 import { usePopoverDismiss } from "@/lib/hooks/use-popover-dismiss";
-import { cn } from "@/lib/utils";
+import { cn, TOUCH_ICON } from "@/lib/utils";
 import { COMMUNITY_REPORTS_API } from "@/lib/api-urls";
 
 export interface ReportMenuProps {
@@ -74,7 +74,7 @@ export function ReportMenu({
         // Quiet by design: a borderless ⋯ that sits on every piece of UGC without
         // competing with the surface's real actions. Still a ≥44px target on
         // touch, where there is no hover to reveal it.
-        className="-m-1.5 flex size-8 items-center justify-center rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11"
+        className={`-m-1.5 flex size-8 items-center justify-center rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11 ${TOUCH_ICON}`}
       >
         <MoreHorizontal className="h-4 w-4" aria-hidden />
       </button>

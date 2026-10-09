@@ -23,7 +23,7 @@ import { ImageListResponseSchema, type GeneratedImageView } from "@/lib/validato
 import { usdFromMicro } from "@/components/images/price";
 import { OverflowTile, PendingImageTile } from "@/components/images/image-states";
 import { PublishImageButton } from "@/components/community/publish-image";
-import { cn } from "@/lib/utils";
+import { cn, TOUCH_ICON } from "@/lib/utils";
 import { imageApi, imageAvatarApi, imagesApi } from "@/lib/api-urls";
 import { publishedImageUrl } from "@/lib/community/urls";
 
@@ -704,7 +704,7 @@ export function ImageFilmstrip({
           type="button"
           onClick={onOpenGrid}
           aria-label="Open library grid"
-          className="ml-auto flex h-8 w-8 flex-none items-center justify-center rounded-full border bg-card text-muted-foreground transition-colors hover:text-foreground pointer-coarse:h-11 pointer-coarse:w-11"
+          className={`ml-auto flex h-8 w-8 flex-none items-center justify-center rounded-full border bg-card text-muted-foreground transition-colors hover:text-foreground pointer-coarse:h-11 pointer-coarse:w-11 ${TOUCH_ICON}`}
         >
           <ChevronRight className="size-4" />
         </button>

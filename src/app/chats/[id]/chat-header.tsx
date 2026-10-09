@@ -300,7 +300,9 @@ export function MobileArtHeader({
       />
       <div
         className={cn(
-          "absolute inset-x-0 top-0 flex items-center gap-2 px-3 pt-[max(0.5rem,env(safe-area-inset-top))]",
+          // px-1: a 44px target's 20px glyph then lands on the 16px gutter the
+          // name row below uses (px-3 put the back arrow at 24px, M-20).
+          "absolute inset-x-0 top-0 flex items-center gap-2 px-1 pt-[max(0.5rem,env(safe-area-inset-top))]",
           collapsed ? "pb-2" : "bg-gradient-to-b from-background/70 to-transparent pb-6",
         )}
       >

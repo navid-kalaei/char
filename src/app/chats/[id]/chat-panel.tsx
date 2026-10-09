@@ -1100,7 +1100,8 @@ export function ChatPanel({
           onOpenSheet={openSheet}
           controls={
             // back · persona · memory · zen · ⋯ — one icon-button vocabulary (H4).
-            <div className="flex items-center gap-1">
+            // No gap: adjacent 44px targets ARE the spacing (M-20).
+            <div className="flex items-center">
               <PersonaPicker
                 personas={personas}
                 activeId={activePersonaId}

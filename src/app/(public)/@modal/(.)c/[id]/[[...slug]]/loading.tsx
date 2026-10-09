@@ -1,3 +1,4 @@
+import { ChevronLeft } from "lucide-react";
 import { RouteModal, RouteModalClose } from "@/components/community/route-modal";
 import { ART_BACK_CLASS } from "@/app/(public)/c/[id]/[[...slug]]/character-profile";
 
@@ -31,7 +32,7 @@ export default function CharacterOverlayLoading() {
               data-autofocus
               className={`absolute left-2.5 top-2.5 ${ART_BACK_CLASS}`}
             >
-              ‹
+              <ChevronLeft className="h-4 w-4" aria-hidden />
             </RouteModalClose>
           </div>
           <div

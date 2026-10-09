@@ -17,7 +17,7 @@ import { Download, Flag, MoreHorizontal, Trash2 } from "lucide-react";
 import { ReportModal } from "@/components/community/report-modal";
 import { DeleteImageConfirm, ImageHideToggle } from "@/components/community/image-controls";
 import { usePopoverDismiss } from "@/lib/hooks/use-popover-dismiss";
-import { cn } from "@/lib/utils";
+import { cn, TOUCH_ICON } from "@/lib/utils";
 
 /** One row shape for every item in the ⋯ menu — shared with the menu-variant
  *  mounts of the image controls so the rows can't drift. */
@@ -73,7 +73,7 @@ export function LightboxMenu({
         aria-expanded={open}
         aria-haspopup="menu"
         aria-label="More options for this image"
-        className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-secondary/40 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:w-11"
+        className={`flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-secondary/40 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:w-11 ${TOUCH_ICON}`}
       >
         <MoreHorizontal className="h-4 w-4" aria-hidden />
       </button>

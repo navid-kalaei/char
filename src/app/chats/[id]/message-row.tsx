@@ -483,7 +483,8 @@ export function MessageRow({
                 disabled={disabled}
                 className="hidden h-11 w-11 rounded-full border pointer-coarse:flex"
               >
-                <RefreshCw className="h-4 w-4" />
+                {/* Touch-only, 44px: a 20px glyph, not 16 (M-20). */}
+                <RefreshCw className="h-5 w-5" />
               </IconButton>
             ) : null}
             {hiddenMarker}

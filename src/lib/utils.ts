@@ -92,6 +92,14 @@ export function compactCount(n: number): string {
 export const TOUCH_ZONE = "touch-zone";
 
 /**
+ * A square icon button whose BOX grows to 44px on touch grows its glyph to
+ * 20px with it: a 16px icon in a 44px box reads as sparse and tiny (Material:
+ * the icon is ~half its target, 24-in-48). Beats a call site's `h-4 w-4`. The
+ * chat art header's `scrim` IconButton does the same unconditionally (M-20).
+ */
+export const TOUCH_ICON = "pointer-coarse:[&_svg]:size-5";
+
+/**
  * `onKeyDown` for a live-filter search box (the list filters as you type, so
  * Enter has nothing to submit). Blurring on Enter lets the phone's Search key
  * dismiss the soft keyboard instead of leaving it up over the results.

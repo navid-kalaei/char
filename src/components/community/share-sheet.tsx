@@ -36,7 +36,7 @@ import type { EntityViewProps, ShareChannel } from "@/lib/community/analytics";
 import { Modal } from "@/components/ui/modal";
 import { usePopoverDismiss } from "@/lib/hooks/use-popover-dismiss";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
-import { cn, copyText } from "@/lib/utils";
+import { cn, copyText, TOUCH_ICON } from "@/lib/utils";
 
 export interface ShareSheetProps {
   /** Canonical site-relative path — ALWAYS from `lib/community/urls.ts`. */
@@ -355,7 +355,7 @@ export function ShareSheet({
       aria-label={`Share this ${label}`}
       className={
         variant === "icon"
-          ? "flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-secondary/40 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:w-11"
+          ? `flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-secondary/40 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:w-11 ${TOUCH_ICON}`
           : "flex items-center gap-1.5 rounded-9 border border-border bg-card px-3.5 py-2 text-[12.5px] font-medium text-foreground transition-colors hover:bg-secondary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
       }
     >

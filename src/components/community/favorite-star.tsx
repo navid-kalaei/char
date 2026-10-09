@@ -28,7 +28,7 @@ import { Star } from "lucide-react";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { FavoriteStateSchema } from "@/lib/community/validators";
 import { type FavoriteTargetKind } from "@/lib/community/types";
-import { cn } from "@/lib/utils";
+import { cn, TOUCH_ICON } from "@/lib/utils";
 import { COMMUNITY_FAVORITES_API } from "@/lib/api-urls";
 
 export interface FavoriteStarProps {
@@ -126,7 +126,7 @@ export function FavoriteStar({
         title={favorited ? "Saved (private)" : "Save (private)"}
         className={cn(
           // SQUARE, and ≥44px of tap target on coarse pointers (wireframe §2d).
-          "inline-flex h-9 w-9 shrink-0 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded-lg border transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
+          `inline-flex h-9 w-9 shrink-0 pointer-coarse:h-11 pointer-coarse:w-11 ${TOUCH_ICON} items-center justify-center rounded-lg border transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring`,
           // GOLD (--favorite), the private-favorite semantic — deliberately not
           // the amber that means "irreversible" nor the blue of a public ♥.
           // Saved lights the WHOLE control (hi-fi §2a `star.on`: gold border +
