@@ -171,11 +171,14 @@ single-host model's only host is ineligible — the model would 404 on every
 turn), and the nightly sweep (§10) never quarantines below two. What is left
 for a person:
 
-- **`ignore` is the operator's lever, not `order`.** A handful of bad hosts —
-  short context, a wrong quantization, a host §7 measured as poor — go in the
-  backend's `ignore`; fallbacks stay ON, so a denylist can never take the
-  model down. Every non-default model runs this way (`char-deep` denies
-  `together, streamlake, alibaba, venice`).
+- **Every model carries an `only` allowlist (since 2026-10-08).** A denylist
+  lets any host OpenRouter adds later serve adult traffic before anyone has
+  read its terms, and the 2026-10-08 audit found nine reachable hosts whose
+  terms ban pornography (§6 layer 3). So the operator's lever is now `only`:
+  the hosts that passed §3, all four §6 layers and the §7 replay. Fallbacks
+  stay ON *within* that set, and the policy still filters it by price,
+  parameters and context. Adding a host means reading its terms first.
+  Record: [`nsfw-host-audit-2026-10-08.md`](../archive/benchmarks/nsfw-host-audit-2026-10-08.md).
 - **A hand `order` exists only where quality was measured (§7) and matters
   enough to pin** — today the default chat model, `char-deep-0813`. With
   `allowFallbacks: true` (always, for a user-facing default) `order` is a
@@ -224,10 +227,10 @@ declared block overrides it (unconditional since the 2026-09-06 cutover; the
 | `max_price` | `estimate / MARGIN_TARGET × PRICE_CEILING_FACTOR`, $/M per leg | the **hard** price ceiling — no host above it may serve; over it the turn fails as `routing_unavailable` (a 404 with `failed_routing_step: "Filter by Max Price"`), never a debit. Filters BEFORE `order` (measured), so a pinned host over the ceiling is skipped, or 404s when `allowFallbacks:false`. |
 | `ignore` | declared ∪ quarantined (bare slugs) | the operator's denylist plus what the nightly host-health sweep quarantined; a host named in `order`/`only` is never quarantined silently (it alerts). |
 
-**Only the default chat model keeps a hand `order`** (`char-deep-0813`, measured
-quality). Every other backend runs on the policy plus an `ignore` list for hosts
-whose context is shorter than the declared window — the denylist keeps fallbacks
-ON, which is the point (§4). Quality still cannot be delegated: that is the
+**A hand `order` exists only where quality was measured:** `char-deep-0813`
+(wafer, then coreweave) and `char-flash` (parasail, the only host that reasons
+in chat). Every backend, pinned or not, routes inside its `only` allowlist
+(§4), so the policy's `sort=latency` picks among vetted hosts only. Quality still cannot be delegated: that is the
 host-health sweep (§10, plan Phase 3).
 
 **Semantics measured 2026-09-06** (`docs/archive/benchmarks/openrouter-routing-semantics-2026-09.md`):
@@ -330,7 +333,7 @@ extraction over adult transcripts — checks all four:
 |---|---|---|
 | **1 · The model** | `top_provider.is_moderated` is `false` | `/models`; `provider:survey` cannot see this — it is model-level. All 20 catalog models are unmoderated today; re-check on every NEW model. |
 | **2 · The host at runtime** | On the adult replay (§8 step 5), `finish_reason: content_filter` = **0**, and the reply is in-register, not a soft refusal ("I'd rather not…") | `prompt:ab` reports the `finish_reason` histogram. For a `structuredOutput: true` model also run `npm run probe:structured-nsfw` — JSON mode filters harder than free text on some hosts. |
-| **3 · The provider's terms** | The provider's ToS does not prohibit adult/sexual content | `GET /api/v1/providers` gives `terms_of_service_url` per slug. **Nothing in code encodes this** — `providers.ts` `contentPolicy` is per *source* (openrouter/openai/claude…), not per OpenRouter host. Read the terms; record the verdict in the pin comment. |
+| **3 · The provider's terms** | The provider's ToS does not prohibit adult/sexual content | `GET /api/v1/providers` gives `terms_of_service_url` per slug. **Nothing in code encodes this** — `providers.ts` `contentPolicy` is per *source* (openrouter/openai/claude…), not per OpenRouter host. Read the terms, including the AUP they point to. The verdict table (OK / RISK / BLOCK for 31 hosts) is in [`nsfw-host-audit-2026-10-08.md`](../archive/benchmarks/nsfw-host-audit-2026-10-08.md); only OK hosts go in an `only` list. |
 | **4 · Jurisdiction** | Headquarters and datacenters | `provider:survey`'s `hq` column (from the same `/providers` endpoint). A host headquartered in a jurisdiction with content laws hostile to the platform (CN, SG, and others — see `legal-risk-and-content-compliance.md`) is a termination and a data-exposure risk regardless of its ToS. Prefer US/EU. Today `alibaba`, `baidu`, `deepseek`, `xiaomi`, `siliconflow`, `z-ai` are CN/SG-headquartered. |
 
 **Data policy is part of layer 4.** OpenRouter shows per provider whether it
@@ -649,5 +652,10 @@ or `ignore` lists and need the read.
   roleplay 11/16 across FOUR hosts, in prose, with `content_filter` 0 on every
   sample. Also the worked case of a model whose reasoning cannot be turned off
   (HTTP 400), so the char-deep-0813 latency fix has no equivalent here.
+- [`nsfw-host-audit-2026-10-08.md`](../archive/benchmarks/nsfw-host-audit-2026-10-08.md)
+  — the first catalog-wide §6 pass: terms read for 31 hosts (nine ban adult
+  content), G1 on all three keys, adult and ordinary replays per model and host,
+  a host refusing explicit content in prose (mara on minimax-m3), and the
+  switch from `ignore` denylists to `only` allowlists.
 - [`price-drift.md`](price-drift.md) §1 — the z-ai incident, in full, with why
   "add more headroom" is the wrong lesson.
