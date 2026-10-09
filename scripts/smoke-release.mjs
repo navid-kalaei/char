@@ -74,7 +74,8 @@ try {
     bad(
       "prompt models",
       `tasks pinned to a model missing from the catalog: ${health.prompts.unresolved.join(", ")}` +
-        ` — add it with 'npm run catalog:edit -- data/char-models.<env>.enc.yaml'`,
+        ` — add it with 'npm run catalog:edit -- data/char-models.<env>.enc.yaml'; if the YAML already has it,` +
+        ` the DB catalog is stale (YAML is seed-only): re-import with 'catalog:seed -- --force' (deploy.sh §sync comment)`,
     );
   } else {
     ok("prompt models", "every active prompt's model resolves in the catalog");
