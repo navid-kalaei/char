@@ -24,7 +24,7 @@
 | S3 | The refusal set, written down | T1-4 | 1 (+½ after D1) | D1 for the policy half | ⬜ |
 | S3b | Screen decision log (what was refused, for whom, why) | owner ask 2026-09-20 | 2 | none | ⬜ |
 | S4 | Admin access log on private-chat reads | T1-5 | 1 | none | ⬜ |
-| S5 | AI disclosure line + `/safety` | T1-6 | 1 | none | ⬜ |
+| S5 | AI disclosure line + `/safety` | T1-6 | 1 | none | ✅ DONE 2026-10-08 (uncommitted) — line under the composer, `/terms#safety` instead of `/safety`; see §5 S5 |
 | S6 | Fold §1 corrections + retention truth into the docs | T1-9, T2-7 | 1 | none | ◐ runbook §3 periods + MRA done 2026-10-08 `0c8a48228`; rest open |
 | S7 | Public = SFW, server-side | T2-1 | 6 | owner accepts the §8.1 SEO reversal | ⬜ |
 | S8 | Keyword deny-list on public strings | T2-2 | 2 | D1 (family/step wording) | ⬜ |
@@ -589,6 +589,28 @@ admin without 2FA → 307/403 and no row. `test:2fa`, `test:route-guard`,
 **Docs.** `auth.md` §12 (one line), `content-policy-legal-reference.md` §1.3.
 
 ### S5 · AI disclosure line + `/safety` (T1-6) — 1 half-day
+
+> **✅ DONE 2026-10-08 — as built, differs from the spec below on purpose.**
+> The chat-room line sits **under the composer**, not in the headers: zen mode
+> removes both headers and both collapse on scroll, so a header line is not
+> persistent; the composer strip is on screen on every viewport, in zen and in
+> image mode (owner call 2026-10-08). One component `src/components/ai-disclosure.tsx`
+> (`AI_DISCLOSURE`, `AI_DISCLOSURE_SHORT`, `SAFETY_HREF`), mounted in
+> `chat-panel.tsx` under the hint row and as "· AI-generated fiction" on the
+> `/s/[id]` sticky ribbon. **No `/safety` page**: the line links to
+> `/terms#safety` (§3 "Your wellbeing", which already renders the configurable
+> helpline) — T1-6 allows "/safety or /terms section", and a new page meant six
+> more edits for the same text. Drift guard: `src/components/ai-disclosure.test.ts`.
+> Verified by `/browse` 2026-10-08: room at 1280 / 390 / 360 (touch styles
+> forced), zen, `/s` logged-out at 1280 and 360, the Safety link landing.
+> **Leftovers:** (1) SB 243 §22602(b) asks for a *protocol* — referral to a
+> crisis line when a user expresses suicidal ideation in chat. Nothing in the
+> chat pipeline detects that today; `/terms` §3 states only the helpline, and
+> must not claim more until a detector exists. Owner + counsel decision.
+> (2) No first-message chip (skipped; add if counsel asks). (3) The studio
+> (`/studio`) is an assistant for image prompts, not a character companion, and
+> carries no line. (4) `test:visual` baselines for the chat room and `/s` will
+> shift by one line; regenerate on x86 (memory: baselines are x86).
 
 **Goal.** A persistent "You're chatting with an AI character" line in the chat
 room and on story pages, and a published self-harm protocol (AI Act Art. 50(1);

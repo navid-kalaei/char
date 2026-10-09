@@ -84,7 +84,8 @@ the larger of the two per-long-chat leaks.
 5. ~~**L1** no legal hold → erasure sweep and `banUser` can destroy evidence under preservation duty; the CSAM quarantine path (L19) needs it.~~
    ✅ 2026-10-08 `cf0edb4a7` (+ schema `247f55764`, tests `fa8bed6dd`): `src/lib/community/legal-hold.ts` gates every destructive door; a CSAM upload match places one automatically; admin place/release on the admin user page. One planned sub-item NOT done: the admin users panel's ban was not rerouted through `banUser()` (see the card below).
 6. **L2** no logged-out `/report` + 48 h clock → TAKE IT DOWN duty in force since 2026-05-19 with no intake.
-7. **L5** no AI-disclosure line in chat room / story pages (EU AI Act Art. 50 live since 2026-08-02; CA SB 243). One component, two mounts.
+7. ~~**L5** no AI-disclosure line in chat room / story pages (EU AI Act Art. 50 live since 2026-08-02; CA SB 243). One component, two mounts.~~
+   ✅ 2026-10-08 (uncommitted) — `src/components/ai-disclosure.tsx` under the chat composer + on the `/s` ribbon, linking `/terms#safety`. Open: the SB 243 in-chat crisis-referral protocol (no detector exists) — legal plan §5 S5 Leftovers.
 8. **S1** forks/remixes/clones get trusted-card treatment → a public card's `system_prompt` overrides the operator policy for whoever forks it (same-user only, no cross-user read — a safety-policy bypass, not an IDOR). Fix: `markImported` in three files + isolation test.
 9. **S6** flagged screen verdicts never reach the moderation queue → both docs promise it; the soft-moderation tier the processor-facing docs describe does not exist.
 10. **O4** receipts say "reply to this email" with no Reply-To → the refund promise made at launch drops into a no-reply inbox. Ten minutes.
@@ -207,7 +208,7 @@ Shorthand used in the §1.1–1.7 tables and below:
 - Where: `src/app/report/page.tsx` + `src/app/api/report/route.ts` (public — deliberate `PUBLIC_PATHS` edit in `src/proxy.ts` with comment; self-verifies via Turnstile + rate-limit); `content_report.due_at` column; reason `nonconsensual_takedown` in `community/types.ts:67`; `moderation-queue.ts:86-122` sorts by `due_at` first; the 24 h SLA email in `community/reports.ts:99` gains the 48 h variant.
 - Verify: `npm run test:moderation-queue`, `test:community-social`, `test:route-guard` (allowlist the public route); add "anonymous POST creates a report with `due_at = now+48h`".
 
-**7 · L5 — AI disclosure line**
+**7 · ~~L5 — AI disclosure line~~** — ✅ 2026-10-08; as built + leftovers in legal plan §5 S5.
 - Problem: The chat room and public story pages carry no statement that the character is an AI. Disclosure appears only on the consent gate, the auth form, the footer and the terms page. The EU AI Act Article 50 duty has applied since 2026-08-02 and California SB 243 / New York GBL require it in the conversation surface itself.
 - Doc: legal plan S5 (L591); action plan T1-6.
 - Where: one `ai-disclosure.tsx` component mounted in the chat room header/footer (`chats/[id]`) and `/s/[id]`; `/safety` page under `(public)` via `PublicShell`; add `SAFETY_PATH` to `app-urls.ts`.
@@ -472,7 +473,7 @@ now taken by unrelated migrations — renumber to 0097+ when slices land.
 | L2 | **Logged-out `/report` intake + 48 h `due_at` clock** (TAKE IT DOWN, in force since 2026-05-19). Only `withUser` `POST /api/community/reports` exists; queue SLA is sort-only. | No `src/app/report`, `src/app/api/report`, `REPORT_SLA_HOURS`, `nonconsensual_takedown`, `auth/turnstile.ts`; `moderation-queue.ts:86-122`. (S2 / T1-3) |
 | L3 | "Refuse ONLY for the listed categories" line not in the screen prompts; screen-decision log (`screen_decision`) absent; card-import `flag` is discarded with no record. | `tasks.ts` seeds; `card-moderation.ts:261` "nothing records it". (S3/S3b / T1-4) |
 | L4 | **Admin access log** — private-chat read/export writes no audit row. | `api/admin/users/[id]/chats/export/route.ts:71` `console.info` only; no `admin_access_log`. (S4 / T1-5 / §7.11) |
-| L5 | **AI disclosure** in chat room / `/s/[id]`; `/safety` page. (EU AI Act Art. 50 live 2026-08-02; CA SB 243; NY GBL.) | Disclosure only in `consent-gate.tsx`, `auth-form.tsx`, `app-footer.tsx`, `terms`. No `ai-disclosure.tsx`, `src/app/safety`. (S5 / T1-6 / §7.9) |
+| L5 | ✅ 2026-10-08 — **AI disclosure** in chat room / `/s/[id]`; `/safety` page (built as `/terms#safety`). (EU AI Act Art. 50 live 2026-08-02; CA SB 243; NY GBL.) | Disclosure only in `consent-gate.tsx`, `auth-form.tsx`, `app-footer.tsx`, `terms`. No `ai-disclosure.tsx`, `src/app/safety`. (S5 / T1-6 / §7.9) |
 | L6 | Doc corrections not folded: "90 days", "12 months", "default OFF" still appear in 19 places outside the action plan. | `moderation-runbook.md:60,78`; `content-policy-legal-reference.md:167,255,265`; `legal-risk-and-content-compliance.md:45,476`; `prompts.md` L508; `llm-tasks-and-flows.md` L212/L563. (S6 / T1-9) |
 | L7 | **Public = SFW for anonymous** (see S5). No `community/nsfw.ts`, `visibleTo`, `nsfw` column. | (S7 / T2-1) |
 | L8 | Keyword deny-list for comments/bios/tags; `MINOR_AGE_MARKERS` not exported. | `comments.ts:19` "Not screened"; markers only in `images/visual-identity.ts`. (S8 / T2-2 / §7.14) |

@@ -205,7 +205,7 @@ the plan is done when the test passes, not when the code is written.
   still green (the surface is `requireAdmin`).
 - *Sources:* [PIPEDA](https://laws-lois.justice.gc.ca/eng/acts/P-8.6/FullText.html)
 
-**T1-6 · One line of AI disclosure in the chat room and on story pages (Code)**
+**T1-6 · One line of AI disclosure in the chat room and on story pages (Code)** — ✅ 2026-10-08: the line is under the chat composer and on the `/s` ribbon, linking `/terms#safety`. The SB 243 crisis-referral *protocol* is still open (legal plan §5 S5 Leftovers).
 - *Why:* EU AI Act Art. 50(1) has applied since 2026-08-02 and was not delayed (C8);
   California SB 243 (B&P §§22601–22605, in force 2026-01-01) and New York GBL Art. 47
   (in force 2025-11-05, AG enforcement up to $15k/day) require disclosure where a
