@@ -130,6 +130,71 @@ screen `off` (a warning) because the fake provider is refused there.
       file the reports, record the number, release only after the window. A
       CSAM upload match already places the hold and emails the details; the file
       for the report comes out with `npm run quarantine:export`.
+- [ ] **Make sure production can send email** — the match alert is an email to
+      every admin; with no `RESEND_API_KEY` it never arrives (the Email section
+      below). Until then the GlitchTip event `csam-screen.match` is the only
+      alert, so add a GlitchTip alert rule on it.
+- [ ] **Take the counsel questions to a lawyer** —
+      [`csam-evidence-capture-and-preservation.md`](../roadmap/engineering/csam-evidence-capture-and-preservation.md)
+      §7: does a hash match alone give "actual knowledge"; NCMEC, Canadian
+      police / Cybertip.ca, or both; is storing the encrypted original right;
+      who may access evidence; delete or keep after the window; backups of
+      encrypted evidence; whether the generic "isn't available right now" /
+      "can't be deleted" answers count as tipping off under the MRA; and
+      whether images our generation screen blocks should be preserved too. Also
+      ask whether Bill C-16's 12-month preservation period is in force yet.
+
+**Decisions this work left with you** (each is code-ready once decided):
+
+- [ ] **One ban path or two?** The admin users panel still bans through Better
+      Auth (temporary bans, free-text reason); the moderation queue bans through
+      `banUser()` (permanent, tombstones all public content). The legal plan
+      wanted one path. Both now preserve a held user's sessions, so this is a
+      product choice, not a safety gap. Detail: legal-resilience-plan.md, S1
+      Leftovers.
+- [ ] **What happens to `image_render_task` when an account is deleted?** It
+      holds image prompts and is not classified in `ERASURE_COVERAGE`
+      (`src/lib/auth/account-erasure.ts`), so `npm run test:account-erasure`
+      fails until you pick erased / scrubbed / survives. (Pre-existing, not
+      caused by the CSAM work.)
+- [ ] **Build any of the evidence items you did not pick?** Preservation clock
+      (CyberTipline number + `reported_at` + automatic purge after the window),
+      an access log of quarantine reads, an admin view of quarantine rows, and
+      an AI classifier for new / AI-generated material (needs a vendor:
+      Hive, Thorn Safer). Today the hold's reference + end date and the export
+      script cover the first three by hand. Detail: the evidence doc's "Build
+      status" table.
+
+**One-time housekeeping:**
+
+- [ ] **Delete the history-rewrite backup ref** once you are happy with the
+      branch: `git update-ref -d refs/original/refs/heads/visual-regression`
+      (left by the 2026-10-08 trailer rewrite; it pins the old commits).
+
+## Production env file (audit O1) — detail: [`deployment.md`](deployment.md) §8 R2 + "Off-host backups"
+
+Paste with `! npm run env:edit -- .env.production.enc` (never into a chat).
+After pasting, `CHAR_ENV=production` `check:env` must show ONE error (PhotoDNA,
+tracked above) and `npm run check:r2` / `check:nowpayments` must pass.
+
+- [ ] **R2 bucket** `char-images-prod` — PRIVATE (*Public Development URL*
+      Disabled, no custom domain) + an Object Read & Write token scoped to it
+      → `CHAR_R2_ENDPOINT/BUCKET/ACCESS_KEY_ID/SECRET_ACCESS_KEY`. Never
+      staging's bucket or key (`check:r2` refuses both).
+- [ ] **Restic** — B2 bucket + bucket-scoped key, repo path ≠ staging's
+      (e.g. `b2:char-backups:prod`); passphrase `openssl rand -hex 32` **into
+      the password manager first** → `RESTIC_REPOSITORY/PASSWORD`,
+      `B2_ACCOUNT_ID/KEY`.
+- [ ] **`NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`** — `pk_live_…` from the SAME
+      account as the `sk_live` already set (build-time).
+- [ ] **`CHAR_PROMPT_TEST_API_KEY`** — a DEDICATED OpenRouter key (not the
+      managed one; `check:env` refuses a copy).
+- [ ] **NOWPayments** — production (not sandbox) API key + IPN secret; IPN URL
+      in their dashboard per `.env.production.example`.
+- [ ] **PostHog** — `NEXT_PUBLIC_POSTHOG_KEY` (+ `_HOST`, `_REPLAY_SAMPLE`;
+      build-time).
+- [ ] **`EMAIL_FROM`** still reads `loob <noreply@char.chat>` — rename the
+      display name to Char.
 
 ## Email
 

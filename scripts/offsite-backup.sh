@@ -3,9 +3,11 @@
 # push the local backup archives to an ENCRYPTED restic repository in object
 # storage (Backblaze B2), with a bounded retention policy. Run from cron on the
 # deploy host; the env comes from the SOPS-encrypted env file so no plaintext
-# credentials live on disk:
+# credentials live on disk. `sops exec-env` can't parse a *.enc name, so cron
+# points it at a .env-suffixed symlink — the working lines are in
+# deployment.md ("Off-host backups"), e.g.
 #
-#   17 3 * * *  cd /opt/char && sops exec-env .env.production.enc './scripts/offsite-backup.sh'
+#   37 4 * * *  cd /opt/char && sops exec-env /root/char-ops/production.env 'env BACKUP_DIR=/root/char-ops/production/backups ./scripts/offsite-backup.sh'
 #
 # Env (documented in .env.production.example, validated by check:env):
 #   RESTIC_REPOSITORY   e.g. b2:char-backups:prod

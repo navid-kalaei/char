@@ -4,7 +4,9 @@
 # pings the Discord ops webhook (and exits 1, so cron mail fires too) when any
 # watched filesystem crosses the threshold.
 #
-#   */30 * * * *  cd /opt/char && sops exec-env .env.production.enc './scripts/disk-alarm.sh'
+#   */30 * * * *  cd /opt/char && sops exec-env /root/char-ops/staging.env './scripts/disk-alarm.sh'
+#   (a .env-suffixed symlink to the .enc file — sops exec-env can't parse *.enc;
+#   see deployment.md "Off-host backups")
 #
 #   DISK_ALARM_THRESHOLD  percent-full trigger (default 85)
 set -euo pipefail

@@ -367,7 +367,8 @@ screenshot or copy the image anywhere except the CyberTipline upload.
 
 ## 8. Owner actions that gate all of this
 
-Also listed in `docs/operations/operator-backlog.md` → "CSAM upload screen":
+The operator backlog is the master list (`docs/operations/operator-backlog.md`
+→ "CSAM upload screen"); this is the summary:
 
 - [ ] Apply for Microsoft PhotoDNA Cloud Service and set
       `PHOTODNA_SUBSCRIPTION_KEY` in production. Prove it with
@@ -378,10 +379,13 @@ Also listed in `docs/operations/operator-backlog.md` → "CSAM upload screen":
 - [ ] Enable the Cloudflare CSAM Scanning Tool on the zone.
 - [ ] Make sure production can send email (`RESEND_API_KEY`), or the admin
       notification never arrives.
-- [ ] Fix the runbook's preservation period: it still says 90 days, the US
-      period is now one year, and the Canadian procedure (21 days, 12 months
-      once C-16 is in force, no tip-off) is missing (L16).
-- [ ] Take §7 to counsel.
+- [x] Fix the runbook's preservation period (L16) — done 2026-10-08:
+      one year US; Canadian procedure (21 days, 12 months once C-16 is in force,
+      no tip-off); hold-first step order (moderation-runbook.md §3).
+- [ ] Take §7 to counsel (and confirm whether C-16 is in force).
+- [ ] Decide the three open items in operator-backlog.md → "Decisions this
+      work left with you": one ban path or two, the `image_render_task`
+      erasure policy, and which unselected evidence items to build.
 
 ## Sources
 

@@ -80,6 +80,7 @@ the larger of the two per-long-chat leaks.
 2. ~~**O2** origin lockdown never applied → every Cloudflare control incl. the geo-block is bypassable by direct IP. Also the ONE item with exposure today (staging's Access wall is bypassable). One ufw script.~~
    ✅ 2026-10-08 — Hetzner Cloud Firewall `cloudflare-only` via `scripts/hetzner-firewall.sh` (label `role=web`); verified from outside, see `operations/origin-lockdown.md` Status.
 3. **O1** `.env.production.enc` fails `check:env` (R2 absent is an `E()`) → cutover stops at `deploy.sh` step 2. Every missing key is launch-required anyway (R2, Stripe pk, NOWPayments, restic).
+   🔧 2026-10-08 — **engineering half done, owner half OPEN.** Re-run on the real file: only **2 errors** (R2 blank, PhotoDNA blank — the latter is L19's owner half, tracked there) + warnings; prod is already real (`char.chat`, `sk_live`, `CHAR_TRUST_PROXY_HOPS=2`). Added live preflights `npm run check:r2` (put→read-back→delete probe; refuses a bucket/key/restic repo shared with staging) and `check:nowpayments`, both in `deploy.sh` step 2, plus a `check:env` rule refusing a playground key equal to the managed key. Fixed the documented prod restic cron line (`sops exec-env` can't parse `*.enc`). **Owner:** paste the keys — `operations/operator-backlog.md` → "Production env file". Full leftover list: §1.0b card 3 → "Leftovers".
 4. **S5 / L7** public surface not SFW for anonymous visitors (`/t/nsfw`, raw OG tags, no viewer predicate) → payment-processor exposure from the first crawl. Two one-line quick wins today; the viewer predicate before cutover.
 5. ~~**L1** no legal hold → erasure sweep and `banUser` can destroy evidence under preservation duty; the CSAM quarantine path (L19) needs it.~~
    ✅ 2026-10-08 `cf0edb4a7` (+ schema `247f55764`, tests `fa8bed6dd`): `src/lib/community/legal-hold.ts` gates every destructive door; a CSAM upload match places one automatically; admin place/release on the admin user page. One planned sub-item NOT done: the admin users panel's ban was not rerouted through `banUser()` (see the card below).
@@ -183,12 +184,32 @@ Shorthand used in the §1.1–1.7 tables and below:
 - Where: the prod host (`5.78.204.241`, `hetzner_ed25519`), not the repo. Then record the date in `origin-lockdown.md` and flip its Status.
 - Verify: from OUTSIDE the host, `curl -sk https://5.78.204.241 -o /dev/null -w '%{http_code}'` must time out / refuse; the Cloudflare hostname still 200s.
 
-**3 · O1 — make `.env.production.enc` pass `check:env`**
+**3 · O1 — make `.env.production.enc` pass `check:env`** — 🔧 2026-10-08 — **engineering half done, owner half OPEN.** Re-run on the real file: only **2 errors** (R2 blank, PhotoDNA blank — the latter is L19's owner half, tracked there) + warnings; prod is already real (`char.chat`, `sk_live`, `CHAR_TRUST_PROXY_HOPS=2`). Added live preflights `npm run check:r2` (put→read-back→delete probe; refuses a bucket/key/restic repo shared with staging) and `check:nowpayments`, both in `deploy.sh` step 2, plus a `check:env` rule refusing a playground key equal to the managed key. Fixed the documented prod restic cron line (`sops exec-env` can't parse `*.enc`). **Owner:** paste the keys — `operations/operator-backlog.md` → "Production env file". Full leftover list: §1.0b card 3 → "Leftovers".
 - Problem: The encrypted production env file is missing the R2 image-store keys, the restic backup keys, the Stripe publishable key, the NOWPayments keys and the prompt-playground key. `check:env` treats a blank `CHAR_R2_*` as an error under `CHAR_ENV=production`, so `deploy.sh` will refuse at step 2 of 8. Production cannot be deployed from this file as it stands, and nobody has recorded whether that is intentional.
 - Doc: `operations/margin-integrity-remaining-work.md` §2; `operations/deployment.md` §0 step 2.
 - Where: `npm run env:edit -- .env.production.enc`. Missing: `CHAR_R2_ENDPOINT/BUCKET/ACCESS_KEY_ID/SECRET_ACCESS_KEY`, `RESTIC_REPOSITORY/PASSWORD`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `NOWPAYMENTS_API_KEY/_IPN_SECRET`, `CHAR_PROMPT_TEST_API_KEY`, `CHAR_PROMPT_PLATFORM`+`LANGFUSE_*` (optional).
 - Fix shape: either add the values, or if prod is deliberately pre-image-launch, downgrade `scripts/check-env.mjs:460-464` from `E` to `W` behind an explicit `CHAR_IMAGES_ENABLED=off` and document it. While in the file: **O5** — `.env.production.example:256` ships `CHAR_TRUST_PROXY_HOPS=1`; behind Cloudflare the live value is 2 (`deployment.md:636`), and 1 makes every per-IP rate limit key on Cloudflare's address. Run `npm run verify:edge -- --url https://<domain>` rather than copying the example.
 - Verify: `CHAR_ENV=production npm run check:env` against the decrypted file (deploy.sh step 2/8 does this).
+- **Leftovers (as of 2026-10-08, after the engineering half):**
+  - **Owner — paste the keys** with `! npm run env:edit -- .env.production.enc` (never into a chat): the checklist is `operations/operator-backlog.md` → "Production env file". It covers R2, restic + B2, `pk_live`, a dedicated playground OpenRouter key, NOWPayments, PostHog, and the `EMAIL_FROM` display name, which still reads "loob".
+  - **Owner — R2 dashboard check, once:** bucket → Settings → *Public Development URL* **Disabled**, with no custom domain. `check:r2` cannot see this setting (`deployment.md` §8 R2).
+  - **Owner — PhotoDNA key** (L19 owner half). It is the one `check:env` error that must remain after the paste, so the prod deploy stays blocked until it lands.
+  - **Engineer — verify the paste:**
+    - `check:env` on the decrypted prod file shows **exactly one error, PhotoDNA**, and no R2 / Stripe-pk / restic / playground warnings.
+    - `npm run check:r2 -- .env.production.enc`, `check:nowpayments` and `check:stripe` all ✓.
+    - Playground key: `GET https://openrouter.ai/api/v1/key` → 200.
+    - PostHog key: `POST <host>/decide/?v=3` is accepted, and a junk key is refused.
+    - Key-name diff against staging shows nothing missing.
+  - **Engineer — restic on the host** (`5.78.204.241`). Prod `char-app` has been running for about 3 months with nightly dumps in `/root/char-ops/production/backups` and **no off-site copy**.
+    1. `/opt/char` is at `695d727a3` (August), and the symlink reads that checkout, so the new env file must reach it first: commit → push → `git pull` in `/opt/char`, with the owner's OK.
+    2. `ln -s /opt/char/.env.production.enc /root/char-ops/production.env`.
+    3. Run the offsite push once by hand.
+    4. Run `restic restore latest` into a scratch dir and compare.
+    5. Install the `37 4 * * *` line from `deployment.md` "Off-host backups".
+    6. Next morning: confirm one new snapshot.
+  - **Post-cutover only** (needs a prod deploy, which PhotoDNA blocks): an image renders and is served through `/img/[hash]` from the container; a NOWPayments IPN round-trip lands a credit (the IPN secret has no live API to check it against); PostHog events arrive (`NEXT_PUBLIC_*` values are baked in at build time); one playground test passes from `/admin/prompts`.
+  - **Not in O1 scope:** `CHAR_GALLERY` is off (a product launch gate); `CHAR_PROMPT_PLATFORM` / `LANGFUSE_*` are optional.
+  - The engineering half is uncommitted as of this note.
 
 **4 · S5 / L7 — public = SFW for anonymous visitors**
 - Problem: Nothing in the public read path distinguishes a logged-out visitor from a consenting adult member. `/t/nsfw` resolves as a browse page, the OG card prints the raw tag list including `nsfw`, and `explicit` is never part of a WHERE clause for anonymous traffic. Payment processors and card-network monitors crawl public pages logged out; this is the exact exposure the Stripe survival plan says will get the account reviewed.
@@ -493,11 +514,11 @@ now taken by unrelated migrations — renumber to 0097+ when slices land.
 
 | # | Item | Evidence |
 |---|------|----------|
-| O1 | **`.env.production.enc` cannot pass `check:env`.** 53 keys, names in plaintext; **absent**: `CHAR_R2_*` (all four), `RESTIC_*`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `NOWPAYMENTS_API_KEY`/`_IPN_SECRET`, `CHAR_PROMPT_TEST_API_KEY`, `CHAR_PROMPT_PLATFORM`/`LANGFUSE_*`. R2 is `E()` under `CHAR_ENV=production` (`scripts/check-env.mjs:460-464`) → `deploy.sh` stops at step 2/8. Staging has R2 + restic + pk. | Docs: `margin-integrity-remaining-work.md` §2, `operator-backlog.md`, `billing-open-gaps.md`, `deployment.md`. |
+| O1 | 🔧 eng done 2026-10-08, owner keys OPEN (see §1.0 #3). **`.env.production.enc` cannot pass `check:env`.** 53 keys, names in plaintext; **absent**: `CHAR_R2_*` (all four), `RESTIC_*`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `NOWPAYMENTS_API_KEY`/`_IPN_SECRET`, `CHAR_PROMPT_TEST_API_KEY`, `CHAR_PROMPT_PLATFORM`/`LANGFUSE_*`. R2 is `E()` under `CHAR_ENV=production` (`scripts/check-env.mjs:460-464`) → `deploy.sh` stops at step 2/8. Staging has R2 + restic + pk. | Docs: `margin-integrity-remaining-work.md` §2, `operator-backlog.md`, `billing-open-gaps.md`, `deployment.md`. |
 | O2 | ✅ **CLOSED 2026-10-08** (Hetzner Cloud Firewall, `scripts/hetzner-firewall.sh`). ~~**Origin lockdown** (ufw to Cloudflare ranges) — no record of application anywhere; `5.78.204.241` answers directly, bypassing Access/geo-block. Open since 2026-08-07.~~ | `origin-lockdown.md` Status; README ⚠; legal plan A20. Proof curl must run from outside. |
 | O3 | **`deployment.md:735` nightly cron uses `exec -T app`; the compose service is `char`** → the documented `billing:integrity` cron silently fails. | `docker-compose.prod.yml:76`. Docs: margin-integrity C8, BACKLOG #13. |
 | O4 | **Receipts say "reply to this email" but no Reply-To is set** → refund requests silently dropped (the refund-on-request rule depends on them). | `src/lib/email/send.ts` no `replyTo`; `templates.ts:521,561`; no `EMAIL_REPLY_TO` in `check-env.mjs`/`.env.production.example`. Docs: `operator-backlog.md`, BACKLOG #15. |
-| O5 | `.env.production.example:256` ships `CHAR_TRUST_PROXY_HOPS=1` while `deployment.md` says live is 2 (documented trap, example unchanged). | |
+| O5 | `.env.production.example:256` ships `CHAR_TRUST_PROXY_HOPS=1` while `deployment.md` says live is 2 (documented trap, example unchanged). ✅ **2026-10-08:** the real prod file already has `2`; the example now ships `2` too (Cloudflare is the only ingress since O2). | |
 | O6 | Backups: nightly dump only; no hourly / WAL-PITR path (`pgbackrest`/`wal-g` zero hits); no prod `RESTIC_REPOSITORY`; Hetzner server backups UNVER. | `backups.md`. |
 | O7 | Direct `from "ai"` imports in 9 modules with no spend-guard test (O3). | BACKLOG #13. |
 | O8 | Prompt playground key absent in prod → activation gate frozen (`check:env` WARN). | `deployment.md`. |

@@ -72,8 +72,11 @@ Detail for every row is in the sections below (same order).
 - [ ] **Card-import moderation runs on the user's own connection, skipping
       managed users** (`src/lib/characters/card-moderation.ts`) — ranked the top
       real code gap in [`operations/billing-open-gaps.md`](operations/billing-open-gaps.md) §S1.
-- [ ] **Production bring-up gates** — prod env is still a localhost template;
-      `char-screen` + Novita creds + geo-block + R2/CDN purge config unexercised.
+- [ ] **Production bring-up gates** — prod env is real (`char.chat`, live
+      Stripe) since before 2026-10-08; R2 and the other missing keys are the
+      O1 owner list in [`operations/operator-backlog.md`](operations/operator-backlog.md),
+      proven live by `check:r2` / `check:nowpayments`.
+      `char-screen` + Novita creds + geo-block + CDN purge config unexercised.
       List: [`roadmap/community/slice-3a-followups.md`](roadmap/community/slice-3a-followups.md) §3,
       procedure: [`operations/environment-replay-book.md`](operations/environment-replay-book.md).
 - [ ] **Stripe webhook event subscriptions** (operator clicks, ~10 min) —

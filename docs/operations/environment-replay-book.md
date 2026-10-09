@@ -53,7 +53,7 @@ exists — trap #27. Full commands: §3.
 3. 🖱 **Second** Access app for the Stripe webhook Bypass — never a policy on the main app (trap #25); wizard defaults to Allow (trap #26) · ✅ webhook path not redirected, `/` still redirected, `/api/billing/webhook` (prefix) still redirected
 4. 🖱 Origin CA cert (one cert covers `char.chat, *.char.chat` — already at `/etc/ssl/char.chat/`, valid to 2041; a new box needs it installed) · ✅ moduli match, SAN covers the hostname
 5. 🖱 Turnstile: add hostname to the widget · ✅ only provable in a browser (console error `110200` = unlisted)
-6. 🖱 R2 bucket (private) + scoped token · ✅ r2check round-trip (§V)
+6. 🖱 R2 bucket (private) + scoped token · ✅ `npm run check:r2` round-trip (§V)
 7. 🖱 Zone SSL **Full (strict)** — only AFTER nginx serves the right cert (§6.1b)
 8. 🖱 **Prod-gating set** (before the first public deploy, §3.8–3.11): WAF geo-block (current state list, dated in the rule; exclusions `/api/health`, webhook, `/img/*`; verify via temp self-IP clause), CSAM scanning tool, adult categorization, **origin firewall to CF IPs** ([`origin-lockdown.md`](origin-lockdown.md) — confirmed still open)
 
@@ -84,7 +84,7 @@ exists — trap #27. Full commands: §3.
 
 ```bash
 npm run verify:edge -- --url https://<domain>    # on the server; hops verdict + clientIp
-node scripts/r2check.mjs                          # R2 round-trip (via sops env; commit pending — retro #2)
+npm run check:r2 -- .env.<env>.enc              # R2 put → read-back → delete (+ prod/staging isolation); also deploy.sh step 2
 sops exec-env /root/char-ops/<env>.env 'restic snapshots'          # repo reachable
 ./scripts/offsite-backup.sh                       # push + prune + 1% integrity check
 restic restore latest --target /tmp/drill         # + sha256-compare vs originals

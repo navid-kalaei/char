@@ -58,7 +58,12 @@ git pull
 #       (self-hosted) block on ANY failure incl. unreachable — the boot gate
 #       would refuse those containers anyway. PhotoDNA runs only when
 #       CHAR_CSAM_PROVIDER=photodna: a synthetic JPEG must come back
-#       Status 3000 / IsMatch=false; a 401/403 key blocks
+#       Status 3000 / IsMatch=false; a 401/403 key blocks. R2: a probe
+#       object is put, read back byte-for-byte and deleted with the env's key
+#       (any 4xx / unresolvable or TLS-refusing endpoint blocks; under
+#       production a bucket, R2 key or RESTIC_REPOSITORY shared with staging
+#       blocks). NOWPayments (when set): GET /v1/merchant/coins must 200;
+#       401/403 (wrong or sandbox key) blocks
 #       3/8 check:catalog (+ live Novita key auth on the image catalog:
 #       401/403 blocks, a Novita outage warns — vendor doctrine; + the Runpod
 #       preflight: GET <endpoint>/health with credentials.runpod — 401/403 or a
@@ -523,12 +528,28 @@ config (`RESTIC_*`, `B2_*`, `DISCORD_OPS_WEBHOOK_URL`, `DISK_ALARM_THRESHOLD`
 One-time: install `restic` on the host; create the B2 bucket + a bucket-scoped
 application key; generate `RESTIC_PASSWORD` (`openssl rand -hex 32`) and store
 it **in the password manager too** — losing it makes every offsite snapshot
-unreadable. Then `env:edit` the values in and add the cron lines:
+unreadable. Give each env its OWN repository path (`b2:char-backups:staging` vs
+`…:prod`): `offsite-backup.sh` prunes by `--tag char` with no env, so a shared
+repo lets staging's churn evict prod's snapshots (`check:r2` refuses a shared
+`RESTIC_REPOSITORY` under `CHAR_ENV=production`). Then `env:edit` the values in
+and add the cron lines.
+
+Two traps break the naive `sops exec-env .env.production.enc …` form:
+`sops exec-env` infers the format from the extension and cannot parse `*.enc`
+(it has no `--input-type`), so point it at a `.env`-suffixed symlink; and
+`BACKUP_DIR` must be the dir the nightly `backup.sh` line writes to. The
+working lines (root's crontab; `crontab -l` on the host is the truth):
 
 ```cron
-17 3 * * *    cd /opt/char && sops exec-env .env.production.enc './scripts/offsite-backup.sh'
-*/30 * * * *  cd /opt/char && sops exec-env .env.production.enc './scripts/disk-alarm.sh'
+# one-time: ln -s /opt/char/.env.production.enc /root/char-ops/production.env
+37 4 * * *    cd /opt/char && sops exec-env /root/char-ops/production.env 'env BACKUP_DIR=/root/char-ops/production/backups ./scripts/offsite-backup.sh' >> /root/char-ops/production/offsite.log 2>&1
+17 4 * * *    cd /opt/char && sops exec-env /root/char-ops/staging.env 'env BACKUP_DIR=/home/runner/char-ops/staging/backups ./scripts/offsite-backup.sh' >> /root/char-ops/staging/offsite.log 2>&1
+*/30 * * * *  cd /opt/char && sops exec-env /root/char-ops/staging.env './scripts/disk-alarm.sh' >> /root/char-ops/staging/disk-alarm.log 2>&1
 ```
+
+The symlink reads `/opt/char`'s checkout, so a `RESTIC_*` edit reaches the
+cron only after `git pull` there. One disk alarm covers the host (both envs
+share the disk).
 
 Restore test (do once after setup, then occasionally): `restic restore latest
 --target /tmp/restore-drill` + scratch-verify the newest archive per §10.
@@ -786,7 +807,7 @@ aborts before deploying if any check fails):
 ./scripts/deploy.sh            # = npm run deploy ; uses .env.production + docker-compose.prod.yml
 ```
 
-It runs `check:env` + the live Stripe/Discord preflights (step 2/8) and
+It runs `check:env` + the live Stripe/Discord/GlitchTip/PhotoDNA/R2/NOWPayments preflights (step 2/8) and
 `check:catalog` (step 3/8 — fails if a reasoning
 model is missing `reasoningReserveMultiplier`, if a `structuredOutput: true` model
 has an OpenRouter backend that doesn't actually support structured output, if a
@@ -1370,6 +1391,15 @@ Setup:
    CHAR_R2_ACCESS_KEY_ID=…
    CHAR_R2_SECRET_ACCESS_KEY=…
    ```
+
+   Prove it before deploying: `npm run check:r2 -- .env.production.enc` puts a
+   probe object, reads it back byte-for-byte and deletes it with exactly these
+   four values (deploy.sh step 2 runs it on every deploy). Under
+   `CHAR_ENV=production` it also refuses a bucket or access key shared with
+   staging. **What it cannot see:** whether the bucket's public `r2.dev` URL is
+   on — no S3 credential can read that setting. Check by hand once: bucket →
+   Settings → *Public Development URL* must say **Disabled**, and *Custom
+   Domains* must be empty.
 
 3. **Edge cache purge (recommended).** A takedown must not survive in the CDN
    cache — the removal cascade purges `/img/<hash>` by URL. Create a second API
