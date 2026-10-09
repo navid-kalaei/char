@@ -5,7 +5,7 @@ import { Archive, ArrowRight } from "lucide-react";
 import { accountDisplayName, getSession } from "@/lib/auth/current-user";
 import { listCharacters } from "@/lib/characters/characters";
 import { libraryViewerFor, loadLibraryPage } from "@/lib/characters/library-page";
-import { DEFAULT_LIBRARY_SORT, LIBRARY_SORTS, parseLibrarySort } from "@/lib/characters/library-sort";
+import { parseLibrarySort } from "@/lib/characters/library-sort";
 import { listPersonas } from "@/lib/personas/personas";
 import { listIdeas } from "@/lib/characters/creator-store";
 import { pickShelfIdeas, type ShelfPreview } from "@/lib/characters/idea-shelf";
@@ -22,7 +22,6 @@ import { nowMs } from "@/lib/now";
 import { applyTemplating } from "@/lib/prompts/templating";
 import { resolveUserName } from "@/lib/prompts/speaker-names";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { FilterChip } from "@/components/community/filter-chip";
 import { CharacterPortrait } from "@/components/character-portrait";
 import { CastAvatars } from "@/components/creator/cast-avatars";
 import { CharacterActions } from "@/components/character-actions";
@@ -196,32 +195,14 @@ export default async function CharactersPage(props: {
           <DiscordNudge context="empty_state" className="mx-auto mt-6 max-w-md" />
         </div>
       ) : (
-        <>
-          <CastShelf shelf={shelf} />
-          {/* The heading now always renders: it anchors the sort chips, which
-              are plain links carrying server state (see LIBRARY_SORTS). */}
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              All characters
-            </h2>
-            <nav aria-label="Sort characters" className="flex gap-2">
-              {LIBRARY_SORTS.map((s) => (
-                <FilterChip
-                  key={s.key}
-                  href={withParam(CHARACTERS_PATH, "sort", s.key === DEFAULT_LIBRARY_SORT ? null : s.key)}
-                  active={s.key === sort}
-                >
-                  {s.label}
-                </FilterChip>
-              ))}
-            </nav>
-          </div>
-          <LibraryGrid
-            first={{ items: first.items, total: first.total }}
-            sort={sort}
-            stamp={nowMs()}
-          />
-        </>
+        // The shelf rides in as a slot: the grid owns the search box, which
+        // sits ABOVE the shelf (M-26) and hides it while a search is on.
+        <LibraryGrid
+          first={{ items: first.items, total: first.total }}
+          initialSort={sort}
+          stamp={nowMs()}
+          shelf={<CastShelf shelf={shelf} />}
+        />
       )}
     </Page>
   );

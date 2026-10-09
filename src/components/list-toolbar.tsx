@@ -57,7 +57,8 @@ export function SearchField({
         spellCheck={false}
         {...inputProps}
         className={cn(
-          "pl-9 pr-10 [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-cancel-button]:appearance-none",
+          // 44px on touch, like ToolbarSelect beside it (M-26).
+          "pl-9 pr-10 pointer-coarse:h-11 [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-cancel-button]:appearance-none",
           className,
         )}
       />

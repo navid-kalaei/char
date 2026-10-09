@@ -1,14 +1,20 @@
 "use client";
 
+import * as React from "react";
 import Link from "next/link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { CharacterActions } from "@/components/character-actions";
 import { CharacterPeekButton } from "@/components/discover/character-peek";
 import { CharacterPortrait } from "@/components/character-portrait";
 import { ShowMore } from "@/components/show-more";
+import { SearchClearIcon, SearchField, ToolbarRow, searchClearClass } from "@/components/list-toolbar";
+import { filterChipClass } from "@/components/community/filter-chip";
+import { Button } from "@/components/ui/button";
 import { CHARACTERS_API } from "@/lib/api-urls";
 import { type LibraryCard, LibraryCardSchema } from "@/lib/characters/library-card";
-import { DEFAULT_LIBRARY_SORT, type LibrarySort } from "@/lib/characters/library-sort";
+import { DEFAULT_LIBRARY_SORT, LIBRARY_SORTS, type LibrarySort } from "@/lib/characters/library-sort";
+import { useDebouncedValue } from "@/lib/hooks/use-url-search-state";
+import { normalizeQuery } from "@/lib/search-terms";
 import { usePagedQuery, type Page } from "@/lib/hooks/use-paged-query";
 import { LIST_PAGE_SIZE } from "@/lib/list-page";
 import { withParam } from "@/lib/url-params";
@@ -16,37 +22,109 @@ import { pagedSchema } from "@/lib/validators";
 
 const PageSchema = pagedSchema(LibraryCardSchema);
 
+/** Typing settles for this long before the grid asks the server. */
+const SEARCH_DEBOUNCE_MS = 300;
+
 /** Tags shown on a card before "+N more"; matches the card/hero/peek caps. */
 const CARD_TAG_CAP = 12;
 
 /**
  * The /characters grid (mobile M-24): the server renders the first page
- * (`first`), "Show more" appends the next from `GET /api/characters`, sorted
- * and paged in SQL. `stamp` changes on every server render, so an archive or
- * delete (`router.refresh()`) starts the list clean instead of keeping a card
- * that is gone.
+ * (`first`, for `initialSort` and no search), "Show more" appends the next from
+ * `GET /api/characters`, sorted, searched and paged in SQL. `stamp` changes on
+ * every server render, so an archive or delete (`router.refresh()`) starts the
+ * list clean instead of keeping a card that is gone.
+ *
+ * Sort and search are client state (M-26) so one never resets the other: the
+ * sort is mirrored into `?sort=` with `replaceState` (the My images
+ * convention); the search text stays OUT of the URL — a private list doesn't
+ * write the user's own words into browser history (as on /chats).
  */
 export function LibraryGrid({
   first,
-  sort,
+  initialSort,
   stamp,
+  shelf,
 }: {
   first: Page<LibraryCard>;
-  sort: LibrarySort;
+  initialSort: LibrarySort;
   stamp: number;
+  /** The casts preview, server-rendered. It sits between the search box and
+   *  the grid, and steps aside while a search is on. */
+  shelf: React.ReactNode;
 }) {
-  const url = withParam(
-    withParam(CHARACTERS_API, "sort", sort === DEFAULT_LIBRARY_SORT ? null : sort),
-    "v",
-    String(stamp),
-  );
+  const [sort, setSort] = React.useState(initialSort);
+  const [q, setQ] = React.useState("");
+  const query = normalizeQuery(useDebouncedValue(q, SEARCH_DEBOUNCE_MS));
+  let url = withParam(CHARACTERS_API, "sort", sort === DEFAULT_LIBRARY_SORT ? null : sort);
+  url = withParam(url, "q", query || null);
+  url = withParam(url, "v", String(stamp));
   const list = usePagedQuery(url, PageSchema, {
     pageSize: LIST_PAGE_SIZE,
     keyOf: (card) => card.characterRef,
-    first,
+    // The server's page answers only the view it rendered.
+    first: sort === initialSort && query === "" ? first : undefined,
   });
+  const pickSort = (next: LibrarySort) => {
+    setSort(next);
+    const here = `${window.location.pathname}${window.location.search}`;
+    window.history.replaceState(null, "", withParam(here, "sort", next === DEFAULT_LIBRARY_SORT ? null : next));
+  };
+  const noMatch = query !== "" && list.head !== undefined && list.rows.length === 0;
   return (
     <>
+      {/* Top of the page, the platform convention (HIG/M3; /chats, /s): it
+          searches the whole library, so it sits above every section. */}
+      <ToolbarRow className="mb-5 sm:mb-6">
+        <SearchField
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Search by name, tag or description…"
+          aria-label="Search your characters"
+          data-attr="characters:search"
+          clear={
+            q ? (
+              <button
+                type="button"
+                onClick={() => setQ("")}
+                aria-label="Clear search"
+                data-attr="characters:clear-search"
+                className={searchClearClass}
+              >
+                <SearchClearIcon />
+              </button>
+            ) : null
+          }
+        />
+      </ToolbarRow>
+      {query === "" ? shelf : null}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          All characters
+        </h2>
+        <div role="group" aria-label="Sort characters" className="flex gap-2">
+          {LIBRARY_SORTS.map((s) => (
+            <button
+              key={s.key}
+              type="button"
+              aria-pressed={s.key === sort}
+              onClick={() => pickSort(s.key)}
+              data-attr="characters:sort"
+              className={filterChipClass(s.key === sort)}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {noMatch ? (
+        <div className="flex flex-col items-center gap-2.5 py-16 text-center">
+          <p className="text-sm font-bold">No characters match “{query}”</p>
+          <Button type="button" variant="outline" size="sm" onClick={() => setQ("")}>
+            Clear search
+          </Button>
+        </div>
+      ) : null}
       {/* Two per row on a phone, as a compact tile (art · name · chat count):
           one per row made every card a 700px poster and a 46-character
           library a 36,000px page (M-17). The blurb and tags a tile drops
