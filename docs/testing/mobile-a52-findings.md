@@ -1921,3 +1921,73 @@ sheets, would have been a pattern only this page used. Owner's choice:
 - The "Advanced" toggle in a screenshot (it doesn't render on the manual
   creator page I loaded).
 - The visual-regression baselines need regenerating (x86).
+
+---
+
+## M-26 — My characters: no way to search for a character
+
+**Status:** done 2026-10-09 (a feature request, not a flaw)
+
+**Report.** The My characters page needs a search box to find a character.
+The owner left the fields to me.
+
+**Fields searched** — what a card SHOWS, so a match is never a mystery:
+- the **name**;
+- the **tags** (the lineage's override, else the card's);
+- the **description** (the card's blurb is cut from it).
+
+The personality, scenario and greetings are left out: long prose that
+would match almost anything. The rule is the app's one search rule
+(`search-terms.ts`, as on /chats and /s): words split on spaces, EVERY word
+must appear (in any order), case-insensitive, `%`/`_` literal, at most 6
+words and 80 characters.
+
+**Design.**
+- Server-side, because the grid is paged in SQL (M-24): `?q=` on
+  `GET /api/characters` → `matchesSearch` in `loadLibraryPage`, so the search
+  covers the whole library, not the 48 loaded cards. The "N of M" caption
+  counts the matches.
+- The shared `SearchField` (`list-toolbar.tsx`) at the TOP of the page,
+  right under the title and above the casts shelf; full width, with the ✕
+  clear. Debounced 300 ms (`useDebouncedValue`). It is not auto-focused (no
+  keyboard on arrival).
+- While a search is on, the casts shelf steps aside (passed into the grid as
+  a slot), so results start right under the box. Clearing brings it back.
+- **Placement, corrected on the owner's review.** It first shipped BELOW the
+  casts shelf, next to the "All characters" heading (~470px down on a
+  phone). The owner pushed back ("shouldn't it be above the all
+  character?"), and the guidelines agree: Apple HIG puts a list's search
+  field at the top of the screen, Material 3 puts the search bar at the top,
+  and /chats and /s put it straight under the header. It searches the whole
+  library, so it sits above every section. It is now at y=178 on a phone.
+- Sibling: `SearchField` was 40px on touch, under the 44pt minimum (on /chats
+  and /s too). It takes `pointer-coarse:h-11`, like `ToolbarSelect` (M-25).
+- The search text stays OUT of the URL, like /chats: a private list doesn't
+  write the user's own words into browser history.
+- The sort chips are now client state too (buttons writing `?sort=` with
+  `replaceState`, the My images convention). As server links they
+  re-rendered the page and wiped the search. Sort and search now compose,
+  and a sort switch no longer costs a server render.
+- No match → "No characters match “…”" with a Clear search button, never the
+  "No characters yet" empty state.
+
+**Left alone.** No trigram index: the search scans one user's rows
+(~tens of ms at ~2,000); add `pg_trgm` if libraries grow past that.
+
+**Checked.**
+- Typecheck, lint, `test:guards`, vitest (166 files / 1,508 tests).
+- `test:list-paging` (34) now has 8 search cases: by name (case-insensitive),
+  description, tag, every word must match, `%` literal, the total counts the
+  matches, never another user's character, never an archived one.
+- At 412px with touch styles on:
+  - "sander" → Sander Yeo;
+  - "lighthouse keeper" → Caleb Drish (via the description);
+  - switching to A–Z keeps the query and writes `?sort=az`;
+  - "zzqx" → the no-match state;
+  - ✕ restores all 46.
+  - after the placement fix: search at y=178 (44px tall), shelf at 242;
+    while searching, the shelf is hidden and the first result is at 286.
+- 1280px screenshot.
+
+**Not checked.** The A52 keyboard (Search key, enter-to-blur); the
+owner's 2,146-character account in the browser.

@@ -295,7 +295,7 @@ pages; "external" = never fetched by app JS.
 ### characters (private library)
 | route | methods | path / query | used from |
 |---|---|---|---|
-| `/api/characters` | GET POST | GET: `?sort=newest\|chatted\|az` `?offset=` — one 48-card page of `/characters`, sorted/filtered/paged in SQL (mobile M-24). POST: none — create is a collection POST | `/characters`, `/characters/new/blank` |
+| `/api/characters` | GET POST | GET: `?sort=newest\|chatted\|az` `?q=<search>` `?offset=` — one 48-card page of `/characters`, sorted/filtered/paged in SQL (mobile M-24). POST: none — create is a collection POST | `/characters`, `/characters/new/blank` |
 | `/api/characters/[id]` | PUT PATCH DELETE | lineage **short**; rename is PATCH; DELETE: `keep=chats` opts out of deleting chats | `/characters/[id]/edit`, `/characters` (actions/peek), `/characters/archived`, studio character browse |
 | `/api/characters/[id]/history` | GET POST PATCH | lineage short | `/characters/[id]/edit` |
 | `/api/characters/[id]/lorebooks` | GET PUT POST | lineage short; PUT body `lorebookRefs` | `/characters/[id]/lore` |

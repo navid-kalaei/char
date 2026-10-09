@@ -116,7 +116,7 @@ with `replaceState` (`/chats`, `/ideas`, `/images`).
 
 | URL | page | accepts |
 |---|---|---|
-| `/characters` | Your characters | `?sort=chatted\|az` (default newest) `?status=active\|archived` (the grid loads 48 at a time via `GET /api/characters`; paging is not URL state) |
+| `/characters` | Your characters | `?sort=chatted\|az` (default newest) `?status=active\|archived` (the grid loads 48 at a time via `GET /api/characters`; paging and the search text are not URL state; the sort chips write `?sort=` with `replaceState`) |
 | `/characters/new` | Manual creator (blank-card form) | — |
 | `/characters/<short>` | Character editor (the bare member URL) | — |
 | `/characters/<short>/lore` | Lorebook binding editor | — |
