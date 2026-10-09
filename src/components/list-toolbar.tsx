@@ -91,7 +91,8 @@ export function ToolbarSelect<T extends string>({
     <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-muted-foreground sm:flex-none sm:flex-row sm:items-center sm:gap-2">
       <span className="shrink-0">{label}</span>
       <Select
-        className={cn("h-10 w-full min-w-0 text-foreground sm:w-auto", className)}
+        // 44px on touch (Apple's minimum; it was 40px on a phone, M-25).
+        className={cn("h-10 w-full min-w-0 text-foreground pointer-coarse:h-11 sm:w-auto", className)}
         {...selectProps}
       >
         {values.map((v) => (

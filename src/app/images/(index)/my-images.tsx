@@ -11,12 +11,14 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { ChevronDown } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { filterChipClass } from "@/components/community/filter-chip";
 import { ImageGridView } from "@/components/images/image-library";
 import { ShowMore } from "@/components/show-more";
+import { ToolbarRow, ToolbarSelect } from "@/components/list-toolbar";
 import { MarkImagesSeen } from "@/components/images/mark-images-seen";
 import { IMAGES_LIBRARY_API } from "@/lib/api-urls";
 import { usePagedQuery } from "@/lib/hooks/use-paged-query";
@@ -205,12 +207,50 @@ export function MyImages() {
           stays unseen. */}
       <MarkImagesSeen at={head?.newestAt ?? 0} />
 
+      {/* Phone: the app's list toolbar (/chats, /s, /ideas) — native selects
+          that open the platform picker, one aligned grid (M-25). The chip
+          rows below are the pointer UI, from `sm`. */}
+      {libraryTotal > 0 ? (
+        <ToolbarRow className="pb-4 sm:hidden">
+          {subjects.length > 1 ? (
+            // Its own row: a character name needs the width; Sort and Status
+            // split the next one.
+            <div className="basis-full">
+              <ToolbarSelect
+                label="Character"
+                values={["", ...subjects.map((s) => s.ref)]}
+                labels={{ "": "All characters", ...Object.fromEntries(subjects.map((s) => [s.ref, s.name] as const)) }}
+                value={activeSubject ?? ""}
+                onChange={(e) => pickSubject(e.target.value === "" ? null : e.target.value)}
+                data-attr="my-images:subject"
+              />
+            </div>
+          ) : null}
+          <ToolbarSelect
+            label="Sort"
+            values={IMAGE_SORTS}
+            labels={IMAGE_SORT_LABELS}
+            value={sort}
+            onChange={(e) => pickSort(parseImageSort(e.target.value))}
+            data-attr="my-images:sort"
+          />
+          <ToolbarSelect
+            label="Status"
+            values={PUBLISHED_FILTERS}
+            labels={PUBLISHED_LABELS}
+            value={published}
+            onChange={(e) => pickPublished(parsePublishedFilter(e.target.value))}
+            data-attr="my-images:status"
+          />
+        </ToolbarRow>
+      ) : null}
+
       {/* Nothing to arrange while the first generation is still in flight. */}
       <div
         className={
           libraryTotal === 0
             ? "hidden"
-            : "flex flex-wrap items-center gap-x-5 gap-y-2.5 pb-4"
+            : "flex flex-wrap items-center gap-x-5 gap-y-2.5 pb-4 max-sm:hidden"
         }
       >
         {/* A SELECT, not chips: the browse pass hit an account with 37
@@ -245,12 +285,10 @@ export function MyImages() {
                   </option>
                 ))}
               </select>
-              <span
+              <ChevronDown
                 aria-hidden
-                className="pointer-events-none absolute right-[9px] top-1/2 -translate-y-1/2 text-[8px] text-muted-foreground"
-              >
-                ▼
-              </span>
+                className="pointer-events-none absolute right-[9px] top-1/2 h-3 w-3 -translate-y-1/2 text-muted-foreground"
+              />
             </div>
           </ChipRow>
         ) : null}
