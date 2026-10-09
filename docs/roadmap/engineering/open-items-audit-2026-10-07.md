@@ -86,7 +86,7 @@ the larger of the two per-long-chat leaks.
    ✅ 2026-10-08 `cf0edb4a7` (+ schema `247f55764`, tests `fa8bed6dd`): `src/lib/community/legal-hold.ts` gates every destructive door; a CSAM upload match places one automatically; admin place/release on the admin user page. One planned sub-item NOT done: the admin users panel's ban was not rerouted through `banUser()` (see the card below).
 6. **L2** no logged-out `/report` + 48 h clock → TAKE IT DOWN duty in force since 2026-05-19 with no intake.
 7. ~~**L5** no AI-disclosure line in chat room / story pages (EU AI Act Art. 50 live since 2026-08-02; CA SB 243). One component, two mounts.~~
-   ✅ 2026-10-08 (uncommitted) — `src/components/ai-disclosure.tsx` under the chat composer + on the `/s` ribbon, linking `/terms#safety`. Open: the SB 243 in-chat crisis-referral protocol (no detector exists) — legal plan §5 S5 Leftovers.
+   ✅ 2026-10-08 `917bec3fd` — `src/components/ai-disclosure.tsx` under the chat composer + on the `/s` ribbon, linking `/terms#safety`. Open: the SB 243 in-chat crisis-referral protocol (no detector exists) — legal plan §5 S5 Leftovers.
 8. **S1** forks/remixes/clones get trusted-card treatment → a public card's `system_prompt` overrides the operator policy for whoever forks it (same-user only, no cross-user read — a safety-policy bypass, not an IDOR). Fix: `markImported` in three files + isolation test.
 9. **S6** flagged screen verdicts never reach the moderation queue → both docs promise it; the soft-moderation tier the processor-facing docs describe does not exist.
 10. **O4** receipts say "reply to this email" with no Reply-To → the refund promise made at launch drops into a no-reply inbox. Ten minutes.
@@ -209,7 +209,7 @@ Shorthand used in the §1.1–1.7 tables and below:
     6. Next morning: confirm one new snapshot.
   - **Post-cutover only** (needs a prod deploy, which PhotoDNA blocks): an image renders and is served through `/img/[hash]` from the container; a NOWPayments IPN round-trip lands a credit (the IPN secret has no live API to check it against); PostHog events arrive (`NEXT_PUBLIC_*` values are baked in at build time); one playground test passes from `/admin/prompts`.
   - **Not in O1 scope:** `CHAR_GALLERY` is off (a product launch gate); `CHAR_PROMPT_PLATFORM` / `LANGFUSE_*` are optional.
-  - The engineering half is uncommitted as of this note.
+  - The engineering half is committed: `265b65614` (preflights + check:env), `f4501612a` (docs).
 
 **4 · S5 / L7 — public = SFW for anonymous visitors**
 - Problem: Nothing in the public read path distinguishes a logged-out visitor from a consenting adult member. `/t/nsfw` resolves as a browse page, the OG card prints the raw tag list including `nsfw`, and `explicit` is never part of a WHERE clause for anonymous traffic. Payment processors and card-network monitors crawl public pages logged out; this is the exact exposure the Stripe survival plan says will get the account reviewed.

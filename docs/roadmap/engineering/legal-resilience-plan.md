@@ -24,7 +24,7 @@
 | S3 | The refusal set, written down | T1-4 | 1 (+½ after D1) | D1 for the policy half | ⬜ |
 | S3b | Screen decision log (what was refused, for whom, why) | owner ask 2026-09-20 | 2 | none | ⬜ |
 | S4 | Admin access log on private-chat reads | T1-5 | 1 | none | ⬜ |
-| S5 | AI disclosure line + `/safety` | T1-6 | 1 | none | ✅ DONE 2026-10-08 (uncommitted) — line under the composer, `/terms#safety` instead of `/safety`; see §5 S5 |
+| S5 | AI disclosure line + `/safety` | T1-6 | 1 | none | ✅ DONE 2026-10-08 `917bec3fd` — line under the composer, `/terms#safety` instead of `/safety`; see §5 S5 |
 | S6 | Fold §1 corrections + retention truth into the docs | T1-9, T2-7 | 1 | none | ◐ runbook §3 periods + MRA done 2026-10-08 `0c8a48228`; rest open |
 | S7 | Public = SFW, server-side | T2-1 | 6 | owner accepts the §8.1 SEO reversal | ⬜ |
 | S8 | Keyword deny-list on public strings | T2-2 | 2 | D1 (family/step wording) | ⬜ |
