@@ -15,13 +15,14 @@ import { useSearchParams } from "next/navigation";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { filterChipClass } from "@/components/community/filter-chip";
-import { imageListKey, ImageGridView } from "@/components/images/image-library";
+import { ImageGridView } from "@/components/images/image-library";
+import { ShowMore } from "@/components/show-more";
 import { MarkImagesSeen } from "@/components/images/mark-images-seen";
-import { useApiQuery } from "@/lib/hooks/use-api-query";
+import { IMAGES_LIBRARY_API } from "@/lib/api-urls";
+import { usePagedQuery } from "@/lib/hooks/use-paged-query";
+import { LIST_PAGE_SIZE } from "@/lib/list-page";
 import { useImagesInFlight } from "@/lib/images/generation-activity";
 import {
-  arrangeImages,
-  imageSubjects,
   parseImageSort,
   parsePublishedFilter,
   DEFAULT_IMAGE_SORT,
@@ -36,7 +37,7 @@ import {
   type PublishedFilter,
 } from "@/lib/images/arrange";
 import { withParam } from "@/lib/url-params";
-import { ImageListResponseSchema } from "@/lib/validators";
+import { ImageLibraryPageSchema } from "@/lib/validators";
 import { CHARACTERS_PATH, myImageUrl } from "@/lib/app-urls";
 
 const PUBLISHED_LABELS: Record<PublishedFilter, string> = {
@@ -85,11 +86,6 @@ function Chip({
 }
 
 export function MyImages() {
-  const { data, error, mutate } = useApiQuery(
-    imageListKey({ kind: "all" }),
-    ImageListResponseSchema,
-  );
-  const images = React.useMemo(() => data?.images ?? [], [data]);
   const inflight = useImagesInFlight();
 
   // The view state lives in the URL (`?sort=`/`?subject=`/`?status=`), the same
@@ -109,17 +105,41 @@ export function MyImages() {
     parsePublishedFilter(params.get(IMAGE_STATUS_PARAM)),
   );
 
-  const subjects = React.useMemo(() => imageSubjects(images), [images]);
+  // The view runs in SQL (mobile M-24): `GET /api/images/library` sorts,
+  // filters and pages, "Show more" appends the next page. It used to fetch the
+  // newest 200 and arrange them here, so anything older was out of reach.
+  // Page 0 also carries every subject and the unfiltered library summary.
+  const [knownSubjects, setKnownSubjects] = React.useState<{ ref: string; name: string }[] | null>(null);
   // A filter whose subject is gone (deleted character, an unknown ref typed into
   // the URL, or its last image just deleted) falls back to "All" — DERIVED
-  // during render, not repaired by an effect, so there is never a frame showing
-  // an active filter that selects nothing.
+  // during render, not repaired by an effect.
   const activeSubject =
-    subject !== null && subjects.some((s) => s.ref === subject) ? subject : null;
-  const shown = React.useMemo(
-    () => arrangeImages(images, sort, { subject: activeSubject, published }),
-    [images, sort, activeSubject, published],
-  );
+    subject !== null && (knownSubjects === null || knownSubjects.some((s) => s.ref === subject))
+      ? subject
+      : null;
+  let url = withParam(IMAGES_LIBRARY_API, IMAGE_SORT_PARAM, sort === DEFAULT_IMAGE_SORT ? null : sort);
+  url = withParam(url, IMAGE_SUBJECT_PARAM, activeSubject);
+  url = withParam(url, IMAGE_STATUS_PARAM, published === DEFAULT_PUBLISHED_FILTER ? null : published);
+  const list = usePagedQuery(url, ImageLibraryPageSchema, {
+    pageSize: LIST_PAGE_SIZE,
+    keyOf: (img) => img.id,
+  });
+  const head = list.head;
+  const subjects = head?.subjects ?? knownSubjects ?? [];
+  // Remember the last subject list, so a view still loading keeps its select.
+  if (head?.subjects && head.subjects !== knownSubjects) setKnownSubjects(head.subjects);
+  const libraryTotal = head?.libraryTotal ?? 0;
+  const shown = list.rows;
+
+  // A render this tab started has landed: re-read, so it shows without a reload.
+  const wasInFlight = React.useRef(false);
+  React.useEffect(() => {
+    if (inflight > 0) wasInFlight.current = true;
+    else if (wasInFlight.current) {
+      wasInFlight.current = false;
+      list.refresh();
+    }
+  }, [inflight, list]);
 
   // ONE writer for all three params. `replaceState` over `router.replace`: the
   // page is force-dynamic, so a real navigation would re-run the server render
@@ -146,20 +166,20 @@ export function MyImages() {
     pickPublished(DEFAULT_PUBLISHED_FILTER);
   };
 
-  if (error) {
+  if (list.error && head === undefined) {
     // Rule 13: a failed load is its own state — never "you have no images",
     // which would invite the user to pay for one they already own.
     return (
       <div role="alert" className="flex flex-col items-center gap-3 py-16 text-sm">
         <span className="text-destructive">Couldn’t load your images.</span>
-        <Button type="button" variant="outline" size="sm" onClick={() => void mutate()}>
+        <Button type="button" variant="outline" size="sm" onClick={list.refresh}>
           Retry
         </Button>
       </div>
     );
   }
 
-  if (data !== undefined && images.length === 0 && inflight === 0) {
+  if (head !== undefined && libraryTotal === 0 && inflight === 0) {
     return (
       <div className="flex flex-col items-center gap-2.5 py-16 text-center">
         <span
@@ -183,12 +203,12 @@ export function MyImages() {
       {/* Opening this page IS looking at them — the sidebar dot clears here,
           keyed to the newest image so a render that finishes WHILE you read
           stays unseen. */}
-      <MarkImagesSeen at={images[0]?.createdAt ?? 0} />
+      <MarkImagesSeen at={head?.newestAt ?? 0} />
 
       {/* Nothing to arrange while the first generation is still in flight. */}
       <div
         className={
-          images.length === 0
+          libraryTotal === 0
             ? "hidden"
             : "flex flex-wrap items-center gap-x-5 gap-y-2.5 pb-4"
         }
@@ -262,7 +282,7 @@ export function MyImages() {
 
       {/* Filtered down to nothing is NOT the "no images yet" state above — that
           one sells a generation the viewer has already paid for. */}
-      {shown.length === 0 && images.length > 0 ? (
+      {head !== undefined && shown.length === 0 && libraryTotal > 0 ? (
         <div className="flex flex-col items-center gap-2.5 py-16 text-center">
           <p className="text-sm font-bold">Nothing matches these filters</p>
           <Button
@@ -280,19 +300,28 @@ export function MyImages() {
            delete against one subject). This page is a library view — no batch
            bar here, so no `selected`/`onToggleSelect`: the thumbs render as
            plain links, and a tap opens the image's page. */
-        <ImageGridView
-          images={shown}
-          /* A skeleton tile leads the grid, so it only tells the truth in the
-             default view — under a filter or another order, the arriving image
-             may not land there at all. */
-          pending={sort === "newest" && activeSubject === null && published === "all" ? inflight : 0}
-          /* No count/order strip: the h1 and the Sort chips already say both. */
-          header={false}
-          href={(img) => myImageUrl(img.id)}
-          /* A page, not the studio's bordered panel: the panel padding would
-             indent the count strip and the tiles past the filter toolbar. */
-          flush
-        />
+        <>
+          <ImageGridView
+            images={shown}
+            /* A skeleton tile leads the grid, so it only tells the truth in the
+               default view — under a filter or another order, the arriving image
+               may not land there at all. */
+            pending={sort === "newest" && activeSubject === null && published === "all" ? inflight : 0}
+            /* No count/order strip: the h1 and the Sort chips already say both. */
+            header={false}
+            href={(img) => myImageUrl(img.id)}
+            /* A page, not the studio's bordered panel: the panel padding would
+               indent the count strip and the tiles past the filter toolbar. */
+            flush
+          />
+          <ShowMore
+            shown={shown.length}
+            total={list.total}
+            onMore={list.more}
+            loading={list.loadingMore}
+            failed={!!list.error}
+          />
+        </>
       )}
     </>
   );

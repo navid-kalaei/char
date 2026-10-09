@@ -373,6 +373,10 @@ export function studioTurnImagesApi(turnRef: string): string {
  *  POST to a collection already means "create". */
 export const IMAGES_API = "/api/images";
 
+/** My images, paged in SQL (mobile M-24): `?sort=&subject=&status=&offset=`.
+ *  The first page also carries the subject list and the library summary. */
+export const IMAGES_LIBRARY_API = "/api/images/library";
+
 /** The image-model roster. Was `GET /api/images/generate` — §12 assumed it was an
  *  entitlement probe and sent it to `/api/images/entitlement`; it actually
  *  returns the catalog, so it mirrors `/api/models` instead. */

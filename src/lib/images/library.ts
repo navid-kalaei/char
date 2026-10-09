@@ -10,9 +10,11 @@
 // (image-generator.md §5·11), their bytes are already purged, and they are not
 // part of the provenance registry.
 
-import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, getTableColumns, inArray, ne, not, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db/index";
+import type { PgSelect } from "drizzle-orm/pg-core";
 import { generatedImage } from "@/db/schema/images";
+import { publishedImage } from "@/db/schema/community";
 import { characterCard, characterLineage } from "@/db/schema/character";
 import { persona } from "@/db/schema/persona";
 import { chat as chatTable } from "@/db/schema/chat";
@@ -20,9 +22,12 @@ import { characterAvatarUrl } from "@/lib/api-urls";
 import { getBlob } from "@/lib/images/blobs";
 import { deleteBlobIfUnreferenced } from "@/lib/images/store";
 import {
+  liveOnly as livePublishedImage,
   publishedImageIdsFor,
   tombstoneOwnPublishedImage,
 } from "@/lib/community/published-images";
+import type { ImageSort, ImageSubject, PublishedFilter } from "@/lib/images/arrange";
+import { assertNever } from "@/lib/utils";
 import { readReactionsForTargets } from "@/lib/community/reactions";
 import { lovedTotal } from "@/lib/community/types";
 import { countCommentsForTargets } from "@/lib/community/comments";
@@ -79,7 +84,132 @@ export async function listUserImages(
     )
     .orderBy(desc(generatedImage.createdAt))
     .limit(limit);
+  return toImageViews(userId, rows);
+}
 
+// ── My images, paged in SQL (mobile M-24) ───────────────────────────────────
+
+/** A subject's label: the character card's name, else the persona's. */
+const subjectName = sql<string | null>`coalesce(${characterCard.card}->>'name', ${persona.name})`;
+
+/** Join each image to its subject: character lineage (+ its card, for the
+ *  name) or persona, each scoped to the viewer. */
+function joinSubjects<T extends PgSelect>(qb: T, userId: string) {
+  return qb
+    .leftJoin(
+      characterLineage,
+      and(eq(characterLineage.id, generatedImage.characterLineageId), eq(characterLineage.userId, userId)),
+    )
+    .leftJoin(characterCard, eq(characterCard.cardId, characterLineage.currentCardId))
+    .leftJoin(persona, and(eq(persona.id, generatedImage.personaId), eq(persona.userId, userId)));
+}
+
+/** The viewer's listable images, filtered by `subject` / `published` — ONE
+ *  predicate for the page read, its count and the subject list, so they can
+ *  never disagree. Needs `joinSubjects`. */
+function myImagesWhere(userId: string, filters: { subject: string | null; published: PublishedFilter }) {
+  const publishedNow = exists(
+    db
+      .select({ one: sql`1` })
+      .from(publishedImage)
+      .where(
+        and(
+          eq(publishedImage.sourceImageId, generatedImage.id),
+          eq(publishedImage.publisherUserId, userId),
+          livePublishedImage(),
+        ),
+      ),
+  );
+  let published: SQL | undefined;
+  switch (filters.published) {
+    case "all":
+      published = undefined;
+      break;
+    case "published":
+      published = publishedNow;
+      break;
+    case "unpublished":
+      published = not(publishedNow);
+      break;
+    default:
+      return assertNever(filters.published);
+  }
+  return and(
+    eq(generatedImage.userId, userId),
+    ne(generatedImage.screenVerdict, "refuse"),
+    filters.subject === null
+      ? undefined
+      : or(eq(characterLineage.shortId, filters.subject), eq(persona.shortId, filters.subject)),
+    published,
+  );
+}
+
+/**
+ * One page of My images, sorted, filtered and paged in SQL (mobile M-24). The
+ * page used to fetch the newest 200 and arrange them in the browser, so an
+ * older image, and every filter over it, was silently out of reach.
+ */
+export async function listImagePage(
+  userId: string,
+  view: { sort: ImageSort; subject: string | null; published: PublishedFilter },
+  { offset, limit }: { offset: number; limit: number },
+): Promise<{ items: GeneratedImageView[]; total: number }> {
+  const filters = { subject: view.subject, published: view.published };
+  let order: SQL[];
+  switch (view.sort) {
+    case "newest":
+      order = [desc(generatedImage.createdAt), desc(generatedImage.id)];
+      break;
+    case "oldest":
+      order = [asc(generatedImage.createdAt), asc(generatedImage.id)];
+      break;
+    case "az":
+      // A subject-less image (its character was deleted) sorts LAST, and each
+      // subject's own images stay newest-first.
+      order = [sql`lower(${subjectName}) asc nulls last`, desc(generatedImage.createdAt), desc(generatedImage.id)];
+      break;
+    default:
+      return assertNever(view.sort);
+  }
+  const where = myImagesWhere(userId, filters);
+  const [rows, totals] = await Promise.all([
+    joinSubjects(db.select(getTableColumns(generatedImage)).from(generatedImage).$dynamic(), userId)
+      .where(where)
+      .orderBy(...order)
+      .limit(limit)
+      .offset(offset),
+    joinSubjects(db.select({ n: count() }).from(generatedImage).$dynamic(), userId).where(where),
+  ]);
+  return { items: await toImageViews(userId, rows), total: totals[0]?.n ?? 0 };
+}
+
+/** Every subject the viewer has images of, A→Z — the subject filter's options
+ *  (it used to be derived from the newest 200 only). */
+export async function listImageSubjects(userId: string): Promise<ImageSubject[]> {
+  const ref = sql<string | null>`coalesce(${characterLineage.shortId}, ${persona.shortId})`;
+  const rows = await joinSubjects(db.select({ ref, name: subjectName }).from(generatedImage).$dynamic(), userId)
+    .where(myImagesWhere(userId, { subject: null, published: "all" }))
+    .groupBy(ref, subjectName)
+    .orderBy(sql`lower(${subjectName})`, ref);
+  return rows.flatMap((r) => (r.ref !== null && r.name !== null ? [{ ref: r.ref, name: r.name }] : []));
+}
+
+/** The unfiltered library at a glance: how many images, and the newest one's
+ *  time (the sidebar's unseen dot clears to it). */
+export async function imageLibrarySummary(userId: string): Promise<{ total: number; newestAt: number }> {
+  const rows = await db
+    .select({ n: count(), newestAt: sql<number | null>`max(${generatedImage.createdAt})`.mapWith(Number) })
+    .from(generatedImage)
+    .where(and(eq(generatedImage.userId, userId), ne(generatedImage.screenVerdict, "refuse")));
+  return { total: rows[0]?.n ?? 0, newestAt: rows[0]?.newestAt ?? 0 };
+}
+
+/** Shape stored image rows into the wire view: model, publication + its social
+ *  tallies, subject refs/names and the chat anchor, each batched once. */
+async function toImageViews(
+  userId: string,
+  rows: (typeof generatedImage.$inferSelect)[],
+): Promise<GeneratedImageView[]> {
   // Resolve display names + prices ONCE against the live roster. A model that has
   // since been disabled or removed yields nulls — the image still lists, just
   // without the "Made with X · $0.02" line. Dropping it would turn a roster edit

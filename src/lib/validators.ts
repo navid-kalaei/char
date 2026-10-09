@@ -433,6 +433,17 @@ export const GeneratedImageViewSchema = z.object({
 export type GeneratedImageView = z.infer<typeof GeneratedImageViewSchema>;
 
 /** GET /api/images — the viewer's own images for one subject (or all of them). */
+/** One page of `GET /api/images/library` (mobile M-24). Page 0 also carries
+ *  what the toolbar and empty states need from the WHOLE library: every
+ *  subject, how many images exist unfiltered, and the newest one's time. */
+export const ImageLibraryPageSchema = z.object({
+  items: z.array(GeneratedImageViewSchema),
+  total: z.number().int().nonnegative(),
+  subjects: z.array(z.object({ ref: z.string(), name: z.string() })).optional(),
+  libraryTotal: z.number().int().nonnegative().optional(),
+  newestAt: z.number().optional(),
+});
+
 export const ImageListResponseSchema = z.object({
   images: z.array(GeneratedImageViewSchema),
 });
