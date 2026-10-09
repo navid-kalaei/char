@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, UserPlus } from "lucide-react";
+import { Check, UserCog } from "lucide-react";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { IconButton, iconButtonClass } from "@/components/ui/icon-button";
@@ -86,7 +86,9 @@ export function PersonaPicker({
           title={NEW_PERSONA_LABEL}
           className={iconButtonClass("scrim")}
         >
-          <UserPlus className="h-4 w-4" aria-hidden />
+          {/* The Personas nav icon, not UserPlus: "person +" read as "add
+              someone to this chat", not "who you play as" (M-19). */}
+          <UserCog className="h-4 w-4" aria-hidden />
         </Link>
       );
     }

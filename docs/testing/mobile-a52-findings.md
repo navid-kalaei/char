@@ -1429,3 +1429,35 @@ touch styles forced on at 412px (memory badge now overlaps the brain's
 corner) and at 1280px (gallery count and dot on the icon, labelled Memory
 unchanged). The bell was checked with an injected badge, since the QA account
 had no unread notifications.
+
+---
+
+## M-19 — Chat page: the persona icon reads as "add a person to the chat"
+
+**Status:** fixed 2026-10-09
+
+**Report.** The persona control in the chat header uses an icon that looks
+like "add a new person or character to the chat", but it is the user's
+persona.
+
+**Verified.** Yes. When the user has no personas, the mobile art header shows
+an icon-only link to `/personas/new` ("Create a persona",
+`src/app/chats/[id]/persona-picker.tsx`) drawn with lucide `UserPlus`.
+"Person +" is the near-universal glyph for "invite / add someone". In a chat
+room that reads as adding a participant, which this app does not do. With one
+or more personas the control is the active persona's avatar, which is fine.
+Desktop shows a "+ persona" text chip, so the wording carries it there.
+
+**Best practice.** One concept, one icon across the product (consistency and
+recognition over recall). The sidebar already gives Personas `UserCog`
+(`app-nav.tsx` NAV), and the nav comment there chose the mask for characters
+precisely so the two person-concepts don't share a glyph.
+
+**Fix.** `UserPlus` → `UserCog`, the Personas nav icon. The aria-label and
+tooltip ("Create a persona") are unchanged.
+
+**Siblings.** `UserPlus` remains only in the memory drawer's "Save as
+character" (`memory-drawer.tsx`). There it really does add a character, so it
+is correct.
+
+**Checked.** Typecheck and lint. Screenshot at 412px with touch styles on.
