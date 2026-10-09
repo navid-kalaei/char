@@ -1581,3 +1581,58 @@ title line now has room for the scene chip.
 touch styles forced on (image tile, count badge, unseen dot).
 **Not checked:** the no-image fallback was not rendered; the QA chat has
 images. It is one branch with a lucide icon.
+
+---
+
+## M-22 — Chat page: the connection/model picker is a squeezed desktop palette
+
+**Status:** fixed 2026-10-09
+
+**Report.** On the chat page, the window that opens for the connection
+(⋯ → "Connection & model…", with "Manage connections" at its foot) does not
+feel mobile-friendly. It feels like a desktop dialog squeezed onto a phone.
+
+**Verified.** Yes. `ModelPickerDialog` (`src/components/model-picker-dialog.tsx`)
+was a hand-rolled portal that predates the shared `ui/modal` shell. On a phone
+it was a full-screen takeover built from the desktop command palette:
+- **No title, and an "Esc" button** as the only close: a keyboard term, on a
+  device without one. There was no grab handle and no swipe to dismiss, unlike
+  every other phone dialog (M-4).
+- **The search was auto-focused**, so on a phone the keyboard rose over half
+  the list before the user asked to type.
+- **A highlighted first row.** The arrow-key highlight starts on row 0, and on
+  touch it rendered as a second "selected" row beside the ✓ row.
+- **24px star targets**, flush against a full-width row: a mis-tap waiting to
+  happen. Rows were ~40px.
+- **A "Char" chip on every row** of the "Char — managed" section, repeating
+  its header and squeezing the model names.
+
+**Root cause.** The picker never moved onto `ui/modal` (23 dialogs use it:
+bottom sheet below `sm`, centered card above). It kept its own markup, so it
+missed the phone shape every other dialog got.
+
+**Fix.** The picker now renders inside `Modal` (title "Switch model", ✕ close,
+grab handle, swipe-down dismiss, Escape/scroll lock/focus trap from
+`useDialogChrome`). Sorting, search, favorites, recents and the apply logic
+are unchanged.
+- The search is a sticky row at the top of the body. It is auto-focused only
+  with a fine pointer (`useMediaQuery("(pointer: fine)")` → `data-autofocus`).
+- The keyboard highlight is drawn only with a fine pointer. Arrow keys and
+  Enter still work.
+- Touch rows are ≥44px; the star is a 44px target flush to the row edge.
+- The provider chip is hidden in single-provider sections ("Char — managed",
+  a BYOK provider's own list). It stays in Favorites/Recent/Results/Saved
+  connections, which mix providers.
+- "Manage connections" is the Modal footer: a full-width row, ≥48px on touch.
+- Every close path is ignored while a switch is in flight, the old
+  `locked: busy`.
+
+Desktop: the same centered card as before, plus a title and ✕ (the "Esc" text
+button is gone; Escape still closes).
+
+**Checked.** Typecheck, lint, chat + ui + picker-sections suites (141),
+`test:guards`. Screenshots: 412px with touch styles forced on (bottom sheet,
+rows and stars measured at 44px), 1280px (card unchanged apart from the
+header).
+**Not checked:** the swipe gesture and the no-autofocus path. The test browser
+is a mouse device, so it reports `pointer: fine`. Both need the A52.

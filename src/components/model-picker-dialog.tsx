@@ -1,15 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import Link from "next/link";
 import { Check, ChevronRight, Search, Star } from "lucide-react";
 import { getProvider } from "@/lib/connection/providers";
-import { useDialogChrome } from "@/lib/hooks/use-dialog-chrome";
+import { Modal } from "@/components/ui/modal";
 import { cn } from "@/lib/utils";
 import { apiSend } from "@/lib/api-client";
 import { useModelSources } from "@/lib/hooks/use-model-sources";
-import { useIsClient } from "usehooks-ts";
+import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
 import type { z } from "zod";
 import { sameModelRef } from "@/lib/settings/settings-schema";
 import { AppliedConnectionSchema } from "@/lib/validators";
@@ -36,8 +35,9 @@ export type AppliedConnection = z.infer<typeof AppliedConnectionSchema>;
  * scroll; typing searches across all providers' models together. Picking any row
  * switches source + model atomically via /api/connection/active.
  *
- * Centered card on desktop, full-screen sheet on mobile. Built on the app's
- * portal-modal conventions (backdrop blur, Escape/backdrop close, scroll lock).
+ * The shared `Modal` shell: a swipe-to-dismiss bottom sheet on a phone, a
+ * centered card from `sm` (M-22 — it was a hand-rolled full-screen takeover with
+ * an "Esc" button and no title, the desktop palette squeezed onto a phone).
  */
 export function ModelPickerDialog({
   open,
@@ -61,15 +61,17 @@ export function ModelPickerDialog({
   /** `modelName` is the label this picker showed for the model (catalog name, else id). */
   onApplied: (data: AppliedConnection, modelName: string) => void;
 }) {
-  const mounted = useIsClient();
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [highlight, setHighlight] = useState(0);
   const [favorites, setFavorites] = useState<ModelRef[]>(initialFavorites);
   const { bySource, anyLoading } = useModelSources(open, activeSource, profiles);
 
-  const searchRef = useRef<HTMLInputElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
+  // A mouse/trackpad user gets the command palette: the search is focused on
+  // open and the arrow-key highlight is drawn. On touch, focusing the search
+  // would raise the keyboard over half the list before the user asked to type,
+  // and a highlighted first row reads as a second selection (M-22).
+  const finePointer = !useCoarsePointer();
 
   // Re-seed favorites when the server prop changes (during render — the
   // alternative to a prop→state sync effect).
@@ -95,14 +97,12 @@ export function ModelPickerDialog({
       setHighlight(0);
     }
   }
-  useEffect(() => {
-    if (open) requestAnimationFrame(() => searchRef.current?.focus());
-  }, [open]);
-
-  // Escape · scroll lock · focus trap (`locked: busy` keeps a mid-switch dialog
-  // from vanishing). The rAF autofocus above still wins for the search input:
-  // it runs after this hook's synchronous focus-in.
-  const cardRef = useDialogChrome<HTMLDivElement>(open, onClose, { locked: busy });
+  // Escape · scroll lock · focus trap are the Modal's. A mid-switch dialog must
+  // not vanish, so every close path (Escape, backdrop, swipe, ✕) is ignored while
+  // a switch is in flight.
+  const close = () => {
+    if (!busy) onClose();
+  };
 
   const sections = useMemo<Section[]>(
     () => buildSections({ query, bySource, favorites, recents: initialRecents, profiles }),
@@ -181,30 +181,31 @@ export function ModelPickerDialog({
     }
   };
 
-  if (!mounted || !open) return null;
-
   let rowIndex = -1;
 
-  return createPortal(
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Switch model"
-      onClick={() => !busy && onClose()}
-      className="fixed inset-0 z-dialog flex items-stretch justify-center bg-black/70 backdrop-blur-xs animate-in fade-in duration-150 sm:items-start sm:p-4 sm:pt-[10vh]"
+  return (
+    <Modal
+      open={open}
+      onClose={close}
+      title="Switch model"
+      className="sm:max-w-lg"
+      footer={
+        // Reads as a CONTROL, not card padding: a full-width row with a chevron.
+        <Link
+          href={CONNECTION_PATH}
+          className="-mx-5 -my-3 flex flex-1 items-center justify-between px-5 py-3 text-sm text-foreground/80 hover:bg-accent hover:text-foreground pointer-coarse:min-h-12"
+        >
+          <span>Manage connections</span>
+          <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden />
+        </Link>
+      }
     >
-      <div
-        ref={cardRef}
-        tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={onListKeyDown}
-        className="flex h-full w-full flex-col overflow-hidden border bg-card text-card-foreground shadow-2xl animate-in duration-150 sm:h-auto sm:max-h-[78vh] sm:max-w-lg sm:rounded-xl sm:zoom-in-95"
-      >
-        {/* Search header */}
-        <div className="flex items-center gap-2 border-b px-4">
+      {/* Full-bleed inside the Modal body (it pads px-5 py-4): the search stays
+          pinned while the rows scroll under it. */}
+      <div className="-mx-5 -my-4" onKeyDown={onListKeyDown}>
+        <div className="sticky top-0 z-10 flex items-center gap-2 border-b bg-card px-5">
           <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
           <input
-            ref={searchRef}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -218,26 +219,20 @@ export function ModelPickerDialog({
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}
+            // The dialog chrome lands initial focus here — with a mouse only.
+            data-autofocus={finePointer ? "" : undefined}
             className="h-12 w-full bg-transparent text-base outline-hidden sm:text-sm placeholder:text-muted-foreground"
           />
-          <button
-            type="button"
-            onClick={onClose}
-            className="shrink-0 rounded px-2 py-1 text-xs text-muted-foreground hover:bg-accent"
-          >
-            Esc
-          </button>
         </div>
 
-        {/* Results */}
-        <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto py-1">
+        <div className="pb-1 pt-2">
           {flatRows.length === 0 ? (
             query.trim() ? (
-              <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+              <p className="px-5 py-8 text-center text-sm text-muted-foreground">
                 No models match “{query.trim()}”.
               </p>
             ) : anyLoading ? (
-              <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+              <p className="px-5 py-8 text-center text-sm text-muted-foreground">
                 Loading models…
               </p>
             ) : (
@@ -258,57 +253,50 @@ export function ModelPickerDialog({
               </div>
             )
           ) : (
-            sections.map((section) => (
-              <div key={section.key} className="py-1">
-                <div className="flex items-center justify-between px-4 py-1">
-                  <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                    {section.label}
-                  </span>
-                  {section.hint ? (
-                    <span className="text-[11px] text-muted-foreground/70">{section.hint}</span>
-                  ) : null}
+            sections.map((section) => {
+              // A section that IS one provider ("Char — managed", a BYOK
+              // provider's own list) names it in its header — a chip on every
+              // row only repeats it and squeezes the model name on a phone.
+              const showProvider = section.key !== "char" && !section.key.startsWith("src:");
+              return (
+                <div key={section.key} className="py-1">
+                  <div className="flex items-center justify-between px-5 py-1">
+                    <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                      {section.label}
+                    </span>
+                    {section.hint ? (
+                      <span className="text-[11px] text-muted-foreground/70">{section.hint}</span>
+                    ) : null}
+                  </div>
+                  {section.rows.map((row) => {
+                    rowIndex += 1;
+                    const idx = rowIndex;
+                    const active =
+                      row.kind === "profile"
+                        ? row.profileId === activeProfileId
+                        : row.source === activeSource && row.model === activeModel;
+                    const fav = isFavorite({ source: row.source, model: row.model });
+                    return (
+                      <PickerRow
+                        key={row.key}
+                        row={row}
+                        active={active}
+                        highlighted={finePointer && idx === clampedHighlight}
+                        favorite={fav}
+                        showProvider={showProvider}
+                        onSelect={() => selectRow(row)}
+                        onHover={() => setHighlight(idx)}
+                        onToggleFavorite={() => toggleFavorite({ source: row.source, model: row.model })}
+                      />
+                    );
+                  })}
                 </div>
-                {section.rows.map((row) => {
-                  rowIndex += 1;
-                  const idx = rowIndex;
-                  const active =
-                    row.kind === "profile"
-                      ? row.profileId === activeProfileId
-                      : row.source === activeSource && row.model === activeModel;
-                  const fav = isFavorite({ source: row.source, model: row.model });
-                  return (
-                    <PickerRow
-                      key={row.key}
-                      row={row}
-                      active={active}
-                      highlighted={idx === clampedHighlight}
-                      favorite={fav}
-                      onSelect={() => selectRow(row)}
-                      onHover={() => setHighlight(idx)}
-                      onToggleFavorite={() => toggleFavorite({ source: row.source, model: row.model })}
-                    />
-                  );
-                })}
-              </div>
-            ))
+              );
+            })
           )}
         </div>
-
-        {/* Footer — reads as a CONTROL, not card padding: the card's edge is
-            near-invisible on the scrim, and a full-width muted link flush with
-            that edge was being hit by users aiming for "outside the modal". */}
-        <div className="border-t bg-muted/40">
-          <Link
-            href={CONNECTION_PATH}
-            className="flex items-center justify-between px-4 py-3 text-sm text-foreground/80 hover:bg-accent hover:text-foreground"
-          >
-            <span>Manage connections</span>
-            <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden />
-          </Link>
-        </div>
       </div>
-    </div>,
-    document.body
+    </Modal>
   );
 }
 
@@ -317,6 +305,7 @@ function PickerRow({
   active,
   highlighted,
   favorite,
+  showProvider,
   onSelect,
   onHover,
   onToggleFavorite,
@@ -325,6 +314,7 @@ function PickerRow({
   active: boolean;
   highlighted: boolean;
   favorite: boolean;
+  showProvider: boolean;
   onSelect: () => void;
   onHover: () => void;
   onToggleFavorite: () => void;
@@ -341,7 +331,7 @@ function PickerRow({
       ref={ref}
       onMouseMove={onHover}
       className={cn(
-        "flex items-center gap-2 px-4 py-2",
+        "flex items-center gap-2 px-5 py-2 pointer-coarse:py-1",
         highlighted && "bg-accent",
         active && !highlighted && "bg-accent/50"
       )}
@@ -349,7 +339,8 @@ function PickerRow({
       <button
         type="button"
         onClick={onSelect}
-        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+        // 44px rows on touch (the row's padding gives way to the target).
+        className="flex min-w-0 flex-1 items-center gap-2 text-left pointer-coarse:min-h-11"
       >
         <Check className={cn("h-4 w-4 shrink-0", active ? "opacity-100 text-primary" : "opacity-0")} aria-hidden />
         <span className="min-w-0 flex-1 truncate text-sm">{row.name}</span>
@@ -358,15 +349,19 @@ function PickerRow({
             {row.version}
           </span>
         ) : null}
-        <span className="shrink-0 rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
-          {providerLabel}
-        </span>
+        {showProvider ? (
+          <span className="shrink-0 rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
+            {providerLabel}
+          </span>
+        ) : null}
       </button>
       <button
         type="button"
         onClick={onToggleFavorite}
         aria-label={favorite ? "Unpin from favorites" : "Pin to favorites"}
-        className="shrink-0 rounded p-1 text-muted-foreground hover:bg-background hover:text-primary"
+        // A 24px star beside a full-width row was a mis-tap waiting to happen:
+        // 44px on touch, flush to the row's right edge.
+        className="flex shrink-0 items-center justify-center rounded p-1 text-muted-foreground hover:bg-background hover:text-primary pointer-coarse:-mr-3 pointer-coarse:size-11"
       >
         <Star className={cn("h-4 w-4", favorite && "fill-primary text-primary")} aria-hidden />
       </button>
