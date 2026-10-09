@@ -208,3 +208,17 @@ export function mergePersonaLorebook(
     personaOnlyId: personaBook.id,
   };
 }
+
+/** One row of the /lorebooks manager, as `GET /api/lorebooks` pages it (mobile
+ *  M-24): what the row SHOWS (names for the relationship chips, an entry count),
+ *  never the entries themselves. */
+export const LorebookListRowSchema = z.object({
+  ref: z.string(),
+  name: z.string(),
+  description: z.string(),
+  globallyEnabled: z.boolean(),
+  characterNames: z.array(z.string()),
+  personaNames: z.array(z.string()),
+  entryCount: z.number().int().nonnegative(),
+});
+export type LorebookListRow = z.infer<typeof LorebookListRowSchema>;
