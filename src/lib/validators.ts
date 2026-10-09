@@ -1086,3 +1086,9 @@ export const AccountSessionSchema = z.object({
 });
 export type AccountSession = z.infer<typeof AccountSessionSchema>;
 export const AccountSessionsResponseSchema = z.object({ sessions: z.array(AccountSessionSchema) });
+
+/** One page of a server-paged "Show more" list (mobile M-24): this page's rows
+ *  plus how many rows the whole list holds. Read by `usePagedQuery`. */
+export function pagedSchema<T extends z.ZodType>(item: T) {
+  return z.object({ items: z.array(item), total: z.number().int().nonnegative() });
+}
