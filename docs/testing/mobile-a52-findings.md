@@ -1852,3 +1852,72 @@ sidebar strip and the avatar picker.
 - A published image in the "published" filter test (the DB suite has none;
   the dev check had none on the QA account's second page).
 - The visual-regression baselines need regenerating (x86).
+
+---
+
+## M-25 — My images: the filters don't look mobile-native
+
+**Status:** fixed 2026-10-09
+
+**Report.** On the My images page, the filters and selectors don't look
+mobile-native.
+
+**Verified.** Yes. Below `sm` the toolbar was the desktop filter form,
+wrapped into three rows:
+- Three labelled rows (CHARACTER / SORT / STATUS) took ~160px above the
+  first image.
+- The left edge was ragged: each row's controls started at a different x
+  (107 / 135 / 179px), because the mono uppercase labels differ in width.
+- Two control styles were mixed: a hand-styled select pill whose chevron was
+  a 8px TEXT "▼", and two rows of toggle chips.
+
+**Best practice.** On a phone, a filter with a handful of options is a
+native select. It opens the platform's own picker (Android's bottom list,
+iOS's wheel), which users already know, is labelled for screen readers and
+needs nothing to hydrate. It is also the app's existing phone pattern:
+`/chats`, `/s` and `/ideas` share `list-toolbar.tsx` (`ToolbarSelect`).
+Material 3's alternative, a scrollable dropdown-chip row with bottom
+sheets, would have been a pattern only this page used. Owner's choice:
+**shared native selects**, made as native as possible.
+
+**Fix.**
+- Phone (below `sm`): `ToolbarRow` with three `ToolbarSelect`s. Character
+  gets its own full-width row (names need the width; hidden at one subject,
+  as before); Sort and Status split the next row. They have visible labels
+  and are on the 16px gutter. The values and handlers are the chips' own,
+  and the URL state is unchanged.
+- Desktop (`sm`+): the chip toolbar is unchanged (`max-sm:hidden`).
+
+**Siblings (fixed).**
+- `ToolbarSelect` itself was 40px tall on touch (`h-10`), under the 44pt
+  minimum, on `/chats`, `/s`, `/ideas` and now My images. It takes
+  `pointer-coarse:h-11` in the shared component (desktop unchanged).
+- Text-glyph chevrons (the "icons, not text glyphs" convention) were swapped
+  for lucide icons: the My images desktop select's "▼", "Browse all N tags
+  by category ▾" (`tag-chips.tsx`), the character form's "▸ Advanced / ▾ Hide
+  advanced" toggle (`character-form-sections.tsx`, now also
+  `aria-expanded`), and the image settings model chip's "▾"
+  (`image-settings.tsx`).
+
+**Left alone.**
+- `/i` Gallery's sort chips and the profile's tabs: one horizontally
+  scrolling row, Material 3's own phone pattern, not a stacked form.
+- The "▸" on "Alternate greetings" is the browser's native `<details>`
+  marker, not a text glyph.
+
+**Checked.**
+- Typecheck, lint, vitest (64 files / 475 tests), `test:guards`.
+- At 412px and 360px with touch styles forced on: Character 380×44 (328 at
+  360), Sort and Status 184×44 (158) side by side, all at x=16, no chips
+  visible.
+- Picking Sort → Oldest and Status → Published updates the URL
+  (`?sort=oldest&status=published`) and reloads the list (the QA account
+  has no published images, so it correctly shows "Nothing matches").
+- `/chats` selects now measure 44px. At 1280px the chip toolbar is
+  unchanged, apart from the lucide chevron.
+
+**Not checked.**
+- The native picker itself (the A52's own sheet).
+- The "Advanced" toggle in a screenshot (it doesn't render on the manual
+  creator page I loaded).
+- The visual-regression baselines need regenerating (x86).
