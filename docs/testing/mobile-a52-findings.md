@@ -1733,3 +1733,122 @@ and 1280px on the QA account: tidal-marsh (newest) first, lighthouse
 (stalled) second.
 **Not checked:** the owner's account in the browser. Its order was checked
 with SQL only.
+
+---
+
+## M-24 — My characters takes ages to load (phone and desktop)
+
+**Status:** fixed 2026-10-09
+
+**Report.** The characters page takes ages to load, as if it has no lazy
+loading. Desktop is the same. Follow-ups from the owner: fix the same flaw
+elsewhere, then "move everything to the server side" ("I'm expecting the
+platform to grow").
+
+**Verified.** Yes. Card images were already `loading="lazy"`; they were not
+the problem. The page itself was unbounded:
+- `/characters` rendered EVERY owned character in one response. Each card
+  also carried the character's full description, personality and scenario
+  twice (the ⓘ peek and the publish dialog): ~16 KB a card, so 47 characters
+  made a 754 KB page.
+- The owner's dev account (2,146 characters): ~30–35 MB of HTML, and
+  `listCharacters` took ~2.3 s.
+
+**Root causes.**
+1. No page size anywhere. Nothing in the app paged a user's own list.
+2. `listCharacters` ran one `getCard` query PER character (2,146 round trips).
+   Every caller paid for it: `/characters`, `/chats` (which loaded every
+   character just to label its rows), `/lorebooks` and the studio picker.
+3. `getResumeChatMap` (each card's "continue" chat) loaded every chat with
+   every message.
+
+**Fix.**
+- **Batched card read** (`character-store.ts` `getCards`, one `IN` over the
+  primary key). `listCharacters` went from ~2 s to ~200–260 ms warm.
+- **Server-side paging, 48 at a time** (`src/lib/list-page.ts`
+  `LIST_PAGE_SIZE`; 48 fills whole rows at 2, 3, 4 and 6 columns). Each
+  list's sort, filters and page run in SQL:
+  - **My characters**: `loadLibraryPage` (`lib/characters/library-page.ts`).
+    Newest / A–Z / Last chatted, archived and unborn excluded, plus the
+    per-card chat count and resume chat for just the 48 shown. The first
+    page renders on the server; `GET /api/characters?sort=&offset=` serves
+    the rest. One page takes ~30–60 ms at 2,146 characters.
+  - **Lorebooks**: `listLorebookRows` (`lib/lorebooks/lorebook-list.ts`).
+    Newest first (it was oldest first). Slim rows (chip names + an entry
+    count), never the entries. `GET /api/lorebooks?offset=`.
+  - **My images**: `listImagePage` (`lib/images/library.ts`) with sort,
+    subject and status in SQL, at `GET /api/images/library`. Page 0 also
+    carries every subject, the unfiltered total (so "no images yet" and
+    "nothing matches" stay distinct) and the newest image's time (the
+    sidebar's unseen dot).
+- **One client mechanism**: `usePagedQuery` (`lib/hooks/use-paged-query.ts`,
+  over SWR's `useSWRInfinite`) appends the next page. It de-duplicates rows by
+  key and keeps the old rows while a new filter loads. A render stamp in the
+  key means an archive or delete (`router.refresh()`) starts the list clean.
+  `ShowMore` (`components/show-more.tsx`) is the foot: full width and 44px on
+  a phone, an "N of M" caption, and a failed page said inline with
+  "Try again" as the retry (rule 13).
+- The card JSON is `LibraryCardSchema` (`lib/characters/library-card.ts`),
+  typed against `CharacterActions` / `CharacterPeekData`'s own props
+  (rule 11).
+- The old in-browser arranging (`arrangeImages`, `imageSubjects`) is
+  deleted.
+
+**Correction to an earlier claim.** The first write-up said My images
+downloaded the whole library (~1.25 MB at 2,391). Wrong: `GET /api/images`
+stops at the newest 200 (`IMAGE_LIST_LIMIT`). So My images silently could
+not show anything older, and its sorts and filters only ever saw those 200.
+Server-side paging fixes that too. `GET /api/images` keeps its 200 for the
+sidebar strip and the avatar picker.
+
+**Left alone.**
+- A–Z collation: Postgres's `en_US` ignores spaces, so "Anne Sutherland"
+  sorts after "Anneli…" (the browser's `localeCompare` put it first). This
+  is cosmetic.
+- Paging is not URL state: a reload returns to the first 48.
+- `/chats` is not paged. Its rows are ~2.6 KB and its 2 s was the
+  `listCharacters` cost, now gone.
+- `/inbox` and `/ideas` are already bounded.
+
+**Siblings found on the way.**
+- The dev server's Turbopack cache (`.next/dev/cache/turbopack`) had grown to
+  57 GB. That made the server sit at ~10 GB of RAM idle and crash with "used
+  memory threshold … mutex lock failed". Deleting it took idle memory back
+  to ~3 GB. If it regrows, the fix is `turbopackFileSystemCacheForDev:
+  false`.
+
+**Checked.**
+- Typecheck, lint, `test:guards`, vitest (199 files / 1,867 tests),
+  `test:lorebooks` (10), `test:character-store` (48),
+  `test:characters-native` (42), `test:db-residue`.
+- New `test:list-paging` (26, in the CI DB list). It covers each list's
+  order, pages and filters, chat counts and resume, admin controls for
+  non-admins, and cross-user isolation on all three.
+- Equivalence against the old code:
+  - every card's link and chat count matched for both accounts (2,192
+    cards);
+  - character orders matched for all three sorts (A–Z differs only on
+    same-name ties, now broken by newest);
+  - all 18 image views matched on the QA account, and on the owner's
+    (2,373 images) apart from the A–Z collation above.
+- EXPLAIN: the real captured queries on the owner's data (4–43 ms), and
+  `db:explain` at 200k rows. Every lookup is an index scan (`lorebook` and
+  `generated_image` then sort that one user's rows).
+- Browser at 412px with touch styles on, with a page size of 12 for the
+  test:
+  - My characters: 12 → 24 → 36. A failed fetch gives inline "Try again",
+    and the retry loads.
+  - Archiving a page-3 card resets the list to page 1 with "45" and
+    "Archived (1)".
+  - Lorebooks: the same path.
+  - My images (at 48): 48 → 96 → 97, then the button goes; "Oldest" resets;
+    a subject filter returns 1.
+  - 1280px screenshots.
+
+**Not checked.**
+- The owner's 2,146-character account in the browser (its password is not
+  on file); its numbers come from scripts.
+- Real touch and the A52.
+- A published image in the "published" filter test (the DB suite has none;
+  the dev check had none on the QA account's second page).
+- The visual-regression baselines need regenerating (x86).

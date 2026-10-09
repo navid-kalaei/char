@@ -295,7 +295,7 @@ pages; "external" = never fetched by app JS.
 ### characters (private library)
 | route | methods | path / query | used from |
 |---|---|---|---|
-| `/api/characters` | POST | none — create is a collection POST | `/characters/new/blank` |
+| `/api/characters` | GET POST | GET: `?sort=newest\|chatted\|az` `?offset=` — one 48-card page of `/characters`, sorted/filtered/paged in SQL (mobile M-24). POST: none — create is a collection POST | `/characters`, `/characters/new/blank` |
 | `/api/characters/[id]` | PUT PATCH DELETE | lineage **short**; rename is PATCH; DELETE: `keep=chats` opts out of deleting chats | `/characters/[id]/edit`, `/characters` (actions/peek), `/characters/archived`, studio character browse |
 | `/api/characters/[id]/history` | GET POST PATCH | lineage short | `/characters/[id]/edit` |
 | `/api/characters/[id]/lorebooks` | GET PUT POST | lineage short; PUT body `lorebookRefs` | `/characters/[id]/lore` |
@@ -368,7 +368,8 @@ subject's images are its own sub-collection (§10 A4).
 
 | route | methods | path / query | used from |
 |---|---|---|---|
-| `/api/images` | GET POST | GET: none (every image you own). POST: generate one — the verb left the path (§10 A5) | image library: global shell, `/i`, `/characters/[id]/edit`, chat rooms, studio |
+| `/api/images` | GET POST | GET: none (your newest 200 — the sidebar strip and the avatar picker; My images pages through `/api/images/library`). POST: generate one — the verb left the path (§10 A5) | image library: global shell, `/i`, `/characters/[id]/edit`, chat rooms, studio |
+| `/api/images/library` | GET | `?sort=newest\|oldest\|az` `?subject=<ref>` `?status=all\|published\|unpublished` `?offset=` — one 48-image page of My images, in SQL; page 0 also carries `subjects`, `libraryTotal`, `newestAt` (mobile M-24) | `/images` |
 | `/api/characters/[id]/images`, `/api/personas/[id]/images` | GET | subject short | the same library, scoped to a subject |
 | `/api/images/models` | GET | none — the image-model roster (F2: this was never an entitlement probe) | chat image mode, studio canvas, avatar-generation modal |
 | `/api/images/[id]` (+`/avatar`) | DELETE / POST | generated_image **short**; avatar body `{characterRef}` \| `{personaRef}` | image library (global), chat gallery panel, studio, `/characters/new/blank`, publish flows |
@@ -383,7 +384,7 @@ subject's images are its own sub-collection (§10 A4).
 | `/api/personas/[id]/avatar` | GET POST | persona short; GET callers append `?v=<ts>` cache-buster (part of the URL's contract, §10.9). One resource, two verbs — the read used to sit on a sibling path | `/personas`, chat persona picker, `/p/[id]` |
 | `/api/personas/[id]/upstream` | POST | persona short — it acts on YOUR copy, so it is not under `/api/community` | `/personas` |
 | `/api/personas/[id]/images` | GET | persona short | avatar-generation modal, image library |
-| `/api/lorebooks` (+`/[id]`, `/[id]/entries`, `/[id]/entries/[entryId]`) | CRUD | lorebook **short** + entry **short**; no query | `/lorebooks`, `/lorebooks/new`, `/lorebooks/[id]`, `/characters/new/blank`, creator build sheet |
+| `/api/lorebooks` (+`/[id]`, `/[id]/entries`, `/[id]/entries/[entryId]`) | CRUD | lorebook **short** + entry **short**; the collection GET pages the `/lorebooks` manager (`?offset=`, 48 slim rows, newest first) | `/lorebooks`, `/lorebooks/new`, `/lorebooks/[id]`, `/characters/new/blank`, creator build sheet |
 
 ### connection / tasks / settings / misc
 | route | methods | path / query | used from |

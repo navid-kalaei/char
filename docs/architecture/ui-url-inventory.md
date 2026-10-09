@@ -116,7 +116,7 @@ with `replaceState` (`/chats`, `/ideas`, `/images`).
 
 | URL | page | accepts |
 |---|---|---|
-| `/characters` | Your characters | `?sort=chatted\|az` (default newest) `?status=active\|archived` |
+| `/characters` | Your characters | `?sort=chatted\|az` (default newest) `?status=active\|archived` (the grid loads 48 at a time via `GET /api/characters`; paging is not URL state) |
 | `/characters/new` | Manual creator (blank-card form) | — |
 | `/characters/<short>` | Character editor (the bare member URL) | — |
 | `/characters/<short>/lore` | Lorebook binding editor | — |
@@ -133,7 +133,7 @@ with `replaceState` (`/chats`, `/ideas`, `/images`).
 | `/personas` | Persona list | — |
 | `/personas/new` | Create persona | — |
 | `/personas/<short>` | Persona editor | — |
-| `/lorebooks` | Lorebook list | — |
+| `/lorebooks` | Lorebook list (newest first, 48 at a time via `GET /api/lorebooks`) | — |
 | `/lorebooks/new` | Create lorebook | — |
 | `/lorebooks/<short>` | Lorebook entry editor | — |
 | `/settings` | App defaults | — |
@@ -248,7 +248,7 @@ Path refs are **short** ids.
 
 | URL | page | path params | query params | conditional behavior |
 |---|---|---|---|---|
-| `/characters` | **Your characters** — grid + chat/edit/publish/archive actions, plus a capped (3) "Your casts" preview — newest first, as on `/ideas` — whose "See all" links to `/ideas` | — | `sort` = `az\|newest\|chatted` (def `az`) · `status` = `active\|archived` (def `active`) | `status=archived` renders the same collection filtered to its archived members, with restore/delete row actions — a filter, not a sibling page (§15.4) |
+| `/characters` | **Your characters** — grid + chat/edit/publish/archive actions, plus a capped (3) "Your casts" preview — newest first, as on `/ideas` — whose "See all" links to `/ideas` | — | `sort` = `az\|newest\|chatted` (def `az`) · `status` = `active\|archived` (def `active`) (the first 48 cards render here; "Show more" appends the next 48 from `GET /api/characters`, sorted in SQL) | `status=archived` renders the same collection filtered to its archived members, with restore/delete row actions — a filter, not a sibling page (§15.4) |
 | `/images` | **My images** — full-page library of your generated images; every tile is a link to `/images/<ref>` | — | `sort` = `newest\|oldest\|az` (def `newest`) · `subject` = a subject ref · `status` = `all\|published\|unpublished` (def `all`) | the arranging is CLIENT-side (`lib/images/arrange.ts`) — the whole library arrives in one payload (`IMAGE_LIST_LIMIT`, no pagination) — but the state is still URL state, written with **`history.replaceState`**, so a view survives a reload and can be linked into without a `force-dynamic` round-trip per chip. Back therefore leaves the page rather than unwinding chip clicks. `subject` is the subject's **ref**, never its name (a name would put the viewer's own content in browser history) and covers personas as well as characters. Unknown/stale values fall back to the default instead of rendering an empty grid |
 | `/images/[ref]` | **Private image viewer** — the `/i/[id]` stage + rail with the OWNER's content: the subject + CTA pair (Open in Studio · Chat, straight to the owned lineage), the "made with" prompt/model/price + Reuse-in-Studio, then the publication zone — a PUBLISHED image mounts the real reactions + comments (one thread with the public page), Share (of the public URL) and "View public page" → `/i/<id>?from=m`; an unpublished one gets the Publish door. ‹ › + filmstrip over ALL your images in My-images order, ✕ → `/images` | `[ref]` = generated_image short | `comments` = `top\|new` (def `top`), the published image's thread sort (`parseCommentSort`) | owner-scoped: foreign / unknown / refused ref → **404** (never a redirect) · an image past the 200-row library cap renders as a shelf of one · rail shell, no footer |
 | `/favorites` | **Saved content** | — | `tab` = `characters\|chats\|images` (def `characters`) | all three lists always load so the tab counts are real; the URL value is the PLURAL noun, derived from the kind union |
@@ -275,7 +275,7 @@ Path refs are **short** ids.
 | `/personas` | **Persona list** (activate, publish, delete) | — | none |
 | `/personas/new` | **Create persona** | — | none |
 | `/personas/[id]` | **Persona editor** | persona short | none |
-| `/lorebooks` | **Lorebook list** | — | none |
+| `/lorebooks` | **Lorebook list** — newest first; the first 48 render here, "Show more" appends from `GET /api/lorebooks` | — | none |
 | `/lorebooks/new` | **Create lorebook** | — | none |
 | `/lorebooks/[id]` | **Lorebook entry editor** | lorebook short | none |
 
@@ -630,7 +630,7 @@ shell, the rooms keep the rail variant. `studio/layout.tsx` unchanged.
 | `/personas` | Persona list | — |
 | `/personas/new` | Create persona | — |
 | `/personas/<short>` | Persona editor | — |
-| `/lorebooks` | Lorebook list | — |
+| `/lorebooks` | Lorebook list (newest first, 48 at a time via `GET /api/lorebooks`) | — |
 | `/lorebooks/new` | Create lorebook | — |
 | `/lorebooks/<short>` | Lorebook entry editor | — |
 | `/settings` | App defaults | — |
