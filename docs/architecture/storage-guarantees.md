@@ -127,13 +127,19 @@ marked imported cards untrusted *best-effort* (`markImported(...).catch(() =>
 → treated as **trusted** → its `system_prompt`/PHI can hijack the operator prompt
 (the exact thing `character-trust.ts` prevents). Now **fail-closed**: if the trust
 mark can't be written, the pointer is rolled back and the import errors. Covers
-both file and URL imports (URL delegates to `importCardFile`).
+both file and URL imports (URL delegates to `importCardFile`). *(Superseded
+2026-10-08, S1: trust is now derived from the lineage's `source`, so import no
+longer writes a mark or rolls anything back — see below.)*
 
-**Known follow-up (out of scope, flagged):** public clones (`addPointer(…,
-"public")` in `public-library.ts`) are never `markImported`, so a cloned-from-
-Discover card is treated as trusted. Lower risk (Discover cards are admin-vetted),
-but deriving trust from the pointer `source` column would close this whole class
-and let us delete the separate trust registry. Separate decision.
+**Follow-up closed 2026-10-08 (audit S1):** public clones, remixes and chat
+forks mint `source = "public"` lineages that were never `markImported`, so a
+user-published card's `system_prompt`/PHI took the operator slots for whoever
+copied it. Fixed the way this note suggested: `isImported()` now derives trust
+from `character_lineage.source` (anything but `"created"` is untrusted), with the
+`character_imported` id-set kept as a secondary signal. Forks, remixes and
+clones — new and pre-existing — are demoted with no backfill and no separate
+write that could fail open. Deleting the now-redundant registry is a separate
+cleanup.
 
 ---
 
