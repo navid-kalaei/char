@@ -397,6 +397,10 @@ async function run(pool, remix_) {
       await pool.query(`SELECT user_id FROM character_lineage WHERE id = $1`, [remixLineage])
     ).rows[0]?.user_id;
     check("🔒 the copy is owned by the REMIXER, not the original's creator", owner === remixerId);
+    // S1: the copy carries the original creator's bytes — its system_prompt/PHI
+    // must never take the remixer's operator slots (trust derives from source).
+    const { isImported } = await import("../src/lib/characters/character-trust.ts");
+    check("🔒 S1: the remixed lineage is untrusted for prompt overrides", await isImported(remixerId, remixLineage));
 
     const row = await remixRow(pool, remixLineage);
     check(

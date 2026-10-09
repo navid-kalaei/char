@@ -9,16 +9,13 @@ import {
   type SanitizedCard,
 } from "@/lib/characters/card-sanitizer";
 import { moderateCardText } from "@/lib/characters/card-moderation";
-import { markImported } from "@/lib/characters/character-trust";
 import { cardBodyHash } from "@/lib/characters/characters";
 import { importCharacterBook } from "@/lib/lorebooks/lorebooks";
 import {
   putAvatar,
   putCard,
   addPointer,
-  removePointer,
   createLineage,
-  deleteLineage,
 } from "@/lib/characters/character-store";
 import { safeFetch, SsrfError } from "@/lib/ssrf";
 
@@ -220,20 +217,9 @@ export async function importCardFile(
   );
   const { id: lineageId, shortId: lineageRef } = await createLineage(userId, cardId, "imported", now);
   await addPointer(userId, cardId, "imported", now);
-  // Imported cards are untrusted for prompt overrides — record so the composer
-  // demotes their system_prompt/PHI (see character-trust.ts). Trust is keyed by
-  // LINEAGE, so the demotion is sticky across edits. This is a SECURITY
-  // invariant, so fail CLOSED: if the trust mark can't be written, undo the
-  // lineage + pointer rather than leave an imported card the composer would
-  // treat as trusted. The shared card/avatar blob stay (GC reclaims).
-  try {
-    await markImported(userId, lineageId);
-  } catch (err) {
-    await deleteLineage(userId, lineageId).catch(() => {});
-    await removePointer(userId, cardId).catch(() => {});
-    logUpstreamError("import/trust", null, err);
-    return { ok: false, status: 500, error: "Import failed — please try again." };
-  }
+  // No trust mark to write: `source: "imported"` IS the mark — `isImported`
+  // derives untrusted from any non-"created" lineage, so the composer demotes
+  // this card's system_prompt/PHI with no second write that could fail open.
   // Ingest the card's embedded world-info into a real lorebook attached to the
   // character — otherwise it stays inert (the injection path reads the relational
   // junction, never card.character_book). Best-effort: a failure here must not

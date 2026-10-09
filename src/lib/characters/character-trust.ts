@@ -1,9 +1,11 @@
+import { and, eq } from "drizzle-orm";
+import { db, characterLineage } from "@/db/index";
 import { idSetStore } from "@/lib/db/id-set-store";
 
 /**
- * Per-user registry of characters that were *imported* from an external source
- * (upload / URL / cloned from Discover) rather than authored in char's own
- * create flow.
+ * Which characters are *someone else's card* — imported (upload / URL) or copied
+ * from the public catalog (Discover clone, remix, chat fork) — rather than
+ * authored in char's own create flow.
  *
  * Why it exists: the Character Card V2 spec has two fields — `system_prompt` and
  * `post_history_instructions` — that, with `preferCardPrompts` on (the default),
@@ -14,10 +16,14 @@ import { idSetStore } from "@/lib/db/id-set-store";
  * renders them as ordinary labeled character blocks, but they no longer replace
  * the operator prompt or take the final-word jailbreak position.
  *
- * Membership here means "untrusted for overrides". Absence means trusted — so a
- * card created via the char create flow (never recorded here) keeps full
- * override power. Legacy cards imported before this registry existed are absent
- * and thus treated as trusted; re-importing any card re-marks it.
+ * The primary signal is the lineage's own `source`: anything but "created" is
+ * untrusted. It is written in the same INSERT as the lineage and never updated,
+ * so every copy path — present and future, create and reuse, legacy rows
+ * included — is covered with no separate write that could fail open (audit S1:
+ * forks/remixes/clones minted `source = "public"` lineages nobody marked).
+ * The `character_imported` id-set is the secondary signal: membership still
+ * demotes any lineage (an explicit mark). A card authored in the create flow is
+ * in neither, so it keeps full override power.
  */
 
 const store = idSetStore("character_imported");
@@ -32,9 +38,16 @@ export async function markImported(userId: string, id: string): Promise<void> {
   await store.add(userId, id);
 }
 
-/** True when the character was imported and must not drive prompt overrides. */
+/** True when the character is someone else's card and must not drive prompt overrides. */
 export async function isImported(userId: string, id: string): Promise<boolean> {
   if (!isSafeId(id)) return true; // unknown/odd id → safe default
+  const rows = await db
+    .select({ source: characterLineage.source })
+    .from(characterLineage)
+    .where(and(eq(characterLineage.userId, userId), eq(characterLineage.id, id)))
+    .limit(1);
+  const source = rows[0]?.source;
+  if (source !== undefined && source !== "created") return true;
   return store.has(userId, id);
 }
 

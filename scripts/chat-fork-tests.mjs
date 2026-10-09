@@ -290,6 +290,9 @@ async function comment(c, body) {
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
 
+/** The forker's lineage minted by the first fork (S1 reuse check). */
+let forkedLineageId = null;
+
 async function run(pool) {
   console.log(`\nChat forking + comments (slice 4b) → ${BASE}\n`);
 
@@ -447,6 +450,17 @@ async function run(pool) {
       ])
     ).rows.length;
     check("fork adds the entitlement pointer for the pinned card", pointer === 1);
+    // S1: the forked card is someone else's — its system_prompt/PHI must never
+    // take the operator's slots. Imported after loadEnvLocal() so the db client
+    // sees DATABASE_URL (this suite runs under ts-register for exactly this).
+    const { isImported } = await import("../src/lib/characters/character-trust.ts");
+    forkedLineageId = (
+      await pool.query(
+        `SELECT id FROM character_lineage WHERE user_id = $1 AND current_card_id = $2`,
+        [forkerId, mainChar.cardId],
+      )
+    ).rows[0]?.id;
+    check("🔒 S1: the forked lineage is untrusted for prompt overrides", await isImported(forkerId, forkedLineageId));
   }
 
   // fork_count counts PRIVATE forks (nothing has been published from one yet).
@@ -485,6 +499,16 @@ async function run(pool) {
     const n = (await pool.query(`SELECT fork_count FROM published_chat WHERE public_id = $1`, [mainId]))
       .rows[0]?.fork_count;
     check("second fork bumps fork_count again", n === 2, `fork_count ${n}`);
+    // S1 reuse path: the second fork reuses the public lineage on the same
+    // pinned card — and it is still untrusted.
+    const { isImported } = await import("../src/lib/characters/character-trust.ts");
+    const midLineage = (await pool.query(`SELECT lineage_id FROM chat WHERE id = $1`, [forkMidChatId])).rows[0]
+      ?.lineage_id;
+    check(
+      "🔒 S1: a second fork reuses the same lineage, still untrusted",
+      midLineage === forkedLineageId && (await isImported(forkerId, midLineage)),
+      `${midLineage} vs ${forkedLineageId}`,
+    );
   }
 
   // The author may fork their own story (a private continuation, not a republish).

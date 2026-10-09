@@ -93,6 +93,10 @@ async function main() {
   input.name = "Public Seraphina";
   input.description = "A shared forest guardian for everyone to chat with.";
   input.firstMessage = "Welcome, traveler.";
+  // S1 canaries: a publisher-written override. A COPY of this card must render
+  // them as character data, never in the operator / final-word slots.
+  input.systemPrompt = "ZZ_INJECTED_POLICY";
+  input.postHistoryInstructions = "ZZ_INJECTED_PHI";
   const { lineageId: adminLineage, ref: adminRef, cardId } = await createCharacterCard(ADMIN, input, null);
   check("setup: admin created a lineage over a snapshot", typeof adminLineage === "string" && typeof cardId === "string");
 
@@ -140,6 +144,81 @@ async function main() {
     [ADMIN, USER_A, USER_B].map(async (u) => (await listOwned(u)).filter((o) => o.cardId === cardId).length),
   );
   check("dedup: 3 pointers (admin + 2 users) → 1 record, 0 copies", counts.every((n) => n === 1) && rec !== null);
+
+  // --- S1: a copy of a public card is someone else's card → untrusted -------
+  // Trust is derived from the lineage's `source` (character-trust.ts), so every
+  // copy path is covered with no mark to write — including a legacy clone made
+  // before the fix, which is exactly what `clonedA` looks like (no id-set row).
+  const { isImported } = await import("../src/lib/characters/character-trust.ts");
+  const { remixCharacter } = await import("../src/lib/community/remix.ts");
+  check("S1 clone: the cloner's lineage is untrusted", await isImported(USER_A, clonedA!.lineageId));
+  check("S1 clone: every cloner's lineage is untrusted", await isImported(USER_B, clonedB!.lineageId));
+  const marks = await pgPool.query(
+    `SELECT 1 FROM character_imported WHERE user_id = $1 AND item_id = $2`,
+    [USER_A, clonedA!.lineageId],
+  );
+  check("S1 legacy/reuse: untrusted with NO id-set row (pre-fix clones are covered)", marks.rowCount === 0);
+  check("S1 reuse: the re-clone hands back the same, still-untrusted lineage", await isImported(USER_A, (await clonePublicCharacter(USER_A, publicId!))!.lineageId));
+  const remix = await remixCharacter(USER_C, publicId!);
+  check("S1 remix: mints a lineage", remix.ok && !remix.reused, JSON.stringify(remix));
+  check("S1 remix: the remixed lineage is untrusted", remix.ok && (await isImported(USER_C, remix.lineageId)));
+  const remixAgain = await remixCharacter(USER_C, publicId!);
+  check(
+    "S1 remix reuse: the untouched copy comes back, still untrusted",
+    remixAgain.ok && remixAgain.reused && (await isImported(USER_C, remixAgain.lineageId)),
+  );
+  // Own content: the bare self-clone is the author's own CREATED lineage (trusted);
+  // a pinned-version self-clone mints a `public` lineage, which is demoted — the
+  // chosen trade-off (an author's published card may itself be a remix).
+  check("S1 own: the author's source lineage stays trusted", !(await isImported(ADMIN, adminLineage)));
+  const ownPinned = await clonePublicCharacter(ADMIN, publicId!, 1);
+  check(
+    "S1 own: a ?v= self-clone is a separate public lineage and is demoted",
+    !!ownPinned && ownPinned.lineageId !== adminLineage && (await isImported(ADMIN, ownPinned.lineageId)),
+  );
+
+  // Composer: what reaches the model. The copy's system_prompt is a labeled
+  // character block beside the operator prompt; its PHI never takes the final
+  // word. The authored original (control) keeps full override power.
+  const { compose } = await import("../src/lib/prompts/prompt-composer.ts");
+  const { computeContextBudget } = await import("../src/lib/prompts/context-budget.ts");
+  const { DEFAULT_SETTINGS } = await import("../src/lib/settings/settings-schema.ts");
+  const budget = computeContextBudget({
+    contextWindow: 200000,
+    maxOutput: 200000,
+    targetReply: 512,
+    reasoningReserveMultiplier: 1,
+    exactTokenizer: false,
+  });
+  async function composeFor(userId: string, lineageId: string) {
+    const character = await getCharacterById(userId, lineageId);
+    if (!character) throw new Error(`no character ${lineageId}`);
+    const out = compose({
+      character,
+      persona: null,
+      userName: "Nav",
+      settings: { ...DEFAULT_SETTINGS, preferCardPrompts: true, systemPrompt: "ZZ_OPERATOR_POLICY" },
+      lorebooks: [],
+      history: [{ id: "m0", role: "user", content: "Hi." } as never],
+      summary: "",
+      budget,
+      cardOverridesTrusted: !(await isImported(userId, lineageId)),
+    });
+    return { system: out.messages[0]?.content ?? "", last: out.messages.at(-1)?.content ?? "" };
+  }
+  const copy = await composeFor(USER_A, clonedA!.lineageId);
+  check("S1 composer: the operator prompt survives a copied card", copy.system.includes("ZZ_OPERATOR_POLICY"));
+  check(
+    "S1 composer: the copy's system_prompt is a labeled character block",
+    copy.system.includes("Public Seraphina's directives") && copy.system.includes("ZZ_INJECTED_POLICY"),
+  );
+  check("S1 composer: the copy's PHI does not take the final word", !copy.last.includes("ZZ_INJECTED_PHI"), copy.last);
+  const own = await composeFor(ADMIN, adminLineage);
+  check(
+    "S1 composer control: an authored card's system_prompt replaces the operator slot",
+    own.system.includes("ZZ_INJECTED_POLICY") && !own.system.includes("ZZ_OPERATOR_POLICY") && !own.system.includes("'s directives"),
+  );
+  check("S1 composer control: an authored card's PHI takes the final word", own.last.includes("ZZ_INJECTED_PHI"), own.last);
 
   // --- unpublish: archived → gone from the catalog; deep-link clone refused -----
   // The lineage-scoped `unpublishCharacter` died with the F6 route split — the

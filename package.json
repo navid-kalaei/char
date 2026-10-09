@@ -145,7 +145,7 @@
     "test:persona-publish": "node scripts/persona-publish-tests.mjs",
     "test:community-social": "node scripts/community-social-tests.mjs",
     "test:chat-publish": "node scripts/chat-publish-tests.mjs",
-    "test:chat-fork": "node scripts/chat-fork-tests.mjs",
+    "test:chat-fork": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/chat-fork-tests.mjs",
     "test:character-publish": "node scripts/character-publish-tests.mjs",
     "test:character-remix": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/character-remix-tests.mjs",
     "test:community-images": "node scripts/community-images-tests.mjs",
