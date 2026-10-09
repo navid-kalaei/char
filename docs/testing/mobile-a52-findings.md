@@ -1688,3 +1688,48 @@ styles forced on: all five surfaces probe as `drawer-popup` with a grab bar;
 at 1280px the studio dropdown and the peek card are unchanged.
 **Not checked:** the swipe gesture on each (needs the A52) and the
 no-autofocus path (the test browser is a mouse device).
+
+---
+
+## M-23 — My characters: "Your casts" shows failed casts first, not the newest
+
+**Status:** fixed 2026-10-09
+
+**Report.** On the characters page, the casts at the top are not newest
+first. It seems to show the failed casts, which is wrong.
+
+**Verified.** Yes, and not phone-only: desktop has the same order. The
+"Your casts" preview on `/characters` shows 3 casts. `pickShelfIdeas`
+(`src/lib/characters/idea-shelf.ts`) deliberately moved any idea with a
+stalled or building member ahead of the rest. A stalled draft never clears
+itself, so an old failure stays pinned above everything newer. In the
+owner's dev data, 7 older ideas with a stalled draft outranked all five casts
+made today. The QA account showed the same thing: "lighthouse keeper"
+(1 stalled) sat above the newer "tidal-marsh ranger".
+
+**Root cause.** The ranking was a design choice from birth-at-ready ("an
+in-flight build has no other face on the page"). It treated *stalled* the
+same as *building*. A stalled cast is not work in progress; it is a failure
+waiting for a retry, and it can wait for months. The preview also contradicted
+its own "See all" link: `/ideas` opens newest-first.
+
+**Fix.** The preview is now the first 3 casts in `listIdeas`' order (newest
+first), the same order `/ideas` opens in. A stalled cast still says
+"N stalled" in red on its card and is one tap away under "See all".
+`idea-shelf.test.ts` now pins newest-first, with the old ranking as the
+failing case. The page comment and `ui-url-inventory.md` were updated to
+match.
+
+**Siblings.** None. No other list in `src/` sorts by a status or failure
+flag.
+
+**Left alone.** Building-first. A build is started from the cast page, and
+the user stays there while it writes, so a new build is the newest idea and
+leads the preview anyway. The exception is "＋ more" on an older idea: that
+build only shows under "See all".
+
+**Checked.** Typecheck, lint, `idea-shelf.test.ts` (3). Screenshots at 412px
+and 1280px on the QA account: tidal-marsh (newest) first, lighthouse
+(stalled) second.
+**Not checked:** the owner's account in the browser. Its order was checked
+with SQL only.

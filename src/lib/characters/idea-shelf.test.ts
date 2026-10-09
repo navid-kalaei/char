@@ -28,7 +28,7 @@ describe("pickShelfIdeas", () => {
     expect(out.total).toBe(2);
   });
 
-  it("puts building and stalled casts first, keeping newest-first within each group", () => {
+  it("keeps newest-first: a stalled or building cast does not jump the queue (M-23)", () => {
     const out = pickShelfIdeas(
       [
         idea("new-ready"),
@@ -38,7 +38,7 @@ describe("pickShelfIdeas", () => {
       ],
       10,
     );
-    expect(refs(out.shown)).toEqual(["stalled", "building", "new-ready", "old-ready"]);
+    expect(refs(out.shown)).toEqual(["new-ready", "stalled", "old-ready", "building"]);
   });
 
   it("caps the slice at 3 by default but counts every cast", () => {
@@ -47,9 +47,4 @@ describe("pickShelfIdeas", () => {
     expect(out.total).toBe(5);
   });
 
-  it("does not reorder the caller's array", () => {
-    const input = [idea("ready"), idea("building", { buildingCount: 1 })];
-    pickShelfIdeas(input);
-    expect(refs(input)).toEqual(["ready", "building"]);
-  });
 });

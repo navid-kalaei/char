@@ -75,8 +75,7 @@ const ARCHIVED_PATH = withParam(CHARACTERS_PATH, "status", "archived");
  * The idea is the shelf — every character remembers the sentence it came from
  * (its lineage root), so this is a group-by, not new state. It used to list
  * every idea as a full row, which grew without bound above the grid it mostly
- * duplicates; now it shows `pickShelfIdeas`' few (the ones that need the user
- * first) and "See all" hands off to /ideas, where the priced ＋ more lives. No
+ * duplicates; now it shows `pickShelfIdeas`' newest few and "See all" hands off to /ideas, where the priced ＋ more lives. No
  * money is spent from this page.
  *
  * The whole card is ONE link to the cast grid — so a stalled cast reads as a
@@ -187,8 +186,7 @@ export default async function CharactersPage(props: {
     // The idea rows: with birth-at-ready the grid holds only FINISHED
     // characters (listCharacters excludes unborn lineages), so an in-flight
     // build's only face here is its idea's card — which is why every idea with
-    // a cast qualifies (not just multi-member ones) and why pickShelfIdeas
-    // ranks building/stalled casts ahead of finished ones.
+    // a cast qualifies (not just multi-member ones).
     listIdeas(userId),
   ]);
   const shelf = pickShelfIdeas(ideas);
