@@ -633,17 +633,40 @@ export async function listCharacters(userId: string): Promise<Character[]> {
     // exclusion; the creator's own reads go through the member table instead.
     unbornLineageIds(userId),
   ]);
-  const chars = await Promise.all(
-    lineages
-      .filter((lin) => !unborn.has(lin.id))
-      .map(async (lin) => {
-        const rec = await cstore.getCard(lin.currentCardId);
-        return rec ? recordToCharacter(rec, lin, archivedIds.has(lin.id)) : null;
-      })
-  );
+  const born = lineages.filter((lin) => !unborn.has(lin.id));
+  const cards = await cstore.getCards(born.map((lin) => lin.currentCardId));
+  const chars = born.map((lin) => {
+    const rec = cards.get(lin.currentCardId);
+    return rec ? recordToCharacter(rec, lin, archivedIds.has(lin.id)) : null;
+  });
   return chars
     .filter((c): c is Character => c !== null)
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * The characters for these lineage ids, in the ORDER given (the paged library
+ * picks and sorts the ids in SQL, mobile M-24). An id that is not the user's,
+ * is tombstoned, or whose card no longer parses is simply absent. Callers pass
+ * born, unarchived ids, so `archived` is false.
+ */
+export async function getCharactersByLineageIds(
+  userId: string,
+  lineageIds: readonly string[],
+): Promise<{ lineageId: string; character: Character }[]> {
+  const lineages = await cstore.listLineagesByIds(userId, lineageIds);
+  const cards = await cstore.getCards(lineages.map((lin) => lin.currentCardId));
+  const byId = new Map(
+    lineages.flatMap((lin) => {
+      const rec = cards.get(lin.currentCardId);
+      const ch = rec ? recordToCharacter(rec, lin, false) : null;
+      return ch ? [[lin.id, ch] as const] : [];
+    }),
+  );
+  return lineageIds.flatMap((lineageId) => {
+    const character = byId.get(lineageId);
+    return character ? [{ lineageId, character }] : [];
+  });
 }
 
 /**

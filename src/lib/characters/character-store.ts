@@ -155,6 +155,28 @@ export async function getCard(cardId: string): Promise<CardRecord | null> {
     : null;
 }
 
+/** Read many card records in ONE query, keyed by cardId (absent ids are simply
+ *  missing). `listCharacters` used to `getCard` each lineage in turn: 2,129
+ *  round trips, ~2 s, for a large library (mobile M-24). */
+export async function getCards(cardIds: readonly string[]): Promise<Map<string, CardRecord>> {
+  if (cardIds.length === 0) return new Map();
+  const rows = await db
+    .select()
+    .from(characterCard)
+    .where(inArray(characterCard.cardId, [...new Set(cardIds)]));
+  return new Map(
+    rows.map((r) => [
+      r.cardId,
+      {
+        cardId: r.cardId,
+        card: r.card as CardRecord["card"],
+        avatarHash: r.avatarHash,
+        createdAt: r.createdAt,
+      },
+    ]),
+  );
+}
+
 // ── Per-user ownership (pointer rows, not copies) ────────────────────────────
 
 export type OwnedSource = "created" | "imported" | "public";
@@ -376,6 +398,23 @@ export async function listLineages(userId: string): Promise<Lineage[]> {
     // every name map at once.
     .where(and(eq(characterLineage.userId, userId), isNull(characterLineage.deletedAt)))
     .orderBy(desc(characterLineage.addedAt));
+  return rows.map(rowToLineage);
+}
+
+/** These of the user's live lineages, in no particular order — the paged
+ *  library's row fetch (mobile M-24). Scoped by userId (rule 6). */
+export async function listLineagesByIds(userId: string, ids: readonly string[]): Promise<Lineage[]> {
+  if (ids.length === 0) return [];
+  const rows = await db
+    .select(lineageCols)
+    .from(characterLineage)
+    .where(
+      and(
+        eq(characterLineage.userId, userId),
+        isNull(characterLineage.deletedAt),
+        inArray(characterLineage.id, [...ids]),
+      ),
+    );
   return rows.map(rowToLineage);
 }
 
