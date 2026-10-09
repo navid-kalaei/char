@@ -1,0 +1,328 @@
+import { and, asc, count, desc, eq, exists, inArray, isNull, not, notExists, sql } from "drizzle-orm";
+import {
+  characterArchive,
+  characterCard,
+  characterLineage,
+  chat,
+  chatArchive,
+  chatDeleted,
+  chatMessage,
+  creatorCastMember,
+  db,
+} from "@/db/index";
+import { buildCharacterPeek } from "@/components/discover/peek-data";
+import { getSession, isActiveAdmin } from "@/lib/auth/current-user";
+import { listPersonas } from "@/lib/personas/personas";
+import { resolveUserName } from "@/lib/prompts/speaker-names";
+import { chatUrl } from "@/lib/app-urls";
+import { avatarPathOrNull, getCharactersByLineageIds } from "@/lib/characters/characters";
+import { originIdeasByLineage } from "@/lib/characters/creator-store";
+import type { LibraryCard } from "@/lib/characters/library-card";
+import type { LibrarySort } from "@/lib/characters/library-sort";
+import { listPublishedSourceIds } from "@/lib/characters/public-library";
+import { livePublishedByLineage } from "@/lib/characters/published-catalog";
+import { avatarProvenanceByLineage } from "@/lib/community/published-characters";
+import { applyTemplating } from "@/lib/prompts/templating";
+import { assertNever } from "@/lib/utils";
+
+type SessionUser = NonNullable<Awaited<ReturnType<typeof getSession>>>["user"];
+
+/** Who is looking — the card's admin controls and publish copy depend on it. */
+export interface LibraryViewer {
+  userId: string;
+  /** `isActiveAdmin` (admin AND 2FA-satisfied), decided by the caller. */
+  isAdmin: boolean;
+  /** `{{user}}` for templating (`resolveUserName`). */
+  userName: string;
+  publisher: { name: string; handle: string | null };
+}
+
+/** The viewer for a resolved session — ONE derivation for the page and the API,
+ *  so page 1 and page 2 can never disagree about admin controls or `{{user}}`. */
+export async function libraryViewerFor(user: SessionUser): Promise<LibraryViewer> {
+  const personaStore = await listPersonas(user.id);
+  const active = personaStore.personas.find((p) => p.id === personaStore.activeId) ?? null;
+  return {
+    userId: user.id,
+    // isActiveAdmin, NOT `role === "admin"` (auth.md §12 rule 4): the raw check
+    // would offer admin powers to an admin who has not satisfied 2FA.
+    isAdmin: isActiveAdmin(user),
+    userName: resolveUserName(active?.name, user.name),
+    publisher: { name: user.name || "You", handle: user.handle ?? null },
+  };
+}
+
+// ── Which lineages the grid lists, and in what order (all in SQL) ────────────
+
+/** Owned, live, born (no draft cast member still writing into it). */
+function liveBornLineages(userId: string) {
+  return and(
+    eq(characterLineage.userId, userId),
+    isNull(characterLineage.deletedAt),
+    notExists(
+      db
+        .select({ one: sql`1` })
+        .from(creatorCastMember)
+        .where(
+          and(
+            eq(creatorCastMember.userId, userId),
+            eq(creatorCastMember.lineageId, characterLineage.id),
+            eq(creatorCastMember.status, "draft"),
+          ),
+        ),
+    ),
+  );
+}
+
+function isArchived(userId: string) {
+  return exists(
+    db
+      .select({ one: sql`1` })
+      .from(characterArchive)
+      .where(and(eq(characterArchive.userId, userId), eq(characterArchive.itemId, characterLineage.id))),
+  );
+}
+
+/** A chat that counts: not deleted, and the user has said something in it. */
+function realChats(userId: string) {
+  return and(
+    eq(chat.userId, userId),
+    notExists(
+      db
+        .select({ one: sql`1` })
+        .from(chatDeleted)
+        .where(and(eq(chatDeleted.userId, userId), eq(chatDeleted.itemId, chat.id))),
+    ),
+    exists(
+      db
+        .select({ one: sql`1` })
+        .from(chatMessage)
+        .where(and(eq(chatMessage.chatId, chat.id), eq(chatMessage.role, "user"))),
+    ),
+  );
+}
+
+const nameKey = sql`lower(${characterCard.card}->>'name')`;
+
+/**
+ * One page of lineage ids in grid order, plus the counts the page header
+ * needs. Newest = added; A–Z = card name; Last chatted = the latest message in
+ * the character's most recent REAL chat, never-chatted last. Ties fall back
+ * to the name, then the id, so a row never moves between pages.
+ */
+async function pageLineageIds(
+  userId: string,
+  sort: LibrarySort,
+  { offset, limit }: { offset: number; limit: number },
+): Promise<{ ids: string[]; total: number; archivedCount: number }> {
+  const listed = and(liveBornLineages(userId), not(isArchived(userId)));
+  const base = db
+    .select({ id: characterLineage.id })
+    .from(characterLineage)
+    .innerJoin(characterCard, eq(characterCard.cardId, characterLineage.currentCardId));
+  let rows: Promise<{ id: string }[]>;
+  switch (sort) {
+    case "newest":
+      rows = base
+        .where(listed)
+        .orderBy(desc(characterLineage.addedAt), nameKey, asc(characterLineage.id))
+        .limit(limit)
+        .offset(offset);
+      break;
+    case "az":
+      rows = base
+        .where(listed)
+        .orderBy(nameKey, desc(characterLineage.addedAt), asc(characterLineage.id))
+        .limit(limit)
+        .offset(offset);
+      break;
+    case "chatted": {
+      const lastChatted = db
+        .select({
+          lineageId: chat.lineageId,
+          at: sql<number>`max(${chatMessage.at})`.as("last_chatted_at"),
+        })
+        .from(chat)
+        .innerJoin(chatMessage, eq(chatMessage.chatId, chat.id))
+        .where(realChats(userId))
+        .groupBy(chat.lineageId)
+        .as("last_chatted");
+      rows = base
+        .leftJoin(lastChatted, eq(lastChatted.lineageId, characterLineage.id))
+        .where(listed)
+        .orderBy(sql`${lastChatted.at} desc nulls last`, nameKey, asc(characterLineage.id))
+        .limit(limit)
+        .offset(offset);
+      break;
+    }
+    default:
+      return assertNever(sort);
+  }
+  const [page, counts] = await Promise.all([
+    rows,
+    db
+      .select({
+        total: sql<number>`count(*) filter (where not ${isArchived(userId)})`.mapWith(Number),
+        archived: sql<number>`count(*) filter (where ${isArchived(userId)})`.mapWith(Number),
+      })
+      .from(characterLineage)
+      .where(liveBornLineages(userId)),
+  ]);
+  return {
+    ids: page.map((r) => r.id),
+    total: counts[0]?.total ?? 0,
+    archivedCount: counts[0]?.archived ?? 0,
+  };
+}
+
+/**
+ * Per lineage: how many real chats it has, and which chat its card resumes —
+ * the newest unarchived real chat, else the newest unarchived one at all (the
+ * `getResumeChatMap` rule, which loaded every chat with every message).
+ */
+async function chatStats(
+  userId: string,
+  lineageIds: string[],
+): Promise<Map<string, { realCount: number; resumeRef: string | null }>> {
+  if (lineageIds.length === 0) return new Map();
+  // A chat's activity is its last message, or its creation when it has none
+  // (`lastActivityAt`).
+  // Subqueries go through the builder, never a raw `sql` string: a one-table
+  // select prints its columns unqualified, so a raw `= ${chat.id}` would bind to
+  // the subquery's own `id`.
+  const lastMessageAt = db
+    .select({ at: sql`max(${chatMessage.at})` })
+    .from(chatMessage)
+    .where(eq(chatMessage.chatId, chat.id));
+  const activity = sql<number>`coalesce((${lastMessageAt}), ${chat.createdAt})`;
+  const rows = await db
+    .select({
+      lineageId: chat.lineageId,
+      shortId: chat.shortId,
+      activity: activity.mapWith(Number),
+      createdAt: chat.createdAt,
+      real: sql<boolean>`${exists(
+        db
+          .select({ one: sql`1` })
+          .from(chatMessage)
+          .where(and(eq(chatMessage.chatId, chat.id), eq(chatMessage.role, "user"))),
+      )}`,
+      archived: sql<boolean>`${exists(
+        db
+          .select({ one: sql`1` })
+          .from(chatArchive)
+          .where(and(eq(chatArchive.userId, userId), eq(chatArchive.itemId, chat.id))),
+      )}`,
+    })
+    .from(chat)
+    .where(
+      and(
+        eq(chat.userId, userId),
+        inArray(chat.lineageId, lineageIds),
+        notExists(
+          db
+            .select({ one: sql`1` })
+            .from(chatDeleted)
+            .where(and(eq(chatDeleted.userId, userId), eq(chatDeleted.itemId, chat.id))),
+        ),
+      ),
+    )
+    .orderBy(desc(activity), desc(chat.createdAt), asc(chat.id));
+  const out = new Map<string, { realCount: number; resumeRef: string | null; anyRef: string | null }>();
+  for (const r of rows) {
+    const s = out.get(r.lineageId) ?? { realCount: 0, resumeRef: null, anyRef: null };
+    if (r.real) s.realCount++;
+    if (!r.archived) {
+      s.anyRef ??= r.shortId;
+      if (r.real) s.resumeRef ??= r.shortId;
+    }
+    out.set(r.lineageId, s);
+  }
+  return new Map(
+    [...out].map(([id, s]) => [id, { realCount: s.realCount, resumeRef: s.resumeRef ?? s.anyRef }]),
+  );
+}
+
+// ── The cards ────────────────────────────────────────────────────────────────
+
+/**
+ * One page of the /characters grid (mobile M-24): sorted, filtered and paged
+ * in SQL, then shaped into wire cards. The server page renders the first page
+ * from this; `GET /api/characters` serves every later one.
+ */
+export async function loadLibraryPage(
+  viewer: LibraryViewer,
+  sort: LibrarySort,
+  { offset, limit }: { offset: number; limit: number },
+): Promise<{ items: LibraryCard[]; total: number; archivedCount: number }> {
+  const { userId, isAdmin, userName, publisher } = viewer;
+  const { ids, total, archivedCount } = await pageLineageIds(userId, sort, { offset, limit });
+  const [rows, stats, live, publishedIds, origins] = await Promise.all([
+    getCharactersByLineageIds(userId, ids),
+    chatStats(userId, ids),
+    // Keyed by lineage uuid; small (one row per live publication).
+    livePublishedByLineage(userId),
+    // Admin curation is gated HERE: non-admins never receive the state, so the
+    // controls can't render for them (and the admin door rejects them anyway).
+    isAdmin ? listPublishedSourceIds(userId) : Promise.resolve(new Set<string>()),
+    originIdeasByLineage(userId, ids),
+  ]);
+  // §10.2 answered up front so the publish flow opens AT the avatar step for an
+  // imported portrait instead of after a refusal.
+  const provenance = await avatarProvenanceByLineage(
+    userId,
+    rows.map(({ lineageId, character: c }) => ({ lineageId, avatarHash: c.avatarHash ?? null })),
+  );
+
+  // `Character.id` is the humane ref; every map above is keyed by lineage id.
+  const items = rows.map(({ lineageId, character: c }): LibraryCard => {
+    const stat = stats.get(lineageId);
+    const href = stat?.resumeRef ? chatUrl(c.id, stat.resumeRef) : chatUrl(c.id);
+    const pub = live.get(lineageId);
+    const origin = origins.get(lineageId) ?? null;
+    const blurb = applyTemplating(c.summary.blurb, c.name, userName);
+    return {
+      characterRef: c.id,
+      name: c.name,
+      href,
+      avatarPath: c.avatarPath,
+      chatCount: stat?.realCount ?? 0,
+      blurb,
+      tags: c.tags,
+      fallbackText:
+        blurb || c.tags.length > 0 ? "" : applyTemplating(c.shortDescription, c.name, userName),
+      peek: buildCharacterPeek(c, userName, { saved: true, href, origin }),
+      actions: {
+        ...(isAdmin
+          ? {
+              publish: {
+                published: publishedIds.has(c.id),
+                ...(pub ? { featured: { publicId: pub.publicId, on: pub.featured } } : {}),
+              },
+              editTags: { tags: c.tags },
+            }
+          : {}),
+        communityPublish: {
+          published: !!pub,
+          url: pub?.url ?? null,
+          nextSeq: (pub?.currentSeq ?? 0) + 1,
+          // Sticky default: the checkbox opens showing the CURRENT opt-in, so a
+          // republish never silently flips it.
+          allowImageGeneration: pub?.allowImageGeneration ?? false,
+          // Unknown (no lineage row) reads as "let the server say".
+          avatarGenerated: provenance.get(lineageId) ?? true,
+          publisher,
+          target: {
+            name: c.name,
+            description: c.description,
+            personality: c.personality ?? "",
+            tags: c.tags,
+            avatarPath: avatarPathOrNull(c),
+            originIdea: applyTemplating(origin?.text, c.name, userName),
+          },
+        },
+      },
+    };
+  });
+  return { items, total, archivedCount };
+}

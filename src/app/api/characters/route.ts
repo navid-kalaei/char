@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import { withUser } from "@/lib/auth/current-user";
+import { z } from "zod";
+import { getSession, withUser } from "@/lib/auth/current-user";
+import { libraryViewerFor, loadLibraryPage } from "@/lib/characters/library-page";
+import { parseLibrarySort } from "@/lib/characters/library-sort";
+import { LIST_PAGE_SIZE } from "@/lib/list-page";
 import { getLineage } from "@/lib/characters/character-store";
 import { publicErrorMessage } from "@/lib/inference/upstream-error";
 import { createCharacterCard } from "@/lib/characters/characters";
@@ -13,6 +17,27 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 const MAX_AVATAR_BYTES = 10 * 1024 * 1024;
+
+const PageQuerySchema = z.object({ offset: z.coerce.number().int().min(0).default(0) });
+
+/** One page of the /characters grid (mobile M-24): `?sort=` (unknown → the
+ *  default, like the page) and `?offset=`. The page renders the first page
+ *  itself; "Show more" reads the rest here. */
+export const GET = withUser(async (req, _ctx, userId) => {
+  const params = new URL(req.url).searchParams;
+  const parsed = PageQuerySchema.safeParse({ offset: params.get("offset") ?? undefined });
+  if (!parsed.success) return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  // withUser has already resolved this session; the viewer needs the whole
+  // user (admin + 2FA state, name, handle), not just the id.
+  const user = (await getSession())?.user;
+  if (!user || user.id !== userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const { items, total } = await loadLibraryPage(
+    await libraryViewerFor(user),
+    parseLibrarySort(params.get("sort")),
+    { offset: parsed.data.offset, limit: LIST_PAGE_SIZE },
+  );
+  return NextResponse.json({ items, total });
+});
 
 /**
  * Create a custom character. Accepts multipart form data:
