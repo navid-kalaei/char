@@ -77,7 +77,8 @@ the larger of the two per-long-chat leaks.
 
 1. ~~**L19** CSAM hash-match/classifier on upload paths — zero code; the one item every legal doc calls the launch blocker. Owner picks the vendor today; the engineering half is one hook in `readValidatedImage`.~~
    ✅ 2026-10-08 `e49eef327` (series `48c1e4a36`…`e5e318916`) — **engineering half done**: `src/lib/images/csam-screen.ts` (PhotoDNA adapter + fake in `csam-provider.ts`, sealed quarantine in `csam-quarantine.ts`), run inside `readValidatedImage` and the card-import path. **Owner half OPEN:** PhotoDNA credential, Cloudflare CSAM Scanning Tool, NCMEC ESP registration — `operations/operator-backlog.md` → "CSAM upload screen". Built and tested against the FAKE provider only; **not yet live-fired** (no credential in any env file). Prod deploys are blocked by `check:env` + `npm run check:photodna` until `PHOTODNA_SUBSCRIPTION_KEY` is set.
-2. **O2** origin lockdown never applied → every Cloudflare control incl. the geo-block is bypassable by direct IP. Also the ONE item with exposure today (staging's Access wall is bypassable). One ufw script.
+2. ~~**O2** origin lockdown never applied → every Cloudflare control incl. the geo-block is bypassable by direct IP. Also the ONE item with exposure today (staging's Access wall is bypassable). One ufw script.~~
+   ✅ 2026-10-08 — Hetzner Cloud Firewall `cloudflare-only` via `scripts/hetzner-firewall.sh` (label `role=web`); verified from outside, see `operations/origin-lockdown.md` Status.
 3. **O1** `.env.production.enc` fails `check:env` (R2 absent is an `E()`) → cutover stops at `deploy.sh` step 2. Every missing key is launch-required anyway (R2, Stripe pk, NOWPayments, restic).
 4. **S5 / L7** public surface not SFW for anonymous visitors (`/t/nsfw`, raw OG tags, no viewer predicate) → payment-processor exposure from the first crawl. Two one-line quick wins today; the viewer predicate before cutover.
 5. ~~**L1** no legal hold → erasure sweep and `banUser` can destroy evidence under preservation duty; the CSAM quarantine path (L19) needs it.~~
@@ -175,7 +176,7 @@ Shorthand used in the §1.1–1.7 tables and below:
 - Fix shape: vendor decision first (PhotoDNA via Cloudflare / Hive / Thorn). Owner call; engineering half is one hook in one function.
 - Verify: new suite with a known-safe fixture + a mocked positive; `npm run test:card-sanitizer` stays green.
 
-**2 · O2 — apply the origin lockdown**
+**2 · ~~O2 — apply the origin lockdown~~** — ✅ 2026-10-08, Hetzner Cloud Firewall (not ufw); details in `operations/origin-lockdown.md` Status.
 - Problem: The host answers HTTP/HTTPS on its public IP directly. Every control that lives at the Cloudflare edge (Access, the UK/US age-verification geo-block, WAF, CSAM scanning once enabled) is bypassed by anyone who knows the IP. Today that means staging's Access login wall is bypassable (the one item in this list with exposure before cutover); after cutover it means the geo-block is decorative. The ufw script to close it has been written in the doc since 2026-08-07 and never run.
 - Doc: `operations/origin-lockdown.md` (the ufw script is at L55-63); `operations/legal-compliance-action-plan.md` A20.
 - Where: the prod host (`5.78.204.241`, `hetzner_ed25519`), not the repo. Then record the date in `origin-lockdown.md` and flip its Status.
@@ -492,7 +493,7 @@ now taken by unrelated migrations — renumber to 0097+ when slices land.
 | # | Item | Evidence |
 |---|------|----------|
 | O1 | **`.env.production.enc` cannot pass `check:env`.** 53 keys, names in plaintext; **absent**: `CHAR_R2_*` (all four), `RESTIC_*`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `NOWPAYMENTS_API_KEY`/`_IPN_SECRET`, `CHAR_PROMPT_TEST_API_KEY`, `CHAR_PROMPT_PLATFORM`/`LANGFUSE_*`. R2 is `E()` under `CHAR_ENV=production` (`scripts/check-env.mjs:460-464`) → `deploy.sh` stops at step 2/8. Staging has R2 + restic + pk. | Docs: `margin-integrity-remaining-work.md` §2, `operator-backlog.md`, `billing-open-gaps.md`, `deployment.md`. |
-| O2 | **Origin lockdown** (ufw to Cloudflare ranges) — no record of application anywhere; `5.78.204.241` answers directly, bypassing Access/geo-block. Open since 2026-08-07. | `origin-lockdown.md` "Status: OPEN"; README ⚠; legal plan A20. Proof curl must run from outside. |
+| O2 | ✅ **CLOSED 2026-10-08** (Hetzner Cloud Firewall, `scripts/hetzner-firewall.sh`). ~~**Origin lockdown** (ufw to Cloudflare ranges) — no record of application anywhere; `5.78.204.241` answers directly, bypassing Access/geo-block. Open since 2026-08-07.~~ | `origin-lockdown.md` Status; README ⚠; legal plan A20. Proof curl must run from outside. |
 | O3 | **`deployment.md:735` nightly cron uses `exec -T app`; the compose service is `char`** → the documented `billing:integrity` cron silently fails. | `docker-compose.prod.yml:76`. Docs: margin-integrity C8, BACKLOG #13. |
 | O4 | **Receipts say "reply to this email" but no Reply-To is set** → refund requests silently dropped (the refund-on-request rule depends on them). | `src/lib/email/send.ts` no `replyTo`; `templates.ts:521,561`; no `EMAIL_REPLY_TO` in `check-env.mjs`/`.env.production.example`. Docs: `operator-backlog.md`, BACKLOG #15. |
 | O5 | `.env.production.example:256` ships `CHAR_TRUST_PROXY_HOPS=1` while `deployment.md` says live is 2 (documented trap, example unchanged). | |
@@ -772,8 +773,8 @@ ten-minute item"; the rest is in order.
 1. **Owner, today:** pick the CSAM vendor (**L19**) and decide the image-launch
    posture that **O1** turns on (fill the R2/Stripe-pk/NOWPayments/restic keys, or
    downgrade the R2 rule behind an explicit off switch). Both set the launch date.
-2. **Engineer, today, under an hour total:** **O2** run the ufw script and flip
-   the doc status; **S5/L7** the two one-liners (`isBrowsableTag` on `/t/[tag]`,
+2. **Engineer, today, under an hour total:** ~~**O2** run the ufw script and flip
+   the doc status~~ ✅ 2026-10-08 (Hetzner Cloud Firewall); **S5/L7** the two one-liners (`isBrowsableTag` on `/t/[tag]`,
    `displayTags()` in OG); **O4** Reply-To; **S1** three `markImported` calls +
    the isolation test.
 3. **S6** flag → moderation queue (one UNION leg per published table, EXPLAINed).

@@ -115,7 +115,7 @@ docs/
 - [postgres-major-upgrade.md](operations/postgres-major-upgrade.md) — the major-version Postgres upgrade procedure
 - [backups.md](operations/backups.md) — one-archive backup + scratch-only restore, verify & cron recipe
 - [cloudflare.md](operations/cloudflare.md) — **the edge in front of prod**: the trusted-proxy hop count, origin lock-down, the geo-block that gates the first public page, the verification recipe
-- [origin-lockdown.md](operations/origin-lockdown.md) — ⚠ **OPEN (2026-08-07)**: the origin IP answers direct connections, bypassing Access/geo-block; the proof curl and the ufw fix (NOT yet applied)
+- [origin-lockdown.md](operations/origin-lockdown.md) — ✅ **CLOSED 2026-10-08**: the origin IP answered direct connections, bypassing Access/geo-block; now a Hetzner Cloud Firewall (`scripts/hetzner-firewall.sh`) admits 80/443 from Cloudflare only. The proof curl + re-verify recipe
 - [staging-smoke-access.md](operations/staging-smoke-access.md) — how agents/scripts drive staging E2E through both walls (the Cloudflare Access service token + the seeded smoke user and minted session)
 - [evals.md](operations/evals.md) — the paid scored eval harness (`npm run eval -- <flow>`): fixtures, judge pin, Langfuse dataset layout, baseline policy, money rules
 - [langfuse-local-dev.md](operations/langfuse-local-dev.md) — run the local self-hosted Langfuse stack for dev (`npm run langfuse:up`), env setup, ports, `test:langfuse`, troubleshooting

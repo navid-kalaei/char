@@ -117,7 +117,7 @@ Every row was read in source. "Expected" is what the reference doc claims.
 | A17 | `explicit` → OG blur | ✅ built | `src/lib/community/og.ts:10,94`; `src/app/og/[kind]/[id]/route.tsx:241,265,269,346` |
 | A18 | Moderation queue actions, audit, ban cascade | ✅ built | `dismiss|remove|ban` (`src/app/api/admin/moderation/actions/route.ts:41,56,110`); each writes `moderation_action` (`removal.ts:470,512,648`); ban tombstones all content and resolves open reports (`removal.ts:640-660`) |
 | A19 | Screen prompts and policy | ✅ as documented | Active `llm_prompt` rows (publish_screen v1, card_screen v1, image_screen v2) are byte-identical to the seeds in `src/lib/prompts/tasks.ts:950,1004,1064`; `{{policy}}` renders the three YAML categories (confirmed in Langfuse trace `f33eca84`, 2026-09-19). Langfuse's prompt registry is **empty**; Langfuse holds traces only |
-| A20 | Origin lock-down | ❌ **open since 2026-08-07** | `docs/operations/origin-lockdown.md`: the origin IP answers direct connections, bypassing Cloudflare Access and any geo-block. Nothing in the repo can prove the geo-block itself is live in production |
+| A20 | Origin lock-down | ✅ **back door closed 2026-10-08** (Hetzner Cloud Firewall; geo-rule verification — `cloudflare.md` task 3 — still open) | `docs/operations/origin-lockdown.md`: the origin IP answers direct connections, bypassing Cloudflare Access and any geo-block. Nothing in the repo can prove the geo-block itself is live in production |
 
 ---
 
@@ -221,7 +221,8 @@ the plan is done when the test passes, not when the code is written.
 
 **T1-7 · Close the origin back door (Owner, ops)**
 - *Why:* every edge control — the UK/US-state geo-block, Access, WAF — is bypassed by
-  connecting to `5.78.204.241` directly; proven live 2026-08-07 and never fixed (A20).
+  connecting to `5.78.204.241` directly; proven live 2026-08-07, **closed 2026-10-08**
+  (Hetzner Cloud Firewall, `scripts/hetzner-firewall.sh`). Remaining: the geo-rule check below.
   Ofcom's position is that a geo-block applied *before* any contact is the best
   available position (C9); a bypassable one is not a geo-block.
 - *What:* apply the ufw fix in `origin-lockdown.md`; then run `cloudflare.md` task 3 to

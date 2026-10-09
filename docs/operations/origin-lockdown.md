@@ -1,7 +1,15 @@
 # Origin lock-down — the open back door at `5.78.204.241`
 
-**Status: OPEN — confirmed live on 2026-08-07.** This documents the finding and
-the fix; nothing has been changed on the server yet. Owns the detail for
+**Status: CLOSED 2026-10-08** (finding confirmed live 2026-08-07). Applied as
+the Hetzner Cloud Firewall `cloudflare-only` (id 11763747) via
+`./scripts/hetzner-firewall.sh`, attached by label `role=web` to
+`char-dev-hil-1` (`5.78.204.241`). Cloudflare ranges fetched
+2026-10-09T01:00Z (15 v4 + 7 v6) — re-run the script when Cloudflare changes
+them. Verified from outside: both back doors (v4 + v6) and the legacy
+SillyTavern nginx on :8080 time out (that standalone SillyTavern and its
+nginx `sillytavern.conf` were then removed by the owner the same day); `char.chat`, `www`, `staging` (→ Access)
+and both Stripe webhook paths answer through Cloudflare; SSH still connects.
+ufw on the host stays inactive (the cloud firewall is the one layer). Owns the detail for
 [`staging-and-cicd-bringup.md`](../archive/cicd/staging-and-cicd-bringup.md) §3.11 and trap #2's
 cousin: the edge is bypassable.
 
@@ -45,6 +53,15 @@ edge-blocking on the excluded paths). This finding is the one check the script
 hands off rather than runs.
 
 ## The fix
+
+**Preferred: the Hetzner Cloud Firewall** — filtered before the host, and a bad
+rule is fixed in the Hetzner console instead of costing SSH.
+`./scripts/hetzner-firewall.sh` builds it from Cloudflare's live ranges
+(`--dry-run` prints the rules first), creates or refreshes the `cloudflare-only`
+firewall, and applies it by label (`role=web`), so every labelled server is
+covered. Re-run it to refresh the ranges. Needs `hcloud` + a project token.
+Then run the verification below. The ufw sketch that follows is the
+host-level alternative.
 
 Firewall inbound **80/443 to Cloudflare's published IP ranges only**
 (https://www.cloudflare.com/ips/). Sketch — verify against the current ranges

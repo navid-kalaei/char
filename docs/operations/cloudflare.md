@@ -189,6 +189,9 @@ usual "test carefully in prod" answer doesn't cover these two.
 
 ## Task 1 — lock the origin to Cloudflare
 
+**Done 2026-10-08** — Hetzner Cloud Firewall via `scripts/hetzner-firewall.sh`;
+see [`origin-lockdown.md`](origin-lockdown.md) Status.
+
 A geo-block at the edge is bypassable by anyone who finds the origin IP and connects
 directly. Before relying on task 2, restrict the origin to Cloudflare:
 
