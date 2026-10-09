@@ -1,5 +1,6 @@
 "use client";
 
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -159,9 +160,15 @@ export function SamplingSection({
           <button
             type="button"
             onClick={() => setShowAdvanced((s) => !s)}
-            className="text-sm text-muted-foreground underline-offset-2 hover:underline"
+            aria-expanded={showAdvanced}
+            className="inline-flex items-center gap-1 text-sm text-muted-foreground underline-offset-2 hover:underline"
           >
-            {showAdvanced ? "▾ Hide advanced" : "▸ Advanced (fine-tune the exact values)"}
+            {showAdvanced ? (
+              <ChevronDown aria-hidden className="h-4 w-4" />
+            ) : (
+              <ChevronRight aria-hidden className="h-4 w-4" />
+            )}
+            {showAdvanced ? "Hide advanced" : "Advanced (fine-tune the exact values)"}
           </button>
 
           {showAdvanced ? (

@@ -8,6 +8,7 @@
 // row at a smaller scale — including the same remembered count — so neither
 // surface may keep a private copy of any of it.
 
+import { ChevronDown } from "lucide-react";
 import { useCallback } from "react";
 import { useLocalStorage } from "usehooks-ts";
 import type { PublicImageModel } from "@/lib/validators";
@@ -94,9 +95,7 @@ export function ImageModelChip({
       className={SETTINGS_CHIP}
     >
       <span className="max-w-[140px] truncate">{model.name}</span>
-      <span aria-hidden className="text-muted-foreground">
-        ▾
-      </span>
+      <ChevronDown aria-hidden className="h-3.5 w-3.5 text-muted-foreground" />
     </button>
   );
 }

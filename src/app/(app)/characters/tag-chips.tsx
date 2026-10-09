@@ -8,7 +8,7 @@
 // tags and Discover's themed rows keep working with no migration.
 
 import { useState } from "react";
-import { X } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
@@ -159,7 +159,8 @@ export function TagChipEditor({
         className="h-auto px-0 text-xs text-primary hover:bg-transparent hover:underline"
         onClick={() => setBrowserOpen(true)}
       >
-        Browse all {ALL_CATALOG_TAGS.length} tags by category ▾
+        Browse all {ALL_CATALOG_TAGS.length} tags by category
+        <ChevronDown aria-hidden className="h-3.5 w-3.5" />
       </Button>
 
       <TagBrowser
