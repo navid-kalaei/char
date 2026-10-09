@@ -57,6 +57,10 @@ async function main() {
     const charlie = await make(USER, "Charlie");
     const archived = await make(USER, "Delta");
     await make(OTHER, "Aardvark");
+    {
+      const { writeCharacterTags } = await import("../src/lib/characters/characters.ts");
+      await writeCharacterTags(USER, charlie.lineageId, "Charlie", ["lighthouse"]);
+    }
     await archiveCharacter(USER, archived.lineageId);
     // alpha gets a real chat (a user turn); charlie only an unanswered opener.
     const alphaChat = await startNewChat(USER, alpha.lineageId, alpha.cardId);
@@ -83,6 +87,17 @@ async function main() {
     check("characters: an opener-only chat is not counted", charlieCard?.chatCount === 0);
     check("characters: card resumes its real chat", alphaCard?.href.endsWith(`/${alphaChat.shortId}`) === true, alphaCard?.href);
     check("characters: non-admin gets no admin controls", chatted.items.every((c) => !c.actions.publish && !c.actions.editTags));
+    // Search (M-26): name, description and tags; every word must match.
+    const find = async (q: string) => names(await loadLibraryPage(viewer, "az", { offset: 0, limit: 10, q }));
+    check("search: by name, case-insensitive", (await find("BRAVO")) === "Bravo");
+    check("search: by description", (await find("test character")) === "alpha,Bravo,Charlie");
+    check("search: every word must match", (await find("alpha test")) === "alpha");
+    check("search: a `%` is literal, not a wildcard", (await find("%")) === "");
+    check("search: never another user's character", (await find("aardvark")) === "");
+    check("search: never an archived one", (await find("delta")) === "");
+    const searched = await loadLibraryPage(viewer, "az", { offset: 0, limit: 10, q: "charlie" });
+    check("search: total counts the matches", searched.total === 1, String(searched.total));
+    check("search: by tag", (await find("lighthouse")) === "Charlie");
     const otherView = await loadLibraryPage({ ...viewer, userId: OTHER }, "newest", { offset: 0, limit: 10 });
     check("characters: the other user sees only theirs", names(otherView) === "Aardvark" && otherView.total === 1);
 

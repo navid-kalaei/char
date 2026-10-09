@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getSession, withUser } from "@/lib/auth/current-user";
 import { libraryViewerFor, loadLibraryPage } from "@/lib/characters/library-page";
 import { parseLibrarySort } from "@/lib/characters/library-sort";
+import { normalizeQuery } from "@/lib/search-terms";
 import { LIST_PAGE_SIZE } from "@/lib/list-page";
 import { getLineage } from "@/lib/characters/character-store";
 import { publicErrorMessage } from "@/lib/inference/upstream-error";
@@ -21,7 +22,7 @@ const MAX_AVATAR_BYTES = 10 * 1024 * 1024;
 const PageQuerySchema = z.object({ offset: z.coerce.number().int().min(0).default(0) });
 
 /** One page of the /characters grid (mobile M-24): `?sort=` (unknown → the
- *  default, like the page) and `?offset=`. The page renders the first page
+ *  default, like the page), `?q=` (search, M-26) and `?offset=`. The page renders the first page
  *  itself; "Show more" reads the rest here. */
 export const GET = withUser(async (req, _ctx, userId) => {
   const params = new URL(req.url).searchParams;
@@ -34,7 +35,8 @@ export const GET = withUser(async (req, _ctx, userId) => {
   const { items, total } = await loadLibraryPage(
     await libraryViewerFor(user),
     parseLibrarySort(params.get("sort")),
-    { offset: parsed.data.offset, limit: LIST_PAGE_SIZE },
+    // Clipped at the boundary (`normalizeQuery`); "" = no search.
+    { offset: parsed.data.offset, limit: LIST_PAGE_SIZE, q: normalizeQuery(params.get("q")) },
   );
   return NextResponse.json({ items, total });
 });

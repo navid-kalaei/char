@@ -23,6 +23,7 @@ import { listPublishedSourceIds } from "@/lib/characters/public-library";
 import { livePublishedByLineage } from "@/lib/characters/published-catalog";
 import { avatarProvenanceByLineage } from "@/lib/community/published-characters";
 import { applyTemplating } from "@/lib/prompts/templating";
+import { escapeLike, searchTerms } from "@/lib/search-terms";
 import { assertNever } from "@/lib/utils";
 
 type SessionUser = NonNullable<Awaited<ReturnType<typeof getSession>>>["user"];
@@ -105,6 +106,21 @@ function realChats(userId: string) {
 const nameKey = sql`lower(${characterCard.card}->>'name')`;
 
 /**
+ * What a library search reads (M-26): what the card SHOWS — the name, the tags
+ * (the lineage override, else the card's) and the description the blurb is
+ * cut from. Each term must appear somewhere (`search-terms.ts`, the rule
+ * /chats and /s use); case-insensitive, `%`/`_` taken literally.
+ */
+function matchesSearch(terms: readonly string[]) {
+  if (terms.length === 0) return undefined;
+  const haystack = sql`concat_ws(' ',
+    ${characterCard.card}->>'name',
+    coalesce(${characterCard.card}->'data'->>'description', ${characterCard.card}->>'description'),
+    coalesce(${characterLineage.tagsOverride}::text, ${characterCard.card}->'data'->>'tags', ${characterCard.card}->>'tags'))`;
+  return and(...terms.map((t) => sql`${haystack} ilike ${`%${escapeLike(t)}%`}`));
+}
+
+/**
  * One page of lineage ids in grid order, plus the counts the page header
  * needs. Newest = added; A–Z = card name; Last chatted = the latest message in
  * the character's most recent REAL chat, never-chatted last. Ties fall back
@@ -113,9 +129,9 @@ const nameKey = sql`lower(${characterCard.card}->>'name')`;
 async function pageLineageIds(
   userId: string,
   sort: LibrarySort,
-  { offset, limit }: { offset: number; limit: number },
+  { offset, limit, terms }: { offset: number; limit: number; terms: readonly string[] },
 ): Promise<{ ids: string[]; total: number; archivedCount: number }> {
-  const listed = and(liveBornLineages(userId), not(isArchived(userId)));
+  const listed = and(liveBornLineages(userId), not(isArchived(userId)), matchesSearch(terms));
   const base = db
     .select({ id: characterLineage.id })
     .from(characterLineage)
@@ -158,20 +174,20 @@ async function pageLineageIds(
     default:
       return assertNever(sort);
   }
-  const [page, counts] = await Promise.all([
+  const [page, totals, archived] = await Promise.all([
     rows,
+    // Same join and predicate as the page, so a search's "N of M" counts matches.
     db
-      .select({
-        total: sql<number>`count(*) filter (where not ${isArchived(userId)})`.mapWith(Number),
-        archived: sql<number>`count(*) filter (where ${isArchived(userId)})`.mapWith(Number),
-      })
+      .select({ n: count() })
       .from(characterLineage)
-      .where(liveBornLineages(userId)),
+      .innerJoin(characterCard, eq(characterCard.cardId, characterLineage.currentCardId))
+      .where(listed),
+    db.select({ n: count() }).from(characterLineage).where(and(liveBornLineages(userId), isArchived(userId))),
   ]);
   return {
     ids: page.map((r) => r.id),
-    total: counts[0]?.total ?? 0,
-    archivedCount: counts[0]?.archived ?? 0,
+    total: totals[0]?.n ?? 0,
+    archivedCount: archived[0]?.n ?? 0,
   };
 }
 
@@ -253,10 +269,14 @@ async function chatStats(
 export async function loadLibraryPage(
   viewer: LibraryViewer,
   sort: LibrarySort,
-  { offset, limit }: { offset: number; limit: number },
+  { offset, limit, q = "" }: { offset: number; limit: number; /** Free-text search (M-26). */ q?: string },
 ): Promise<{ items: LibraryCard[]; total: number; archivedCount: number }> {
   const { userId, isAdmin, userName, publisher } = viewer;
-  const { ids, total, archivedCount } = await pageLineageIds(userId, sort, { offset, limit });
+  const { ids, total, archivedCount } = await pageLineageIds(userId, sort, {
+    offset,
+    limit,
+    terms: searchTerms(q),
+  });
   const [rows, stats, live, publishedIds, origins] = await Promise.all([
     getCharactersByLineageIds(userId, ids),
     chatStats(userId, ids),
