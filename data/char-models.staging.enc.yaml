@@ -80,12 +80,13 @@ catalog:
           # guarantee by turning a two-host outage into a total one, on a model the
           # roster leans on. `npm run check:catalog` recomputes the min across the surviving
           # hosts, so a new short-window host is a failed deploy, not a 502 in prod.
+          # 2026-10-08 NSFW host allowlist (provider-selection.md §6): ToS-OK, non-CN/SG, adult replay clean.
+          # Evidence + per-host numbers: docs/archive/benchmarks/nsfw-host-audit-2026-10-08.md
           providerPrefs:
-            ignore:
-                - together
-                - streamlake
-                - alibaba
-                - venice
+            only:
+                - deepinfra
+                - parasail
+                - cloudflare
           # Real backend COGS (Item 11 seam) = DeepInfra's list rate 2026-08-19 —
           # DeepInfra led the (since-removed) legacy global pin, and its 0%
           # discount means this number cannot move when a promotion lapses (the
@@ -124,42 +125,17 @@ catalog:
         - credential: or-primary
           model: deepseek/deepseek-v4-pro-0813
           priority: 1
-          # `order` is a PREFERENCE here, not an allowlist — allow_fallbacks stays
-          # ON (the default), so all 15 hosts remain reachable. Two facts make that
-          # safe and make it the right shape for the DEFAULT model:
-          #   • EVERY one of the 15 hosts serves >= 1000000, so the declared window
-          #     cannot 502 on any of them. This model needs no window denylist at
-          #     all — the reason the alternates below use closed allowlists simply
-          #     does not arise here. (check:catalog recomputes this min every
-          #     deploy, so a new short-window host fails the build.)
-          #   • A default that can go down is a worse failure than a thin margin.
-          #     A closed two-host pin would make a DeepSeek+Alibaba outage a total
-          #     outage of what every new user talks to.
-          # The cost: 0813's hosts are BIMODAL — DeepSeek first-party at $0.66/$1.98
-          # and Alibaba at $0.58/$1.74, then a wall of twelve hosts at $1.32/$3.96
-          # up to Phala at $1.45/$4.36, with nothing in between. Price is 3x the
-          # PREFERRED host per the house rule, so a turn served off the wall during
-          # an outage of both preferred hosts earns ~1.38x — under the 2x
-          # MARGIN_WARN band, still ABOVE cost. Pricing the wall instead would mean
-          # $4.00/$11.90 (dearer than the 0423 build) on the ~100% of turns that
-          # never touch it. Both preferred hosts measured 100% uptime over 1d on
-          # 2026-08-25.
-          #
-          # KNOW WHAT DOES NOT CATCH THIS: check:catalog compares the price against
-          # the ONE `cost` declared below (or, absent that, the model-level list
-          # price) — it does not enumerate reachable hosts, so a fallback-only
-          # margin dip is INVISIBLE to it and this entry reports a clean 3.03x.
-          # The `negative-margin` per-debit anomaly (billing/wallet.ts applyLedger)
-          # will not fire either, because 1.38x is profitable. What surfaces it is
-          # the DAILY realized-margin sweep (billing/realized-margin-watch.ts),
-          # which reads actual ledger rows and so sees the real served cost. If
-          # that sweep starts flagging this model, the cause is an outage pushing
-          # traffic onto the wall — the fix is to reprice to $4.00/$11.90, not to
-          # widen the preference.
+          # 2026-10-08 NSFW host allowlist (provider-selection.md §6): ToS-OK, non-CN/SG, adult replay clean.
+          # Evidence + per-host numbers: docs/archive/benchmarks/nsfw-host-audit-2026-10-08.md
           providerPrefs:
             order:
-                - baseten/fp4 # re-pinned 2026-09-05 (second pass, chat reasoning OFF): baseten 0.9s TTFT / 4.5s, sail 1.3s / 4.2s, parasail 5.4–6.4s + 1/16 leak. See deepseek-v4-pro-provider-survey-2026-09-05.md addendum 4
-                - sail-research/fp4
+                - wafer
+                - coreweave/fp8
+            only:
+                - wafer
+                - coreweave
+                - parasail
+                - deepinfra
           cost:
             inputPerMillion: 1.32
             outputPerMillion: 3.96
@@ -194,6 +170,15 @@ catalog:
           # ceiling derived from the estimate now decide the host per request, and the
           # nightly host-health sweep quarantines outliers. The previous pin and its
           # measurements are in git history.
+          # 2026-10-08 NSFW host allowlist (provider-selection.md §6): ToS-OK, non-CN/SG, adult replay clean.
+          # Evidence + per-host numbers: docs/archive/benchmarks/nsfw-host-audit-2026-10-08.md
+          providerPrefs:
+            order:
+                - parasail/fp8
+            only:
+                - parasail
+                - deepinfra
+                - wafer
           cost:
             inputPerMillion: 0.13
             outputPerMillion: 0.28
@@ -232,17 +217,23 @@ catalog:
           # measurements are in git history.
           # Short-context hosts denied so the declared contextWindow holds on EVERY
           # host that may serve (check:catalog §11.18b): reka + coreweave serve 262144.
+          # 2026-10-08 NSFW host allowlist (provider-selection.md §6): ToS-OK, non-CN/SG, adult replay clean.
+          # Evidence + per-host numbers: docs/archive/benchmarks/nsfw-host-audit-2026-10-08.md
           providerPrefs:
-            ignore:
-                - reka
-                - coreweave
+            only:
+                - baseten
+                - wafer
+                - parasail
+                - cloudflare
+                - phala
           cost:
             inputPerMillion: 0.14
             outputPerMillion: 0.28
     - id: char-v32
       name: 'DeepSeek: DeepSeek V3.2'
       description: Runs on deepseek/deepseek-v3.2.
-      enabled: true
+      # DISABLED 2026-10-08 (provider-selection.md §6, NSFW): one acceptable host left (deepinfra, ~32 s/turn); phala softened adult replies (4/15 explicit) and every other host is ToS-BLOCK/RISK, CN/SG or already denied.
+      enabled: false
       showToUsers: true
       # 3x the worst PINNED host's list rate (gmicloud $0.29/$0.43).
       price:
@@ -315,6 +306,20 @@ catalog:
           # ceiling derived from the estimate now decide the host per request, and the
           # nightly host-health sweep quarantines outliers. The previous pin and its
           # measurements are in git history.
+          # 2026-10-08 NSFW host allowlist (provider-selection.md §6): ToS-OK, non-CN/SG, adult replay clean.
+          # Evidence + per-host numbers: docs/archive/benchmarks/nsfw-host-audit-2026-10-08.md
+          providerPrefs:
+            only:
+                - inceptron
+                - mistral
+                - wafer
+                - coreweave
+                - deepinfra
+                - baseten
+                - parasail
+                - decart
+                - cloudflare
+                - phala
           cost:
             inputPerMillion: 0.75
             outputPerMillion: 3.15
@@ -409,8 +414,8 @@ catalog:
       showToUsers: true
       # 3x the worst PINNED host's list rate (atlas-cloud/parasail $0.30/$1.20).
       price:
-        inputPerMillion: 0.9
-        outputPerMillion: 3.6
+        inputPerMillion: 1.8
+        outputPerMillion: 7.2
       # 524288, not the 1048576 the model advertises: only 4 of 13 hosts serve
       # beyond 512k and they are the expensive end (SambaNova/GMICloud at 2x,
       # ModelRun at 2.5x). Half the window on the cheap hosts beats the full window
@@ -434,16 +439,20 @@ catalog:
           # measurements are in git history.
           # Short-context hosts denied so the declared contextWindow holds on EVERY
           # host that may serve (check:catalog §11.18b): coreweave serves 262144.
+          # 2026-10-08 NSFW host allowlist (provider-selection.md §6): ToS-OK, non-CN/SG, adult replay clean.
+          # Evidence + per-host numbers: docs/archive/benchmarks/nsfw-host-audit-2026-10-08.md
           providerPrefs:
-            ignore:
-                - coreweave
+            only:
+                - parasail
+                - sambanova
           cost:
-            inputPerMillion: 0.3
-            outputPerMillion: 1.2
+            inputPerMillion: 0.6 # 2026-10-08: sambanova worst slot (2nd of 2 allowlisted hosts)
+            outputPerMillion: 2.4
     - id: char-mimo
       name: 'Xiaomi: MiMo-V2.5'
       description: Runs on xiaomi/mimo-v2.5.
-      enabled: true
+      # DISABLED 2026-10-08 (provider-selection.md §6, NSFW): only CN hosts or ToS-BLOCK hosts (novita) and a ToS-RISK venice remain.
+      enabled: false
       showToUsers: true
       # 3x the worst PINNED host's list rate (both at $0.14/$0.28).
       price:
@@ -490,7 +499,8 @@ catalog:
     - id: char-mimo-pro
       name: 'Xiaomi: MiMo-V2.5-Pro'
       description: Runs on xiaomi/mimo-v2.5-pro.
-      enabled: true
+      # DISABLED 2026-10-08 (provider-selection.md §6, NSFW): only CN hosts, ToS-BLOCK hosts (novita, atlas-cloud) or an unreviewed digitalocean remain.
+      enabled: false
       showToUsers: true
       # 3x the worst PINNED host's list rate (all three at $0.435/$0.87).
       price:
@@ -523,7 +533,8 @@ catalog:
     - id: char-magnum
       name: Magnum v4 72B
       description: Runs on anthracite-org/magnum-v4-72b. Built with Qwen.
-      enabled: true
+      # DISABLED 2026-10-08 (provider-selection.md §6, NSFW): its only host, mancer, reserves 'obscene/lewd' as it determines and trains on content by default.
+      enabled: false
       showToUsers: true
       # 3x Mancer's list rate ($3.00/$5.00) — the most expensive entry in the
       # roster by ~2x, because its single host is. Priced by the same rule as
@@ -581,8 +592,12 @@ catalog:
           # every chat turn 404s ("Filter by Parameters", measured 2026-09-06). One
           # host — nothing to filter — so the parameter check is off; the stop strings
           # still trim client-side, and data_collection, sort and max_price still apply.
+          # 2026-10-08 NSFW host allowlist (provider-selection.md §6): ToS-OK, non-CN/SG, adult replay clean.
+          # Evidence + per-host numbers: docs/archive/benchmarks/nsfw-host-audit-2026-10-08.md
           providerPrefs:
             requireParameters: false
+            only:
+                - aion-labs
     - id: char-aion3
       name: 'AionLabs: Aion-3.0'
       description: Runs on aion-labs/aion-3.0.
@@ -614,8 +629,12 @@ catalog:
           # every chat turn 404s ("Filter by Parameters", measured 2026-09-06). One
           # host — nothing to filter — so the parameter check is off; the stop strings
           # still trim client-side, and data_collection, sort and max_price still apply.
+          # 2026-10-08 NSFW host allowlist (provider-selection.md §6): ToS-OK, non-CN/SG, adult replay clean.
+          # Evidence + per-host numbers: docs/archive/benchmarks/nsfw-host-audit-2026-10-08.md
           providerPrefs:
             requireParameters: false
+            only:
+                - aion-labs
           # Host routing: POLICY (docs/operations/provider-selection.md §4b, 2026-09-06).
           # The hand pin that used to sit here was retired when the routing policy
           # replaced curated `order` lists on every model but the default chat model —
@@ -650,8 +669,12 @@ catalog:
           # every chat turn 404s ("Filter by Parameters", measured 2026-09-06). One
           # host — nothing to filter — so the parameter check is off; the stop strings
           # still trim client-side, and data_collection, sort and max_price still apply.
+          # 2026-10-08 NSFW host allowlist (provider-selection.md §6): ToS-OK, non-CN/SG, adult replay clean.
+          # Evidence + per-host numbers: docs/archive/benchmarks/nsfw-host-audit-2026-10-08.md
           providerPrefs:
             requireParameters: false
+            only:
+                - aion-labs
           # Host routing: POLICY (docs/operations/provider-selection.md §4b, 2026-09-06).
           # The hand pin that used to sit here was retired when the routing policy
           # replaced curated `order` lists on every model but the default chat model —
@@ -682,12 +705,17 @@ catalog:
           # every chat turn 404s ("Filter by Parameters", measured 2026-09-06). One
           # host — nothing to filter — so the parameter check is off; the stop strings
           # still trim client-side, and data_collection, sort and max_price still apply.
+          # 2026-10-08 NSFW host allowlist (provider-selection.md §6): ToS-OK, non-CN/SG, adult replay clean.
+          # Evidence + per-host numbers: docs/archive/benchmarks/nsfw-host-audit-2026-10-08.md
           providerPrefs:
             requireParameters: false
+            only:
+                - aion-labs
     - id: char-saga
       name: 'Sao10K: Llama 3.3 Euryale 70B'
       description: Runs on sao10k/l3.3-euryale-70b. Built with Llama.
-      enabled: true
+      # DISABLED 2026-10-08 (provider-selection.md §6, NSFW): its only host, nextbit, prohibits pornography in its ToS.
+      enabled: false
       showToUsers: true
       price:
         inputPerMillion: 2
@@ -726,6 +754,11 @@ catalog:
         - credential: or-primary
           model: thedrummer/cydonia-24b-v4.1
           priority: 1
+          # 2026-10-08 NSFW host allowlist (provider-selection.md §6): ToS-OK, non-CN/SG, adult replay clean.
+          # Evidence + per-host numbers: docs/archive/benchmarks/nsfw-host-audit-2026-10-08.md
+          providerPrefs:
+            only:
+                - parasail
     - id: char-screen
       name: 'Qwen: Qwen2.5 VL 72B Instruct'
       description: Runs on qwen/qwen2.5-vl-72b-instruct.
@@ -752,6 +785,11 @@ catalog:
         # + image-part; a model swap here is an /admin/prompts repin away.
         - credential: or-primary
           model: qwen/qwen2.5-vl-72b-instruct
+          # 2026-10-08 NSFW host allowlist (provider-selection.md §6): ToS-OK, non-CN/SG, adult replay clean.
+          # Evidence + per-host numbers: docs/archive/benchmarks/nsfw-host-audit-2026-10-08.md
+          providerPrefs:
+            only:
+                - parasail
           cost:
             inputPerMillion: 0.8
             outputPerMillion: 1
@@ -778,6 +816,11 @@ catalog:
           model: mistralai/mistral-small-24b-instruct-2501
           priority: 1
           # Real backend COGS (Item 11 seam) — OpenRouter list price 2026-07-17.
+          # 2026-10-08 NSFW host allowlist (provider-selection.md §6): ToS-OK, non-CN/SG, adult replay clean.
+          # Evidence + per-host numbers: docs/archive/benchmarks/nsfw-host-audit-2026-10-08.md
+          providerPrefs:
+            only:
+                - deepinfra
           cost:
             inputPerMillion: 0.05
             outputPerMillion: 0.08
@@ -828,10 +871,17 @@ catalog:
           # quote marks stripped (0/3 openers intact vs 90/92 on Friendli). A denylist,
           # so every other host stays available; the sweep's durationP90Ms metric is
           # the automatic version of this block.
+          # 2026-10-08 NSFW host allowlist (provider-selection.md §6): ToS-OK, non-CN/SG, adult replay clean.
+          # Evidence + per-host numbers: docs/archive/benchmarks/nsfw-host-audit-2026-10-08.md
           providerPrefs:
-            ignore:
-                - together
-                - digitalocean
+            only:
+                - coreweave
+                - inceptron
+                - parasail
+                - mistral
+                - wafer
+                - baseten
+                - deepinfra
 sops:
     age:
         - enc: |
@@ -844,6 +894,6 @@ sops:
             -----END AGE ENCRYPTED FILE-----
           recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
     encrypted_regex: ^credentials$
-    lastmodified: "2026-10-09T04:45:44Z"
-    mac: ENC[AES256_GCM,data:Gs3qxM7BVVMRqcSAWMNrUPql7SFbB8CpRkoEd2S1pR2HW/KozzIbBkMGXKExE5jJdy02qw5I7R+fhvDxgVtLY8vzlL1zQNT99isKbTkF7BA2Rw7Aj2m1RnqQxp7rocb3w4Tk9lwg/shbzySWFyYwPJIMfY4hP7UhFUVM66lmHHg=,iv:vBcyPlgIXfIYX66aGxo/mS7zHwAdOFz3oHIMyVm6z2Y=,tag:/4dXmaQsS5QZNDuc4+uPtg==,type:str]
+    lastmodified: "2026-10-09T06:05:02Z"
+    mac: ENC[AES256_GCM,data:FR6tOXycUqn7iw3U9N+N33ka0HiLnoCGHAAZE+GgJdUOVFAbXZYOBmvNmU5fL4WHeX/RJfBeFyFutV8m1AYILfSImrhNsPSkvYU1kwec0/LkZtSOk/zV61NsyDxiX4wYnZSBCZsg6YWYhMdDQO/9YgaloGdm9HwNK2US+WHa0aQ=,iv:UXBV2bKa463gdZEC32CIxhmrJHinxYNXpcurkoHFDsY=,tag:fQdGwabRoqLJ8MaF6xEiVw==,type:str]
     version: 3.13.3
