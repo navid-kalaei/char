@@ -3,17 +3,15 @@
 import * as React from "react";
 import { characterEditorUrl } from "@/lib/app-urls";
 import { COPIED_TO_EDIT_KEY } from "@/lib/copied-to-edit";
-import { createPortal } from "react-dom";
-import { useIsClient } from "usehooks-ts";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowRight, Check, Info, X } from "lucide-react";
+import { ArrowRight, Check, Info } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { FadeInImage } from "@/components/fade-in-image";
 import { TagChip } from "@/components/community/tag-chip";
 import { apiSend } from "@/lib/api-client";
-import { useDialogChrome } from "@/lib/hooks/use-dialog-chrome";
+import { Modal } from "@/components/ui/modal";
 import { cn } from "@/lib/utils";
 import { characterCloneApi } from "@/lib/api-urls";
 import { CharacterCloneResponseSchema } from "@/lib/validators";
@@ -64,13 +62,14 @@ interface Props {
  * instead: a glass info circle on cards (matching the ⋯ menu's look) or a
  * labelled button on the hero. The dialog shows the untrimmed description,
  * personality, and scenario, and carries the same CTA so reading never
- * strands the viewer. Portal/Escape/backdrop behavior mirrors ConfirmDialog.
+ * strands the viewer. The shared `Modal`: a bottom sheet on a phone, a
+ * centered card from `sm` (M-22 — it was a hand-rolled centered card at 85vh
+ * on a phone too).
  */
 export function CharacterPeekButton({ peek, label, className }: Props) {
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
   const [copying, setCopying] = React.useState(false);
-  const mounted = useIsClient();
 
   // "Make a copy to edit": fork the public character into the user's library,
   // then open its (private) edit form. The public original is untouched (§6).
@@ -107,7 +106,6 @@ export function CharacterPeekButton({ peek, label, className }: Props) {
   }
 
   const close = React.useCallback(() => setOpen(false), []);
-  const cardRef = useDialogChrome<HTMLDivElement>(open, close);
 
   const show = (e: React.MouseEvent) => {
     // Triggers overlay link-wrapped cards — never let the click fall through
@@ -136,118 +134,76 @@ export function CharacterPeekButton({ peek, label, className }: Props) {
         </IconButton>
       )}
 
-      {mounted && open
-        ? createPortal(
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-label={`${peek.name} — profile`}
-              // stopPropagation: a portal escapes the DOM tree but not the React
-              // tree. Cards render this next to a stretched <Link> into chat, so
-              // a backdrop click that bubbled would start a chat on dismiss.
-              onClick={(e) => {
-                e.stopPropagation();
-                setOpen(false);
-              }}
-              className="fixed inset-0 z-dialog flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs animate-in fade-in duration-150"
-            >
-              <div
-                ref={cardRef}
-                tabIndex={-1}
-                onClick={(e) => e.stopPropagation()}
-                // ph-no-capture: a portal escapes the card's masked block, and
-                // this body is the character's prose (18+ replay invariant).
-                className="ph-no-capture flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border bg-card shadow-2xl animate-in zoom-in-95 duration-150"
-              >
-                <header className="flex items-start gap-4 border-b p-5">
-                  <span className="relative block h-20 w-16 shrink-0 overflow-hidden rounded-lg ring-1 ring-border">
-                    <FadeInImage
-                      src={peek.avatarPath}
-                      alt={peek.name}
-                      className="h-full w-full object-cover object-top"
-                    />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <h2 className="truncate text-lg font-semibold">{peek.name}</h2>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setOpen(false)}
-                    aria-label="Close"
-                    className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </header>
-
-                <div className="flex flex-col gap-4 overflow-y-auto px-5 py-4">
-                  {/* Full tag list lives here (scrollable body), not the fixed
-                      header — this is the "see everything" view behind the ⓘ, so
-                      it shows ALL tags rather than a capped preview. */}
-                  {peek.tags.length || peek.traits.length ? (
-                    <div className="flex flex-wrap gap-1.5">
-                      {/* Tags lead and NAVIGATE (slice 6c); traits follow as
-                          plain chips — they describe this character and there is
-                          no "all the sardonic ones" page to send anyone to. */}
-                      {peek.tags.map((t) => (
-                        <TagChip key={`tag:${t}`} tag={t} />
-                      ))}
-                      {peek.traits.map((c) => (
-                        <span
-                          key={`trait:${c}`}
-                          className="rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary"
-                        >
-                          {c}
-                        </span>
-                      ))}
-                    </div>
-                  ) : null}
-                  <PeekSection title="Description" body={peek.description} />
-                  <PeekSection title="Personality" body={peek.personality} />
-                  <PeekSection title="Scenario" body={peek.scenario} />
-                  {!peek.description.trim() &&
-                  !peek.personality.trim() &&
-                  !peek.scenario.trim() ? (
-                    <p className="text-sm text-muted-foreground">
-                      No description provided.
-                    </p>
-                  ) : null}
-                  {peek.origin ? (
-                    <section>
-                      <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        Original idea
-                      </h3>
-                      <OriginIdeaBlock origin={peek.origin} className="mt-1.5" />
-                    </section>
-                  ) : null}
-                </div>
-
-                <footer className="flex items-center justify-between gap-3 border-t p-4">
-                  {peek.saved ? (
-                    <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
-                      <Check className="h-3.5 w-3.5 text-primary" />
-                      In your library
-                    </span>
-                  ) : (
-                    <span />
-                  )}
-                  <div className="flex items-center gap-2">
-                    {peek.saved ? null : (
-                      <Button variant="outline" disabled={copying} onClick={copyToEdit}>
-                        {copying ? "Copying…" : "Make a copy to edit"}
-                      </Button>
-                    )}
-                    <Link href={peek.href} className={cn(buttonVariants(), "gap-1.5")}>
-                        {peek.saved ? "Continue chatting" : "Start chatting"}
-                        <ArrowRight className="h-4 w-4" />
-                    </Link>
-                  </div>
-                </footer>
-              </div>
-            </div>,
-            document.body
-          )
-        : null}
+      <Modal
+        open={open}
+        onClose={close}
+        title={
+          <span className="flex min-w-0 items-center gap-3">
+            <span className="relative block h-10 w-8 shrink-0 overflow-hidden rounded-md ring-1 ring-border">
+              <FadeInImage src={peek.avatarPath} alt="" className="h-full w-full object-cover object-top" />
+            </span>
+            <span className="truncate">{peek.name}</span>
+          </span>
+        }
+        // ph-no-capture: the body is the character's prose (18+ replay invariant).
+        className="ph-no-capture sm:max-w-lg"
+        footer={
+          <>
+            {peek.saved ? (
+              <span className="mr-auto inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
+                <Check className="h-3.5 w-3.5 text-primary" />
+                In your library
+              </span>
+            ) : (
+              <Button variant="outline" disabled={copying} onClick={copyToEdit}>
+                {copying ? "Copying…" : "Make a copy to edit"}
+              </Button>
+            )}
+            <Link href={peek.href} className={cn(buttonVariants(), "gap-1.5")}>
+              {peek.saved ? "Continue chatting" : "Start chatting"}
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          {/* Full tag list lives here (scrollable body), not the fixed
+              header — this is the "see everything" view behind the ⓘ, so
+              it shows ALL tags rather than a capped preview. */}
+          {peek.tags.length || peek.traits.length ? (
+            <div className="flex flex-wrap gap-1.5">
+              {/* Tags lead and NAVIGATE (slice 6c); traits follow as
+                  plain chips — they describe this character and there is
+                  no "all the sardonic ones" page to send anyone to. */}
+              {peek.tags.map((t) => (
+                <TagChip key={`tag:${t}`} tag={t} />
+              ))}
+              {peek.traits.map((c) => (
+                <span
+                  key={`trait:${c}`}
+                  className="rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary"
+                >
+                  {c}
+                </span>
+              ))}
+            </div>
+          ) : null}
+          <PeekSection title="Description" body={peek.description} />
+          <PeekSection title="Personality" body={peek.personality} />
+          <PeekSection title="Scenario" body={peek.scenario} />
+          {!peek.description.trim() && !peek.personality.trim() && !peek.scenario.trim() ? (
+            <p className="text-sm text-muted-foreground">No description provided.</p>
+          ) : null}
+          {peek.origin ? (
+            <section>
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Original idea
+              </h3>
+              <OriginIdeaBlock origin={peek.origin} className="mt-1.5" />
+            </section>
+          ) : null}
+        </div>
+      </Modal>
     </>
   );
 }

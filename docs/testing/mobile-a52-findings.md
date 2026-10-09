@@ -1636,3 +1636,55 @@ rows and stars measured at 44px), 1280px (card unchanged apart from the
 header).
 **Not checked:** the swipe gesture and the no-autofocus path. The test browser
 is a mouse device, so it reports `pointer: fine`. Both need the A52.
+
+### M-22 sweep — the same flaw elsewhere (fixed 2026-10-09)
+
+Owner: "does other parts of the project have the same problem?" — then
+"first verify your answer and then fix it". Every dialog/popover in `src/`
+that does not go through `ui/modal` or `ui/drawer` was listed, and each
+claim was checked with a 412px screenshot before anything changed.
+
+**Confirmed and fixed — hand-rolled phone sheets (no grab bar, no swipe, no
+focus trap), the shape M-4 fixed everywhere else:**
+- The three studio pills: character picker, sessions list, settings
+  (`studio-character-picker.tsx`, `session-pill.tsx`,
+  `studio-settings-pill.tsx`). Each had its own `max-lg:fixed bottom-0
+  rounded-t-2xl` div. They now share **`studio/pill-menu.tsx`**: the anchored
+  dropdown from `lg`, the app's `BottomSheet` below it. The sheet is a real
+  modal (`useDialogChrome`: focus in/trapped/restored, scroll lock); the
+  dropdown stays a menu that only takes Escape. The session pill passes
+  `escapeLocked` while its rename input or delete confirm is up, the gate it
+  used to hand-roll.
+- The chat's **About** sheet (`chats/[id]/character-sheet.tsx`). Phone →
+  `BottomSheet` with the grab bar over the art; desktop keeps the slot panel.
+  Same `useDialogChrome` / `useEscapeToClose` split as before.
+
+**Confirmed and fixed — a search that raised the keyboard on open** (the
+M-22 flaw):
+- Studio character picker (`requestAnimationFrame(focus)` on open) and the
+  studio "Community characters" browser (`data-autofocus`). Both now focus
+  the search only on a fine pointer, through the app's `useCoarsePointer`
+  hook (the model picker switched to the same hook).
+
+**Confirmed and fixed — a desktop centered card on a phone:**
+- The character peek on My characters (`discover/character-peek.tsx`): a
+  centered card at 85vh with its own portal. It now renders in `Modal`
+  (bottom sheet on a phone, the same centered card from `sm`), portrait +
+  name in the title row, the actions in the footer.
+
+**Claim corrected — left alone:**
+- The Discord invite (`discord-invite-modal.tsx`). The sweep first listed it
+  as "a centered card capped at 85%"; it is a content-height prompt (heading,
+  three bullets, two buttons), the same shape as `ConfirmDialog`, which stays
+  centered on a phone on purpose. It also records HOW it was dismissed
+  (button / backdrop / Escape) for the funnel. Unchanged.
+- `ConfirmDialog`, the full-screen panels (chat gallery, memory, the `/c`
+  route overlay) and the image page's comments rail (own peek/expand drag).
+
+**Checked.** Typecheck, lint, `character-sheet.test.tsx` (its scrim
+assertions now point at the drawer's portaled backdrop), `session-pill`,
+studio + ui suites (123), `test:guards`. Screenshots at 412px with touch
+styles forced on: all five surfaces probe as `drawer-popup` with a grab bar;
+at 1280px the studio dropdown and the peek card are unchanged.
+**Not checked:** the swipe gesture on each (needs the A52) and the
+no-autofocus path (the test browser is a mouse device).

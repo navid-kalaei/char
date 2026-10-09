@@ -1,7 +1,7 @@
 "use client";
 
-// The session pill + its dropdown (history-dropdown pattern: anchored menu on
-// desktop, bottom sheet on mobile, useEscapeToClose — menus never focus-trap).
+// The session pill + its dropdown (`PillMenu`: anchored menu on desktop, a
+// swipeable bottom sheet on mobile).
 // Inline rename (✎ / double-tap → input, ⏎ save, Esc cancel — no dialog);
 // deleting removes the THREAD only, never its images.
 
@@ -12,7 +12,7 @@ import { ChevronDown, Pencil, Trash2 } from "lucide-react";
 import { studioUrl } from "@/lib/app-urls";
 import { apiSend } from "@/lib/api-client";
 import { formatRelativeTime } from "@/lib/relative-time";
-import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
+import { PillMenu } from "@/components/studio/pill-menu";
 import { imagePath } from "@/lib/images/urls";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
@@ -47,7 +47,6 @@ export function SessionPill({
   // The dialog stacks above the open dropdown (dialog-stack: Escape closes the
   // dialog first), and the dropdown's 🗑 stays mounted to take focus back.
   const [confirmingDelete, setConfirmingDelete] = useState<StudioSessionListItem | null>(null);
-  useEscapeToClose(open && editingId === null && confirmingDelete === null, () => setOpen(false));
 
   const title = currentTitle || "New session";
 
@@ -105,16 +104,14 @@ export function SessionPill({
         <span className="truncate">{title}</span>
         <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden />
       </button>
-      {open ? (
-        <>
-          <div className="fixed inset-0 z-40 max-lg:bg-black/60" onClick={() => setOpen(false)} aria-hidden />
-          <div
-            className={cn(
-              "z-50 overflow-hidden bg-card p-1.5 text-sm shadow-lg",
-              "max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:rounded-t-2xl max-lg:border-t max-lg:pb-[max(0.5rem,env(safe-area-inset-bottom))]",
-              "lg:absolute lg:left-0 lg:top-full lg:mt-1 lg:w-80 lg:rounded-xl lg:border",
-            )}
-          >
+      <PillMenu
+        open={open}
+        onClose={() => setOpen(false)}
+        label="Sessions"
+        // Escape belongs to the rename input / the confirm box while they are up.
+        escapeLocked={editingId !== null || confirmingDelete !== null}
+        className="overflow-hidden p-1.5 lg:left-0 lg:w-80"
+      >
             <ul className="max-h-[50dvh] overflow-y-auto">
               {sessions.map((s) => (
                 <li key={s.id} className="group">
@@ -212,9 +209,7 @@ export function SessionPill({
             >
               {busy ? "…" : "+ New session"}
             </button>
-          </div>
-        </>
-      ) : null}
+      </PillMenu>
       <ConfirmDialog
         open={confirmingDelete !== null}
         title="Delete this session?"

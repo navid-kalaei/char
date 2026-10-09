@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Maximize2, X } from "lucide-react";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
 import { IconButton } from "@/components/ui/icon-button";
+import { BottomSheet, DrawerHandle } from "@/components/ui/drawer";
 import { FadeInImage, InitialsArt } from "@/components/fade-in-image";
 import { useDialogChrome } from "@/lib/hooks/use-dialog-chrome";
 import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
@@ -65,40 +66,20 @@ export function CharacterSheet({
   const [lightbox, setLightbox] = React.useState(false);
   const desktop = useMediaQuery(DESKTOP_QUERY);
 
-  // Mobile is a real modal (trap, scroll lock, focus restore); the desktop slot
-  // panel is not — trapping focus there would lock the composer beside it — so
-  // it only takes Escape, the same way the memory and gallery panels do. The
-  // lightbox owns Escape while it is up.
-  const panelRef = useDialogChrome<HTMLElement>(open && !desktop, onClose);
+  // Mobile is a real modal (trap, scroll lock, focus restore) in the app's
+  // swipe-to-dismiss bottom sheet (`ui/drawer`, M-22 — it used to be a
+  // hand-rolled fixed div with no grab bar); the desktop slot panel is not —
+  // trapping focus there would lock the composer beside it — so it only takes
+  // Escape, the same way the memory and gallery panels do. The lightbox owns
+  // Escape while it is up.
+  const panelRef = useDialogChrome<HTMLDivElement>(open && !desktop, onClose);
   useEscapeToClose(open && desktop && !lightbox, onClose);
 
   if (!open) return null;
 
-  return (
+  const label = `${data.name} — character sheet`;
+  const body = (
     <>
-      <div
-        className="fixed inset-0 z-40 bg-black/70 backdrop-blur-xs duration-200 animate-in fade-in lg:hidden"
-        onClick={onClose}
-        aria-hidden
-      />
-      <aside
-        ref={panelRef}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal={desktop ? undefined : true}
-        aria-label={`${data.name} — character sheet`}
-        className={cn(
-          // ph-no-capture: the room's own block already covers this inline
-          // panel, but the aria-labels carry the character's name — keep it
-          // blocked even if the panel is ever portalled again.
-          "ph-no-capture",
-          "flex flex-col overflow-hidden bg-card duration-200 animate-in fade-in",
-          // Mobile: bottom sheet over the scrim.
-          "max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-50 max-lg:max-h-[85dvh] max-lg:rounded-t-2xl max-lg:border-t max-lg:shadow-xl max-lg:slide-in-from-bottom-4",
-          // Desktop: the memory/gallery slot — below the header, no scrim.
-          "lg:absolute lg:inset-y-0 lg:right-0 lg:z-30 lg:w-[340px] lg:border-l lg:shadow-2xl lg:slide-in-from-right-8"
-        )}
-      >
         {/* Art header with the name overlaid. Tapping the image opens the full,
             uncropped art in the lightbox — display-only, no upload/replace UI.
             No crop heuristic here: the art shows WHOLE (object-contain) over a
@@ -215,7 +196,41 @@ export function CharacterSheet({
             Open in editor →
           </Link>
         </footer>
-      </aside>
+    </>
+  );
+
+  return (
+    <>
+      {desktop ? (
+        <aside
+          role="dialog"
+          aria-label={label}
+          // ph-no-capture: the room's own block already covers this inline
+          // panel, but the aria-labels carry the character's name — keep it
+          // blocked even if the panel is ever portalled again.
+          // The memory/gallery slot — below the header, no scrim.
+          className="ph-no-capture absolute inset-y-0 right-0 z-30 flex w-[340px] flex-col overflow-hidden border-l bg-card shadow-2xl duration-200 animate-in fade-in slide-in-from-right-8"
+        >
+          {body}
+        </aside>
+      ) : (
+        <BottomSheet
+          open
+          onClose={onClose}
+          ref={panelRef}
+          tabIndex={-1}
+          aria-label={label}
+          // Focus in/out is useDialogChrome's.
+          initialFocus={false}
+          finalFocus={false}
+          backdropClassName="bg-black/70 backdrop-blur-xs"
+          className="ph-no-capture relative flex max-h-[85dvh] flex-col overflow-hidden rounded-t-2xl border-t bg-card shadow-xl"
+        >
+          {/* Over the art, since the art is the sheet's top edge. */}
+          <DrawerHandle className="absolute left-1/2 top-2 z-10 -translate-x-1/2 bg-white/70" />
+          {body}
+        </BottomSheet>
+      )}
 
       {data.avatarPath ? (
         <ImageLightbox

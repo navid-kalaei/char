@@ -10,7 +10,8 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronDown } from "lucide-react";
 import { IDEA_NEW_PATH, studioUrl } from "@/lib/app-urls";
-import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
+import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
+import { PillMenu } from "@/components/studio/pill-menu";
 import {
   buildCommunitySection,
   buildStudioSections,
@@ -44,7 +45,7 @@ export function StudioCharacterPicker({
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const searchRef = useRef<HTMLInputElement | null>(null);
   const { pick, busyId, error } = useCloneAndGo();
-  useEscapeToClose(open, () => setOpen(false));
+  const coarse = useCoarsePointer();
 
   function toggle() {
     const next = !open;
@@ -52,8 +53,10 @@ export function StudioCharacterPicker({
     if (next) {
       setQuery("");
       setExpanded(new Set());
-      // Auto-focus after the portal-free dropdown paints.
-      requestAnimationFrame(() => searchRef.current?.focus());
+      // Auto-focus after the dropdown paints — with a mouse only: on a phone
+      // the keyboard would rise over half the list before anyone asked to
+      // type (M-22).
+      if (!coarse) requestAnimationFrame(() => searchRef.current?.focus());
     }
   }
 
@@ -88,16 +91,12 @@ export function StudioCharacterPicker({
         <span className="truncate">{current.name}</span>
         <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden />
       </button>
-      {open ? (
-        <>
-          <div className="fixed inset-0 z-40 max-lg:bg-black/60" onClick={() => setOpen(false)} aria-hidden />
-          <div
-            className={cn(
-              "z-50 flex flex-col overflow-hidden bg-card p-1.5 text-sm shadow-lg",
-              "max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:max-h-[80dvh] max-lg:rounded-t-2xl max-lg:border-t max-lg:pb-[max(0.5rem,env(safe-area-inset-bottom))]",
-              "lg:absolute lg:left-0 lg:top-full lg:mt-1 lg:max-h-[70vh] lg:w-80 lg:rounded-xl lg:border",
-            )}
-          >
+      <PillMenu
+        open={open}
+        onClose={() => setOpen(false)}
+        label="Choose character"
+        className="flex flex-col overflow-hidden p-1.5 max-lg:max-h-[80dvh] lg:left-0 lg:max-h-[70vh] lg:w-80"
+      >
             <Input
               ref={searchRef}
               value={query}
@@ -196,9 +195,7 @@ export function StudioCharacterPicker({
             >
               + New character
             </Link>
-          </div>
-        </>
-      ) : null}
+      </PillMenu>
       <StudioCommunityBrowseModal
         open={browse}
         onClose={() => setBrowse(false)}

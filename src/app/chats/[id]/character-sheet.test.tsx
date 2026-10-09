@@ -49,7 +49,8 @@ function viewport(desktop: boolean) {
 }
 
 const sheet = () => screen.getByRole("dialog", { name: "Sander Yeo — character sheet" });
-const scrim = (c: HTMLElement) => c.querySelector("div.fixed.inset-0");
+// The phone sheet's backdrop (`ui/drawer`) is portaled to <body>.
+const scrim = () => document.querySelector('[data-slot="drawer-backdrop"]');
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -63,11 +64,11 @@ describe("CharacterSheet", () => {
   it("desktop: a slot panel — no scrim, not modal, focus stays with the conversation, Escape closes", () => {
     viewport(true);
     const onClose = vi.fn();
-    const { container } = render(<CharacterSheet data={data} open onClose={onClose} />);
+    render(<CharacterSheet data={data} open onClose={onClose} />);
     expect(sheet()).not.toHaveAttribute("aria-modal");
-    expect(sheet()).toHaveClass("lg:absolute", "lg:right-0", "ph-no-capture");
-    // The only fixed layer is the mobile scrim, and it is lg:hidden.
-    expect(scrim(container)).toHaveClass("lg:hidden");
+    expect(sheet()).toHaveClass("absolute", "right-0", "ph-no-capture");
+    // No scrim on desktop: the slot panel sits beside the conversation.
+    expect(scrim()).toBeNull();
     expect(sheet().contains(document.activeElement)).toBe(false);
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -76,10 +77,10 @@ describe("CharacterSheet", () => {
   it("mobile: a modal bottom sheet over a scrim — focus moves in, scrim and Escape close", () => {
     viewport(false);
     const onClose = vi.fn();
-    const { container } = render(<CharacterSheet data={data} open onClose={onClose} />);
+    render(<CharacterSheet data={data} open onClose={onClose} />);
     expect(sheet()).toHaveAttribute("aria-modal", "true");
     expect(sheet().contains(document.activeElement)).toBe(true);
-    const s = scrim(container);
+    const s = scrim();
     expect(s).not.toBeNull();
     if (s) fireEvent.click(s);
     fireEvent.keyDown(document, { key: "Escape" });

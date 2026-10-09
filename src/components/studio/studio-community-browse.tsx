@@ -20,6 +20,7 @@ import { studioUrl } from "@/lib/app-urls";
 import { hasTagKey, popularTags } from "@/lib/community/tags";
 import { tagKey } from "@/lib/community/types";
 import { Modal, MODAL_SEARCH } from "@/components/ui/modal";
+import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
 import { StudioTile } from "@/components/studio/studio-tile";
 import { blurOnEnter, cn } from "@/lib/utils";
 import { communityMeta } from "@/components/studio/studio-finder-rows";
@@ -133,6 +134,7 @@ function BrowseBody({
   const [query, setQuery] = React.useState("");
   const [chip, setChip] = React.useState<string>("all");
   const { pick, busyId, error } = useCloneAndGo();
+  const coarse = useCoarsePointer();
 
   const items = community ?? [];
   const mineCount = items.reduce((n, c) => n + (c.isMine ? 1 : 0), 0);
@@ -172,8 +174,9 @@ function BrowseBody({
             onKeyDown={blurOnEnter}
             autoComplete="off"
             spellCheck={false}
-            // The dialog chrome lands initial focus here (auto-focused search).
-            data-autofocus
+            // The dialog chrome lands initial focus here (auto-focused search)
+            // — with a mouse only; on a phone the keyboard waits for a tap (M-22).
+            data-autofocus={coarse ? undefined : ""}
             className={MODAL_SEARCH}
           />
           <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5">

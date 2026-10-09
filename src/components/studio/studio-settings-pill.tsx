@@ -9,7 +9,7 @@
 import { useState } from "react";
 import { Settings } from "lucide-react";
 import { apiSend } from "@/lib/api-client";
-import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
+import { PillMenu } from "@/components/studio/pill-menu";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
 import { SETTINGS_API } from "@/lib/api-urls";
@@ -33,8 +33,6 @@ export function StudioSettingsPill({
   low: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  useEscapeToClose(open, () => setOpen(false));
-
   function apply(next: { quality?: "standard" | "ultra"; imagesPerTurn?: 1 | 2 | 4 }) {
     const merged = {
       quality: next.quality ?? quality,
@@ -63,16 +61,12 @@ export function StudioSettingsPill({
       >
         <Settings className="h-4 w-4" aria-hidden />
       </button>
-      {open ? (
-        <>
-          <div className="fixed inset-0 z-40 max-lg:bg-black/60" onClick={() => setOpen(false)} aria-hidden />
-          <div
-            className={cn(
-              "z-50 bg-card p-3 text-sm shadow-lg",
-              "max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:rounded-t-2xl max-lg:border-t max-lg:pb-[max(0.5rem,env(safe-area-inset-bottom))]",
-              "lg:absolute lg:right-0 lg:top-full lg:mt-1 lg:w-72 lg:rounded-xl lg:border",
-            )}
-          >
+      <PillMenu
+        open={open}
+        onClose={() => setOpen(false)}
+        label="Studio settings"
+        className="p-3 lg:right-0 lg:w-72"
+      >
             <fieldset>
               <legend className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 Quality
@@ -126,9 +120,7 @@ export function StudioSettingsPill({
                 wallet & top up
               </Link>
             </p>
-          </div>
-        </>
-      ) : null}
+      </PillMenu>
     </div>
   );
 }
