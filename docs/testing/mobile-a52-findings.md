@@ -2238,3 +2238,72 @@ Left as is.
 - The A52 itself.
 - Observed, not investigated: the QA account's Astrid session shows tiles
   stuck at "taking longer than usual…".
+
+---
+
+## M-30 — "Create …" buttons are too big on a phone
+
+**Status:** fixed 2026-10-09
+
+**Report.** Many pages have a "create something" button, and on a phone most
+of them aren't mobile-friendly: they look too big. Owner's rule for the fix:
+use shadcn/Tailwind's own size scale, never hand-picked sizes.
+
+**Verified** at 412px with touch styles on. Every list page's header carried
+a full `default`-size filled primary button beside the title, the heaviest
+thing on the screen:
+- "+ New lore book" (139×40), "+ New persona" (131×40), `/ideas`' "New
+  idea" (107×44) and `/s`' "Publish yours".
+- The 40px ones are also under the 44pt touch minimum.
+- `/ideas`' button opens the same page as the tab bar's centre "+"; `/characters`
+  already hid its copy below `lg` for that reason.
+- Seven buttons used a typed "+" character, not an icon (convention: lucide
+  icons, never text glyphs).
+
+**Best practice.** On a phone, a list page's create action is a "+" icon in
+the top bar: Apple's nav-bar Add button (Contacts, Notes), Material 3's
+top-app-bar action. A labelled filled button beside a large title is a
+desktop pattern.
+
+**Fix.**
+- `button.tsx` gains shadcn's `icon-lg` size: the square of the existing `lg`
+  (`size-11`), next to `icon` (`size-10`). It's derived from the scale, not a
+  new number.
+- `ListPageCreateAction` (`components/list-page-header.tsx`), the ONE create
+  action for a list header. Below `sm`: `buttonVariants({ variant:
+  "outline", size: "icon-lg" })` with a lucide `Plus`, named by
+  `aria-label`. From `sm`: the labelled `default` button with the icon.
+  Used by `/lorebooks` and `/personas`.
+- `/ideas`: "New idea" hidden below `lg`, as on `/characters`.
+- `/s`: "Publish yours" has no icon meaning, so on a phone it keeps its word
+  at the `sm` size; `default` from `sm` up.
+- Every typed "+" is now a lucide `Plus`: the two empty states, "Add entry"
+  (lore book editor), `/characters`' header and empty state, Discover's empty
+  state, and the menu rows "New chat" (chat history), "New session" (studio)
+  and "New persona" (chat persona picker). The tests querying "+ New chat" /
+  "+ New session" now use the real accessible names.
+
+**Left alone.**
+- Empty-state CTAs keep `default` size: a centred call to action in an empty
+  state is the standard.
+- Admin pages (not a phone surface).
+
+**Found on the way (desktop, not fixed).** The studio's session menu
+(`SessionPill`, `lg:left-0 lg:w-80`) runs ~30px past the window's right edge
+at 1280px. That predates this change; it's a D-2 candidate for the owner.
+
+**Checked.**
+- Typecheck, lint, `test:guards`, full vitest (199 files / 1,871).
+- At 412px with touch styles on:
+  - `/lorebooks` and `/personas` show a 44×44 outline "+" centred on the
+    title line;
+  - `/ideas` shows no header button;
+  - `/s` shows "Publish yours" at 36px.
+- At 1280px the labelled buttons measure as before (`default`, h-10) with the
+  lucide icon. The personas empty state and the studio's "New session" menu
+  row render with the icon.
+
+**Not checked.**
+- The A52 itself.
+- The visual-regression baselines need regenerating (x86);
+  `chat-panels.spec.ts` now queries "New chat".
