@@ -1991,3 +1991,102 @@ words and 80 characters.
 
 **Not checked.** The A52 keyboard (Search key, enter-to-blur); the
 owner's 2,146-character account in the browser.
+
+---
+
+## M-27 — Image viewer: a sliver of picture over an empty sheet
+
+**Status:** fixed 2026-10-09
+
+**Report.** From the studio home I tapped a character and got a strange
+sheet-like page: only the character's image, cut short, a Publish button and
+"made with Lustify". It made no sense.
+
+**Verified.** Yes. Two things combined:
+- **What was tapped.** It wasn't a character. It was a photo in the studio
+  home's "Recent work" row, which opens the private image viewer
+  (`/images/<ref>`). Character tiles open the studio room. Community tiles
+  copy the character, then open the room.
+- **What it showed.** The viewer's details sheet opened already dragged up
+  (72% of the screen). The picture was a ~220px strip at the top. Under it
+  were "made with Photo Real (Lustify) $0.03", Publish, and an empty area
+  saying "Comments appear here once the image is published." Reproduced at
+  412×790 (the A52's visible height with Chrome's bars).
+
+**Root cause.**
+1. `LightboxRail` saved the sheet's position in `sessionStorage` for the
+   whole session, under one key shared by `/i/<id>` and `/images/<ref>`. It
+   was meant to keep the sheet up while you swipe between images (each image
+   is a new page, so the sheet remounts). But it also came back on any later
+   image opened from anywhere: drag it up once, and every image for the rest
+   of the session opened as a sliver.
+2. On an unpublished image the sheet could be dragged up even though there
+   is nothing to drag up to. Its only extra content is the empty "Comments
+   appear here…" line. The handle's label even said "Expand comments".
+
+**Best practice.** Google Photos and Apple Photos open every picture with its
+details closed; the details stay open only while you swipe within the
+viewer. Material 3 says a drag handle should only be shown on a sheet that
+can actually be dragged.
+
+**Fix.**
+- "Up" now carries ONLY across a swipe. `LightboxArt` fires `LIGHTBOX_PAGE`
+  (with the target URL) just before it pages. The rail records its position
+  for that path in module state, and the new page takes it on mount
+  (matched with `usePathname()`; `window.location` can still hold the old
+  path at that moment). Every other open, and a reload, starts at peek.
+  `sessionStorage` is no longer used.
+- `LightboxRail` takes `expandable`. The private viewer passes
+  `expandable={Boolean(published)}`: an unpublished or persona image's sheet
+  has no handle (a spacer keeps the layout), and dragging or tapping does
+  nothing. A published image, and every `/i/<id>` image, expands as before.
+- Desktop (`lg`+) is unchanged: the static rail never used the position.
+
+**Defect caught in the browser: the React Compiler miscompiled the first
+version.** It reassigned the module variable inline in the effect
+(`const c = carried; carried = null; c.pos`). The compiler treats a module
+variable as immutable and folded `c` into `carried`. The emitted code read
+`carried.pos` after nulling it: first the carry was silently lost, then the
+page crashed with "Cannot read properties of null (reading 'pos')". Vitest
+doesn't run the compiler, so the unit tests passed throughout. Fix: the
+variable is read and written only inside two plain module functions
+(`carry`, `takeCarried`), which the compiler doesn't compile.
+**Rule: never reassign a module-level `let` inside a component or hook body,
+effect callbacks included; wrap it in a plain function.**
+
+**Siblings.**
+- Other client modules with a module `let` (`top-up-sheet.tsx`,
+  `turnstile.tsx`, `generation-activity.ts`, `dialog-stack.ts`) assign it
+  only inside plain functions. Not affected.
+- No other component persists UI position in `sessionStorage` (`grep`).
+
+**Left alone.**
+- The studio home's "Recent work" photos opening the viewer: tapping a
+  thumbnail to open a full-screen viewer is the standard pattern (Photos,
+  Midjourney).
+- The peek sheet covers the lower ~37% of the picture (cover-cropped
+  full-bleed art). That is the hi-fi 2a design M-15 kept, and the picture
+  reads fine at 360, 412 and 915 tall.
+
+**Checked.**
+- Typecheck, lint, `test:guards`, community vitest (12 files / 80).
+- `lightbox-rail.test.tsx` has 4 new cases: a fresh open is peek after a
+  drag-up (this fails on the old code); a swipe carries "up" only to its
+  target page, which uses it once; a swipe whose page never mounts carries
+  nothing to another image; a non-expandable sheet has no handle and a tap
+  leaves it at peek.
+- Browser at 412×790 with touch styles on and a stale `sessionStorage`
+  "up" planted:
+  - Studio → Recent work tile opens at peek with no handle; a tap leaves
+    it there.
+  - `/i/<id>` (published): handle present, expands. The swipe path (the
+    event + `router.replace`, exactly what a landed swipe runs) arrives at
+    the next image still up, twice in a row. Reopening that image from the
+    gallery is peek.
+- 360×640 and 1280px screenshots. Desktop is unchanged.
+
+**Not checked.**
+- A real finger swipe: synthetic pointer events don't drive Embla, so the
+  swipe was simulated through the code path it triggers.
+- The A52 itself.
+- The visual-regression baselines need regenerating (x86).
