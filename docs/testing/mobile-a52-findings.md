@@ -2154,3 +2154,87 @@ standard pages, which use `<Page>`/`<PageTitle>`.
   the class list only).
 - The A52 itself.
 - The visual-regression baselines need regenerating (x86).
+
+---
+
+## M-29 — Image viewer: "Open in Studio" doesn't go back to where the image was made
+
+**Status:** fixed 2026-10-09 (option 2 of the owner's question)
+
+**Report.** Tapping a Recent work image in the studio: should the image pop up,
+or should it go straight to the studio? Asked for best practice first, then:
+"only do option 2". Option 2: the viewer's "Open in Studio" goes to the exact
+session that made the image, with the image selected.
+
+**Best practice (the answer given).** Show the image first. Tapping a thumbnail
+opens the image in Google Photos, Apple Photos, Midjourney, Leonardo and
+ChatGPT's library, each with a way back to where it was made (Jakob's law). A
+redirect serves only "keep working", and skips looking at it, publishing,
+downloading and setting it as the avatar. So the viewer stays, and its
+"Open in Studio" has to land exactly where the image came from, so that
+"view, then continue" costs one tap. The other two options are not done: the
+pop-up over the studio home (1) and a name on each tile (3).
+
+**Verified.** The viewer's "Open in Studio" (and "Reuse this prompt in
+Studio →") went to `studioUrl(characterRef)`. That resumes the character's
+ACTIVE session, not the one that made the image, and the canvas showed the
+newest image, not this one. The link already existed in the data:
+`studio_turn.image_ids` lists the images each turn made.
+
+**Fix.**
+- `findStudioSessionForImage` (`lib/studio/sessions.ts`): the session whose
+  turn holds the image's id. Both tables are scoped by `userId`. It is null
+  for a non-studio image (chat, portrait, creator) and for a deleted session
+  (its turns cascade).
+- `/images/<ref>`: for a Studio image, "Open in Studio" goes to
+  `/studio/<character>/<session>?image=<ref>`, and "Reuse this prompt"
+  goes to that session too. Anything else keeps the character's studio.
+- The studio room reads `?image=` (`STUDIO_IMAGE_PARAM`, in `app-urls.ts`)
+  once: the canvas opens on that image, and it counts as a deliberate pick,
+  so a new delivery doesn't move the canvas away from it. The param is
+  stripped with `?prompt=`/`?topup=` in the same single `replaceState`. An
+  unknown ref is harmless (the canvas shows the newest).
+- On a phone the canvas is the lightbox, so the room just opens in the right
+  session and thread. It doesn't pop a second viewer over the one you just
+  came from.
+
+**Query.** Rule 14 (EXPLAIN): `db:explain` at 200k `studio_turn` rows gives
+an Index Scan on `studio_turn_user_idx`, then filters that one user's turns
+with `image_ids @> [id]` (0.08 ms). Rule 15 (run once): against the dev
+data, the right session for 2 studio images, null for a non-studio image,
+and null for another user.
+ponytail: per-user filter, add a GIN index on `image_ids` if one user's turn
+count ever makes it slow.
+
+**Siblings.** The public `/i/<id>` page's Studio door is for every viewer
+(it copies the character via `/start`), so it has no owner session to go to.
+Left as is.
+
+**Checked.**
+- Typecheck, lint, `test:guards`, `test:community-urls`, studio vitest
+  (16 files / 120).
+- `test:studio` has 3 new checks, all passing:
+  - the viewer of a Studio image links to
+    `/studio/<char>/<session>?image=<ref>`;
+  - another user's viewer for that image is a 404;
+  - after the session is deleted, the link falls back to the character's
+    studio.
+- Browser, 1280px, QA account: I opened the character's OTHER session first,
+  so the active session was not the one that made the image. From an older
+  image (3 newer ones exist), "Open in Studio" landed in the image's own
+  session, not the active one. `?image=` was stripped, and the canvas
+  showed that image (same `/img/<hash>`), not the newest.
+- Browser, 412px: it lands in the same session, and `?image=` is stripped.
+
+**Not checked / open.**
+- `test:studio` ends with 196 passed and 7 failed. All 7 are in the queue
+  runner, the render sweeper and the free first-turn grant (turns stay
+  `queued`, the sweeper polls 0), which this change doesn't touch. They
+  failed the same way on two runs. A clean-HEAD baseline couldn't be taken
+  without swapping files under the running dev server; a worktree can't boot
+  Next with a symlinked `node_modules`. Suspected cause, unproven: the :3000
+  dev server's own runner sharing the database. Owner to decide whether to
+  run the baseline.
+- The A52 itself.
+- Observed, not investigated: the QA account's Astrid session shows tiles
+  stuck at "taking longer than usual…".
