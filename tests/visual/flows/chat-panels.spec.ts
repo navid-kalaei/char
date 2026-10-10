@@ -15,7 +15,7 @@
 // | memory           | the same                               | a click on the visible Memory door: the drawer with its Remember / Set scene row |
 // | context          | the same                               | ⋯ "Chat menu" → "Context…" (the hint-line readout is hidden below sm) |
 // | context-failed   | the same                               | every POST /api/tokens/context aborted in the browser from page load, then ⋯ → "Context…" → "Couldn’t load…" + Retry |
-// | history          | the same                               | a click on the "Chat history — current: …" trigger; the menu ends in "+ New chat" (never clicked) |
+// | history          | the same                               | a click on the "Chat history — current: …" trigger; the menu ends in "New chat" (never clicked) |
 // | art-header       | a funded flow user's chat              | below lg only (the art header is lg:hidden): a user-set scene (PATCH …/memory/scene) puts the scene chip on the title line where it fits (tablet) |
 // | image-mode       | the same                               | a click on the composer's ✨: the bar flips, the wand derives the prompt for real (fake inference) |
 // | image-result     | the same                               | Generate, for real (fake image), 3 images (char.image.count=3 via addInitScript): the result grid; at lg+ the filmstrip reads ✨ · 2 thumbs · +1 |
@@ -147,7 +147,7 @@ test.describe(FLOW, () => {
 
       await test.step("history", async () => {
         await page.getByTestId("history-dropdown-trigger").filter({ visible: true }).click();
-        await expect(page.getByRole("menuitem", { name: "+ New chat" })).toBeVisible();
+        await expect(page.getByRole("menuitem", { name: "New chat" })).toBeVisible();
         await cam.shot("history");
         await page.keyboard.press("Escape");
         await expect(page.getByRole("menu")).toHaveCount(0);

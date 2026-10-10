@@ -1,6 +1,6 @@
 // The session pill's grammar: inline rename with NO dialog (Enter saves via
 // PATCH, Esc cancels clean), delete that promises the thread-only rule in its
-// in-app confirm (never window.confirm), keeping a failure in that dialog, and + New session routing to the fresh session's URL.
+// in-app confirm (never window.confirm), keeping a failure in that dialog, and New session routing to the fresh session's URL.
 
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -135,11 +135,11 @@ describe("SessionPill", () => {
     expect(apiSend).toHaveBeenCalledTimes(2);
   });
 
-  it("+ New session POSTs and routes to the fresh session's URL", async () => {
+  it("New session POSTs and routes to the fresh session's URL", async () => {
     apiSend.mockResolvedValueOnce({ session: { id: "fresh2345abc" } });
     pill();
     open();
-    fireEvent.click(screen.getByRole("button", { name: /\+ new session/i }));
+    fireEvent.click(screen.getByRole("button", { name: "New session" }));
     await waitFor(() =>
       expect(apiSend).toHaveBeenCalledWith(
         "POST",
@@ -165,14 +165,14 @@ describe("SessionPill", () => {
     expect(onChanged).toHaveBeenCalled();
   });
 
-  it("a failed + New session shows its reason and stays open for a retry", async () => {
+  it("a failed New session shows its reason and stays open for a retry", async () => {
     apiSend.mockRejectedValueOnce(new Error("Studio is paused"));
     pill();
     open();
-    fireEvent.click(screen.getByRole("button", { name: /\+ new session/i }));
+    fireEvent.click(screen.getByRole("button", { name: "New session" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Studio is paused");
     expect(push).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: /\+ new session/i })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "New session" })).toBeEnabled();
   });
 
 });

@@ -8,7 +8,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ChevronDown, Pencil, Trash2 } from "lucide-react";
+import { ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
 import { studioUrl } from "@/lib/app-urls";
 import { apiSend } from "@/lib/api-client";
 import { formatRelativeTime } from "@/lib/relative-time";
@@ -205,9 +205,14 @@ export function SessionPill({
               type="button"
               onClick={() => void create.run()}
               disabled={busy}
-              className="flex min-h-11 w-full items-center rounded-lg px-2.5 py-2 text-left text-primary hover:bg-accent/50 disabled:opacity-50 lg:min-h-0"
+              className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-primary hover:bg-accent/50 disabled:opacity-50 lg:min-h-0"
             >
-              {busy ? "…" : "+ New session"}
+              {busy ? "…" : (
+                <>
+                  <Plus className="size-4" aria-hidden />
+                  New session
+                </>
+              )}
             </button>
       </PillMenu>
       <ConfirmDialog

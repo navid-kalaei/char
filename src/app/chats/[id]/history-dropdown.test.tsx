@@ -63,8 +63,8 @@ describe("the split history chip", () => {
     renderChip();
     openHistory();
     expect(screen.getByText("Older one")).toBeTruthy();
-    // The dropdown keeps its own "+ New chat" row as the secondary door.
-    expect(screen.getByRole("menuitem", { name: "+ New chat" })).toBeTruthy();
+    // The dropdown keeps its own "New chat" row as the secondary door.
+    expect(screen.getByRole("menuitem", { name: "New chat" })).toBeTruthy();
     expect(apiSend).not.toHaveBeenCalled();
   });
 
@@ -95,7 +95,7 @@ describe("the split history chip", () => {
     apiSend.mockResolvedValue({ chat: { id: "rowref" } });
     renderChip();
     openHistory();
-    fireEvent.click(screen.getByRole("menuitem", { name: "+ New chat" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "New chat" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith(chatUrl("chr1", "rowref")));
   });
 
@@ -125,10 +125,10 @@ describe("the split history chip", () => {
     apiSend.mockRejectedValueOnce(new Error("nope")).mockResolvedValueOnce({ chat: { id: "r2" } });
     renderChip();
     openHistory();
-    fireEvent.click(screen.getByRole("menuitem", { name: "+ New chat" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "New chat" }));
     await screen.findByRole("alert");
     expect(screen.getByRole("menu")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("menuitem", { name: "+ New chat" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "New chat" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith(chatUrl("chr1", "r2")));
   });
 });

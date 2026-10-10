@@ -476,7 +476,10 @@ export default async function Home(
             {userId ? (
               <div className="flex items-center justify-center gap-3">
                 <Link href={CHARACTERS_PATH} className={buttonVariants()}>Go to my characters</Link>
-                <Link href={IDEA_NEW_PATH} className={buttonVariants({ variant: "outline" })}>+ Create a character</Link>
+                <Link href={IDEA_NEW_PATH} className={cn(buttonVariants({ variant: "outline" }), "gap-2")}>
+                  <Plus className="size-4" aria-hidden />
+                  Create a character
+                </Link>
               </div>
             ) : (
               <div className="flex items-center justify-center gap-3">

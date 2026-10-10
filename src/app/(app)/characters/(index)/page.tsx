@@ -1,7 +1,7 @@
 import { Page, PageTitle } from "@/components/page";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Archive, ArrowRight } from "lucide-react";
+import { Archive, ArrowRight, Plus } from "lucide-react";
 import { accountDisplayName, getSession } from "@/lib/auth/current-user";
 import { listCharacters } from "@/lib/characters/characters";
 import { libraryViewerFor, loadLibraryPage } from "@/lib/characters/library-page";
@@ -177,7 +177,10 @@ export default async function CharactersPage(props: {
           {/* Desktop only: below lg the tab bar's centre "+" is the create door
               (as on Discover), and beside the title it squeezed the summary
               into four short lines on a phone. */}
-          <Link href={IDEA_NEW_PATH} className={cn(buttonVariants({ size: "sm" }), "hidden lg:inline-flex")}>+ Create a character</Link>
+          <Link href={IDEA_NEW_PATH} className={cn(buttonVariants({ size: "sm" }), "hidden gap-2 lg:inline-flex")}>
+            <Plus className="size-4" aria-hidden />
+            Create a character
+          </Link>
         </div>
       </header>
 
@@ -188,7 +191,10 @@ export default async function CharactersPage(props: {
             from Discover.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3">
-            <Link href={IDEA_NEW_PATH} className={buttonVariants()}>+ Create a character</Link>
+            <Link href={IDEA_NEW_PATH} className={cn(buttonVariants(), "gap-2")}>
+              <Plus className="size-4" aria-hidden />
+              Create a character
+            </Link>
             <Link href={CHAT_IMPORT_PATH} className={buttonVariants({ variant: "outline" })}>Import a card</Link>
             <Link href="/" className={buttonVariants({ variant: "ghost" })}>Browse Discover</Link>
           </div>

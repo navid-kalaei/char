@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, UserCog } from "lucide-react";
+import { Check, Plus, UserCog } from "lucide-react";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { IconButton, iconButtonClass } from "@/components/ui/icon-button";
@@ -162,7 +162,8 @@ export function PersonaPicker({
           </DropdownMenuItem>
         ) : null}
         <DropdownMenuLinkItem render={<Link href="/personas/new" />} className="text-primary">
-          + New persona
+          <Plus className="size-4" aria-hidden />
+          New persona
         </DropdownMenuLinkItem>
         {error ? (
           <p className="px-2.5 pb-1 text-xs text-destructive" role="alert">

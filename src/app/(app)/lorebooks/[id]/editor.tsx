@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { Plus } from "lucide-react";
 import { apiSend } from "@/lib/api-client";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { Button } from "@/components/ui/button";
@@ -179,8 +180,13 @@ function AddEntryButton({ bookId }: { bookId: string }) {
   // A failed add is a line under the button, which stays the retry (rule 13).
   return (
     <div className="flex flex-col items-end gap-1">
-      <Button onClick={() => add.run()} disabled={add.busy}>
-        {add.busy ? "Adding…" : "+ Add entry"}
+      <Button onClick={() => add.run()} disabled={add.busy} className="gap-2">
+        {add.busy ? "Adding…" : (
+          <>
+            <Plus className="size-4" aria-hidden />
+            Add entry
+          </>
+        )}
       </Button>
       {add.error ? (
         <p role="alert" className="text-xs text-destructive">

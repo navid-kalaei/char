@@ -181,7 +181,12 @@ export function HistoryDropdown({
             closeOnClick={false}
             onClick={() => void newChat()}
           >
-            {busy ? "…" : "+ New chat"}
+            {busy ? "…" : (
+              <>
+                <Plus className="size-4" aria-hidden />
+                New chat
+              </>
+            )}
           </DropdownMenuItem>
           {failed ? (
             <p role="alert" className="px-2.5 py-1.5 text-xs text-destructive">
