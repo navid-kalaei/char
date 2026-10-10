@@ -10,7 +10,7 @@ import { useState } from "react";
 import { Settings } from "lucide-react";
 import { apiSend } from "@/lib/api-client";
 import { PillMenu } from "@/components/studio/pill-menu";
-import { cn } from "@/lib/utils";
+import { cn, TOUCH_ICON } from "@/lib/utils";
 import Link from "next/link";
 import { SETTINGS_API } from "@/lib/api-urls";
 
@@ -56,7 +56,10 @@ export function StudioSettingsPill({
         aria-label="Studio settings"
         className={cn(
           "flex min-h-9 min-w-9 items-center justify-center rounded-lg border bg-card p-2 transition-colors hover:bg-accent pointer-coarse:min-h-11 pointer-coarse:min-w-11",
-          low && "border-warning/60 text-warning",
+          // Phone app bar (M-28): a plain icon like ← and the chat door beside
+          // it, 20px on touch; the amber tint still speaks for a low balance.
+          `max-lg:border-transparent max-lg:bg-transparent max-lg:text-muted-foreground max-lg:hover:text-foreground ${TOUCH_ICON}`,
+          low && "border-warning/60 text-warning max-lg:text-warning",
         )}
       >
         <Settings className="h-4 w-4" aria-hidden />

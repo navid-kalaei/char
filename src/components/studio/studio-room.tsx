@@ -15,6 +15,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRight, MessagesSquare } from "lucide-react";
 import { apiSend } from "@/lib/api-client";
 import { chatUrl } from "@/lib/app-urls";
+import { cn, TOUCH_ICON } from "@/lib/utils";
+import { iconButtonClass } from "@/components/ui/icon-button";
 import { StudioCanvas } from "@/components/studio/studio-canvas";
 import { StudioThread } from "@/components/studio/studio-thread";
 import { StudioComposer } from "@/components/studio/studio-composer";
@@ -163,9 +165,13 @@ export function StudioRoom(props: StudioRoomData) {
     <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:w-[350px] lg:flex-none lg:border-l">
       {/* 5a rail header: identity row (avatar + name ▾ over the mono session
           caption, ⚙ at the end), then the full-width chat door. min-w-0 so a
-          long name/title truncates instead of overflowing the rail. */}
-      <div className="flex flex-none flex-col gap-2.5 border-b p-3">
-        <div className="flex items-center gap-2">
+          long name/title truncates instead of overflowing the rail.
+          Phone (M-28): ONE app-bar row — ← · avatar beside the two-line title
+          (name ▾ / session ▾) · chat door · ⚙, every icon the same plain 44px
+          button, all centred on one line (Material top app bar / HIG nav bar).
+          It was two rows plus a full-width button: 146px, three alignments. */}
+      <div className="flex flex-none flex-col gap-2.5 border-b p-3 max-lg:px-1 max-lg:py-2">
+        <div className="flex items-center gap-2 max-lg:gap-1">
           {/* The canvas (and its ←) is desktop-only — mobile keeps ← here. */}
           <button
             type="button"
@@ -174,19 +180,25 @@ export function StudioRoom(props: StudioRoomData) {
               else router.push("/");
             }}
             aria-label="Back"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground pointer-coarse:h-11 pointer-coarse:w-11 lg:hidden"
+            className={cn(iconButtonClass("header"), "lg:hidden")}
           >
             {/* 20px, the chat room's back arrow (M-20). */}
             <ArrowLeft className="h-5 w-5" aria-hidden />
           </button>
-          <div className="flex min-w-0 flex-1 flex-col">
+          {/* eslint-disable-next-line @next/next/no-img-element -- authorizing route */}
+          <img
+            src={character.avatarPath}
+            alt=""
+            className="h-10 w-10 flex-none rounded-full border object-cover object-top lg:hidden"
+          />
+          <div className="flex min-w-0 flex-1 flex-col max-lg:pl-1.5">
             <StudioCharacterPicker
               bare
               current={{ name: character.name, avatarPath: character.avatarPath }}
               characters={props.pickerCharacters}
               community={props.communityCharacters}
             />
-            <div className="min-w-0 pl-[46px]">
+            <div className="min-w-0 lg:pl-[46px]">
               <SessionPill
                 bare
                 characterRef={character.ref}
@@ -200,6 +212,15 @@ export function StudioRoom(props: StudioRoomData) {
               />
             </div>
           </div>
+          {/* Surface switch on a phone: the chat room's header reaches images
+              with an icon; this is its mirror. */}
+          <Link
+            href={chatUrl(character.ref)}
+            aria-label="Continue chat"
+            className={cn(iconButtonClass("header"), TOUCH_ICON, "lg:hidden")}
+          >
+            <MessagesSquare className="h-4 w-4" aria-hidden />
+          </Link>
           <StudioSettingsPill
             quality={quality}
             imagesPerTurn={imagesPerTurn}
@@ -214,7 +235,7 @@ export function StudioRoom(props: StudioRoomData) {
             character's active chat, the /chat door. */}
         <Link
           href={chatUrl(character.ref)}
-          className="flex min-h-9 items-center justify-center gap-1.5 rounded-lg border bg-card text-sm font-medium transition-colors hover:bg-accent pointer-coarse:min-h-11"
+          className="flex min-h-9 items-center justify-center gap-1.5 rounded-lg border bg-card text-sm font-medium transition-colors hover:bg-accent pointer-coarse:min-h-11 max-lg:hidden"
         >
           <MessagesSquare className="h-4 w-4 text-muted-foreground" aria-hidden />
           Continue chat

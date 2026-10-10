@@ -75,7 +75,9 @@ export function StudioCharacterPicker({
         className={cn(
           "flex max-w-full min-w-0 items-center gap-2 font-semibold transition-colors",
           bare
-            ? "min-h-11 gap-2.5 text-sm hover:text-foreground"
+            ? // Phone (M-28): one line of the app bar's two-line title; the
+              // room draws the avatar beside BOTH lines, so it's hidden here.
+              "min-h-6 gap-2.5 text-sm hover:text-foreground lg:min-h-11"
             : "min-h-9 rounded-lg border bg-card px-2.5 py-1.5 text-[13px] hover:bg-accent pointer-coarse:min-h-11",
         )}
       >
@@ -85,7 +87,7 @@ export function StudioCharacterPicker({
           alt=""
           className={cn(
             "flex-none border object-cover object-top",
-            bare ? "h-11 w-9 rounded-lg" : "h-6 w-6 rounded-full",
+            bare ? "h-11 w-9 rounded-lg max-lg:hidden" : "h-6 w-6 rounded-full",
           )}
         />
         <span className="truncate">{current.name}</span>
