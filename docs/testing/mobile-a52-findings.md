@@ -2090,3 +2090,67 @@ effect callbacks included; wrap it in a plain function.**
   swipe was simulated through the code path it triggers.
 - The A52 itself.
 - The visual-regression baselines need regenerating (x86).
+
+---
+
+## M-28 — Studio: the header is messy, out of order and misaligned
+
+**Status:** fixed 2026-10-09 — owner chose "icon in the bar"
+
+**Report.** The studio page's header is a mess: everything seems out of
+order and misaligned. It isn't mobile-friendly and it's hard to understand.
+
+**Verified** at 412px with touch styles on (`/studio/<ref>/<session>`):
+- **Three alignments in one row.** ← (y 24–68) and ⚙ were centred on the
+  two-line title block, but the avatar (a 36×44 portrait rectangle) sat only
+  beside the name line (y 12–56). "New session ▾" was indented 46px under
+  the name, so the avatar, name and caption never lined up.
+- **Two button styles.** ← was a plain icon; ⚙ was a bordered card box.
+- **Tall.** Identity row + a full-width "Continue chat →" button = 146px,
+  18% of the visible screen, before the image strip.
+- Two stacked dropdowns (character ▾ over session ▾) with no clear
+  hierarchy.
+
+**Desktop.** The same markup is the 350px right rail there (design 5a),
+where it reads fine. Desktop is left unchanged.
+
+**Best practice.** Material 3's top app bar and Apple's navigation bar use
+ONE row: a leading back icon, the title (a subtitle may sit under it), and a
+few trailing action icons of one style, all centred on the same line. The
+app's chat room header already works this way (M-20), and reaches images
+with an icon.
+
+**Fix (phone, below `lg`).** One 65px app-bar row:
+← · round 40px avatar beside BOTH title lines · name ▾ over session ▾ ·
+💬 Continue chat · ⚙.
+- ←, 💬 and ⚙ are the same plain icon button (`iconButtonClass("header")`,
+  44px with 20px glyphs on touch); all centres at y=32.
+- "Continue chat" became the 💬 icon (`aria-label="Continue chat"`), the
+  mirror of the chat room's images icon (owner's choice). The labelled
+  full-width button stays on desktop.
+- ⚙ drops its border and fill on a phone; a low balance still tints it amber
+  (the studio's only money signal).
+- The character picker's own avatar is hidden on a phone (the row draws the
+  avatar beside both lines); its trigger and the session trigger are each
+  24px-tall lines of the title.
+- Header height 146px → 65px.
+
+**Siblings.** None. The other phone headers are the chat room's art header
+(already one row, M-20), the image pages' scrim (✕ + counter), and
+standard pages, which use `<Page>`/`<PageTitle>`.
+
+**Checked.**
+- Typecheck, lint, `test:guards`, studio vitest (13 files / 100).
+- 412×790 and 360×640 (touch styles on): one 65px row, every control centred
+  at y=32, ← / 💬 / ⚙ all 44×44.
+- 320×640 with a long name and a long session title: both truncate with
+  their chevrons in view.
+- The character menu still opens as the bottom sheet.
+- 1280px: the rail measures exactly as before (same boxes, labelled
+  "Continue chat").
+
+**Not checked.**
+- The amber low-balance ⚙ on a phone (needs a near-empty wallet; checked in
+  the class list only).
+- The A52 itself.
+- The visual-regression baselines need regenerating (x86).
