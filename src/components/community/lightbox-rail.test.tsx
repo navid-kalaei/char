@@ -4,14 +4,19 @@
 
 import { fireEvent, render, screen } from "@testing-library/react";
 import { createPortal } from "react-dom";
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { LightboxRail } from "./lightbox-rail";
+import { LIGHTBOX_PAGE } from "./lightbox-touch";
+
+let pathname = "/images/a";
+vi.mock("next/navigation", () => ({ usePathname: () => pathname }));
 
 const touch = (y: number) => ({ touches: [{ clientX: 0, clientY: y }], changedTouches: [{ clientX: 0, clientY: y }] });
 
-function rail() {
+function rail(expandable?: boolean) {
   return render(
     <LightboxRail
+      expandable={expandable}
       pinned={
         <div data-testid="pinned">
           byline
@@ -25,9 +30,6 @@ function rail() {
 const handle = () => screen.getByRole("button", { name: /expand comments|collapse details/i });
 
 describe("LightboxRail drag zones", () => {
-  // The rail remembers its position for the session; each case starts at peek.
-  beforeEach(() => sessionStorage.clear());
-
   it("a drag up on the pinned zone expands the rail", () => {
     rail();
     const zone = screen.getByTestId("pinned").parentElement as HTMLElement;
@@ -55,5 +57,51 @@ describe("LightboxRail drag zones", () => {
     fireEvent.click(screen.getByTestId("pinned"));
     expect(handle()).toHaveAccessibleName("Collapse details");
   });
+});
 
+// M-27: a sheet dragged up once reopened up on every later image, from
+// anywhere — a sliver of picture over an empty sheet.
+describe("LightboxRail position", () => {
+  const expand = () => fireEvent.click(screen.getByTestId("pinned"));
+
+  it("a fresh open is peek, even after a sheet was dragged up", () => {
+    const first = rail();
+    expand();
+    expect(handle()).toHaveAccessibleName("Collapse details");
+    first.unmount();
+    rail();
+    expect(handle()).toHaveAccessibleName("Expand comments");
+  });
+
+  it("a swipe carries 'up' to the page it lands on, and only that page", () => {
+    const first = rail();
+    expand();
+    pathname = "/images/a";
+    window.dispatchEvent(new CustomEvent(LIGHTBOX_PAGE, { detail: "/images/b" }));
+    first.unmount();
+    pathname = "/images/b";
+    const second = rail();
+    expect(handle()).toHaveAccessibleName("Collapse details");
+    // Consumed: leaving and opening the same image again starts at peek.
+    second.unmount();
+    rail();
+    expect(handle()).toHaveAccessibleName("Expand comments");
+  });
+
+  it("a swipe whose page never mounts carries nothing elsewhere", () => {
+    const first = rail();
+    expand();
+    window.dispatchEvent(new CustomEvent(LIGHTBOX_PAGE, { detail: "/images/b" }));
+    first.unmount();
+    pathname = "/images/c";
+    rail();
+    expect(handle()).toHaveAccessibleName("Expand comments");
+  });
+
+  it("a non-expandable sheet has no handle and a tap leaves it at peek", () => {
+    rail(false);
+    expect(screen.queryByRole("button", { name: /expand comments|collapse details/i })).toBeNull();
+    expand();
+    expect(screen.getByText("comments").parentElement).toHaveClass("max-lg:hidden");
+  });
 });

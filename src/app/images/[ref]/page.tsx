@@ -275,6 +275,8 @@ export default async function MyImagePage(props: PageProps) {
             own all remaining height (a published image's real thread — the
             same one the public page shows — or the reason there is none yet). */}
         <LightboxRail
+          // Unpublished: up would reveal only the "no comments yet" line.
+          expandable={Boolean(published)}
           pinned={
             <>
               <LightboxFunnelHeader

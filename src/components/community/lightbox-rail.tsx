@@ -8,44 +8,79 @@
 //
 // Two deliberate simplifications, both inside the mock's two drawn states:
 // the sheet snaps between peek/up (drag is a threshold gesture, not a
-// finger-following animation), and the position persists across paging via
-// sessionStorage — paging is a server navigation, so a remount is the normal
-// path, not an edge case.
+// finger-following animation), and "up" survives a SWIPE to the neighbour —
+// paging is a server navigation, so the rail remounts — and nothing else. It
+// used to persist for the whole session (sessionStorage), so a sheet dragged up
+// once reopened up on the next image opened from anywhere: a sliver of picture
+// over an empty sheet (M-27). Every fresh open is peek, like Photos.
+//
+// An image with no comments to show (an unpublished one in the private viewer)
+// is not expandable: up would only reveal empty space.
 
 import * as React from "react";
-import { LIGHTBOX_ART_TAP } from "@/components/community/lightbox-touch";
+import { usePathname } from "next/navigation";
+import { LIGHTBOX_ART_TAP, LIGHTBOX_PAGE } from "@/components/community/lightbox-touch";
 import { cn } from "@/lib/utils";
 
 type SheetPos = "peek" | "up";
-const STORAGE_KEY = "char:lightbox-sheet";
 const DRAG_MIN_PX = 40;
+
+/** The position a swipe carries to the page it lands on (module state: it
+ *  survives the soft navigation, a reload drops it). Consumed only by the page
+ *  the swipe targeted.
+ *  ponytail: a swipe whose page never arrives leaves it set, so opening THAT
+ *  image fresh later opens up — clear it on other navigations if that bites. */
+let carried: { path: string; pos: SheetPos } | null = null;
+
+// Read/write `carried` only through these plain functions, never inline in the
+// component: the React Compiler treats a module variable as immutable and
+// folded `const c = carried; carried = null; c.pos` into `carried.pos` — null.
+function carry(href: string, pos: SheetPos) {
+  carried = { path: new URL(href, window.location.href).pathname, pos };
+}
+function takeCarried(path: string): SheetPos | null {
+  if (carried?.path !== path) return null;
+  const { pos } = carried;
+  carried = null;
+  return pos;
+}
 
 export function LightboxRail({
   pinned,
   comments,
+  expandable = true,
 }: {
   /** The funnel header + byline/reactions zones — always visible. */
   pinned: React.ReactNode;
   /** The fill-layout Comments section — hidden in the mobile peek state. */
   comments: React.ReactNode;
+  /** False → the phone sheet stays at peek: no handle, no drag, no tap-up. */
+  expandable?: boolean;
 }) {
-  // SSR renders peek; the stored position is applied after hydration (a
-  // sessionStorage read during render would mismatch the server HTML).
   const [pos, setPos] = React.useState<SheetPos>("peek");
+  // The RENDERED page's path — `window.location` can still be the old page's
+  // when the new one mounts.
+  const pathname = usePathname();
   React.useEffect(() => {
-    // Closed-set read (rule 4): anything but the literal "up" means peek.
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot post-hydration read; sessionStorage in the initializer would mismatch the server HTML
-    if (sessionStorage.getItem(STORAGE_KEY) === "up") setPos("up");
-  }, []);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot post-mount read of the swipe's carried position; SSR always renders peek
+    if (takeCarried(pathname) === "up" && expandable) setPos("up");
+  }, [expandable, pathname]);
 
-  const move = React.useCallback((p: SheetPos) => {
-    setPos(p);
-    try {
-      sessionStorage.setItem(STORAGE_KEY, p);
-    } catch {
-      // Storage full/blocked: the sheet still moves, it just won't persist.
-    }
-  }, []);
+  React.useEffect(() => {
+    const onPage = (e: Event) => {
+      if (!(e instanceof CustomEvent) || typeof e.detail !== "string") return;
+      carry(e.detail, pos);
+    };
+    window.addEventListener(LIGHTBOX_PAGE, onPage);
+    return () => window.removeEventListener(LIGHTBOX_PAGE, onPage);
+  }, [pos]);
+
+  const move = React.useCallback(
+    (p: SheetPos) => {
+      if (expandable) setPos(p);
+    },
+    [expandable],
+  );
 
   // 2b: tapping the art drops the sheet back to peek.
   React.useEffect(() => {
@@ -98,16 +133,22 @@ export function LightboxRail({
         pos === "up" && "max-lg:h-[72dvh]",
       )}
     >
-      <div
-        className="flex-none cursor-grab touch-none py-2.5 lg:hidden"
-        onClick={() => move(pos === "up" ? "peek" : "up")}
-        onTouchStart={onTouchStart}
-        onTouchEnd={onTouchEnd}
-        role="button"
-        aria-label={pos === "up" ? "Collapse details" : "Expand comments"}
-      >
-        <span className="mx-auto block h-1 w-9 rounded-full bg-border" />
-      </div>
+      {expandable ? (
+        <div
+          className="flex-none cursor-grab touch-none py-2.5 lg:hidden"
+          onClick={() => move(pos === "up" ? "peek" : "up")}
+          onTouchStart={onTouchStart}
+          onTouchEnd={onTouchEnd}
+          role="button"
+          aria-label={pos === "up" ? "Collapse details" : "Expand comments"}
+        >
+          <span className="mx-auto block h-1 w-9 rounded-full bg-border" />
+        </div>
+      ) : (
+        // No handle on a sheet that doesn't move (a handle promises a drag);
+        // the spacer keeps the content where the handle row put it.
+        <div aria-hidden className="h-6 flex-none lg:hidden" />
+      )}
       <div className="flex flex-none flex-col" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
         {pinned}
       </div>

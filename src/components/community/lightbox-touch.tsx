@@ -25,6 +25,9 @@ import { closeLightbox } from "@/components/community/lightbox-close";
 import { Carousel, CarouselContent, CarouselItem, type CarouselApi } from "@/components/ui/carousel";
 
 export const LIGHTBOX_ART_TAP = "char:lightbox-art-tap";
+/** Fired (detail: the target href) just before a swipe pages to a neighbour,
+ *  so the sheet can carry its position across the page's remount. */
+export const LIGHTBOX_PAGE = "char:lightbox-page";
 
 const SWIPE_MIN_PX = 60;
 /** Dominant-axis ratio: a diagonal flick shouldn't both page and dismiss. */
@@ -81,7 +84,9 @@ export function LightboxArt({
       const { slides: now, mid: centre } = latest.current;
       const i = api.selectedScrollSnap();
       const href = i === centre ? null : now[i]?.href;
-      if (href) router.replace(href);
+      if (!href) return;
+      window.dispatchEvent(new CustomEvent(LIGHTBOX_PAGE, { detail: href }));
+      router.replace(href);
     };
     api.on("select", landed);
     return () => {
