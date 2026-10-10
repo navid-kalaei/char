@@ -1,5 +1,7 @@
 import { Page } from "@/components/page";
-import { ListPageHeader } from "@/components/list-page-header";
+import { ListPageCreateAction, ListPageHeader } from "@/components/list-page-header";
+import { Plus } from "lucide-react";
+import { cn } from "@/lib/utils";
 import Link from "next/link";
 import { requireUserId } from "@/lib/auth/current-user";
 import { listPersonas } from "@/lib/personas/personas";
@@ -35,7 +37,7 @@ export default async function PersonasPage() {
           </>
         }
         action={
-          <Link href="/personas/new" className={buttonVariants()}>+ New persona</Link>
+          <ListPageCreateAction href="/personas/new" label="New persona" />
         }
       />
 
@@ -44,7 +46,10 @@ export default async function PersonasPage() {
           <p className="mb-4 text-muted-foreground">
             No personas yet. Create one and it'll be used as your identity in every chat.
           </p>
-          <Link href="/personas/new" className={buttonVariants()}>+ Create your first persona</Link>
+          <Link href="/personas/new" className={cn(buttonVariants(), "gap-2")}>
+            <Plus className="size-4" aria-hidden />
+            Create your first persona
+          </Link>
         </div>
       ) : (
         <ul className="space-y-4">

@@ -1,5 +1,8 @@
 import * as React from "react";
+import Link from "next/link";
+import { Plus } from "lucide-react";
 import { PageTitle } from "@/components/page";
+import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /**
@@ -50,5 +53,29 @@ export function ListPageHeader({
       </div>
       {tabs ? <div className="mt-4 sm:mt-6">{tabs}</div> : null}
     </header>
+  );
+}
+
+/**
+ * A list page's "create" action (M-30). On a phone it is the top bar's "+"
+ * icon button — Apple's nav-bar Add, Material's top-app-bar action — named by
+ * its aria-label; a full labelled primary button beside the title outweighed
+ * the page. From `sm` it is the labelled button.
+ */
+export function ListPageCreateAction({ href, label }: { href: string; label: string }) {
+  return (
+    <>
+      <Link
+        href={href}
+        aria-label={label}
+        className={cn(buttonVariants({ variant: "outline", size: "icon-lg" }), "sm:hidden")}
+      >
+        <Plus className="size-4" aria-hidden />
+      </Link>
+      <Link href={href} className={cn(buttonVariants(), "gap-2 max-sm:hidden")}>
+        <Plus className="size-4" aria-hidden />
+        {label}
+      </Link>
+    </>
   );
 }

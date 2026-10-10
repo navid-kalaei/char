@@ -1,5 +1,7 @@
 import { Page } from "@/components/page";
-import { ListPageHeader } from "@/components/list-page-header";
+import { ListPageCreateAction, ListPageHeader } from "@/components/list-page-header";
+import { Plus } from "lucide-react";
+import { cn } from "@/lib/utils";
 import Link from "next/link";
 import { requireUserId } from "@/lib/auth/current-user";
 import { listLorebookRows } from "@/lib/lorebooks/lorebook-list";
@@ -36,7 +38,7 @@ export default async function LorebooksPage() {
           </>
         }
         action={
-          <Link href="/lorebooks/new" className={buttonVariants()}>+ New lore book</Link>
+          <ListPageCreateAction href="/lorebooks/new" label="New lore book" />
         }
       />
 
@@ -48,7 +50,10 @@ export default async function LorebooksPage() {
             No lore books yet. The easiest way to start is from a character — open one and attach
             lore there. You can also create a standalone book here.
           </p>
-          <Link href="/lorebooks/new" className={buttonVariants()}>+ Create a lore book</Link>
+          <Link href="/lorebooks/new" className={cn(buttonVariants(), "gap-2")}>
+            <Plus className="size-4" aria-hidden />
+            Create a lore book
+          </Link>
         </div>
       ) : (
         <LorebookList first={first} stamp={nowMs()} />

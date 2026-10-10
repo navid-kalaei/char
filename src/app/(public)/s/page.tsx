@@ -27,6 +27,7 @@ import {
 } from "@/lib/timeframe";
 import { firstValue, type RawSearchParams } from "@/lib/url-params";
 import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { ListPageHeader } from "@/components/list-page-header";
 import { PublicShell } from "@/components/public-shell";
 import { StoriesToolbar } from "@/components/community/stories-toolbar";
@@ -197,7 +198,24 @@ export default async function StoriesPage(props: PageProps) {
              "New lore book") — so users learn one place to look. Logged-out
              visitors ride the proxy's /login?next= bounce. */
           action={
-            <Link href={CHATS_PATH} data-attr="stories:publish" className={buttonVariants()}>Publish yours</Link>
+            <>
+              {/* Phone: the `sm` size — no icon says "publish a story", so it
+                  keeps its word, just not at full size beside the title (M-30). */}
+              <Link
+                href={CHATS_PATH}
+                data-attr="stories:publish"
+                className={cn(buttonVariants({ size: "sm" }), "sm:hidden")}
+              >
+                Publish yours
+              </Link>
+              <Link
+                href={CHATS_PATH}
+                data-attr="stories:publish"
+                className={cn(buttonVariants(), "max-sm:hidden")}
+              >
+                Publish yours
+              </Link>
+            </>
           }
         />
 

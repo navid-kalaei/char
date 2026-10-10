@@ -19,6 +19,8 @@ const buttonVariants = cva(
         sm: "h-9 rounded-md px-3",
         lg: "h-11 rounded-md px-8",
         icon: "size-10",
+        // shadcn's `icon-lg`: the square of `lg` — a touch-size icon button.
+        "icon-lg": "size-11",
       },
     },
     defaultVariants: { variant: "default", size: "default" },

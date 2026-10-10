@@ -204,7 +204,9 @@ export function IdeasIndex({
           )
         }
         action={
-          <Link href={IDEA_NEW_PATH} className={cn(buttonVariants({ size: "sm" }), "gap-1.5 pointer-coarse:h-11")}>
+          // Desktop only, as on /characters: below lg the tab bar's centre "+"
+          // opens this same page (M-30).
+          <Link href={IDEA_NEW_PATH} className={cn(buttonVariants({ size: "sm" }), "hidden gap-1.5 lg:inline-flex")}>
             <Plus className="size-4" aria-hidden />
             New idea
           </Link>
