@@ -8,6 +8,7 @@ import { avatarPathOrNull, getCharacterById, type Character } from "@/lib/charac
 import { getPersonaById } from "@/lib/personas/personas";
 import { publicCharacterForLineage } from "@/lib/community/published-images";
 import { readReactions } from "@/lib/community/reactions";
+import { findStudioSessionForImage } from "@/lib/studio/sessions";
 import { parseCommentSort } from "@/lib/community/validators";
 import {
   MY_IMAGES_PATH,
@@ -15,6 +16,7 @@ import {
   characterEditorUrl,
   myImageUrl,
   personaEditorUrl,
+  STUDIO_IMAGE_PARAM,
   studioUrl,
 } from "@/lib/app-urls";
 import { characterUrl, ogImageUrl, publishedImageUrl } from "@/lib/community/urls";
@@ -106,21 +108,36 @@ interface Subject {
  */
 async function resolveSubject(
   userId: string,
-  owned: { characterLineageId: string | null; personaId: string | null },
+  owned: { id: string; characterLineageId: string | null; personaId: string | null },
+  imageRef: string,
   characterRef: string | null,
 ): Promise<Subject> {
   if (owned.characterLineageId) {
-    const character = await getCharacterById(userId, owned.characterLineageId);
+    const lineageId = owned.characterLineageId;
+    const [character, session] = await Promise.all([
+      getCharacterById(userId, lineageId),
+      findStudioSessionForImage(userId, owned.id),
+    ]);
     const ref = character?.id ?? characterRef;
     const name = character?.name || "Your character";
     if (ref) {
+      // M-29: a Studio image goes back to the session that MADE it, with the
+      // image on the canvas — not to whichever session happens to be active.
+      // Anything else (a chat/portrait image, a deleted session) keeps the
+      // character's studio.
+      const madeIn = session?.characterLineageId === lineageId ? session : null;
+      const studioHref = madeIn ? studioUrl(ref, madeIn.shortId) : studioUrl(ref);
       return {
         name,
         avatarUrl: character?.avatarPath ?? null,
         href: characterEditorUrl(ref),
-        primary: { href: studioUrl(ref), label: "Open in Studio", studio: true },
+        primary: {
+          href: madeIn ? withParam(studioHref, STUDIO_IMAGE_PARAM, imageRef) : studioHref,
+          label: "Open in Studio",
+          studio: true,
+        },
         secondary: { href: chatUrl(ref), label: "Chat" },
-        studioHref: studioUrl(ref),
+        studioHref,
         publishableAs: name,
         character,
       };
@@ -179,7 +196,7 @@ export default async function MyImagePage(props: PageProps) {
   const prompt = view ? view.prompt : owned.userPrompt;
   const published = view?.published ?? null;
 
-  const subject = await resolveSubject(userId, owned, view?.characterRef ?? null);
+  const subject = await resolveSubject(userId, owned, ref, view?.characterRef ?? null);
   const pagePath = myImageUrl(ref);
   const commentSort = parseCommentSort(firstValue((await props.searchParams).comments));
   // The publication zone's data: the live reaction state for a published image,

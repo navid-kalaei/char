@@ -49,6 +49,10 @@ export function studioUrl(characterRef?: string, sessionRef?: string): string {
   return sessionRef ? `${base}/${encodeURIComponent(sessionRef)}` : base;
 }
 
+/** `?image=<ref>` on a studio session URL: open the room with that image on the
+ *  canvas (the image viewer's "Open in Studio", M-29). Read once and stripped. */
+export const STUDIO_IMAGE_PARAM = "image";
+
 /** Your characters — the private collection index (was `/library`; §13: an index
  *  must share its members' namespace, and `/characters/<id>` are its children). */
 export const CHARACTERS_PATH = "/characters";

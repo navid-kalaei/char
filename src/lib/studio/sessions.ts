@@ -254,6 +254,33 @@ export async function resolveStudioSession(
   return row ? toSessionRow(row) : null;
 }
 
+/** The session whose turn produced this image (`studio_turn.image_ids` holds
+ *  the image's internal id), while that session still exists — deleting a
+ *  session cascades its turns, so a deleted one is simply not found. Null for
+ *  every non-studio image too (chat, portraits, the form studio). Both tables
+ *  userId-scoped (rule 6). */
+export async function findStudioSessionForImage(
+  userId: string,
+  imageId: string,
+): Promise<{ shortId: string; characterLineageId: string } | null> {
+  const rows = await db
+    .select({
+      shortId: studioSession.shortId,
+      characterLineageId: studioSession.characterLineageId,
+    })
+    .from(studioTurn)
+    .innerJoin(studioSession, eq(studioSession.id, studioTurn.sessionId))
+    .where(
+      and(
+        eq(studioTurn.userId, userId),
+        eq(studioSession.userId, userId),
+        sql`${studioTurn.imageIds} @> ${JSON.stringify([imageId])}::jsonb`,
+      ),
+    )
+    .limit(1);
+  return rows[0] ?? null;
+}
+
 // ── CRUD ─────────────────────────────────────────────────────────────────────
 
 export async function createStudioSession(

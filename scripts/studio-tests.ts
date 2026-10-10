@@ -627,6 +627,22 @@ async function run(): Promise<void> {
     );
   }
 
+  // ── The image viewer's "Open in Studio" → the session that made it (M-29) ─
+  // It used to open the character's ACTIVE session; a Studio image now goes
+  // back to its own session with `?image=` putting it on the canvas.
+  {
+    const imgId = String((img1.image as { id: string }).id);
+    const viewer = await owner.fetch(`/images/${imgId}`);
+    const html = await viewer.text();
+    check(
+      "viewer: Open in Studio links to the image's own session with ?image=",
+      viewer.status === 200 && html.includes(`href="/studio/${charRef}/${session.id}?image=${imgId}"`),
+      `status ${viewer.status}`,
+    );
+    const foreignViewer = await other.fetch(`/images/${imgId}`);
+    check("🔒 another user's viewer for the image is a 404", foreignViewer.status === 404);
+  }
+
   // ── Best-image session thumb (slice 5) ─────────────────────────────────
   console.log("\nBest-image session thumb\n");
   const img1Obj = img1.image as { id: string; url: string };
@@ -1353,6 +1369,15 @@ async function run(): Promise<void> {
     "…but every image SURVIVES in the library",
     imagesAfter.rows[0]?.n === imagesBefore.rows[0]?.n && Number(imagesAfter.rows[0]?.n) > 0,
   );
+  {
+    // M-29: with its session gone, the viewer falls back to the character's studio.
+    const imgId = String((img1.image as { id: string }).id);
+    const html = await (await owner.fetch(`/images/${imgId}`)).text();
+    check(
+      "…and its viewer's Open in Studio falls back to the character's studio",
+      html.includes(`href="/studio/${charRef}"`) && !html.includes(`/studio/${charRef}/${session.id}`),
+    );
+  }
 
   // ── The reaper ─────────────────────────────────────────────────────────────
   console.log("\nReaper\n");

@@ -14,7 +14,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRight, MessagesSquare } from "lucide-react";
 import { apiSend } from "@/lib/api-client";
-import { chatUrl } from "@/lib/app-urls";
+import { chatUrl, STUDIO_IMAGE_PARAM } from "@/lib/app-urls";
 import { cn, TOUCH_ICON } from "@/lib/utils";
 import { iconButtonClass } from "@/components/ui/icon-button";
 import { StudioCanvas } from "@/components/studio/studio-canvas";
@@ -56,8 +56,11 @@ export function StudioRoom(props: StudioRoomData) {
   const [imagesPerTurn, setImagesPerTurn] = useState<number>(props.imagesPerTurn);
 
   // ── canvas selection: null = follow the newest ────────────────────────────
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const userNavigatedRef = useRef(false);
+  // `?image=` (the image viewer's "Open in Studio", M-29) opens on that image
+  // and counts as a deliberate pick, so a delivery doesn't yank it away. An
+  // unknown ref is harmless: the canvas falls back to the newest.
+  const [selectedId, setSelectedId] = useState<string | null>(() => params.get(STUDIO_IMAGE_PARAM));
+  const userNavigatedRef = useRef(selectedId !== null);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [topUpOpen, setTopUpOpen] = useState(false);
   const [mobileViewerId, setMobileViewerId] = useState<string | null>(null);
@@ -66,15 +69,16 @@ export function StudioRoom(props: StudioRoomData) {
   const [composerSeed, setComposerSeed] = useState<string | undefined>(
     () => params.get("prompt") ?? undefined,
   );
-  // Strip the consumed `?prompt=` and `?topup=` from the URL: prompts can be
+  // Strip the consumed `?prompt=`, `?topup=` and `?image=` from the URL: prompts can be
   // explicit, so they must not linger in the address bar or history — and a
   // stripped URL can't re-seed the composer or re-poll the top-up on reload.
   // ONE replace, so two strips can't race and restore each other's param.
   useEffect(() => {
-    if (!params.get("prompt") && !params.get("topup")) return;
+    if (!params.get("prompt") && !params.get("topup") && !params.get(STUDIO_IMAGE_PARAM)) return;
     const rest = new URLSearchParams(params);
     rest.delete("prompt");
     rest.delete("topup");
+    rest.delete(STUDIO_IMAGE_PARAM);
     const qs = rest.toString();
     router.replace(window.location.pathname + (qs ? `?${qs}` : ""), { scroll: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot on mount
