@@ -23,10 +23,10 @@
 // | stories-time-empty | /s?sort=viewed                 | Published → "Past 24 hours": the one story is 48 h older than the display clock → "No stories in that time range." |
 // | stories-search     | /s?sort=viewed&time=day        | Published → "Past month", then the story's title words + Enter → &q= |
 // | stories-no-match   | /s?sort=viewed&time=month&q=…  | a search for a word no story holds + Enter |
-// | characters-chatted | /characters (rich)             | a click on the "Last chatted" chip (a link: a soft navigation) → ?sort=chatted |
+// | characters-chatted | /characters (rich)             | a click on the "Last chatted" chip (a button: replaceState) → ?sort=chatted |
 // | characters-az      | /characters?sort=chatted       | a click on the "A–Z" chip → ?sort=az |
-// | ideas-opened       | /ideas (rich)                  | Sort → "Recently opened" → ?sort=opened (replaceState) |
-// | ideas-cast         | /ideas?sort=opened             | Sort → "Biggest cast" → ?sort=cast |
+// | ideas-opened       | /ideas (rich)                  | a click on the "Recently opened" chip → ?sort=opened (replaceState) |
+// | ideas-cast         | /ideas?sort=opened             | a click on the "Biggest cast" chip → ?sort=cast |
 //
 // Nothing here writes: every state runs on the persistent visual-rich fixture
 // READ-ONLY. The chats and ideas lists arrange rows they already hold; /s and
@@ -144,29 +144,20 @@ const STATES: ReadonlyArray<{ state: string; path: string; drive: (page: Page) =
       await searchStories(page, NO_MATCH);
     },
   },
+  // Both tabs of the My characters section sort with the same pressed-chip
+  // group (buttons + replaceState), so one driver covers all four states.
   ...(
     [
       ["characters-chatted", CHARACTERS_PATH, "Last chatted", "chatted"],
       ["characters-az", `${CHARACTERS_PATH}?sort=chatted`, "A–Z", "az"],
+      ["ideas-opened", creatorIdeasUrl(), "Recently opened", "opened"],
+      ["ideas-cast", `${creatorIdeasUrl()}?sort=opened`, "Biggest cast", "cast"],
     ] as const
   ).map(([state, path, name, sort]) => ({
     state,
     path,
     drive: async (page: Page) => {
-      await page.getByRole("link", { name, exact: true }).click();
-      await expect(page).toHaveURL(new RegExp(`\\?sort=${sort}$`));
-    },
-  })),
-  ...(
-    [
-      ["ideas-opened", creatorIdeasUrl(), "opened"],
-      ["ideas-cast", `${creatorIdeasUrl()}?sort=opened`, "cast"],
-    ] as const
-  ).map(([state, path, sort]) => ({
-    state,
-    path,
-    drive: async (page: Page) => {
-      await select(page, "ideas:sort").selectOption(sort);
+      await page.getByRole("button", { name, exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`\\?sort=${sort}$`));
     },
   })),

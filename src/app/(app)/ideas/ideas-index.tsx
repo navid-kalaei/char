@@ -21,13 +21,14 @@ import {
   type CreatorIdeaWire,
 } from "@/lib/characters/creator-schema";
 import { cn, TOUCH_ZONE } from "@/lib/utils";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { filterChipClass } from "@/components/community/filter-chip";
 import { ListPageHeader } from "@/components/list-page-header";
+import { MyCharactersTabs } from "@/components/my-characters-tabs";
 import {
   SearchClearIcon,
   SearchField,
   ToolbarRow,
-  ToolbarSelect,
   searchClearClass,
 } from "@/components/list-toolbar";
 import {
@@ -187,18 +188,10 @@ export function IdeasIndex({
           total == null ? (
             "Every sentence you’ve typed."
           ) : narrowed ? (
-            <>
-              {shown.length} of {total} {noun(total)}
-              {" · "}
-              <button
-                type="button"
-                onClick={() => setQ("")}
-                data-attr="ideas:clear-search-summary"
-                className="text-foreground/80 underline-offset-4 hover:underline"
-              >
-                Clear search
-              </button>
-            </>
+            // The count only: clearing lives in the field's ⨉ and the no-match
+            // state's button, as on /characters — a third "Clear search" in the
+            // summary doubled the one below it.
+            `${shown.length} of ${total} ${noun(total)}`
           ) : (
             `${total} ${noun(total)} · an idea is a shelf you can keep growing.`
           )
@@ -211,6 +204,9 @@ export function IdeasIndex({
             New idea
           </Link>
         }
+        // The other half of the My characters section is one tap away; the
+        // strip renders in every state, so "Couldn't load" never strands you.
+        tabs={<MyCharactersTabs active="ideas" />}
       />
 
       {/* "Couldn't load" is its own state, never "you have no ideas" (rule 13). */}
@@ -249,20 +245,39 @@ export function IdeasIndex({
                 ) : null
               }
             />
-            <ToolbarSelect
-              label="Sort"
-              values={IDEA_SORTS}
-              labels={IDEA_SORT_LABELS}
-              value={sort}
-              onChange={(e) => pickSort(parseIdeaSort(e.target.value))}
-              data-attr="ideas:sort"
-            />
           </ToolbarRow>
+
+          {/* The /characters shape, chip for chip: a section label on the left,
+              the sort as a pressed-chip group on the right. The two tabs of one
+              section must not sort differently (a <select> here read as a
+              different product beside the chips next door, owner 2026-10-11). */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              All ideas
+            </h2>
+            <div role="group" aria-label="Sort ideas" className="flex flex-wrap gap-2">
+              {IDEA_SORTS.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  aria-pressed={s === sort}
+                  onClick={() => pickSort(s)}
+                  data-attr="ideas:sort"
+                  className={filterChipClass(s === sort)}
+                >
+                  {IDEA_SORT_LABELS[s]}
+                </button>
+              ))}
+            </div>
+          </div>
 
           {/* "Your search found none" is never the same sentence as "you have none". */}
           {shown.length === 0 ? (
-            <div className="rounded-xl border border-dashed bg-card/40 p-10 text-center text-sm text-muted-foreground">
-              No ideas match “{query}”.
+            <div className="flex flex-col items-center gap-2.5 py-16 text-center">
+              <p className="text-sm font-bold">No ideas match “{query}”</p>
+              <Button type="button" variant="outline" size="sm" onClick={() => setQ("")}>
+                Clear search
+              </Button>
             </div>
           ) : (
             <ul className="ph-no-capture divide-y divide-border overflow-hidden rounded-xl border bg-card">

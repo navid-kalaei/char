@@ -21,7 +21,7 @@
 // | ready                | the same                               | the rewrite dropped and the page reloaded: the real Ready card |
 // | ready-expanded       | the same                               | "read more" → the sheet expanded in place (description, Personality, Story & scenario) |
 // | section-failed       | a second idea's cast                   | a real build of a sentence carrying FAKE_IMAGE_FAIL (the fake image provider throws on it) → "The portrait didn't render." + Retry. The text sections can't be failed per user: CHAR_FAKE_BUILD_FAIL is read from the shared server's env |
-// | shelf-search         | /ideas (the funded user's two ideas)   | the Sort select → "Recently opened" (?sort=opened) and a search that matches one idea |
+// | shelf-search         | /ideas (the funded user's two ideas)   | the "Recently opened" chip (?sort=opened) and a search that matches one idea |
 // | shelf-no-match       | the same                               | a search that matches none → "No ideas match …" |
 //
 // Nothing here touches a persistent fixture: every state runs on a throwaway
@@ -342,7 +342,7 @@ test.describe(FLOW, () => {
       await test.step("shelf-search", async () => {
         await page.goto(creatorIdeasUrl());
         await cam.settle();
-        await page.getByLabel("Sort").selectOption("opened");
+        await page.getByRole("button", { name: "Recently opened", exact: true }).click();
         await expect(page).toHaveURL(/[?&]sort=opened/);
         await search.fill("coast");
         await expect(page.getByText(/No ideas match/)).toHaveCount(0);

@@ -54,6 +54,25 @@ vi.mock("@/lib/hooks/use-api-query", () => ({
 }));
 
 describe("the ideas index", () => {
+  it("is one tab of the My characters section: the Characters tab is a link back", () => {
+    render(<IdeasIndex userName="Nav" autoBuild={false} />);
+    const strip = screen.getByRole("navigation", { name: /my characters sections/i });
+    expect(within(strip).getByRole("link", { name: "Characters" })).toHaveAttribute("href", "/characters");
+    expect(within(strip).getByRole("link", { name: "Ideas" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("sorts with the /characters chip group, not a select", () => {
+    render(<IdeasIndex userName="Nav" autoBuild={false} />);
+    const group = screen.getByRole("group", { name: /sort ideas/i });
+    const newest = within(group).getByRole("button", { name: "Newest" });
+    const cast = within(group).getByRole("button", { name: "Biggest cast" });
+    expect(newest).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(cast);
+    expect(cast).toHaveAttribute("aria-pressed", "true");
+    expect(newest).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+  });
+
   it("shows the Cast door only on an idea that HAS a cast (B10)", () => {
     render(<IdeasIndex userName="Nav" autoBuild={false} />);
     const rows = screen.getAllByRole("link", { name: /^idea / }).map((a) => a.closest("li") as HTMLElement);
