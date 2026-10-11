@@ -160,7 +160,7 @@ const turnUuid = async (ref: string): Promise<string> =>
 const { leaseDueStudioTurn, runQueuedStudioTurn, expireStaleStudioTurns, kickQueuedStudioTurns } = await import(
   "@/lib/studio/queue"
 );
-const { ensureStudioFreeGrant } = await import("@/lib/billing/promo/studio-free-grant");
+const { ensureStudioFreeGrant, freeGrantTaskHeadroomMicro } = await import("@/lib/billing/promo/studio-free-grant");
 const { activePromoGrants } = await import("@/lib/billing/promo/promo");
 const { tierPriceMicro } = await import("@/lib/studio/models");
 const { modelsForTier } = await import("@/lib/studio/tier");
@@ -1312,7 +1312,10 @@ async function run(): Promise<void> {
      VALUES ($1, ${shortIdSql()}, $2, $3, 91, 'queued, slow provider', 'queued', 1, '[]'::jsonb, '[]'::jsonb, 0, $4, $5)`,
     [qDurableId, await sessionUuid(poor2Id, p2Session.id), poor2Id, Date.now() - 1000, Date.now()],
   );
-  await fund(poor2Id, STD_PRICE + 10_000);
+  // One image + the assistant task's REAL hold — the product's own number
+  // (studio-free-grant.ts), not a hand-typed headroom: `+ 10_000` stopped
+  // covering the cost-plus hold on char-concept and this turn silently re-queued.
+  await fund(poor2Id, STD_PRICE + (await freeGrantTaskHeadroomMicro()));
   const leasedDurable = await leaseDueStudioTurn();
   check("the slow-provider queued turn leases", leasedDurable?.id === qDurableId);
   if (leasedDurable) await runQueuedStudioTurn(leasedDurable);

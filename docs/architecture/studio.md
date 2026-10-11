@@ -135,11 +135,16 @@ fresh session): [`feature-prompts.md`](../archive/studio/feature-prompts.md).
      hold**, not the bare image price — the `studio_turn` task is user-metered and
      reserves before the image is ever generated, so a bare-price grant would
      usually queue the "free" turn instead of running it live. Since audit F4
-     (session 6) the headroom is DERIVED from the very `reserveMicro` quote the
-     executor makes, on the task's ACTIVE pin — the old hand-measured 5,000µ was
-     sized against a flat 600-token cap and silently stopped covering the turn the
-     day the cap learned to stretch for reasoning. It moves on its own with a
-     repin: ~$0.015 on char-prime, ~$0.025 on char-concept (ST3, session 7).
+     (session 6) the headroom is DERIVED from the very hold the executor takes —
+     since 2026-10-11 `managedReserveMicro` (the cost-plus ceiling hold) on the
+     task's ACTIVE pin and a prompt estimate at the measured p95 (3,500 tokens);
+     the old hand-measured 5,000µ was sized against a flat 600-token cap and
+     silently stopped covering the turn the day the cap learned to stretch for
+     reasoning, and the bare `reserveMicro` + 1,200-token estimate that replaced it
+     stopped covering the ×1.5 cost-plus hold the executor moved to on 2026-09-06
+     (real prompts run 2,200 median / 3,400 p95) — every grant-only first turn
+     QUEUED until test:studio caught it. It moves on its own with a repin
+     (~$0.10 on char-concept at the p95 estimate; the realized charge is ~$0.01).
      `ensureStudioFreeGrant(userId)` is idempotent (one redemption per user,
      dedupe_key = userId) and fails closed (paused/ended campaign, no
      standard-tier model) — the first-run

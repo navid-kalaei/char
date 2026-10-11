@@ -18,7 +18,7 @@ import { credit } from "@/lib/billing/wallet";
 import { PROMO_SOURCE } from "@/lib/billing/margin-sql";
 import { tierPriceMicro } from "@/lib/studio/models";
 import { reasoningOutputCap, resolveCatalogModel } from "@/lib/billing/char-catalog";
-import { reserveMicro } from "@/lib/billing/usage-pricing";
+import { managedReserveMicro } from "@/lib/billing/cost-plus";
 import { getActivePrompt } from "@/lib/prompts/prompt-store";
 import { TASK_DEFS } from "@/lib/prompts/tasks";
 
@@ -34,28 +34,39 @@ const STUDIO_FREE_CAMPAIGN_KIND = "studio_first_free";
  * reserve dwarfs a $0.0025 standard-tier image price, so without it the "free" first
  * turn would QUEUE instead of running live, which defeats the point.
  *
- * DERIVED from the very quote the executor makes (`reserveMicro` × the same
- * reasoning-stretched cap, on the task's ACTIVE pin) rather than hand-measured: the
- * hand-measured 5,000µ was sized against a flat 600-token cap and silently stopped
- * covering the turn the day the cap learned to stretch for reasoning (audit F4). A
- * pin change at /admin/prompts, a cap edit, or a new reserve multiplier now moves the
- * grant with it instead of quietly breaking the promise on the room's CTA.
+ * DERIVED from the very hold the executor takes (`managedReserveMicro` — the
+ * cost-plus ceiling hold, task-executor.ts — on the same reasoning-stretched cap,
+ * on the task's ACTIVE pin) rather than hand-measured: the hand-measured 5,000µ was
+ * sized against a flat 600-token cap and silently stopped covering the turn the day
+ * the cap learned to stretch for reasoning (audit F4); then this quoted the bare
+ * `reserveMicro` while the executor had moved to the ×PRICE_CEILING_FACTOR cost-plus
+ * hold (2026-09-06), and with a 1,200-token prompt estimate against real
+ * studio_turn prompts of 2,200 median / 3,400 p95 tokens, every grant-only user's
+ * "free" first turn QUEUED (caught by test:studio, 2026-10-11). The executor's seam
+ * is the ONE hold formula; this file must call it, never `reserveMicro` directly
+ * (guard: studio-free-grant.test.ts). A pin change at /admin/prompts, a cap edit, or
+ * a new reserve multiplier moves the grant with it instead of quietly breaking the
+ * promise on the room's CTA.
  *
- * Sized for a TYPICAL character sheet; an unusually long one can still push the
- * reserve past the grant, in which case the turn gracefully queues — the same
- * zero-balance handling every turn already has.
+ * The prompt estimate is the measured p95 of real studio_turn prompts (usage_event,
+ * 48 turns, 2026-10-11: median 2,212, p95 3,436, max 3,505 — the system prompt
+ * alone is ~1,200). An unusually long character sheet can still push the reserve
+ * past the grant, in which case the turn gracefully queues — the same zero-balance
+ * handling every turn already has.
  */
-const STUDIO_TURN_PROMPT_TOKENS_EST = 1_200;
+const STUDIO_TURN_PROMPT_TOKENS_EST = 3_500;
 /** Used only when the catalog/prompt row can't be read — the pre-F4 measured value. */
 const FREE_GRANT_TASK_HEADROOM_FALLBACK_MICRO = 5_000;
 
-async function freeGrantTaskHeadroomMicro(): Promise<number> {
+/** Exported for the studio suite, which funds a "can afford exactly one turn"
+ *  wallet from THIS number rather than a hand-typed headroom that drifts. */
+export async function freeGrantTaskHeadroomMicro(): Promise<number> {
   const def = TASK_DEFS.studio_turn;
   // The ACTIVE pin, not the code seed: studio_turn is repinnable without a deploy.
   const active = await getActivePrompt("studio_turn").catch(() => null);
   const model = await resolveCatalogModel(active?.model ?? def.model);
   if (!model) return FREE_GRANT_TASK_HEADROOM_FALLBACK_MICRO;
-  return reserveMicro(
+  return managedReserveMicro(
     model.price,
     STUDIO_TURN_PROMPT_TOKENS_EST,
     reasoningOutputCap(model, def.outputTokenCap),
