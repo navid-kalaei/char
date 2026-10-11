@@ -19,8 +19,10 @@
 //   - ↪ REFERENCE (slice 3, img2img): a foreign/refused/unknown referenceImageId
 //     is the same 404; the wire carries only reference {id,url} (never the
 //     column); the generated row's params record referenceImageId + strength +
-//     the reference's dims; a reference deleted between queueing and generating
-//     fails as generation_failed and charges nothing.
+//     the reference's dims; a reference on a NON-img2img model (Venice) renders
+//     prompt-only on that model, replaying its seed (+index) and dims, with
+//     referenceImageId and no strength; a reference deleted between queueing
+//     and generating fails as generation_failed and charges nothing.
 //
 //   npm run test:studio
 //
@@ -826,8 +828,9 @@ async function run(): Promise<void> {
   // can never be img2img'd — and a reference turn renders on the REFERENCE'S OWN
   // model (studio/turns.ts), which is the behaviour under test here. `/api/images`
   // is the only door that takes an explicit modelId, so it is how the suite
-  // plants a reference the feature can actually work from. The Venice half — a
-  // reference whose own model cannot img2img — is asserted further down.
+  // plants a reference the feature can actually img2img from. The Venice half —
+  // a reference whose own model cannot img2img, rendered prompt-only — is
+  // asserted further down.
   const img2imgModel = await firstImg2ImgModelId();
   const seededRef = await asJson(
     await owner.fetch(
@@ -909,20 +912,27 @@ async function run(): Promise<void> {
   );
 
   // The other half of that rule: a reference whose OWN model cannot img2img —
-  // every Venice row, `capabilities: []` — is refused HONESTLY. It must cost
-  // nothing and, critically, must not reach the provider: `veniceRender` throws
-  // on `init`, and every provider throw feeds the breaker, so three ↪ taps would
-  // take all generation on that provider offline for five minutes
-  // (generate.ts §2.5, failure-watch.ts).
+  // every Venice row, `capabilities: []` — renders PROMPT-ONLY on that model
+  // (generate.ts §2.5, 2026-10-11): no init bytes (`veniceRender` throws on
+  // `init`, and every provider throw feeds the breaker), the reference's dims
+  // orientation and recorded seed replayed (+ the image's index in the turn), provenance
+  // `referenceImageId` WITHOUT `strength`. Before this it was an honest refusal,
+  // which — Venice primary since 2026-09-11 — made every ↪ tap on a studio
+  // image fail.
   const studioRendered = (
-    await pgPool.query<{ short_id: string; model_id: string }>(
-      `SELECT g.short_id, g.model_id FROM generated_image g
+    await pgPool.query<{ id: string; short_id: string; model_id: string; params: Record<string, unknown> }>(
+      `SELECT g.id, g.short_id, g.model_id, g.params FROM generated_image g
         WHERE g.user_id = $1 AND g.model_id <> $2 AND g.character_lineage_id = $3
         ORDER BY g.created_at DESC LIMIT 1`,
       [ownerId, img2imgModel, lineageId],
     )
   ).rows[0];
   if (studioRendered) {
+    check(
+      "a studio render records a REAL seed (minted server-side, never -1)",
+      typeof studioRendered.params.seed === "number" && studioRendered.params.seed >= 0,
+      `seed ${String(studioRendered.params.seed)}`,
+    );
     const noI2iTurn = await asJson(
       await owner.fetch(
         `/api/studio/sessions/${session.id}/turns`,
@@ -930,19 +940,53 @@ async function run(): Promise<void> {
       ),
     );
     const noI2iTurnId = (noI2iTurn.turn as Turn | undefined)?.id;
-    // AFTER the turn: deriving it charges the assistant task like any other turn
-    // (that is asserted elsewhere). What must cost nothing is the IMAGE call.
-    const balBefore = (await getBalance(ownerId)).balanceMicro;
     const noI2iRes = await owner.fetch(`/api/studio/turns/${noI2iTurnId ?? ""}/images`, json({}));
     const noI2iBody = await asJson(noI2iRes);
+    const noI2iImage = noI2iBody.image as { id: string } | undefined;
     check(
-      `🔒 a reference on a non-img2img model (${studioRendered.model_id}) is refused, not sent upstream`,
-      noI2iBody.code === "generation_failed",
+      `a reference on a non-img2img model (${studioRendered.model_id}) renders PROMPT-ONLY`,
+      noI2iRes.status === 200 && typeof noI2iImage?.id === "string",
       `status ${noI2iRes.status} ${JSON.stringify(noI2iBody).slice(0, 160)}`,
     );
-    check("…and charges NOTHING (refused before the hold)", (await getBalance(ownerId)).balanceMicro === balBefore);
+    if (noI2iImage) {
+      const gen = (
+        await pgPool.query<{ model_id: string; params: Record<string, unknown> }>(
+          `SELECT model_id, params FROM generated_image WHERE short_id = $1`,
+          [noI2iImage.id],
+        )
+      ).rows[0];
+      check("…on the REFERENCE'S model", gen?.model_id === studioRendered.model_id, `got ${gen?.model_id ?? "?"}`);
+      check(
+        "…with provenance referenceImageId and NO strength (no init bytes went upstream)",
+        gen?.params.referenceImageId === studioRendered.id && gen?.params.strength === undefined,
+        JSON.stringify(gen?.params ?? {}).slice(0, 200),
+      );
+      check(
+        "…replaying the reference's seed (first image of the turn → +0) and shape",
+        gen?.params.seed === studioRendered.params.seed &&
+          gen?.params.width === studioRendered.params.width &&
+          gen?.params.height === studioRendered.params.height,
+        `ref seed ${String(studioRendered.params.seed)} vs gen ${String(gen?.params.seed)}`,
+      );
+      // The second image of the same turn must NOT be the first one again.
+      const second = await asJson(await owner.fetch(`/api/studio/turns/${noI2iTurnId ?? ""}/images`, json({})));
+      const secondImage = second.image as { id: string } | undefined;
+      const gen2 = secondImage
+        ? (
+            await pgPool.query<{ params: Record<string, unknown> }>(
+              `SELECT params FROM generated_image WHERE short_id = $1`,
+              [secondImage.id],
+            )
+          ).rows[0]
+        : undefined;
+      check(
+        "…and the turn's second image offsets the seed by its index (+1), not a duplicate",
+        typeof studioRendered.params.seed === "number" && gen2?.params.seed === studioRendered.params.seed + 1,
+        `second seed ${String(gen2?.params.seed)}`,
+      );
+    }
   } else {
-    check("🔒 a reference on a non-img2img model is refused", false, "no studio-rendered image to test with");
+    check("a reference on a non-img2img model renders prompt-only", false, "no studio-rendered image to test with");
   }
 
   // Foreign / refused / unknown — all the SAME 404-shaped miss.

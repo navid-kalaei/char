@@ -24,10 +24,14 @@ export const generatedImageParamsSchema = z.object({
   sampler: z.string(),
   /** ComfyUI-backed rows only (runpod): the KSampler scheduler sent. */
   scheduler: z.string().optional(),
-  /** -1 = provider-chose-random (we don't read the realized seed back). */
+  /** The seed sent. Minted by generate.ts since 2026-10-11 so a row is always
+   *  replayable; legacy `-1` = provider-chose-random, never read back. */
   seed: z.number().int(),
-  /** img2img only (studio ↪ Reference): the owned image used as init, and the
-   *  fixed denoising strength sent. Optional — pre-slice-3 rows lack both. */
+  /** Studio ↪ Reference: the owned image this render continued from. With
+   *  `strength` it was the img2img init at that denoise; WITHOUT it the render
+   *  was prompt-only (the model can't img2img) — same checkpoint, shape and
+   *  seed (+ variant), scene prompt rewritten from the reference's. Optional —
+   *  pre-slice-3 rows lack both. */
   referenceImageId: z.string().optional(),
   strength: z.number().optional(),
 });

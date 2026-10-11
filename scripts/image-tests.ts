@@ -976,7 +976,15 @@ async function testGeneration(
     "the owner's list serves the user's words, never the render prompt",
     (await listUserImages(ownerId, { kind: "all" })).find((v) => v.id === okBody.id)?.prompt === "red hair, freckles, portrait",
   );
-  check("row records the real upstream params", okRow?.params?.checkpoint === "test-checkpoint.safetensors" && okRow?.params?.seed === -1);
+  // The seed is MINTED server-side (never -1) so every row is replayable — a
+  // prompt-only studio reference lives on it (generate.ts, 2026-10-11).
+  check(
+    "row records the real upstream params, with a minted (replayable) seed",
+    okRow?.params?.checkpoint === "test-checkpoint.safetensors" &&
+      typeof okRow?.params?.seed === "number" &&
+      okRow.params.seed >= 0,
+    `seed ${String(okRow?.params?.seed)}`,
+  );
   check("row verdict/explicit stamped from the screen", okRow?.screen_verdict === "allow" && okRow?.explicit === false);
   check("bytes are in the blob store", (await getBlob(okBody.hash)) !== null);
   check("hash passes the provenance gate for the owner", await ownsGeneratedHash(ownerId, okBody.hash));

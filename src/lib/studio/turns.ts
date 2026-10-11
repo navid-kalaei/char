@@ -362,19 +362,18 @@ export async function deriveAssistant(
   // An explicit ↪ Reference renders on the REFERENCE'S OWN model, not the
   // tier's default — and it outranks the assistant's style hint, because
   // "continue from this image" is an identity constraint and a style is a
-  // preference. Two reasons it has to work this way: img2img across checkpoints
-  // carries no identity (the same rule the default gate below states), and since
-  // the Venice rows became primary the tier's default model cannot img2img at
-  // all, so without this every ↪ tap would meet generate.ts §2.5's honest
-  // refusal instead of rendering. A reference whose own model is disabled or
-  // can't img2img falls through to the normal pick and gets that refusal.
-  // Money is safe by construction: `resolveImageModel` is enabled-only, so this
-  // row is inside the set `tierPriceMicro` took its max over.
+  // preference. Continuity across checkpoints is nil either way: img2img
+  // carries no identity across them (the same rule the default gate below
+  // states), and a replayed seed means nothing on another model. Whether that
+  // model img2imgs or not is generate.ts §2.5's call: an img2img row seeds
+  // from the bytes, a Venice row (`capabilities: []`) re-renders PROMPT-ONLY —
+  // the assistant's prompt is already written from the reference's stored
+  // prompt ({{reference}}), on the reference's dims and seed. Only a reference
+  // whose own model is DISABLED falls through to the normal pick. Money is safe
+  // by construction: `resolveImageModel` is enabled-only, so this row is inside
+  // the set `tierPriceMicro` took its max over.
   const referenceModel = refImage ? await resolveImageModel(refImage.modelId) : null;
-  const model =
-    referenceModel?.capabilities.includes("img2img") === true
-      ? referenceModel
-      : await pickStudioModel(ctx.tier, parsed.style);
+  const model = referenceModel ?? (await pickStudioModel(ctx.tier, parsed.style));
   if (!model) {
     // Tier has no enabled models — an operator/config problem, not the user's.
     reportError("studio.turn/no-tier-model", new Error(`no enabled models for tier ${ctx.tier}`));
@@ -723,7 +722,9 @@ export async function generateStudioTurnImage(
     ...(turn.orientation ? { orientation: turn.orientation } : {}),
     // ↪ Reference: re-resolved (ownership + liveness) inside generateImage —
     // a since-deleted image fails as generation_failed, charging nothing.
-    ...(turn.referenceImageId ? { referenceImageId: turn.referenceImageId } : {}),
+    // `variant` = this image's index in the turn, so a prompt-only reference's
+    // replayed seed differs per image instead of delivering N identical ones.
+    ...(turn.referenceImageId ? { referenceImageId: turn.referenceImageId, variant: turn.imageIds.length } : {}),
     // The interactive POST goes durable (a late delivery is attached to the
     // turn by the sweeper); the queue runner keeps refund + retry.
     ...(opts.durable ? { durable: { origin: "studio_turn" as const, originRef: turn.id } } : {}),

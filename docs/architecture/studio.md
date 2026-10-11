@@ -82,6 +82,26 @@ fresh session): [`feature-prompts.md`](../archive/studio/feature-prompts.md).
      row's recorded `params.width/height` (fallback: model dims +
      orientation). The template tells the assistant to emit `orientation:
      null` with a reference; the server ignores it regardless.
+   - **Prompt-only reference (2026-10-11) — the no-img2img bypass.** Venice,
+     the primary txt2img row since 2026-09-11, has no img2img (catalog
+     `capabilities: []`), so until this every ↪ tap on a studio-made image met
+     generate.ts §2.5's refusal, which the client renders as a generic
+     "failed on my end" + Retry. Now the capability decides the MODE, not
+     whether it renders: a reference turn always picks the reference's OWN
+     model (`turns.ts` — only a DISABLED model falls through to the tier pick),
+     and when that model can't img2img, `generateImage` sends NO init bytes and
+     instead replays the reference's orientation (the model's own dims — the
+     recorded dims are Venice's 1.5× OUTPUT, which it refuses as a request) and
+     recorded `seed` (+ the image's
+     index in the turn via `variant`, so N images differ) — the assistant's
+     prompt is already rewritten FROM the reference's stored prompt
+     (`{{reference}}`), so same checkpoint + seed + near-identical prompt
+     reproduces the composition from noise. To make that possible the seed is
+     now MINTED in `generateImage` (`randomInt(0, SEED_MAX]`) for EVERY render
+     and recorded on the row; legacy `-1` rows (provider-random, never read
+     back) replay as a fresh random seed. Provenance distinguishes the modes:
+     `referenceImageId` + `strength` = img2img, `referenceImageId` alone =
+     prompt-only. The canonical-avatar DEFAULT (below) stays img2img-only.
    - Provenance: the generated row's `params` gains optional
      `referenceImageId` + `strength`; the turn row gains server-only
      `reference_image_id` (migration 0045). The wire carries ONLY a derived

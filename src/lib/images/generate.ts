@@ -24,7 +24,7 @@
 // meta carries { kind: "image_generation", imageId, modelId }. A leaked reserve
 // (process death mid-flow) is caught by the existing wallet reconciler.
 
-import { randomUUID } from "crypto";
+import { randomInt, randomUUID } from "crypto";
 import { disabledEnv, numEnv } from "@/lib/env-flags";
 import { getLineage } from "@/lib/characters/character-store";
 import { getPersonaById } from "@/lib/personas/personas";
@@ -37,6 +37,7 @@ import { reserveForTurn } from "@/lib/billing/wallet";
 import {
   renderImage,
   IMG2IMG_STRENGTH,
+  SEED_MAX,
   RenderPendingError,
   type ImageRenderRequest,
   type RenderTaskHooks,
@@ -201,6 +202,11 @@ export interface GenerateImageInput {
   /** The INTERNAL id of an owned image. Callers resolve the client's humane
    *  ref before they get here — this is re-read for ownership + liveness. */
   referenceImageId?: string;
+  /** Which of a turn's N images this is (0-based). A PROMPT-ONLY reference
+   *  (the picked model can't img2img) reuses the reference's recorded seed so
+   *  the re-render keeps its composition; without an offset the N images of
+   *  one turn would be pixel-identical. SERVER-INTERNAL (set by the studio). */
+  variant?: number;
   /**
    * PLATFORM-paid render (Creator v2 slice 3: the build's first portrait is
    * included in the flat build price). Skips the wallet reserve/settle AND the
@@ -250,6 +256,12 @@ export function renderDims(
     default:
       return assertNever(orientation);
   }
+}
+
+/** The orientation a rendered image HAS — to re-request its shape from a
+ *  model's own dims (the inverse of `renderDims`). */
+function orientationOf(d: { width: number; height: number }): StudioOrientation {
+  return d.width === d.height ? "square" : d.width > d.height ? "landscape" : "portrait";
 }
 
 /** Identity first, the user's text second (CH-A1/CH-A2). A character with a
@@ -320,25 +332,19 @@ export async function generateImage(
   // queueing and generating (image_ids carry no FK by design), so this is a
   // clean generation_failed, never a 500. Bytes are loaded LATE (inside the
   // try) so a missing blob refunds through the normal release path.
-  let reference: { id: string; hash: string; dims: { width: number; height: number } | null } | null =
-    null;
+  // Two modes, decided by the PICKED model's capability: `init` (img2img, the
+  // reference's bytes ride as the init image) or PROMPT-ONLY — every `venice`
+  // row, which the catalog refine forces to `capabilities: []`. Prompt-only is
+  // the bypass for a host with no img2img: the studio assistant already writes
+  // its prompt FROM the reference's stored prompt ({{reference}} in the
+  // studio_turn task), so the render reuses the reference's shape and recorded
+  // SEED (+ `variant`) and the same checkpoint reproduces the composition from
+  // noise. Before 2026-10-11 this was an honest refusal, which — with Venice
+  // primary since 2026-09-11 — made every ↪ tap on a studio image fail.
+  let reference:
+    | { id: string; hash: string; dims: { width: number; height: number } | null; seed: number | null; init: boolean }
+    | null = null;
   if (input.referenceImageId) {
-    // The picked model must be able to USE an init image. Unchecked, a reference
-    // on a non-img2img row — every `venice` row, which the catalog refine forces
-    // to `capabilities: []` — reaches the provider and throws THERE, and every
-    // throw inside renderImage feeds the breaker: three reference taps would
-    // take the whole provider offline for 5 minutes (failure-watch.ts). A
-    // capability mismatch is a routing problem, not a provider failure, so it
-    // answers here like every other dead reference (before the hold, costing
-    // nothing) and the provider's own `if (r.init) throw` stays the assertion it
-    // was written as. Provider-blind on purpose: the rule is the capability.
-    if (!model.capabilities.includes("img2img")) {
-      return {
-        ok: false,
-        code: "generation_failed",
-        message: "This style can't continue from a reference image. Generate without the reference, or pick a style that can.",
-      };
-    }
     const ref = await findUserImageById(userId, input.referenceImageId);
     // The reference must be an image OF THIS SUBJECT (product rule: the studio
     // generates around ONE character) — a same-user image of another character,
@@ -354,11 +360,14 @@ export async function generateImage(
     // The reference row's recorded params carry its actual render dims —
     // img2img output follows the init image, so they beat model dims +
     // orientation. Parse failure (shouldn't happen) falls back to the model.
+    // A legacy `-1` seed (provider-random, never read back) is no seed at all.
     const params = generatedImageParamsSchema.safeParse(ref.params);
     reference = {
       id: ref.id,
       hash: ref.hash,
       dims: params.success ? { width: params.data.width, height: params.data.height } : null,
+      seed: params.success && params.data.seed >= 0 ? params.data.seed : null,
+      init: model.capabilities.includes("img2img"),
     };
   }
 
@@ -445,16 +454,33 @@ export async function generateImage(
   // mint one so render + screen still render as one "image_generation" tree.
   const flowId = input.flowId ?? randomUUID();
   const flowName = input.flowId != null ? input.flowName : "image_generation";
+  // The seed is MINTED here, never left to the provider: a `-1` row has no seed
+  // to replay (Runpod minted one and never told us; Venice picked its own), and
+  // a prompt-only reference lives on replaying the reference's. Same-seed
+  // renders within one turn differ by `variant`, wrapped at the shared ceiling.
+  const seed =
+    input.seed ??
+    (reference && !reference.init && reference.seed !== null
+      ? (reference.seed + (input.variant ?? 0)) % (SEED_MAX + 1)
+      : randomInt(0, SEED_MAX + 1));
   try {
     // 5. Generate. Quality prefix + default negatives are CATALOG fields applied
     // here, server-side — never part of (or visible in) the user's prompt.
     const positive = [model.qualityPrefix, prompt].filter(Boolean).join(", ");
     const negative = [model.negativeDefault, input.negative].filter(Boolean).join(", ");
-    const seed = input.seed ?? -1;
-    const dims = reference?.dims ?? renderDims(model.backend.params, input.orientation);
+    // img2img: the output follows the init image, so the reference's recorded
+    // dims ARE the request. Prompt-only: the recorded dims are the provider's
+    // OUTPUT — lustify-v8 returns 1.5× what it was asked (832×1216 → 1248×1824,
+    // image-provider-options.md) and 400s when asked for THAT — so re-request
+    // the model's own dims in the reference's orientation: the same request the
+    // original render made, which is what a replayed seed needs anyway.
+    const dims =
+      reference?.init && reference.dims
+        ? reference.dims
+        : renderDims(model.backend.params, reference?.dims ? orientationOf(reference.dims) : input.orientation);
     const apiKey = await imageCredentialKey(model);
     let init: { imageBase64: string; strength: number } | undefined;
-    if (reference) {
+    if (reference?.init) {
       const refBytes = await getBlob(reference.hash);
       if (!refBytes) throw new Error(`reference blob missing: ${reference.hash}`);
       // The strength rides ON the request, so the number the provider sends is
@@ -491,7 +517,9 @@ export async function generateImage(
         ...model.backend.params,
         ...dims,
         seed,
-        ...(reference ? { referenceImageId: reference.id, strength: IMG2IMG_STRENGTH } : {}),
+        // `strength` only when the bytes were the init image; its absence
+        // beside `referenceImageId` reads "prompt-only reference".
+        ...(reference ? { referenceImageId: reference.id, ...(reference.init ? { strength: IMG2IMG_STRENGTH } : {}) } : {}),
       },
       reserveId,
       sessionId: input.sessionId,
@@ -587,7 +615,7 @@ export async function generateImage(
         params: {
           checkpoint: model.backend.checkpoint,
           ...model.backend.params,
-          seed: input.seed ?? -1,
+          seed,
           ...(reference ? { referenceImageId: reference.id } : {}),
         },
         reserveId,
