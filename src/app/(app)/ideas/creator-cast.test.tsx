@@ -388,10 +388,15 @@ describe("the cast page — cards grow in place", () => {
   it("offers a labelled Edit idea door beside the sentence — not only the crumb", () => {
     wireIdea([member()]);
     render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
-    expect(screen.getByRole("link", { name: "Edit idea" })).toHaveAttribute(
-      "href",
-      `/ideas/${IDEA}/spark`,
-    );
+    // Two mounts by width (D-2): the phone's on the title row, the desktop's
+    // a pencil at the end of the sentence it edits. Both open the spark page.
+    const doors = screen.getAllByRole("link", { name: "Edit idea" });
+    expect(doors).toHaveLength(2);
+    for (const d of doors) expect(d).toHaveAttribute("href", `/ideas/${IDEA}/spark`);
+    const sentence = doors
+      .map((d) => d.parentElement?.querySelector(`:scope > a[href="/ideas/${IDEA}"]`))
+      .filter(Boolean);
+    expect(sentence).toHaveLength(1);
   });
 
   it("keeps the workbench as its own, honestly-labelled door", () => {

@@ -19,7 +19,9 @@ const buttonVariants = cva(
         sm: "h-9 rounded-md px-3",
         lg: "h-11 rounded-md px-8",
         icon: "size-10",
-        // shadcn's `icon-lg`: the square of `lg` — a touch-size icon button.
+        // shadcn's `icon-sm` / `icon-lg`: an inline field's edit control, and
+        // a touch-size icon button.
+        "icon-sm": "size-8",
         "icon-lg": "size-11",
       },
     },

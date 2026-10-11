@@ -42,7 +42,7 @@ import {
 } from "@/lib/app-urls";
 import { SETTINGS_API, ideaWatchApi } from "@/lib/api-urls";
 import { setActivity } from "@/lib/analytics/analytics-client";
-import { cn } from "@/lib/utils";
+import { cn, TOUCH_ZONE } from "@/lib/utils";
 import {
   CREATOR_BUILD_SECTIONS,
   buildHasWorkPending,
@@ -227,22 +227,28 @@ export function CreatorCast({
     <div className="flex flex-col gap-5">
       {/* No breadcrumb: the subtitle IS the way up (it links to the idea), and
           the sidebar owns the way to the index. The cards are the count. */}
-      {/* ONE wrapping row whose reading order differs by width. Phone: title +
-          Edit idea · the idea sentence · the deal control, full width, last —
-          it used to share a row with Edit idea, a 36px button centred against
-          an 80px two-row box (M-14). From `sm`: title · Edit idea · deal on one
-          line, the sentence beneath. The DOM order is the desktop's. */}
-      <header className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <h1 className="order-1 mr-auto text-[26px] font-bold leading-tight tracking-tight">Your cast</h1>
-        {/* Same size, icon and label as the idea page's own button. */}
+      {/* Phone (unchanged since M-14): one wrapping row — title + Edit idea ·
+          the idea sentence · the deal control, full width, last.
+          From `sm`: the sentence carries its Edit idea (the button edits THAT
+          sentence, as on the idea page), the deal below it.
+          From `lg`: a two-column grid — left, everything about the idea in
+          reading order (title → sentence → Edit idea); right, the page's ONE
+          primary action alone, spanning both rows. A grid, not a wrapping row,
+          so nothing can ever land UNDER the deal control (D-2: the first fix
+          let Edit idea wrap there; before that it was wedged between the title
+          and the deal, at another height). */}
+      <header className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:gap-y-2 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-x-8 lg:gap-y-1">
+        <h1 className="order-1 mr-auto text-[26px] font-bold leading-tight tracking-tight lg:col-start-1 lg:row-start-1">Your cast</h1>
+        {/* Phone: on the title's row. Same size, icon and label as the idea
+            page's own button. */}
         <Link
           href={creatorIdeaSparkUrl(ideaRef)}
-          className={cn(buttonVariants({ variant: "outline", size: "sm" }), "order-2 shrink-0 gap-1.5 pointer-coarse:h-11")}
+          className={cn(buttonVariants({ variant: "outline", size: "sm" }), "order-2 shrink-0 gap-1.5 pointer-coarse:h-11 sm:hidden")}
         >
           <Pencil className="size-3.5" aria-hidden />
           Edit idea
         </Link>
-        <div className="order-5 mt-2 w-full sm:order-3 sm:mt-0 sm:w-auto">
+        <div className="order-5 mt-2 w-full sm:w-auto lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:mt-0 lg:self-center">
           {/* The idea page's split control: the picker sets only this press's
               hand size, and the label prices exactly that hand (audit §3.7). */}
             <SuggestionDeal
@@ -270,20 +276,38 @@ export function CreatorCast({
               }
             />
         </div>
-        <Link
-          href={creatorIdeaUrl(ideaRef)}
-          className="ph-no-capture order-3 w-full text-pretty sm:order-4 text-sm leading-relaxed text-muted-foreground underline-offset-[3px] hover:text-foreground hover:underline"
-        >
-          {data.idea.text ? (
-            <IdeaSentence text={data.idea.text} userName={viewer.personaName} from />
-          ) : (
-            <em>From pure inspiration — no words</em>
-          )}
-        </Link>
+        <p className="order-3 w-full text-pretty text-sm leading-relaxed text-muted-foreground lg:col-start-1 lg:row-start-2">
+          <Link
+            href={creatorIdeaUrl(ideaRef)}
+            className="ph-no-capture underline-offset-[3px] hover:text-foreground hover:underline"
+          >
+            {data.idea.text ? (
+              <IdeaSentence text={data.idea.text} userName={viewer.personaName} from />
+            ) : (
+              <em>From pure inspiration — no words</em>
+            )}
+          </Link>
+          {/* From `sm`: a pencil at the END of the sentence it edits, in the
+              text flow — an inline field's edit control, not a page action. A
+              labelled, outlined button here (D-2's second try) was a stray box
+              under a line of grey text and a third header row. */}
+          <Link
+            href={creatorIdeaSparkUrl(ideaRef)}
+            aria-label="Edit idea"
+            title="Edit idea"
+            className={cn(
+              buttonVariants({ variant: "ghost", size: "icon-sm" }),
+              TOUCH_ZONE,
+              "ml-1 align-middle text-muted-foreground hover:text-foreground max-sm:hidden",
+            )}
+          >
+            <Pencil className="size-3.5" aria-hidden />
+          </Link>
+        </p>
         {autoBuild ? (
           // The press's price, said BEFORE the tap: both charges, and the
           // ceiling a build can never exceed.
-          <p className="order-4 w-full text-pretty text-xs leading-relaxed text-muted-foreground sm:order-5">
+          <p className="order-4 w-full text-pretty text-xs leading-relaxed text-muted-foreground lg:col-span-2 lg:row-start-3">
             No picking — every suggestion becomes a character.{" "}
             <RoughPrice micro={data.estimate.priceMicro + data.estimate.buildPriceMicro} /> per
             character; you pay what it costs, and a character never costs more than{" "}
