@@ -32,7 +32,8 @@ export function ListPageHeader({
   title: string;
   summary?: React.ReactNode;
   action?: React.ReactNode;
-  /** A `<TabsList>` — must sit inside its `<Tabs>` root. */
+  /** The strip beneath: a `<TabsList>` (inside its `<Tabs>` root) when the
+   *  views are client state, or `<LinkTabs>` when they are URLs. */
   tabs?: React.ReactNode;
 }) {
   return (
@@ -53,6 +54,61 @@ export function ListPageHeader({
       </div>
       {tabs ? <div className="mt-4 sm:mt-6">{tabs}</div> : null}
     </header>
+  );
+}
+
+/**
+ * The tab strip whose tabs are LINKS — URL-backed views (`/favorites?tab=`) or
+ * sibling pages (`/characters` ↔ `/ideas`) — drawn exactly like `ui/tabs`'
+ * `TabsTrigger`, so a state switch and a page switch read the same. A link is
+ * not an ARIA tab (no panel, no roving focus): it is a `<nav>` of anchors with
+ * `aria-current`, which is what a shareable, middle-clickable tab is. ONE
+ * declaration: `/favorites` and the profile page each used to spell the class
+ * string themselves.
+ */
+export type LinkTab = {
+  key: string;
+  href: string;
+  label: string;
+  active: boolean;
+  /** Shown beside the label; omitted at zero (a "0" is noise, not information). */
+  count?: number;
+  /** PostHog `data-attr`. */
+  attr?: string;
+};
+
+export function LinkTabs({
+  label,
+  tabs,
+  className,
+}: {
+  /** The `<nav>`'s accessible name ("Favorite types"). */
+  label: string;
+  tabs: readonly LinkTab[];
+  className?: string;
+}) {
+  return (
+    <nav aria-label={label} className={cn("flex gap-5 border-b border-border", className)}>
+      {tabs.map((tab) => (
+        <Link
+          key={tab.key}
+          href={tab.href}
+          aria-current={tab.active ? "page" : undefined}
+          data-attr={tab.attr}
+          className={cn(
+            "-mb-px flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 pb-3 text-[13px] transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ring-offset-background pointer-coarse:min-h-11",
+            tab.active
+              ? "border-primary font-semibold text-foreground"
+              : "border-transparent text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {tab.label}
+          {tab.count !== undefined && tab.count > 0 ? (
+            <span className="font-mono text-[10px] tabular-nums text-muted-foreground/70">{tab.count}</span>
+          ) : null}
+        </Link>
+      ))}
+    </nav>
   );
 }
 

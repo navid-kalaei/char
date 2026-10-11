@@ -44,14 +44,10 @@ export function LibraryGrid({
   first,
   initialSort,
   stamp,
-  shelf,
 }: {
   first: Page<LibraryCard>;
   initialSort: LibrarySort;
   stamp: number;
-  /** The casts preview, server-rendered. It sits between the search box and
-   *  the grid, and steps aside while a search is on. */
-  shelf: React.ReactNode;
 }) {
   const [sort, setSort] = React.useState(initialSort);
   const [q, setQ] = React.useState("");
@@ -73,8 +69,7 @@ export function LibraryGrid({
   const noMatch = query !== "" && list.head !== undefined && list.rows.length === 0;
   return (
     <>
-      {/* Top of the page, the platform convention (HIG/M3; /chats, /s): it
-          searches the whole library, so it sits above every section. */}
+      {/* Top of the page, the platform convention (HIG/M3; /chats, /s). */}
       <ToolbarRow className="mb-5 sm:mb-6">
         <SearchField
           value={q}
@@ -97,7 +92,6 @@ export function LibraryGrid({
           }
         />
       </ToolbarRow>
-      {query === "" ? shelf : null}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           All characters

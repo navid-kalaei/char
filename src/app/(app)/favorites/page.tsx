@@ -1,6 +1,7 @@
 import { Page } from "@/components/page";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { LinkTabs } from "@/components/list-page-header";
 import { requireUserId } from "@/lib/auth/current-user";
 import { listFavorites, FAVORITES_PER_TAB } from "@/lib/community/favorites";
 import { FAVORITE_TARGET_KINDS, FAVORITE_TAB_LABELS } from "@/lib/community/types";
@@ -55,31 +56,17 @@ export default async function FavoritesPage(props: PageProps) {
         </p>
       </header>
 
-      <nav aria-label="Favorite types" className="mt-5 flex gap-5 border-b border-border">
-        {FAVORITE_TARGET_KINDS.map((kind) => {
-          const selected = kind === active;
-          const n = (byKind.get(kind) ?? []).length;
-          return (
-            <Link
-              key={kind}
-              href={withParam(FAVORITES_PATH, "tab", favoriteTabValue(kind))}
-              aria-current={selected ? "page" : undefined}
-              className={`-mb-px flex items-center gap-1.5 border-b-2 pb-3 text-[13px] transition-colors pointer-coarse:min-h-11 ${
-                selected
-                  ? "border-primary font-semibold text-foreground"
-                  : "border-transparent text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {FAVORITE_TAB_LABELS[kind]}
-              {n > 0 ? (
-                <span className="font-mono text-[10px] tabular-nums text-muted-foreground/70">
-                  {n}
-                </span>
-              ) : null}
-            </Link>
-          );
-        })}
-      </nav>
+      <LinkTabs
+        label="Favorite types"
+        className="mt-5"
+        tabs={FAVORITE_TARGET_KINDS.map((kind) => ({
+          key: kind,
+          href: withParam(FAVORITES_PATH, "tab", favoriteTabValue(kind)),
+          label: FAVORITE_TAB_LABELS[kind],
+          active: kind === active,
+          count: (byKind.get(kind) ?? []).length,
+        }))}
+      />
 
       {items.length === 0 ? (
         // The teaching empty state (§2c): show the exact glyph they are looking

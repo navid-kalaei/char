@@ -1,21 +1,13 @@
 import { Page, PageTitle } from "@/components/page";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Archive, ArrowRight, Plus } from "lucide-react";
+import { Archive, Plus } from "lucide-react";
 import { accountDisplayName, getSession } from "@/lib/auth/current-user";
 import { listCharacters } from "@/lib/characters/characters";
 import { libraryViewerFor, loadLibraryPage } from "@/lib/characters/library-page";
 import { parseLibrarySort } from "@/lib/characters/library-sort";
 import { listPersonas } from "@/lib/personas/personas";
-import { listIdeas } from "@/lib/characters/creator-store";
-import { pickShelfIdeas, type ShelfPreview } from "@/lib/characters/idea-shelf";
-import {
-  CHARACTERS_PATH,
-  IDEA_NEW_PATH,
-  CHAT_IMPORT_PATH,
-  creatorIdeaCastUrl,
-  creatorIdeasUrl,
-} from "@/lib/app-urls";
+import { CHARACTERS_PATH, IDEA_NEW_PATH, CHAT_IMPORT_PATH } from "@/lib/app-urls";
 import { firstValue, withParam } from "@/lib/url-params";
 import { LIST_PAGE_SIZE } from "@/lib/list-page";
 import { nowMs } from "@/lib/now";
@@ -23,8 +15,9 @@ import { applyTemplating } from "@/lib/prompts/templating";
 import { resolveUserName } from "@/lib/prompts/speaker-names";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CharacterPortrait } from "@/components/character-portrait";
-import { CastAvatars } from "@/components/creator/cast-avatars";
 import { CharacterActions } from "@/components/character-actions";
+import { ListPageHeader } from "@/components/list-page-header";
+import { MyCharactersTabs } from "@/components/my-characters-tabs";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { DiscordNudge } from "@/components/discord-nudge";
@@ -53,75 +46,6 @@ function parseStatus(raw: string | undefined): CharacterStatus {
 /** The `?status=archived` view's own URL — also where its empty state returns. */
 const ARCHIVED_PATH = withParam(CHARACTERS_PATH, "status", "archived");
 
-/**
- * The creator's casts (design §05b), as a capped PREVIEW of the /ideas shelf.
- *
- * The idea is the shelf — every character remembers the sentence it came from
- * (its lineage root), so this is a group-by, not new state. It used to list
- * every idea as a full row, which grew without bound above the grid it mostly
- * duplicates; now it shows `pickShelfIdeas`' newest few and "See all" hands off to /ideas, where the priced ＋ more lives. No
- * money is spent from this page.
- *
- * The whole card is ONE link to the cast grid — so a stalled cast reads as a
- * label, not a nested "retry" link (an <a> in an <a> is invalid markup); the
- * cast page is where retry lives.
- */
-function CastShelf({ shelf }: { shelf: ShelfPreview }) {
-  if (shelf.total === 0) return null;
-  return (
-    <section className="mb-8">
-      <div className="mb-3 flex items-baseline gap-3">
-        <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          Your casts
-        </h2>
-        <Link
-          href={creatorIdeasUrl()}
-          className="ml-auto inline-flex items-center gap-1 rounded-sm text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          See all {shelf.total}
-          <ArrowRight aria-hidden className="h-3 w-3" />
-        </Link>
-      </div>
-      <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {shelf.shown.map((idea) => (
-          <li key={idea.ref}>
-            <Link
-              href={creatorIdeaCastUrl(idea.ref)}
-              className="group block h-full focus-visible:outline-hidden"
-            >
-              <Card className="flex h-full flex-row items-start gap-3 p-3 transition-[translate,box-shadow,border-color] group-hover:-translate-y-0.5 group-hover:border-ring group-hover:shadow-lg group-focus-visible:ring-2 group-focus-visible:ring-ring group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-background">
-                <CastAvatars paths={idea.castAvatars} />
-                <div className="min-w-0 flex-1">
-                  <p className="line-clamp-2 break-words text-sm font-medium text-foreground/90">
-                    {idea.text ? (
-                      <>“{idea.text}”</>
-                    ) : (
-                      <span className="italic text-muted-foreground">
-                        pure inspiration — no words
-                      </span>
-                    )}
-                  </p>
-                  {/* Same meta line as the /ideas row it previews. */}
-                  <p className="mt-1 text-xs tabular-nums text-muted-foreground">
-                    Cast of {idea.castCount} ·{" "}
-                    {idea.stalledCount > 0 ? (
-                      <span className="text-destructive">{idea.stalledCount} stalled</span>
-                    ) : idea.buildingCount > 0 ? (
-                      <span className="text-warning">{idea.buildingCount} building</span>
-                    ) : (
-                      <>{idea.readyCount} ready</>
-                    )}
-                  </p>
-                </div>
-              </Card>
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
 // /characters is the user's personal roster: everything they own — created,
 // imported, and saved-from-public — in one grid. Discover (`/`) is for
 // acquiring new public characters; this is where the user comes to chat with
@@ -145,44 +69,36 @@ export default async function CharactersPage(props: {
   // its first page, "Show more" reads the rest from `GET /api/characters`.
   // Admin curation is decided inside `libraryViewerFor` (isActiveAdmin), so
   // non-admins never receive the admin state.
-  const [first, ideas] = await Promise.all([
-    libraryViewerFor(session.user).then((viewer) =>
-      loadLibraryPage(viewer, sort, { offset: 0, limit: LIST_PAGE_SIZE }),
-    ),
-    // The idea rows: with birth-at-ready the grid holds only FINISHED
-    // characters (the library excludes unborn lineages), so an in-flight
-    // build's only face here is its idea's card — which is why every idea with
-    // a cast qualifies (not just multi-member ones).
-    listIdeas(userId),
-  ]);
-  const shelf = pickShelfIdeas(ideas);
+  // Only the roster: ideas and their casts (building or stalled included) live
+  // on /ideas, the Ideas tab — owner call 2026-10-11, no preview or strip here.
+  const viewer = await libraryViewerFor(session.user);
+  const first = await loadLibraryPage(viewer, sort, { offset: 0, limit: LIST_PAGE_SIZE });
 
   return (
     <Page>
-      <header className="mb-5 flex items-start justify-between gap-4 sm:mb-8">
-        <div>
-          <PageTitle>My characters</PageTitle>
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            Your own characters — created, imported, and saved from the library.
-            Pick one to start or continue chatting.
-          </p>
-        </div>
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-          {first.archivedCount > 0 ? (
-            <Link href={ARCHIVED_PATH} className={buttonVariants({ variant: "outline", size: "sm" })}>
+      <ListPageHeader
+        title="My characters"
+        summary="Your own characters — created, imported, and saved from the library. Pick one to start or continue chatting."
+        action={
+          <div className="flex items-center gap-2">
+            {first.archivedCount > 0 ? (
+              <Link href={ARCHIVED_PATH} className={buttonVariants({ variant: "outline", size: "sm" })}>
                 <Archive className="mr-1.5 h-4 w-4" />
                 Archived ({first.archivedCount})
+              </Link>
+            ) : null}
+            {/* Desktop only: below lg the tab bar's centre "+" is the create door
+                (as on Discover), and beside the title it squeezed the summary
+                into four short lines on a phone. */}
+            <Link href={IDEA_NEW_PATH} className={cn(buttonVariants({ size: "sm" }), "hidden gap-2 lg:inline-flex")}>
+              <Plus className="size-4" aria-hidden />
+              Create a character
             </Link>
-          ) : null}
-          {/* Desktop only: below lg the tab bar's centre "+" is the create door
-              (as on Discover), and beside the title it squeezed the summary
-              into four short lines on a phone. */}
-          <Link href={IDEA_NEW_PATH} className={cn(buttonVariants({ size: "sm" }), "hidden gap-2 lg:inline-flex")}>
-            <Plus className="size-4" aria-hidden />
-            Create a character
-          </Link>
-        </div>
-      </header>
+          </div>
+        }
+        tabs={<MyCharactersTabs active="characters" />}
+      />
+
 
       {first.total === 0 ? (
         <div className="rounded-xl border border-dashed bg-card/40 p-10 text-center">
@@ -201,14 +117,7 @@ export default async function CharactersPage(props: {
           <DiscordNudge context="empty_state" className="mx-auto mt-6 max-w-md" />
         </div>
       ) : (
-        // The shelf rides in as a slot: the grid owns the search box, which
-        // sits ABOVE the shelf (M-26) and hides it while a search is on.
-        <LibraryGrid
-          first={{ items: first.items, total: first.total }}
-          initialSort={sort}
-          stamp={nowMs()}
-          shelf={<CastShelf shelf={shelf} />}
-        />
+        <LibraryGrid first={{ items: first.items, total: first.total }} initialSort={sort} stamp={nowMs()} />
       )}
     </Page>
   );
