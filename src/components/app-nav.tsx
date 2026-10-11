@@ -154,6 +154,20 @@ const ADMIN_ITEM: NavItem = { href: "/admin", label: "Admin", icon: Shield };
  *  most-specific-wins match lights Wallet, not Settings, on `/settings/billing`. */
 const WALLET_ITEM: NavItem = { href: BILLING_PATH, label: "Wallet", icon: Wallet };
 
+/** The signed-in FEATURE pages a guest is shown, under their own header
+ *  (`GUEST_SECTION`) so the public loop above it never reads as gated and these
+ *  never read as public. Unlabelled teasers mixed into the primary loop were
+ *  dropped 2026-10-01 for exactly that ambiguity. Plain links: the proxy sends
+ *  a guest to `/login?next=<page>`, so the click IS the sign-up funnel. Account
+ *  plumbing (Wallet, Settings, Admin, Inbox) stays hidden — not features. */
+const GUEST_SECTION = "WITH A FREE ACCOUNT";
+const GUEST_TEASERS: NavItem[] = [
+  ...PRIMARY.filter((item) => item.href !== "/"),
+  MY_IMAGES_ITEM,
+  FAVORITES_ITEM,
+  ...WORKSHOP,
+];
+
 /** Every destination the nav can light, for the most-specific-wins match below.
  *  Built from the same tables the nav renders, so a new entry can't be forgotten
  *  here and re-open the double-highlight. */
@@ -769,26 +783,22 @@ export function AppNav({
               />
             ))}
 
-            {!guest ? (
-              <>
-                {opts.collapsed ? (
-                  <div className="my-2 h-px w-7 bg-secondary" aria-hidden />
-                ) : (
-                  <p className="px-3 pb-[5px] pt-3.5 text-[10.5px] font-semibold tracking-[0.09em] text-muted-foreground/70">
-                    WORKSHOP
-                  </p>
-                )}
+            {opts.collapsed ? (
+              <div className="my-2 h-px w-7 bg-secondary" aria-hidden />
+            ) : (
+              <p className="px-3 pb-[5px] pt-3.5 text-[10.5px] font-semibold tracking-[0.09em] text-muted-foreground/70">
+                {guest ? GUEST_SECTION : "WORKSHOP"}
+              </p>
+            )}
 
-                {WORKSHOP.map((item) => (
-                  <SidebarLink
-                    key={item.href}
-                    item={item}
-                    active={isActive(item)}
-                    collapsed={opts.collapsed}
-                  />
-                ))}
-              </>
-            ) : null}
+            {(guest ? GUEST_TEASERS : WORKSHOP).map((item) => (
+              <SidebarLink
+                key={item.href}
+                item={item}
+                active={isActive(item)}
+                collapsed={opts.collapsed}
+              />
+            ))}
           </>
         ) : null}
 
@@ -1220,30 +1230,28 @@ export function AppNav({
               />
             ))}
             {!guest ? (
-              <>
-                {/* Mobile has no sidebar, so the sheet is the only door to the
-                    image library from the phone chrome. */}
-                <SheetLink
-                  item={MY_IMAGES_ITEM}
-                  active={isActive(MY_IMAGES_PATH)}
-                  onNavigate={() => setMoreOpen(false)}
-                />
-                <div className="mx-2.5 my-2 h-px bg-sidebar-border" aria-hidden />
-                <p className="px-2.5 pb-2 text-[11px] font-semibold tracking-[0.08em] text-muted-foreground/80">
-                  WORKSHOP
-                </p>
-                {WORKSHOP.map((item) => (
-                  <SheetLink
-                    key={item.href}
-                    item={item}
-                    active={isActive(item)}
-                    onNavigate={() => setMoreOpen(false)}
-                  />
-                ))}
-
-                <div className="mx-2.5 my-2 h-px bg-sidebar-border" aria-hidden />
-              </>
+              // Mobile has no sidebar, so the sheet is the only door to the
+              // image library from the phone chrome.
+              <SheetLink
+                item={MY_IMAGES_ITEM}
+                active={isActive(MY_IMAGES_PATH)}
+                onNavigate={() => setMoreOpen(false)}
+              />
             ) : null}
+            {guest ? null : <div className="mx-2.5 my-2 h-px bg-sidebar-border" aria-hidden />}
+            <p className="px-2.5 pb-2 text-[11px] font-semibold tracking-[0.08em] text-muted-foreground/80">
+              {guest ? GUEST_SECTION : "WORKSHOP"}
+            </p>
+            {(guest ? GUEST_TEASERS : WORKSHOP).map((item) => (
+              <SheetLink
+                key={item.href}
+                item={item}
+                active={isActive(item)}
+                onNavigate={() => setMoreOpen(false)}
+              />
+            ))}
+
+            <div className="mx-2.5 my-2 h-px bg-sidebar-border" aria-hidden />
 
             <SocialIconLink
               platform="discord"

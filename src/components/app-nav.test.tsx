@@ -76,22 +76,27 @@ beforeEach(() => {
 });
 
 describe("AppNav guest mode", () => {
-  it("renders public destinations, teasers and auth CTAs — no private chrome", () => {
+  it("renders public destinations, a labelled account section and auth CTAs — no private chrome", () => {
     renderNav({ guest: true, userName: "", userEmail: "" });
 
-    // Only the public destinations — no signed-in teasers.
+    // The public destinations, plain.
     for (const label of ["Discover", "Gallery", "Stories"]) {
       expect(screen.getAllByText(label).length, label).toBeGreaterThan(0);
     }
-    for (const label of ["Chats", "My characters", "Characters", "Studio"]) {
-      expect(screen.queryByText(label), label).toBeNull();
+    // The signed-in FEATURE pages, under their own header so neither group
+    // misreads as the other (the closed More sheet carries the same header).
+    expect(screen.getAllByText("WITH A FREE ACCOUNT").length).toBeGreaterThan(0);
+    for (const label of ["Chats", "My characters", "Studio", "My images", "Favorites", "Personas", "Lorebooks", "Import"]) {
+      expect(screen.getAllByText(label).length, label).toBeGreaterThan(0);
     }
+    // Guest tab bar stays public-only (the sheet is where the section lives).
+    expect(screen.queryByText("Characters")).toBeNull();
     // The conversion CTAs (desktop sidebar + mobile header at least).
     expect(screen.getAllByText("Sign in").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Create account").length).toBeGreaterThan(0);
 
-    // Per-user chrome must be absent.
-    for (const label of ["Wallet", "Settings", "Notifications", "My images", "Favorites", "Personas", "Lorebooks", "Import", "Sign out"]) {
+    // Account plumbing must be absent.
+    for (const label of ["Wallet", "Settings", "Notifications", "Sign out"]) {
       expect(screen.queryByText(label), label).toBeNull();
     }
     expect(screen.queryByLabelText("Account menu")).toBeNull();

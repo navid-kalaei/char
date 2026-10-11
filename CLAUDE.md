@@ -357,8 +357,9 @@ ignores these rules opens a hole**. Full detail + rationale:
 >   `RailShell` (= `AppShell variant="rail"`): `(app)/layout.tsx`, `PublicShell`
 >   (`src/components/public-shell.tsx` — the named door every public page uses;
 >   since 2026-08-26 it just mounts `AppShell`, which renders the full sidebar
->   signed-in or the GUEST sidebar logged-out (public destinations only +
->   auth CTAs, per-user chrome and authed hooks off — `guest` prop on `AppNav`);
+>   signed-in or the GUEST sidebar logged-out (public destinations plain, the
+>   signed-in feature pages under a "WITH A FREE ACCOUNT" header, auth CTAs;
+>   account plumbing and authed hooks off — `guest` prop on `AppNav`);
 >   Discover (`/`), `/u/[handle]`, `/c`, `/s`, `/p`, `/i`, `/t` and the app-wide
 >   404 `src/app/not-found.tsx` all mount it), `chats/(index)/layout.tsx`
 >   (the full shell for `/chats` + `/chats/import`), `images/(index)/layout.tsx`

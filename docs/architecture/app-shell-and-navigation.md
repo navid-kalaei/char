@@ -59,12 +59,18 @@ studio's rail copy, `PublicShell`'s signed-in copy). The mounts:
 `PublicShell` — since the guest-sidebar change (2026-08-26) a thin named door
 straight to `<AppShell>`, which resolves the session itself. Signed in →
 the full sidebar; logged out → the **GUEST shell**: the SAME `AppNav` with
-`guest` set — ONLY the public destinations (Discover, Stories, Gallery; on
-mobile they are the tab bar itself — the flagship teasers Chats/My
-characters/Studio were dropped 2026-10-01), auth CTAs in the account slot /
-mobile header / More sheet (login/signup consume `?next=` via
-`safeNextPath`), NO per-user chrome
-(bell, Wallet, My images, WORKSHOP, Settings), and the authed data hooks
+`guest` set — the public destinations plain (Discover, Stories, Gallery; on
+mobile they are the tab bar itself), then the signed-in FEATURE pages under a
+**"WITH A FREE ACCOUNT"** header (`GUEST_TEASERS` in `app-nav.tsx`: Chats, My
+characters, Studio, My images, Favorites, Personas, Lorebooks, Import — in the
+sidebar's WORKSHOP seat and in the More sheet). The header is the disclosure:
+public never reads as gated, gated never reads as public (unlabelled teasers in
+the primary loop were dropped 2026-10-01 for that ambiguity; the labelled
+section replaced them 2026-10-11). They are plain links — the proxy bounces a
+guest to `/login?next=<page>`, so the click is the funnel. Auth CTAs sit in the
+account slot / mobile header / More sheet (login/signup consume `?next=` via
+`safeNextPath`), NO account plumbing
+(bell, Wallet, Settings, Admin), and the authed data hooks
 (`useNavImages`, `useWalletBalance`) disabled so public pages never fire
 401ing fetches. The old logged-out `PublicHeader` bar is deleted. Guarded by
 `src/components/app-nav.test.tsx`. The old hand-copy lesson still applies:
