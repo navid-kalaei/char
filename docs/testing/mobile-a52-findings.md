@@ -2290,7 +2290,7 @@ desktop pattern.
 
 **Found on the way (desktop, not fixed).** The studio's session menu
 (`SessionPill`, `lg:left-0 lg:w-80`) runs ~30px past the window's right edge
-at 1280px. That predates this change; it's a D-2 candidate for the owner.
+at 1280px. That predates this change; it's a D-3 candidate for the owner.
 
 **Checked.**
 - Typecheck, lint, `test:guards`, full vitest (199 files / 1,871).
@@ -2307,3 +2307,138 @@ at 1280px. That predates this change; it's a D-2 candidate for the owner.
 - The A52 itself.
 - The visual-regression baselines need regenerating (x86);
   `chat-panels.spec.ts` now queries "New chat".
+
+---
+
+## D-2 (desktop) — Cast page: "Edit idea" sits in the wrong place, at the wrong size
+
+**Status:** fixed 2026-10-09
+
+**Report.** On desktop, the cast page's edit button feels badly placed and its
+size isn't right. Place it where UI/UX best practice says, without breaking
+the phone. (The owner called it "edit cast"; the button is "Edit idea".)
+
+**Verified** at 1280px (`/ideas/<ref>/cast`):
+- "Edit idea" (103×36, outline `sm`) sat in the top-right cluster, between
+  the title and the page's primary control, "4 more suggestions" (407×46).
+- It edits the idea SENTENCE ("from 'a taciturn…'"). That sentence is on
+  the next line at the far left (x=256); the button was at x=730.
+- Two side-by-side controls of different heights (36 vs 46) and tops
+  (45 vs 40) read as misaligned. A secondary action also competed with the
+  primary one.
+
+**Best practice.** Put a control next to the content it affects (Gestalt
+proximity; Apple HIG). Keep a primary action visually alone, with secondary
+actions at lower emphasis. The app's own idea page already does this: there
+"Edit idea" sits beside the sentence, which is that page's title.
+
+**Fix** (`creator-cast.tsx`, from `sm`): the header's top row is "Your cast" ·
+the deal control (alone). The sentence row carries "Edit idea" right after
+the sentence. It's the same outline `sm` button as the idea page,
+baseline-aligned, so a long sentence wraps with the button on its first
+line. Rows get `sm:gap-y-2`, so at tablet width the deal control and the
+button don't touch.
+
+**Phone: unchanged.** Below `sm` the M-14 layout stays: title + "Edit idea"
+on one row, the sentence, then the deal control. The phone has its own copy
+of the link (`sm:hidden`); the desktop copy is `max-sm:hidden`.
+
+**Checked.**
+- Typecheck, lint, ideas vitest (9 files / 163). The "Edit idea door" test
+  now pins both mounts, both pointing at `/spark`, with the desktop one a
+  direct sibling of the sentence.
+- 1280px: deal alone top-right; "Edit idea" at x=674, right after the
+  sentence (which ends at x=662).
+- 768px: same, with the rows 8px apart.
+- A long, wrapping sentence keeps the button on its first line.
+- 412px with touch styles on: every header box measures exactly as before
+  (Edit idea 293,80 103×44; sentence at y=128; deal at y=186).
+
+**Not checked.**
+- Real devices.
+- The visual-regression baselines need regenerating (x86).
+
+### D-2 correction: the first fix made it worse (owner, 2026-10-09)
+
+**Owner:** "it got worse! it's now under the generate more and so hard to
+find and click on." Right. The sentence row was still a wrapping flex row
+spanning the full width. So at most desktop widths, "Edit idea" landed directly
+BELOW the right-hand deal control: 5px under it at 768, and right beneath it
+whenever the sentence ran long. It was easy to miss and easy to mis-click.
+
+**Principles applied** (the design-review skill; Vercel's Web Interface
+Guidelines):
+- Related things are grouped.
+- One primary call to action per view, visually alone.
+- The eye flows from top-left to bottom-right.
+- Clickable things are obviously clickable.
+Placing the button beside the sentence was the right idea; the layout around
+it was wrong.
+
+**Final layout** (`creator-cast.tsx`).
+- **From `lg`: a two-column grid.** The LEFT column holds everything about the
+  idea, in reading order: "Your cast" → the sentence → "Edit idea" (outline
+  `sm`, pencil, the idea page's own button). The RIGHT column holds the deal
+  control alone, centred across both rows. Being a grid, nothing can wrap
+  under it.
+- **The sentence row wraps** (`flex-wrap`). A short sentence keeps the
+  button at its end. When the two don't fit on one line, the button drops to
+  its own line under the sentence, left-aligned. It never squeezes the text
+  into a sliver.
+- **`sm` to `lg`** (tablet): title → sentence + Edit idea → the deal below
+  them, on its own row.
+- **Phone:** unchanged (M-14).
+
+**Re-checked.**
+- Geometry at 1440, 1280, 1100 and 1024: the button's right edge is always
+  left of the deal column (777 < 841 at 1280; 553 < 585 at 1024). At 1024 and
+  with a long sentence, it sits on its own line under the sentence. At 768 the
+  deal control is on the row below.
+- At 412: identical to before (Edit idea 293,80 103×44; sentence y=128;
+  deal y=186).
+- Ideas vitest (163).
+
+### D-2 second correction: the shape, not the place (owner, 2026-10-11)
+
+**Owner:** "i still am not happy with the place of the edit button! can it
+get any better?!" Looked at it again at 1280 instead of defending it. The
+position was defensible; the WEIGHT was wrong. An outlined, labelled button
+under a line of grey text read as a stray box, and it gave the header a third
+row that sat lopsided against the 44px deal control on the right. A
+secondary action that edits one inline sentence should not look like a page
+action.
+
+**Options offered** (question tool, with previews): a ghost pencil at the end
+of the sentence (recommended), a plain "Edit idea" text link after it, or
+removing it (the sentence already opens the idea page, which has its own Edit
+idea). Owner chose the pencil.
+
+**Best practice.** Editing an inline field gets an adjacent icon control, not
+a labelled button: Material 3's edit icon button beside text, HIG's inline
+pencil (Contacts, Reminders), shadcn/Notion/Linear/GitHub's ghost pencil on
+a title. Icon-only means `aria-label` + a tooltip (`title`), and the glyph
+sits IN the text flow so it follows the last word even when the sentence
+wraps.
+
+**Fix.**
+- `ui/button.tsx`: added shadcn's `icon-sm` (`size-8`), the way `icon-lg` was
+  added in M-30. No hand-sized box.
+- `creator-cast.tsx`: the sentence row is a `<p>` again. From `sm`, the Edit
+  idea door is a ghost `icon-sm` pencil Link INSIDE that paragraph, after the
+  sentence (`ml-1 align-middle`, `TOUCH_ZONE` for the 44px target on touch,
+  `aria-label` / `title` "Edit idea"). The desktop grid from the previous
+  correction stays; it now has two rows, not three.
+- Phone: untouched. Its labelled button on the title row is still the right
+  shape there (M-14).
+
+**Re-checked.**
+- 1280: header is two rows (title y=40, sentence y=77, h=32); the pencil is
+  at x=732, right after the 553px sentence; deal centred at y=52.
+- 1024: the sentence wraps to two lines and the pencil follows the last word
+  (y=99, on the second line), never a line of its own.
+- 412: markup for the phone unchanged; same positions as before within the
+  button-height difference of touch styles off.
+- `typecheck`, `eslint` on both files, ideas vitest (163), `test:guards`.
+
+**Not checked.** Real devices; a coarse-pointer tablet between `sm` and `lg`
+(the 44px zone is CSS-only there); visual baselines (x86) need regenerating.
