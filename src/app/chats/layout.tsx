@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { AGE_RESTRICTED_PATH } from "@/lib/auth/auth-paths";
 import { getSession } from "@/lib/auth/current-user";
 import { isMinor, needsOnboarding } from "@/lib/auth/demographics";
+import { loginPath, onboardingPath } from "@/lib/auth/gate-redirects";
 
 /**
  * The gate layout for the WHOLE `/chats` tree — the index, `/chats/import`, and
@@ -20,16 +21,16 @@ import { isMinor, needsOnboarding } from "@/lib/auth/demographics";
  * a new sibling route could silently inherit neither.
  *
  * A logged-out visitor never reaches this layout — `proxy.ts` bounces them to
- * `/login` first — but `redirect("/login")` stays as defence in depth, because
+ * `/login` first — but the `loginPath()` redirect stays as defence in depth, because
  * the proxy checks cookie PRESENCE, not validity. Both targets sit outside this
  * tree, so no redirect can loop.
  */
 export default async function ChatsLayout({ children }: { children: React.ReactNode }) {
   const session = await getSession();
-  if (!session?.user) redirect("/login");
+  if (!session?.user) redirect(await loginPath());
   // 18+ lockout FIRST (a stored under-18 birthdate locks the whole platform),
   // then the demographics gate — same order as every other gate mount.
   if (isMinor(session.user)) redirect(AGE_RESTRICTED_PATH);
-  if (needsOnboarding(session.user)) redirect("/onboarding");
+  if (needsOnboarding(session.user)) redirect(await onboardingPath());
   return children;
 }

@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth/auth";
 import { getSession } from "@/lib/auth/current-user";
+import { loginPath } from "@/lib/auth/gate-redirects";
 import { getRefundableSplit } from "@/lib/billing/refund-on-delete";
 import { AccountForm } from "./account-form";
 
@@ -11,7 +12,7 @@ export default async function AccountSettingsPage(props: {
   searchParams: Promise<{ enroll?: string | string[] }>;
 }) {
   const session = await getSession();
-  if (!session?.user) redirect("/login");
+  if (!session?.user) redirect(await loginPath());
 
   const { enroll } = await props.searchParams;
   // Admins bounced here by requireAdmin arrive with ?enroll=2fa — surface a

@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { getSession, isActiveAdmin } from "@/lib/auth/current-user";
+import { loginPath } from "@/lib/auth/gate-redirects";
 import {
   readAdminSettings,
   readSettings,
@@ -12,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 export default async function SettingsPage() {
   const session = await getSession();
-  if (!session?.user) redirect("/login");
+  if (!session?.user) redirect(await loginPath());
   const userId = session.user.id;
   // isActiveAdmin, not a raw role check (auth.md §12 rule 4). Load-bearing here:
   // this value decides whether instance settings are REDACTED, so a raw check

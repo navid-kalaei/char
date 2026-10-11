@@ -633,6 +633,25 @@ viewer — lives outside `(app)` because the viewer needs the rail shell; the
 `needsOnboarding(user)` in `src/lib/auth/demographics.ts`. There is **no single
 choke point** for pages, so:
 
+> **Every gate redirect carries `?next=<the page asked for>`** (2026-10-11).
+> `lib/auth/gate-redirects.ts` is the ONE builder: `loginPath()` for a missing
+> or INVALID session (`requireUserId`, `requireAdmin`, the layouts and the
+> hand-checked pages — the proxy only checks cookie presence, so an expired
+> cookie used to reach a bare `redirect("/login")` and lose the page) and
+> `onboardingPath()` for a user who still owes onboarding; `start/[id]` passes
+> its own `here` (it carries `?to=&prompt=`), `onboarding/page.tsx` uses the
+> pure `returnTo()` for its handle-step self-return. A layout has no URL, so
+> `proxy.ts` stamps path + query into the `PATHNAME_HEADER` request header on
+> every pass-through — `set`, so a client-sent value is overwritten — and its
+> own login bounce builds the same form. The value only ever reaches
+> `safeNextPath` on the receiving page. Without this a guest who clicked a
+> sidebar feature link, signed up and finished onboarding landed on Discover
+> (`/onboarding` defaults `next` to `/`). The login/signup cards also say what
+> the sign-in is FOR when `next` names a feature page (`lib/auth/auth-intro.ts`;
+> drift guard in `app-nav.test.tsx` — every guest teaser must have copy).
+> Suite: `test:onboarding` (`…and carries ?next=`, forged-header, expired-cookie
+> and query-preserving probes); `gate-redirects.test.ts`.
+
 > **`needsOnboarding()` now covers THREE facts**: `!birthdate || !gender ||
 > !handle`. The community `@handle` joined the existing predicate rather than
 > getting a gate of its own — extending the one predicate makes the one-time
@@ -692,7 +711,7 @@ test:moderation-queue` §A).
 > at or above a page that calls `notFound`/`redirect`/`permanentRedirect`. The
 > allowlist takes exact `loading.tsx shadows page.tsx` PAIRS, and the only
 > sanctioned reason is a page whose sole navigation call is the unreachable
-> `redirect("/login")` backstop.
+> `loginPath()` backstop.
 >
 > **Keeping a skeleton AND a real status: use an `(index)` route group.** A
 > group is URL-invisible but a real segment, so a `loading.tsx` inside it covers

@@ -1,12 +1,13 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth/current-user";
+import { loginPath } from "@/lib/auth/gate-redirects";
 import { BillingForm } from "./billing-form";
 
 export const dynamic = "force-dynamic";
 
 export default async function BillingSettingsPage() {
   const session = await getSession();
-  if (!session?.user) redirect("/login");
+  if (!session?.user) redirect(await loginPath());
 
   return (
     <>

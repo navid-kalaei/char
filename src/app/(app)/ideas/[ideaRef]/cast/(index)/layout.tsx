@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/lib/auth/current-user";
+import { loginPath } from "@/lib/auth/gate-redirects";
 import { resolveIdeaRef } from "@/lib/characters/creator-store";
 
 // The cast page's 404 lives HERE, not in page.tsx: a layout renders outside its
@@ -13,7 +14,7 @@ export default async function CastIndexLayout(props: {
 }) {
   const ideaRef = decodeURIComponent((await props.params).ideaRef);
   const session = await getSession();
-  if (!session?.user) redirect("/login");
+  if (!session?.user) redirect(await loginPath());
   if (!(await resolveIdeaRef(session.user.id, ideaRef))) notFound();
   return props.children;
 }

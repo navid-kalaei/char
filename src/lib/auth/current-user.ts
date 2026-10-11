@@ -6,6 +6,7 @@ import { db } from "@/db/index";
 import { user as userTable } from "@/db/schema/auth";
 import { auth } from "@/lib/auth/auth";
 import { AGE_RESTRICTED_PATH, ENROLL_2FA_PATH, TWO_FACTOR_REQUIRED_CODE } from "@/lib/auth/auth-paths";
+import { loginPath } from "@/lib/auth/gate-redirects";
 import { isMinor, UNDERAGE_ERROR } from "@/lib/auth/demographics";
 import { touchUser } from "@/lib/auth/presence";
 import { LegalHoldError, legalHoldResponse } from "@/lib/community/legal-hold";
@@ -119,7 +120,7 @@ export async function accountDisplayName(userId: string): Promise<string | null>
 /** Server components/pages: returns the user id or redirects to /login. */
 export async function requireUserId(): Promise<string> {
   const session = await getSession();
-  if (!session?.user) redirect("/login");
+  if (!session?.user) redirect(await loginPath());
   if (isMinor(session.user)) redirect(AGE_RESTRICTED_PATH);
   return session.user.id;
 }
@@ -167,7 +168,7 @@ export function isActiveAdmin(user: AuthzUser | null | undefined): boolean {
 /** Server components/pages: admin only, else redirect. */
 export async function requireAdmin(): Promise<string> {
   const session = await getSession();
-  if (!session?.user) redirect("/login");
+  if (!session?.user) redirect(await loginPath());
   const user = session.user;
   if (isMinor(user)) redirect(AGE_RESTRICTED_PATH);
   if (user.role !== "admin") redirect("/");

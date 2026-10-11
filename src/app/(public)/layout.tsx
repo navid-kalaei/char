@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { AGE_RESTRICTED_PATH } from "@/lib/auth/auth-paths";
 import { getSession } from "@/lib/auth/current-user";
 import { isMinor, needsOnboarding } from "@/lib/auth/demographics";
+import { onboardingPath } from "@/lib/auth/gate-redirects";
 
 // The (public) group holds Discover (`/`) — reachable logged-out, but ALSO the
 // default post-auth landing (auth-form's `next` defaults to "/"). The demographics
@@ -28,7 +29,7 @@ export default async function PublicLayout({
   // 18+ lockout first (stored minor account), then the demographics gate.
   // Logged-out visitors (no session) fall through to the public page.
   if (isMinor(session?.user)) redirect(AGE_RESTRICTED_PATH);
-  if (needsOnboarding(session?.user)) redirect("/onboarding");
+  if (needsOnboarding(session?.user)) redirect(await onboardingPath());
   return (
     <>
       {children}

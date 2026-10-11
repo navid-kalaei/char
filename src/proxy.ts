@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSessionCookie } from "better-auth/cookies";
 // Pure leaf (no server-only/DB deps) — safe to pull into the proxy bundle,
 // unlike current-user.ts which owns the constant's other call sites.
-import { AGE_RESTRICTED_PATH } from "@/lib/auth/auth-paths";
+import { AGE_RESTRICTED_PATH, LOGIN_PATH, PATHNAME_HEADER } from "@/lib/auth/auth-paths";
 
 /**
  * The first wall (defense in depth — every route handler/page ALSO validates
@@ -156,8 +156,11 @@ function isPublic(pathname: string): boolean {
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 export function proxy(req: NextRequest) {
-  const { pathname } = req.nextUrl;
+  const { pathname, search } = req.nextUrl;
   const isApi = pathname.startsWith("/api/");
+  // Path + query: what `?next=` must carry for the page to come back the same
+  // (`/start/x?to=images&prompt=…` is the guest studio's whole draft).
+  const here = `${pathname}${search}`;
 
   // ── CSRF: same-origin enforcement for state-changing requests ──────────────
   if (MUTATING.has(req.method)) {
@@ -178,18 +181,30 @@ export function proxy(req: NextRequest) {
     // SameSite=Lax cookies already prevent the cross-site browser case.
   }
 
-  if (isPublic(pathname)) return NextResponse.next();
+  // Every request that passes carries its own path as a request header, so a
+  // gate LAYOUT or guard (which Next hands no URL) can send the user to
+  // `/login?next=<here>` / `/onboarding?next=<here>` and bring them back
+  // afterwards (lib/auth/gate-redirects.ts). `set` overwrites whatever a client
+  // put in the header, so it can't be forged.
+  const pass = () => {
+    const requestHeaders = new Headers(req.headers);
+    requestHeaders.set(PATHNAME_HEADER, here);
+    return NextResponse.next({ request: { headers: requestHeaders } });
+  };
+
+  if (isPublic(pathname)) return pass();
 
   // ── Auth gate ──────────────────────────────────────────────────────────────
   const hasSession = Boolean(getSessionCookie(req, { cookiePrefix: "char" }));
-  if (hasSession) return NextResponse.next();
+  if (hasSession) return pass();
 
   if (isApi) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const loginUrl = new URL("/login", req.url);
-  // Preserve where they were headed so we can bounce back after login (future).
-  loginUrl.searchParams.set("next", pathname);
+  const loginUrl = new URL(LOGIN_PATH, req.url);
+  // Preserve where they were headed so login bounces back there (the same form
+  // `returnTo` builds server-side; `safeNextPath` vets it on the login page).
+  if (here !== "/") loginUrl.searchParams.set("next", here);
   return NextResponse.redirect(loginUrl);
 }
 

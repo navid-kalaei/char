@@ -25,3 +25,22 @@ export const ENROLL_2FA_PATH = "/settings/account?enroll=2fa";
  * so it is a wire contract, not a message — one literal, both sides.
  */
 export const TWO_FACTOR_REQUIRED_CODE = "TwoFactorRequired";
+
+/**
+ * The sign-in page and the one-time onboarding step (demographics, then the
+ * @handle). A gate never redirects to either bare: it goes through
+ * `loginPath()` / `onboardingPath()` (`lib/auth/gate-redirects.ts`), which
+ * append `?next=<the page that was asked for>` so the user lands where they
+ * were headed instead of on Discover.
+ */
+export const LOGIN_PATH = "/login";
+export const ONBOARDING_PATH = "/onboarding";
+
+/**
+ * Request header the proxy stamps with the request's path + query, so a server
+ * LAYOUT or guard (which Next gives no URL) can build a redirect that returns
+ * the user to the page they asked for. The proxy SETS it (overwriting anything
+ * a client sent), and the value only ever flows into `?next=`, which
+ * `safeNextPath` sanitizes again on the other side.
+ */
+export const PATHNAME_HEADER = "x-char-pathname";

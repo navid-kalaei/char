@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { AGE_RESTRICTED_PATH } from "@/lib/auth/auth-paths";
 import { getSession } from "@/lib/auth/current-user";
 import { isMinor, needsOnboarding } from "@/lib/auth/demographics";
+import { loginPath, onboardingPath } from "@/lib/auth/gate-redirects";
 import { AppShell } from "@/components/app-shell";
 
 // The gate layout for the authenticated app, then the standard shell.
@@ -20,7 +21,7 @@ export default async function AppLayout({
   children: React.ReactNode;
 }) {
   const session = await getSession();
-  if (!session?.user) redirect("/login");
+  if (!session?.user) redirect(await loginPath());
 
   // 18+ gate FIRST: an account with a stored under-18 birthdate is locked out
   // of the whole platform (Char is adults-only). Checked before onboarding so a
@@ -32,7 +33,7 @@ export default async function AppLayout({
   // reaching the app. This is the only place Discord users can be asked (they
   // never see the signup form), so the gate lives here in the shared shell.
   // /onboarding sits outside this route group, so the redirect can't loop.
-  if (needsOnboarding(session.user)) redirect("/onboarding");
+  if (needsOnboarding(session.user)) redirect(await onboardingPath());
 
   return <AppShell>{children}</AppShell>;
 }

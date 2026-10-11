@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Archive, Plus } from "lucide-react";
 import { accountDisplayName, getSession } from "@/lib/auth/current-user";
+import { loginPath } from "@/lib/auth/gate-redirects";
 import { listCharacters } from "@/lib/characters/characters";
 import { libraryViewerFor, loadLibraryPage } from "@/lib/characters/library-page";
 import { parseLibrarySort } from "@/lib/characters/library-sort";
@@ -58,7 +59,7 @@ export default async function CharactersPage(props: {
   const sort = parseLibrarySort(firstValue(searchParams.sort));
   const status = parseStatus(firstValue(searchParams.status));
   const session = await getSession();
-  if (!session?.user) redirect("/login");
+  if (!session?.user) redirect(await loginPath());
   const userId = session.user.id;
 
   // The archived view needs neither the chat history, the publish state nor the

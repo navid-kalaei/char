@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { AGE_RESTRICTED_PATH } from "@/lib/auth/auth-paths";
 import { getSession } from "@/lib/auth/current-user";
 import { isMinor, needsOnboarding } from "@/lib/auth/demographics";
+import { loginPath, onboardingPath } from "@/lib/auth/gate-redirects";
 import { getCard } from "@/lib/characters/character-store";
 import { publicCardToCharacter, publicTagline } from "@/lib/characters/characters";
 import { clonePublicCharacter } from "@/lib/characters/public-library";
@@ -65,7 +66,7 @@ export default async function StartPage(props: {
       // Unknown/unpublished id: the historical bounce — never a page that says
       // "this character exists" for an id the catalog doesn't have.
     }
-    redirect(`/login?next=${encodeURIComponent(here)}`);
+    redirect(await loginPath(here));
   }
   // 18+ lockout: a stored-minor account can't clone or chat — this proxy-public
   // route inherits no layout gate, so it must self-gate (route-group trap).
@@ -73,9 +74,7 @@ export default async function StartPage(props: {
   // Onboarding gate: an authenticated-but-un-onboarded user must complete
   // /onboarding before cloning a card or entering chat (the gate isn't applied to
   // this proxy-public route otherwise). Preserve where they were headed.
-  if (needsOnboarding(user)) {
-    redirect(`/onboarding?next=${encodeURIComponent(here)}`);
-  }
+  if (needsOnboarding(user)) redirect(await onboardingPath(here));
   const userId = user.id;
 
   // NOTE: there used to be an "already theirs, just open it" fast path here that

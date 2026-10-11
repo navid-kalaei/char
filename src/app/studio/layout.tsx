@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { AGE_RESTRICTED_PATH } from "@/lib/auth/auth-paths";
 import { getSession } from "@/lib/auth/current-user";
 import { isMinor, needsOnboarding } from "@/lib/auth/demographics";
+import { onboardingPath } from "@/lib/auth/gate-redirects";
 
 // The gate layout for the WHOLE `/studio` tree. It lives outside the (app)
 // route group, and — the `/chats` worked example — gates live here once while
@@ -21,7 +22,7 @@ export default async function StudioLayout({
 }) {
   const session = await getSession();
   if (isMinor(session?.user)) redirect(AGE_RESTRICTED_PATH);
-  if (needsOnboarding(session?.user)) redirect("/onboarding");
+  if (needsOnboarding(session?.user)) redirect(await onboardingPath());
 
   return children;
 }

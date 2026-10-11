@@ -178,6 +178,9 @@ async function cleanup() {
 function redirectsTo(res, target) {
   return res.status === 307 && (res.headers.get("location") ?? "").startsWith(target);
 }
+function nextOf(res) {
+  return new URL(res.headers.get("location") ?? "/", BASE).searchParams.get("next");
+}
 
 async function run() {
   console.log(`\nOnboarding gate → ${BASE}\n`);
@@ -186,6 +189,18 @@ async function run() {
   const anon = client();
   const anonHome = await anon.fetch("/");
   check("logged-out user can see Discover at / (200)", anonHome.status === 200, `status ${anonHome.status}`);
+
+  // The proxy's own bounce carries path + query, so the page comes back the same.
+  const anonGated = await anon.fetch("/personas?sort=name");
+  check("🔒 logged-out /personas?sort=name → /login carrying ?next=/personas?sort=name", redirectsTo(anonGated, "/login") && nextOf(anonGated) === "/personas?sort=name", `status ${anonGated.status} loc ${anonGated.headers.get("location")}`);
+  // A cookie that is PRESENT but invalid passes the proxy and is rejected by the
+  // server guard — which must still return the user to the page they asked for.
+  const expired = await anon.fetch("/personas", { headers: { Cookie: "char.session_token=expired-or-garbage" } });
+  check("🔒 an invalid session cookie → /login carrying ?next=/personas", redirectsTo(expired, "/login") && nextOf(expired) === "/personas", `status ${expired.status} loc ${expired.headers.get("location")}`);
+  // The guest studio door for an id the catalog doesn't have: the whole draft
+  // (`?to=images&prompt=`) survives the bounce.
+  const draft = await anon.fetch("/start/nonexistent-id?to=images&prompt=hello");
+  check("🔒 logged-out /start/<unknown>?to=images&prompt= → /login carrying the full URL", redirectsTo(draft, "/login") && nextOf(draft) === "/start/nonexistent-id?to=images&prompt=hello", `status ${draft.status} loc ${draft.headers.get("location")}`);
 
   // ── Per-visit consent modal (ConsentGate) ─────────────────────────────────
   // No consent cookie → the blocking modal is in the SSR HTML; with the cookie
@@ -219,6 +234,7 @@ async function run() {
   // (the post-auth landing), not shown Discover.
   const homeGated = await u.fetch("/");
   check("🔒 un-onboarded user is redirected from / to /onboarding (307)", redirectsTo(homeGated, "/onboarding"), `status ${homeGated.status} loc ${homeGated.headers.get("location")}`);
+  check("  …bare: / is onboarding's default landing already", nextOf(homeGated) === null, `loc ${homeGated.headers.get("location")}`);
 
   // The gate also holds on (app) routes (unchanged behavior). `/ideas` and
   // `/settings/connection` are new tree positions from the URL redesign — both
@@ -226,7 +242,14 @@ async function run() {
   for (const path of ["/characters", "/chats", "/personas", "/ideas", "/settings/connection"]) {
     const r = await u.fetch(path);
     check(`un-onboarded user is redirected from ${path} to /onboarding`, redirectsTo(r, "/onboarding"), `status ${r.status} loc ${r.headers.get("location")}`);
+    // The redirect carries WHERE they were headed, so onboarding returns them
+    // there instead of Discover (the guest sidebar's feature links depend on it).
+    check(`  …and carries ?next=${path}`, nextOf(r) === path, `loc ${r.headers.get("location")}`);
   }
+  // The pathname rides a request header the PROXY stamps; a client-sent value
+  // must be overwritten, never trusted (it would become an open-redirect seam).
+  const spoofed = await u.fetch("/personas", { headers: { "x-char-pathname": "//evil.example" } });
+  check("🔒 a forged x-char-pathname header is ignored", nextOf(spoofed) === "/personas", `loc ${spoofed.headers.get("location")}`);
 
   // And on the routes OUTSIDE the (app)/(public) groups that act on user data:
   // the whole /chats tree (its own gate layout — index, import AND rooms, which
@@ -237,8 +260,10 @@ async function run() {
   check("🔒 un-onboarded user is redirected from /chats/* to /onboarding", redirectsTo(chatGated, "/onboarding"), `status ${chatGated.status} loc ${chatGated.headers.get("location")}`);
   const importGated = await u.fetch("/chats/import");
   check("🔒 un-onboarded user is redirected from /chats/import to /onboarding", redirectsTo(importGated, "/onboarding"), `status ${importGated.status} loc ${importGated.headers.get("location")}`);
+  check("  …and carries ?next=/chats/import", nextOf(importGated) === "/chats/import", `loc ${importGated.headers.get("location")}`);
   const startGated = await u.fetch("/start/nonexistent-id");
   check("🔒 un-onboarded user is redirected from /start/* to /onboarding", redirectsTo(startGated, "/onboarding"), `status ${startGated.status} loc ${startGated.headers.get("location")}`);
+  check("  …and carries ?next=/start/nonexistent-id", nextOf(startGated) === "/start/nonexistent-id", `loc ${startGated.headers.get("location")}`);
 
   // ── 18+ floor at every birthdate write path ───────────────────────────────
   // Under-18 onboarding is rejected (validateBirthdate's floor).

@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
-import { AGE_RESTRICTED_PATH, ENROLL_2FA_PATH } from "@/lib/auth/auth-paths";
+import { AGE_RESTRICTED_PATH, ENROLL_2FA_PATH, ONBOARDING_PATH } from "@/lib/auth/auth-paths";
 import { getSession, needsTwoFactorEnrollment } from "@/lib/auth/current-user";
+import { loginPath, returnTo } from "@/lib/auth/gate-redirects";
 import { isMinor } from "@/lib/auth/demographics";
 import { safeNextPath } from "@/lib/auth/safe-redirect";
 import { AuthShell, MutedLink } from "@/components/auth/auth-ui";
@@ -35,7 +36,7 @@ export default async function OnboardingPage(
 ) {
   const searchParams = await props.searchParams;
   const session = await getSession();
-  if (!session?.user) redirect("/login");
+  if (!session?.user) redirect(await loginPath());
 
   const next = safeNextPath(searchParams.next);
   const user = session.user;
@@ -86,9 +87,7 @@ export default async function OnboardingPage(
   // Demographics step. While a handle is still owed, come BACK here rather than
   // going to `next` — otherwise the gate at `next` bounces the user here anyway,
   // costing a round trip (and, from a force-dynamic page, a meta-refresh).
-  const afterDemographics = needsHandle
-    ? `/onboarding?next=${encodeURIComponent(next)}`
-    : target;
+  const afterDemographics = needsHandle ? returnTo(ONBOARDING_PATH, next) : target;
 
   return (
     <AuthShell>
