@@ -38,6 +38,7 @@ export function AuthForm({
   mode,
   next = "/",
   footer,
+  intro,
   socialError = false,
 }: {
   mode: "login" | "signup";
@@ -46,6 +47,9 @@ export function AuthForm({
   /** Rendered under the card, inside the centered column (e.g. the community
    *  attribution for /start share-link traffic). */
   footer?: React.ReactNode;
+  /** Replaces the card's default one-liner when `next` names a feature page
+   *  (see `lib/auth/auth-intro.ts`): says what the sign-in is FOR. */
+  intro?: string;
   /** True when the page was reached via the Discord OAuth error redirect
    *  (`?error=discord`), so we can greet the user with a recoverable message. */
   socialError?: boolean;
@@ -205,9 +209,10 @@ export function AuthForm({
           <CardDescription>
             {needsVerify
               ? "One more step before you can sign in."
-              : isSignup
-                ? "Your characters, chats, and keys stay private to you."
-                : "Sign in to your private library."}
+              : (intro ??
+                (isSignup
+                  ? "Your characters, chats, and keys stay private to you."
+                  : "Sign in to your private library."))}
           </CardDescription>
         </CardHeader>
         <CardContent>

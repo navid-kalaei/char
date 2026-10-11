@@ -161,7 +161,7 @@ const WALLET_ITEM: NavItem = { href: BILLING_PATH, label: "Wallet", icon: Wallet
  *  a guest to `/login?next=<page>`, so the click IS the sign-up funnel. Account
  *  plumbing (Wallet, Settings, Admin, Inbox) stays hidden — not features. */
 const GUEST_SECTION = "WITH A FREE ACCOUNT";
-const GUEST_TEASERS: NavItem[] = [
+export const GUEST_TEASERS: NavItem[] = [
   ...PRIMARY.filter((item) => item.href !== "/"),
   MY_IMAGES_ITEM,
   FAVORITES_ITEM,

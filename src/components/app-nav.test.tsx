@@ -6,7 +6,8 @@
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AppNav } from "./app-nav";
+import { AppNav, GUEST_TEASERS } from "./app-nav";
+import { authIntro } from "@/lib/auth/auth-intro";
 import { navigationSettled, navigationStarted } from "@/lib/hooks/nav-progress";
 
 let pathname = "/";
@@ -106,6 +107,12 @@ describe("AppNav guest mode", () => {
     expect(useWalletBalance).toHaveBeenCalledWith(false);
     expect(useNavImages).not.toHaveBeenCalledWith(true);
     expect(useWalletBalance).not.toHaveBeenCalledWith(true);
+  });
+
+  it("every guest teaser has sign-in copy — a bounced click must say what it was for", () => {
+    for (const item of GUEST_TEASERS) {
+      expect(authIntro("login", item.href), item.href).toBeDefined();
+    }
   });
 
   it("auth CTAs carry ?next= back to the page being read (bare on /)", () => {
