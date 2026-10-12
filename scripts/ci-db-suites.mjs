@@ -30,6 +30,10 @@ const SUITES = [
   // The admin billing picker searches every user in SQL (not a 500-row
   // prefetch): beyond-500th, literal %/_, cap, no uuid, 401/403/2FA over HTTP.
   ["test:admin-user-search", {}],
+  // Discover search + tag filter in SQL over the live catalog: deep-page hit,
+  // q+tag+every sort, liveness per removal kind, @handle after a claim, and
+  // the public HTTP half (logged-out 200, saved/resume only signed in).
+  ["test:discover-search", {}],
   ["test:lorebook-store", {}],
   ["test:short-ids", {}],
   ["test:character-store", {}],
