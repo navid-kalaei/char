@@ -58,6 +58,8 @@ import type { DistinctnessHit } from "@/lib/community/validators";
 import { notify, notifyMany } from "@/lib/community/notifications";
 import { tombstoneImagesForCharacter } from "@/lib/community/published-images";
 import { publicAvatarApi } from "@/lib/api-urls";
+import { attributionUsers } from "@/lib/community/profiles";
+import { publishedSearchText } from "@/lib/discover/search-text";
 import { targetOwner } from "@/lib/community/targets";
 import { newPublicId } from "@/lib/short-id";
 import { characterUrl, startChatUrl } from "@/lib/community/urls";
@@ -366,6 +368,9 @@ export async function publishCharacter(
   // 6. Append the version (mints the public id on a first publish). The retry
   // absorbs the one losable race — a §7.1 public-id PK collision, arbitrated by
   // the database and answered with a fresh id.
+  // The search haystack rides on the same write: the card's searchable fields
+  // plus the publisher's @handle (the same identity the card's byline shows).
+  const handle = (await attributionUsers([userId])).get(userId)?.handle ?? null;
   let result;
   for (let attempt = 0; ; attempt++) {
     try {
@@ -379,6 +384,7 @@ export async function publishCharacter(
         screenVerdict: screen.verdict,
         allowImageGeneration: opts.allowImageGeneration,
         originIdeaText: origin?.text ?? null,
+        searchText: publishedSearchText(character, handle),
         // New publications get the §7.1 humane id (~12 unambiguous chars). The
         // pre-5a catalog's UUIDs stay valid — `/c/[id]` resolves by id, never by
         // shape — so nothing has to be rewritten.

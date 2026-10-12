@@ -48,6 +48,9 @@ function parseTags(raw: unknown): string[] | null {
   const r = tagsSchema.safeParse(raw);
   return r.success ? r.data : null;
 }
+/** The `tags_override` readback for a caller that selects the raw column
+ *  itself (the search-text rewrite). Same boundary, one parser. */
+export const parseCatalogTags = parseTags;
 
 /**
  * "Live" = visible anywhere public. TWO independent ways a row stops being live,
@@ -113,6 +116,20 @@ function toEntry(row: {
  *  catalog scan — account-independent, identical for every visitor. */
 export async function listCatalog(): Promise<CatalogEntry[]> {
   const rows = await db.select().from(publishedCharacter).where(liveOnly());
+  return rows.map(toEntry);
+}
+
+/** The LIVE entries for these public ids, in no particular order — one page
+ *  of a search (`discover-search.ts`), which sorted and paged the ids in SQL
+ *  and now needs the rows to build cards from. An id that is not live is
+ *  simply absent. */
+export async function listCatalogByIds(publicIds: readonly string[]): Promise<CatalogEntry[]> {
+  const ids = [...new Set(publicIds)].filter(isSafeId);
+  if (ids.length === 0) return [];
+  const rows = await db
+    .select()
+    .from(publishedCharacter)
+    .where(and(inArray(publishedCharacter.publicId, ids), liveOnly()));
   return rows.map(toEntry);
 }
 
@@ -247,6 +264,12 @@ export async function upsertPublished(args: {
    *  EVERY publish call, unchanged-card ones included, so a pre-column
    *  publication picks it up the first time its owner taps Publish again. */
   originIdeaText?: string | null;
+  /** The Discover search haystack for this snapshot (`publishedSearchText`,
+   *  discover/search-text.ts). Written on EVERY call, unchanged-card ones
+   *  included: the tags sync below changes the haystack too, and a pre-0101
+   *  row picks its text up the first time its owner taps Publish again.
+   *  `undefined` only from a backfill that preserves what is there. */
+  searchText?: string;
 }): Promise<UpsertPublishedResult> {
   const { sourceUserId, sourceLineageId, cardId } = args;
   assertIds(sourceUserId, sourceLineageId, cardId);
@@ -261,6 +284,7 @@ export async function upsertPublished(args: {
       ? {}
       : { allowImageGeneration: args.allowImageGeneration };
   const origin = args.originIdeaText === undefined ? {} : { originIdeaText: args.originIdeaText };
+  const search = args.searchText === undefined ? {} : { searchText: args.searchText };
 
   return db.transaction(async (tx) => {
     const existing = await tx
@@ -293,6 +317,7 @@ export async function upsertPublished(args: {
         publishedAt: now,
         ...allowGen,
         ...origin,
+        ...search,
       });
       await tx.insert(publishedCharacterVersion).values({
         publicId: newId,
@@ -316,7 +341,7 @@ export async function upsertPublished(args: {
     if (row.cardId === cardId) {
       await tx
         .update(publishedCharacter)
-        .set({ tagsOverride, archivedAt: null, ...allowGen, ...origin })
+        .set({ tagsOverride, archivedAt: null, ...allowGen, ...origin, ...search })
         .where(eq(publishedCharacter.publicId, row.publicId));
       return { publicId: row.publicId, seq: row.currentSeq, appended: false };
     }
@@ -331,6 +356,7 @@ export async function upsertPublished(args: {
         currentSeq: sql`${publishedCharacter.currentSeq} + 1`,
         ...allowGen,
         ...origin,
+        ...search,
       })
       .where(and(eq(publishedCharacter.publicId, row.publicId), isNull(publishedCharacter.removedAt)))
       .returning({ seq: publishedCharacter.currentSeq });
@@ -701,11 +727,15 @@ export async function setCatalogTags(
   sourceUserId: string,
   sourceLineageId: string,
   tags: string[] | null,
+  /** The haystack recomputed over the new tags (`publishedSearchText`) — the
+   *  tags are searchable, so an edit that left it stale would hide the new
+   *  tag from search while showing it on the card. */
+  searchText: string,
 ): Promise<void> {
   assertIds(sourceUserId, sourceLineageId);
   await db
     .update(publishedCharacter)
-    .set({ tagsOverride: tags })
+    .set({ tagsOverride: tags, searchText })
     .where(
       and(
         eq(publishedCharacter.sourceUserId, sourceUserId),
