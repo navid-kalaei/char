@@ -7,7 +7,6 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { CHARGEBACK_WINDOW_DAYS } from "@/lib/billing/timing";
 import type { RiskResponse } from "@/app/api/admin/billing/risk/route";
-import type { AdminUserOption } from "./page";
 import { ADMIN_BILLING_RISK_API, ADMIN_USERS_API } from "@/lib/api-urls";
 
 // The route's own response type — imported, not re-typed (the local copy had
@@ -40,8 +39,7 @@ function Stat({ label, value, hint, tone }: { label: string; value: string; hint
   );
 }
 
-export function RiskReview({ users, currentAdminId }: { users: AdminUserOption[]; currentAdminId: string }) {
-  const emailFor = React.useMemo(() => new Map(users.map((u) => [u.id, u.email])), [users]);
+export function RiskReview({ currentAdminId }: { currentAdminId: string }) {
   // SWR owns the read; `mutate()` backs the manual Refresh. Mutation errors keep
   // their own local string, surfaced together with any load error.
   const { data, error: loadError, isLoading, isValidating, mutate } = useApiQuery<RiskData>(
@@ -53,20 +51,18 @@ export function RiskReview({ users, currentAdminId }: { users: AdminUserOption[]
   const error = actionError ?? (loadError ? "Couldn't load risk data." : null);
   const [busy, setBusy] = React.useState<string | null>(null);
   const [showReviewed, setShowReviewed] = React.useState(false);
-  // Local ban state so a suspend/unsuspend reflects immediately without a full reload.
-  const [bannedById, setBannedById] = React.useState<Record<string, boolean>>(
-    () => Object.fromEntries(users.map((u) => [u.id, Boolean(u.banned)]))
-  );
+  // Local ban overrides so a suspend/unsuspend reflects immediately without a
+  // refetch; the row's own `banned` is the truth until one is toggled.
+  const [banOverride, setBanOverride] = React.useState<Record<string, boolean>>({});
   // Local reviewed overrides for clawbacks just marked.
   const [reviewedIds, setReviewedIds] = React.useState<Set<string>>(new Set());
 
-  async function toggleBan(userRef: string) {
-    const banned = bannedById[userRef];
+  async function toggleBan(userRef: string, banned: boolean) {
     setBusy(`ban:${userRef}`);
     setActionError(null);
     try {
       await apiSend("POST", ADMIN_USERS_API, { action: banned ? "enable" : "disable", userRef });
-      setBannedById((m) => ({ ...m, [userRef]: !banned }));
+      setBanOverride((m) => ({ ...m, [userRef]: !banned }));
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : "Network error");
     } finally {
@@ -146,11 +142,11 @@ export function RiskReview({ users, currentAdminId }: { users: AdminUserOption[]
             <ul className="mb-6 space-y-2 lg:hidden">
               {data.negativeWallets.map((w) => {
                 const isSelf = w.userId === currentAdminId;
-                const banned = bannedById[w.userId];
+                const banned = banOverride[w.userId] ?? w.banned;
                 return (
                   <li key={w.userId} className="rounded-lg border p-4">
                     <div className="flex items-center gap-2">
-                      <span className="break-all font-medium">{emailFor.get(w.userId) ?? w.userId}</span>
+                      <span className="break-all font-medium">{w.email ?? w.userId}</span>
                       {banned ? (
                         <StatusBadge variant="error" size="xs">
                           suspended
@@ -181,7 +177,7 @@ export function RiskReview({ users, currentAdminId }: { users: AdminUserOption[]
                         size="sm"
                         className="mt-3 w-full"
                         disabled={busy === `ban:${w.userId}`}
-                        onClick={() => void toggleBan(w.userId)}
+                        onClick={() => void toggleBan(w.userId, banned)}
                       >
                         {busy === `ban:${w.userId}` ? "…" : banned ? "Unsuspend" : "Suspend"}
                       </Button>
@@ -206,11 +202,11 @@ export function RiskReview({ users, currentAdminId }: { users: AdminUserOption[]
                 <tbody className="divide-y">
                   {data.negativeWallets.map((w) => {
                     const isSelf = w.userId === currentAdminId;
-                    const banned = bannedById[w.userId];
+                    const banned = banOverride[w.userId] ?? w.banned;
                     return (
                       <tr key={w.userId} className="hover:bg-muted/20">
                         <td className="px-4 py-2">
-                          <span className="break-all">{emailFor.get(w.userId) ?? w.userId}</span>
+                          <span className="break-all">{w.email ?? w.userId}</span>
                           {banned ? (
                             <StatusBadge variant="error" size="xs" className="ml-2">
                               suspended
@@ -236,7 +232,7 @@ export function RiskReview({ users, currentAdminId }: { users: AdminUserOption[]
                               variant={banned ? "outline" : "default"}
                               size="sm"
                               disabled={busy === `ban:${w.userId}`}
-                              onClick={() => void toggleBan(w.userId)}
+                              onClick={() => void toggleBan(w.userId, banned)}
                             >
                               {busy === `ban:${w.userId}` ? "…" : banned ? "Unsuspend" : "Suspend"}
                             </Button>
@@ -285,7 +281,7 @@ export function RiskReview({ users, currentAdminId }: { users: AdminUserOption[]
                         </span>
                         <span className="tabular-nums text-destructive">{usd(c.amountUsd)}</span>
                       </div>
-                      <div className="mt-2 break-all text-sm">{emailFor.get(c.userId) ?? c.userId}</div>
+                      <div className="mt-2 break-all text-sm">{c.email ?? c.userId}</div>
                       <div className="text-xs text-muted-foreground">{fmtDate(c.createdAt)}</div>
                       <div className="break-all font-mono text-xs text-muted-foreground">{chargeId}</div>
                       {reviewed ? (
@@ -326,7 +322,7 @@ export function RiskReview({ users, currentAdminId }: { users: AdminUserOption[]
                       return (
                         <tr key={c.id} className={`hover:bg-muted/20 ${reviewed ? "opacity-50" : ""}`}>
                           <td className="px-4 py-2 text-muted-foreground">{fmtDate(c.createdAt)}</td>
-                          <td className="px-4 py-2 break-all">{emailFor.get(c.userId) ?? c.userId}</td>
+                          <td className="px-4 py-2 break-all">{c.email ?? c.userId}</td>
                           <td className="px-4 py-2">
                             <span
                               className={`rounded px-1.5 py-0.5 text-xs ${

@@ -21,7 +21,7 @@ import {
   type UsageUrlState,
 } from "@/components/usage/usage-filters";
 import { USAGE_PAGE_SIZE, UsageResultSchema } from "@/lib/validators";
-import type { AdminUserOption } from "@/app/(app)/admin/billing/page";
+import type { AdminUserOption } from "@/lib/validators";
 
 /** Why a cost wears "≈" — the table's hover `title`, the phone card's line and
  *  the touch footnote all say the same thing. */

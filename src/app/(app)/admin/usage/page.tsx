@@ -7,7 +7,7 @@ import { user } from "@/db/schema/auth";
 import { usageFacets } from "@/lib/billing/usage-log";
 import { UsageTable } from "@/components/usage/usage-table";
 import { parseUsageUrlState } from "@/components/usage/usage-filters";
-import type { AdminUserOption } from "../billing/page";
+import type { AdminUserOption } from "@/lib/validators";
 import { ADMIN_USAGE_API } from "@/lib/api-urls";
 
 export const dynamic = "force-dynamic";

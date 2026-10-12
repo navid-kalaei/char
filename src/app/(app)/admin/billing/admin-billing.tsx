@@ -6,22 +6,26 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
+import { useDebouncedValue } from "@/lib/hooks/use-url-search-state";
+import { normalizeQuery, SEARCH_DEBOUNCE_MS } from "@/lib/search-terms";
 import { ledgerDetailRows, ledgerEntryLabel } from "@/lib/billing/ledger-labels";
-import type { AdminUserOption } from "./page";
 import type { DriftRow, IntegrityResponse } from "@/app/api/admin/billing/integrity/route";
 import {
   ADMIN_BILLING_INTEGRITY_API,
   adminUserBillingApi,
   adminUserPaymentsApi,
+  adminUserSearchApi,
   adminUserSpendApi,
 } from "@/lib/api-urls";
 import {
   AdminAdjustResponseSchema,
   AdminUserBillingResponseSchema,
+  AdminUserSearchResponseSchema,
   PaymentsResponseSchema,
   SPEND_WINDOWS,
   SpendSummaryResponseSchema,
   type AdminUserBillingResponse,
+  type AdminUserOption,
   type SpendSummaryResponse,
   type SpendWindow,
 } from "@/lib/validators";
@@ -47,22 +51,20 @@ function usdFine(n: number): string {
 const QUICK = [5, 10, 25, 50];
 
 
-/** Type-to-filter user picker — a raw <select> is unusable past a handful of
- * accounts. Filters by email, name, or id; click to choose. */
+/** Type-to-search account picker. Searches EVERY user on the server (email,
+ * name or ref — `GET /api/admin/users/search`), debounced; SWR keys on the full
+ * URL, so a slow response for an earlier query can never replace a newer one. */
 function UserCombobox({
-  users,
   value,
   onChange,
 }: {
-  users: AdminUserOption[];
-  value: string;
-  onChange: (id: string) => void;
+  value: AdminUserOption | null;
+  onChange: (u: AdminUserOption) => void;
 }) {
   const [query, setQuery] = React.useState("");
   const [open, setOpen] = React.useState(false);
   const [active, setActive] = React.useState(0);
   const boxRef = React.useRef<HTMLDivElement>(null);
-  const selected = users.find((u) => u.id === value) ?? null;
 
   React.useEffect(() => {
     function onDocClick(e: MouseEvent) {
@@ -72,28 +74,43 @@ function UserCombobox({
     return () => document.removeEventListener("pointerdown", onDocClick);
   }, []);
 
-  const q = query.trim().toLowerCase();
-  const matches = (
-    q
-      ? users.filter(
-          (u) =>
-            u.email.toLowerCase().includes(q) ||
-            (u.name?.toLowerCase().includes(q) ?? false) ||
-            u.id.toLowerCase().includes(q)
-        )
-      : users
-  ).slice(0, 50);
+  const typed = normalizeQuery(query);
+  const q = normalizeQuery(useDebouncedValue(query, SEARCH_DEBOUNCE_MS));
+  const { data, error, isValidating, mutate } = useApiQuery(
+    open && q ? adminUserSearchApi(q) : null,
+    AdminUserSearchResponseSchema,
+    { revalidateOnFocus: false },
+  );
+  // Only list results for what is in the box right now — never the previous
+  // query's rows during the debounce window, where Enter would pick a stale one.
+  const settled = q === typed;
+  const matches = settled ? (data?.items ?? []) : [];
 
   function choose(u: AdminUserOption) {
-    onChange(u.id);
+    onChange(u);
     setQuery("");
     setOpen(false);
   }
 
+  let status: React.ReactNode = null;
+  if (!typed) status = "Type an email, name, or id.";
+  else if (settled && error && !isValidating) {
+    // Rule 13: a failed search is its own state — never "No users match".
+    status = (
+      <span role="alert" className="flex items-center justify-between gap-2 text-destructive">
+        Couldn’t search.
+        <Button variant="outline" size="sm" onClick={() => void mutate()}>
+          Retry
+        </Button>
+      </span>
+    );
+  } else if (!settled || !data) status = "Searching…";
+  else if (matches.length === 0) status = "No users match.";
+
   return (
     <div ref={boxRef} className="relative max-w-md">
       <Input
-        value={open ? query : selected?.email ?? ""}
+        value={open ? query : value?.email ?? ""}
         placeholder="Search by email, name, or id…"
         autoComplete="off"
         autoCorrect="off"
@@ -116,9 +133,11 @@ function UserCombobox({
           } else if (e.key === "ArrowUp") {
             e.preventDefault();
             setActive((a) => Math.max(a - 1, 0));
-          } else if (e.key === "Enter" && matches[active]) {
+          } else if (e.key === "Enter") {
+            const pick = matches[active];
+            if (!pick) return;
             e.preventDefault();
-            choose(matches[active]);
+            choose(pick);
           } else if (e.key === "Escape") {
             setOpen(false);
           }
@@ -126,8 +145,8 @@ function UserCombobox({
       />
       {open ? (
         <ul className="absolute z-50 mt-1 max-h-72 w-full overflow-auto rounded-md border bg-card py-1 shadow-lg">
-          {matches.length === 0 ? (
-            <li className="px-3 py-2 text-sm text-muted-foreground">No matching users.</li>
+          {status ? (
+            <li className="px-3 py-2 text-sm text-muted-foreground">{status}</li>
           ) : (
             matches.map((u, i) => (
               <li key={u.id}>
@@ -137,7 +156,7 @@ function UserCombobox({
                   onClick={() => choose(u)}
                   className={`flex w-full flex-col items-start px-3 py-2 text-left text-sm ${
                     i === active ? "bg-accent" : ""
-                  } ${u.id === value ? "font-medium" : ""}`}
+                  } ${u.id === value?.id ? "font-medium" : ""}`}
                 >
                   <span className="truncate">{u.email}</span>
                   {u.name ? (
@@ -217,8 +236,7 @@ type Integrity = IntegrityResponse;
  * and is refreshed explicitly. The daily `billing:integrity` cron is the real
  * backstop; this panel is the human read of it.
  */
-function LedgerIntegrity({ users }: { users: AdminUserOption[] }) {
-  const emailFor = React.useMemo(() => new Map(users.map((u) => [u.id, u.email])), [users]);
+function LedgerIntegrity() {
   const { data, error: loadError, isLoading, isValidating, mutate } = useApiQuery<Integrity>(
     ADMIN_BILLING_INTEGRITY_API,
     undefined,
@@ -279,7 +297,7 @@ function LedgerIntegrity({ users }: { users: AdminUserOption[] }) {
                 <tbody className="divide-y">
                   {data.drifted.map((d) => (
                     <tr key={d.userId} className="hover:bg-muted/20">
-                      <td className="px-4 py-2 break-all">{emailFor.get(d.userId) ?? d.userId}</td>
+                      <td className="px-4 py-2 break-all">{d.email ?? d.userId}</td>
                       <td className="px-4 py-2 text-right tabular-nums">{usdFine(d.cachedUsd)}</td>
                       <td className="px-4 py-2 text-right tabular-nums">{usdFine(d.summedUsd)}</td>
                       <td className="px-4 py-2 text-right tabular-nums text-destructive">
@@ -541,27 +559,20 @@ function AdminPayments({ userRef }: { userRef: string }) {
 }
 
 export function AdminBilling({
-  users,
-  linkedUserId,
+  linkedUser,
 }: {
-  users: AdminUserOption[];
   /** Deep-linked from payment-anomaly alerts (`adminUrl`): /admin/billing?user=<id>
-   *  preselects that account so alert → investigation is one click. Read on the
-   *  SERVER and handed down (§11.10), so the selection survives SSR. */
-  linkedUserId: string | null;
+   *  preselects that account so alert → investigation is one click. Resolved on
+   *  the SERVER and handed down (§11.10), so its label is in the first paint. */
+  linkedUser: AdminUserOption | null;
 }) {
-  const [userId, setUserId] = React.useState<string>(
-    (linkedUserId && users.some((u) => u.id === linkedUserId) ? linkedUserId : null) ??
-      users[0]?.id ??
-      ""
-  );
+  const [selected, setSelected] = React.useState<AdminUserOption | null>(linkedUser);
+  const userId = selected?.id ?? "";
   const [amount, setAmount] = React.useState<string>("");
   const [note, setNote] = React.useState<string>("");
   const [busy, setBusy] = React.useState(false);
   const [msg, setMsg] = React.useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [expanded, setExpanded] = React.useState<string | null>(null);
-
-  const selected = users.find((u) => u.id === userId) ?? null;
 
   // SWR keys on the selected user, so switching swaps the detail automatically;
   // `mutate()` refreshes it after an adjustment.
@@ -618,7 +629,7 @@ export function AdminBilling({
       <Section title="User">
         <div className="space-y-2">
           <Label className="block">Account</Label>
-          <UserCombobox users={users} value={userId} onChange={setUserId} />
+          <UserCombobox value={selected} onChange={setSelected} />
           {selected ? (
             <p className="font-mono text-xs text-muted-foreground">{selected.id}</p>
           ) : null}
@@ -839,7 +850,7 @@ export function AdminBilling({
 
       {/* Instance-wide, not per-user: the ledger invariant is a property of the
           whole wallet system, so it doesn't move with the user picker above. */}
-      <LedgerIntegrity users={users} />
+      <LedgerIntegrity />
     </div>
   );
 }

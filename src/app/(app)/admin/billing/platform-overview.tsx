@@ -3,7 +3,6 @@
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
-import type { AdminUserOption } from "./page";
 import type { StatsBreakdownRow, StatsResponse } from "@/app/api/admin/billing/stats/route";
 import { adminBillingStatsApi } from "@/lib/api-urls";
 
@@ -153,13 +152,7 @@ function BreakdownTable({
 
 type SortKey = "topupsUsd" | "promoUsd" | "spentUsd" | "marginUsd" | "balanceUsd" | "turns";
 
-function UsersTable({
-  rows,
-  emailFor,
-}: {
-  rows: UserRow[];
-  emailFor: (id: string) => string;
-}) {
+function UsersTable({ rows }: { rows: UserRow[] }) {
   const [sort, setSort] = React.useState<SortKey>("spentUsd");
   const [dir, setDir] = React.useState<"desc" | "asc">("desc");
 
@@ -219,7 +212,7 @@ function UsersTable({
           {sorted.map((u) => (
             <tr key={u.userId}>
               <td className="max-w-[16rem] truncate py-2 pr-3" title={u.userId}>
-                {emailFor(u.userId)}
+                {u.email ?? u.userId}
               </td>
               <td className="py-2 pl-3 text-right tabular-nums text-success">
                 {u.topupsUsd > 0 ? usd(u.topupsUsd) : "—"}
@@ -243,11 +236,7 @@ function UsersTable({
   );
 }
 
-export function PlatformOverview({ users }: { users: AdminUserOption[] }) {
-  const emailFor = React.useMemo(() => {
-    const map = new Map(users.map((u) => [u.id, u.email]));
-    return (id: string) => map.get(id) ?? id;
-  }, [users]);
+export function PlatformOverview() {
   const [days, setDays] = React.useState(30);
   // SWR keys on the range, so switching `days` swaps the data automatically (no
   // reset effect); keepPreviousData avoids flashing "Counting…" on a range switch.
@@ -365,7 +354,7 @@ export function PlatformOverview({ users }: { users: AdminUserOption[] }) {
             <h3 className="mb-3 text-sm font-medium">
               Users {days === 0 ? "(all time)" : `(last ${days} days)`} · click a column to sort
             </h3>
-            <UsersTable rows={stats.users} emailFor={emailFor} />
+            <UsersTable rows={stats.users} />
           </div>
         </>
       )}
