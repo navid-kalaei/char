@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   classifyUpstreamError,
+  failureCodeForThrown,
   isConnectionFixable,
   isTimeoutError,
   messageForCode,
 } from "@/lib/inference/upstream-error";
+import { APICallError, RetryError } from "ai";
 import { providerTimeoutMsFor, type CharModel } from "@/lib/billing/char-catalog";
 
 // The bug this suite pins: a generation that ran past OUR abort budget surfaced
@@ -151,5 +153,48 @@ describe("routing_unavailable (OpenRouter routing funnel, measured 2026-09-06)",
 
   it("is not something the user fixes in Connection settings", () => {
     expect(isConnectionFixable("routing_unavailable")).toBe(false);
+  });
+});
+
+// Every way an AI SDK call can THROW maps to one short usage_event failure code
+// (2026-10-12): before this, a 402 credit-reserve refusal, a dead socket and the
+// SDK's own exhausted retries wrote no row at all, so the creator build's retry
+// rate could only be guessed from GlitchTip.
+describe("failureCodeForThrown — one code per way a model call can throw", () => {
+  const api = (statusCode: number | undefined, responseBody?: string, cause?: unknown) =>
+    new APICallError({ message: "x", url: "u", requestBodyValues: {}, statusCode, responseBody, cause });
+
+  it("keeps the code the timeout rows already use for our abort budget", () => {
+    expect(failureCodeForThrown(new DOMException("The operation was aborted due to timeout", "TimeoutError"))).toBe(
+      "timeout",
+    );
+  });
+
+  it("classifies a provider response off status + body and keeps the status", () => {
+    expect(
+      failureCodeForThrown(api(402, '{"error":{"message":"This request would exceed your available credits"}}')),
+    ).toBe("quota:402");
+    expect(failureCodeForThrown(api(429, ""))).toBe("rate_limit:429");
+    expect(failureCodeForThrown(api(502, ""))).toBe("provider_down:502");
+  });
+
+  it("marks the SDK's own retries as exhausted around the last failure", () => {
+    const last = api(429, "");
+    const err = new RetryError({ message: "x", reason: "maxRetriesExceeded", errors: [last, last, last] });
+    expect(failureCodeForThrown(err)).toBe("retry_exhausted:rate_limit:429");
+  });
+
+  it("names the errno of a dead socket, through the SDK's and undici's wrappers", () => {
+    const dns = Object.assign(new Error("getaddrinfo ENOTFOUND openrouter.ai"), { code: "ENOTFOUND" });
+    expect(failureCodeForThrown(api(undefined, undefined, new TypeError("fetch failed", { cause: dns })))).toBe(
+      "network:ENOTFOUND",
+    );
+  });
+
+  it("never carries prose: an unknown error is its name only", () => {
+    expect(failureCodeForThrown(new RangeError("provider body text that must not land in the log"))).toBe(
+      "error:RangeError",
+    );
+    expect(failureCodeForThrown("not even an error")).toBe("error:unknown");
   });
 });

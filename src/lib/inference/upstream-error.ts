@@ -7,6 +7,8 @@
  * and hand the client a classified, actionable message instead.
  */
 
+import { APICallError, RetryError } from "ai";
+
 /** The closed classification set, as ONE list (fragility rule 5) — the union, the
  *  message table, and every downstream failure-code set derive from it, so adding
  *  a code is a single edit that compile-errors everywhere it must be handled. */
@@ -145,6 +147,41 @@ export function isTimeoutError(err: unknown): boolean {
   if (typeof e.message === "string" && TIMEOUT_TEXT.test(e.message)) return true;
   // undici's `fetch failed` carries the real reason on `cause`.
   return e.cause != null && e.cause !== err ? isTimeoutError(e.cause) : false;
+}
+
+/**
+ * A SHORT code for an exception THROWN by an AI SDK model call (creator
+ * stages, screens) — what `usage_event.failure_code` stores so "why did this
+ * attempt fail" is one SQL question for EVERY failure, not only the two that
+ * used to write a row (timeout, schema miss). Until 2026-10-12 a 402, a 429, a
+ * dead socket and a missing catalog model wrote NO row, so 580 credit-reserve
+ * refusals in 14 days showed only in GlitchTip and the retry rate could not be
+ * read off the usage log. Shape, groupable on `split_part(code, ':', 1)`:
+ *   `<upstream code>:<status>`   a provider response (`quota:402`, `rate_limit:429`)
+ *   `retry_exhausted:<inner>`    the SDK's own retries (maxRetries, 429/5xx) ran out
+ *   `network:<errno>`            a dead socket (`ENOTFOUND`, `ECONNRESET`)
+ *   `timeout`                    our abort budget (the code the timeout rows already used)
+ *   `error:<name>`               anything else
+ * A code, never prose — the usage log must not carry provider or model text.
+ */
+export function failureCodeForThrown(err: unknown): string {
+  if (isTimeoutError(err)) return "timeout";
+  if (RetryError.isInstance(err)) return `retry_exhausted:${failureCodeForThrown(err.lastError)}`;
+  if (APICallError.isInstance(err) && err.statusCode != null) {
+    return `${classifyUpstreamError(err.statusCode, err.responseBody ?? "").code}:${err.statusCode}`;
+  }
+  const errno = errnoOf(err);
+  if (errno) return `network:${errno}`;
+  return `error:${err instanceof Error ? err.name : "unknown"}`;
+}
+
+/** undici's `fetch failed` (and the SDK's wrapper around it) carry the real
+ *  reason as `cause.code` — ENOTFOUND, ECONNRESET, UND_ERR_SOCKET. */
+function errnoOf(err: unknown, depth = 0): string | null {
+  if (typeof err !== "object" || err === null || depth > 4) return null;
+  const e = err as { code?: unknown; cause?: unknown };
+  if (typeof e.code === "string" && /^[A-Z][A-Z0-9_]+$/.test(e.code)) return e.code;
+  return e.cause != null && e.cause !== err ? errnoOf(e.cause, depth + 1) : null;
 }
 
 /**
