@@ -136,6 +136,10 @@ function bootServer() {
       NEXT_PUBLIC_TURNSTILE_SITE_KEY: "",
       AUTH_DISABLE_RATELIMIT: "1",
       CHAR_FAKE_INFERENCE: "prompt=1;completion=1;cost=0;reply=test",
+      // The publish screen is under test here, so its posture is stated rather
+      // than inherited: a dev .env.local with CHAR_PUBLISH_SCREEN=off made the
+      // fake screen's refuse/flag/error markers read as allow (4 false fails).
+      CHAR_PUBLISH_SCREEN: "on",
       // This suite publishes faster than any human; the 429 path is asserted at
       // the shared-limiter level (rate-limit tests), not over HTTP.
       CHAR_CHARACTER_PUBLISH_RATE_PER_MIN: "1000",
