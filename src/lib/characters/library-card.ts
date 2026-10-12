@@ -18,6 +18,9 @@ export const CharacterPeekDataSchema: z.ZodType<CharacterPeekData> = z.object({
   description: z.string(),
   personality: z.string(),
   scenario: z.string(),
+  desire: z
+    .object({ kinks: z.array(z.string()), turnOns: z.array(z.string()), turnOffs: z.array(z.string()) })
+    .optional(),
   saved: z.boolean(),
   href: z.string(),
   origin: z.object({ ideaRef: z.string(), text: z.string() }).optional(),

@@ -32,6 +32,7 @@ export function buildCharacterPeek(
     description: tmpl(c.description),
     personality: tmpl(c.personality),
     scenario: tmpl(c.scenario),
+    ...(c.desire ? { desire: c.desire } : {}),
     saved: opts.saved,
     href: opts.href,
     // The sentence is templated like the prose above it: a born character

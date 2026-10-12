@@ -17,6 +17,8 @@ import { characterCloneApi } from "@/lib/api-urls";
 import { CharacterCloneResponseSchema } from "@/lib/validators";
 import { OriginIdeaBlock } from "@/components/creator/origin-idea";
 import type { OriginIdea } from "@/lib/characters/creator-store";
+import { DesireChips } from "@/components/characters/desire-chips";
+import type { CharacterDesire } from "@/lib/characters/character-card";
 
 // Everything the peek dialog shows, pre-templated on the server. Built by
 // buildCharacterPeek (peek-data.ts) and carried on card/hero data so any
@@ -41,6 +43,9 @@ export interface CharacterPeekData {
   description: string;
   personality: string;
   scenario: string;
+  /** Kinks / turn-ons / turn-offs (`data.extensions.desire`) — the same
+   *  Into / Not into rows the chat sheet and cast card show. Absent = none. */
+  desire?: CharacterDesire;
   saved: boolean;
   href: string;
   /** The idea this character was built under — OWNED characters only (the
@@ -191,6 +196,7 @@ export function CharacterPeekButton({ peek, label, className }: Props) {
           <PeekSection title="Description" body={peek.description} />
           <PeekSection title="Personality" body={peek.personality} />
           <PeekSection title="Scenario" body={peek.scenario} />
+          <DesireChips desire={peek.desire} />
           {!peek.description.trim() && !peek.personality.trim() && !peek.scenario.trim() ? (
             <p className="text-sm text-muted-foreground">No description provided.</p>
           ) : null}
