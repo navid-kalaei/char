@@ -23,6 +23,7 @@ import { Modal, MODAL_SEARCH } from "@/components/ui/modal";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
 import { StudioTile } from "@/components/studio/studio-tile";
 import { blurOnEnter, cn } from "@/lib/utils";
+import { matchesAllTerms, searchTerms } from "@/lib/search-terms";
 import { communityMeta } from "@/components/studio/studio-finder-rows";
 import type { StudioCommunityCharacter } from "@/lib/studio/studio-schema";
 import { characterCloneApi } from "@/lib/api-urls";
@@ -139,15 +140,11 @@ function BrowseBody({
   const items = community ?? [];
   const mineCount = items.reduce((n, c) => n + (c.isMine ? 1 : 0), 0);
   const tagLabels = popularTags(items, TAG_CHIP_LIMIT);
-  const needle = query.trim().toLowerCase();
+  const terms = searchTerms(query);
   const filtered = items.filter((c) => {
     if (chip === "mine" && !c.isMine) return false;
     if (chip !== "all" && chip !== "mine" && !hasTagKey(c, chip)) return false;
-    if (!needle) return true;
-    return (
-      c.name.toLowerCase().includes(needle) ||
-      c.tags.some((t) => t.toLowerCase().includes(needle))
-    );
+    return matchesAllTerms(c.searchText, terms);
   });
 
   return (

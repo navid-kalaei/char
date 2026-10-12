@@ -271,7 +271,7 @@ export function StudioFinder({
                     <p className="px-3 py-2 text-xs text-muted-foreground">
                       {group.key === "mine"
                         ? needle
-                          ? `No character named “${needle}” yet.`
+                          ? `No character matches “${needle}”.`
                           : "You don’t have any characters yet."
                         : "No community match."}
                     </p>

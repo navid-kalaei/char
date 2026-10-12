@@ -159,6 +159,8 @@ export interface StudioPickerCharacter {
   studioUsedAt: number;
   /** Viewer-owned generated images of this character (home meta line). */
   imageCount: number;
+  /** Lower-cased `characterSearchText` — what the picker + finder match. */
+  searchText: string;
 }
 
 export interface StudioCharacterSummary {
@@ -198,4 +200,7 @@ export interface StudioCommunityCharacter {
   /** Publisher's public @handle (character publishing is attributed — the same
    *  identity /c/[id] shows). Null when the account has no handle. */
   creatorHandle: string | null;
+  /** Lower-cased `characterSearchText` + `@handle` — what the finder and the
+   *  browse modal match. The same opted-in card fields Discover already ships. */
+  searchText: string;
 }

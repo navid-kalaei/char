@@ -5,6 +5,7 @@
 
 import { buildStudioSections } from "@/components/studio/studio-picker-sections";
 import { formatRelativeTime } from "@/lib/relative-time";
+import { matchesAllTerms, searchTerms } from "@/lib/search-terms";
 import { compactCount } from "@/lib/utils";
 import type {
   StudioCommunityCharacter,
@@ -71,24 +72,14 @@ export function communityMeta(c: StudioCommunityCharacter): string {
   return `${c.creatorHandle ? `@${c.creatorHandle} · ` : ""}${compactCount(c.popularity)}`;
 }
 
-export function matchesCommunity(
-  c: StudioCommunityCharacter,
-  needle: string,
-): boolean {
-  return (
-    c.name.toLowerCase().includes(needle) ||
-    (c.creatorHandle ?? "").toLowerCase().includes(needle) ||
-    c.tags.some((t) => t.toLowerCase().includes(needle))
-  );
-}
-
 export function buildFinderGroups(args: {
   query: string;
   scope: FinderScope;
   characters: readonly StudioPickerCharacter[];
   community: readonly StudioCommunityCharacter[] | null;
 }): FinderGroup[] {
-  const needle = args.query.trim().toLowerCase();
+  const terms = searchTerms(args.query);
+  const needle = terms.length > 0;
   const groups: FinderGroup[] = [];
 
   if (args.scope !== "community") {
@@ -96,7 +87,7 @@ export function buildFinderGroups(args: {
     // Without: studio recency, the first row being the resume door.
     const rows = needle
       ? (buildStudioSections({
-          query: needle,
+          query: args.query,
           characters: [...args.characters],
         })[0]?.rows ?? [])
       : sortByStudioRecency(args.characters);
@@ -129,7 +120,7 @@ export function buildFinderGroups(args: {
       });
     } else {
       const rows = needle
-        ? args.community.filter((c) => matchesCommunity(c, needle))
+        ? args.community.filter((c) => matchesAllTerms(c.searchText, terms))
         : args.community;
       // Launch-empty reality: nothing to show and nothing to say → no group.
       // Under a query the group shows its zero so the user sees it was searched.

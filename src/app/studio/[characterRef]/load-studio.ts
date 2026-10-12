@@ -5,6 +5,7 @@
 
 import { listCharacters, getCharacterById } from "@/lib/characters/characters";
 import { listGenerableCharacters } from "@/lib/characters/public-library";
+import { characterSearchText } from "@/lib/characters/search-text";
 import { getResumeInfoMap } from "@/lib/chat/chats";
 import { ensureStudioFreeGrant } from "@/lib/billing/promo/studio-free-grant";
 import { reportError } from "@/lib/report-error";
@@ -149,6 +150,7 @@ export async function loadPickerCharacters(userId: string): Promise<StudioPicker
       lastUsedAt: Math.max(studioAt.get(c.id) ?? 0, resume.get(c.id)?.at ?? 0),
       studioUsedAt: studioAt.get(c.id) ?? 0,
       imageCount: counts.get(c.id) ?? 0,
+      searchText: characterSearchText(c),
     }));
 }
 

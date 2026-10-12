@@ -26,6 +26,7 @@ import {
   listPublishedSourceRefs,
   setCatalogTags,
 } from "@/lib/characters/published-catalog";
+import { characterSearchText } from "@/lib/characters/search-text";
 import { getCharacterPopularityMap } from "@/lib/discover/discover-popularity";
 import type { StudioCommunityCharacter } from "@/lib/studio/studio-schema";
 import { publishCharacter as publishCharacterVersion } from "@/lib/community/published-characters";
@@ -149,6 +150,7 @@ export async function listGenerableCharacters(
       if (!rec) return null;
       const ch = publicCardToCharacter(rec, e);
       if (!ch) return null;
+      const creatorHandle = handleByUser.get(e.sourceUserId) ?? null;
       return {
         publicId: e.publicId,
         name: ch.name,
@@ -157,7 +159,8 @@ export async function listGenerableCharacters(
         popularity: popularity[e.publicId] ?? 0,
         chatStarted: e.chatStartedCount,
         isMine: e.sourceUserId === userId,
-        creatorHandle: handleByUser.get(e.sourceUserId) ?? null,
+        creatorHandle,
+        searchText: characterSearchText(ch, creatorHandle ? [`@${creatorHandle}`] : []),
       };
     }),
   );

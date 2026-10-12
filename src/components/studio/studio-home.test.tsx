@@ -25,6 +25,7 @@ function char(name: string, over: Partial<StudioPickerCharacter> = {}): StudioPi
     lastUsedAt: 0,
     studioUsedAt: 0,
     imageCount: 0,
+    searchText: name.toLowerCase(),
     ...over,
   };
 }
@@ -39,6 +40,7 @@ function community(n: number): StudioCommunityCharacter[] {
     chatStarted: 0,
     tags: [],
     isMine: false,
+    searchText: `comm ${i}`,
   }));
 }
 
@@ -182,7 +184,7 @@ describe("the finder replaces the page's inline filtering", () => {
     expect(screen.getByText("Try with Astrid:")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Comm 0/ })).toBeTruthy();
     // The list is where the miss is reported.
-    expect(screen.getByText("No character named “zzz” yet.")).toBeTruthy();
+    expect(screen.getByText("No character matches “zzz”.")).toBeTruthy();
   });
 
   it("View all opens the finder scoped to my characters, whole roster listed", () => {

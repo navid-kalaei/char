@@ -8,12 +8,20 @@ import {
   buildStudioSections,
   SECTION_CAP,
 } from "./studio-picker-sections";
+import { characterSearchText } from "@/lib/characters/search-text";
+import type { Character } from "@/lib/characters/characters";
 import type {
   StudioCommunityCharacter,
   StudioPickerCharacter,
 } from "@/lib/studio/studio-schema";
 
-function char(name: string, over: Partial<StudioPickerCharacter> = {}): StudioPickerCharacter {
+/** `card` = the card text the server folds into `searchText`, built through the
+ *  real `characterSearchText` so these tests read the shipped field list. */
+function char(
+  name: string,
+  over: Partial<StudioPickerCharacter> = {},
+  card: Partial<Character> = {},
+): StudioPickerCharacter {
   return {
     ref: name.toLowerCase(),
     name,
@@ -22,6 +30,7 @@ function char(name: string, over: Partial<StudioPickerCharacter> = {}): StudioPi
     lastUsedAt: 0,
     studioUsedAt: 0,
     imageCount: 0,
+    searchText: characterSearchText({ name, description: "", tags: [], ...card }),
     ...over,
   };
 }
@@ -36,6 +45,7 @@ function communityChar(name: string): StudioCommunityCharacter {
     chatStarted: 0,
     isMine: false,
     creatorHandle: null,
+    searchText: name.toLowerCase(),
   };
 }
 
@@ -84,6 +94,63 @@ describe("buildStudioSections", () => {
   it("an empty result set is an empty Results section, not a crash", () => {
     const sections = buildStudioSections({ query: "zzz", characters: [char("A")] });
     expect(sections[0]?.rows).toEqual([]);
+  });
+});
+
+/** One card carrying a distinct probe word in every searchable field, plus
+ *  two fields `characterSearchFields` deliberately excludes. */
+const CARD: Partial<Character> = {
+  description: "keeps a lighthouse",
+  personality: "a pressure valve for the crew",
+  scenario: "a stranded zeppelin",
+  identity: { age: "30", pronouns: "she/her", hook: "losing her nerve" },
+  tags: ["noir"],
+  desire: { kinks: ["candlewax"], turnOns: ["velvet gloves"], turnOffs: ["loud chewing"] },
+  systemPrompt: "secretprompt",
+  firstMessage: "greetingtext",
+};
+
+describe("buildStudioSections — card-text search", () => {
+  const names = (query: string, characters: StudioPickerCharacter[]) =>
+    buildStudioSections({ query, characters })[0]?.rows.map((r) => r.name);
+  const cast = [char("Amara", {}, CARD), char("Bram")];
+
+  it.each([
+    ["description", "lighthouse"],
+    ["personality", "pressure valve"],
+    ["scenario", "zeppelin"],
+    ["identity hook", "losing her nerve"],
+    ["tag", "noir"],
+    ["kink", "candlewax"],
+    ["turn-on", "velvet"],
+    ["turn-off", "chewing"],
+  ])("finds a character by its %s", (_field, query) => {
+    expect(names(query, cast)).toEqual(["Amara"]);
+  });
+
+  it("every word must match, in any order, across fields", () => {
+    expect(names("zeppelin CANDLEWAX valve", cast)).toEqual(["Amara"]);
+    expect(names("zeppelin dragon", cast)).toEqual([]);
+  });
+
+  it("a word that appears nowhere matches nothing", () => {
+    expect(names("xylophone", cast)).toEqual([]);
+  });
+
+  it("never matches a field characterSearchFields excludes", () => {
+    expect(names("secretprompt", cast)).toEqual([]);
+    expect(names("greetingtext", cast)).toEqual([]);
+  });
+
+  it("ranks name-prefix, then name-contains, then other-field hits", () => {
+    const rows = names("mar", [
+      // Last used first would put these in reverse — ranking must win.
+      char("Ella", { lastUsedAt: 30 }, { personality: "a marigold heart" }),
+      char("Tamar", { lastUsedAt: 20 }),
+      char("Marlowe", { lastUsedAt: 10 }),
+      char("Bram", { lastUsedAt: 40 }),
+    ]);
+    expect(rows).toEqual(["Marlowe", "Tamar", "Ella"]);
   });
 });
 

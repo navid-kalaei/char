@@ -1525,6 +1525,22 @@ async function run(): Promise<void> {
   const pubB = await seedPublished(ownerId, "cb", `CommB ${RUN}`, { allow: false });
   const pubC = await seedPublished(ownerId, "cc", `CommC ${RUN}`, { allow: true, archived: true });
   const pubD = await seedPublished(ownerId, "cd", `CommD ${RUN}`, { allow: true, removed: true });
+  // Searchable card text on A (before its first read): the hook + desire lists
+  // must reach `searchText`; the system prompt must not.
+  await pgPool.query(
+    `UPDATE character_card SET card = jsonb_set(card, '{data}', $2::jsonb) WHERE card_id = $1`,
+    [
+      pubA.cardId,
+      JSON.stringify({
+        personality: "quietly furious",
+        system_prompt: "zqxsysprompt",
+        extensions: {
+          identity: { age: "30", pronouns: "she/her", hook: "owes the harbourmaster" },
+          desire: { kinks: ["candlewax"], turnOns: ["velvet gloves"], turnOffs: ["loud chewing"] },
+        },
+      }),
+    ],
+  );
 
   // Read level (the browse surfaces' one data source), asserted in-process.
   const generable = await listGenerableCharacters(otherId);
@@ -1540,6 +1556,26 @@ async function run(): Promise<void> {
   check("isMine is computed for the VIEWER (other didn't publish A)", rowA?.isMine === false);
   const asPublisher = await listGenerableCharacters(ownerId);
   check("…and true for the publisher", asPublisher.find((g) => g.publicId === pubA.publicId)?.isMine === true);
+
+  // Search text (studio finder / picker / browse modal all match `searchText`).
+  const { rows: [ownerRow] } = await pgPool.query<{ handle: string | null }>(
+    `SELECT handle FROM "user" WHERE id = $1`,
+    [ownerId],
+  );
+  const hay = rowA?.searchText ?? "";
+  check("community searchText carries the hook, personality and desire lists",
+    ["owes the harbourmaster", "quietly furious", "candlewax", "velvet gloves", "loud chewing"]
+      .every((w) => hay.includes(w)), hay);
+  check("community searchText carries the creator's @handle",
+    !!ownerRow?.handle && hay.includes(`@${ownerRow.handle.toLowerCase()}`), hay);
+  check("community searchText is lower-cased", hay === hay.toLowerCase());
+  check("🔒 community searchText never carries the system prompt", !hay.includes("zqxsysprompt"));
+  const { loadPickerCharacters } = await import("@/app/studio/[characterRef]/load-studio");
+  const ownPicker = (await loadPickerCharacters(ownerId)).find((c) => c.name === `CommA ${RUN}`);
+  const ownHay = ownPicker?.searchText ?? "";
+  check("own picker searchText carries the hook and kinks",
+    ownHay.includes("owes the harbourmaster") && ownHay.includes("candlewax"), ownHay);
+  check("🔒 own picker searchText never carries the system prompt", !ownHay.includes("zqxsysprompt"));
 
   // The studio home (fresh user, no studio pointer) renders the shelf from the
   // same read: flag-on present, flag-off absent.

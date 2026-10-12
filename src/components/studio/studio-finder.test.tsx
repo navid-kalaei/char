@@ -32,6 +32,7 @@ function char(name: string, over: Partial<StudioPickerCharacter> = {}): StudioPi
     lastUsedAt: 0,
     studioUsedAt: 0,
     imageCount: 0,
+    searchText: name.toLowerCase(),
     ...over,
   };
 }
@@ -45,6 +46,7 @@ function comm(name: string): StudioCommunityCharacter {
     chatStarted: 0,
     tags: [],
     isMine: false,
+    searchText: `${name.toLowerCase()} @maker`,
   };
 }
 
@@ -146,7 +148,7 @@ describe("StudioFinder", () => {
   it("a search with no hits says so and still offers Create", () => {
     render(<Harness />);
     fireEvent.change(input(), { target: { value: "zzz" } });
-    expect(screen.getByText("No character named “zzz” yet.")).toBeTruthy();
+    expect(screen.getByText("No character matches “zzz”.")).toBeTruthy();
     expect(screen.getByText("From the community · 0 matches")).toBeTruthy();
     expect(screen.getByRole("option", { name: "Create a new character" })).toBeTruthy();
   });

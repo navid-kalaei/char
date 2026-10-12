@@ -3,6 +3,7 @@
 // Sections: MY CHARACTERS (capped, last-used first) / RECENT / FAVORITES;
 // a search query collapses everything to one ranked Results section.
 
+import { matchesAllTerms, normalizeQuery, searchTerms } from "@/lib/search-terms";
 import type {
   StudioCommunityCharacter,
   StudioPickerCharacter,
@@ -28,18 +29,26 @@ export function buildStudioSections(args: {
   /** Section keys the user expanded via "view all". */
   expanded?: ReadonlySet<string>;
 }): PickerSection[] {
-  const query = args.query.trim().toLowerCase();
+  const terms = searchTerms(args.query);
   const all = [...args.characters].sort(byLastUsed);
 
-  if (query) {
+  if (terms.length > 0) {
+    // Name hits lead (prefix, then substring, on the whole query); a row that
+    // matches only through the card's other text (`searchText` — every word,
+    // any field) comes after both.
+    const phrase = normalizeQuery(args.query).toLowerCase();
     const starts: StudioPickerCharacter[] = [];
     const contains: StudioPickerCharacter[] = [];
+    const elsewhere: StudioPickerCharacter[] = [];
     for (const c of all) {
       const name = c.name.toLowerCase();
-      if (name.startsWith(query)) starts.push(c);
-      else if (name.includes(query)) contains.push(c);
+      if (name.startsWith(phrase)) starts.push(c);
+      else if (name.includes(phrase)) contains.push(c);
+      else if (matchesAllTerms(c.searchText, terms)) elsewhere.push(c);
     }
-    return [{ key: "results", label: "Results", rows: [...starts, ...contains], more: 0 }];
+    return [
+      { key: "results", label: "Results", rows: [...starts, ...contains, ...elsewhere], more: 0 },
+    ];
   }
 
   const cap = (key: PickerSection["key"], rows: StudioPickerCharacter[]): PickerSection => {
