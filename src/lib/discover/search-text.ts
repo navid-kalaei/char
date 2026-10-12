@@ -24,8 +24,9 @@ import { parseCatalogTags } from "@/lib/characters/published-catalog";
 import { characterSearchText, type SearchableCard } from "@/lib/characters/search-text";
 
 /** The haystack: the card's `characterSearchFields` plus "@handle" (when the
- *  creator has one), lower-cased once. The one composition every writer and
- *  the studio's community picker (`listGenerableCharacters`) share. */
+ *  creator has one), lower-cased once. The one composition every writer
+ *  shares; Discover's search and the studio's community browse both match it
+ *  in SQL (`discover-search.ts`). */
 export function publishedSearchText(card: SearchableCard, handle: string | null | undefined): string {
   return characterSearchText(card, handle ? [`@${handle}`] : []);
 }
