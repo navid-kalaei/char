@@ -106,17 +106,25 @@ function realChats(userId: string) {
 const nameKey = sql`lower(${characterCard.card}->>'name')`;
 
 /**
- * What a library search reads (M-26): what the card SHOWS — the name, the tags
- * (the lineage override, else the card's) and the description the blurb is
- * cut from. Each term must appear somewhere (`search-terms.ts`, the rule
- * /chats and /s use); case-insensitive, `%`/`_` taken literally.
+ * What a library search reads (M-26): what the card and its peek SHOW — the
+ * name, the tags (the lineage override, else the card's), the description,
+ * personality, scenario, the identity hook and the desire lists. The same
+ * fields as Discover's `characterSearchText` (`characters/search-text.ts`).
+ * Each term must appear somewhere (`search-terms.ts`, the rule /chats and /s
+ * use); case-insensitive, `%`/`_` taken literally.
  */
 function matchesSearch(terms: readonly string[]) {
   if (terms.length === 0) return undefined;
+  const card = characterCard.card;
+  const desire = sql`${card}->'data'->'extensions'->'desire'`;
   const haystack = sql`concat_ws(' ',
-    ${characterCard.card}->>'name',
-    coalesce(${characterCard.card}->'data'->>'description', ${characterCard.card}->>'description'),
-    coalesce(${characterLineage.tagsOverride}::text, ${characterCard.card}->'data'->>'tags', ${characterCard.card}->>'tags'))`;
+    ${card}->>'name',
+    coalesce(${card}->'data'->>'description', ${card}->>'description'),
+    coalesce(${characterLineage.tagsOverride}::text, ${card}->'data'->>'tags', ${card}->>'tags'),
+    coalesce(${card}->'data'->>'personality', ${card}->>'personality'),
+    coalesce(${card}->'data'->>'scenario', ${card}->>'scenario'),
+    ${card}->'data'->'extensions'->'identity'->>'hook',
+    ${desire}->>'kinks', ${desire}->>'turnOns', ${desire}->>'turnOffs')`;
   return and(...terms.map((t) => sql`${haystack} ilike ${`%${escapeLike(t)}%`}`));
 }
 

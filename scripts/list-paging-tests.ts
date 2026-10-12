@@ -87,7 +87,7 @@ async function main() {
     check("characters: an opener-only chat is not counted", charlieCard?.chatCount === 0);
     check("characters: card resumes its real chat", alphaCard?.href.endsWith(`/${alphaChat.shortId}`) === true, alphaCard?.href);
     check("characters: non-admin gets no admin controls", chatted.items.every((c) => !c.actions.publish && !c.actions.editTags));
-    // Search (M-26): name, description and tags; every word must match.
+    // Search (M-26): every word must match somewhere in the card's searchable text.
     const find = async (q: string) => names(await loadLibraryPage(viewer, "az", { offset: 0, limit: 10, q }));
     check("search: by name, case-insensitive", (await find("BRAVO")) === "Bravo");
     check("search: by description", (await find("test character")) === "alpha,Bravo,Charlie");
@@ -98,8 +98,32 @@ async function main() {
     const searched = await loadLibraryPage(viewer, "az", { offset: 0, limit: 10, q: "charlie" });
     check("search: total counts the matches", searched.total === 1, String(searched.total));
     check("search: by tag", (await find("lighthouse")) === "Charlie");
+    {
+      // The rest of what the card + peek show: personality, scenario, hook and
+      // the three desire lists — each findable on its own.
+      const input = emptyCharacterCard();
+      input.name = "Echo";
+      input.description = "Plain.";
+      input.personality = "brooding sardonic";
+      input.scenario = "a stranded zeppelin";
+      input.identity = { age: "30", pronouns: "she/her", hook: "owes you a favour" };
+      input.desire = { kinks: ["candlewax"], turnOns: ["velvet gloves"], turnOffs: ["loud chewing"] };
+      await createCharacterCard(USER, input, null);
+      const foreign = emptyCharacterCard();
+      foreign.name = "Foxtrot";
+      foreign.desire = { kinks: ["candlewax"], turnOns: [], turnOffs: [] };
+      await createCharacterCard(OTHER, foreign, null);
+    }
+    check("search: by personality", (await find("sardonic")) === "Echo");
+    check("search: by scenario", (await find("zeppelin")) === "Echo");
+    check("search: by identity hook", (await find("favour")) === "Echo");
+    check("search: by kink", (await find("candlewax")) === "Echo", "and never the other user's");
+    check("search: by turn-on", (await find("velvet")) === "Echo");
+    check("search: by turn-off", (await find("chewing")) === "Echo");
+    check("search: terms may span fields", (await find("brooding zeppelin velvet")) === "Echo");
+    check("search: desire list keys are not text", (await find("turnOffs")) === "");
     const otherView = await loadLibraryPage({ ...viewer, userId: OTHER }, "newest", { offset: 0, limit: 10 });
-    check("characters: the other user sees only theirs", names(otherView) === "Aardvark" && otherView.total === 1);
+    check("characters: the other user sees only theirs", names(otherView) === "Foxtrot,Aardvark" && otherView.total === 2, names(otherView));
 
     // ── /lorebooks ───────────────────────────────────────────────────────────
     await createLorebook(USER, { name: "Old book" });

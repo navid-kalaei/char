@@ -74,7 +74,7 @@ export function LibraryGrid({
         <SearchField
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Search by name, tag or description…"
+          placeholder="Search by name, tag, personality or kink…"
           aria-label="Search your characters"
           data-attr="characters:search"
           clear={
