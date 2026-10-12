@@ -303,7 +303,7 @@ the branch is pushed; otherwise `in progress` with the reason.
 ## Prompt 2 — `/admin/billing` user picker: server search instead of a 500-row prefetch
 
 **Model:** Claude Sonnet 5.5 · **Effort:** medium
-**Status:** in progress (implemented and verified on the working tree; not pushed, not re-run from a clean checkout)
+**Status:** in progress (merged to `main` and pushed 2026-10-12; not yet re-run from a clean checkout or green on CI)
 
 ```text
 You are working in the Char repository (Next.js App Router, Postgres via
@@ -415,8 +415,8 @@ above passed on a clean checkout and the branch is pushed.
   request, Enter selected the account and the billing/spend/payments panels
   loaded 200, a gibberish query showed "No users match.", a patched 500 showed
   "Couldn't search." + Retry, and Retry recovered once the patch was removed.
-- **Not done:** the branch is not pushed and the suite was not re-run from a
-  clean checkout, so Status is not `done`. `test:rollback` was not run locally
+- **Not done:** the suite was not re-run from a clean checkout and CI on
+  `main` had not reported when this was written, so Status is not `done`. `test:rollback` was not run locally
   (it is destructive; CI runs it against 0100). `test:visual` was not run
   (baselines are x86, see Prompt 1); `/admin/billing` no longer preselects the
   first listed account, so its baseline changes (empty detail until you search
