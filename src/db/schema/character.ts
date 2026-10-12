@@ -362,8 +362,8 @@ export const publishedCharacter = pgTable(
     // core (and re-written on an admin tag edit / a handle claim). Lives on the
     // catalog row, not the version row: search is over the CURRENT version of
     // each live character, and the liveness predicate + `tags_override` are
-    // here. '' = written before the column existed; the boot backfill
-    // (`backfillSearchText`, lib/discover/search-text.ts) fills it with the SAME function.
+    // here. The '' default only satisfies NOT NULL — the column shipped before
+    // the platform had a publication, so no row is ever written without it.
     searchText: text("search_text").notNull().default(""),
   },
   (table) => [

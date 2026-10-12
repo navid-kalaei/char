@@ -9,10 +9,9 @@
 --     exactly this table, search is over the CURRENT version of each live
 --     character, and the liveness predicate + `tags_override` are here too. The
 --     version row is append-only history and would index every superseded
---     snapshot for nothing. DEFAULT '' — the backfill is a Node pass with the
---     SAME function as the write path (`backfillSearchText` in src/lib/discover/search-text.ts, run
---     at boot and by `npm run discover:backfill-search-text`), never a SQL
---     re-spelling of the field list.
+--     snapshot for nothing. DEFAULT '' only satisfies NOT NULL: the column
+--     shipped before the platform had a publication, so there is no backfill
+--     and every row is written by the publish path.
 --  2. A pg_trgm GIN index over it, partial on the live predicate every search
 --     carries. ILIKE '%term%' keeps the client/server semantics identical
 --     (substring per term); tsvector would stem and prefix-match instead.

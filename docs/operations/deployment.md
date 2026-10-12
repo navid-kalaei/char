@@ -256,25 +256,6 @@ postgres-healthy → migrate-succeeded → app-start.
   # → "N hashed, M unparseable (left NULL)"; second run → "0 hashed"
   ```
 
-- **Discover search haystack (migration `0101`, 2026-10-12):**
-  `published_character.search_text` is what Discover's server-side search
-  reads (`src/lib/discover/search-text.ts`, trigram GIN). `0101` is
-  **additive** (column `DEFAULT ''` + index + the `discover_ranking` table; it
-  re-runs `CREATE EXTENSION IF NOT EXISTS pg_trgm`, already installed by
-  `0100`), and the new app **auto-backfills** older rows at boot with the SAME
-  function the publish path uses (`backfillSearchText`, idempotent, `''` rows
-  only). Until it lands, a pre-0101 publication is simply absent from search
-  (the browse grid still shows it). `discover_ranking` fills itself the first
-  time the home page renders (the cached ranking getters write it). For a
-  verifiable deploy run the backfill once explicitly and confirm a second run
-  indexes `0`:
-
-  ```bash
-  # same docker run … wrapper as the avatar backfill above, then:
-  npm run discover:backfill-search-text
-  # → "N indexed, M unparseable (left empty)"; second run → "0 indexed"
-  ```
-
 - **Retired image model (or a `SEED_MAX` change):** a `creator_cast_member` row
   freezes its portrait model + seed, so after disabling an image catalog model
   or lowering `SEED_MAX`, sweep the stranded rows. Report first (read-only),

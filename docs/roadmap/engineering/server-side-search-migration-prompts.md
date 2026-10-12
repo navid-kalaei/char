@@ -618,6 +618,10 @@ is pushed.
 - **The studio pickers still read `searchText`** on their own payload
   (`listGenerableCharacters`, now through `publishedSearchText`); Prompts 4/5
   remove those reads. The Discover payload itself no longer carries it.
+- **No backfill shipped** (owner call 2026-10-12: the platform has no users
+  yet, treat the database as empty). `search_text` is written only by the
+  publish core, the admin tag edit and the handle claim; a row from before
+  0101 would simply be absent from search until its next republish.
 - **Short terms (< 3 chars) scan the live set** by design (no trigram); the
   index is partial on liveness so the scan is bounded by the live catalog
   (~40 ms at 100k live rows, measured).

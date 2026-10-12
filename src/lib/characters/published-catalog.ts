@@ -268,7 +268,7 @@ export async function upsertPublished(args: {
    *  discover/search-text.ts). Written on EVERY call, unchanged-card ones
    *  included: the tags sync below changes the haystack too, and a pre-0101
    *  row picks its text up the first time its owner taps Publish again.
-   *  `undefined` only from a backfill that preserves what is there. */
+   *  `undefined` leaves the column alone. */
   searchText?: string;
 }): Promise<UpsertPublishedResult> {
   const { sourceUserId, sourceLineageId, cardId } = args;

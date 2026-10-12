@@ -186,20 +186,6 @@ export async function register() {
       })
       .catch((err) => console.warn("[instrumentation] body-hash backfill skipped:", err));
 
-    // 0101 — `published_character.search_text` for rows published before the
-    // column existed. Same posture as the body-hash backfill: best-effort,
-    // idempotent (only '' rows), never delays readiness. Until it lands those
-    // rows are simply absent from Discover's search (the grid still shows
-    // them). The controlled path is `npm run discover:backfill-search-text`.
-    void import("./lib/discover/search-text")
-      .then(({ backfillSearchText }) => backfillSearchText())
-      .then((r) => {
-        if (r.updated > 0) {
-          console.log(`[instrumentation] search-text backfill — ${r.updated} publication(s) indexed.`);
-        }
-      })
-      .catch((err) => console.warn("[instrumentation] search-text backfill skipped:", err));
-
     // In-process wallet-settle reconciliation — the backstop for leaked reserves
     // and lost fire-and-forget settles. ON by default (CHAR_RECONCILE_INTERVAL_MS=0
     // opts out; prod can run `npm run billing:reconcile` from external cron instead).

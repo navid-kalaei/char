@@ -99,7 +99,6 @@
     "prompts:export": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/prompts-export.ts",
     "image-catalog:seed": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/image-catalog-seed.ts",
     "cards:backfill-body-hash": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/cards-body-hash-backfill.ts",
-    "discover:backfill-search-text": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/discover-search-text-backfill.ts",
     "ops:cast-sweep": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/creator-cast-sweep.ts",
     "avatars:backfill": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/avatars-backfill.ts",
     "deploy": "bash scripts/deploy.sh",

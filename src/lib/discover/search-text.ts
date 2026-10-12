@@ -9,10 +9,8 @@
 //     because the creator's `@handle` is part of it too — a character published
 //     before its creator picked a handle would otherwise never match "@them".
 //
-// Plus the backfill for rows written before the column existed, which uses the
-// SAME function (`backfillSearchText`, run at boot and by
-// `npm run discover:backfill-search-text`) — never a SQL re-spelling of the
-// field list, so the write path and the backfill cannot drift.
+// There is no backfill: the column shipped before the platform had a single
+// publication, so every row is written by one of the three doors above.
 //
 // Never computed client-side: the client's filtered view is the server's
 // answer, and what the index serves is what the row holds.
@@ -44,7 +42,7 @@ export interface SearchTextRewriteResult {
  * Recompute `search_text` for every catalog row matching `where` (any
  * liveness — a tombstoned row is never searched, but keeping it current costs
  * nothing and a restored archive must not come back stale). Key-set paged on
- * the PK so an unparseable row is passed over once per run, never looped on.
+ * the PK so an unparseable row is passed over once, never looped on.
  */
 async function rewriteSearchText(where: SQL): Promise<SearchTextRewriteResult> {
   let updated = 0;
@@ -98,10 +96,4 @@ async function rewriteSearchText(where: SQL): Promise<SearchTextRewriteResult> {
  *  published. Set-once, so this runs at most once per account. */
 export function refreshSearchTextForUser(userId: string): Promise<SearchTextRewriteResult> {
   return rewriteSearchText(eq(publishedCharacter.sourceUserId, userId));
-}
-
-/** Rows written before migration 0101 (`search_text = ''`). Idempotent: a
- *  filled row is never touched, so it is safe at boot and by hand. */
-export function backfillSearchText(): Promise<SearchTextRewriteResult> {
-  return rewriteSearchText(eq(publishedCharacter.searchText, ""));
 }

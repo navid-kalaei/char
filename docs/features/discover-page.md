@@ -49,7 +49,8 @@ Jump back in                          See all →     ← signed-in + has chats 
    at page 0. The haystack is `published_character.search_text`
    (`characterSearchFields` + the creator's `@handle`, lower-cased — written by
    the publish core through `publishedSearchText`, re-written on an admin tag
-   edit and a handle claim, backfilled at boot), served by a `pg_trgm` GIN
+   edit and a handle claim; no backfill — the column shipped before the
+   platform had a publication), served by a `pg_trgm` GIN
    index so `ILIKE '%term%'` keeps the substring-per-term semantics of
    `search-terms.ts`. The sorts are `sortComparator` spelled in SQL over the
    materialised `discover_ranking` table (the page's cached ranking getters
@@ -193,7 +194,7 @@ Jump back in                          See all →     ← signed-in + has chats 
 | Data assembly, view keywords, spotlight pick, page header, shell mount | `src/app/(public)/(discover)/page.tsx` |
 | The ONE card builder (gallery, byline, remix badge, saved/resume) — page AND search | `src/lib/discover/discover-cards.ts` |
 | Search + tag filter + sorts in SQL; the public page-0 call | `src/lib/discover/discover-search.ts`, `src/app/api/discover/search/route.ts` |
-| The search haystack: composition, handle-claim refresh, boot backfill | `src/lib/discover/search-text.ts` |
+| The search haystack: composition + the handle-claim refresh | `src/lib/discover/search-text.ts` |
 | Materialised rankings (`discover_ranking`) the search sorts by | `src/lib/discover/discover-ranking-store.ts` |
 | The wire row (ONE declaration; the browse item extends it) | `src/lib/discover/discover-search-row.ts` |
 | Chip labels + the sort registry (label AND comparator per `SortKey`) | `src/lib/discover/discover-rank.ts` |
