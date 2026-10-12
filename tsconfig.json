@@ -49,6 +49,8 @@
     ".next-studio/dev/types/**/*.ts",
     ".next-images/types/**/*.ts",
     ".next-images/dev/types/**/*.ts",
+    ".next-chat-list/types/**/*.ts",
+    ".next-chat-list/dev/types/**/*.ts",
     ".next-imgconc/types/**/*.ts",
     ".next-imgconc/dev/types/**/*.ts",
     ".next-charimg/types/**/*.ts",

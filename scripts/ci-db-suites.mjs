@@ -24,6 +24,9 @@ const SUITES = [
   ["test:lorebooks", {}],
   // The server-paged personal lists (mobile M-24): order, pages, isolation.
   ["test:list-paging", {}],
+  // /chats paged in SQL: view/window/search/sort, counts, isolation, and the
+  // HTTP half (400/401, "Clear drafts" over the whole history) on its own server.
+  ["test:chat-list-paging", {}],
   ["test:lorebook-store", {}],
   ["test:short-ids", {}],
   ["test:character-store", {}],
