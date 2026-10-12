@@ -262,9 +262,9 @@ fresh session): [`feature-prompts.md`](../archive/studio/feature-prompts.md).
      page had three searches (that filter, the "View all" roster modal, the
      "Browse all" community modal), each scoped differently — nothing said what
      the box searched. It is now ONE ARIA combobox: focus/type opens a listbox
-     under the input with grouped, counted results — "My characters · N" (prefix
-     hits first, the resume door leading an unqueried list), "From the
-     community · M" (name/handle/tag), and a "Create a new character" row that
+     under the input with grouped, counted results — "My characters · N" (name
+     prefix hits, then name-contains, then card-text-only hits; the resume door
+     leading an unqueried list), "From the community · M", and a "Create a new character" row that
      is always last so a miss hands over the next step. ↑/↓ + Enter, Tab
      leaves, Escape/outside click close through `usePopoverDismiss` (dialog-
      stack owns Escape); the listbox swallows mousedown so a row click can't
@@ -277,6 +277,17 @@ fresh session): [`feature-prompts.md`](../archive/studio/feature-prompts.md).
      query any more; `MyCharactersModal` is gone and the home no longer mounts
      `StudioCommunityBrowseModal` (the in-room picker still does). Suites:
      `studio-finder.test.tsx`, `studio-finder-rows.test.ts`, `studio-home.test.tsx`.
+     **2026-10-11 — one match rule for all three studio searches** (the
+     finder, the in-room picker, the "Community characters" modal). Each row
+     ships a lower-cased `searchText` built ON THE SERVER by
+     `characterSearchText` (`characters/search-text.ts`: the same
+     `characterSearchFields` as `/characters` and Discover — name,
+     description, personality, scenario, hook, tags, kinks/turn-ons/turn-offs;
+     community rows add the creator's `@handle`) in `loadPickerCharacters` /
+     `listGenerableCharacters`. The client matches it with
+     `searchTerms` + `matchesAllTerms` (every word, any field, any order).
+     Greetings, example dialogue, system prompt and creator notes never ship.
+     `{{char}}`/`{{user}}` are NOT templated here (unlike Discover).
      Both modals, the cast row
      and the community shelf render the ONE `StudioTile` (`studio-tile.tsx`:
      circle avatar · name · meta) — a "view all" is the row it expands,
