@@ -27,6 +27,9 @@ const SUITES = [
   // /chats paged in SQL: view/window/search/sort, counts, isolation, and the
   // HTTP half (400/401, "Clear drafts" over the whole history) on its own server.
   ["test:chat-list-paging", {}],
+  // The admin billing picker searches every user in SQL (not a 500-row
+  // prefetch): beyond-500th, literal %/_, cap, no uuid, 401/403/2FA over HTTP.
+  ["test:admin-user-search", {}],
   ["test:lorebook-store", {}],
   ["test:short-ids", {}],
   ["test:character-store", {}],
