@@ -4,6 +4,7 @@ import { Plus } from "lucide-react";
 import { getSession } from "@/lib/auth/current-user";
 import { resolveUserName } from "@/lib/prompts/speaker-names";
 import { listCharacters, NO_DESCRIPTION, type Character } from "@/lib/characters/characters";
+import { characterSearchFields } from "@/lib/characters/search-text";
 import { listPublicCharacters } from "@/lib/characters/public-library";
 import { listCatalog } from "@/lib/characters/published-catalog";
 import { attributionUsers } from "@/lib/community/profiles";
@@ -380,18 +381,31 @@ export default async function Home(
     // update — see discover-usage.ts.)
     const publicId = item.character.id;
     const trendingRank = trendingRankById.get(publicId);
+    const keywords = [
+      ...new Set(
+        [
+          ...item.character.summary.traits,
+          ...item.character.tags,
+          ...(segmentTokensById.get(publicId) ?? []),
+          ...(viewTokensById.get(publicId) ?? []),
+        ].map((t) => t.toLowerCase())
+      ),
+    ];
+    const credit = item.card.attribution;
     return {
       card: item.card,
-      keywords: [
-        ...new Set(
-          [
-            ...item.character.summary.traits,
-            ...item.character.tags,
-            ...(segmentTokensById.get(publicId) ?? []),
-            ...(viewTokensById.get(publicId) ?? []),
-          ].map((t) => t.toLowerCase())
-        ),
-      ],
+      keywords,
+      searchText: applyTemplating(
+        [
+          ...characterSearchFields(item.character),
+          item.card.blurb,
+          ...keywords,
+          credit?.kind === "user" || credit?.kind === "legacy" ? credit.name : "",
+          credit?.kind === "user" ? `@${credit.handle}` : "",
+        ].join(" "),
+        item.character.name,
+        userName
+      ).toLowerCase(),
       createdAt: item.character.createdAt,
       // The viewer's recent-use is the one PER-USER signal, so it stays keyed by
       // their OWN lineage (the clone), resolved through the shared snapshot.

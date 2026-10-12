@@ -4,6 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
 import { useDiscoverFilters } from "@/lib/hooks/use-discover-filters";
+import { matchesAllTerms, searchTerms } from "@/lib/search-terms";
 import {
   DEFAULT_DISCOVER_SORT,
   sortComparator,
@@ -18,8 +19,12 @@ import { DiscoverToolbar, type SortKey } from "./discover-toolbar";
 // to search, filter, and sort without round-tripping to the server.
 export interface DiscoverBrowserItem {
   card: DiscoverCardData;
-  /** Lowercased trait + tag keywords — drives chip filtering and free-text match. */
+  /** Lowercased trait + tag keywords — drives chip filtering. */
   keywords: string[];
+  /** Everything free-text search reads, lower-cased once on the server: the
+   *  card's searchable fields (`characterSearchFields`), the blurb, the
+   *  keywords and the creator's name + @handle. */
+  searchText: string;
   /** When the card was added to the library (ms epoch); 0 if unknown. */
   createdAt: number;
   /** Last chat activity for this character (ms epoch); 0 = never used. */
@@ -90,7 +95,7 @@ export function DiscoverBrowser({
     clear,
   } = useDiscoverFilters({ initialTag, initialQuery, initialSort });
 
-  const needle = query.trim().toLowerCase();
+  const terms = React.useMemo(() => searchTerms(query), [query]);
   const tag = activeTag?.toLowerCase() ?? null;
 
   const filterApi = React.useMemo(
@@ -131,16 +136,9 @@ export function DiscoverBrowser({
     if (!filtering) return sorted;
     return sorted.filter((it) => {
       if (tag && !it.keywords.includes(tag)) return false;
-      if (needle) {
-        const matches =
-          it.card.name.toLowerCase().includes(needle) ||
-          it.card.blurb.toLowerCase().includes(needle) ||
-          it.keywords.some((k) => k.includes(needle));
-        if (!matches) return false;
-      }
-      return true;
+      return matchesAllTerms(it.searchText, terms);
     });
-  }, [sorted, filtering, tag, needle]);
+  }, [sorted, filtering, tag, terms]);
 
   // "Surprise me": jump straight into a random character — the one-tap rabbit
   // hole. Pulls from the currently-visible set, so it respects an active filter
