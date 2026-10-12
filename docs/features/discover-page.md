@@ -29,19 +29,36 @@ Jump back in                          See all →     ← signed-in + has chats 
    zero vertical space. Same daily rotation as the old hero (**featured** picks
    first, deterministic within a UTC day).
 2. **Sections are chips, not shelves.** Trending / New / Most loved / Staff
-   picks / Where the hours go are filter chips over the same grid. Membership ships as a
-   **synthetic keyword** on the card (`viewTokensById` in `page.tsx`), exactly
-   the mechanism the gender segments already used — so chip filtering needs no
-   machinery beyond the existing `keywords.includes(tag)`. The labels are
-   single-sourced in `src/lib/discover/discover-rank.ts`; the toolbar maps the
-   same lowercased label to an icon.
+   picks / Where the hours go are filter chips over the same grid. The labels
+   are single-sourced in `src/lib/discover/discover-rank.ts`; since
+   2026-10-12 each chip is a SQL predicate in `discover-search.ts`
+   (`VIEW_PREDICATES`, keyed by `tagKey(label)`), so `?tag=Trending` narrows
+   to exactly the set the page's `addView` tags.
 3. **A chip that would match nothing is never rendered.** Every candidate is
-   checked against the keywords that actually shipped (`shippedKeywords` in
+   checked against the keywords the page computed (`shippedKeywords` in
    `page.tsx`) — the "no empty sections" guarantee, kept in the new costume.
-4. **Filtering happens in place.** A chip or a query collapses the resume row
-   AND the spotlight, swaps in a `N results for …` header with "Back to
-   browse", and narrows the same grid. Nothing navigates; the filter lives in
-   `window.history` (`use-discover-filters.ts`).
+4. **Filtering happens in place — and on the server.** A chip or a query
+   collapses the resume row AND the spotlight, swaps in a `N results for …`
+   header with "Back to browse", and narrows the same grid. Nothing navigates;
+   the filter lives in `window.history` (`use-discover-filters.ts`). Since
+   2026-10-12 (server-side-search migration, Prompt 3) the filtered grid is a
+   `usePagedQuery` list from `GET /api/discover/search`: q + tag + sort +
+   page are ONE request evaluated by Postgres over EVERY live published
+   character (`searchPublicCharacters`, `src/lib/discover/discover-search.ts`),
+   never over the rows the browser holds, and a change to any of them restarts
+   at page 0. The haystack is `published_character.search_text`
+   (`characterSearchFields` + the creator's `@handle`, lower-cased — written by
+   the publish core through `publishedSearchText`, re-written on an admin tag
+   edit and a handle claim; no backfill — the column shipped before the
+   platform had a publication), served by a `pg_trgm` GIN
+   index so `ILIKE '%term%'` keeps the substring-per-term semantics of
+   `search-terms.ts`. The sorts are `sortComparator` spelled in SQL over the
+   materialised `discover_ranking` table (the page's cached ranking getters
+   write it). A shared `?q=`/`?tag=` link renders page 0 on the server
+   (`initialResults`), so it paints its answer with no flash. The UNFILTERED
+   grid is unchanged: the whole live catalog still ships and sorts
+   client-side. A failed search page is its own state with a retry, never the
+   zero state.
 5. **"Recommended" is the default sort** (`compareRecommended`): the trending
    ranking leads in its own order, then lifetime popularity, then name. It is
    deliberately **not** personalised — the viewer's in-progress chats already
@@ -175,6 +192,11 @@ Jump back in                          See all →     ← signed-in + has chats 
 | Concern | File |
 | --- | --- |
 | Data assembly, view keywords, spotlight pick, page header, shell mount | `src/app/(public)/(discover)/page.tsx` |
+| The ONE card builder (gallery, byline, remix badge, saved/resume) — page AND search | `src/lib/discover/discover-cards.ts` |
+| Search + tag filter + sorts in SQL; the public page-0 call | `src/lib/discover/discover-search.ts`, `src/app/api/discover/search/route.ts` |
+| The search haystack: composition + the handle-claim refresh | `src/lib/discover/search-text.ts` |
+| Materialised rankings (`discover_ranking`) the search sorts by | `src/lib/discover/discover-ranking-store.ts` |
+| The wire row (ONE declaration; the browse item extends it) | `src/lib/discover/discover-search-row.ts` |
 | Chip labels + the sort registry (label AND comparator per `SortKey`) | `src/lib/discover/discover-rank.ts` |
 | The usage→character fan-in join (and why it exists) | `src/lib/discover/discover-usage.ts` |
 | Reaction counts (the "Most loved" signal) | `src/lib/discover/discover-reactions.ts` |
@@ -213,5 +235,9 @@ Jump back in                          See all →     ← signed-in + has chats 
   snippet truncation/stripping.
 - `npm run test:community-browse` — the `Discover card flow` block: the card
   links to `/c/`, only the pill links to `/start`, tag chip + gallery deep link.
+- `npm run test:discover-search` — search/tag/sort/page in SQL: a deep-page
+  hit, q + tag + every sort, real `total`, tie-stable pages, every removal
+  door, `@handle` after a claim, `%`/`_` literal, the 2-char fallback, and the
+  public HTTP half (400s, logged-out 200, `saved`/resume only signed in).
 - `npm run test:chat-store` — the `Resume info (Discover)` block: resume pick,
   `started`, snippet, max-activity, archive fallout, cross-user isolation.

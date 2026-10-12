@@ -267,6 +267,48 @@ async function chatStats(
   );
 }
 
+/**
+ * The viewer's LIVE clones of these cards — a user "has" a public character
+ * when they own a lineage over the SAME immutable snapshot (identity is
+ * per-user, §3.1; the clone shares the card id). Per card: the lineage's
+ * humane ref and the chat it resumes into (`chatStats`' pick). Discover's
+ * search page resolves `saved` / `href` through this, the per-page form of the
+ * page's whole-library `ownByCard` map; the predicate is the library's own
+ * (owned, born, unarchived).
+ */
+export async function ownedClonesByCard(
+  userId: string,
+  cardIds: readonly string[],
+): Promise<Map<string, { ref: string; chatRef: string | null }>> {
+  if (cardIds.length === 0) return new Map();
+  const rows = await db
+    .select({
+      id: characterLineage.id,
+      ref: characterLineage.shortId,
+      cardId: characterLineage.currentCardId,
+    })
+    .from(characterLineage)
+    .where(
+      and(
+        liveBornLineages(userId),
+        not(isArchived(userId)),
+        inArray(characterLineage.currentCardId, [...cardIds]),
+      ),
+    )
+    .orderBy(asc(characterLineage.addedAt), asc(characterLineage.id));
+  const stats = await chatStats(
+    userId,
+    rows.map((r) => r.id),
+  );
+  const out = new Map<string, { ref: string; chatRef: string | null }>();
+  // Two own lineages over one card: the first added holds the slot.
+  for (const r of rows) {
+    if (out.has(r.cardId)) continue;
+    out.set(r.cardId, { ref: r.ref, chatRef: stats.get(r.id)?.resumeRef ?? null });
+  }
+  return out;
+}
+
 // ── The cards ────────────────────────────────────────────────────────────────
 
 /**

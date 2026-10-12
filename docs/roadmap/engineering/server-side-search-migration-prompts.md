@@ -437,7 +437,15 @@ above passed on a clean checkout and the branch is pushed.
 ## Prompt 3 — Discover (`/`) search and tag filter in SQL over the public catalog
 
 **Model:** Claude Fable 5.1 · **Effort:** xhigh
-**Status:** not started
+**Status:** done (2026-10-12, merged to `main`). Re-verified on a clean
+checkout of the pushed branch (`f16736409`): `test:discover-search` 63/63,
+`test:public-library-native` 52/52, `test:community-browse` 79/79,
+`test:character-publish` 123/123, `test:community-removal` 119/119,
+route-guard, guards, migration-checksums, typecheck, lint, db-residue all
+green; `db:explain` at 200k rows shows a Bitmap Index Scan on the trigram
+index for the search page and its count. `test:visual` waived by the owner
+(see Leftovers). Payload, logged out, 15 catalog characters: HTML 220,466 →
+160,838 bytes, RSC 101,514 → 43,531 bytes.
 
 ```text
 You are working in the Char repository (Next.js App Router, Postgres via
@@ -578,7 +586,60 @@ is pushed.
 ```
 
 **Leftovers:**
-- _(agent fills in)_
+- **The unfiltered browse grid still ships the whole live catalog** (spotlight,
+  resume row and the client-side sort over the ranked set are untouched, as
+  asked). Moving it to paging means expressing the spotlight pin and the H3
+  family stacking server-side; the search endpoint already pages the same
+  rows, so the move is a page-0 call with no filter plus the pin.
+- **Rankings are materialised, not computed per query**: `discover_ranking`
+  (`kind`, `public_id`, `score`) is written by the page's own cached getters
+  (`persistRanking` in `discover-popularity.ts`, `-trending.ts`,
+  `-engaging.ts`, `-segments.ts`) and read only by `discover-search.ts`. A
+  replica that has not rendered `/` since a deploy sorts "Recommended" /
+  "Most popular" by name until the first render; the two surfaces can
+  disagree by at most one `DISCOVER_REVALIDATE_SEC` window. If that matters,
+  refresh it from a cron instead of the render path.
+- **A tag-only filter scans the live set.** The card-tag predicate walks the
+  jsonb tags per row (`hasCardTag`); at 100k live rows `db:explain` measured
+  ~350 ms. Upgrade path: a stored normalised tag-key array with a GIN index
+  (or `#key` tokens in `search_text` served by the trigram index). The six
+  view chips and the segments are rankings/columns and are cheap.
+- **`?tag=<personality trait>` no longer matches.** Traits rode in the
+  client's `keywords`; no chip has offered one since the category row was
+  retired (2026-09-12), so they are not a search dimension in SQL. Tag
+  matching now uses `tagKey` (lower-cased, non-alphanumerics stripped — the
+  `/t/[tag]` rule), so "Sci-Fi" and "sci fi" are one chip.
+- **Keyset paging**: offset paging kept for parity with `/characters`;
+  `db:explain` showed no deep-page problem at the current shapes.
+- **`test:visual` could not be compared** on this machine (x86 baselines).
+  Run on the Linux runner; expected outcome: no grid diff.
+- **The studio pickers still read `searchText`** on their own payload
+  (`listGenerableCharacters`, now through `publishedSearchText`); Prompts 4/5
+  remove those reads. The Discover payload itself no longer carries it.
+- **No backfill shipped** (owner call 2026-10-12: the platform has no users
+  yet, treat the database as empty). `search_text` is written only by the
+  publish core, the admin tag edit and the handle claim; a row from before
+  0101 would simply be absent from search until its next republish.
+- **Short terms (< 3 chars) scan the live set** by design (no trigram); the
+  index is partial on liveness so the scan is bounded by the live catalog
+  (~40 ms at 100k live rows, measured).
+- **`test:visual` waived (owner, 2026-10-12).** The committed baselines
+  (2026-10-01) are stale on `main` itself — `/terms` and the app shell changed
+  since — so the gate cannot pass anywhere until they are regenerated on x86.
+  A branch-vs-merge-base comparison under an x86 (Rosetta) browser showed `/`
+  unchanged apart from a dev-overlay "1 Issue" badge from an intermittent
+  hydration attribute mismatch on signed-in Discover, which `main` shows too.
+- **`test:character-publish`'s 4 failures were the suite, not the code:** it
+  inherited `CHAR_PUBLISH_SCREEN=off` from a dev `.env.local`. The booted server
+  now pins the screen on (`f16736409`).
+- **`test:community-browse` flaked once** on the first cold boot of a fresh
+  checkout (`/i` with the gallery flag off returned 500, not 404); 79/79 on
+  re-run.
+- **`check:env` on the production env reports 2 errors that predate this
+  work** (R2 storage and the PhotoDNA key are blank); staging is clean. This
+  prompt added no env var, build arg or compose change.
+- **The `/browse` pass was not repeated on the final commit**; the commits after
+  it touch no UI (comments, the backfill removal, the suite fix).
 
 ---
 

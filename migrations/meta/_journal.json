@@ -708,6 +708,13 @@
       "when": 1791796896073,
       "tag": "0100_admin_user_search_trgm",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1791798579968,
+      "tag": "0101_discover_search",
+      "breakpoints": true
     }
   ]
 }

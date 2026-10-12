@@ -213,6 +213,19 @@ export async function wipeTestFootprint(pool, opts) {
       lineageIdLike ? [idArr, pubIds, lineageIdLike] : [idArr, pubIds],
     );
 
+    // ── The materialised Discover rankings (keyed by catalog public id, no
+    // user column): rows for a publication about to be deleted. The refresh
+    // would drop them on its next pass; the residue check would not see them.
+    await del(
+      "discover_ranking",
+      `DELETE FROM discover_ranking
+        WHERE public_id = ANY($2)
+           OR public_id IN (SELECT public_id FROM published_character
+                             WHERE source_user_id = ANY($1) OR public_id = ANY($2)
+                                OR (${lineageIdLike ? "source_lineage_id LIKE $3" : "false"}))`,
+      lineageIdLike ? [idArr, pubIds, lineageIdLike] : [idArr, pubIds],
+    );
+
     // ── Published parents.
     await del(
       "published_image",

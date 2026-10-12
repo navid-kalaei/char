@@ -22,6 +22,7 @@ import {
   DISCOVER_REVALIDATE_SEC,
   DISCOVER_SHELF_SIZE,
 } from "@/lib/discover/discover-constants";
+import { RANKING_ENGAGING, persistRanking, rankedScores } from "@/lib/discover/discover-ranking-store";
 import {
   GROUP_BY_CHARACTER,
   USAGE_BY_CHARACTER,
@@ -69,10 +70,17 @@ export async function queryEngaging(): Promise<string[]> {
   return scored.slice(0, DISCOVER_SHELF_SIZE).map((s) => s.id);
 }
 
-/** Cached engaging ranking. */
+/** Cached engaging ranking — also materialised for the search query's
+ *  "Where the hours go" chip (discover-ranking-store.ts). */
 export function getEngagingRanking(): Promise<string[]> {
   return unstable_cache(
-    () => queryEngaging().catch((err: unknown) => shelfFallback("engaging", err, [])),
+    () =>
+      queryEngaging()
+        .then(async (ids) => {
+          await persistRanking(RANKING_ENGAGING, rankedScores(ids));
+          return ids;
+        })
+        .catch((err: unknown) => shelfFallback("engaging", err, [])),
     ["discover-engaging"],
     { revalidate: DISCOVER_REVALIDATE_SEC }
   )();

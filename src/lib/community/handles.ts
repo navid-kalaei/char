@@ -15,6 +15,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import { user } from "@/db/schema/auth";
 import { isUniqueViolation } from "@/lib/db/errors";
+import { refreshSearchTextForUser } from "@/lib/discover/search-text";
 
 /**
  * Which of `handles` are already claimed, lowercased — the whole availability
@@ -96,6 +97,10 @@ export async function claimHandle(
     const row = rows[0];
     // Zero rows = the WHERE didn't match = this user's handle was already set.
     if (!row?.handle) return { ok: false, reason: "already_set" };
+    // The handle is part of every published character's search haystack
+    // (`@handle` matches), so the rows this user published BEFORE picking one
+    // are rewritten here, at the one place the handle is set.
+    await refreshSearchTextForUser(userId);
     return { ok: true, handle: row.handle };
   } catch (err) {
     if (isUniqueViolation(err)) return { ok: false, reason: "taken" };

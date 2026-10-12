@@ -26,10 +26,11 @@ import {
   listPublishedSourceRefs,
   setCatalogTags,
 } from "@/lib/characters/published-catalog";
-import { characterSearchText } from "@/lib/characters/search-text";
+import { publishedSearchText } from "@/lib/discover/search-text";
 import { getCharacterPopularityMap } from "@/lib/discover/discover-popularity";
 import type { StudioCommunityCharacter } from "@/lib/studio/studio-schema";
 import { publishCharacter as publishCharacterVersion } from "@/lib/community/published-characters";
+import { attributionUsers } from "@/lib/community/profiles";
 import { reportError } from "@/lib/report-error";
 import { assertNever } from "@/lib/utils";
 import { DISCOVER_REVALIDATE_SEC } from "@/lib/discover/discover-constants";
@@ -160,7 +161,7 @@ export async function listGenerableCharacters(
         chatStarted: e.chatStartedCount,
         isMine: e.sourceUserId === userId,
         creatorHandle,
-        searchText: characterSearchText(ch, creatorHandle ? [`@${creatorHandle}`] : []),
+        searchText: publishedSearchText(ch, creatorHandle),
       };
     }),
   );
@@ -313,9 +314,11 @@ export async function editCharacterTags(
     return { ok: false, status: 404, error: "Character not found in your library." };
   }
   await writeCharacterTags(adminUserId, lineageId, source.name, tags);
-  // Best-effort sync of the published copy (no-op when not published).
+  // Best-effort sync of the published copy (no-op when not published). The
+  // search haystack follows the tags: same handle rule as the publish core.
+  const handle = (await attributionUsers([adminUserId])).get(adminUserId)?.handle ?? null;
   try {
-    await setCatalogTags(adminUserId, lineageId, tags);
+    await setCatalogTags(adminUserId, lineageId, tags, publishedSearchText({ ...source, tags }, handle));
   } catch (err) {
     reportError("public-library.editCharacterTags.sync", err, { lineageId });
   }

@@ -5,6 +5,8 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useSessionStorage } from "usehooks-ts";
 import { stackFamilies } from "@/lib/discover/discover-rank";
+import type { DiscoverSearchRow } from "@/lib/discover/discover-search-row";
+import { ShowMore } from "@/components/show-more";
 import { DiscoverCard } from "./discover-card";
 import type { DiscoverBrowserItem } from "./discover-browser";
 
@@ -24,6 +26,24 @@ const FEED_AUTO_STEPS = 2;
 // position — restoring the count keeps the feed at its previous height.
 const FEED_COUNT_KEY = "char:discover-feed-count";
 
+/** The server-paged result list's states, as the orchestrator derives them
+ *  from `usePagedQuery` — the feed only renders them. */
+export interface FilteredListState {
+  /** The rows held so far (page 0 … the last page asked for). */
+  results: DiscoverSearchRow[];
+  /** The server's count over the whole predicate — "N results". */
+  total: number;
+  /** Nothing to show yet: the filter has not settled or page 0 is in flight. */
+  loading: boolean;
+  /** Page 0 failed — its own state, never the zero state (rule 13). */
+  failed: boolean;
+  onRetry: () => void;
+  onMore: () => void;
+  loadingMore: boolean;
+  /** A LATER page failed; the rows held stay and "Show more" is the retry. */
+  moreFailed: boolean;
+}
+
 /**
  * Discover's two render modes over ONE ranked grid: a focused result set when a
  * filter is active, else the full catalog led by today's spotlight tile. There
@@ -33,7 +53,6 @@ const FEED_COUNT_KEY = "char:discover-feed-count";
  */
 export function DiscoverFeed({
   filtering,
-  results,
   visible,
   query,
   activeTag,
@@ -41,9 +60,9 @@ export function DiscoverFeed({
   onPick,
   onClear,
   spotlightId,
-}: {
+  ...list
+}: FilteredListState & {
   filtering: boolean;
-  results: DiscoverBrowserItem[];
   visible: DiscoverBrowserItem[];
   query: string;
   activeTag: string | null;
@@ -57,7 +76,7 @@ export function DiscoverFeed({
   if (filtering) {
     return (
       <FilteredResults
-        results={results}
+        {...list}
         query={query.trim()}
         activeTag={activeTag}
         suggestions={suggestions}
@@ -165,7 +184,9 @@ function CardGrid({
   items,
   spotlightId = null,
 }: {
-  items: DiscoverBrowserItem[];
+  /** A browse item or a search row — the card and its stacking key are all
+   *  the grid reads, and the browse item EXTENDS the search row. */
+  items: DiscoverSearchRow[];
   spotlightId?: string | null;
 }) {
   // Which family faces are expanded. Keyed by the face's id, so a re-sort or a
@@ -223,15 +244,28 @@ function CardGrid({
   );
 }
 
+/**
+ * The filtered view over the server-paged list. Four states, in precedence:
+ * couldn't load (its own state, with the retry — never read as "no match"),
+ * loading (no verdict yet — never the zero state either), no match (the zero
+ * state's doorways), results (+ "Show more", which is also a later page's
+ * retry).
+ */
 function FilteredResults({
   results,
+  total,
+  loading,
+  failed,
+  onRetry,
+  onMore,
+  loadingMore,
+  moreFailed,
   query,
   activeTag,
   suggestions,
   onPick,
   onClear,
-}: {
-  results: DiscoverBrowserItem[];
+}: FilteredListState & {
   query: string;
   activeTag: string | null;
   suggestions: string[];
@@ -244,12 +278,17 @@ function FilteredResults({
       : activeTag
         ? activeTag
         : `“${query}”`;
+  const heading = failed
+    ? `Results for ${label}`
+    : loading
+      ? `Searching for ${label}…`
+      : `${total} ${total === 1 ? "result" : "results"} for ${label}`;
 
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <h2 className="text-lg font-semibold tracking-tight">
-          {results.length} {results.length === 1 ? "result" : "results"} for {label}
+        <h2 aria-live="polite" className="text-lg font-semibold tracking-tight">
+          {heading}
         </h2>
         <button
           type="button"
@@ -259,8 +298,30 @@ function FilteredResults({
           ← Back to browse
         </button>
       </div>
-      {results.length ? (
-        <CardGrid items={results} />
+      {failed ? (
+        <div role="alert" className="rounded-xl border border-dashed bg-card/40 p-10 text-center">
+          <p className="text-sm text-muted-foreground">
+            Couldn’t load results. Check your connection and try again.
+          </p>
+          <div className="mt-5">
+            <Button variant="outline" size="sm" onClick={onRetry}>
+              Try again
+            </Button>
+          </div>
+        </div>
+      ) : loading ? (
+        <p className="py-10 text-center text-sm text-muted-foreground">Searching…</p>
+      ) : results.length ? (
+        <>
+          <CardGrid items={results} />
+          <ShowMore
+            shown={results.length}
+            total={total}
+            onMore={onMore}
+            loading={loadingMore}
+            failed={moreFailed}
+          />
+        </>
       ) : (
         <ZeroState
           term={activeTag || query}

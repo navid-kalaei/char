@@ -41,6 +41,14 @@ const PUBLIC_PATHS = [
   // Terms/legal. Deliberately public and exempt from the consent modal — a
   // visitor must be able to read what they're consenting to before accepting.
   "/terms",
+  // Discover's search + tag filter (server-side-search migration, Prompt 3).
+  // Read-only over the same live public catalog the `/` grid shows, so it is
+  // as public as the page: a logged-out visitor's search must answer. zod on
+  // every param, rate-limited per user/IP in the route; the per-viewer bits
+  // (saved, resume link) come from the session when there is one. Literal
+  // kept inline (dependency-free leaf); the definition is DISCOVER_SEARCH_API
+  // in lib/api-urls.ts.
+  "/api/discover/search",
 ];
 
 function isPublic(pathname: string): boolean {

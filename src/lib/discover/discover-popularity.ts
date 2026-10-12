@@ -15,6 +15,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import { USAGE_KIND_CHAT } from "@/lib/billing/usage-log";
 import { DISCOVER_REVALIDATE_SEC } from "@/lib/discover/discover-constants";
+import { RANKING_POPULARITY, countScores, persistRanking } from "@/lib/discover/discover-ranking-store";
 import {
   GROUP_BY_CHARACTER,
   USAGE_BY_CHARACTER,
@@ -47,10 +48,17 @@ export async function queryPopularity(): Promise<Record<string, number>> {
   return map;
 }
 
-/** Cached popularity map. */
+/** Cached popularity map. The computed map is also materialised for the
+ *  search query's "Most popular" / "Recommended" ORDER BY (discover-ranking-store.ts). */
 export function getCharacterPopularityMap(): Promise<Record<string, number>> {
   return unstable_cache(
-    () => queryPopularity().catch((err: unknown) => shelfFallback("popularity", err, {})),
+    () =>
+      queryPopularity()
+        .then(async (map) => {
+          await persistRanking(RANKING_POPULARITY, countScores(map));
+          return map;
+        })
+        .catch((err: unknown) => shelfFallback("popularity", err, {})),
     ["discover-popularity"],
     { revalidate: DISCOVER_REVALIDATE_SEC }
   )();
