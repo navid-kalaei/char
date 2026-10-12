@@ -23,7 +23,7 @@ import {
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import type {
-  StudioCommunityCharacter,
+  StudioCommunityList,
   StudioPickerCharacter,
 } from "@/lib/studio/studio-schema";
 
@@ -35,7 +35,9 @@ export function StudioCharacterPicker({
 }: {
   current: { name: string; avatarPath: string };
   characters: StudioPickerCharacter[];
-  community: StudioCommunityCharacter[] | null;
+  /** The first community rows the room rendered with (null = that read
+   *  failed); the full, searchable set is the browse modal's. */
+  community: StudioCommunityList | null;
   /** Rail identity (5a): 36×44 avatar + name ▾ with no pill chrome. */
   bare?: boolean;
 }) {
@@ -198,11 +200,7 @@ export function StudioCharacterPicker({
               + New character
             </Link>
       </PillMenu>
-      <StudioCommunityBrowseModal
-        open={browse}
-        onClose={() => setBrowse(false)}
-        community={community}
-      />
+      <StudioCommunityBrowseModal open={browse} onClose={() => setBrowse(false)} />
     </div>
   );
 }

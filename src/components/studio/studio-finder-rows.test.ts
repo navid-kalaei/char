@@ -1,11 +1,15 @@
 // The finder's grouping: scope → which groups, query → ranking + "N matches"
 // labels, the first row as the resume door, the create row always last, and
-// the rule-13 failed community group.
+// the rule-13 failed community group. The community rows are the SERVER's
+// answer (`GET /api/studio/community?q=`, matched in SQL — test:studio-
+// community-search), so here they only keep their order, their count and
+// their paging row; nothing filters them.
 
 import { describe, expect, it } from "vitest";
 import { buildFinderGroups, sortByStudioRecency } from "./studio-finder-rows";
 import { characterSearchText } from "@/lib/characters/search-text";
 import type { Character } from "@/lib/characters/characters";
+import type { FinderCommunity } from "./studio-finder-rows";
 import type {
   StudioCommunityCharacter,
   StudioPickerCharacter,
@@ -29,13 +33,8 @@ function char(
   };
 }
 
-/** Mirrors `listGenerableCharacters`: `searchText` = the card fields + `@handle`. */
-function comm(
-  name: string,
-  over: Partial<Omit<StudioCommunityCharacter, "searchText">> = {},
-  card: Partial<Character> = {},
-): StudioCommunityCharacter {
-  const base = {
+function comm(name: string, over: Partial<StudioCommunityCharacter> = {}): StudioCommunityCharacter {
+  return {
     publicId: name.toLowerCase(),
     name,
     avatarPath: "/c",
@@ -46,17 +45,15 @@ function comm(
     isMine: false,
     ...over,
   };
-  return {
-    ...base,
-    searchText: characterSearchText(
-      { name, description: "", tags: base.tags, ...card },
-      base.creatorHandle ? [`@${base.creatorHandle}`] : [],
-    ),
-  };
+}
+
+/** A server answer: these rows, of `total` matches (default: all shown). */
+function list(rows: StudioCommunityCharacter[], over: Partial<FinderCommunity> = {}): FinderCommunity {
+  return { rows, total: rows.length, any: true, failed: false, ...over };
 }
 
 const MINE = [char("Astrid", { studioUsedAt: 1 }), char("Hester", { studioUsedAt: 5 }), char("Wren")];
-const COMMUNITY = [comm("Senna"), comm("Kestrel", { tags: ["anime"], creatorHandle: null })];
+const COMMUNITY = list([comm("Senna"), comm("Kestrel", { tags: ["anime"], creatorHandle: null })]);
 
 /** One card carrying a distinct probe word in every searchable field, plus
  *  two fields `characterSearchFields` deliberately excludes. */
@@ -114,19 +111,39 @@ describe("buildFinderGroups", () => {
       "Hester",
       "Wesley",
     ]);
-    // Community matches on name, handle or tag.
-    expect(groups[1]?.label).toBe("From the community · 1 match");
-    const tagHit = buildFinderGroups({ query: "anime", scope: "all", characters: [], community: COMMUNITY });
-    expect(tagHit[1]?.rows.map((r) => (r.kind === "community" ? r.name : "?"))).toEqual(["Kestrel"]);
-    const handleHit = buildFinderGroups({ query: "maker", scope: "all", characters: [], community: COMMUNITY });
-    expect(handleHit[1]?.rows).toHaveLength(1);
+    // The community group is the server's answer, labelled with ITS count.
+    expect(groups[1]?.label).toBe("From the community · 2 matches");
   });
 
-  describe("card-text search", () => {
+  it("community rows keep the server's order and are never filtered here", () => {
+    const groups = buildFinderGroups({
+      query: "zzz-not-in-any-row",
+      scope: "community",
+      characters: [],
+      community: list([comm("Zed"), comm("Abe")]),
+    });
+    expect(communityNames(groups)).toEqual(["Zed", "Abe"]);
+  });
+
+  it("a 'Show more' row closes the group while the server holds more", () => {
+    const groups = buildFinderGroups({
+      query: "",
+      scope: "community",
+      characters: [],
+      community: list([comm("Senna"), comm("Kestrel")], { total: 130 }),
+    });
+    const community = groups.find((g) => g.key === "community");
+    expect(community?.label).toBe("From the community · 130");
+    expect(community?.rows.map((r) => r.kind)).toEqual(["community", "community", "more"]);
+    // Everything shown → no paging row.
+    const all = buildFinderGroups({ query: "", scope: "community", characters: [], community: COMMUNITY });
+    expect(all.find((g) => g.key === "community")?.rows.map((r) => r.kind)).toEqual(["community", "community"]);
+  });
+
+  describe("card-text search (own characters — still matched here)", () => {
     const mine = [char("Amara", {}, CARD), char("Bram")];
-    const community = [comm("Senna", { creatorHandle: "inkwell" }, CARD), comm("Kestrel", { creatorHandle: null })];
     const find = (query: string) =>
-      buildFinderGroups({ query, scope: "all", characters: mine, community });
+      buildFinderGroups({ query, scope: "all", characters: mine, community: list([]) });
 
     it.each([
       ["description", "lighthouse"],
@@ -137,36 +154,17 @@ describe("buildFinderGroups", () => {
       ["kink", "candlewax"],
       ["turn-on", "velvet"],
       ["turn-off", "chewing"],
-    ])("finds own + community characters by %s", (_field, query) => {
-      const groups = find(query);
-      expect(mineNames(groups)).toEqual(["Amara"]);
-      expect(communityNames(groups)).toEqual(["Senna"]);
-    });
-
-    it("finds a community character by its creator's @handle (with or without the @)", () => {
-      expect(communityNames(find("@inkwell"))).toEqual(["Senna"]);
-      expect(communityNames(find("inkwell"))).toEqual(["Senna"]);
-      // The handle is a community-only extra — own characters don't carry one.
-      expect(mineNames(find("inkwell"))).toEqual([]);
+    ])("finds own characters by %s", (_field, query) => {
+      expect(mineNames(find(query))).toEqual(["Amara"]);
     });
 
     it("every word must match, across fields; one stray word fails the row", () => {
-      expect(communityNames(find("inkwell candlewax zeppelin"))).toEqual(["Senna"]);
       expect(mineNames(find("candlewax zeppelin"))).toEqual(["Amara"]);
-      expect(communityNames(find("inkwell dragon"))).toEqual([]);
-    });
-
-    it("a word that appears nowhere shows both groups' zero", () => {
-      const groups = find("xylophone");
-      expect(mineNames(groups)).toEqual([]);
-      expect(groups.find((g) => g.key === "community")?.label).toBe("From the community · 0 matches");
+      expect(mineNames(find("candlewax dragon"))).toEqual([]);
     });
 
     it("never matches a field characterSearchFields excludes", () => {
-      for (const q of ["secretprompt", "greetingtext"]) {
-        expect(mineNames(find(q))).toEqual([]);
-        expect(communityNames(find(q))).toEqual([]);
-      }
+      for (const q of ["secretprompt", "greetingtext"]) expect(mineNames(find(q))).toEqual([]);
     });
 
     it("own rows keep the picker's ranking: name-prefix, name-contains, then other fields", () => {
@@ -178,7 +176,7 @@ describe("buildFinderGroups", () => {
           char("Tamar", { studioUsedAt: 20 }),
           char("Marlowe", { studioUsedAt: 10 }),
         ],
-        community: [],
+        community: list([]),
       });
       expect(mineNames(groups)).toEqual(["Marlowe", "Tamar", "Ella"]);
     });
@@ -192,19 +190,29 @@ describe("buildFinderGroups", () => {
   });
 
   it("empty community hides its group; a zero under a query shows the zero", () => {
+    const empty = list([], { any: false });
     expect(
-      buildFinderGroups({ query: "", scope: "all", characters: MINE, community: [] }).map((g) => g.key),
+      buildFinderGroups({ query: "", scope: "all", characters: MINE, community: empty }).map((g) => g.key),
     ).toEqual(["mine", "create"]);
-    const zero = buildFinderGroups({ query: "zzz", scope: "all", characters: MINE, community: COMMUNITY });
+    // Nobody opted in at all: a query has nothing to report either.
+    expect(
+      buildFinderGroups({ query: "zzz", scope: "all", characters: MINE, community: empty }).map((g) => g.key),
+    ).toEqual(["mine", "create"]);
+    const zero = buildFinderGroups({ query: "zzz", scope: "all", characters: MINE, community: list([]) });
     expect(zero[0]?.rows).toHaveLength(0);
     expect(zero[1]?.label).toBe("From the community · 0 matches");
     expect(zero.at(-1)?.key).toBe("create");
   });
 
-  it("a FAILED community read is its own group state (rule 13), never 'nobody'", () => {
-    const groups = buildFinderGroups({ query: "", scope: "all", characters: MINE, community: null });
+  it("a FAILED community read is its own group state (rule 13), with a retry row", () => {
+    const groups = buildFinderGroups({
+      query: "",
+      scope: "all",
+      characters: MINE,
+      community: list([], { failed: true }),
+    });
     const community = groups.find((g) => g.key === "community");
     expect(community?.failed).toBe(true);
-    expect(community?.rows).toHaveLength(0);
+    expect(community?.rows.map((r) => r.kind)).toEqual(["retry"]);
   });
 });

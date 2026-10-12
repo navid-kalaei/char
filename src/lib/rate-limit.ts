@@ -108,7 +108,10 @@ export type RateBucket =
   // Discover search (server-side-search migration, Prompt 3): a PUBLIC,
   // read-only endpoint, so the subject is the session user or the hashed IP.
   // A DoS brake on a trigram scan, not a COGS tap — fails open.
-  | "discover_search";
+  | "discover_search"
+  // The studio's community search (Prompt 4): the same trigram scan, signed-in
+  // only. Its own budget, so browsing one surface never eats the other's.
+  | "studio_community_search";
 
 export type RateScope = "minute" | "day";
 

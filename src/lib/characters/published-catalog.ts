@@ -133,19 +133,6 @@ export async function listCatalogByIds(publicIds: readonly string[]): Promise<Ca
   return rows.map(toEntry);
 }
 
-/** The LIVE generable entries — the studio's community browse read (slice 4).
- *  Uncached on purpose: flag flips and liveness must be a fresh predicate,
- *  never a stale post-filter over a cached blob.
- *  <!-- ponytail: live-rows scan like listCatalog(); add a partial index
- *  (WHERE live AND allow_image_generation) if the catalog reaches ~100k --> */
-export async function listGenerableCatalog(): Promise<CatalogEntry[]> {
-  const rows = await db
-    .select()
-    .from(publishedCharacter)
-    .where(and(liveOnly(), eq(publishedCharacter.allowImageGeneration, true)));
-  return rows.map(toEntry);
-}
-
 /** A single live entry by its public id (the clone / `/start/[id]` target), or
  *  null when unknown or unpublished. */
 export async function getCatalogEntry(publicId: string): Promise<CatalogEntry | null> {

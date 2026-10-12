@@ -45,7 +45,6 @@ function communityChar(name: string): StudioCommunityCharacter {
     chatStarted: 0,
     isMine: false,
     creatorHandle: null,
-    searchText: name.toLowerCase(),
   };
 }
 
@@ -159,23 +158,22 @@ describe("buildCommunitySection", () => {
     // Rule 13: the inline section can't explain itself either way — the
     // browse modal is where empty-vs-failed differ.
     expect(buildCommunitySection(null)).toBeNull();
-    expect(buildCommunitySection([])).toBeNull();
+    expect(buildCommunitySection({ items: [], total: 0 })).toBeNull();
   });
 
-  it("caps at SECTION_CAP with the remainder in `more`", () => {
-    const many = Array.from({ length: 8 }, (_, i) => communityChar(`C${i}`));
-    const section = buildCommunitySection(many);
+  it("caps at SECTION_CAP; `more` counts the whole opted-in set, not the rows held", () => {
+    const held = Array.from({ length: 8 }, (_, i) => communityChar(`C${i}`));
+    const section = buildCommunitySection({ items: held, total: 130 });
     expect(section?.rows.length).toBe(SECTION_CAP);
-    expect(section?.more).toBe(8 - SECTION_CAP);
+    expect(section?.more).toBe(130 - SECTION_CAP);
     expect(section?.label).toBe("From the community");
   });
 
-  it("preserves the server's pre-ranked order — no client re-sort", () => {
-    const section = buildCommunitySection([
-      communityChar("Zed"),
-      communityChar("Ada"),
-      communityChar("Mid"),
-    ]);
+  it("preserves the server's ranked order — no client re-sort", () => {
+    const section = buildCommunitySection({
+      items: [communityChar("Zed"), communityChar("Ada"), communityChar("Mid")],
+      total: 3,
+    });
     expect(section?.rows.map((r) => r.name)).toEqual(["Zed", "Ada", "Mid"]);
     expect(section?.more).toBe(0);
   });

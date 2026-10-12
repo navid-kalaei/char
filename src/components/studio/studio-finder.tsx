@@ -6,6 +6,11 @@
 // what the search covers is visible instead of implied. The page underneath
 // never reshapes; picking a row is what leaves.
 //
+// The community group is a SERVER search (`GET /api/studio/community?q=`, paged
+// with a "Show more" row): the page holds only the first community rows, so
+// filtering them here would search a sample. Own characters are still matched
+// in the browser (the viewer's own, bounded set — Prompt 5 moves them too).
+//
 // It replaced three searches that each filtered something different: the hero
 // input silently filtering the sections below it, the "View all" roster modal
 // and the "Browse all" community modal. Those two doors now open THIS list
@@ -20,17 +25,24 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Search } from "lucide-react";
 import { IDEA_NEW_PATH, studioUrl } from "@/lib/app-urls";
+import { studioCommunityApi } from "@/lib/api-urls";
+import { usePagedQuery } from "@/lib/hooks/use-paged-query";
 import { usePopoverDismiss } from "@/lib/hooks/use-popover-dismiss";
+import { useDebouncedValue } from "@/lib/hooks/use-url-search-state";
+import { LIST_PAGE_SIZE } from "@/lib/list-page";
+import { SEARCH_DEBOUNCE_MS, normalizeQuery } from "@/lib/search-terms";
 import { useCloneAndGo } from "@/components/studio/studio-community-browse";
 import {
   buildFinderGroups,
+  type FinderCommunity,
   type FinderRow,
   type FinderScope,
 } from "@/components/studio/studio-finder-rows";
-import { cn } from "@/lib/utils";
-import type {
-  StudioCommunityCharacter,
-  StudioPickerCharacter,
+import { assertNever, cn } from "@/lib/utils";
+import {
+  StudioCommunityPageSchema,
+  type StudioCommunityList,
+  type StudioPickerCharacter,
 } from "@/lib/studio/studio-schema";
 
 /** The finder's state lives in the PAGE (this hook), not the component, so the
@@ -78,7 +90,9 @@ export function StudioFinder({
   finder,
 }: {
   characters: StudioPickerCharacter[];
-  community: StudioCommunityCharacter[] | null;
+  /** The first community rows the page rendered with (rule 13: null = that
+   *  read failed). They stand in until the list's own first page lands. */
+  community: StudioCommunityList | null;
   finder: StudioFinderState;
 }) {
   const router = useRouter();
@@ -92,11 +106,34 @@ export function StudioFinder({
   const uid = React.useId();
   const listId = `${uid}-list`;
 
-  const groups = React.useMemo(
-    () => buildFinderGroups({ query, scope, characters, community }),
-    [query, scope, characters, community],
+  // The community group is ONE server request per settled query (the own
+  // library is still filtered here — it is the viewer's own, bounded set).
+  // Fetched only while the list is open on a scope that shows it, and not at
+  // all when the page knows nobody has opted in.
+  const settledQuery = normalizeQuery(useDebouncedValue(query, SEARCH_DEBOUNCE_MS));
+  const anyCommunity = community === null || community.total > 0;
+  const paged = usePagedQuery(
+    open && scope !== "mine" && anyCommunity ? studioCommunityApi({ q: settledQuery, chip: "all" }) : null,
+    StudioCommunityPageSchema,
+    { pageSize: LIST_PAGE_SIZE, keyOf: (row) => row.publicId },
   );
-  const flat = React.useMemo(() => groups.flatMap((g) => g.rows), [groups]);
+  // A failed FIRST page is its own state (rule 13), never the previous
+  // query's rows (`stale`) and never "no match".
+  const failed = paged.error !== undefined && (paged.stale || paged.rows.length === 0);
+  // A LATER page failed: the rows held stay, the "Show more" row is the retry.
+  const moreFailed = paged.error !== undefined && !failed;
+  // Until the unqueried list's first page lands, the page's rows stand in —
+  // the same ranking, so the same first rows.
+  const standIn = settledQuery === "" && paged.rows.length === 0 && !failed ? community : null;
+  const communityList: FinderCommunity = {
+    rows: standIn?.items ?? paged.rows,
+    total: standIn?.total ?? paged.total,
+    any: anyCommunity,
+    failed,
+  };
+
+  const groups = buildFinderGroups({ query, scope, characters, community: communityList });
+  const flat = groups.flatMap((g) => g.rows);
   // Clamped as a derived value (never an effect): the stored index can run past
   // the end after a query narrows the list.
   const clamped = flat.length ? Math.min(highlight, flat.length - 1) : 0;
@@ -105,12 +142,27 @@ export function StudioFinder({
 
   const select = (row: FinderRow) => {
     if (busyId !== null) return;
-    if (row.kind === "community") {
-      void pick(row.publicId); // stays open: the row shows "Opening…" until the route lands
-      return;
+    switch (row.kind) {
+      case "community":
+        void pick(row.publicId); // stays open: the row shows "Opening…" until the route lands
+        return;
+      case "more":
+        paged.more();
+        return;
+      case "retry":
+        paged.refresh();
+        return;
+      case "mine":
+        close();
+        router.push(studioUrl(row.ref));
+        return;
+      case "create":
+        close();
+        router.push(IDEA_NEW_PATH);
+        return;
+      default:
+        return assertNever(row);
     }
-    close();
-    router.push(row.kind === "mine" ? studioUrl(row.ref) : IDEA_NEW_PATH);
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -132,8 +184,8 @@ export function StudioFinder({
   };
 
   const mineCount = characters.length;
-  const communityCount = community?.length ?? null;
-  const showScopes = community === null || (communityCount ?? 0) > 0;
+  const communityCount = failed ? null : communityList.total;
+  const showScopes = anyCommunity;
 
   return (
     <div ref={wrapRef} className="relative w-full max-w-[460px]">
@@ -259,13 +311,13 @@ export function StudioFinder({
                     {group.label}
                   </div>
                   {group.failed ? (
-                    // Rule 13: a failed read is its own state, never "nobody".
+                    // Rule 13: a failed read is its own state, never "nobody";
+                    // the retry row under it is the way forward.
                     <p
                       role="alert"
                       className="px-3 py-2 text-xs text-destructive"
                     >
-                      Couldn’t load community characters — try again in a
-                      moment.
+                      Couldn’t load community characters.
                     </p>
                   ) : empty ? (
                     <p className="px-3 py-2 text-xs text-muted-foreground">
@@ -275,37 +327,64 @@ export function StudioFinder({
                           : "You don’t have any characters yet."
                         : "No community match."}
                     </p>
-                  ) : (
-                    group.rows.map((row) => {
-                      if (row.kind === "create") return null;
-                      const busy =
-                        row.kind === "community" && busyId === row.publicId;
+                  ) : null}
+                  {group.rows.map((row) => {
+                    if (row.kind === "create") return null;
+                    if (row.kind === "more" || row.kind === "retry") {
                       return (
                         <Row
                           key={row.id}
                           id={`${uid}-${row.id}`}
                           selected={activeRow?.id === row.id}
-                          disabled={busyId !== null && !busy}
+                          disabled={busyId !== null || paged.loadingMore}
                           onHover={() => setHighlight(flat.indexOf(row))}
                           onSelect={() => select(row)}
+                          className="text-primary"
                         >
-                          {/* eslint-disable-next-line @next/next/no-img-element -- authorizing/public avatar routes */}
-                          <img
-                            src={row.avatarPath}
-                            alt=""
-                            loading="lazy"
-                            className="h-7 w-7 flex-none rounded-full border object-cover"
-                          />
                           <span className="min-w-0 flex-1 truncate">
-                            {row.name}
+                            {row.kind === "retry"
+                              ? "Try again"
+                              : paged.loadingMore
+                                ? "Loading…"
+                                : moreFailed
+                                  ? "Couldn’t load more — try again"
+                                  : "Show more"}
                           </span>
-                          <span className="shrink-0 text-xs text-muted-foreground">
-                            {busy ? "Opening…" : row.meta}
-                          </span>
+                          {row.kind === "more" ? (
+                            <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                              {communityList.rows.length} of {communityList.total}
+                            </span>
+                          ) : null}
                         </Row>
                       );
-                    })
-                  )}
+                    }
+                    const busy =
+                      row.kind === "community" && busyId === row.publicId;
+                    return (
+                      <Row
+                        key={row.id}
+                        id={`${uid}-${row.id}`}
+                        selected={activeRow?.id === row.id}
+                        disabled={busyId !== null && !busy}
+                        onHover={() => setHighlight(flat.indexOf(row))}
+                        onSelect={() => select(row)}
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element -- authorizing/public avatar routes */}
+                        <img
+                          src={row.avatarPath}
+                          alt=""
+                          loading="lazy"
+                          className="h-7 w-7 flex-none rounded-full border object-cover"
+                        />
+                        <span className="min-w-0 flex-1 truncate">
+                          {row.name}
+                        </span>
+                        <span className="shrink-0 text-xs text-muted-foreground">
+                          {busy ? "Opening…" : row.meta}
+                        </span>
+                      </Row>
+                    );
+                  })}
                 </div>
               );
             })}
