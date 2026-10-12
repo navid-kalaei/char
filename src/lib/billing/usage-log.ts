@@ -20,6 +20,7 @@ import { USAGE_PAGE_SIZE, type UsageRow as UsageRowDTO, type UsageResult as Usag
 // `user` is Better-Auth-owned (excluded from the schema barrel) but still has a
 // typed handle here for the query builder.
 import { user } from "@/db/schema/auth";
+import { reportError } from "@/lib/report-error";
 
 /** Ceiling on `failure_code` — a code plus a field path, never a provider
  *  message. Long enough for `schema:visual.identity.pronouns`, short enough
@@ -190,7 +191,11 @@ export async function recordUsage(e: UsageEvent): Promise<void> {
       })
       .where(eq(user.id, e.userId));
   } catch (err) {
+    // Swallowed on purpose (a turn never fails over its accounting row) but
+    // never SILENT: a lost row is a lost charge basis and a hole in every rate
+    // read off this table, so it reports like any other failure.
     console.warn("[usage-log] recordUsage failed (swallowed):", err);
+    reportError("usage-log/record", err, { kind: e.kind, task: e.task ?? null, model: e.model });
   }
 }
 
