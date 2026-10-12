@@ -74,6 +74,8 @@ import {
   resolveCatalogModel,
   getCredentialFrom,
   reasoningOutputCap,
+  type CharBackend,
+  type CharModel,
 } from "@/lib/billing/char-catalog";
 import { recordInternalTaskUsage } from "@/lib/billing/usage-log";
 import { isFakeInferenceEnabled, resolveFakeConfig } from "@/lib/billing/fake-inference";
@@ -109,7 +111,7 @@ import { normalizeCharacterCard, type CharacterCardInput } from "@/lib/character
 import { normalizeDialogueQuotes } from "@/lib/prompts/dialogue-quotes";
 import { normalizePlaceholders } from "@/lib/prompts/templating";
 import { rejectsReasoningKnob } from "@/lib/prompts/task-call";
-import { isTimeoutError } from "@/lib/inference/upstream-error";
+import { failureCodeForThrown, isTimeoutError } from "@/lib/inference/upstream-error";
 import { getLineage } from "@/lib/characters/character-store";
 import {
   createCastMember,
@@ -809,10 +811,40 @@ async function generateStageOnce<T>(
    *  row would then be scored against today's chain. */
   attempt = 1,
 ): Promise<StageGen<T> | null> {
+  // EVERY way this attempt can fail lands ONE usage_event row (failure_code)
+  // and ONE GlitchTip event — the catch at the bottom and the early returns
+  // alike. Until 2026-10-12 only a timeout and a schema miss wrote a row: a
+  // 402 credit-reserve refusal, a dead socket or a missing catalog model
+  // returned null with nothing in the usage log, so 580 refusals in 14 days
+  // were visible only in GlitchTip and the retry rate was not a SQL question.
+  const startedAt = Date.now();
+  let resolved: { model: CharModel; backend: CharBackend } | null = null;
+  const fail = (code: string, err: unknown = new Error(code)): null => {
+    recordInternalTaskUsage({
+      kind: "task",
+      userId,
+      model: resolved?.model.id ?? modelId,
+      realModel: resolved?.backend.model ?? modelId,
+      task,
+      credential: resolved?.backend.credential,
+      backendCost: resolved?.backend.cost ?? null,
+      promptTokens: 0,
+      completionTokens: 0,
+      hasProviderUsage: false,
+      costUsd: null,
+      durationMs: Date.now() - startedAt,
+      servedHost: null,
+      finishReason: null,
+      attempts: attempt,
+      failureCode: code,
+    });
+    reportError("creator.build/generate", err, { userId, task, model: modelId, attempt, failureCode: code });
+    return null;
+  };
   try {
     const def = TASK_DEFS[task];
     const parsedVars = def.variables.safeParse(vars);
-    if (!parsedVars.success) return null;
+    if (!parsedVars.success) return fail(`vars:${parsedVars.error.issues[0]?.path.join(".") ?? "?"}`);
 
     if (isFakeInferenceEnabled()) {
       console.warn(`⚠ FAKE CREATOR BUILD STAGE (${task}) — no model call.`);
@@ -861,11 +893,12 @@ async function generateStageOnce<T>(
     }
 
     const model = await resolveCatalogModel(modelId);
-    if (!model) return null;
+    if (!model) return fail("model_missing");
     const cfg = await loadCharConfig();
-    if (!cfg) return null;
+    if (!cfg) return fail("config_missing");
     const primary = model.backends[0];
-    if (!primary) return null;
+    if (!primary) return fail("backend_missing");
+    resolved = { model, backend: primary };
     const cred = getCredentialFrom(cfg, primary.credential);
 
     const rendered = renderTemplate(active.template, parsedVars.data as Record<string, unknown>, def, model);
@@ -921,29 +954,13 @@ async function generateStageOnce<T>(
     } catch (err) {
       if (isTimeoutError(err)) {
         // The abort fires BEFORE the provider answers, so there is no usage,
-        // no host and no finish reason — but there must be a ROW. Without one
-        // a timed-out pin is invisible in `usage_event` (the retry mark lands
-        // on the fallback host's row, and `host-health-watch` reads a 60 s host
-        // as healthy); 65 of these in one cast showed up only as GlitchTip
-        // noise (2026-10-01). `durationMs` is the budget, which is what it cost.
-        recordInternalTaskUsage({
-          kind: "task",
-          userId,
-          model: model.id,
-          realModel: primary.model,
-          task,
-          credential: primary.credential,
-          backendCost: primary.cost ?? null,
-          promptTokens: 0,
-          completionTokens: 0,
-          hasProviderUsage: false,
-          costUsd: null,
-          durationMs: timeoutMs,
-          servedHost: null,
-          finishReason: null,
-          attempts: attempt,
-          failureCode: "timeout",
-        });
+        // no host and no finish reason — the ROW (`failure_code='timeout'`,
+        // `durationMs` ≈ the budget, which is what it cost) is written by the
+        // catch at the bottom, like every other throw. Without one a timed-out
+        // pin is invisible in `usage_event` (the retry mark lands on the
+        // fallback host's row, and `host-health-watch` reads a 60 s host as
+        // healthy); 65 of these in one cast showed up only as GlitchTip noise
+        // (2026-10-01).
         console.warn(`[creator-build] ${task} timed out after ${timeoutMs} ms (model=${model.id}, attempt ${attempt})`);
       }
       // NARROW on purpose: only an endpoint refusing the "don't think" knob is
@@ -1026,13 +1043,15 @@ async function generateStageOnce<T>(
     });
     return { object: result.object, baseCostMicro: base.costMicro, baseCostKnown: base.priceKnown };
   } catch (err) {
-    reportError("creator.build/generate", err, { userId, task });
-    return null;
+    return fail(failureCodeForThrown(err), err);
   }
 }
 
 
 // ── Section-state writes (jsonb merge — never wholesale) ─────────────────────
+
+/** Section failures that are the USER'S state, not ours — reported at warning level. */
+const SECTION_FAILURE_USER_STATES = new Set(["insufficient_balance", "screen_refused"]);
 
 /**
  * Merge ONE section's state into `creator_build.sections` atomically
@@ -1047,6 +1066,19 @@ async function mergeSection(
   section: CreatorBuildSection,
   state: { state: "pending" | "running" | "done" | "failed"; error?: string | null },
 ): Promise<void> {
+  // A section landing FAILED is the user-visible outcome, so it is ONE
+  // GlitchTip event per (section, reason) from this ONE writer — alertable
+  // without a terminal. A user state (empty wallet, a refused picture) is a
+  // warning, not a page. Until 2026-10-12 this wrote the JSONB and nothing else.
+  if (state.state === "failed") {
+    const reason = state.error ?? "unknown";
+    reportError(
+      "creator.build/section-failed",
+      new Error(`${section}: ${reason}`),
+      { userId, memberId, section, reason },
+      SECTION_FAILURE_USER_STATES.has(reason) ? "warning" : undefined,
+    );
+  }
   const now = nowMs();
   // Per-stage latency, computed IN the UPDATE: a SET expression reads the OLD
   // row, so the previous transition's `at` is available without a second query
