@@ -1,5 +1,5 @@
-// The server-paged personal lists (mobile M-24): /characters, /lorebooks and
-// My images sort, filter and page in SQL now. Postgres-backed (needs
+// The server-paged personal lists (mobile M-24): /characters, /lorebooks,
+// My images and /ideas sort, filter and page on the server now. Postgres-backed (needs
 // DATABASE_URL). Covers each list's order, its pages, its filters, and that a
 // second user's rows never appear in the first user's pages or counts (rule 6).
 //
@@ -162,6 +162,62 @@ async function main() {
     const otherImages = await listImagePage(OTHER, view("newest"), { offset: 0, limit: 10 });
     check("images: the other user sees only theirs", otherImages.total === 1);
     check("images: a foreign lineage's name never leaks to the other user", otherImages.items[0]?.subjectName === null);
+
+    // ── /ideas ───────────────────────────────────────────────────────────────
+    const { createOrReopenIdea, listIdeaPage } = await import("../src/lib/characters/creator-store.ts");
+    const { db } = await import("../src/db/index.ts");
+    const { creatorCastMember } = await import("../src/db/schema/creator.ts");
+    const { newPublicId } = await import("../src/lib/short-id.ts");
+    async function idea(userId: string, text: string) {
+      const { idea: row } = await createOrReopenIdea(userId, text);
+      await sleep(5); // distinct created_at, so "newest" has one right answer
+      return row;
+    }
+    const iLake = await idea(USER, "a lake house with {{user}}");
+    const iTower = await idea(USER, "a lighthouse keeper");
+    const iCity = await idea(USER, "a city at night");
+    await idea(OTHER, "a foreign lake");
+    // iLake gets two cast members, iCity one: "Biggest cast" has one right answer.
+    for (const [ideaId, lineageId] of [
+      [iLake.id, alpha.lineageId],
+      [iLake.id, bravo.lineageId],
+      [iCity.id, charlie.lineageId],
+    ] as const) {
+      const at = Date.now();
+      await db.insert(creatorCastMember).values({
+        id: randomUUID(),
+        shortId: newPublicId(),
+        userId: USER,
+        ideaId,
+        lineageId,
+        status: "ready",
+        createdAt: at,
+        updatedAt: at,
+      });
+    }
+    const ideaView = (sort: "newest" | "opened" | "cast", q = "") => ({ sort, q });
+    const texts = (p: { items: { text: string }[] }) => p.items.map((i) => i.text).join("|");
+    const opt = (offset: number, limit: number) => ({ offset, limit, userName: "Nav" });
+    const iNewest = await listIdeaPage(USER, ideaView("newest"), opt(0, 2));
+    const iNext = await listIdeaPage(USER, ideaView("newest"), opt(2, 2));
+    check(
+      "ideas: newest first, paged, no overlap, other user's excluded",
+      texts(iNewest) === `${iCity.text}|${iTower.text}` && texts(iNext) === iLake.text,
+      `${texts(iNewest)} / ${texts(iNext)}`,
+    );
+    check("ideas: total and all", iNewest.total === 3 && iNewest.all === 3, `${iNewest.total}/${iNewest.all}`);
+    const iCast = await listIdeaPage(USER, ideaView("cast"), opt(0, 10));
+    check("ideas: biggest cast first, newest breaks the tie", texts(iCast) === `${iLake.text}|${iCity.text}|${iTower.text}`, texts(iCast));
+    check("ideas: rollups ride the page", iCast.items[0]?.castCount === 2 && iCast.items[0].readyCount === 2);
+    const iFound = await listIdeaPage(USER, ideaView("newest", "lake nav"), opt(0, 10));
+    check("ideas: search reads {{user}} as the displayed name", texts(iFound) === iLake.text, texts(iFound));
+    check("ideas: search total counts matches, all the shelf", iFound.total === 1 && iFound.all === 3);
+    const iForeign = await listIdeaPage(USER, ideaView("newest", "foreign"), opt(0, 10));
+    check("ideas: search never finds another user's idea", iForeign.total === 0);
+    const iPast = await listIdeaPage(USER, ideaView("newest"), opt(10, 10));
+    check("ideas: a page past the end is empty, not an error", iPast.items.length === 0 && iPast.total === 3);
+    const iOther = await listIdeaPage(OTHER, ideaView("newest"), opt(0, 10));
+    check("ideas: the other user sees only theirs, cast count 0", iOther.all === 1 && iOther.items[0]?.castCount === 0);
   } finally {
     await wipeUsers(pgPool, [USER, OTHER]);
   }

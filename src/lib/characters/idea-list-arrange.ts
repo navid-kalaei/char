@@ -1,8 +1,8 @@
-// The ideas shelf's ordering + filtering — PURE, so it is testable and
-// client-safe. `/ideas` already holds the user's whole shelf in one payload
-// (70+ rows for a heavy creator), so every filter, search and sort here is a
-// `.filter()`/`.sort()` over rows the page has — no round-trip while typing.
-// Same shape as `chat/chat-list-arrange.ts`, same `search-terms` vocabulary.
+// The ideas shelf's ordering + filtering — PURE, so it is testable. It runs on
+// the SERVER (`listIdeaPage`, mobile M-24) over a light row per idea, before
+// the page is cut: the search reads the sentence as displayed (`{{user}}`
+// resolved), which SQL can't. Same `search-terms` vocabulary as
+// `chat/chat-list-arrange.ts`.
 //
 // The sort STATE lives in the URL (`?sort=`, defaults omitted)
 // via `history.replaceState` — the my-images convention. The search text does

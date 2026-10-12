@@ -25,7 +25,7 @@
 import { randomUUID } from "crypto";
 import { unstable_cache } from "next/cache";
 import { visualIdentitySchema, type VisualIdentity } from "@/lib/images/visual-identity";
-import { and, asc, count, desc, eq, inArray, lt, max, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, lt, max, ne, or, sql, type Column } from "drizzle-orm";
 import { db } from "@/db/index";
 import {
   creatorCastMember,
@@ -44,6 +44,7 @@ import { readSettings } from "@/lib/settings/settings";
 import { resolveTaskExecution } from "@/lib/prompts/task-binding";
 import { TASK_DEFS } from "@/lib/prompts/tasks";
 import { dealCardQuote } from "@/lib/characters/creator-deal-price";
+import { arrangeIdeas, type IdeaListView } from "@/lib/characters/idea-list-arrange";
 import {
   buildIsWriting,
   buildSectionsSchema,
@@ -201,16 +202,18 @@ export async function touchIdea(userId: string, ideaId: string): Promise<void> {
  */
 export async function listIdeas(
   userId: string,
-  opts?: { ideaId?: string },
+  opts?: { ideaId?: string; ideaIds?: readonly string[] },
 ): Promise<CreatorIdeaWire[]> {
-  // Narrowing to one idea keeps the detail read (which needs the same rollup)
-  // from scanning the whole shelf — same code path, same shape, one predicate.
-  const only = opts?.ideaId;
+  // Narrowing to one idea (the detail read) or one page of them (`listIdeaPage`)
+  // keeps the rollups from scanning the whole shelf — same code path, same
+  // shape, one predicate.
+  const ids = opts?.ideaId ? [opts.ideaId] : opts?.ideaIds;
+  const only = (col: Column) => (ids ? inArray(col, [...ids]) : undefined);
   const [ideas, suggestionRollup, buildRollup, liveDeals] = await Promise.all([
     db
       .select()
       .from(creatorIdea)
-      .where(and(eq(creatorIdea.userId, userId), only ? eq(creatorIdea.id, only) : undefined))
+      .where(and(eq(creatorIdea.userId, userId), only(creatorIdea.id)))
       // `id` breaks ties on the ms timestamp so two ideas typed in the same
       // millisecond keep a fixed order between reads instead of swapping.
       .orderBy(desc(creatorIdea.createdAt), desc(creatorIdea.id)),
@@ -221,7 +224,7 @@ export async function listIdeas(
         n: count(),
       })
       .from(creatorSuggestion)
-      .where(and(eq(creatorSuggestion.userId, userId), only ? eq(creatorSuggestion.ideaId, only) : undefined))
+      .where(and(eq(creatorSuggestion.userId, userId), only(creatorSuggestion.ideaId)))
       .groupBy(creatorSuggestion.ideaId, creatorSuggestion.status),
     // Members come back as rows (not counts) because the shelf needs the first
     // three avatars in build order as well as the tallies — and because
@@ -244,7 +247,7 @@ export async function listIdeas(
       .where(
         and(
           eq(creatorCastMember.userId, userId),
-          only ? eq(creatorCastMember.ideaId, only) : undefined,
+          only(creatorCastMember.ideaId),
         ),
       )
       .orderBy(asc(creatorCastMember.ideaId), asc(creatorCastMember.createdAt)),
@@ -258,7 +261,7 @@ export async function listIdeas(
         and(
           eq(creatorDeal.userId, userId),
           eq(creatorDeal.status, "queued"),
-          only ? eq(creatorDeal.ideaId, only) : undefined,
+          only(creatorDeal.ideaId),
         ),
       ),
   ]);
@@ -296,6 +299,49 @@ export async function listIdeas(
       dealing: dealing.has(idea.id),
     };
   });
+}
+
+/**
+ * One page of /ideas (mobile M-24): searched, sorted and paged on the SERVER,
+ * with full rollups for that page only. The search runs over the sentence AS
+ * DISPLAYED (`{{user}}` → `userName`), which SQL can't see, so the arrangement
+ * runs in JS over a light row per idea — `arrangeIdeas`, the same pure order
+ * the client used to apply. `castCount` counts what `listIdeas` counts (members
+ * with a lineage), so "Biggest cast" sorts by the number the row shows.
+ */
+export async function listIdeaPage(
+  userId: string,
+  view: IdeaListView,
+  opts: { offset: number; limit: number; userName: string },
+): Promise<{ items: CreatorIdeaWire[]; total: number; all: number }> {
+  // ponytail: every idea's light row per page read; push search/sort into SQL
+  // if a shelf ever reaches thousands.
+  const light = await db
+    .select({
+      id: creatorIdea.id,
+      ref: creatorIdea.shortId,
+      text: creatorIdea.text,
+      createdAt: creatorIdea.createdAt,
+      lastOpenedAt: creatorIdea.lastOpenedAt,
+      castCount: count(characterLineage.id),
+    })
+    .from(creatorIdea)
+    .leftJoin(
+      creatorCastMember,
+      and(eq(creatorCastMember.ideaId, creatorIdea.id), eq(creatorCastMember.userId, userId)),
+    )
+    .leftJoin(characterLineage, eq(characterLineage.id, creatorCastMember.lineageId))
+    .where(eq(creatorIdea.userId, userId))
+    .groupBy(creatorIdea.id)
+    // Same tie-break as `listIdeas`: a stable order under equal timestamps.
+    .orderBy(desc(creatorIdea.createdAt), desc(creatorIdea.id));
+  const arranged = arrangeIdeas(light, view, opts.userName);
+  const page = arranged.slice(opts.offset, opts.offset + opts.limit);
+  const rows = page.length ? await listIdeas(userId, { ideaIds: page.map((r) => r.id) }) : [];
+  // `listIdeas` returns newest-first; put the page back in the arranged order.
+  const byRef = new Map(rows.map((r) => [r.ref, r]));
+  const items = page.flatMap((r) => byRef.get(r.ref) ?? []);
+  return { items, total: arranged.length, all: light.length };
 }
 
 /** How many community sentences Spark's "Try:" row can shuffle through. */

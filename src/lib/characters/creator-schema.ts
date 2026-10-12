@@ -560,6 +560,15 @@ export const creatorIdeaListWireSchema = z.object({
 });
 export type CreatorIdeaListWire = z.infer<typeof creatorIdeaListWireSchema>;
 
+/** GET /api/ideas/library — one page of /ideas (`usePagedQuery`): `total`
+ *  counts the search's matches, `all` the whole shelf. */
+export const creatorIdeaPageWireSchema = z.object({
+  items: z.array(creatorIdeaWireSchema),
+  total: z.number().int().nonnegative(),
+  all: z.number().int().nonnegative(),
+  estimate: creatorDealEstimateWireSchema,
+});
+
 /** POST /api/ideas — the detail, plus whether this SENTENCE already
  *  existed (an exact match reopens instead of forking a twin). */
 export const creatorIdeaCreatedWireSchema = creatorIdeaDetailWireSchema.extend({

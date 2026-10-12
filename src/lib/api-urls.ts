@@ -127,6 +127,10 @@ export function publicPersonaAvatarApi(publicId: string, seq: number | string): 
  *  page move (`/characters/ideas` → `/ideas`, ui §13). */
 export const IDEAS_API = "/api/ideas";
 
+/** /ideas, one page at a time (`?sort=&q=&offset=`). A static segment beside
+ *  `[ideaRef]`: a ref is 12 chars (`short-id.ts`), so it can never be "library". */
+export const IDEAS_LIBRARY_API = `${IDEAS_API}/library`;
+
 export function ideaApi(ideaRef: string): string {
   return `${IDEAS_API}/${encodeURIComponent(ideaRef)}`;
 }
