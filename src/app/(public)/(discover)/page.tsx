@@ -2,17 +2,20 @@ import Link from "next/link";
 import { MS_PER_DAY, displayNowMs } from "@/lib/now";
 import { Plus } from "lucide-react";
 import { getSession } from "@/lib/auth/current-user";
-import { resolveUserName } from "@/lib/prompts/speaker-names";
 import { listCharacters, NO_DESCRIPTION, type Character } from "@/lib/characters/characters";
-import { characterSearchFields } from "@/lib/characters/search-text";
 import { listPublicCharacters } from "@/lib/characters/public-library";
 import { listCatalog } from "@/lib/characters/published-catalog";
-import { attributionUsers } from "@/lib/community/profiles";
-import { remixSourcesFor } from "@/lib/community/remix";
-import { displayTags, popularTags } from "@/lib/community/tags";
-import { characterUrl, startChatUrl } from "@/lib/community/urls";
-import { listGalleryForCharacters } from "@/lib/community/gallery";
-import { type Attribution } from "@/components/community/attribution-chip";
+import { popularTags } from "@/lib/community/tags";
+import {
+  GUEST_VIEWER,
+  buildDiscoverCards,
+  discoverViewerFor,
+  type OwnedClones,
+} from "@/lib/discover/discover-cards";
+import { searchPublicCharacters } from "@/lib/discover/discover-search";
+import type { DiscoverSearchPage } from "@/lib/discover/discover-search-row";
+import { LIST_PAGE_SIZE } from "@/lib/list-page";
+import { searchTerms } from "@/lib/search-terms";
 import {
   DISCOVER_SEGMENTS,
   getAllSegmentRankings,
@@ -34,7 +37,6 @@ import {
   VIEW_STORIES,
   VIEW_TRENDING,
 } from "@/lib/discover/discover-rank";
-import { listPersonas } from "@/lib/personas/personas";
 import { getResumeInfoMap } from "@/lib/chat/chats";
 import { CHARACTERS_PATH, IDEA_NEW_PATH, chatUrl } from "@/lib/app-urls";
 import { applyTemplating } from "@/lib/prompts/templating";
@@ -43,7 +45,6 @@ import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { PublicShell } from "@/components/public-shell";
 import { DiscordShowcase } from "@/components/discord-showcase";
-import { type DiscoverCardData } from "@/components/discover/discover-card";
 import {
   DiscoverResumeRow,
   type ResumeCardData,
@@ -58,10 +59,7 @@ export const dynamic = "force-dynamic";
 // A public character paired with its display card. We keep the full Character
 // (tags / favorite / createdAt) for view membership, and the pre-resolved card
 // data for rendering — built once, reused across the spotlight and the grid.
-interface DiscoverItem {
-  character: Character;
-  card: DiscoverCardData;
-}
+type DiscoverItem = DiscoverBrowserItem & { character: Character };
 
 /** How many "Jump back in" cards lead the page (4 across on desktop, the rest
  *  a swipe away on mobile). The full list lives on /chats. */
@@ -71,14 +69,6 @@ const RESUME_CAP = 4;
 // /t/[tag] has to agree with Discover about which tags are real doorways.
 
 const MAX_SUGGESTIONS = 8;
-
-/** How much of the gallery feed one Discover render reads. The grid shows the
- *  live catalog, and every card wants a handful of shots — one capped feed
- *  query beats N per-character reads by the whole width of the grid. */
-const GALLERY_FEED_FOR_CARDS = 600;
-/** How many shots per character actually cross to the client — the card's
- *  carousel cycles these; the full gallery lives on the /c/ page. */
-const CARD_GALLERY_WIRE_CAP = 8;
 
 /** The most-used (non-stoplisted) tags, as one-tap filter chips. */
 const buildPopularTags = (items: DiscoverItem[]): string[] =>
@@ -127,7 +117,7 @@ export default async function Home(
   const [
     publicCharacters,
     own,
-    personaStore,
+    viewer,
     resumeInfo,
     discordOnline,
     segmentRankings,
@@ -140,7 +130,9 @@ export default async function Home(
   ] = await Promise.all([
     listPublicCharacters(),
     userId ? listCharacters(userId) : Promise.resolve<Character[]>([]),
-    userId ? listPersonas(userId) : Promise.resolve(null),
+    // `{{user}}` for the blurbs — one derivation shared with the search route,
+    // so page 0 and page 2 of a search template the same name.
+    user ? discoverViewerFor(user) : Promise.resolve(GUEST_VIEWER),
     userId
       ? getResumeInfoMap(userId)
       : Promise.resolve<Awaited<ReturnType<typeof getResumeInfoMap>>>(new Map()),
@@ -158,113 +150,53 @@ export default async function Home(
     listCatalog(),
   ]);
 
-  // publicId → creator, mapped through the §3.1 chip variants: missing or
-  // banned user → "deleted" (a banned creator's profile 404s, so a live named
-  // link would dead-end — §5 ban = tombstone treatment); no handle yet →
-  // legacy display-name-only.
-  const sourceUserByPublicId = new Map(catalogEntries.map((e) => [e.publicId, e.sourceUserId]));
-  // Remix provenance for the whole live catalog (slice 5b): ONE indexed batch,
-  // resolved against the pinned SOURCE VERSION — so a badge names what the remix
-  // was actually taken from, and keeps naming it after the original is renamed
-  // or tombstoned.
-  const remixSources = await remixSourcesFor(catalogEntries.map((e) => e.publicId));
-  // The cards' carousels (entry point 3a): ONE feed query for the whole grid,
-  // newest-first, then bucketed per character below. Never one request per
-  // card — this is a browse page.
-  const catalogIds = catalogEntries.map((e) => e.publicId);
-  const galleryTiles = await listGalleryForCharacters(catalogIds, "new", GALLERY_FEED_FOR_CARDS);
-  const galleryByCharacter = new Map<string, { publicId: string; url: string }[]>();
-  const galleryTotals = new Map<string, number>();
-  for (const t of galleryTiles) {
-    galleryTotals.set(t.characterPublicId, (galleryTotals.get(t.characterPublicId) ?? 0) + 1);
-    const bucket = galleryByCharacter.get(t.characterPublicId) ?? [];
-    // Only the first few travel to the client — the carousel cycles them; the
-    // rest live on the /c/ page.
-    if (bucket.length < CARD_GALLERY_WIRE_CAP) {
-      bucket.push({ publicId: t.publicId, url: t.url });
-      galleryByCharacter.set(t.characterPublicId, bucket);
-    }
-  }
-  const creators = await attributionUsers([
-    ...catalogEntries.map((e) => e.sourceUserId),
-    // An original that has since left the live catalog isn't in the entries
-    // above, but its badge still credits its creator (H3: the badge shrinks, it
-    // never disappears).
-    ...[...remixSources.values()]
-      .map((s) => s.sourceUserId)
-      .filter((id): id is string => id !== null),
-  ]);
-  const attributionFor = (publicId: string): Attribution | null => {
-    const sourceUserId = sourceUserByPublicId.get(publicId);
-    // Not in the live catalog (stale cache entry right after an unpublish) —
-    // render no chip rather than guessing.
-    if (!sourceUserId) return null;
-    const creator = creators.get(sourceUserId);
-    if (!creator || creator.banned) return { kind: "deleted" };
-    if (!creator.handle) return { kind: "legacy", name: creator.name };
-    return { kind: "user", name: creator.name, handle: creator.handle, avatarUrl: creator.avatarUrl };
-  };
-
-  /** The H3 badge payload for a card, or `{}` when it isn't a remix (spread, so
-   *  an original carries no key at all rather than an explicit undefined). */
-  const remixBadgeFor = (publicId: string) => {
-    const source = remixSources.get(publicId);
-    if (!source) return {};
-    const creator = source.sourceUserId ? creators.get(source.sourceUserId) : undefined;
-    return {
-      remixOf: {
-        name: source.name,
-        url: source.url,
-        handle: creator && !creator.banned ? creator.handle : null,
-      },
-    };
-  };
-
-  const activePersona =
-    personaStore?.personas.find((p) => p.id === personaStore.activeId) ?? null;
-  const userName = resolveUserName(activePersona?.name, user?.name);
+  const entryById = new Map(catalogEntries.map((e) => [e.publicId, e]));
 
   // A user "has" a public character when they own a lineage over the SAME
   // immutable snapshot — the clone shares the cardId, but it's a DIFFERENT
   // lineage (identity is per-user, §3.1). So dedupe by cardId, never by lineageId,
-  // and resolve chat links against the viewer's OWN lineage (the clone).
-  const ownByCard = new Map(
-    own.filter((c) => !c.archived).map((c) => [c.cardId, c])
+  // and resolve chat links against the viewer's OWN lineage (the clone). The
+  // search route builds the same map per page (`ownedClonesByCard`).
+  const clones: OwnedClones = new Map(
+    own
+      .filter((c) => !c.archived)
+      .map((c) => [c.cardId, { ref: c.id, chatRef: resumeInfo.get(c.id)?.chatRef ?? null }]),
   );
 
-  const items: DiscoverItem[] = publicCharacters.map((c) => {
-    const ownedClone = ownByCard.get(c.cardId);
-    const saved = ownedClone != null;
-    let href: string;
-    if (ownedClone) {
-      const ownedRef = ownedClone.id;
-      const resumeRef = resumeInfo.get(ownedRef)?.chatRef ?? null;
-      href = resumeRef ? chatUrl(ownedRef, resumeRef) : chatUrl(ownedRef);
-    } else {
-      // /start clones the public character (by its lineage id) into the viewer's
-      // library (or bounces to /login).
-      href = startChatUrl(c.id);
-    }
+  // Every card, through the ONE builder the search route uses too (gallery
+  // frames, byline, remix badge, story count, saved/resume — batched, never
+  // per card). A character whose catalog row left the live set between the
+  // cached read and this request has no entry and renders no card (the next
+  // revalidate drops it from the cache).
+  const paired = publicCharacters.flatMap((character) => {
+    const entry = entryById.get(character.id);
+    return entry ? [{ character, entry }] : [];
+  });
+  const cards = await buildDiscoverCards(paired, viewer, clones);
+
+  // Trending order doubles as the lead signal of the "Recommended" sort.
+  const trendingRankById = new Map(trendingRanking.map((id, i) => [id, i]));
+
+  const items: DiscoverItem[] = paired.map(({ character: c }, i) => {
+    const row = cards[i];
+    // `buildDiscoverCards` returns one row per input, in order.
+    if (!row) throw new Error("discover: card builder returned a short page");
+    // ONE key for every global signal: the catalog public id. (Before slice 5a's
+    // version table these were keyed by the snapshot cardId, which meant a
+    // character lost its whole standing the moment its creator published an
+    // update — see discover-usage.ts.)
+    const trendingRank = trendingRankById.get(c.id);
     return {
+      ...row,
       character: c,
-      card: {
-        id: c.id,
-        name: c.name,
-        avatarPath: c.avatarPath,
-        blurb: applyTemplating(c.summary.blurb, c.name, userName),
-        tags: displayTags(c.tags),
-        saved,
-        href,
-        // The card's own door — the /c/ page, always canonical.
-        characterHref: characterUrl(c.id, c.name),
-        gallery: {
-          images: galleryByCharacter.get(c.id) ?? [],
-          total: galleryTotals.get(c.id) ?? 0,
-        },
-        attribution: attributionFor(c.id),
-        stories: storyCountMap[c.id] ?? 0,
-        ...remixBadgeFor(c.id),
-      },
+      createdAt: c.createdAt,
+      // The viewer's recent-use is the one PER-USER signal, so it stays keyed by
+      // their OWN lineage (the clone), resolved through the shared snapshot.
+      lastUsedAt: resumeInfo.get(clones.get(c.cardId)?.ref ?? "")?.at ?? 0,
+      popularity: popularityMap[c.id] ?? 0,
+      reactions: reactionMap[c.id] ?? 0,
+      chatStarted: entryById.get(c.id)?.chatStartedCount ?? 0,
+      ...(trendingRank === undefined ? {} : { trendingRank }),
     };
   });
 
@@ -304,7 +236,7 @@ export default async function Home(
         : applyTemplating(
             spotlightItem.character.shortDescription,
             spotlightItem.character.name,
-            userName
+            viewer.userName
           );
   }
   const spotlightId = spotlightItem?.card.id ?? null;
@@ -366,65 +298,29 @@ export default async function Home(
     VIEW_NEW
   );
 
-  // Trending order doubles as the lead signal of the "Recommended" sort.
-  const trendingRankById = new Map(trendingRanking.map((id, i) => [id, i]));
-  const chatStartedById = new Map(catalogEntries.map((e) => [e.publicId, e.chatStartedCount]));
-
-  // The full catalog handed to the client browser for live search / filter /
-  // sort. keywords (traits + tags + segment + view tokens) power both chip
-  // filtering and free-text match. Built off byName so the pre-sort baseline is
-  // alphabetical.
-  const browserItems: DiscoverBrowserItem[] = byName.map((item) => {
-    // ONE key for every global signal: the catalog public id. (Before slice 5a's
-    // version table these were keyed by the snapshot cardId, which meant a
-    // character lost its whole standing the moment its creator published an
-    // update — see discover-usage.ts.)
-    const publicId = item.character.id;
-    const trendingRank = trendingRankById.get(publicId);
-    const keywords = [
-      ...new Set(
-        [
-          ...item.character.summary.traits,
-          ...item.character.tags,
-          ...(segmentTokensById.get(publicId) ?? []),
-          ...(viewTokensById.get(publicId) ?? []),
-        ].map((t) => t.toLowerCase())
-      ),
-    ];
-    const credit = item.card.attribution;
-    return {
-      card: item.card,
-      keywords,
-      searchText: applyTemplating(
-        [
-          ...characterSearchFields(item.character),
-          item.card.blurb,
-          ...keywords,
-          credit?.kind === "user" || credit?.kind === "legacy" ? credit.name : "",
-          credit?.kind === "user" ? `@${credit.handle}` : "",
-        ].join(" "),
-        item.character.name,
-        userName
-      ).toLowerCase(),
-      createdAt: item.character.createdAt,
-      // The viewer's recent-use is the one PER-USER signal, so it stays keyed by
-      // their OWN lineage (the clone), resolved through the shared snapshot.
-      lastUsedAt: resumeInfo.get(ownByCard.get(item.character.cardId)?.id ?? "")?.at ?? 0,
-      popularity: popularityMap[publicId] ?? 0,
-      reactions: reactionMap[publicId] ?? 0,
-      chatStarted: chatStartedById.get(publicId) ?? 0,
-      ...(trendingRank === undefined ? {} : { trendingRank }),
-      // H3 stacking key — the grid groups a co-ranking family by walking these.
-      ...(remixSources.has(publicId)
-        ? { remixOfId: remixSources.get(publicId)?.sourcePublicId }
-        : {}),
-    };
-  });
+  // The catalog handed to the client browser for the unfiltered grid (sorted
+  // client-side over the ranked set). Built off byName so the pre-sort
+  // baseline is alphabetical. Search and the tag filter run on the server now
+  // (`/api/discover/search`), so no haystack or keyword list ships — the
+  // keywords below exist only to decide which chips are worth offering.
+  const browserItems: DiscoverBrowserItem[] = byName.map(
+    ({ character: _character, ...item }) => item,
+  );
+  const keywordsOf = (item: DiscoverItem): string[] => [
+    ...new Set(
+      [
+        ...item.character.summary.traits,
+        ...item.character.tags,
+        ...(segmentTokensById.get(item.character.id) ?? []),
+        ...(viewTokensById.get(item.character.id) ?? []),
+      ].map((t) => t.toLowerCase())
+    ),
+  ];
 
   // Chips are only rendered when they'd actually match something — a chip that
   // yields an empty grid is the "empty section" problem in a new costume. So
   // every candidate is checked against the keywords that really shipped.
-  const shippedKeywords = new Set(browserItems.flatMap((i) => i.keywords));
+  const shippedKeywords = new Set(byName.flatMap(keywordsOf));
   const present = (label: string) => shippedKeywords.has(label.toLowerCase());
 
   // Segment chips are offered to everyone (a viewer who isn't in a segment can
@@ -454,9 +350,27 @@ export default async function Home(
         name: c.name,
         avatarPath: c.avatarPath,
         href: chatUrl(c.id, info?.chatRef ?? ""),
-        snippet: applyTemplating(info?.snippet ?? "", c.name, userName),
+        snippet: applyTemplating(info?.snippet ?? "", c.name, viewer.userName),
       };
     });
+
+  // A shared/refreshed FILTERED link renders its results on the server: page 0
+  // of the same SQL search the client pages through, so the first paint is the
+  // answer, not the browse grid flashing before a client fetch. The unfiltered
+  // catalog above still ships — it is what "← Back to browse" shows.
+  const initialResults: DiscoverSearchPage | undefined =
+    initialTag || initialQuery
+      ? await searchPublicCharacters(
+          {
+            terms: searchTerms(initialQuery),
+            tag: initialTag,
+            sort: initialSort,
+            offset: 0,
+            limit: LIST_PAGE_SIZE,
+          },
+          viewer,
+        )
+      : undefined;
 
   const body = (
     // Wider than the global `container` (1400px): Discover is a browsing grid,
@@ -509,6 +423,7 @@ export default async function Home(
             initialTag={initialTag}
             initialQuery={initialQuery}
             initialSort={initialSort}
+            initialResults={initialResults}
             spotlightId={spotlightId}
             // key: server-created JSX crossing the client boundary reconciles as
             // a list child in DiscoverBrowser — keyless, React warns.

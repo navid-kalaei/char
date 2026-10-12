@@ -4,27 +4,31 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
 import { useDiscoverFilters } from "@/lib/hooks/use-discover-filters";
-import { matchesAllTerms, searchTerms } from "@/lib/search-terms";
+import { useDebouncedValue } from "@/lib/hooks/use-url-search-state";
+import { usePagedQuery } from "@/lib/hooks/use-paged-query";
+import { normalizeQuery, SEARCH_DEBOUNCE_MS } from "@/lib/search-terms";
+import { LIST_PAGE_SIZE } from "@/lib/list-page";
+import { DISCOVER_SEARCH_API } from "@/lib/api-urls";
+import { withParam } from "@/lib/url-params";
 import {
   DEFAULT_DISCOVER_SORT,
   sortComparator,
   type RankableCard,
 } from "@/lib/discover/discover-rank";
-import { type DiscoverCardData } from "./discover-card";
+import {
+  DiscoverSearchPageSchema,
+  type DiscoverSearchPage,
+  type DiscoverSearchRow,
+} from "@/lib/discover/discover-search-row";
 import { DiscoverFilterContext } from "./discover-filter-context";
 import { DiscoverFeed } from "./discover-feed";
 import { DiscoverToolbar, type SortKey } from "./discover-toolbar";
 
-// One catalog entry: the pre-resolved card plus the metadata the client needs
-// to search, filter, and sort without round-tripping to the server.
-export interface DiscoverBrowserItem {
-  card: DiscoverCardData;
-  /** Lowercased trait + tag keywords — drives chip filtering. */
-  keywords: string[];
-  /** Everything free-text search reads, lower-cased once on the server: the
-   *  card's searchable fields (`characterSearchFields`), the blurb, the
-   *  keywords and the creator's name + @handle. */
-  searchText: string;
+// One catalog entry of the unfiltered browse grid: the search row (the card +
+// its H3 stacking key — the ONE wire shape, `discover-search-row.ts`) plus the
+// signals the client-side sort over the ranked set needs. Search and the tag
+// filter no longer read anything here: they run in SQL (`/api/discover/search`).
+export interface DiscoverBrowserItem extends DiscoverSearchRow {
   /** When the card was added to the library (ms epoch); 0 if unknown. */
   createdAt: number;
   /** Last chat activity for this character (ms epoch); 0 = never used. */
@@ -38,9 +42,6 @@ export interface DiscoverBrowserItem {
   /** Position in the global trending ranking; absent when not trending. Leads
    *  the "Recommended" sort. */
   trendingRank?: number;
-  /** The catalog public id this card is a remix OF (H3) — what the grid groups a
-   *  co-ranking family by. Absent for originals. */
-  remixOfId?: string;
 }
 
 interface Props {
@@ -54,6 +55,10 @@ interface Props {
   /** Parsed from `?sort=` by the page — the grid's order is URL state too, so a
    *  ranked view can be linked to and survives a reload. */
   initialSort?: SortKey;
+  /** Page 0 of the search the URL asked for (`?q=` / `?tag=`), rendered by the
+   *  server — so a shared link paints its results on SSR with no flash. Absent
+   *  when the page rendered unfiltered. */
+  initialResults?: DiscoverSearchPage;
   /** "Jump back in" — the viewer's resumable chats, shown above the toolbar in
    *  the unfiltered browse view only. Null/absent when logged out or brand new. */
   resumeRow?: React.ReactNode;
@@ -61,13 +66,24 @@ interface Props {
   spotlightId?: string | null;
 }
 
+/** The search URL for a filter state: `q` settled + normalised, `tag` as the
+ *  chip spelled it, `sort` only off the default (the page's own URL rule). */
+function searchUrlFor(query: string, tag: string | null, sort: SortKey): string {
+  let url = withParam(DISCOVER_SEARCH_API, "q", query || null);
+  url = withParam(url, "tag", tag);
+  return withParam(url, "sort", sort === DEFAULT_DISCOVER_SORT ? null : sort);
+}
+
 /**
  * The interactive shell around Discover: "Jump back in", then a sticky search +
- * sort bar with the curated-view and tag chips, then one ranked grid. Filtering
- * happens IN PLACE — a chip or a query collapses the resume row and narrows the
- * same grid (with a helpful zero state), it never navigates. Search/filter/sort
- * all run client-side over the catalog passed in, so the rabbit hole stays
- * instant.
+ * sort bar, then one ranked grid. Two paths over it:
+ *   • BROWSE (no filter): the whole catalog passed in, sorted client-side over
+ *     the ranked set, led by today's spotlight — unchanged.
+ *   • FILTERED (a query or a chip): one `usePagedQuery` list from
+ *     `/api/discover/search`, where q + tag + sort + page are ONE request over
+ *     EVERY live character; a change to any of them restarts at page 0 (the
+ *     URL is the SWR key). The rows the browser holds are never an input.
+ * Filtering happens IN PLACE — nothing navigates; the URL mirrors the state.
  */
 export function DiscoverBrowser({
   items,
@@ -75,6 +91,7 @@ export function DiscoverBrowser({
   initialTag = null,
   initialQuery = "",
   initialSort = DEFAULT_DISCOVER_SORT,
+  initialResults,
   resumeRow = null,
   spotlightId = null,
 }: Props) {
@@ -95,16 +112,12 @@ export function DiscoverBrowser({
     clear,
   } = useDiscoverFilters({ initialTag, initialQuery, initialSort });
 
-  const terms = React.useMemo(() => searchTerms(query), [query]);
-  const tag = activeTag?.toLowerCase() ?? null;
-
   const filterApi = React.useMemo(
     () => ({ activeTag, toggleTag }),
     [activeTag, toggleTag]
   );
 
-  // Sort once; the browse grid and the filtered results share this ordering so
-  // a card never jumps position when a search narrows the set.
+  // Sort once; the browse grid shares this ordering with the spotlight pin.
   const sorted = React.useMemo(() => {
     // The comparator comes from the ONE sort registry (discover-rank.ts), which
     // also owns the labels the toolbar renders — so a new sort can't ship with a
@@ -132,24 +145,38 @@ export function DiscoverBrowser({
     return pinned ? [pinned, ...sorted.slice(0, i), ...sorted.slice(i + 1)] : sorted;
   }, [sorted, spotlightId]);
 
-  const results = React.useMemo(() => {
-    if (!filtering) return sorted;
-    return sorted.filter((it) => {
-      if (tag && !it.keywords.includes(tag)) return false;
-      return matchesAllTerms(it.searchText, terms);
-    });
-  }, [sorted, filtering, tag, terms]);
+  // The REQUEST is debounced, never the keystroke: the input stays controlled
+  // through `query`; the server is asked once typing settles.
+  const settledQuery = normalizeQuery(useDebouncedValue(query, SEARCH_DEBOUNCE_MS));
+  // No request until a filter has settled: a first keystroke flips `filtering`
+  // at once, but the debounced query is still "" for a beat — asking the server
+  // for "everything" then would be a wasted page nobody renders.
+  const settled = settledQuery !== "" || activeTag !== null;
+  const searchUrl = filtering && settled ? searchUrlFor(settledQuery, activeTag, sort) : null;
+  const initialUrl = searchUrlFor(normalizeQuery(initialQuery), initialTag, initialSort);
+  const results = usePagedQuery(searchUrl, DiscoverSearchPageSchema, {
+    pageSize: LIST_PAGE_SIZE,
+    keyOf: (row) => row.card.id,
+    // The server's page answers only the filter it rendered.
+    first: initialResults && searchUrl === initialUrl ? initialResults : undefined,
+  });
 
   // "Surprise me": jump straight into a random character — the one-tap rabbit
-  // hole. Pulls from the currently-visible set, so it respects an active filter
-  // ("surprise me, but make it sci-fi") and otherwise roams the whole catalog.
+  // hole. Over a filter it pulls from the rows LOADED so far (the pages held,
+  // not the whole result set — the server has the rest); otherwise it roams the
+  // whole catalog.
+  const loadedRows = results.rows;
   const surprise = React.useCallback(() => {
-    const pool = results.length ? results : sorted;
+    const pool: readonly DiscoverSearchRow[] = filtering && loadedRows.length ? loadedRows : sorted;
     if (!pool.length) return;
     const pick = pool[Math.floor(Math.random() * pool.length)];
     if (!pick) return;
     router.push(pick.card.href);
-  }, [results, sorted, router]);
+  }, [filtering, loadedRows, sorted, router]);
+
+  // A failed FIRST page is its own state (rule 13) — never the "No characters
+  // match" zero state, and never the previous filter's rows (`stale`).
+  const failed = results.error !== undefined && (results.stale || results.rows.length === 0);
 
   return (
     <DiscoverFilterContext.Provider value={filterApi}>
@@ -171,7 +198,15 @@ export function DiscoverBrowser({
 
         <DiscoverFeed
           filtering={filtering}
-          results={results}
+          results={failed ? [] : results.rows}
+          total={results.total}
+          // Nothing to show yet: the filter has not settled, or page 0 is in flight.
+          loading={filtering && (!settled || results.isLoading || (results.stale && !failed))}
+          failed={failed}
+          onRetry={results.refresh}
+          onMore={results.more}
+          loadingMore={results.loadingMore}
+          moreFailed={results.error !== undefined && !failed}
           visible={browse}
           query={query}
           activeTag={activeTag}
