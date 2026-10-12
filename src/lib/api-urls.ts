@@ -191,7 +191,10 @@ export function suggestionSkipApi(ideaRef: string, suggestionId: string): string
 //
 // `ref` is the chat's humane SHORT id — the same one `/chats/<c>/<t>` carries.
 
+/** `GET` = one page of the /chats list (`?view=&sort=&time=&q=&offset=`). */
 export const CHATS_API = "/api/chats";
+/** `DELETE` = "Clear drafts" over the user's whole history (server-picked ids). */
+export const CHAT_DRAFTS_API = `${CHATS_API}/drafts`;
 
 export function chatSessionApi(ref: string): string {
   return `${CHATS_API}/${encodeURIComponent(ref)}`;
