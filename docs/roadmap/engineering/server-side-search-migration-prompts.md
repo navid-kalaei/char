@@ -145,7 +145,9 @@ matches. Teardown uses `wipeTestFootprint()` (`scripts/lib/test-cleanup.mjs`).
 ## Prompt 1 — `/chats`: page, search, sort and view in SQL
 
 **Model:** Claude Fable 5.1 · **Effort:** high
-**Status:** not started
+**Status:** in progress — built, every DB/HTTP/static check green on
+2026-10-12; only `test:visual` is unverified (arm64 cannot compare the x86
+baselines, see Leftovers). Branch `feat/chats-server-paging`.
 
 ```text
 You are working in the Char repository (Next.js App Router, Postgres via
@@ -262,8 +264,39 @@ you did not add, a flaky test, an unverified browser path) and set Status to
 the branch is pushed; otherwise `in progress` with the reason.
 ```
 
-**Leftovers:**
-- _(agent fills in)_
+**Leftovers (2026-10-12, branch `feat/chats-server-paging`):**
+- Offset paging, like `/characters`. Keyset paging is the upgrade if a user's
+  history grows past tens of thousands of chats; the ORDER BY already ends in
+  a unique tie-break (`activity, created_at, chat.id`) so it is a drop-in.
+- No new index or `last_activity_at` column. Every per-chat subquery (latest
+  message, user-turn exists, message count) is bound by the existing UNIQUE
+  `(chat_id, seq)` index, and activity is the LAST message's `at` by seq — the
+  exact `lastActivityAt` rule — not `max(at)`. `db:explain` shows index scans
+  on the 200k-row `chat` and `chat_message` clones, but the clone is uniform
+  (one chat per user, one message per chat), so it cannot measure a heavy
+  user; the dev pass (128 chats) was instant. A partial index
+  `chat_message (chat_id) WHERE role = 'user'` is the first thing to add if
+  the Drafts/Conversations split ever shows in a plan.
+- The search haystack is the RAW latest message (`{{user}}`/`{{char}}` not
+  substituted, no "You: " prefix) — the old client search read the templated
+  preview. A term that only matches after templating no longer matches.
+- "Character A–Z" sorts by `lower(name)`, not `localeCompare` — accents and
+  case-insensitive ligatures may order differently from before.
+- A chat whose character is still UNBORN (a draft cast member) used to render
+  as "Deleted character"; it now renders the card's name. No such chat should
+  exist (chats are born with the character).
+- `npm run test:db-residue` failed once on five `analytics_event` rows from a
+  2026-10-11 browser session (a vanished user from BEFORE this work); deleted
+  by hand on the dev DB, then green.
+- **`npm run test:visual` did not pass on this machine and cannot** (why
+  Status stays `in progress`): the baselines are x86 rasters, and on the
+  arm64 Mac every capture differs — an UNTOUCHED page (`empty chats-import`)
+  already fails at 13% of pixels and a different page height — so the gate
+  gives no signal for /chats here. Run it on the x86 CI runner (or a
+  temporary x86 box) after merge; the /chats layout did not change (the list
+  gained only the "Show more" foot below the rows and an error block in place
+  of the rows when a page fails), so no baseline update is expected except for
+  the new foot on rows-over-48 states, which the fixtures do not have.
 
 ---
 
