@@ -1,106 +1,48 @@
 import { Page } from "@/components/page";
 import Link from "next/link";
-import { getActiveChatMap, lastActivityAt, listChats } from "@/lib/chat/chats";
-import { accountDisplayName, requireUserId } from "@/lib/auth/current-user";
-import { reportError } from "@/lib/report-error";
-import { lineageRefsById } from "@/lib/characters/character-store";
-import { listCharacters } from "@/lib/characters/characters";
-import { previewFor } from "@/lib/chat/chat-preview";
-import { resolveUserName } from "@/lib/prompts/speaker-names";
-import { formatRelativeTime } from "@/lib/relative-time";
-import { displayNowMs } from "@/lib/now";
-import { listPersonas } from "@/lib/personas/personas";
-import { plainExcerpt } from "@/lib/community/excerpt";
-import { livePublishedChatsBySource } from "@/lib/community/published-chats";
-import { getStoryReactionCountMap } from "@/lib/community/reactions";
-import { publishedChatUrl } from "@/lib/community/urls";
+import { requireUserId } from "@/lib/auth/current-user";
+import { CHAT_SORT_PARAM, CHAT_VIEW_PARAM, parseChatSort, parseChatView } from "@/lib/chat/chat-list-arrange";
+import { loadChatListPage } from "@/lib/chat/chat-list-page";
+import { LIST_PAGE_SIZE } from "@/lib/list-page";
+import { displayNowMs, nowMs } from "@/lib/now";
+import { TIMEFRAME_PARAM, parseTimeframe } from "@/lib/timeframe";
+import { firstValue } from "@/lib/url-params";
 import { buttonVariants } from "@/components/ui/button";
 import { DiscordNudge } from "@/components/discord-nudge";
 import { ListPageHeader } from "@/components/list-page-header";
-import type { ChatRow } from "./chat-list-row";
 import { ChatsView } from "./chats-view";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
-const ACTIVITY_DATE = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" });
-
-export default async function ChatsPage() {
+export default async function ChatsPage(props: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
   const userId = await requireUserId();
-  const [chats, characters, personaStore, activeMap, publishedBySource, reactions] =
-    await Promise.all([
-      listChats(userId),
-      listCharacters(userId),
-      listPersonas(userId),
-      getActiveChatMap(userId),
-      livePublishedChatsBySource(userId),
-      getStoryReactionCountMap(),
-    ]);
-  const charById = new Map(characters.map((c) => [c.id, c]));
-  const activePersona =
-    personaStore.personas.find((p) => p.id === personaStore.activeId) ?? null;
-  const userName = resolveUserName(activePersona?.name, await accountDisplayName(userId));
-
-  // Chats group + navigate by character identity, which the chat row holds as a
-  // lineage uuid while every surface id here is a ref (§10 A2). This is the one
-  // translation; a chat whose lineage vanished is dropped rather than linked
-  // with a uuid that resolves nowhere.
-  const refOf = await lineageRefsById(userId);
-
-  const rows: ChatRow[] = chats.flatMap((chat) => {
-    const characterRef = refOf.get(chat.lineageId);
-    if (!characterRef) {
-      // Impossible since 0065 — `chat.lineage_id` is NOT NULL and FK-backed, so
-      // Postgres will not let this row exist. Kept as a loud tripwire rather
-      // than a silent drop: a real conversation must never vanish from the
-      // user's list without a signal (fragility rule 7).
-      reportError("chats/list", new Error(`chat ${chat.shortId} has no resolvable lineage`));
-      return [];
-    }
-    // A DELETED character (`?keep=chats`) is absent from `charById` — the
-    // library read filters tombstones out — but its conversations were kept on
-    // purpose, so they stay listed and openable under an honest label.
-    const char = charById.get(characterRef);
-    const characterName = char?.name ?? "Deleted character";
-    const { preview, isEmpty } = previewFor(chat, characterName, userName);
-    const activityAt = lastActivityAt(chat);
-    const publication = publishedBySource.get(chat.id) ?? null;
-    return [{
-      characterRef,
-      chatRef: chat.shortId,
-      characterName,
-      characterAvatar: char?.avatarPath ?? "",
-      title: chat.title || (isEmpty ? "Draft" : "New chat"),
-      preview: plainExcerpt(preview),
-      messageCount: chat.messages.length,
-      updatedAt: chat.updatedAt,
-      activityAt,
-      activityLabel: formatRelativeTime(activityAt),
-      activityTitle: `Last active ${ACTIVITY_DATE.format(new Date(activityAt))}`,
-      isActive: activeMap.get(characterRef) === chat.shortId,
-      isEmpty,
-      archived: chat.archived,
-      published: publication
-        ? {
-            url: publishedChatUrl(publication.publicId, publication.title),
-            anonymous: publication.anonymous,
-            viewCount: publication.viewCount,
-            forkCount: publication.forkCount,
-            reactionCount: reactions[publication.publicId] ?? 0,
-          }
-        : null,
-    }];
+  const searchParams = await props.searchParams;
+  // View, sort and window live in the URL (`?view=`/`?sort=`/`?time=`): the
+  // server renders the first page of exactly that view, "Show more" and every
+  // filter change read `GET /api/chats`. The search text is never in the URL.
+  const view = parseChatView(firstValue(searchParams[CHAT_VIEW_PARAM]));
+  const sort = parseChatSort(firstValue(searchParams[CHAT_SORT_PARAM]));
+  const time = parseTimeframe(firstValue(searchParams[TIMEFRAME_PARAM]));
+  const first = await loadChatListPage(userId, {
+    view,
+    sort,
+    time,
+    q: "",
+    offset: 0,
+    limit: LIST_PAGE_SIZE,
+    now: displayNowMs(),
   });
-
-  // Most-recent activity first.
-  rows.sort((a, b) => b.activityAt - a.activityAt);
+  const { counts } = first;
 
   // With chats, ChatsView owns the header (its summary follows the active tab,
   // search and window); with none there is nothing to be client-side about.
   return (
     <Page>
-      {rows.length === 0 ? (
+      {counts.conversations + counts.drafts + counts.archived === 0 ? (
         <>
           <ListPageHeader
             title="Chat history"
@@ -109,7 +51,7 @@ export default async function ChatsPage() {
           <EmptyState />
         </>
       ) : (
-        <ChatsView rows={rows} now={displayNowMs()} />
+        <ChatsView first={first} initial={{ view, sort, time }} stamp={nowMs()} />
       )}
     </Page>
   );

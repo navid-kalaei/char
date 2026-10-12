@@ -4,54 +4,9 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { ChatActions } from "@/components/chat-actions";
 import { StoryStats } from "@/components/community/story-rows";
 import type { ChatSort } from "@/lib/chat/chat-list-arrange";
+import type { ChatRow } from "@/lib/chat/chat-list-row";
 import { cn } from "@/lib/utils";
 import { chatUrl } from "@/lib/app-urls";
-
-/**
- * One row of the chats list. Owned here (the renderer) and imported by
- * chats/page.tsx, which builds the array — one declaration for the pair.
- */
-export interface ChatRow {
-  /** The humane short refs (§10 A2) — the ONE id currency that reaches a
-   *  client. They address the API as well as `chatUrl()`, and `chatRef` is
-   *  unique, so it doubles as the React key: no uuid crosses the wire. */
-  characterRef: string;
-  chatRef: string;
-  characterName: string;
-  characterAvatar: string;
-  title: string;
-  /** Plain prose (markdown already stripped by `plainExcerpt` on the server) —
-   *  a `*"Nav."*` in a list row reads as a typo, not as emphasis. */
-  preview: string;
-  messageCount: number;
-  updatedAt: number;
-  /** Real activity time — last message timestamp, falls back to updatedAt. */
-  activityAt: number;
-  /**
-   * Relative-time label ("5m ago") preformatted on the server. The list lives in
-   * a client component, so computing this in render there would call Date.now()
-   * during hydration and drift from the SSR'd HTML — a hydration mismatch. Freeze
-   * it server-side instead; it's a timestamp, staleness until refresh is fine.
-   */
-  activityLabel: string;
-  /** The full date for the label's tooltip — server-formatted for the same
-   *  reason (a client Intl call would render in the viewer's zone and mismatch). */
-  activityTitle: string;
-  isActive: boolean;
-  isEmpty: boolean;
-  archived: boolean;
-  /** Live publication of this chat (slice 4a) — drives the Published badge +
-   *  the public link. `anonymous` is owner-only information (§04), and the
-   *  frozen stats ride along on the same row; `reactionCount` is the sum over
-   *  the published messages (the /s index's number). */
-  published: {
-    url: string;
-    anonymous: boolean;
-    viewCount: number;
-    forkCount: number;
-    reactionCount: number;
-  } | null;
-}
 
 /**
  * One row of the chat list — presentation only. `ChatsView` owns which rows

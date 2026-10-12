@@ -1,12 +1,13 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { TabCount, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ListPageHeader } from "@/components/list-page-header";
+import { ShowMore } from "@/components/show-more";
 import {
   SearchClearIcon,
   SearchField,
@@ -23,13 +24,16 @@ import {
   CHAT_VIEW_PARAM,
   DEFAULT_CHAT_SORT,
   DEFAULT_CHAT_VIEW,
-  arrangeChats,
-  chatViewCounts,
   parseChatSort,
   parseChatView,
   type ChatSort,
   type ChatView,
 } from "@/lib/chat/chat-list-arrange";
+import { ChatListPageSchema, type ChatListPage } from "@/lib/chat/chat-list-row";
+import { useDebouncedValue } from "@/lib/hooks/use-url-search-state";
+import { usePagedQuery } from "@/lib/hooks/use-paged-query";
+import { LIST_PAGE_SIZE } from "@/lib/list-page";
+import { normalizeQuery } from "@/lib/search-terms";
 import {
   DEFAULT_TIMEFRAME,
   TIMEFRAMES,
@@ -40,15 +44,19 @@ import {
 } from "@/lib/timeframe";
 import { withParam } from "@/lib/url-params";
 import { assertNever } from "@/lib/utils";
-import { chatSessionApi } from "@/lib/api-urls";
-import { ChatListRow, type ChatRow } from "./chat-list-row";
+import { CHATS_API, CHAT_DRAFTS_API } from "@/lib/api-urls";
+import { ChatListRow } from "./chat-list-row";
+
+/** Typing settles for this long before the list asks the server. */
+const SEARCH_DEBOUNCE_MS = 300;
 
 interface Props {
-  rows: ChatRow[];
-  /** The server's request time (epoch ms) — the clock the "Active" window is
-   *  measured against, passed down so SSR and hydration filter identically
-   *  (a client `Date.now()` here would drift at a window's edge). */
-  now: number;
+  /** Page 0 of `initial`, rendered by the server — so it costs no client fetch. */
+  first: ChatListPage;
+  initial: { view: ChatView; sort: ChatSort; time: Timeframe };
+  /** Changes on every server render, so a refresh after a delete starts the
+   *  list clean instead of keeping a row that is gone. */
+  stamp: number;
 }
 
 /** "3 conversations" / "1 draft" / "2 archived chats" — one place for the nouns. */
@@ -84,26 +92,27 @@ function emptyMessage(view: ChatView, q: string, narrowedByTime: boolean): strin
 
 /**
  * The chat-history list: a header, the state TABS (Conversations / Drafts /
- * Archived, with counts), the shared search + sort + "Active" toolbar, and the
- * rows. Owns only state and arithmetic — the row is `ChatListRow`, the pure
- * ordering/filtering is `arrangeChats`.
+ * Archived, with counts), the shared search + sort + "Active" toolbar, the
+ * rows and "Show more". Owns only state — the view, window, search and sort
+ * are evaluated over the WHOLE history in SQL (`loadChatListPage`), one page
+ * at a time; any change restarts at page 0. The row is `ChatListRow`.
  */
-export function ChatsView({ rows, now }: Props) {
+export function ChatsView({ first, initial, stamp }: Props) {
   const router = useRouter();
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
+  const [clearError, setClearError] = useState<string | null>(null);
   const [confirmingClear, setConfirmingClear] = useState(false);
 
   // View, sort and "Active" window live in the URL (`?view=`/`?sort=`/`?time=`,
   // defaults omitted) so a view survives a reload — the my-images convention:
   // the params SEED state and `replaceState` writes them, with no server
-  // re-render for a list the browser already holds. The search text stays OUT
-  // of the URL on purpose: it is the user's own content, and a private history
-  // list is where it should not land in browser history.
-  const params = useSearchParams();
-  const [view, setView] = useState<ChatView>(() => parseChatView(params.get(CHAT_VIEW_PARAM)));
-  const [sort, setSort] = useState<ChatSort>(() => parseChatSort(params.get(CHAT_SORT_PARAM)));
-  const [time, setTime] = useState<Timeframe>(() => parseTimeframe(params.get(TIMEFRAME_PARAM)));
+  // re-render. The search text stays OUT of the URL on purpose: it is the
+  // user's own content, and a private history list is where it should not
+  // land in browser history.
+  const [view, setView] = useState<ChatView>(initial.view);
+  const [sort, setSort] = useState<ChatSort>(initial.sort);
+  const [time, setTime] = useState<Timeframe>(initial.time);
   const writeParam = (key: string, value: string | null) => {
     const here = `${window.location.pathname}${window.location.search}`;
     window.history.replaceState(null, "", withParam(here, key, value));
@@ -121,17 +130,29 @@ export function ChatsView({ rows, now }: Props) {
     writeParam(TIMEFRAME_PARAM, next === DEFAULT_TIMEFRAME ? null : next);
   };
 
-  // Derived during render — a view/search/sort/window is arithmetic over rows we
-  // hold, so there is no state to keep in sync and no effect.
-  const counts = useMemo(() => chatViewCounts(rows), [rows]);
-  const filtered = useMemo(
-    () => arrangeChats(rows, { q, sort, time, view }, now),
-    [rows, q, sort, time, view, now],
-  );
+  const query = normalizeQuery(useDebouncedValue(q, SEARCH_DEBOUNCE_MS));
+  let url = withParam(CHATS_API, CHAT_VIEW_PARAM, view === DEFAULT_CHAT_VIEW ? null : view);
+  url = withParam(url, CHAT_SORT_PARAM, sort === DEFAULT_CHAT_SORT ? null : sort);
+  url = withParam(url, TIMEFRAME_PARAM, time === DEFAULT_TIMEFRAME ? null : time);
+  url = withParam(url, "q", query || null);
+  url = withParam(url, "v", String(stamp));
+  const list = usePagedQuery(url, ChatListPageSchema, {
+    pageSize: LIST_PAGE_SIZE,
+    keyOf: (row) => row.chatRef,
+    // The server's page answers only the view it rendered.
+    first:
+      view === initial.view && sort === initial.sort && time === initial.time && query === ""
+        ? first
+        : undefined,
+  });
+  // The tab counts and the clearable-draft count ride page 0; until a new
+  // filter's first page lands, the previous page's (identical: both are
+  // unfiltered) stay up.
+  const head = list.head ?? first;
+  const counts = head.counts;
   // What the view alone holds — the denominator of "N of M" while a search or
   // window is narrowing it.
   const viewTotal = counts[view];
-  const query = q.trim();
   const narrowedByTime = time !== DEFAULT_TIMEFRAME;
   const narrowed = query !== "" || narrowedByTime;
   const clearNarrowing = () => {
@@ -139,28 +160,31 @@ export function ChatsView({ rows, now }: Props) {
     pickTime(DEFAULT_TIMEFRAME);
   };
 
-  // Drafts the bulk action will really delete: the character's ACTIVE chat is
-  // never touched, so it must not be in the count the confirm dialog promises.
-  const clearableDrafts = useMemo(
-    () => rows.filter((r) => r.isEmpty && !r.isActive && !r.archived),
-    [rows],
-  );
+  // Drafts the bulk action will really delete, counted by the SERVER over the
+  // whole history: the character's ACTIVE chat is never touched, so it must
+  // not be in the count the confirm dialog promises.
+  const clearableDrafts = head.clearableDrafts;
   const clearDrafts = async () => {
     setBusy(true);
+    setClearError(null);
     try {
-      await Promise.all(
-        clearableDrafts.map((r) => apiSend("DELETE", chatSessionApi(r.chatRef)).catch(() => {})),
-      );
+      await apiSend("DELETE", CHAT_DRAFTS_API);
+      setConfirmingClear(false);
       router.refresh();
+    } catch {
+      // The confirm stays open with the reason — it is the retry (rule 13).
+      setClearError("Couldn’t delete the drafts. Check your connection and try again.");
     } finally {
       setBusy(false);
-      setConfirmingClear(false);
     }
   };
 
+  // The current filter's first page failed: nothing held answers it.
+  const failed = !!list.error && (list.rows.length === 0 || list.stale);
+
   const summary = narrowed ? (
     <>
-      {filtered.length} of {viewTotal} {viewNoun(view, viewTotal)}
+      {list.total} of {viewTotal} {viewNoun(view, viewTotal)}
       {" · "}
       <button
         type="button"
@@ -243,11 +267,11 @@ export function ChatsView({ rows, now }: Props) {
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card/40 px-4 py-3">
             <p className="text-sm text-muted-foreground">
               Drafts are chats you opened but never wrote in.
-              {clearableDrafts.length === 0
+              {clearableDrafts === 0
                 ? " Each one here is the chat its character opens to, so none can be cleared in bulk."
                 : ""}
             </p>
-            {clearableDrafts.length > 0 ? (
+            {clearableDrafts > 0 ? (
               <Button
                 variant="outline"
                 size="sm"
@@ -255,35 +279,71 @@ export function ChatsView({ rows, now }: Props) {
                 disabled={busy}
                 data-attr="chats:clear-drafts"
               >
-                Clear {clearableDrafts.length} {clearableDrafts.length === 1 ? "draft" : "drafts"}
+                Clear {clearableDrafts} {clearableDrafts === 1 ? "draft" : "drafts"}
               </Button>
             ) : null}
           </div>
         ) : null}
 
-        {filtered.length === 0 ? (
+        {/* A failed page is its own state (rule 13): "couldn't load" must never
+            read as "no conversations yet", and the control stays the retry. */}
+        {failed ? (
+          <div
+            role="alert"
+            className="flex flex-col items-center gap-3 rounded-xl border border-dashed bg-card/40 p-10 text-center text-sm text-muted-foreground"
+          >
+            <p>Couldn’t load your chats. Check your connection and try again.</p>
+            <Button type="button" variant="outline" size="sm" onClick={list.refresh} data-attr="chats:retry">
+              Try again
+            </Button>
+          </div>
+        ) : list.isLoading ? (
+          <p className="rounded-xl border border-dashed bg-card/40 p-10 text-center text-sm text-muted-foreground">
+            Loading…
+          </p>
+        ) : list.rows.length === 0 ? (
           <div className="rounded-xl border border-dashed bg-card/40 p-10 text-center text-sm text-muted-foreground">
             {emptyMessage(view, query, narrowedByTime)}
           </div>
         ) : (
           <ul className="ph-no-capture divide-y divide-border overflow-hidden rounded-xl border bg-card">
-            {filtered.map((row) => (
+            {list.rows.map((row) => (
               <ChatListRow key={row.chatRef} row={row} sort={sort} />
             ))}
           </ul>
+        )}
+        {/* Under a failed first page the retry above is the ONE control; the
+            foot would otherwise count rows that are not shown. */}
+        {failed ? null : (
+          <ShowMore
+            shown={list.rows.length}
+            total={list.total}
+            onMore={list.more}
+            loading={list.loadingMore}
+            failed={!!list.error}
+          />
         )}
       </TabsContent>
 
       <ConfirmDialog
         open={confirmingClear}
-        title={`Delete ${clearableDrafts.length} empty ${clearableDrafts.length === 1 ? "draft" : "drafts"}?`}
+        title={`Delete ${clearableDrafts} empty ${clearableDrafts === 1 ? "draft" : "drafts"}?`}
         description="Real conversations are untouched."
         confirmLabel="Delete drafts"
         destructive
         busy={busy}
         onConfirm={clearDrafts}
-        onCancel={() => setConfirmingClear(false)}
-      />
+        onCancel={() => {
+          setConfirmingClear(false);
+          setClearError(null);
+        }}
+      >
+        {clearError ? (
+          <p role="alert" className="text-sm text-destructive">
+            {clearError}
+          </p>
+        ) : null}
+      </ConfirmDialog>
     </Tabs>
   );
 }
