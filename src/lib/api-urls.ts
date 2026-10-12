@@ -255,11 +255,12 @@ export const IMPORT_URL_API = "/api/chats/import/url";
 
 // ── community ────────────────────────────────────────────────────────────────
 
-/** Handle availability + claim. The GET validates a VALUE, not a resource
- *  (§14.7), so the handle rides a query param rather than a path segment. */
 /** Discover's search + tag filter, paged in SQL over the live catalog —
  *  `?q=&tag=&sort=&offset=`. PUBLIC (src/proxy.ts): the grid it feeds is. */
 export const DISCOVER_SEARCH_API = "/api/discover/search";
+
+/** Handle availability + claim. The GET validates a VALUE, not a resource
+ *  (§14.7), so the handle rides a query param rather than a path segment. */
 export const COMMUNITY_HANDLE_API = "/api/community/handle";
 
 export function handleAvailabilityApi(handle: string): string {

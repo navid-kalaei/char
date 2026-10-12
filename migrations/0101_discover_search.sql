@@ -10,7 +10,7 @@
 --     character, and the liveness predicate + `tags_override` are here too. The
 --     version row is append-only history and would index every superseded
 --     snapshot for nothing. DEFAULT '' — the backfill is a Node pass with the
---     SAME function as the write path (`discover/search-text-backfill.ts`, run
+--     SAME function as the write path (`backfillSearchText` in src/lib/discover/search-text.ts, run
 --     at boot and by `npm run discover:backfill-search-text`), never a SQL
 --     re-spelling of the field list.
 --  2. A pg_trgm GIN index over it, partial on the live predicate every search
