@@ -17,6 +17,7 @@ import { db } from "@/db/index";
 import { displayNowMs } from "@/lib/now";
 import { USAGE_KIND_CHAT } from "@/lib/billing/usage-log";
 import { DISCOVER_REVALIDATE_SEC, DISCOVER_SHELF_SIZE } from "@/lib/discover/discover-constants";
+import { RANKING_TRENDING, persistRanking, rankedScores } from "@/lib/discover/discover-ranking-store";
 import {
   GROUP_BY_CHARACTER,
   USAGE_BY_CHARACTER,
@@ -95,10 +96,17 @@ export async function queryTrending(): Promise<string[]> {
   return scored.slice(0, DISCOVER_SHELF_SIZE).map((s) => s.id);
 }
 
-/** Cached trending ranking. */
+/** Cached trending ranking — also materialised for the search query's
+ *  "Recommended" ORDER BY and the Trending chip (discover-ranking-store.ts). */
 export function getTrendingRanking(): Promise<string[]> {
   return unstable_cache(
-    () => queryTrending().catch((err: unknown) => shelfFallback("trending", err, [])),
+    () =>
+      queryTrending()
+        .then(async (ids) => {
+          await persistRanking(RANKING_TRENDING, rankedScores(ids));
+          return ids;
+        })
+        .catch((err: unknown) => shelfFallback("trending", err, [])),
     ["discover-trending"],
     { revalidate: DISCOVER_REVALIDATE_SEC }
   )();

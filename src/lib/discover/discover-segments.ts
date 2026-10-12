@@ -17,6 +17,7 @@ import {
   DISCOVER_REVALIDATE_SEC,
   DISCOVER_SHELF_SIZE,
 } from "@/lib/discover/discover-constants";
+import { persistRanking, rankedScores, segmentRankingKind } from "@/lib/discover/discover-ranking-store";
 import {
   GROUP_BY_CHARACTER,
   USAGE_BY_CHARACTER,
@@ -63,10 +64,17 @@ export async function querySegment(gender: string): Promise<string[]> {
   return rows.map((r) => String(r.public_id));
 }
 
-/** Cached per-gender ranking. */
+/** Cached per-gender ranking — also materialised for the search query's
+ *  segment chips (discover-ranking-store.ts). */
 function getSegmentRanking(gender: string): Promise<string[]> {
   return unstable_cache(
-    () => querySegment(gender).catch((err: unknown) => shelfFallback("segment", err, [])),
+    () =>
+      querySegment(gender)
+        .then(async (ids) => {
+          await persistRanking(segmentRankingKind(gender), rankedScores(ids));
+          return ids;
+        })
+        .catch((err: unknown) => shelfFallback("segment", err, [])),
     ["discover-segment", gender],
     { revalidate: DISCOVER_REVALIDATE_SEC }
   )();
