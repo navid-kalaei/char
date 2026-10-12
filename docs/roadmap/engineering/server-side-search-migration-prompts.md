@@ -437,16 +437,14 @@ above passed on a clean checkout and the branch is pushed.
 ## Prompt 3 — Discover (`/`) search and tag filter in SQL over the public catalog
 
 **Model:** Claude Fable 5.1 · **Effort:** xhigh
-**Status:** in progress — built on branch `feat/discover-server-search`
-(2026-10-12); every DB/HTTP/static check green (`test:discover-search` 63/63,
-public-library-native, community-browse, community-removal, route-guard,
-guards, typecheck, lint, db-residue, migration-checksums), the `/browse` pass
-done logged-out + signed-in incl. the error path; `test:visual` for `/` is
-the one unverified item (arm64 vs the x86 baselines — the two diffs are
-sidebar text rendering, the grid itself shows no diff; same block as
-Prompt 1). `test:character-publish` has 4 failures that reproduce on `main`
-(the fake screen's refuse/flag/error markers read as `allow`; not this
-branch's). Payload, logged out, 15 catalog characters: HTML 220,466 →
+**Status:** done (2026-10-12, merged to `main`). Re-verified on a clean
+checkout of the pushed branch (`f16736409`): `test:discover-search` 63/63,
+`test:public-library-native` 52/52, `test:community-browse` 79/79,
+`test:character-publish` 123/123, `test:community-removal` 119/119,
+route-guard, guards, migration-checksums, typecheck, lint, db-residue all
+green; `db:explain` at 200k rows shows a Bitmap Index Scan on the trigram
+index for the search page and its count. `test:visual` waived by the owner
+(see Leftovers). Payload, logged out, 15 catalog characters: HTML 220,466 →
 160,838 bytes, RSC 101,514 → 43,531 bytes.
 
 ```text
@@ -625,6 +623,23 @@ is pushed.
 - **Short terms (< 3 chars) scan the live set** by design (no trigram); the
   index is partial on liveness so the scan is bounded by the live catalog
   (~40 ms at 100k live rows, measured).
+- **`test:visual` waived (owner, 2026-10-12).** The committed baselines
+  (2026-10-01) are stale on `main` itself — `/terms` and the app shell changed
+  since — so the gate cannot pass anywhere until they are regenerated on x86.
+  A branch-vs-merge-base comparison under an x86 (Rosetta) browser showed `/`
+  unchanged apart from a dev-overlay "1 Issue" badge from an intermittent
+  hydration attribute mismatch on signed-in Discover, which `main` shows too.
+- **`test:character-publish`'s 4 failures were the suite, not the code:** it
+  inherited `CHAR_PUBLISH_SCREEN=off` from a dev `.env.local`. The booted server
+  now pins the screen on (`f16736409`).
+- **`test:community-browse` flaked once** on the first cold boot of a fresh
+  checkout (`/i` with the gallery flag off returned 500, not 404); 79/79 on
+  re-run.
+- **`check:env` on the production env reports 2 errors that predate this
+  work** (R2 storage and the PhotoDNA key are blank); staging is clean. This
+  prompt added no env var, build arg or compose change.
+- **The `/browse` pass was not repeated on the final commit**; the commits after
+  it touch no UI (comments, the backfill removal, the suite fix).
 
 ---
 
