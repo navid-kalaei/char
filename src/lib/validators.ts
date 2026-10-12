@@ -298,6 +298,20 @@ export const PromoRedeemResponseSchema = z.object({
 });
 export type PromoRedeemResponse = z.infer<typeof PromoRedeemResponseSchema>;
 
+/** One account in an admin picker — `id` is the `user.short_id` ref (§10 A2),
+ *  never the Better Auth uuid. Produced by `searchUsersForAdmin`. */
+export const AdminUserOptionSchema = z.object({
+  id: z.string(),
+  email: z.string(),
+  name: z.string().nullable(),
+  banned: z.boolean(),
+});
+export type AdminUserOption = z.infer<typeof AdminUserOptionSchema>;
+
+/** GET /api/admin/users/search. */
+export const AdminUserSearchResponseSchema = z.object({ items: z.array(AdminUserOptionSchema) });
+export type AdminUserSearchResponse = z.infer<typeof AdminUserSearchResponseSchema>;
+
 /** GET /api/admin/users/[id]/billing — the admin per-user detail: balance +
  *  lifetime stats + a ledger page. Entries are the shared ledger wire shape
  *  plus `receiptUrl` (same join the user payments page gets — receiptUrlsFor). */

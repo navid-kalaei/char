@@ -8,10 +8,12 @@
 // directly, like `lib/community/moderation-queue.ts`, need these resolvers
 // without dragging the Next request context in with them.
 
-import { eq, inArray } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 // Relative-safe alias (see personas.ts): also loaded by scripts/ts-register.mjs.
 import { db } from "@/db/index";
 import { user as userTable } from "@/db/schema/auth";
+import { escapeLike, normalizeQuery } from "@/lib/search-terms";
+import type { AdminUserOption } from "@/lib/validators";
 
 /**
  * Resolve an ADMIN-surface user ref — `user.short_id`, the only form
@@ -59,4 +61,64 @@ export async function userRefsById(userIds: string[]): Promise<Map<string, strin
     .from(userTable)
     .where(inArray(userTable.id, unique));
   return new Map(rows.map((r) => [r.id, r.shortId]));
+}
+
+/** What an admin panel shows for an account it found by uuid: the ref it
+ *  addresses it by, plus the email/ban state it renders. The billing routes
+ *  carry these on their own rows, so no panel needs the whole user table to
+ *  label the handful of accounts it lists. Missing ids are absent, as above. */
+export interface UserLabel {
+  ref: string;
+  email: string;
+  banned: boolean;
+}
+
+export async function userLabelsById(userIds: string[]): Promise<Map<string, UserLabel>> {
+  const unique = [...new Set(userIds)].filter(Boolean);
+  if (unique.length === 0) return new Map();
+  const rows = await db
+    .select({ id: userTable.id, ref: userTable.shortId, email: userTable.email, banned: userTable.banned })
+    .from(userTable)
+    .where(inArray(userTable.id, unique));
+  return new Map(rows.map((r) => [r.id, { ref: r.ref, email: r.email, banned: Boolean(r.banned) }]));
+}
+
+/** The picker's page size, and the ceiling the route enforces. */
+export const ADMIN_USER_SEARCH_MAX = 20;
+
+/**
+ * The haystack the admin user search matches, ONE expression shared with the
+ * trigram index `user_admin_search_trgm` (migration 0100) — the planner only
+ * uses that index when the query spells the indexed expression exactly.
+ */
+const ADMIN_SEARCH_HAYSTACK = sql`(${userTable.email} || ' ' || coalesce(${userTable.name}, '') || ' ' || ${userTable.shortId})`;
+
+/**
+ * Search EVERY account (never a prefetched subset) by email, name or ref.
+ * The whole query is one escaped substring (`%` and `_` are literal). An empty
+ * query matches nothing — the picker asks for a search rather than listing
+ * "some" accounts. Ordered by email then uuid so equal rows never reshuffle.
+ */
+export async function searchUsersForAdmin(rawQuery: string, limit: number): Promise<AdminUserOption[]> {
+  const q = normalizeQuery(rawQuery);
+  if (!q) return [];
+  const rows = await db
+    .select({ id: userTable.shortId, email: userTable.email, name: userTable.name, banned: userTable.banned })
+    .from(userTable)
+    .where(sql`${ADMIN_SEARCH_HAYSTACK} ILIKE ${`%${escapeLike(q)}%`}`)
+    .orderBy(asc(userTable.email), asc(userTable.id))
+    .limit(Math.min(limit, ADMIN_USER_SEARCH_MAX));
+  return rows.map((r) => ({ ...r, banned: Boolean(r.banned) }));
+}
+
+/** The one account a `?user=<ref>` deep link names, for the picker's SSR label.
+ *  One indexed lookup on `user_short_id_uq`; unknown ref → null. */
+export async function adminUserOptionByRef(ref: string): Promise<AdminUserOption | null> {
+  const rows = await db
+    .select({ id: userTable.shortId, email: userTable.email, name: userTable.name, banned: userTable.banned })
+    .from(userTable)
+    .where(eq(userTable.shortId, ref))
+    .limit(1);
+  const r = rows[0];
+  return r ? { ...r, banned: Boolean(r.banned) } : null;
 }

@@ -512,6 +512,12 @@ export const ANALYTICS_EVENTS_API = "/api/analytics/events";
 
 export const ADMIN_USERS_API = "/api/admin/users";
 
+/** The admin account picker's search over EVERY user (email, name, ref). A
+ *  static segment: refs are 12 chars, so `search` never shadows `[id]`. */
+export function adminUserSearchApi(q: string): string {
+  return `${ADMIN_USERS_API}/search?q=${encodeURIComponent(q)}`;
+}
+
 /** One account, by its `user.short_id` ref (§10 A2) — the same id
  *  `/admin/users/[id]` shows. */
 export function adminUserApi(userRef: string): string {
