@@ -104,7 +104,11 @@ export type RateBucket =
   // platform eats the provider call + the screen, so every probe of the blocked
   // axis was free. `recordRateHit` writes it, `rateHitsToday` reads it, and
   // `generateImage` refuses to start at the day's strike cap.
-  | "image_refusal";
+  | "image_refusal"
+  // Discover search (server-side-search migration, Prompt 3): a PUBLIC,
+  // read-only endpoint, so the subject is the session user or the hashed IP.
+  // A DoS brake on a trigram scan, not a COGS tap — fails open.
+  | "discover_search";
 
 export type RateScope = "minute" | "day";
 

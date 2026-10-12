@@ -36,6 +36,7 @@ const PUBLIC_ALLOWLIST = [
   "api/health/route.ts", // liveness probe, no sensitive data
   "api/public-avatars/[cardId]/route.ts", // public character avatars
   "api/public-avatars/personas/[id]/[seq]/route.ts", // published-persona version avatars (self-authorizing per row)
+  "api/discover/search/route.ts", // Discover search over the live public catalog: read-only, zod'd, rate-limited; session only adds saved/resume
   "api/billing/webhook/stripe/route.ts", // server-to-server; Stripe signature-verified
   "api/billing/webhook/nowpayments/route.ts", // server-to-server; NOWPayments HMAC-verified + GET cross-check
   "og/[kind]/[id]/route.tsx", // OG link-preview cards; scrapers carry no cookie, removed subjects 404
