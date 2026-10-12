@@ -303,7 +303,7 @@ the branch is pushed; otherwise `in progress` with the reason.
 ## Prompt 2 — `/admin/billing` user picker: server search instead of a 500-row prefetch
 
 **Model:** Claude Sonnet 5.5 · **Effort:** medium
-**Status:** not started
+**Status:** in progress (implemented and verified on the working tree; not pushed, not re-run from a clean checkout)
 
 ```text
 You are working in the Char repository (Next.js App Router, Postgres via
@@ -388,7 +388,49 @@ above passed on a clean checkout and the branch is pushed.
 ```
 
 **Leftovers:**
-- _(agent fills in)_
+- **Shipped (branch `feat/admin-billing-user-search`):** `GET /api/admin/users/search`
+  (withAdmin, zod `q`/`limit` 1–20, 400 otherwise) → `searchUsersForAdmin` in
+  `src/lib/auth/user-refs.ts`: one escaped ILIKE over
+  `email || ' ' || coalesce(name,'') || ' ' || short_id`, ordered by email then
+  id, short ids only. Migration `0100_admin_user_search_trgm` adds `pg_trgm` +
+  a GIN trigram index on that exact expression. `db:explain` at 200k rows: before,
+  a full walk of `user_email_key` with all 200,000 rows filtered out (104 ms);
+  after, a Bitmap Index Scan on the trigram index (0.03 ms). `UserCombobox` has
+  no `users` prop: debounced `useApiQuery` keyed by the full URL, lists results
+  only when the debounced query equals what is typed (Enter can't pick a stale
+  row), "Couldn't search" + Retry on failure, "No users match" only on a
+  successful empty result. `?user=` resolves one account by `short_id` on the
+  server (`adminUserOptionByRef`). PlatformOverview / RiskReview /
+  LedgerIntegrity no longer take `users`: the stats / risk / integrity routes
+  carry `email` (and `banned` on negative wallets) on their own rows via
+  `userLabelsById`. `AdminUserOption` is now `z.infer` of
+  `AdminUserOptionSchema` in `lib/validators.ts`. `SEARCH_DEBOUNCE_MS` hoisted to
+  `search-terms.ts` (Prompt 1 had not done it); the users page's `likePattern`
+  now uses `escapeLike`.
+- **Passed:** `test:admin-user-search` (new, 28 checks, in `ci-db-suites.mjs`),
+  `test:route-guard`, `test:2fa`, `test:guards`, `typecheck`, `lint`,
+  `test:db-residue`, `test:schema-drift`, the vitest admin and search-terms files,
+  plus a `/browse` pass as an admin on an own `:3030` server: the deep-link label
+  was in the DOM before hydration, typing "browse-pro" sent one debounced
+  request, Enter selected the account and the billing/spend/payments panels
+  loaded 200, a gibberish query showed "No users match.", a patched 500 showed
+  "Couldn't search." + Retry, and Retry recovered once the patch was removed.
+- **Not done:** the branch is not pushed and the suite was not re-run from a
+  clean checkout, so Status is not `done`. `test:rollback` was not run locally
+  (it is destructive; CI runs it against 0100). `test:visual` was not run
+  (baselines are x86, see Prompt 1); `/admin/billing` no longer preselects the
+  first listed account, so its baseline changes (empty detail until you search
+  or deep-link).
+- **Same bug, still open:** `/admin/usage` (`src/app/(app)/admin/usage/page.tsx`)
+  still calls `listUsers({ limit: 500 })` for its user `<select>`. Account #501
+  can't be filtered there. A follow-up can reuse the search endpoint.
+- **Known ceilings:** a 1–2 character query has no trigrams, so it scans the
+  index (still correct, slower at scale). The index is created without
+  `CONCURRENTLY` (migrations run in a transaction): this briefly blocks writes
+  to `user`, which is fine at today's row count. `pg_trgm` is a trusted
+  extension, so the DB owner can create it; confirm on the staging deploy.
+  `admin-users-table.tsx` (350 ms) and `usage-table.tsx` (300 ms) still use
+  literal debounce values.
 
 ---
 

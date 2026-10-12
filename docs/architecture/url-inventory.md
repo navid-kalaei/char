@@ -239,8 +239,10 @@ All at `src/app/(app)/admin<rest-of-URL>/page.tsx` — same `(app)` group, plus
   **Conditional:** an unknown pair renders a deliberate "not in queue" state
   with HTTP 200, not a 404.
 - **`/admin/billing` — Billing ops.** Account ledgers, risk review, payment
-  rails, integrity checks. **Conditional (client):** `userId=` preselects that
-  account — the deep-link target of the payment-anomaly Discord alerts.
+  rails, integrity checks. **Conditional (server):** `user=<short>` preselects
+  that account — the deep-link target of the payment-anomaly Discord alerts. The
+  page resolves only that one account (its label is in the SSR HTML); every
+  other account is found by the picker's server search, never a prefetch.
 - **`/admin/users/[userId]` — User detail/actions** (`user.short_id`, since
   `0060`; the better-auth uuid never reaches the URL). **`…/chats` — Chat
   viewer** into that user's conversations, and **`…/chats/[chatRef]`** opens
@@ -409,6 +411,7 @@ shows — the Better Auth uuid never reaches the client.
 | route | methods | path / query | used from |
 |---|---|---|---|
 | `/api/admin/users` | GET POST | none; POST body `{action, userRef, …}` | `/admin/billing` (risk review), `/admin/users/[userId]` |
+| `/api/admin/users/search` | GET | `q` (substring of email · name · short id, `%`/`_` literal) · `limit` 1–20 (def 20); → `{ items }`, short ids only | `/admin/billing` (account picker) |
 | `/api/admin/users/[id]/billing` | GET POST | user short (identity in the PATH now) · `limit` 1–200 (def 100) · `offset` | `/admin/billing` |
 | `/api/admin/users/[id]/chats/export` | GET | user short | `/admin/users/[userId]`, `…/chats` |
 | `/api/admin/billing/stats`, `/risk`, `/providers`, `/integrity` | various | stats: `days`; rest none | `/admin/billing` |
