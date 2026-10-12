@@ -364,6 +364,7 @@ Publishing is a POST to the COLLECTION with the private thing named in the body
 | `/api/studio/sessions/[ref]/turns` | POST | `stream=1` — progressive turn stream; body `referenceImageRef` |
 | `/api/studio/sessions/[ref]/opener` | POST | none |
 | `/api/studio/turns/[ref]/images` | POST | turn **short** |
+| `/api/studio/community` | GET (`withUser`) | `?q=<search>` `?chip=all\|mine\|tag:<tagKey>` `?sort=popular\|chats` `?offset=` — one 48-row page of the opted-in community characters, searched/filtered/ranked/paged in SQL on Discover's search core (server-side-search Prompt 4); page 0 also carries `mineCount` + the popular tags; rate-limited per user |
 
 ### images
 The `?scope=` discriminator is gone: the bare collection is "all yours", and a
