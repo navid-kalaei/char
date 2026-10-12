@@ -356,6 +356,15 @@ export const publishedCharacter = pgTable(
     // (no backfill — those publishers were never told the sentence would go
     // public; the next republish copies it).
     originIdeaText: text("origin_idea_text"),
+    // What Discover's search reads (server-side-search migration, Prompt 3):
+    // `publishedSearchText(card, @handle)` — the card's `characterSearchFields`
+    // plus the creator's handle, lower-cased once at WRITE time by the publish
+    // core (and re-written on an admin tag edit / a handle claim). Lives on the
+    // catalog row, not the version row: search is over the CURRENT version of
+    // each live character, and the liveness predicate + `tags_override` are
+    // here. '' = written before the column existed; the boot backfill
+    // (`discover/search-text-backfill.ts`) fills it with the SAME function.
+    searchText: text("search_text").notNull().default(""),
   },
   (table) => [
     // One catalog entry per source lineage — republish UPDATES it, never duplicates.
@@ -374,6 +383,15 @@ export const publishedCharacter = pgTable(
     // one, each of those joins seq-scans the whole catalog (EXPLAIN'd at 200k
     // rows — 12 ms seq scan → 0.03 ms index scan, fragility rule 14).
     index("published_character_source_lineage_idx").on(table.sourceLineageId),
+    // Discover search: `search_text ILIKE '%term%'` per term, served by a
+    // trigram GIN (pg_trgm, installed by migration 0100). Partial on the live
+    // predicate every search carries (`liveOnly()`), so tombstoned/archived
+    // rows never cost index space. A term under 3 characters cannot use a
+    // trigram index and falls back to a scan — of the LIVE set only, which is
+    // what bounds it (`discover-search.ts` says so at the query).
+    index("published_character_search_trgm")
+      .using("gin", sql`${table.searchText} gin_trgm_ops`)
+      .where(sql`archived_at IS NULL AND removed_at IS NULL`),
     check(
       "published_character_tags_arr",
       sql`(tags_override IS NULL) OR (jsonb_typeof(tags_override) = 'array'::text)`,

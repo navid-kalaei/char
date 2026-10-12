@@ -99,5 +99,6 @@
   "0097_csam_upload_quarantine.sql": "41c2474d3ef1399dd01fe48f2404be8e3019c4cf70d0fcf369f7139e93bbb727",
   "0098_csam_evidence_capture.sql": "b5eccfae419f061907559cf38ae15ebb17429d71ab81d59c895d6caad1e8f316",
   "0099_legal_hold.sql": "7c70bd6edf206f8ca3c3a29fb997fd4543bf310b6698de7021738e1ac23d9f1a",
-  "0100_admin_user_search_trgm.sql": "829098f9fe413490890d18bb5cce9c61ca758c97e2367c2294c73d896695f88d"
+  "0100_admin_user_search_trgm.sql": "829098f9fe413490890d18bb5cce9c61ca758c97e2367c2294c73d896695f88d",
+  "0101_discover_search.sql": "5b325dcce14e9396d7dd3f6ce00821e8f7fdf9e08c728c8abd55218cd206c2c7"
 }
