@@ -51,6 +51,7 @@ Detail for every row is in the sections below (same order).
 | 25 | Operator habits + legal (refund rule, self-crawl, DMCA agent, ToS) | ongoing | — | Ops |
 | 26 | ~~Discover character overlay: dialogs hidden under it, Escape/links leak, ✕ collision (2026-09-14 audit)~~ — done 2026-09-15 | P2 | S–M | Engineering |
 | 27 | ~~Public pages open at the previous page's scroll position after a soft navigation~~ — done 2026-09-15 | P2 | S | Engineering |
+| 28 | Search boxes with no match: memory drawer shows nothing, list pages lack a create action (2026-10-11 audit) | P2 | S–M | Engineering → Product |
 
 ---
 
@@ -151,6 +152,14 @@ Detail for every row is in the sections below (same order).
       sibling after it, so no segment scrolls. (app) pages mount the shell in a
       layout and are unaffected.
       [`roadmap/engineering/discover-character-overlay-execution-sessions.md`](roadmap/engineering/discover-character-overlay-execution-sessions.md) (Session 2 leftovers)
+- [ ] **Search boxes with no match (2026-10-11 audit)** — S1 confirmed bug: the
+      chat Memory drawer's search shows no "no match" message (empty sections
+      return `null`) while the Scene card and lore footer, which it doesn't
+      filter, stay on screen. S2: seven list surfaces show "no match" but no
+      create action (owner decides which should get one). S3: `/s` only searches
+      on Enter. S4: `/studio` page doesn't follow the finder query. The `/studio`
+      finder is the pattern to copy.
+      [`roadmap/engineering/search-no-match-audit-2026-10-11.md`](roadmap/engineering/search-no-match-audit-2026-10-11.md)
 
 ## 3. Billing / margin follow-ups
 
