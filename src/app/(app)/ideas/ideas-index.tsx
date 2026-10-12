@@ -17,7 +17,7 @@ import { Loader2, Plus, Sparkles } from "lucide-react";
 import { usePagedQuery } from "@/lib/hooks/use-paged-query";
 import { useDebouncedValue } from "@/lib/hooks/use-url-search-state";
 import { LIST_PAGE_SIZE } from "@/lib/list-page";
-import { normalizeQuery } from "@/lib/search-terms";
+import { normalizeQuery, SEARCH_DEBOUNCE_MS } from "@/lib/search-terms";
 import { ShowMore } from "@/components/show-more";
 import { IDEA_NEW_PATH, creatorIdeaCastUrl, creatorIdeaUrl } from "@/lib/app-urls";
 import {
@@ -60,7 +60,6 @@ import { apiSend } from "@/lib/api-client";
 import { IDEAS_LIBRARY_API, SETTINGS_API } from "@/lib/api-urls";
 
 /** Typing settles for this long before the list asks the server (/characters'). */
-const SEARCH_DEBOUNCE_MS = 300;
 
 /** Same live-update cadence as every creator surface. */
 const POLL_MS = 3_000;

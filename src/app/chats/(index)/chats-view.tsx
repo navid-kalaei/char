@@ -33,7 +33,7 @@ import { ChatListPageSchema, type ChatListPage } from "@/lib/chat/chat-list-row"
 import { useDebouncedValue } from "@/lib/hooks/use-url-search-state";
 import { usePagedQuery } from "@/lib/hooks/use-paged-query";
 import { LIST_PAGE_SIZE } from "@/lib/list-page";
-import { normalizeQuery } from "@/lib/search-terms";
+import { normalizeQuery, SEARCH_DEBOUNCE_MS } from "@/lib/search-terms";
 import {
   DEFAULT_TIMEFRAME,
   TIMEFRAMES,
@@ -48,7 +48,6 @@ import { CHATS_API, CHAT_DRAFTS_API } from "@/lib/api-urls";
 import { ChatListRow } from "./chat-list-row";
 
 /** Typing settles for this long before the list asks the server. */
-const SEARCH_DEBOUNCE_MS = 300;
 
 interface Props {
   /** Page 0 of `initial`, rendered by the server — so it costs no client fetch. */

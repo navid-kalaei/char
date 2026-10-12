@@ -9,6 +9,9 @@
  * Pure and client-safe.
  */
 
+/** How long a search box waits after the last keystroke before it queries. */
+export const SEARCH_DEBOUNCE_MS = 300;
+
 /** Words beyond this are ignored — a pasted paragraph must not become 40 ILIKEs. */
 export const SEARCH_MAX_TERMS = 6;
 /** The query is clipped here, at the boundary, before it reaches SQL or the URL. */

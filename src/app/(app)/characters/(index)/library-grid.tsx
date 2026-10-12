@@ -14,7 +14,7 @@ import { CHARACTERS_API } from "@/lib/api-urls";
 import { type LibraryCard, LibraryCardSchema } from "@/lib/characters/library-card";
 import { DEFAULT_LIBRARY_SORT, LIBRARY_SORTS, type LibrarySort } from "@/lib/characters/library-sort";
 import { useDebouncedValue } from "@/lib/hooks/use-url-search-state";
-import { normalizeQuery } from "@/lib/search-terms";
+import { normalizeQuery, SEARCH_DEBOUNCE_MS } from "@/lib/search-terms";
 import { usePagedQuery, type Page } from "@/lib/hooks/use-paged-query";
 import { LIST_PAGE_SIZE } from "@/lib/list-page";
 import { withParam } from "@/lib/url-params";
@@ -23,7 +23,6 @@ import { pagedSchema } from "@/lib/validators";
 const PageSchema = pagedSchema(LibraryCardSchema);
 
 /** Typing settles for this long before the grid asks the server. */
-const SEARCH_DEBOUNCE_MS = 300;
 
 /** Tags shown on a card before "+N more"; matches the card/hero/peek caps. */
 const CARD_TAG_CAP = 12;

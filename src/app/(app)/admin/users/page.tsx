@@ -6,6 +6,7 @@ import { user, session } from "@/db/schema/auth";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { userRefFor } from "@/lib/auth/user-refs";
 import { ONLINE_WINDOW_MS } from "@/lib/auth/presence";
+import { escapeLike } from "@/lib/search-terms";
 import { AdminUsersTable, type AdminUser, type AdminSortKey } from "./admin-users-table";
 import { StatusBadge } from "@/components/ui/status-badge";
 
@@ -55,11 +56,6 @@ export type UserRow = {
   total: string;
 }
 
-/** Escape LIKE wildcards so a literal % or _ in the query isn't a wildcard. */
-function likePattern(q: string): string {
-  return `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-}
-
 /**
  * One page of users straight from Postgres — search (name/email/id), the
  * "has chats" and "online" filters, and sort all happen in SQL. chatCount /
@@ -76,7 +72,7 @@ async function fetchUsersPage(opts: {
   limit: number;
   offset: number;
 }): Promise<{ rows: UserRow[]; total: number }> {
-  const search = opts.q ? likePattern(opts.q) : null;
+  const search = opts.q ? `%${escapeLike(opts.q)}%` : null;
   const col = SORT_SQL[opts.sort] ?? SORT_SQL[DEFAULT_SORT];
   const dir = opts.dir === "asc" ? sql`ASC` : sql`DESC`;
   // NULLS LAST keeps never-active / zero rows out of the way when sorting desc
