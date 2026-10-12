@@ -437,7 +437,17 @@ above passed on a clean checkout and the branch is pushed.
 ## Prompt 3 — Discover (`/`) search and tag filter in SQL over the public catalog
 
 **Model:** Claude Fable 5.1 · **Effort:** xhigh
-**Status:** not started
+**Status:** in progress — built on branch `feat/discover-server-search`
+(2026-10-12); every DB/HTTP/static check green (`test:discover-search` 63/63,
+public-library-native, community-browse, community-removal, route-guard,
+guards, typecheck, lint, db-residue, migration-checksums), the `/browse` pass
+done logged-out + signed-in incl. the error path; `test:visual` for `/` is
+the one unverified item (arm64 vs the x86 baselines — the two diffs are
+sidebar text rendering, the grid itself shows no diff; same block as
+Prompt 1). `test:character-publish` has 4 failures that reproduce on `main`
+(the fake screen's refuse/flag/error markers read as `allow`; not this
+branch's). Payload, logged out, 15 catalog characters: HTML 220,466 →
+160,838 bytes, RSC 101,514 → 43,531 bytes.
 
 ```text
 You are working in the Char repository (Next.js App Router, Postgres via
@@ -578,7 +588,39 @@ is pushed.
 ```
 
 **Leftovers:**
-- _(agent fills in)_
+- **The unfiltered browse grid still ships the whole live catalog** (spotlight,
+  resume row and the client-side sort over the ranked set are untouched, as
+  asked). Moving it to paging means expressing the spotlight pin and the H3
+  family stacking server-side; the search endpoint already pages the same
+  rows, so the move is a page-0 call with no filter plus the pin.
+- **Rankings are materialised, not computed per query**: `discover_ranking`
+  (`kind`, `public_id`, `score`) is written by the page's own cached getters
+  (`persistRanking` in `discover-popularity.ts`, `-trending.ts`,
+  `-engaging.ts`, `-segments.ts`) and read only by `discover-search.ts`. A
+  replica that has not rendered `/` since a deploy sorts "Recommended" /
+  "Most popular" by name until the first render; the two surfaces can
+  disagree by at most one `DISCOVER_REVALIDATE_SEC` window. If that matters,
+  refresh it from a cron instead of the render path.
+- **A tag-only filter scans the live set.** The card-tag predicate walks the
+  jsonb tags per row (`hasCardTag`); at 100k live rows `db:explain` measured
+  ~350 ms. Upgrade path: a stored normalised tag-key array with a GIN index
+  (or `#key` tokens in `search_text` served by the trigram index). The six
+  view chips and the segments are rankings/columns and are cheap.
+- **`?tag=<personality trait>` no longer matches.** Traits rode in the
+  client's `keywords`; no chip has offered one since the category row was
+  retired (2026-09-12), so they are not a search dimension in SQL. Tag
+  matching now uses `tagKey` (lower-cased, non-alphanumerics stripped — the
+  `/t/[tag]` rule), so "Sci-Fi" and "sci fi" are one chip.
+- **Keyset paging**: offset paging kept for parity with `/characters`;
+  `db:explain` showed no deep-page problem at the current shapes.
+- **`test:visual` could not be compared** on this machine (x86 baselines).
+  Run on the Linux runner; expected outcome: no grid diff.
+- **The studio pickers still read `searchText`** on their own payload
+  (`listGenerableCharacters`, now through `publishedSearchText`); Prompts 4/5
+  remove those reads. The Discover payload itself no longer carries it.
+- **Short terms (< 3 chars) scan the live set** by design (no trigram); the
+  index is partial on liveness so the scan is bounded by the live catalog
+  (~40 ms at 100k live rows, measured).
 
 ---
 
