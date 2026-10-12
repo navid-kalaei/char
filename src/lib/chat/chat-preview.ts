@@ -6,7 +6,7 @@ import { applyTemplating } from "@/lib/prompts/templating";
  * flag — a chat holding only the character's opener counts as empty.
  */
 export function previewFor(
-  chat: ChatSession,
+  chat: Pick<ChatSession, "messages">,
   characterName: string,
   userName: string
 ): { preview: string; isEmpty: boolean } {

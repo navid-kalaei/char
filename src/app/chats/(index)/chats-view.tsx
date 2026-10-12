@@ -199,7 +199,7 @@ export function ChatsView({ rows, now }: Props) {
           <SearchField
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search chats by character, title, or message…"
+            placeholder="Character, title, or latest message…"
             aria-label="Search chats"
             data-attr="chats:search"
             clear={

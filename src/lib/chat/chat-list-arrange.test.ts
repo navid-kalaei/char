@@ -15,6 +15,7 @@ import {
   type ChatListItem,
   type ChatListView,
 } from "@/lib/chat/chat-list-arrange";
+import { previewFor } from "@/lib/chat/chat-preview";
 
 const NOW = 1_800_000_000_000;
 const row = (over: Partial<ChatListItem> & { id: string }): ChatListItem & { id: string } => ({
@@ -112,6 +113,20 @@ describe("chat list arrangement", () => {
     expect(ids(arrangeChats(list, view({ q: "rail sander" }), NOW))).toEqual(["x"]);
     expect(ids(arrangeChats(list, view({ q: "rail astrid" }), NOW))).toEqual([]);
     expect(ids(arrangeChats(list, view({ q: "   " }), NOW)).sort()).toEqual(["x", "y"]);
+  });
+
+  it("searches the LATEST message only — an older message's words never match", () => {
+    // Rows carry no transcript: `preview` is all the search sees, and the
+    // /chats page builds it with `previewFor`, so this goes through that seam.
+    const chat = {
+      messages: [
+        { role: "character" as const, content: "The lighthouse keeper waves.", at: 1 },
+        { role: "user" as const, content: "I climb toward the beacon.", at: 2 },
+      ],
+    };
+    const list = [row({ id: "x", preview: previewFor(chat, "Astrid", "you").preview })];
+    expect(ids(arrangeChats(list, view({ q: "beacon" }), NOW))).toEqual(["x"]);
+    expect(ids(arrangeChats(list, view({ q: "lighthouse" }), NOW))).toEqual([]);
   });
 
   it("composes window + search + sort, and never mutates its input", () => {
