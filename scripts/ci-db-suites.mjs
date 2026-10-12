@@ -34,6 +34,10 @@ const SUITES = [
   // q+tag+every sort, liveness per removal kind, @handle after a claim, and
   // the public HTTP half (logged-out 200, saved/resume only signed in).
   ["test:discover-search", {}],
+  // The studio's community browse on that core: opt-in only, Mine + mineCount,
+  // q + tag chip, the bounded home rows vs search, cross-user drafts, and the
+  // signed-in HTTP half (401 logged out, 400 on a bad chip/sort/offset).
+  ["test:studio-community-search", {}],
   ["test:lorebook-store", {}],
   ["test:short-ids", {}],
   ["test:character-store", {}],
