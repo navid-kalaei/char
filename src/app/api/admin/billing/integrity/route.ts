@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { withAdmin } from "@/lib/auth/current-user";
-import { userRefsById } from "@/lib/auth/user-refs";
+import { userLabelsById } from "@/lib/auth/user-refs";
 import { verifyAllBalanceInvariants } from "@/lib/billing/wallet";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 
@@ -15,6 +15,8 @@ const MAX_DRIFT_ROWS = 50;
 /** One drifted wallet, in USD. */
 export interface DriftRow {
   userId: string;
+  /** null when the wallet's user row is gone — the panel falls back to the id. */
+  email: string | null;
   cachedUsd: number;
   summedUsd: number;
   /** Positive = the cache over-states the ledger; negative = it under-states it. */
@@ -42,13 +44,15 @@ export const GET = withAdmin(async (_req, _ctx, _userId) => {
   const { checked, drifted } = await verifyAllBalanceInvariants();
   const sample = drifted.slice(0, MAX_DRIFT_ROWS);
   // §10 A2 at the wire: the invariant scan keys on the wallet's uuid; the admin
-  // panel's emailFor map speaks user.short_id. Uuid falls back to itself.
-  const refs = await userRefsById(sample.map((d) => d.userId));
+  // panel speaks user.short_id. Uuid falls back to itself. The email rides on
+  // the row so the panel never needs the user table to label it.
+  const labels = await userLabelsById(sample.map((d) => d.userId));
   const payload: IntegrityResponse = {
     checked,
     driftedCount: drifted.length,
     drifted: sample.map((d) => ({
-      userId: refs.get(d.userId) ?? d.userId,
+      userId: labels.get(d.userId)?.ref ?? d.userId,
+      email: labels.get(d.userId)?.email ?? null,
       cachedUsd: d.cached / MICRO_PER_USD,
       summedUsd: d.summed / MICRO_PER_USD,
       // Positive = the cache over-states the ledger (the user was credited money

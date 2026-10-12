@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { withAdmin } from "@/lib/auth/current-user";
-import { userRefsById } from "@/lib/auth/user-refs";
+import { userLabelsById } from "@/lib/auth/user-refs";
 import { readJsonBody } from "@/lib/validation";
 import { markClawbackReviewed } from "@/lib/billing/wallet";
 import {
@@ -32,12 +32,15 @@ export interface RiskResponse {
   };
   negativeWallets: {
     userId: string;
+    /** null when the user row is gone — the panel falls back to the id. */
+    email: string | null;
+    banned: boolean;
     balanceUsd: number;
     chargebackCount: number;
     refundCount: number;
     lastClawbackAt: string | null;
   }[];
-  clawbacks: (Omit<ClawbackEvent, "amountMicro"> & { amountUsd: number })[];
+  clawbacks: (Omit<ClawbackEvent, "amountMicro"> & { amountUsd: number; email: string | null })[];
 }
 
 const PostSchema = z.object({
@@ -62,16 +65,19 @@ export const GET = withAdmin(async (_req, _ctx, _userId) => {
 
   // §10 A2 at the wire: wallet-analytics rows carry the Better Auth UUID
   // (ledger/wallet key), but every admin surface speaks `user.short_id` — the
-  // ban action (`POST /api/admin/users` → resolveUserRef), the emailFor map,
-  // and adminUserUrl all resolve short refs ONLY. Serializing the uuid made
+  // ban action (`POST /api/admin/users` → resolveUserRef) and adminUserUrl
+  // resolve short refs ONLY. Serializing the uuid made
   // the risk panel's suspend button 404 forever and every email lookup miss.
   // A uuid with no ref row falls back to itself: still displayable, and the
   // panel's actions fail loudly on it instead of silently.
-  const refs = await userRefsById([
+  // Email + ban state ride on the rows, so the panel labels them without
+  // loading the user table.
+  const labels = await userLabelsById([
     ...negativeWallets.map((w) => w.userId),
     ...clawbacks.map((c) => c.userId),
   ]);
-  const refOf = (uuid: string): string => refs.get(uuid) ?? uuid;
+  const refOf = (uuid: string): string => labels.get(uuid)?.ref ?? uuid;
+  const emailOf = (uuid: string): string | null => labels.get(uuid)?.email ?? null;
 
   const payload: RiskResponse = {
     counts: {
@@ -85,6 +91,8 @@ export const GET = withAdmin(async (_req, _ctx, _userId) => {
     },
     negativeWallets: negativeWallets.map((w) => ({
       userId: refOf(w.userId),
+      email: emailOf(w.userId),
+      banned: labels.get(w.userId)?.banned ?? false,
       balanceUsd: w.balanceMicro / MICRO_PER_USD,
       chargebackCount: w.chargebackCount,
       refundCount: w.refundCount,
@@ -93,6 +101,7 @@ export const GET = withAdmin(async (_req, _ctx, _userId) => {
     clawbacks: clawbacks.map((c) => ({
       id: c.id,
       userId: refOf(c.userId),
+      email: emailOf(c.userId),
       kind: c.kind,
       amountUsd: c.amountMicro / MICRO_PER_USD,
       source: c.source,

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { withAdmin } from "@/lib/auth/current-user";
-import { userRefsById } from "@/lib/auth/user-refs";
+import { userLabelsById } from "@/lib/auth/user-refs";
 import { getPlatformStats, getUserBreakdown, type Breakdown } from "@/lib/billing/wallet-analytics";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 
@@ -43,6 +43,8 @@ export interface StatsResponse {
   topCharacters: StatsBreakdownRow[];
   users: {
     userId: string;
+    /** null when the user row is gone — the panel falls back to the id. */
+    email: string | null;
     topupsUsd: number;
     compedUsd: number;
     promoUsd: number;
@@ -62,9 +64,10 @@ export const GET = withAdmin(async (req, _ctx, _userId) => {
 
   const [s, userRows] = await Promise.all([getPlatformStats(days), getUserBreakdown(days)]);
   // §10 A2 at the wire: the breakdown rows key on the ledger's uuid; the admin
-  // client (emailFor map, adminUserUrl) speaks user.short_id only. Same mapping
-  // as the risk route — uuid falls back to itself when no ref row exists.
-  const refs = await userRefsById(userRows.map((u) => u.userId));
+  // client (adminUserUrl) speaks user.short_id only. Same mapping as the risk
+  // route — uuid falls back to itself when no ref row exists; the email rides
+  // on the row so the panel needs no user table.
+  const labels = await userLabelsById(userRows.map((u) => u.userId));
   const usd = (m: number) => m / MICRO_PER_USD;
   const mapBreakdown = (b: Breakdown[]): StatsBreakdownRow[] =>
     b.map((x) => ({
@@ -97,7 +100,8 @@ export const GET = withAdmin(async (req, _ctx, _userId) => {
     topModels: mapBreakdown(s.topModels),
     topCharacters: mapBreakdown(s.topCharacters),
     users: userRows.map((u) => ({
-      userId: refs.get(u.userId) ?? u.userId,
+      userId: labels.get(u.userId)?.ref ?? u.userId,
+      email: labels.get(u.userId)?.email ?? null,
       topupsUsd: usd(u.topupsMicro),
       compedUsd: usd(u.compedMicro),
       promoUsd: usd(u.promoMicro),
