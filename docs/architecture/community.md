@@ -477,7 +477,11 @@ is 7b). The recorded readings, each a deliberate decision:*
 - *Per-table `liveOnly()` helpers are now exported by `published-catalog`,
   `published-chats`, `published-images` and `published-personas`; every list
   read and tombstone write filters through them, never an ad-hoc
-  `removed_at IS NULL`.*
+  `removed_at IS NULL`. Discover's server-side search (2026-10-12,
+  `discover/discover-search.ts`) carries the catalog's `liveOnly()` in its
+  predicate AND its count, and its trigram index is partial on the same
+  predicate — so a tombstoned or archived character leaves search in the same
+  statement it leaves browse, with no cache window between them.*
 
 ## 6. Shared UI components (built by their first consuming slice)
 

@@ -307,6 +307,7 @@ pages; "external" = never fetched by app JS.
 | `/api/avatars/[cardId]` | GET | card (32-hex prefix) — content-addressed, so not a short ref | card avatars everywhere private: chat rooms, `/characters`, Discover, `/ideas` |
 | `/api/public-avatars/[cardId]` | GET, no auth | card | public pages `/c` `/p` `/s` `/u`, `/favorites`, `/inbox` |
 | `/api/public-avatars/personas/[id]/[seq]` | GET, no auth | persona short + 1–6 digit seq | `/p/[id]`, `/s/[id]`, `/u/[handle]` |
+| `/api/discover/search` | GET, no auth | `?q=<search>` `?tag=<chip>` `?sort=<DISCOVER_SORTS>` `?offset=` — one 48-card page of Discover's filtered grid, searched/filtered/sorted/paged in SQL over the live catalog (server-side-search Prompt 3); rate-limited per user/IP; the session only adds `saved` + the resume link | `/` (filtered view) |
 
 ### ideas (creator) — a root namespace; all refs short, userId-scoped, no query params
 `/api/ideas` (POST GET) · `…/[ideaRef]` (GET) · `…/deal` (POST) ·
