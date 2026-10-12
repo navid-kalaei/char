@@ -60,6 +60,15 @@ export function usePagedQuery<P extends Page<unknown>>(
     /** A page past the ones held is in flight. */
     loadingMore: isValidating && size > pages.length,
     error,
+    /**
+     * The CURRENT filter's first page failed and `rows` are the PREVIOUS
+     * filter's, kept by `keepPreviousData` so a switch never flashes empty.
+     * Render the error, not those rows. Derived from SWR's shape: a new key
+     * resets `size` to 1 while the previous pages are still handed back, so an
+     * error with no more pages asked than held can only be a first-page
+     * failure; a later page's failure always has `size > pages.length`.
+     */
+    stale: error !== undefined && size <= pages.length,
     // One past the pages we HOLD, not `size + 1`: after a failed page this
     // retries that page instead of skipping it.
     more: () => void setSize(pages.length + 1),
