@@ -10,14 +10,18 @@
 // card: a shelf boxed inside a card inside a card, set in 10px mono, read as
 // a debug panel next to its siblings (owner report 2026-09-26).
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2, Plus, Sparkles } from "lucide-react";
-import { useApiQuery } from "@/lib/hooks/use-api-query";
+import { usePagedQuery } from "@/lib/hooks/use-paged-query";
+import { useDebouncedValue } from "@/lib/hooks/use-url-search-state";
+import { LIST_PAGE_SIZE } from "@/lib/list-page";
+import { normalizeQuery } from "@/lib/search-terms";
+import { ShowMore } from "@/components/show-more";
 import { IDEA_NEW_PATH, creatorIdeaCastUrl, creatorIdeaUrl } from "@/lib/app-urls";
 import {
-  creatorIdeaListWireSchema,
+  creatorIdeaPageWireSchema,
   type CreatorIdeaWire,
 } from "@/lib/characters/creator-schema";
 import { cn, TOUCH_ZONE } from "@/lib/utils";
@@ -36,13 +40,11 @@ import {
   IDEA_SORTS,
   IDEA_SORT_LABELS,
   IDEA_SORT_PARAM,
-  arrangeIdeas,
   parseIdeaSort,
   type IdeaSort,
 } from "@/lib/characters/idea-list-arrange";
 import { withParam } from "@/lib/url-params";
 import {
-  CREATOR_IDEAS_KEY,
   CreateMoreLabel,
   CreatorNoticeView,
   DealModeMenu,
@@ -55,7 +57,10 @@ import {
 } from "./creator-states";
 import { CastAvatars } from "@/components/creator/cast-avatars";
 import { apiSend } from "@/lib/api-client";
-import { SETTINGS_API } from "@/lib/api-urls";
+import { IDEAS_LIBRARY_API, SETTINGS_API } from "@/lib/api-urls";
+
+/** Typing settles for this long before the list asks the server (/characters'). */
+const SEARCH_DEBOUNCE_MS = 300;
 
 /** Same live-update cadence as every creator surface. */
 const POLL_MS = 3_000;
@@ -117,17 +122,29 @@ export function IdeasIndex({
     return () => set.forEach((c) => c.abort());
   }, []);
 
-  const { data, error, mutate } = useApiQuery(CREATOR_IDEAS_KEY, creatorIdeaListWireSchema, {
-    revalidateOnFocus: false,
-    refreshInterval: (latest) => {
-      const ideas = latest?.ideas ?? [];
-      if (ideas.some((i) => i.dealing)) return POLL_MS;
-      // `buildingCount`, never a DRAFT tally: a stalled build is DRAFT forever
-      // and polling for it never ends (fix 2026-09-07).
-      const building = ideas.some((i) => i.buildingCount > 0);
-      return building && Date.now() - mountedAt.current < BUILD_TAIL_MS ? POLL_MS : 0;
-    },
+  // Searched, sorted and paged on the SERVER, 48 at a time (mobile M-24) —
+  // the /characters grid's shape. Client-seeded: the page renders no rows.
+  const query = normalizeQuery(useDebouncedValue(q, SEARCH_DEBOUNCE_MS));
+  let url = withParam(IDEAS_LIBRARY_API, "sort", sort === DEFAULT_IDEA_SORT ? null : sort);
+  url = withParam(url, "q", query || null);
+  const list = usePagedQuery(url, creatorIdeaPageWireSchema, {
+    pageSize: LIST_PAGE_SIZE,
+    keyOf: (idea) => idea.ref,
   });
+  const { rows: ideas, head: data, error, refresh } = list;
+
+  // Live updates re-read every page held. `buildingCount`, never a DRAFT tally:
+  // a stalled build is DRAFT forever and polling for it never ends (fix
+  // 2026-09-07).
+  const dealing = ideas.some((i) => i.dealing);
+  const building = ideas.some((i) => i.buildingCount > 0);
+  useEffect(() => {
+    if (!dealing && !building) return;
+    const t = setInterval(() => {
+      if (dealing || Date.now() - mountedAt.current < BUILD_TAIL_MS) refresh();
+    }, POLL_MS);
+    return () => clearInterval(t);
+  }, [dealing, building, refresh]);
 
   const dealMicro =
     data?.estimate != null ? data.estimate.priceMicro * data.estimate.cap : null;
@@ -147,7 +164,7 @@ export function IdeasIndex({
       try {
         if (mode) await dealIdea(idea.ref, controller.signal, undefined, true);
         else if (!idea.dealing) await dealIdea(idea.ref, controller.signal);
-        void mutate();
+        refresh();
         router.push(mode ? creatorIdeaCastUrl(idea.ref) : creatorIdeaUrl(idea.ref));
       } catch (err) {
         setNotice(
@@ -166,17 +183,10 @@ export function IdeasIndex({
         setBusyRef(null);
       }
     },
-    [autoBuild, busyRef, data?.estimate.cap, data?.estimate.priceMicro, mutate, router],
+    [autoBuild, busyRef, data?.estimate.cap, data?.estimate.priceMicro, refresh, router],
   );
 
-  // Derived during render — arithmetic over rows we hold, no effect to sync.
-  const ideas = data?.ideas;
-  const shown = useMemo(
-    () => (ideas ? arrangeIdeas(ideas, { q, sort }, userName) : []),
-    [ideas, q, sort, userName],
-  );
-  const total = ideas?.length;
-  const query = q.trim();
+  const total = data?.all;
   const narrowed = query !== "";
   const noun = (n: number) => (n === 1 ? "idea" : "ideas");
 
@@ -191,7 +201,7 @@ export function IdeasIndex({
             // The count only: clearing lives in the field's ⨉ and the no-match
             // state's button, as on /characters — a third "Clear search" in the
             // summary doubled the one below it.
-            `${shown.length} of ${total} ${noun(total)}`
+            `${list.total} of ${total} ${noun(total)}`
           ) : (
             `${total} ${noun(total)} · an idea is a shelf you can keep growing.`
           )
@@ -214,7 +224,7 @@ export function IdeasIndex({
         <p role="status" className="text-sm text-muted-foreground">
           {error ? "Couldn’t load your ideas — they’re still there. Reload to try again." : "Loading…"}
         </p>
-      ) : data.ideas.length === 0 ? (
+      ) : data.all === 0 ? (
         <div className="rounded-xl border border-dashed bg-card/40 p-10 text-center text-sm text-muted-foreground">
           No ideas yet.{" "}
           <Link href={IDEA_NEW_PATH} className={cn("font-medium text-primary hover:underline", TOUCH_ZONE)}>
@@ -272,7 +282,7 @@ export function IdeasIndex({
           </div>
 
           {/* "Your search found none" is never the same sentence as "you have none". */}
-          {shown.length === 0 ? (
+          {narrowed && list.total === 0 ? (
             <div className="flex flex-col items-center gap-2.5 py-16 text-center">
               <p className="text-sm font-bold">No ideas match “{query}”</p>
               <Button type="button" variant="outline" size="sm" onClick={() => setQ("")}>
@@ -280,117 +290,126 @@ export function IdeasIndex({
               </Button>
             </div>
           ) : (
-            <ul className="ph-no-capture divide-y divide-border overflow-hidden rounded-xl border bg-card">
-              {shown.map((idea) => {
-                const { buildingCount: building, stalledCount: stalled, readyCount: ready } = idea;
-                const busy = busyRef === idea.ref;
-                return (
-                  <li
-                    key={idea.ref}
-                    className="flex flex-col gap-3 px-4 py-3 transition-colors hover:bg-accent/40 focus-within:bg-accent/40 sm:flex-row sm:items-center sm:gap-4"
-                  >
-                    <div className="flex min-w-0 flex-1 items-start gap-3">
-                      <CastAvatars paths={idea.castAvatars} />
-                      <div className="min-w-0 flex-1">
-                        <Link
-                          href={creatorIdeaUrl(idea.ref)}
-                          className="line-clamp-2 rounded-sm text-sm font-medium text-foreground/90 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          {idea.text ? (
-                            <IdeaSentence text={idea.text} userName={userName} />
-                          ) : (
-                            <span className="italic text-muted-foreground">pure inspiration — no words</span>
-                          )}
-                        </Link>
-                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                          {idea.castCount > 0 ? (
-                            <span className="tabular-nums">
-                              Cast of {idea.castCount} · {ready} ready
-                            </span>
-                          ) : (
-                            /* No cast, no cast door (audit B10): the way to a cast is
-                               the idea page, where suggestions are dealt and built. */
-                            <Link
-                              href={creatorIdeaUrl(idea.ref)}
-                              className="touch-zone rounded-sm underline decoration-border underline-offset-[3px] hover:text-foreground"
-                            >
-                              No cast yet — see suggestions
-                            </Link>
-                          )}
-                          {idea.dealing ? (
-                            <span className={cn(pill, "bg-warning/15 text-warning")}>
-                              <Loader2 className="size-3 animate-spin" aria-hidden />
-                              Writing suggestions
-                            </span>
-                          ) : null}
-                          {building > 0 ? (
-                            <span className={cn(pill, "bg-warning/15 text-warning")}>
-                              <Loader2 className="size-3 animate-spin" aria-hidden />
-                              {building} building
-                            </span>
-                          ) : null}
-                          {stalled > 0 ? (
-                            <Link
-                              href={creatorIdeaCastUrl(idea.ref)}
-                              className={cn(pill, "touch-zone bg-destructive/15 text-destructive hover:bg-destructive/25")}
-                            >
-                              {stalled} stalled · retry
-                            </Link>
-                          ) : null}
+            <>
+              <ul className="ph-no-capture divide-y divide-border overflow-hidden rounded-xl border bg-card">
+                {ideas.map((idea) => {
+                  const { buildingCount: building, stalledCount: stalled, readyCount: ready } = idea;
+                  const busy = busyRef === idea.ref;
+                  return (
+                    <li
+                      key={idea.ref}
+                      className="flex flex-col gap-3 px-4 py-3 transition-colors hover:bg-accent/40 focus-within:bg-accent/40 sm:flex-row sm:items-center sm:gap-4"
+                    >
+                      <div className="flex min-w-0 flex-1 items-start gap-3">
+                        <CastAvatars paths={idea.castAvatars} />
+                        <div className="min-w-0 flex-1">
+                          <Link
+                            href={creatorIdeaUrl(idea.ref)}
+                            className="line-clamp-2 rounded-sm text-sm font-medium text-foreground/90 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            {idea.text ? (
+                              <IdeaSentence text={idea.text} userName={userName} />
+                            ) : (
+                              <span className="italic text-muted-foreground">pure inspiration — no words</span>
+                            )}
+                          </Link>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                            {idea.castCount > 0 ? (
+                              <span className="tabular-nums">
+                                Cast of {idea.castCount} · {ready} ready
+                              </span>
+                            ) : (
+                              /* No cast, no cast door (audit B10): the way to a cast is
+                                 the idea page, where suggestions are dealt and built. */
+                              <Link
+                                href={creatorIdeaUrl(idea.ref)}
+                                className="touch-zone rounded-sm underline decoration-border underline-offset-[3px] hover:text-foreground"
+                              >
+                                No cast yet — see suggestions
+                              </Link>
+                            )}
+                            {idea.dealing ? (
+                              <span className={cn(pill, "bg-warning/15 text-warning")}>
+                                <Loader2 className="size-3 animate-spin" aria-hidden />
+                                Writing suggestions
+                              </span>
+                            ) : null}
+                            {building > 0 ? (
+                              <span className={cn(pill, "bg-warning/15 text-warning")}>
+                                <Loader2 className="size-3 animate-spin" aria-hidden />
+                                {building} building
+                              </span>
+                            ) : null}
+                            {stalled > 0 ? (
+                              <Link
+                                href={creatorIdeaCastUrl(idea.ref)}
+                                className={cn(pill, "touch-zone bg-destructive/15 text-destructive hover:bg-destructive/25")}
+                              >
+                                {stalled} stalled · retry
+                              </Link>
+                            ) : null}
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    {/* flex-wrap: at 360 the deal button's nowrap label + price
-                        can't sit beside Cast, so it takes its own line (S2). */}
-                    <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
-                      {idea.castCount > 0 ? (
-                        <Link
-                          href={creatorIdeaCastUrl(idea.ref)}
-                          className={cn(buttonVariants({ variant: "outline", size: "sm" }), "pointer-coarse:h-11")}
-                        >
-                          Cast
-                        </Link>
-                      ) : null}
-                      {/* Violet = AI generation, the same colour law as the deal
-                          control on the idea page. A split button: the chevron
-                          is the idea page's same mode menu. min-w-fit: overflow-hidden
-                          would otherwise let it SHRINK beside Cast at 360 (clipping
-                          the price and the chevron) instead of wrapping. */}
-                      <div className="flex min-w-fit flex-1 items-stretch overflow-hidden rounded-md border border-remix/40 bg-remix/10 sm:flex-none">
-                        <button
-                          type="button"
-                          // A Create press while a hand is still landing would
-                          // 409 — the row waits for the cards it already asked for.
-                          disabled={busyRef !== null || (autoBuild && idea.dealing)}
-                          onClick={() => void dealMore(idea)}
-                          className={cn(
-                            buttonVariants({ variant: "ghost", size: "sm" }),
-                            "h-auto min-h-9 flex-1 gap-1.5 whitespace-normal rounded-none px-2.5 py-1.5 text-remix hover:bg-remix/15 hover:text-remix pointer-coarse:min-h-11",
-                          )}
-                        >
-                          {busy ? (
-                            <Loader2 className="size-4 animate-spin" aria-hidden />
-                          ) : (
-                            <Sparkles className="size-4" aria-hidden />
-                          )}
-                          <span>
-                            {busy ? (
-                              autoBuild ? "Starting…" : "Writing…"
-                            ) : autoBuild ? (
-                              <CreateMoreLabel estimate={data.estimate} count={data.estimate.cap} />
-                            ) : (
-                              <DealMoreLabel micro={dealMicro} count={data.estimate.cap} />
+                      {/* flex-wrap: at 360 the deal button's nowrap label + price
+                          can't sit beside Cast, so it takes its own line (S2). */}
+                      <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
+                        {idea.castCount > 0 ? (
+                          <Link
+                            href={creatorIdeaCastUrl(idea.ref)}
+                            className={cn(buttonVariants({ variant: "outline", size: "sm" }), "pointer-coarse:h-11")}
+                          >
+                            Cast
+                          </Link>
+                        ) : null}
+                        {/* Violet = AI generation, the same colour law as the deal
+                            control on the idea page. A split button: the chevron
+                            is the idea page's same mode menu. min-w-fit: overflow-hidden
+                            would otherwise let it SHRINK beside Cast at 360 (clipping
+                            the price and the chevron) instead of wrapping. */}
+                        <div className="flex min-w-fit flex-1 items-stretch overflow-hidden rounded-md border border-remix/40 bg-remix/10 sm:flex-none">
+                          <button
+                            type="button"
+                            // A Create press while a hand is still landing would
+                            // 409 — the row waits for the cards it already asked for.
+                            disabled={busyRef !== null || (autoBuild && idea.dealing)}
+                            onClick={() => void dealMore(idea)}
+                            className={cn(
+                              buttonVariants({ variant: "ghost", size: "sm" }),
+                              "h-auto min-h-9 flex-1 gap-1.5 whitespace-normal rounded-none px-2.5 py-1.5 text-remix hover:bg-remix/15 hover:text-remix pointer-coarse:min-h-11",
                             )}
-                          </span>
-                        </button>
-                        <DealModeMenu autoBuild={autoBuild} onChange={chooseMode} disabled={busyRef !== null} />
+                          >
+                            {busy ? (
+                              <Loader2 className="size-4 animate-spin" aria-hidden />
+                            ) : (
+                              <Sparkles className="size-4" aria-hidden />
+                            )}
+                            <span>
+                              {busy ? (
+                                autoBuild ? "Starting…" : "Writing…"
+                              ) : autoBuild ? (
+                                <CreateMoreLabel estimate={data.estimate} count={data.estimate.cap} />
+                              ) : (
+                                <DealMoreLabel micro={dealMicro} count={data.estimate.cap} />
+                              )}
+                            </span>
+                          </button>
+                          <DealModeMenu autoBuild={autoBuild} onChange={chooseMode} disabled={busyRef !== null} />
+                        </div>
                       </div>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+                    </li>
+                  );
+                })}
+              </ul>
+              <ShowMore
+                shown={ideas.length}
+                total={list.total}
+                onMore={list.more}
+                loading={list.loadingMore}
+                failed={!!error}
+              />
+            </>
           )}
         </div>
       )}

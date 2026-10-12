@@ -42,16 +42,64 @@ const idea = (ref: string, castCount: number) => ({
   dealing: false,
 });
 
-vi.mock("@/lib/hooks/use-api-query", () => ({
-  useApiQuery: () => ({
-    data: {
-      ideas: [idea("with", 2), idea("without", 0)],
-      estimate: { cap: 4, priceMicro: 5_000, maxMicro: 20_000, buildPriceMicro: 49_500, buildMaxMicro: 150_000 },
-    },
-    error: undefined,
-    mutate: vi.fn(),
-  }),
+const more = vi.fn();
+let paged = { total: 2, error: undefined as Error | undefined };
+vi.mock("@/lib/hooks/use-paged-query", () => ({
+  usePagedQuery: (url: string) => {
+    lastUrl = url;
+    const rows = [idea("with", 2), idea("without", 0)];
+    return {
+      rows,
+      total: paged.total,
+      head: {
+        items: rows,
+        total: paged.total,
+        all: paged.total,
+        estimate: { cap: 4, priceMicro: 5_000, maxMicro: 20_000, buildPriceMicro: 49_500, buildMaxMicro: 150_000 },
+      },
+      error: paged.error,
+      loadingMore: false,
+      more,
+      refresh: vi.fn(),
+    };
+  },
 }));
+let lastUrl = "";
+
+beforeEach(() => {
+  more.mockReset();
+  paged = { total: 2, error: undefined };
+});
+
+describe("paging (M-24)", () => {
+  it("reads the server-paged route, and the sort rides its URL", () => {
+    render(<IdeasIndex userName="Nav" autoBuild={false} />);
+    expect(lastUrl).toBe("/api/ideas/library");
+    fireEvent.click(screen.getByRole("button", { name: "Biggest cast" }));
+    expect(lastUrl).toBe("/api/ideas/library?sort=cast");
+  });
+
+  it("no Show more once every idea is on screen", () => {
+    render(<IdeasIndex userName="Nav" autoBuild={false} />);
+    expect(screen.queryByRole("button", { name: "Show more" })).not.toBeInTheDocument();
+  });
+
+  it("Show more + N of M while more ideas wait on the server", () => {
+    paged.total = 60;
+    render(<IdeasIndex userName="Nav" autoBuild={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    expect(more).toHaveBeenCalledOnce();
+    expect(screen.getByText("2 of 60")).toBeInTheDocument();
+  });
+
+  it("a failed page says so inline and the button becomes the retry (rule 13)", () => {
+    paged = { total: 60, error: new Error("offline") };
+    render(<IdeasIndex userName="Nav" autoBuild={false} />);
+    expect(screen.getByRole("alert")).toHaveTextContent(/couldn.t load more/i);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(more).toHaveBeenCalledOnce();
+  });
+});
 
 describe("the ideas index", () => {
   it("is one tab of the My characters section: the Characters tab is a link back", () => {
