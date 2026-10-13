@@ -10,7 +10,7 @@ The facts a reader must know:
 
 1. **Production cannot charge anyone today.** The prod container runs the image built 2026-07-02, its managed OpenRouter key is empty, and live Stripe has never processed a charge. No managed inference has ever run in production.
 2. **Prod wallets hold about $540 of credit that nobody paid for.** The prod webhook accepted 20 test-mode Stripe checkout events (the code never checks `livemode`). If the managed key is ever set without clearing those wallets, that credit buys real inference.
-3. **Runpod image rows sell below their real cost at every traffic level observed.** Sell price $0.0138, declared cost $0.0046, but the Runpod bill shows $0.12 to $0.15 for a day with one render and $0.018 to $0.023 per image on busy dev days. The two Venice rows are the only profitable image rows.
+3. **Runpod image rows sell below their real cost at every traffic level observed.** Sell price $0.0138, declared cost $0.0046, but the Runpod bill shows $0.12 to $0.15 for a day with one render and $0.018 to $0.023 per image on busy dev days. The two Venice rows are the only profitable image rows. *(Both Runpod rows disabled in both catalogs on 2026-10-13; see F1.)*
 4. **The image safety screen costs $0.0026 per image and sits outside the 3× markup**, so Venice images actually net 2.4× and the declared Runpod figure nets 1.9× even before the idle-GPU problem.
 5. **Two code paths let value leave without a charge:** a resumed or stalled character build settles at $0 and releases its hold while keeping every landed section, and memory summarisation and extraction debit without a balance gate (the manual memory routes have no gate or rate bucket at all).
 
@@ -203,6 +203,8 @@ Runpod's daily billing for the endpoint against the dev `generated_image` log:
 Even on the densest dev day the per-render cost is 1.3× the sell price before the $0.0026 screen; on a sparse day it is 8 to 11×. Break-even at $0.0138 needs roughly 8 renders inside every 5-minute idle window, continuously. The catalog check `assertLiveCostsMeasured` only verifies price = 3 × declared cost, so this is invisible to every static guard; the realized-margin sweep reads the declared cost from the ledger, so it cannot see it either.
 
 Fix: disable the two Runpod rows (`enabled: false` in both encrypted image catalogs, then `image-catalog:seed -- --force`) until traffic is dense, or reprice them at or above $0.03 and set `costMicroPerImage` from the bill per `docs/operations/image-model-pricing.md` §Runpod. The Venice rows (`lustify-v8`, `wai-illustrious`) are profitable and already first in catalog order.
+
+**Done 2026-10-13.** Both rows are `enabled: false` in `data/image-models.production.enc.yaml` and `data/image-models.staging.enc.yaml`, leaving only the two Venice rows enabled. One flag closes every door: the picker roster (`getPublicImageCatalog`), the studio style match and the assistant's `styles` list (`pickStudioModel`), the creator-build portrait default, and the render seam itself (`generate.ts` → `resolveImageModel`, enabled-only) — a remembered client pick of a disabled row falls back to the first enabled one. The in-flight job table (`render-tasks.ts`) deliberately still resolves a disabled row so an already-submitted job is delivered or refunded, never orphaned. Live Runpod read the same day: endpoint `w8ddcqzqh3trbw` has billed no GPU time since 2026-09-29 (October to date $0.00 serverless; 4 idle + 1 throttled workers, `min: 0`, so they cost nothing); the only recurring Runpod charge is the `char-vol` network volume at $5.60 per month, which the catalog cannot switch off — delete it in the Runpod console if Runpod is retired for good (it holds the checkpoints and is not recoverable). The rows land on staging at the next push and on prod at its next deploy; `npm run catalog:local` reseeds the dev database.
 
 ### F2. The image screen is outside the 3× image markup (margin erosion, verified)
 
@@ -420,7 +422,7 @@ Before the managed key goes into production:
 
 - [ ] Zero or delete the seven positive prod wallets minted by test-mode events, and clean the 37 ghost negative wallets of deleted users (F4).
 - [ ] Reject Stripe webhook events whose `livemode` disagrees with the key mode, in `src/lib/billing/stripe.ts` (F4).
-- [ ] Disable the two Runpod image rows in both encrypted image catalogs until traffic is dense, or reprice them above $0.03 with `costMicroPerImage` taken from the Runpod bill (F1).
+- [x] Disable the two Runpod image rows in both encrypted image catalogs until traffic is dense, or reprice them above $0.03 with `costMicroPerImage` taken from the Runpod bill (F1). Done 2026-10-13, both catalogs; not yet deployed.
 - [ ] Fold the $0.0026 screen into every image row's `costMicroPerImage`, or downscale the image sent to the screen (F2).
 - [ ] Seed a resumed build's running cost from the reserve anchor, and sum failed and timed-out attempts when the provider reports a cost (F3).
 - [ ] Gate the manual memory routes on a positive balance and a rate bucket; move the summariser after the turn's reserve (F5).
@@ -435,6 +437,6 @@ Before announcing payments:
 
 After the first month of real traffic:
 
-- [ ] Re-measure Runpod cost per image from the bill divided by delivered renders, per `image-model-pricing.md` §Runpod, and decide whether the rows can return.
+- [ ] Re-measure Runpod cost per image from the bill divided by delivered renders, per `image-model-pricing.md` §Runpod, and decide whether the rows can return — or, if Runpod stays retired, delete the `char-vol` volume ($5.60 per month) and the `char-images` endpoint.
 - [ ] Read the realized-margin sweep's `promoFraction` and the ledger by `spend_category`; replace every assumption in the profit model with ledger numbers.
 - [ ] Update `docs/operations/platform-cost-breakdown.md`: one host, the Runpod volume, the measured screen cost, the Stripe account facts.
