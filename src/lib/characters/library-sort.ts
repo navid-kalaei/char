@@ -15,3 +15,15 @@ export const DEFAULT_LIBRARY_SORT: LibrarySort = "newest";
 export function parseLibrarySort(raw: string | null | undefined): LibrarySort {
   return LIBRARY_SORTS.find((s) => s.key === raw)?.key ?? DEFAULT_LIBRARY_SORT;
 }
+
+/** What `pageLineageIds` can order by: the menu's sorts plus the studio
+ *  picker's `studio` order (last studio session → last real chat). `studio` is
+ *  reachable only through `GET /api/characters?shape=studio` — never a
+ *  /characters menu entry, so it is not in `LIBRARY_SORTS`. */
+export type LibraryOrder = LibrarySort | "studio";
+export const DEFAULT_STUDIO_ORDER: LibraryOrder = "studio";
+
+/** `?sort=` for the studio shape: `studio` or any menu sort; unknown → `studio`. */
+export function parseStudioOrder(raw: string | null | undefined): LibraryOrder {
+  return raw === "studio" ? "studio" : (LIBRARY_SORTS.find((s) => s.key === raw)?.key ?? DEFAULT_STUDIO_ORDER);
+}

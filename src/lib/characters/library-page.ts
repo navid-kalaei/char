@@ -10,6 +10,7 @@ import {
   creatorCastMember,
   db,
 } from "@/db/index";
+import { studioSession } from "@/db/schema/studio";
 import { buildCharacterPeek } from "@/components/discover/peek-data";
 import { getSession, isActiveAdmin } from "@/lib/auth/current-user";
 import { listPersonas } from "@/lib/personas/personas";
@@ -18,12 +19,12 @@ import { chatUrl } from "@/lib/app-urls";
 import { avatarPathOrNull, getCharactersByLineageIds } from "@/lib/characters/characters";
 import { originIdeasByLineage } from "@/lib/characters/creator-store";
 import type { LibraryCard } from "@/lib/characters/library-card";
-import type { LibrarySort } from "@/lib/characters/library-sort";
+import type { LibraryOrder, LibrarySort } from "@/lib/characters/library-sort";
 import { listPublishedSourceIds } from "@/lib/characters/public-library";
 import { livePublishedByLineage } from "@/lib/characters/published-catalog";
 import { avatarProvenanceByLineage } from "@/lib/community/published-characters";
 import { applyTemplating } from "@/lib/prompts/templating";
-import { escapeLike, searchTerms } from "@/lib/search-terms";
+import { escapeLike, normalizeQuery, searchTerms } from "@/lib/search-terms";
 import { assertNever } from "@/lib/utils";
 
 type SessionUser = NonNullable<Awaited<ReturnType<typeof getSession>>>["user"];
@@ -129,58 +130,131 @@ function matchesSearch(terms: readonly string[]) {
 }
 
 /**
+ * A search's name rank (the studio picker's ranking, in SQL): the whole query
+ * as a name prefix (0), anywhere in the name (1), or only in the card's other
+ * text (2). It leads the ORDER BY; the sort breaks ties inside a rank. `""` =
+ * no search, no rank.
+ */
+function nameRank(phrase: string) {
+  if (phrase === "") return [];
+  const p = escapeLike(phrase);
+  return [sql`CASE WHEN ${nameKey} LIKE ${`${p}%`} THEN 0 WHEN ${nameKey} LIKE ${`%${p}%`} THEN 1 ELSE 2 END`];
+}
+
+/**
+ * The card's "fav" flag (`recordToCharacter`: `entry.fav ?? data.extensions.fav`),
+ * for the studio picker's bounded Favorites section. Only JSON `true` / `"true"`
+ * count — stricter than the JS `Boolean()`, which would also take `"false"`.
+ */
+function isFavorite() {
+  const card = characterCard.card;
+  return sql`coalesce(nullif(${card}->'fav', 'null'::jsonb), ${card}->'data'->'extensions'->'fav') in ('true'::jsonb, '"true"'::jsonb)`;
+}
+
+/**
  * One page of lineage ids in grid order, plus the counts the page header
  * needs. Newest = added; A–Z = card name; Last chatted = the latest message in
- * the character's most recent REAL chat, never-chatted last. Ties fall back
- * to the name, then the id, so a row never moves between pages.
+ * the character's most recent REAL chat, never-chatted last; `studio` (the
+ * studio picker's, `?shape=studio` only) = the latest studio session, then
+ * Last chatted. A search leads with `nameRank`. Ties fall back to the name,
+ * then the id, so a row never moves between pages.
+ *
+ * ONE WHERE and ONE order for both shapes of `GET /api/characters` — the
+ * /characters cards and the studio picker rows page the same ids.
  */
-async function pageLineageIds(
+export async function pageLineageIds(
   userId: string,
-  sort: LibrarySort,
-  { offset, limit, terms }: { offset: number; limit: number; terms: readonly string[] },
+  order: LibraryOrder,
+  {
+    offset,
+    limit,
+    q,
+    favoritesOnly = false,
+  }: {
+    offset: number;
+    limit: number;
+    /** Free-text search (M-26); "" = none. */
+    q: string;
+    /** Server-only (the studio's Favorites section); never a URL param. */
+    favoritesOnly?: boolean;
+  },
 ): Promise<{ ids: string[]; total: number; archivedCount: number }> {
-  const listed = and(liveBornLineages(userId), not(isArchived(userId)), matchesSearch(terms));
+  const listed = and(
+    liveBornLineages(userId),
+    not(isArchived(userId)),
+    matchesSearch(searchTerms(q)),
+    favoritesOnly ? isFavorite() : undefined,
+  );
+  const rank = nameRank(normalizeQuery(q).toLowerCase());
+  const lastChatted = () =>
+    db
+      .select({
+        lineageId: chat.lineageId,
+        at: sql<number>`max(${chatMessage.at})`.as("last_chatted_at"),
+      })
+      .from(chat)
+      .innerJoin(chatMessage, eq(chatMessage.chatId, chat.id))
+      .where(realChats(userId))
+      .groupBy(chat.lineageId)
+      .as("last_chatted");
   const base = db
     .select({ id: characterLineage.id })
     .from(characterLineage)
     .innerJoin(characterCard, eq(characterCard.cardId, characterLineage.currentCardId));
   let rows: Promise<{ id: string }[]>;
-  switch (sort) {
+  switch (order) {
     case "newest":
       rows = base
         .where(listed)
-        .orderBy(desc(characterLineage.addedAt), nameKey, asc(characterLineage.id))
+        .orderBy(...rank, desc(characterLineage.addedAt), nameKey, asc(characterLineage.id))
         .limit(limit)
         .offset(offset);
       break;
     case "az":
       rows = base
         .where(listed)
-        .orderBy(nameKey, desc(characterLineage.addedAt), asc(characterLineage.id))
+        .orderBy(...rank, nameKey, desc(characterLineage.addedAt), asc(characterLineage.id))
         .limit(limit)
         .offset(offset);
       break;
     case "chatted": {
-      const lastChatted = db
-        .select({
-          lineageId: chat.lineageId,
-          at: sql<number>`max(${chatMessage.at})`.as("last_chatted_at"),
-        })
-        .from(chat)
-        .innerJoin(chatMessage, eq(chatMessage.chatId, chat.id))
-        .where(realChats(userId))
-        .groupBy(chat.lineageId)
-        .as("last_chatted");
+      const chatted = lastChatted();
       rows = base
-        .leftJoin(lastChatted, eq(lastChatted.lineageId, characterLineage.id))
+        .leftJoin(chatted, eq(chatted.lineageId, characterLineage.id))
         .where(listed)
-        .orderBy(sql`${lastChatted.at} desc nulls last`, nameKey, asc(characterLineage.id))
+        .orderBy(...rank, sql`${chatted.at} desc nulls last`, nameKey, asc(characterLineage.id))
+        .limit(limit)
+        .offset(offset);
+      break;
+    }
+    case "studio": {
+      const chatted = lastChatted();
+      const studio = db
+        .select({
+          lineageId: studioSession.characterLineageId,
+          at: sql<number>`max(${studioSession.updatedAt})`.as("last_studio_at"),
+        })
+        .from(studioSession)
+        .where(eq(studioSession.userId, userId))
+        .groupBy(studioSession.characterLineageId)
+        .as("last_studio");
+      rows = base
+        .leftJoin(studio, eq(studio.lineageId, characterLineage.id))
+        .leftJoin(chatted, eq(chatted.lineageId, characterLineage.id))
+        .where(listed)
+        .orderBy(
+          ...rank,
+          sql`${studio.at} desc nulls last`,
+          sql`${chatted.at} desc nulls last`,
+          nameKey,
+          asc(characterLineage.id),
+        )
         .limit(limit)
         .offset(offset);
       break;
     }
     default:
-      return assertNever(sort);
+      return assertNever(order);
   }
   const [page, totals, archived] = await Promise.all([
     rows,
@@ -197,6 +271,19 @@ async function pageLineageIds(
     total: totals[0]?.n ?? 0,
     archivedCount: archived[0]?.n ?? 0,
   };
+}
+
+/** Per lineage: the latest message of its REAL chats (ms) — the `chatted`
+ *  order's key, for a page's rows (the studio picker's "last used"). */
+export async function lastChattedAt(userId: string, lineageIds: readonly string[]): Promise<Map<string, number>> {
+  if (lineageIds.length === 0) return new Map();
+  const rows = await db
+    .select({ lineageId: chat.lineageId, at: sql<number>`max(${chatMessage.at})`.mapWith(Number) })
+    .from(chat)
+    .innerJoin(chatMessage, eq(chatMessage.chatId, chat.id))
+    .where(and(realChats(userId), inArray(chat.lineageId, [...lineageIds])))
+    .groupBy(chat.lineageId);
+  return new Map(rows.map((r) => [r.lineageId, r.at]));
 }
 
 /**
@@ -322,11 +409,7 @@ export async function loadLibraryPage(
   { offset, limit, q = "" }: { offset: number; limit: number; /** Free-text search (M-26). */ q?: string },
 ): Promise<{ items: LibraryCard[]; total: number; archivedCount: number }> {
   const { userId, isAdmin, userName, publisher } = viewer;
-  const { ids, total, archivedCount } = await pageLineageIds(userId, sort, {
-    offset,
-    limit,
-    terms: searchTerms(q),
-  });
+  const { ids, total, archivedCount } = await pageLineageIds(userId, sort, { offset, limit, q });
   const [rows, stats, live, publishedIds, origins] = await Promise.all([
     getCharactersByLineageIds(userId, ids),
     chatStats(userId, ids),
