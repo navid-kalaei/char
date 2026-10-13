@@ -1,10 +1,24 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { ShowMore } from "@/components/show-more";
 import { cn } from "@/lib/utils";
 import { StatusBadge } from "@/components/ui/status-badge";
-import type { ExportedChat } from "@/lib/chat/chat-export";
-import type { ModelTimeline } from "@/lib/analytics/admin-analytics";
+import { adminUserChatApi, adminUserChatsApi } from "@/lib/api-urls";
+import {
+  AdminChatListPageSchema,
+  AdminChatTranscriptSchema,
+  type AdminChatListPage,
+  type AdminChatTranscript,
+} from "@/lib/chat/admin-chat-wire";
+import { useApiQuery } from "@/lib/hooks/use-api-query";
+import { usePagedQuery } from "@/lib/hooks/use-paged-query";
+import { useDebouncedValue } from "@/lib/hooks/use-url-search-state";
+import { LIST_PAGE_SIZE } from "@/lib/list-page";
+import { normalizeQuery, SEARCH_DEBOUNCE_MS } from "@/lib/search-terms";
+
+type Messages = AdminChatTranscript["chat"]["messages"];
 
 function fmtDur(ms: number): string {
   const s = Math.round(ms / 1000);
@@ -35,7 +49,7 @@ interface Segment {
 
 /** Walk a chat's messages against its model timeline; find switch points. */
 function computeSwitches(
-  messages: ExportedChat["messages"],
+  messages: Messages,
   timeline: { model: string; atMs: number }[]
 ): { startModel: string | null; switches: Segment[]; end: { model: string; durationMs: number; messages: number } | null } {
   if (timeline.length === 0) return { startModel: null, switches: [], end: null };
@@ -85,8 +99,8 @@ function SwitchSeparator({ from, to, durationMs, messages }: Omit<Segment, "befo
 
 /**
  * Returns a `suppressHydrationWarning` span, not a string, so all three call
- * sites are guarded by construction: `chats` comes straight from the server
- * page, so `undefined` as a locale resolves to the CONTAINER on the server pass
+ * sites are guarded by construction: the first page and transcript come
+ * straight from the server page, so `undefined` as a locale resolves to the CONTAINER on the server pass
  * and the BROWSER on hydration. Same call as `ago()` in
  * admin/billing/payment-rails.tsx.
  */
@@ -108,22 +122,7 @@ function dateTimeText(ms: number): string {
   }
 }
 
-function lastActivity(chat: ExportedChat): number {
-  const last = chat.messages[chat.messages.length - 1];
-  return last?.at ?? chat.createdAt;
-}
-
-function chatLabel(chat: ExportedChat): string {
-  if (chat.title.trim()) return chat.title;
-  const firstUser = chat.messages.find((m) => m.role === "user");
-  if (firstUser) {
-    const clean = firstUser.content.replace(/\s+/g, " ").trim();
-    return clean.length > 50 ? clean.slice(0, 47) + "…" : clean || "Untitled chat";
-  }
-  return "Untitled chat";
-}
-
-function StateBadge({ chat }: { chat: ExportedChat }) {
+function StateBadge({ chat }: { chat: { archived: boolean; deleted: boolean } }) {
   if (chat.deleted) {
     return (
       <StatusBadge variant="error" size="xs">
@@ -142,66 +141,66 @@ function StateBadge({ chat }: { chat: ExportedChat }) {
 }
 
 /**
- * Read-only two-pane reader for an admin to browse another user's chats. All
- * data is already loaded server-side (same path as export); this component only
- * navigates and renders — it has no mutation affordances by design.
+ * Read-only two-pane reader for an admin to browse another user's chats. The
+ * list is paged and searched on the SERVER (`GET /api/admin/users/[id]/chats`
+ * — titles, character names and every message body); a conversation's
+ * messages load only when it is opened. It has no mutation affordances by
+ * design.
  */
 export function AdminChatViewer({
-  chats,
-  modelTimelines = {},
-  openChatId,
+  userRef,
+  first,
+  initial,
 }: {
-  chats: ExportedChat[];
-  /** The account's ADMIN-surface ref (§10 A2), for the links out. */
+  /** The account's ADMIN-surface ref (§10 A2), for the API reads. */
   userRef: string;
-  modelTimelines?: ModelTimeline;
-  /** The conversation the URL names (`/chats/<chatRef>`), read on the SERVER.
-   *  It used to be a client-read `?chat=`; a param that selects a resource is
-   *  identity, so it became a path segment (§11.1) and arrives as a prop. */
-  openChatId?: string;
+  /** Page 0 of the unsearched list, rendered by the server. */
+  first: AdminChatListPage;
+  /** The conversation the URL names (`/chats/<chatRef>`) — else the most
+   *  recent — read on the SERVER so the open chat never costs a client fetch. */
+  initial: AdminChatTranscript | null;
 }) {
-  const sorted = useMemo(
-    () => [...chats].sort((a, b) => lastActivity(b) - lastActivity(a)),
-    [chats]
-  );
-  // Deep-link: /chats/<chatRef> (e.g. from the per-user Activity "Models by chat
-  // session" table) preselects that conversation; otherwise the most recent.
-  const wantedChat = openChatId ?? null;
-  const initialId =
-    wantedChat && sorted.some((c) => c.id === wantedChat) ? wantedChat : sorted[0]?.id ?? "";
-  const [selectedId, setSelectedId] = useState<string>(initialId);
-  // Follow the deep-link if it changes after mount (client nav from the
+  const initialRef = initial?.chat.chatRef ?? null;
+  const [selectedRef, setSelectedRef] = useState<string | null>(initialRef);
+  // Follow the deep link if it changes after mount (client nav from the
   // Activity table). Adjusted during render — the prop→state alternative to a
-  // sync effect — so there's no synchronous setState in an effect.
-  const [prevWanted, setPrevWanted] = useState(wantedChat);
-  if (prevWanted !== wantedChat) {
-    setPrevWanted(wantedChat);
-    if (wantedChat && sorted.some((c) => c.id === wantedChat)) setSelectedId(wantedChat);
+  // sync effect.
+  const [prevInitial, setPrevInitial] = useState(initialRef);
+  if (prevInitial !== initialRef) {
+    setPrevInitial(initialRef);
+    if (initialRef) setSelectedRef(initialRef);
   }
-  const [query, setQuery] = useState("");
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return sorted;
-    return sorted.filter(
-      (c) =>
-        chatLabel(c).toLowerCase().includes(q) ||
-        (c.characterName ?? "").toLowerCase().includes(q) ||
-        c.messages.some((m) => m.content.toLowerCase().includes(q))
-    );
-  }, [sorted, query]);
+  const [q, setQ] = useState("");
+  const query = normalizeQuery(useDebouncedValue(q, SEARCH_DEBOUNCE_MS));
+  // q is part of the KEY: a new search restarts at offset 0, and SWR keys by
+  // URL, so a slow older response can never land over a newer one.
+  const list = usePagedQuery(adminUserChatsApi(userRef, query), AdminChatListPageSchema, {
+    pageSize: LIST_PAGE_SIZE,
+    keyOf: (row) => row.chatRef,
+    // The server's page answers only the unsearched list.
+    first: query === "" ? first : undefined,
+  });
+  // The current search's first page failed: nothing held answers it.
+  const listFailed = !!list.error && (list.rows.length === 0 || list.stale);
 
-  const selected = sorted.find((c) => c.id === selectedId) ?? null;
+  const transcript = useApiQuery(
+    selectedRef ? adminUserChatApi(userRef, selectedRef) : null,
+    AdminChatTranscriptSchema,
+    {
+      fallbackData: initial && initial.chat.chatRef === selectedRef ? initial : undefined,
+      revalidateOnMount: !initial,
+      revalidateOnFocus: false,
+    },
+  );
+  const selected = transcript.data?.chat ?? null;
+  const timeline = transcript.data?.timeline;
 
   // Admin-only model-switch markers: reconstruct which model was active per
   // message from the chat's inference timeline, and find the switch points.
-  const timeline = useMemo(
-    () => (selected ? modelTimelines[selected.id] ?? [] : []),
-    [selected, modelTimelines]
-  );
   const modelInfo = useMemo(
     () =>
-      selected
+      selected && timeline
         ? computeSwitches(selected.messages, timeline)
         : { startModel: null as string | null, switches: [] as Segment[], end: null },
     [selected, timeline]
@@ -221,54 +220,91 @@ export function AdminChatViewer({
         <div className="border-b p-2">
           <input
             type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search chats…"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search titles, characters, messages…"
+            aria-label="Search this user’s chats"
             className="w-full rounded-md border bg-background px-3 py-1.5 text-base sm:text-sm"
           />
         </div>
-        <ul className="max-h-[70vh] divide-y overflow-y-auto">
-          {filtered.map((chat) => {
-            const active = chat.id === selectedId;
-            return (
-              <li key={chat.id}>
-                <button
-                  type="button"
-                  onClick={() => setSelectedId(chat.id)}
-                  className={cn(
-                    "w-full px-3 py-2.5 text-left transition-colors hover:bg-muted/40",
-                    active && "bg-muted/60"
-                  )}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-sm font-medium">{chatLabel(chat)}</span>
-                    <StateBadge chat={chat} />
-                  </div>
-                  <div className="mt-0.5 flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                    <span className="truncate">{chat.characterName ?? chat.characterId}</span>
-                    <span className="shrink-0">{chat.messageCount} msg</span>
-                  </div>
-                  <div className="text-[11px] text-muted-foreground/70">
-                    {fmtDateTime(lastActivity(chat))}
-                  </div>
-                </button>
-              </li>
-            );
-          })}
-          {filtered.length === 0 && (
-            <li className="px-3 py-6 text-center text-xs text-muted-foreground">No matches.</li>
+        <div className="ph-no-capture max-h-[70vh] overflow-y-auto">
+          {listFailed ? (
+            // A failed page is its own state (rule 13), never "No matches.".
+            <div role="alert" className="flex flex-col items-center gap-2 px-3 py-6 text-center text-xs text-muted-foreground">
+              <p>Couldn’t load the chats.</p>
+              <Button type="button" variant="outline" size="sm" onClick={list.refresh}>
+                Try again
+              </Button>
+            </div>
+          ) : list.isLoading ? (
+            <p className="px-3 py-6 text-center text-xs text-muted-foreground">Loading…</p>
+          ) : list.rows.length === 0 ? (
+            <p className="px-3 py-6 text-center text-xs text-muted-foreground">No matches.</p>
+          ) : (
+            <ul className="divide-y">
+              {list.rows.map((chat) => {
+                const active = chat.chatRef === selectedRef;
+                return (
+                  <li key={chat.chatRef}>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedRef(chat.chatRef)}
+                      aria-current={active ? "true" : undefined}
+                      className={cn(
+                        "w-full px-3 py-2.5 text-left transition-colors hover:bg-muted/40",
+                        active && "bg-muted/60"
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-sm font-medium">{chat.title}</span>
+                        <StateBadge chat={chat} />
+                      </div>
+                      <div className="mt-0.5 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                        <span className="truncate">{chat.characterName ?? chat.characterId}</span>
+                        <span className="shrink-0">{chat.messageCount} msg</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground/70">
+                        <span className="shrink-0">{fmtDateTime(chat.lastActivityAt)}</span>
+                        {chat.modelSummary.length > 0 && (
+                          <span className="truncate">{chat.modelSummary.join(" → ")}</span>
+                        )}
+                      </div>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
           )}
-        </ul>
+          {listFailed ? null : (
+            <div className="px-3 pb-4">
+              <ShowMore
+                shown={list.rows.length}
+                total={list.total}
+                onMore={list.more}
+                loading={list.loadingMore}
+                failed={!!list.error}
+              />
+            </div>
+          )}
+        </div>
       </aside>
 
       {/* Conversation */}
-      <section className="rounded-xl border">
-        {selected ? (
+      <section className="ph-no-capture rounded-xl border">
+        {transcript.error ? (
+          // Inline, with the retry — a failed read must not look like "No messages".
+          <div role="alert" className="flex flex-col items-center gap-3 p-8 text-center text-sm text-muted-foreground">
+            <p>Couldn’t load this chat.</p>
+            <Button type="button" variant="outline" size="sm" onClick={() => void transcript.mutate()}>
+              Try again
+            </Button>
+          </div>
+        ) : selected ? (
           <>
             <header className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <h2 className="truncate text-base font-semibold">{chatLabel(selected)}</h2>
+                  <h2 className="truncate text-base font-semibold">{selected.title}</h2>
                   <StateBadge chat={selected} />
                 </div>
                 <p className="text-xs text-muted-foreground">
@@ -346,6 +382,8 @@ export function AdminChatViewer({
               )}
             </div>
           </>
+        ) : transcript.isLoading ? (
+          <p className="p-8 text-center text-sm text-muted-foreground">Loading…</p>
         ) : (
           <p className="p-8 text-center text-sm text-muted-foreground">Select a chat to read it.</p>
         )}

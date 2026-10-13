@@ -18,6 +18,7 @@
     "test:discover-search": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/discover-search-tests.ts",
     "test:studio-community-search": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/studio-community-search-tests.ts",
     "test:admin-user-search": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/admin-user-search-tests.ts",
+    "test:admin-chat-list": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/admin-chat-list-tests.ts",
     "test:lorebooks": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/lorebook-tests.ts",
     "test:lorebook-matching": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/lorebook-matching-tests.ts",
     "test:legal-hold": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/legal-hold-tests.ts",

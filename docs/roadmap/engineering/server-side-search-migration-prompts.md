@@ -991,7 +991,9 @@ above passed on a clean checkout and the branch is pushed.
 ## Prompt 6 — Admin chat viewer: search and order in SQL instead of shipping transcripts
 
 **Model:** Claude Sonnet 5.5 · **Effort:** medium
-**Status:** not started
+**Status:** done (2026-10-12, merged to `main` and pushed, owner call). Every
+DB, HTTP, static and browser check below green on the working tree; not
+re-run from a clean checkout; `test:visual` not run (see Leftovers).
 
 ```text
 You are working in the Char repository (Next.js App Router, Postgres via
@@ -1077,8 +1079,52 @@ docs/roadmap/engineering/server-side-search-migration-prompts.md: fill
 above passed on a clean checkout and the branch is pushed.
 ```
 
-**Leftovers:**
-- _(agent fills in)_
+**Leftovers (2026-10-12, branch `feat/admin-chat-list-server`):**
+- **Scope grew by one surface, on purpose.** The user detail page
+  (`/admin/users/[userId]`, Chats tab) mounted the SAME viewer with the SAME
+  full export + `chatModelTimelines(uuid)`; it now renders page 0 + the most
+  recent transcript like the chats page. `buildUserChatExport` is still the
+  export route's only caller and is unchanged apart from its name lookup moving
+  into the shared `pinnedCharacterName` (test:chat-export 22/22).
+- **No trigram GIN — decided, not skipped.** `npm run db:explain -- --table
+  chat_message --rows 2000000 --sql "SELECT 1 FROM {{t}} m WHERE m.chat_id =
+  'chat_id12345' AND m.content ILIKE '%lighthouse%' LIMIT 1"` → Index Scan on
+  `chat_message_chat_idx`, 0.06 ms. The EXISTS is correlated per chat and the
+  outer predicate is `chat.user_id = target` (`chat_user_idx`), so a search
+  reads ONE user's messages, never the table. Its cost is O(that user's
+  messages): a user with ~10⁵ messages is a full read of those per keystroke
+  (debounced 300 ms, admin-only). A GIN on all of `chat_message.content` would
+  tax every chat write for that; add it when an admin search is measured slow.
+  The synthetic clone has one message per chat, so the plan proves the index
+  shape, not a heavy user's timing.
+- **Name source:** the list reads the PINNED card's `card->>'name'` in SQL; the
+  transcript and export read it through `getCharacterSnapshot` (the parsed
+  card). Equal for every card the suite builds; a legacy V2 card with no
+  root-level `name` would show the card id in the list row but the name in the
+  open transcript.
+- **Audit breadcrumb:** the page emitted none; the export logs `console.info`.
+  Every transcript read (route AND server preload) now logs `[admin] chat read
+  — admin= target= chat=` from `loadAdminChatTranscript`. List/search reads are
+  not logged. Still not a durable `admin_access_log` row (legal A4 / L4).
+- **Deep links are `/chats/<chatRef>` path segments** (§11.1), not `?chatId=`
+  as this prompt says; they keep working cold, and an unknown ref falls back
+  to the most recent chat as before.
+- **Not done:** `test:visual` (the admin chat pages are crawl rows; the Mac
+  can't regenerate the x86 baselines — same waiver as Prompts 1–5, not asked
+  for here); no list-endpoint failure was forced in the browser (only the
+  transcript one; the list error branch mirrors /chats').
+- **Verified:** `test:admin-chat-list` 48/48 (deep message-200 match on page
+  2, per-term places, total, ties, `%`/`_`, archived + deleted flagged,
+  transcript = export + `chatModelTimelines` with a snapshot fixture, cross-user
+  list + 404, 401/403/2FA/404/400 over HTTP, page HTML has page 0 and no
+  unopened bodies, deep link preloads); `test:chat-export` 22, `test:chat-list-paging`
+  45 (its predicates were shared out), `test:analytics` 74, `test:2fa` 47,
+  `test:route-guard` 190, `test:guards`, `test:community-urls`, `typecheck`,
+  `lint`, `test:db-residue`. `/browse` on an own `next dev` as a 2FA admin
+  against a seeded 120-chat user: body-only phrase found chat #90 (page 2),
+  opened it, cold deep link opened it, a 500 on the transcript route showed
+  "Couldn’t load this chat" + Try again and the retry loaded it, Show more →
+  96 of 120, no console errors. Seed rows wiped afterwards.
 
 ---
 

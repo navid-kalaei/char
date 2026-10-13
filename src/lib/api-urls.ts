@@ -571,6 +571,19 @@ export function adminUserPaymentsApi(userRef: string): string {
   return `${adminUserApi(userRef)}/payments`;
 }
 
+/** One page of that account's chats for the admin viewer (`?q=`, `?offset=`),
+ *  searched over every chat and message body in SQL. */
+export function adminUserChatsApi(userRef: string, q = ""): string {
+  const base = `${adminUserApi(userRef)}/chats`;
+  return q ? `${base}?q=${encodeURIComponent(q)}` : base;
+}
+
+/** ONE of that account's chats, with its messages + model timeline. A chat ref
+ *  is never `export`, so the static sibling below cannot shadow it. */
+export function adminUserChatApi(userRef: string, chatRef: string): string {
+  return `${adminUserApi(userRef)}/chats/${encodeURIComponent(chatRef)}`;
+}
+
 /** Export that account's chats — same graduation as the ledger above. */
 export function adminChatsExportApi(userRef: string): string {
   return `${adminUserApi(userRef)}/chats/export`;

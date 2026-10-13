@@ -5,7 +5,7 @@
 // rows fall back to the id. Everything is admin-only (callers are gated) and
 // read-only.
 
-import { and, asc, eq, isNotNull, sql, type SQL, gt } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, sql, type SQL, gt } from "drizzle-orm";
 import { chat as chatTable, db, usageEvent } from "@/db/index";
 import { asNumOr0 as num, asNumOrNull, asStrArray, reqNum } from "@/db/coerce";
 import {
@@ -828,7 +828,10 @@ export type ModelTimeline = Record<string, { model: string; atMs: number }[]>;
  *  path — the alternative is a uuid→ref translation the compiler cannot check,
  *  because both are `string`. The inner join also drops usage rows whose chat
  *  is gone, which had no timeline to show anyway. */
-export async function chatModelTimelines(userId: string): Promise<ModelTimeline> {
+export async function chatModelTimelines(userId: string, chatIds?: string[]): Promise<ModelTimeline> {
+  // `chatIds` (uuids) narrows it to the chats a page shows — the admin chat
+  // viewer reads one page / one transcript, never the whole history.
+  if (chatIds?.length === 0) return {};
   const rows = await db
     .select({
       chatRef: chatTable.shortId,
@@ -840,6 +843,7 @@ export async function chatModelTimelines(userId: string): Promise<ModelTimeline>
     .where(
       and(
         eq(usageEvent.userId, userId),
+        chatIds ? inArray(usageEvent.chatId, chatIds) : undefined,
         isNotNull(usageEvent.model),
         eq(usageEvent.kind, USAGE_KIND_CHAT),
         // An EMPTY turn (2026-09-06: recorded so the host-health sweep can blame

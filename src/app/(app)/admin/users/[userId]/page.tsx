@@ -7,8 +7,8 @@ import { eq } from "drizzle-orm";
 import { requireAdmin } from "@/lib/auth/current-user";
 import { db } from "@/db/index";
 import { user, session } from "@/db/schema/auth";
-import { buildUserChatExport, type ExportedUser } from "@/lib/chat/chat-export";
-import { chatModelTimelines } from "@/lib/analytics/admin-analytics";
+import { listUserChatsForAdmin, loadAdminChatTranscript } from "@/lib/chat/admin-chat-list";
+import { LIST_PAGE_SIZE } from "@/lib/list-page";
 import { ageFromBirthdate, genderLabel } from "@/lib/auth/demographics";
 import { ONLINE_WINDOW_MS } from "@/lib/auth/presence";
 import { buttonVariants } from "@/components/ui/button";
@@ -213,12 +213,13 @@ export default async function AdminUserPage(props: { params: Promise<{ userId: s
   const { row: user, uuid } = found;
   const session = await fetchSession(uuid);
 
-  const target: ExportedUser = { id: uuid, email: user.email, name: user.name };
-  const [doc, modelTimelines, holdRows] = await Promise.all([
-    buildUserChatExport(target, { id: adminId, email: null, name: null }, new Date().toISOString()),
-    chatModelTimelines(uuid),
+  // The Chats tab: page 0 + the most recent transcript; the rest loads on demand.
+  const [chats, holdRows] = await Promise.all([
+    listUserChatsForAdmin(uuid, { q: "", offset: 0, limit: LIST_PAGE_SIZE }),
     listHoldsForUser(uuid),
   ]);
+  const mostRecent = chats.items[0]?.chatRef;
+  const initialChat = mostRecent ? await loadAdminChatTranscript(adminId, uuid, mostRecent) : null;
   const holdNow = nowMs();
   const holds: HoldView[] = holdRows.map((h) => ({
     id: h.id,
@@ -253,7 +254,7 @@ export default async function AdminUserPage(props: { params: Promise<{ userId: s
         <Field label="Joined (UTC)">{fmtDate(user.createdAt)}</Field>
         <Field label="Age">{age != null ? `${age}` : "Not provided"}</Field>
         <Field label="Gender">{gender ?? "Not provided"}</Field>
-        <Field label="Chats">{doc.chatCount}</Field>
+        <Field label="Chats">{chats.total}</Field>
         <Field label="Tokens sent">{Number(user.tokensSent).toLocaleString()}</Field>
         <Field label="Tokens received">{Number(user.tokensReceived).toLocaleString()}</Field>
       </dl>
@@ -308,16 +309,16 @@ export default async function AdminUserPage(props: { params: Promise<{ userId: s
   );
 
   const chatsTab =
-    doc.chatCount === 0 ? (
+    chats.total === 0 ? (
       <p className="rounded-xl border bg-muted/20 px-4 py-10 text-center text-sm text-muted-foreground">
         This user has no chats.
       </p>
     ) : (
-      <AdminChatViewer chats={doc.chats} userRef={user.id} modelTimelines={modelTimelines} />
+      <AdminChatViewer userRef={user.id} first={chats} initial={initialChat} />
     );
 
   const tabs: DetailTab[] = [
-    { key: "chats", label: `Chats (${doc.chatCount})`, content: chatsTab },
+    { key: "chats", label: `Chats (${chats.total})`, content: chatsTab },
     {
       key: "activity",
       label: "Activity",
