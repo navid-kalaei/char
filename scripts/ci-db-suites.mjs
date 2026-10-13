@@ -30,6 +30,10 @@ const SUITES = [
   // The admin billing picker searches every user in SQL (not a 500-row
   // prefetch): beyond-500th, literal %/_, cap, no uuid, 401/403/2FA over HTTP.
   ["test:admin-user-search", {}],
+  // The admin chat viewer pages + searches a user's chats (every message body)
+  // in SQL and opens ONE transcript on demand: deep body match, ties, literal
+  // %/_, transcript = the export's, isolation, 401/403/2FA/404 over HTTP.
+  ["test:admin-chat-list", {}],
   // Discover search + tag filter in SQL over the live catalog: deep-page hit,
   // q+tag+every sort, liveness per removal kind, @handle after a claim, and
   // the public HTTP half (logged-out 200, saved/resume only signed in).
