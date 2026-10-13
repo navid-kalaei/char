@@ -126,12 +126,16 @@ catalog:
           model: deepseek/deepseek-v4-pro-0813
           priority: 1
           # 2026-10-08 NSFW host allowlist (provider-selection.md §6): ToS-OK, non-CN/SG, adult replay clean.
+          # 2026-10-12 owner decision: sail-research back FIRST (best quality in the 10-08 replay).
+          # Its ToS RISK (vague "obscene" clause, stores responses) is accepted; fallbacks stay ToS-OK.
           # Evidence + per-host numbers: docs/archive/benchmarks/nsfw-host-audit-2026-10-08.md
           providerPrefs:
             order:
+                - sail-research/fp4
                 - wafer
                 - coreweave/fp8
             only:
+                - sail-research
                 - wafer
                 - coreweave
                 - parasail
@@ -894,6 +898,6 @@ sops:
             -----END AGE ENCRYPTED FILE-----
           recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
     encrypted_regex: ^credentials$
-    lastmodified: "2026-10-09T06:05:02Z"
-    mac: ENC[AES256_GCM,data:BWj2tKwtgRUL6ONzHl7GKDtyqFFRHGgvNxJEcdIEGpGUd4HCtZgwO4nOKQd+1ldY96rqNZHfOK7KroJIRJVgW8FjwjarzVDcIQT3Jp7DeOutpMGWx548qFsr57wKGvXnogrCrBDNAoswaQ24H1xxeZz0Oj7Bp+Pe+/2IND+uNE0=,iv:4UFEUwXj6sbNPC01by6aYmgLLFgynFP97CPt0/Jhdu8=,tag:RHyAivYTd0HJeu63YflFtw==,type:str]
+    lastmodified: "2026-10-13T05:33:03Z"
+    mac: ENC[AES256_GCM,data:OinpRHPLKKVz3SqnD5duIA4U5QNVWtiGeJbxyDqC9DiqxjMBNm7TbEQIRvmecA/3uO4iNpyCwwTLNi9gVu/h7PXNNgUvYv/ckqYdHpAX7ryLYV1tzaHlH+Bl0pSVT9BshOsUfWEd630NyJ2k2WWROR9mv66fpwUQx4jSotk2ZgE=,iv:dK4G59WEJu3TtbNGLuPpRNm5Z0h+xdE1BdY463jhh7E=,tag:LbPItDbrcDtDEo1MHcrfXw==,type:str]
     version: 3.13.3
