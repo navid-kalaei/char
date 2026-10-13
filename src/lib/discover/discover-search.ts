@@ -19,6 +19,11 @@
 // `discover_ranking` rows the page's own cached getters write
 // (discover-ranking-store.ts). Every ORDER BY ends in the public id, so offset
 // paging is stable through a tie.
+//
+// The studio's community browse runs the same core (`studio-community.ts`,
+// Prompt 4) narrowed by `imagesAllowed` (the creator opt-in) and, for its Mine
+// chip, `ownerUserId` — both part of the one predicate the page and the count
+// share.
 
 import {
   and,
@@ -35,6 +40,7 @@ import {
   type SQL,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { z } from "zod";
 import {
   characterArchive,
   characterCard,
@@ -94,6 +100,11 @@ export interface DiscoverSearchArgs {
   sort: SortKey;
   offset: number;
   limit: number;
+  /** Only characters whose creator opted into image generation (the studio's
+   *  community browse — `allow_image_generation`, studio slice 4). */
+  imagesAllowed?: true;
+  /** Only characters this user published (the studio's "Mine" chip). */
+  ownerUserId?: string;
 }
 
 const pc = publishedCharacter;
@@ -247,16 +258,27 @@ function viewerLastUsed(userId: string) {
     .as("mine");
 }
 
+/** Which rows a search ranges over before any tag or term: live, narrowed to
+ *  the creator opt-in and/or one publisher when asked. */
+function scope({ imagesAllowed, ownerUserId }: Pick<DiscoverSearchArgs, "imagesAllowed" | "ownerUserId">) {
+  return and(
+    liveOnly(),
+    imagesAllowed ? eq(pc.allowImageGeneration, true) : undefined,
+    ownerUserId === undefined ? undefined : eq(pc.sourceUserId, ownerUserId),
+  );
+}
+
 /**
  * One page of public ids in the asked order, plus the count over the same
- * predicate. The predicate is live-only ∧ tag ∧ every term; the order is the
- * sort's own keys, then the name, then the id.
+ * predicate. The predicate is live-only (∧ opt-in ∧ publisher, when asked) ∧
+ * tag ∧ every term; the order is the sort's own keys, then the name, then the
+ * id. `limit: 0` is a bare count.
  */
 export async function searchPublicCharacterIds(
-  { terms, tag, sort, offset, limit }: DiscoverSearchArgs,
+  { terms, tag, sort, offset, limit, imagesAllowed, ownerUserId }: DiscoverSearchArgs,
   viewerId: string | null,
 ): Promise<{ ids: string[]; total: number }> {
-  const listed = and(liveOnly(), tagPredicate(tag), matchesTerms(terms));
+  const listed = and(scope({ imagesAllowed, ownerUserId }), tagPredicate(tag), matchesTerms(terms));
   // The card join serves the name tie-break and the card-tag predicate; a
   // catalog row whose card is gone would not render anyway (the page skips it).
   const base = () =>
@@ -346,6 +368,31 @@ export async function searchPublicCharacterIds(
     db.select({ n: count() }).from(pc).innerJoin(cc, eq(cc.cardId, pc.cardId)).where(listed),
   ]);
   return { ids: page.map((r) => r.id), total: totals[0]?.n ?? 0 };
+}
+
+const tagListSchema = z.array(z.string());
+
+/**
+ * The tags (`cardTags`, what a card shows) of the top `limit` characters by
+ * lifetime popularity under `scope` — a bounded, top-ranked slice for a tag
+ * chip row to count over (the studio's community modal), never one page of a
+ * search. The id breaks popularity ties so the slice is deterministic.
+ */
+export async function topRankedCardTags(
+  args: Pick<DiscoverSearchArgs, "imagesAllowed" | "ownerUserId">,
+  limit: number,
+): Promise<string[][]> {
+  const popularity = alias(discoverRanking, "popularity");
+  const rows = await db
+    .select({ tags: sql<unknown>`${cardTags}` })
+    .from(pc)
+    .innerJoin(cc, eq(cc.cardId, pc.cardId))
+    .leftJoin(popularity, and(eq(popularity.kind, RANKING_POPULARITY), eq(popularity.publicId, pc.publicId)))
+    .where(scope(args))
+    .orderBy(sql`coalesce(${popularity.score}, 0) desc`, asc(pc.publicId))
+    .limit(limit);
+  // Stored jsonb (rule 4): a malformed tag list counts as none.
+  return rows.map((r) => tagListSchema.safeParse(r.tags).data ?? []);
 }
 
 /**

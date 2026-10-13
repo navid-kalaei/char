@@ -4,7 +4,6 @@
 // precedent — so the client always has a session to post turns at.
 
 import { listCharacters, getCharacterById } from "@/lib/characters/characters";
-import { listGenerableCharacters } from "@/lib/characters/public-library";
 import { characterSearchText } from "@/lib/characters/search-text";
 import { getResumeInfoMap } from "@/lib/chat/chats";
 import { ensureStudioFreeGrant } from "@/lib/billing/promo/studio-free-grant";
@@ -16,6 +15,7 @@ import { listUserImages } from "@/lib/images/library";
 import { readSettings } from "@/lib/settings/settings";
 import { MS_PER_DAY, displayNowMs } from "@/lib/now";
 import { SUGGESTION_CHIP_COUNT, sampleSuggestionChips, seededRandom } from "@/lib/studio/suggestion-chips";
+import { STUDIO_COMMUNITY_HOME_ROWS, studioCommunityPage } from "@/lib/studio/studio-community";
 import {
   createStudioSession,
   getActiveStudioSession,
@@ -33,7 +33,7 @@ import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import type { GeneratedImageView, PublicImageModel } from "@/lib/validators";
 import type {
   StudioCharacterSummary,
-  StudioCommunityCharacter,
+  StudioCommunityList,
   StudioPickerCharacter,
   StudioSessionListItem,
   StudioSessionWire,
@@ -48,11 +48,11 @@ export interface StudioRoomData {
   turns: StudioTurnWire[];
   sessions: StudioSessionListItem[];
   pickerCharacters: StudioPickerCharacter[];
-  /** Generable community characters (slice 4). Rule 13 discriminant: `null` =
-   *  the read FAILED (the browse modal says so), `[]` = genuinely none opted
-   *  in — a shelf/section that hides is honest only for the latter. Never let
-   *  this optional shelf take the room down. */
-  communityCharacters: StudioCommunityCharacter[] | null;
+  /** The first generable community characters (slice 4) and how many there
+   *  are. Rule 13 discriminant: `null` = the read FAILED, `total: 0` =
+   *  genuinely none opted in — a section that hides is honest only for the
+   *  latter. Never let this optional shelf take the room down. */
+  communityCharacters: StudioCommunityList | null;
   models: PublicImageModel[];
   quality: "standard" | "ultra";
   imagesPerTurn: number;
@@ -104,13 +104,22 @@ async function imageCountMap(userId: string): Promise<Map<string, number>> {
   return new Map(rows.map((r) => [r.ref, Number(r.n)]));
 }
 
-/** The community browse set, failure-isolated (rule 13): a broken catalog read
- *  reports and returns null — it must never 500 the studio itself. */
-export async function loadCommunityCharacters(
-  userId: string,
-): Promise<StudioCommunityCharacter[] | null> {
+/** The first `STUDIO_COMMUNITY_HOME_ROWS` opted-in community characters by the
+ *  ranking every community list leads with, plus the size of the whole set —
+ *  never the set itself, which grows with the platform (anything past these
+ *  rows is a `GET /api/studio/community` request). Failure-isolated (rule 13):
+ *  a broken catalog read reports and returns null — it must never 500 the
+ *  studio itself. */
+export async function loadCommunityCharacters(userId: string): Promise<StudioCommunityList | null> {
   try {
-    return await listGenerableCharacters(userId);
+    const { items, total } = await studioCommunityPage(userId, {
+      terms: [],
+      chip: "all",
+      sort: "popular",
+      offset: 0,
+      limit: STUDIO_COMMUNITY_HOME_ROWS,
+    });
+    return { items, total };
   } catch (err) {
     reportError("studio.community.list", err, { userId });
     return null;

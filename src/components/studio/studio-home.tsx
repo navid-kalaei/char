@@ -17,8 +17,9 @@ import { ArrowRight, Plus } from "lucide-react";
 import { IDEA_NEW_PATH, MY_IMAGES_PATH, myImageUrl, studioUrl } from "@/lib/app-urls";
 import { withParam } from "@/lib/url-params";
 import { formatRelativeTime } from "@/lib/relative-time";
-import { hasTagKey } from "@/lib/community/tags";
-import { tagKey } from "@/lib/community/types";
+import { studioCommunityApi } from "@/lib/api-urls";
+import { usePagedQuery } from "@/lib/hooks/use-paged-query";
+import { LIST_PAGE_SIZE } from "@/lib/list-page";
 import { useCloneAndGo } from "@/components/studio/studio-community-browse";
 import { StudioFinder, useStudioFinder } from "@/components/studio/studio-finder";
 import {
@@ -27,10 +28,11 @@ import {
   sortByStudioRecency,
 } from "@/components/studio/studio-finder-rows";
 import { StudioTile } from "@/components/studio/studio-tile";
-import { cn } from "@/lib/utils";
-import type {
-  StudioCommunityCharacter,
-  StudioPickerCharacter,
+import { assertNever, cn } from "@/lib/utils";
+import {
+  StudioCommunityPageSchema,
+  type StudioCommunityList,
+  type StudioPickerCharacter,
 } from "@/lib/studio/studio-schema";
 import type { GeneratedImageView } from "@/lib/validators";
 
@@ -51,9 +53,11 @@ const COMMUNITY_CHIPS_MIN = 6;
 // 10px mono microtype read as "off" next to every other surface.
 const SECTION_LABEL = "text-xs font-semibold uppercase tracking-wide text-muted-foreground";
 
-/** The community filter chips, exactly as designed. Popular keeps the server
- *  rank; Trending re-sorts by the chats signal (an explicit user-chosen sort,
- *  not a surface disagreeing with the rank); the rest are tag filters. */
+/** The community filter chips, exactly as designed. Popular is the rows the
+ *  page rendered with (the server rank); Trending asks the server for the
+ *  chats order (an explicit user-chosen sort, not a surface disagreeing with
+ *  the rank); the rest are tag filters — both over the WHOLE opted-in set,
+ *  never over the rows this page holds. */
 const COMMUNITY_CHIPS = [
   { key: "popular", label: "Popular" },
   { key: "trending", label: "Trending" },
@@ -62,6 +66,21 @@ const COMMUNITY_CHIPS = [
 ] as const;
 type CommunityChip = (typeof COMMUNITY_CHIPS)[number]["key"];
 
+/** The community list a chip shows; null = the rows the page rendered with. */
+function communityChipUrl(chip: CommunityChip): string | null {
+  switch (chip) {
+    case "popular":
+      return null;
+    case "trending":
+      return studioCommunityApi({ q: "", chip: "all", sort: "chats" });
+    case "fantasy":
+    case "anime":
+      return studioCommunityApi({ q: "", chip: `tag:${chip}` });
+    default:
+      return assertNever(chip);
+  }
+}
+
 export function StudioHome({
   characters,
   community,
@@ -69,7 +88,9 @@ export function StudioHome({
   starters,
 }: {
   characters: StudioPickerCharacter[];
-  community: StudioCommunityCharacter[] | null;
+  /** The first opted-in community rows by the server rank + how many exist
+   *  (rule 13: null = the read failed). */
+  community: StudioCommunityList | null;
   /** The viewer's newest images (rule 13 discriminant): `null` = the read
    *  failed and the section says so; `[]` = nothing yet and it hides. */
   recent: GeneratedImageView[] | null;
@@ -91,18 +112,19 @@ export function StudioHome({
   // so the label names it and a tap lands where "Continue" would.
   const top = ordered[0];
 
-  const communityItems = community ?? [];
+  const communityTotal = community?.total ?? 0;
+  const chipUrl = communityChipUrl(chip);
+  const chipped = usePagedQuery(chipUrl, StudioCommunityPageSchema, {
+    pageSize: LIST_PAGE_SIZE,
+    keyOf: (row) => row.publicId,
+  });
+  // A failed chip is its own state with a retry (rule 13), never "No matches".
+  const chipFailed =
+    chipUrl !== null && chipped.error !== undefined && (chipped.stale || chipped.rows.length === 0);
+  // Until a chip's first page lands, the grid keeps what it showed.
+  const chipPending = chipUrl !== null && chipped.isLoading;
   const shownCommunity =
-    chip === "trending"
-      ? [...communityItems].sort(
-          (a, b) =>
-            b.chatStarted - a.chatStarted ||
-            b.popularity - a.popularity ||
-            a.name.localeCompare(b.name),
-        )
-      : chip === "popular"
-        ? communityItems
-        : communityItems.filter((c) => hasTagKey(c, tagKey(chip)));
+    chipUrl === null || chipPending ? (community?.items ?? []) : chipped.rows;
 
   return (
     <main className="mx-auto w-full max-w-4xl px-6 pb-16 pt-12">
@@ -222,11 +244,11 @@ export function StudioHome({
       {/* From the community — generable characters only; hides below the
           minimum (launch-empty reality; a failed read hides too — the finder's
           list is where failure explains itself). */}
-      {communityItems.length >= COMMUNITY_SECTION_MIN ? (
+      {communityTotal >= COMMUNITY_SECTION_MIN ? (
         <section className="mt-10">
           <div className="flex flex-wrap items-center gap-1.5">
             <h2 className={cn(SECTION_LABEL, "mr-2 flex-none")}>From the community</h2>
-            {communityItems.length >= COMMUNITY_CHIPS_MIN ? (
+            {communityTotal >= COMMUNITY_CHIPS_MIN ? (
               <div className="flex flex-wrap gap-1.5 sm:ml-auto">
                 {COMMUNITY_CHIPS.map((c) => (
                   <button
@@ -252,12 +274,29 @@ export function StudioHome({
               {error}
             </p>
           ) : null}
-          {shownCommunity.length === 0 ? (
+          {chipFailed ? (
+            <p role="alert" className="mt-3 text-sm text-destructive">
+              Couldn’t load these characters.{" "}
+              <button
+                type="button"
+                onClick={chipped.refresh}
+                className="underline underline-offset-2"
+              >
+                Try again
+              </button>
+            </p>
+          ) : shownCommunity.length === 0 ? (
             <p className="mt-3 text-xs text-muted-foreground">No matches.</p>
           ) : (
             // Two per row on a phone, like the cast grid above (M-8): three
             // cut names to ~65px at 320.
-            <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
+            <div
+              aria-busy={chipPending || undefined}
+              className={cn(
+                "mt-3 grid grid-cols-2 gap-3 transition-opacity sm:grid-cols-4 lg:grid-cols-6",
+                chipPending && "opacity-60",
+              )}
+            >
               {shownCommunity.slice(0, GRID_CAP).map((c) => (
                 <StudioTile
                   key={c.publicId}
@@ -272,7 +311,7 @@ export function StudioHome({
               {/* A door only when there is more behind it: with every card
                   already on the page, "Browse all" opened a modal of the same
                   cards. */}
-              {communityItems.length > GRID_CAP ? (
+              {communityTotal > GRID_CAP ? (
                 <button
                   type="button"
                   onClick={() => finder.openWith("community")}

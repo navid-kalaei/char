@@ -6,6 +6,7 @@
 import { matchesAllTerms, normalizeQuery, searchTerms } from "@/lib/search-terms";
 import type {
   StudioCommunityCharacter,
+  StudioCommunityList,
   StudioPickerCharacter,
 } from "@/lib/studio/studio-schema";
 
@@ -84,15 +85,15 @@ export interface CommunityPickerSection {
 
 /**
  * The picker's FROM THE COMMUNITY section (slice 4). Hidden (`null`) for both
- * a failed load (`community === null`) and launch-empty (`[]`): an inline
+ * a failed load (`community === null`) and launch-empty (no rows): an inline
  * section that can't sell anything shouldn't render, and the browse modal is
- * where empty-vs-failed explains itself (rule 13). Input is pre-ranked
+ * where empty-vs-failed explains itself (rule 13). Input is ranked
  * server-side — rows keep its order, no sorting here.
  */
 export function buildCommunitySection(
-  community: StudioCommunityCharacter[] | null,
+  community: StudioCommunityList | null,
 ): CommunityPickerSection | null {
-  if (!community || community.length === 0) return null;
-  const rows = community.slice(0, SECTION_CAP);
-  return { label: "From the community", rows, more: community.length - rows.length };
+  if (!community || community.items.length === 0) return null;
+  const rows = community.items.slice(0, SECTION_CAP);
+  return { label: "From the community", rows, more: community.total - rows.length };
 }

@@ -377,6 +377,21 @@ export function studioTurnImagesApi(turnRef: string): string {
   return `/api/studio/turns/${encodeURIComponent(turnRef)}/images`;
 }
 
+/** The opted-in community characters, searched and paged in SQL —
+ *  `?q=&chip=&sort=&offset=` (`studio-community.ts`). */
+export const STUDIO_COMMUNITY_API = "/api/studio/community";
+
+/** One community list's URL (page 0; `usePagedQuery` adds the offset). The
+ *  defaults (`all`, `popular`, no query) are left out, so one view is one key. */
+export function studioCommunityApi(view: { q: string; chip: string; sort?: string }): string {
+  const params = new URLSearchParams();
+  if (view.q) params.set("q", view.q);
+  if (view.chip !== "all") params.set("chip", view.chip);
+  if (view.sort !== undefined && view.sort !== "popular") params.set("sort", view.sort);
+  const qs = params.toString();
+  return qs ? `${STUDIO_COMMUNITY_API}?${qs}` : STUDIO_COMMUNITY_API;
+}
+
 // ── images ───────────────────────────────────────────────────────────────────
 
 /** The collection. GET lists ALL of the viewer's images (the §10.2 picker's

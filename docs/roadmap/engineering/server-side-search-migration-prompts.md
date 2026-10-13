@@ -646,7 +646,13 @@ is pushed.
 ## Prompt 4 — Studio "Community characters" modal on the Discover search endpoint
 
 **Model:** Claude Opus 5.5 · **Effort:** high
-**Status:** not started
+**Status:** done (2026-10-12, merged to `main`). Re-verified on a clean
+checkout of the pushed branch (`190baf0f7`): `test:studio-community-search`
+52/52, `test:studio` 210/210, vitest 1928/1928, route-guard, guards,
+typecheck, lint, db-residue all green; `db:explain` at 200k rows: trigram
+Bitmap Index Scan for the opt-in + q page and its count, an Index Scan on
+`published_character_source_idx` for the mine count; `/browse` pass done.
+`test:visual` waived by the owner (see Leftovers).
 
 ```text
 You are working in the Char repository (Next.js App Router, Postgres via
@@ -735,7 +741,87 @@ above passed on a clean checkout and the branch is pushed.
 ```
 
 **Leftovers:**
-- _(agent fills in)_
+- **The prompt's premise about the home was stale.** The studio home has not
+  mounted `StudioCommunityBrowseModal` since 2026-09-16: its ONE search is the
+  hero finder, and "Browse all" opens the finder scoped to Community. Owner
+  call (2026-10-12): keep that design. The finder's community group is now the
+  server search (`GET /api/studio/community?q=`, a "Show more" row, a
+  "Try again" row on a failed first page). "Browse all" still opens the finder,
+  not the modal. The modal (server-paged as specified) is the in-room picker's.
+  The home grid's Trending / Fantasy / Anime chips are server requests too:
+  over 24 preloaded rows they would have searched a sample.
+- **The studio row is not a `Pick` of the Discover search row.** That row is a
+  whole card (gallery frames, byline, story count) and lacks popularity, the
+  ownership bit and the handle the studio shows. What is shared is the search
+  CORE (`searchPublicCharacterIds`), not the card builder. The studio row has
+  ONE declaration (`StudioCommunityCharacterSchema`, zod, `studio-schema.ts`),
+  used by the server builder, the route and the client parser. The old
+  interface and its `searchText` are gone.
+- **The tie-breaks changed slightly.** The Node sort was popularity → chats →
+  name. The rows now use Discover's `popular` sort (popularity → name → public
+  id). Trending uses `chats` (chats → name → id; it was chats → popularity →
+  name).
+- **The unqueried home read scans the live opted-in set.** It has no term to
+  index, and its ORDER BY needs the popularity join plus
+  `lower(card->>'name')` from the card JSON. `db:explain` (200k rows, half live,
+  half of those opted in) uses the partial live index on `published_character`
+  at ~150 ms; most of that is the dev `character_card` join. The total count
+  and the tag sample (top 200 by popularity) cost the same kind of scan. At
+  today's 5 opted-in rows this does not matter; the old code read every card
+  on every studio visit. Upgrade path: a stored name sort key, a materialised
+  studio ranking, or caching the first page.
+- **Facets ride every page 0**, including the finder's and the home chips',
+  which never render them: two extra queries per settled keystroke. Add a
+  `facets` param if that ever shows up in a profile.
+- **Studio tag chips reuse Discover's `tagPredicate`.** A card tag spelled
+  like a curated view ("Trending", "New", "Most loved", …) or a segment title
+  would map to that view. No chip collides today.
+- **Popularity freshness:** `studioCommunityPage` awaits
+  `getCharacterPopularityMap()` before sorting, so a cold replica materialises
+  the ranking first. Prompt 3's note that a replica can lag by up to one
+  `DISCOVER_REVALIDATE_SEC` window still applies.
+- **Not asked for: a rate limit** (bucket `studio_community_search`, 90/min,
+  3000/day per user, fails open). It is the same trigram-scan brake as
+  Discover's.
+- **`test:visual` is not green (waived by the owner 2026-10-12), and the cause
+  predates this branch.** The
+  desktop crawl captures for `/studio` (rich, both sessions, empty) pass 4/4
+  against the committed baselines. The `studio fixture` flow fails at its
+  `home` shot on 17 px: the sidebar wallet reads $21.95 in the baseline, while
+  today's fixture converges to $21.97. An update-mode run showed the
+  `finder-community` and `finder-mine` shots pixel-identical apart from that
+  wallet; the regenerated baselines were reverted, not committed. The other
+  four viewports were not run (x86 baselines, ~55 min full run).
+  Root cause: the converged wallet is the fixed ledger ($21.904) PLUS the
+  studio free grant, whose amount is catalog-derived (standard-tier image
+  price + task headroom, `studio-free-grant.ts`), so any catalog price change
+  moves the balance on every full-shell capture. Fix: pin the converged
+  balance in `seed-visual-fixtures.ts` (offset the top-up by the grant).
+- **No visual capture covers the new states.** The visual fixture has 1
+  opted-in character, so the home grid, its chips and the modal never render
+  in the visual crawl. No flow spec covers the modal's failed/loading states,
+  the finder's retry row or a failed home chip. Unit tests
+  (`studio-finder*.test`, `studio-home.test.tsx`) and the `/browse` pass cover
+  them.
+- **The own-library search still reads the client `searchText`**
+  (`loadPickerCharacters`, the finder's "My characters" group, the in-room
+  picker): Prompt 5.
+- **One `test:studio` check depends on the catalog size.** Its `/studio` HTML
+  check needs fewer than 24 higher-ranked opted-in rows in the database (true
+  for dev and for CI's empty DB). The SQL itself is covered by
+  `test:studio-community-search`.
+- **`/browse` pass (own server :3030, 36 opted-in after seeding 28 + 3, all
+  cleaned up):**
+  - The finder found "Probe Char 28", which was past both the 11-card grid
+    and the 24 preloaded rows. Picking it cloned it and landed in a studio
+    session.
+  - In the room's modal, "probe" (31) then Mine narrowed to 3, with the query
+    kept.
+  - A forced 500 on the endpoint showed "Couldn't load community characters"
+    + Try again, and the retry recovered.
+  - A failed home Anime chip showed its alert + Try again and recovered. The
+    Fantasy chip showed only the fantasy-tagged rows.
+  - No JS errors. The 404s were the seeded cards' missing avatars.
 
 ---
 

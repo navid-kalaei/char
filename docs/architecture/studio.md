@@ -128,12 +128,13 @@ fresh session): [`feature-prompts.md`](../archive/studio/feature-prompts.md).
    absent, and a same-bytes republish with a differing flag is a successful
    flag-only flip (handled in `publishCharacter`'s short-circuit — no version
    row, no §10.1 re-screen, NOT a 409 `no_changes`).
-   Browse surfaces: `listGenerableCharacters()` (`characters/public-library.ts`,
+   Browse surfaces: `studioCommunityPage()` (`studio/studio-community.ts`,
    deliberately UNCACHED — liveness+flag live in the query, never a cached
-   post-filter) → `StudioCommunityCharacter` props → the picker's FROM THE
-   COMMUNITY section + browse modal (`studio-community-browse.tsx`) + the
-   studio-home community grid (`studio-home.tsx`, hi-fi v3 §04 — hides when
-   empty, the launch-empty reality; cards carry `@creatorHandle · popularity`).
+   post-filter; since 2026-10-12 on Discover's search core, see below) →
+   `StudioCommunityCharacter` rows → the picker's FROM THE COMMUNITY section
+   + browse modal (`studio-community-browse.tsx`) + the studio-home finder and
+   community grid (`studio-home.tsx`, hi-fi v3 §04 — hides when empty, the
+   launch-empty reality; cards carry `@creatorHandle · popularity`).
    Picking one
    SILENTLY CLONES via the existing `POST /api/characters/[id]/clone`
    (idempotent; the flag gates DISCOVERY, not cloneability) and lands on
@@ -221,7 +222,7 @@ fresh session): [`feature-prompts.md`](../archive/studio/feature-prompts.md).
      the community grid (42px avatars, `@creatorHandle · likes`,
      Popular/Trending/Fantasy/Anime chips, last cell "browse all →" → the
      existing browse modal). `creatorHandle` is resolved in
-     `listGenerableCharacters` (one batched `user.handle` read);
+     `studioCommunityPage` (one batched `user.handle` read per page);
      `StudioCommunityShelf` was deleted.
      **2026-09-15:** the row's meta line and section labels moved from the
      mockup's 10px mono onto the app sans scale (`text-xs`), and the separate
@@ -284,8 +285,10 @@ fresh session): [`feature-prompts.md`](../archive/studio/feature-prompts.md).
      `characterSearchFields` as `/characters` and Discover — name,
      description, personality, scenario, hook, tags, kinks/turn-ons/turn-offs;
      community rows add the creator's `@handle`) in `loadPickerCharacters` /
-     `listGenerableCharacters`. The client matches it with
-     `searchTerms` + `matchesAllTerms` (every word, any field, any order).
+     the publish core (`published_character.search_text`). The own-library
+     rows are matched on the client with `searchTerms` + `matchesAllTerms`
+     (every word, any field, any order); the community rows have been matched
+     in SQL since 2026-10-12 (next entry) and ship no `searchText`.
      Greetings, example dialogue, system prompt and creator notes never ship.
      `{{char}}`/`{{user}}` are NOT templated here (unlike Discover).
      Both modals, the cast row
@@ -293,6 +296,34 @@ fresh session): [`feature-prompts.md`](../archive/studio/feature-prompts.md).
      circle avatar · name · meta) — a "view all" is the row it expands,
      continued, never a second shape (the community modal used to switch to
      portrait cards).
+     **2026-10-12 — the community browse is a server request** (server-side-
+     search migration, Prompt 4). The opted-in set grows with the platform, so
+     no page loads it whole any more. `studioCommunityPage()` runs
+     `searchPublicCharacterIds` (Discover's core, `discover-search.ts`) with
+     `imagesAllowed: true` (and `ownerUserId` for the Mine chip): q + chip +
+     page are ONE request, the count runs over the same predicate, the order is
+     Discover's `popular` sort (`chats` for the home's Trending chip) ending in
+     the public id. `GET /api/studio/community?q=&chip=all|mine|tag:<tagKey>&
+     sort=&offset=` (`withUser`, zod, `LIST_PAGE_SIZE`, rate bucket
+     `studio_community_search`) serves it; page 0 also carries `mineCount`
+     (a server count, independent of q/chip) and the popular tags
+     (`popularTags` over the top `TAG_SAMPLE_SIZE` opted-in characters by
+     popularity — a bounded top-ranked slice, never the page). The pages
+     render with `loadCommunityCharacters` → the first
+     `STUDIO_COMMUNITY_HOME_ROWS` (24) rows + the whole set's `total`
+     (`StudioCommunityList`). Consumers: the **modal** fetches through
+     `usePagedQuery` (debounced q, "Show more", a failed first page = "Couldn't
+     load" + Try again, a failed later page = ShowMore's retry; no more
+     `community` prop); the home **finder**'s community group is the same
+     endpoint per settled query (the page's rows stand in until its first page
+     lands; a "Show more" / "Try again" ROW keeps paging reachable by keyboard);
+     the home **grid**'s Trending / Fantasy / Anime chips ask the endpoint
+     (Popular is the page's rows), and its section / chip / "Browse all"
+     thresholds read the server `total`; the in-room picker's section shows the
+     first `SECTION_CAP` of the page's rows. The own-library search still reads
+     the client `searchText` until Prompt 5. `listGenerableCharacters` /
+     `listGenerableCatalog` are gone. Suites: `test:studio-community-search`,
+     `studio-finder*.test`, `studio-home.test.tsx`.
    - Room chrome matches the v3 anatomy: ← back + identity + "· Image studio"
      in the top header; the ≡ session + ⚙ pills moved into the RAIL's own
      header row. First run: canvas = ghosted dashed avatar + "Nothing here

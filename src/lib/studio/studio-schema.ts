@@ -179,28 +179,60 @@ export interface StudioCharacterSummary {
  * One GENERABLE community character (slice 4) — a live catalog entry whose
  * creator opted in to image generation. Picking one silently clones it into
  * the viewer's library (POST /api/characters/[publicId]/clone) and lands in
- * the clone's studio; nothing here grants cross-user generation. The array is
- * pre-ranked server-side (popularity desc → chats desc → name) — clients
- * filter, never re-sort.
+ * the clone's studio; nothing here grants cross-user generation. Rows arrive
+ * ranked by the server (`studio-community.ts`, Discover's "popular" or
+ * "chats" order) — clients never re-sort, filter or search them: a search is
+ * a request (`GET /api/studio/community`).
+ *
+ * The ONE declaration (rule 11): the server builds it, the route serves it,
+ * the studio pages receive it as props and the client parses every later page
+ * with it. Not a `Pick` of Discover's search row — that row is a whole card
+ * (gallery frames, byline, story count) the studio never shows, and lacks
+ * the popularity / opt-in / ownership bits it does.
  */
-export interface StudioCommunityCharacter {
+export const StudioCommunityCharacterSchema = z.object({
   /** Catalog public id — the clone route's `[id]`. */
-  publicId: string;
-  name: string;
+  publicId: z.string(),
+  name: z.string(),
   /** `/api/public-avatars/{cardId}` — auth-free, viewer-independent. */
-  avatarPath: string;
-  /** Display tags (feeds the browse modal's chips via popularTags/tagKey). */
-  tags: string[];
+  avatarPath: z.string(),
+  /** Display tags. */
+  tags: z.array(z.string()),
   /** Distinct lifetime chatters (the Discover popularity signal). */
-  popularity: number;
-  chatStarted: number;
-  /** The viewer published this one themselves ("Mine" chip). Computed
-   *  server-side; the source user id itself never ships to the client. */
-  isMine: boolean;
+  popularity: z.number().int().nonnegative(),
+  chatStarted: z.number().int().nonnegative(),
+  /** The viewer published this one themselves. Computed server-side; the
+   *  source user id itself never ships to the client. */
+  isMine: z.boolean(),
   /** Publisher's public @handle (character publishing is attributed — the same
    *  identity /c/[id] shows). Null when the account has no handle. */
-  creatorHandle: string | null;
-  /** Lower-cased `characterSearchText` + `@handle` — what the finder and the
-   *  browse modal match. The same opted-in card fields Discover already ships. */
-  searchText: string;
-}
+  creatorHandle: z.string().nullable(),
+});
+export type StudioCommunityCharacter = z.infer<typeof StudioCommunityCharacterSchema>;
+
+/** The orders a community list can ask for — Discover sort keys, so the SQL
+ *  is Discover's own (`searchPublicCharacterIds`). "popular" is the ranking
+ *  every surface leads with; "chats" is the home grid's Trending chip. */
+export const STUDIO_COMMUNITY_SORTS = ["popular", "chats"] as const;
+export type StudioCommunitySort = (typeof STUDIO_COMMUNITY_SORTS)[number];
+
+/** A community chip on the wire: `all`, `mine`, or `tag:<tagKey>`. */
+export type StudioCommunityChip = "all" | "mine" | `tag:${string}`;
+
+/**
+ * One page of `GET /api/studio/community`. Page 0 also carries the facets the
+ * browse modal's chip row needs — the viewer's own opted-in count ("Mine ·
+ * n") and the popular tags — which depend on neither the query nor the chip.
+ */
+export const StudioCommunityPageSchema = z.object({
+  items: z.array(StudioCommunityCharacterSchema),
+  total: z.number().int().nonnegative(),
+  mineCount: z.number().int().nonnegative().optional(),
+  tags: z.array(z.string()).optional(),
+});
+export type StudioCommunityPage = z.infer<typeof StudioCommunityPageSchema>;
+
+/** What the studio pages are rendered with: the first rows by the ranking and
+ *  the size of the whole opted-in set (rule 13: the props are `null` when
+ *  the read failed). */
+export type StudioCommunityList = Pick<StudioCommunityPage, "items" | "total">;

@@ -5,7 +5,7 @@
 
 import { buildStudioSections } from "@/components/studio/studio-picker-sections";
 import { formatRelativeTime } from "@/lib/relative-time";
-import { matchesAllTerms, searchTerms } from "@/lib/search-terms";
+import { searchTerms } from "@/lib/search-terms";
 import { compactCount } from "@/lib/utils";
 import type {
   StudioCommunityCharacter,
@@ -33,15 +33,34 @@ export type FinderRow =
       avatarPath: string;
       meta: string;
     }
-  | { kind: "create"; id: string };
+  | { kind: "create"; id: string }
+  // The community group's paging rows: the next server page, or — when its
+  // first page failed — a retry. Rows, not buttons, so ↑/↓ + Enter reach them.
+  | { kind: "more"; id: string }
+  | { kind: "retry"; id: string };
+
+/** The finder's community data: one server-searched list (`GET
+ *  /api/studio/community?q=`), never the rows the page rendered with
+ *  filtered in the browser. */
+export interface FinderCommunity {
+  /** The pages held, in the server's order. */
+  rows: readonly StudioCommunityCharacter[];
+  /** The server's count for the current query (same predicate as the rows). */
+  total: number;
+  /** Anyone opted in at all — the launch-empty test. */
+  any: boolean;
+  /** The current query's first page failed (rule 13). */
+  failed: boolean;
+}
 
 export interface FinderGroup {
   key: "mine" | "community" | "create";
   /** Absent for the create group (a single self-explanatory row). */
   label?: string;
   rows: FinderRow[];
-  /** Rule 13: the community read FAILED — the group says so instead of
-   *  rendering as "nobody opted in". Only ever set on the community group. */
+  /** Rule 13: the community read FAILED — the group says so (and offers a
+   *  retry row) instead of rendering as "nobody opted in". Only ever set on
+   *  the community group. */
   failed?: true;
 }
 
@@ -76,7 +95,7 @@ export function buildFinderGroups(args: {
   query: string;
   scope: FinderScope;
   characters: readonly StudioPickerCharacter[];
-  community: readonly StudioCommunityCharacter[] | null;
+  community: FinderCommunity;
 }): FinderGroup[] {
   const terms = searchTerms(args.query);
   const needle = terms.length > 0;
@@ -111,35 +130,36 @@ export function buildFinderGroups(args: {
   }
 
   if (args.scope !== "mine") {
-    if (args.community === null) {
+    const c = args.community;
+    if (c.failed) {
       groups.push({
         key: "community",
         label: "From the community",
-        rows: [],
+        rows: [{ kind: "retry", id: "community-retry" }],
         failed: true,
       });
-    } else {
-      const rows = needle
-        ? args.community.filter((c) => matchesAllTerms(c.searchText, terms))
-        : args.community;
+    } else if (c.rows.length > 0 || (needle && c.any)) {
       // Launch-empty reality: nothing to show and nothing to say → no group.
       // Under a query the group shows its zero so the user sees it was searched.
-      if (rows.length > 0 || (needle && args.community.length > 0)) {
-        groups.push({
-          key: "community",
-          label: needle
-            ? `From the community · ${rows.length} ${rows.length === 1 ? "match" : "matches"}`
-            : `From the community · ${rows.length}`,
-          rows: rows.map((c) => ({
-            kind: "community",
-            id: `community-${c.publicId}`,
-            publicId: c.publicId,
-            name: c.name,
-            avatarPath: c.avatarPath,
-            meta: communityMeta(c),
-          })),
-        });
-      }
+      groups.push({
+        key: "community",
+        label: needle
+          ? `From the community · ${c.total} ${c.total === 1 ? "match" : "matches"}`
+          : `From the community · ${c.total}`,
+        rows: [
+          ...c.rows.map(
+            (r): FinderRow => ({
+              kind: "community",
+              id: `community-${r.publicId}`,
+              publicId: r.publicId,
+              name: r.name,
+              avatarPath: r.avatarPath,
+              meta: communityMeta(r),
+            }),
+          ),
+          ...(c.rows.length < c.total ? [{ kind: "more", id: "community-more" } as const] : []),
+        ],
+      });
     }
   }
 
