@@ -491,7 +491,7 @@ catalog:
     - id: realistic-v2
       name: Realistic
       hintTag: photorealistic
-      enabled: true
+      enabled: false # DISABLED 2026-10-13: Runpod sells below real cost at every observed density (billing-audit-2026-10-11 F1)
       priceMicroPerImage: 13800
       costMicroPerImage: 4600
       promptFormat: booru
@@ -539,7 +539,7 @@ catalog:
     - id: anime-soft-v2
       name: Anime Soft
       hintTag: anime, illustration
-      enabled: true
+      enabled: false # DISABLED 2026-10-13: Runpod sells below real cost at every observed density (billing-audit-2026-10-11 F1)
       priceMicroPerImage: 13800
       costMicroPerImage: 4600
       promptFormat: booru
@@ -671,6 +671,6 @@ sops:
             -----END AGE ENCRYPTED FILE-----
           recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
     encrypted_regex: ^credentials$
-    lastmodified: "2026-09-11T23:14:12Z"
-    mac: ENC[AES256_GCM,data:8kptmDMx8cqCR3kv7DcRLouN1Zoh8xJJP2nRboZ6uTRccC9XX9UTkpRx0IcghJ6zDEApE96cfG8W11iZEOZXKxrHxykzEYCG6qt9UC641ft71POAobT6DKJSXQEh5nV8e8QLzc0/iRdwxWBmlERvwM6pu1Tgg0UIQAZb1O3SHrw=,iv:40XRysoeQqn7QZkb0v3yW8Tl24ShD//+C1wNPX4etAA=,tag:N4g+z9I9vKUSALanGkO0vg==,type:str]
+    lastmodified: "2026-10-13T18:41:00Z"
+    mac: ENC[AES256_GCM,data:uYb3uK1AI/0iZauzC6NBBXm8AKfC5+KWh8+QojMmWF6wzdc1/2+K3CC2IR61LZ8c/AnBuyq6wKH42DKzYKfkDbcB7DhdNRfILonIaj2a8THhkCO54KMH7yhSMlB1A7vF4sIGkaPF82xbYnqN7mcmQ0pwNc/v5mvEqa+MkVa8XOo=,iv:cfEB687yfgbdnVFEL1Ej2oaW9HJTvTJ+HfjYkXZSqeo=,tag:AI4JC5uEcdFyDQMAxuLwAg==,type:str]
     version: 3.13.3
