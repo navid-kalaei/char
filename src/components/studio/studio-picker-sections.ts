@@ -1,78 +1,46 @@
 // Pure section builder for the studio character picker — the
 // model-picker-sections pattern: no React, unit-tested without a DOM.
-// Sections: MY CHARACTERS (capped, last-used first) / RECENT / FAVORITES;
-// a search query collapses everything to one ranked Results section.
+// Sections: MY CHARACTERS · n / RECENT / FAVORITES, built from the bounded
+// rows the server rendered (`loadPickerCharacters`). A search is not a
+// section here: it is a server request (`useStudioMine`), ranked in SQL.
 
-import { matchesAllTerms, normalizeQuery, searchTerms } from "@/lib/search-terms";
 import type {
   StudioCommunityCharacter,
   StudioCommunityList,
-  StudioPickerCharacter,
+  StudioPickerSectionsData,
 } from "@/lib/studio/studio-schema";
 
-/** Rows shown per section before "view all" expands it. */
+/** Rows per section the server renders; "view all" pages the rest of MY
+ *  CHARACTERS from `GET /api/characters?shape=studio`. */
 export const SECTION_CAP = 5;
 
 export interface PickerSection {
-  key: "results" | "mine" | "recent" | "favorites";
+  key: "mine" | "recent" | "favorites";
   label: string;
-  rows: StudioPickerCharacter[];
-  /** Rows hidden behind "view all" (0 = fully shown). */
+  rows: StudioPickerSectionsData["mine"]["items"];
+  /** Rows past these (0 = fully shown). Only MY CHARACTERS has a "view all":
+   *  Recent is its used prefix in the same order, and Favorites past the cap
+   *  are reachable there and by search (owner call, 2026-10-12). */
   more: number;
 }
 
-const byLastUsed = (a: StudioPickerCharacter, b: StudioPickerCharacter) =>
-  b.lastUsedAt - a.lastUsedAt || a.name.localeCompare(b.name);
-
-export function buildStudioSections(args: {
-  query: string;
-  characters: StudioPickerCharacter[];
-  /** Section keys the user expanded via "view all". */
-  expanded?: ReadonlySet<string>;
-}): PickerSection[] {
-  const terms = searchTerms(args.query);
-  const all = [...args.characters].sort(byLastUsed);
-
-  if (terms.length > 0) {
-    // Name hits lead (prefix, then substring, on the whole query); a row that
-    // matches only through the card's other text (`searchText` — every word,
-    // any field) comes after both.
-    const phrase = normalizeQuery(args.query).toLowerCase();
-    const starts: StudioPickerCharacter[] = [];
-    const contains: StudioPickerCharacter[] = [];
-    const elsewhere: StudioPickerCharacter[] = [];
-    for (const c of all) {
-      const name = c.name.toLowerCase();
-      if (name.startsWith(phrase)) starts.push(c);
-      else if (name.includes(phrase)) contains.push(c);
-      else if (matchesAllTerms(c.searchText, terms)) elsewhere.push(c);
-    }
-    return [
-      { key: "results", label: "Results", rows: [...starts, ...contains, ...elsewhere], more: 0 },
-    ];
+export function buildStudioSections(data: StudioPickerSectionsData): PickerSection[] {
+  const { mine, favorites } = data;
+  const sections: PickerSection[] = [
+    {
+      key: "mine",
+      label: `My characters · ${mine.total}`,
+      rows: mine.items,
+      more: Math.max(0, mine.total - mine.items.length),
+    },
+  ];
+  // The studio order puts every used character (a studio session or a real
+  // chat) before every unused one, so Recent is the first rows' used prefix.
+  const recent = mine.items.filter((c) => c.lastUsedAt > 0);
+  if (recent.length > 0) sections.push({ key: "recent", label: "Recent", rows: recent, more: 0 });
+  if (favorites.items.length > 0) {
+    sections.push({ key: "favorites", label: "Favorites", rows: favorites.items, more: 0 });
   }
-
-  const cap = (key: PickerSection["key"], rows: StudioPickerCharacter[]): PickerSection => {
-    const open = args.expanded?.has(key) ?? false;
-    const shown = open ? rows : rows.slice(0, SECTION_CAP);
-    return {
-      key,
-      label:
-        key === "mine"
-          ? `My characters · ${rows.length}`
-          : key === "recent"
-            ? "Recent"
-            : "Favorites",
-      rows: shown,
-      more: rows.length - shown.length,
-    };
-  };
-
-  const sections: PickerSection[] = [cap("mine", all)];
-  const recent = all.filter((c) => c.lastUsedAt > 0);
-  if (recent.length > 0) sections.push(cap("recent", recent));
-  const favorites = all.filter((c) => c.favorite);
-  if (favorites.length > 0) sections.push(cap("favorites", favorites));
   return sections;
 }
 

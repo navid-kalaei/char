@@ -56,6 +56,16 @@ export const TOKENS_CONTEXT_API = "/api/tokens/context";
  *  creation is a POST to the collection, never a `create` verb in the path). */
 export const CHARACTERS_API = "/api/characters";
 
+/** The studio picker's own characters (`?shape=studio`), searched, ordered and
+ *  paged in SQL by the library's query (page 0; `usePagedQuery` adds the
+ *  offset). The default `studio` order is left out, so one view is one key. */
+export function studioPickerCharactersApi(view: { q: string; sort?: string }): string {
+  const params = new URLSearchParams({ shape: "studio" });
+  if (view.q) params.set("q", view.q);
+  if (view.sort !== undefined && view.sort !== "studio") params.set("sort", view.sort);
+  return `${CHARACTERS_API}?${params.toString()}`;
+}
+
 /** One character by its humane SHORT ref — the same ref its page URL carries.
  *  PUT replaces the whole card; PATCH does the narrow edits (archive, rename);
  *  DELETE removes it, with `?keep=chats` to spare its conversations. */

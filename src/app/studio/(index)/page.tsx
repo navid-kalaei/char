@@ -15,7 +15,7 @@
 import { requireUserId } from "@/lib/auth/current-user";
 import {
   loadCommunityCharacters,
-  loadPickerCharacters,
+  loadFirstOwnCharacters,
   loadRecentImages,
 } from "@/app/studio/[characterRef]/load-studio";
 import { MS_PER_DAY, displayNowMs } from "@/lib/now";
@@ -27,15 +27,15 @@ export const dynamic = "force-dynamic";
 
 export default async function StudioHomePage() {
   const userId = await requireUserId();
-  const [characters, community, recent] = await Promise.all([
-    loadPickerCharacters(userId),
+  const [mine, community, recent] = await Promise.all([
+    loadFirstOwnCharacters(userId),
     loadCommunityCharacters(userId),
     loadRecentImages(userId),
   ]);
 
   return (
     <StudioHome
-      characters={characters}
+      mine={mine}
       community={community}
       recent={recent}
       // Sampled on the server so SSR and hydration agree (same rule as the

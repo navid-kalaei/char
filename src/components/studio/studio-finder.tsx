@@ -8,8 +8,10 @@
 //
 // The community group is a SERVER search (`GET /api/studio/community?q=`, paged
 // with a "Show more" row): the page holds only the first community rows, so
-// filtering them here would search a sample. Own characters are still matched
-// in the browser (the viewer's own, bounded set — Prompt 5 moves them too).
+// filtering them here would search a sample. The own group is a server list
+// too (`GET /api/characters?shape=studio`, `useStudioMine`): the page renders
+// only its first rows; a query, the "View all" door or "Show more" asks for
+// the rest, ranked in SQL (name prefix → name → card text).
 //
 // It replaced three searches that each filtered something different: the hero
 // input silently filtering the sections below it, the "View all" roster modal
@@ -32,6 +34,7 @@ import { useDebouncedValue } from "@/lib/hooks/use-url-search-state";
 import { LIST_PAGE_SIZE } from "@/lib/list-page";
 import { SEARCH_DEBOUNCE_MS, normalizeQuery } from "@/lib/search-terms";
 import { useCloneAndGo } from "@/components/studio/studio-community-browse";
+import { useStudioMine } from "@/components/studio/use-studio-mine";
 import {
   buildFinderGroups,
   type FinderCommunity,
@@ -42,7 +45,7 @@ import { assertNever, cn } from "@/lib/utils";
 import {
   StudioCommunityPageSchema,
   type StudioCommunityList,
-  type StudioPickerCharacter,
+  type StudioPickerPage,
 } from "@/lib/studio/studio-schema";
 
 /** The finder's state lives in the PAGE (this hook), not the component, so the
@@ -85,11 +88,13 @@ const SCOPES: ReadonlyArray<{ key: FinderScope; label: string }> = [
 ];
 
 export function StudioFinder({
-  characters,
+  mine,
   community,
   finder,
 }: {
-  characters: StudioPickerCharacter[];
+  /** The first own characters in the studio order + the library count; they
+   *  stand in until the list's own first page is asked for and lands. */
+  mine: StudioPickerPage;
   /** The first community rows the page rendered with (rule 13: null = that
    *  read failed). They stand in until the list's own first page lands. */
   community: StudioCommunityList | null;
@@ -106,11 +111,17 @@ export function StudioFinder({
   const uid = React.useId();
   const listId = `${uid}-list`;
 
-  // The community group is ONE server request per settled query (the own
-  // library is still filtered here — it is the viewer's own, bounded set).
-  // Fetched only while the list is open on a scope that shows it, and not at
-  // all when the page knows nobody has opted in.
+  // Each group is ONE server request per settled query, fetched only while
+  // the list is open on a scope that shows it. Community: not at all when the
+  // page knows nobody has opted in. Own: unsearched, only once more than the
+  // page's first rows are wanted (the "mine" scope, or its "Show more").
   const settledQuery = normalizeQuery(useDebouncedValue(query, SEARCH_DEBOUNCE_MS));
+  const [mineMore, setMineMore] = React.useState(false);
+  const mineList = useStudioMine({
+    active: open && scope !== "community" && (settledQuery !== "" || scope === "mine" || mineMore),
+    q: settledQuery,
+    first: mine,
+  });
   const anyCommunity = community === null || community.total > 0;
   const paged = usePagedQuery(
     open && scope !== "mine" && anyCommunity ? studioCommunityApi({ q: settledQuery, chip: "all" }) : null,
@@ -132,13 +143,23 @@ export function StudioFinder({
     failed,
   };
 
-  const groups = buildFinderGroups({ query, scope, characters, community: communityList });
+  const groups = buildFinderGroups({
+    query: settledQuery,
+    scope,
+    mine: { rows: mineList.rows, total: mineList.total, failed: mineList.failed, pending: mineList.pending },
+    community: communityList,
+  });
   const flat = groups.flatMap((g) => g.rows);
   // Clamped as a derived value (never an effect): the stored index can run past
   // the end after a query narrows the list.
   const clamped = flat.length ? Math.min(highlight, flat.length - 1) : 0;
   const activeRow = open ? flat[clamped] : undefined;
-  const needle = query.trim();
+  const needle = settledQuery;
+  // The paging state behind a group's "more" row.
+  const pager = (group: "mine" | "community") =>
+    group === "mine"
+      ? { loadingMore: mineList.loadingMore, moreFailed: mineList.moreFailed, held: mineList.rows.length, total: mineList.total }
+      : { loadingMore: paged.loadingMore, moreFailed, held: communityList.rows.length, total: communityList.total };
 
   const select = (row: FinderRow) => {
     if (busyId !== null) return;
@@ -147,10 +168,15 @@ export function StudioFinder({
         void pick(row.publicId); // stays open: the row shows "Opening…" until the route lands
         return;
       case "more":
-        paged.more();
+        if (row.group === "community") paged.more();
+        // Unsearched, the first "more" switches from the page's rows to the
+        // server list (its page 0 continues them in the same order).
+        else if (settledQuery === "" && scope !== "mine" && !mineMore) setMineMore(true);
+        else mineList.more();
         return;
       case "retry":
-        paged.refresh();
+        if (row.group === "community") paged.refresh();
+        else mineList.refresh();
         return;
       case "mine":
         close();
@@ -183,7 +209,7 @@ export function StudioFinder({
     }
   };
 
-  const mineCount = characters.length;
+  const mineCount = mineList.total;
   const communityCount = failed ? null : communityList.total;
   const showScopes = anyCommunity;
 
@@ -317,13 +343,17 @@ export function StudioFinder({
                       role="alert"
                       className="px-3 py-2 text-xs text-destructive"
                     >
-                      Couldn’t load community characters.
+                      {group.key === "mine"
+                        ? "Couldn’t load your characters."
+                        : "Couldn’t load community characters."}
                     </p>
                   ) : empty ? (
                     <p className="px-3 py-2 text-xs text-muted-foreground">
                       {group.key === "mine"
                         ? needle
-                          ? `No character matches “${needle}”.`
+                          ? mineList.pending
+                            ? "Searching…"
+                            : `No character matches “${needle}”.`
                           : "You don’t have any characters yet."
                         : "No community match."}
                     </p>
@@ -331,12 +361,13 @@ export function StudioFinder({
                   {group.rows.map((row) => {
                     if (row.kind === "create") return null;
                     if (row.kind === "more" || row.kind === "retry") {
+                      const p = pager(row.group);
                       return (
                         <Row
                           key={row.id}
                           id={`${uid}-${row.id}`}
                           selected={activeRow?.id === row.id}
-                          disabled={busyId !== null || paged.loadingMore}
+                          disabled={busyId !== null || p.loadingMore}
                           onHover={() => setHighlight(flat.indexOf(row))}
                           onSelect={() => select(row)}
                           className="text-primary"
@@ -344,15 +375,15 @@ export function StudioFinder({
                           <span className="min-w-0 flex-1 truncate">
                             {row.kind === "retry"
                               ? "Try again"
-                              : paged.loadingMore
+                              : p.loadingMore
                                 ? "Loading…"
-                                : moreFailed
+                                : p.moreFailed
                                   ? "Couldn’t load more — try again"
                                   : "Show more"}
                           </span>
                           {row.kind === "more" ? (
                             <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                              {communityList.rows.length} of {communityList.total}
+                              {p.held} of {p.total}
                             </span>
                           ) : null}
                         </Row>

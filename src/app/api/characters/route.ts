@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSession, withUser } from "@/lib/auth/current-user";
 import { libraryViewerFor, loadLibraryPage } from "@/lib/characters/library-page";
-import { parseLibrarySort } from "@/lib/characters/library-sort";
+import { parseLibrarySort, parseStudioOrder } from "@/lib/characters/library-sort";
+import { studioPickerPage } from "@/lib/studio/studio-picker";
 import { normalizeQuery } from "@/lib/search-terms";
 import { LIST_PAGE_SIZE } from "@/lib/list-page";
 import { getLineage } from "@/lib/characters/character-store";
@@ -19,15 +20,35 @@ export const maxDuration = 60;
 
 const MAX_AVATAR_BYTES = 10 * 1024 * 1024;
 
-const PageQuerySchema = z.object({ offset: z.coerce.number().int().min(0).default(0) });
+const PageQuerySchema = z.object({
+  offset: z.coerce.number().int().min(0).default(0),
+  /** `studio` = the studio picker's rows (`StudioPickerCharacter`) over the
+   *  SAME ids, order and count as the cards. */
+  shape: z.enum(["library", "studio"]).default("library"),
+});
 
 /** One page of the /characters grid (mobile M-24): `?sort=` (unknown → the
  *  default, like the page), `?q=` (search, M-26) and `?offset=`. The page renders the first page
- *  itself; "Show more" reads the rest here. */
+ *  itself; "Show more" reads the rest here. `?shape=studio` serves the studio
+ *  picker from the same `pageLineageIds` (its default sort is `studio`). */
 export const GET = withUser(async (req, _ctx, userId) => {
   const params = new URL(req.url).searchParams;
-  const parsed = PageQuerySchema.safeParse({ offset: params.get("offset") ?? undefined });
+  const parsed = PageQuerySchema.safeParse({
+    offset: params.get("offset") ?? undefined,
+    shape: params.get("shape") ?? undefined,
+  });
   if (!parsed.success) return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  // Clipped at the boundary (`normalizeQuery`); "" = no search.
+  const q = normalizeQuery(params.get("q"));
+  if (parsed.data.shape === "studio") {
+    return NextResponse.json(
+      await studioPickerPage(userId, parseStudioOrder(params.get("sort")), {
+        offset: parsed.data.offset,
+        limit: LIST_PAGE_SIZE,
+        q,
+      }),
+    );
+  }
   // withUser has already resolved this session; the viewer needs the whole
   // user (admin + 2FA state, name, handle), not just the id.
   const user = (await getSession())?.user;
@@ -35,8 +56,7 @@ export const GET = withUser(async (req, _ctx, userId) => {
   const { items, total } = await loadLibraryPage(
     await libraryViewerFor(user),
     parseLibrarySort(params.get("sort")),
-    // Clipped at the boundary (`normalizeQuery`); "" = no search.
-    { offset: parsed.data.offset, limit: LIST_PAGE_SIZE, q: normalizeQuery(params.get("q")) },
+    { offset: parsed.data.offset, limit: LIST_PAGE_SIZE, q },
   );
   return NextResponse.json({ items, total });
 });

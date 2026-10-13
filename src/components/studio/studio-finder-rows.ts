@@ -1,9 +1,9 @@
 // The pure row builder for the studio home's finder (studio-finder.tsx): which
 // groups show for a scope + query, in what order, with what meta. Pure so the
-// grouping/ranking is unit-tested without a DOM, the same split as
-// studio-picker-sections.ts (whose prefix-before-substring ranking it reuses).
+// grouping is unit-tested without a DOM, the same split as
+// studio-picker-sections.ts. Both groups are server lists in the server's
+// order (the own group's prefix → substring → elsewhere rank is SQL's).
 
-import { buildStudioSections } from "@/components/studio/studio-picker-sections";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { searchTerms } from "@/lib/search-terms";
 import { compactCount } from "@/lib/utils";
@@ -34,10 +34,26 @@ export type FinderRow =
       meta: string;
     }
   | { kind: "create"; id: string }
-  // The community group's paging rows: the next server page, or — when its
-  // first page failed — a retry. Rows, not buttons, so ↑/↓ + Enter reach them.
-  | { kind: "more"; id: string }
-  | { kind: "retry"; id: string };
+  // A server group's paging rows: the next page, or — when its first page
+  // failed — a retry. Rows, not buttons, so ↑/↓ + Enter reach them.
+  | { kind: "more"; id: string; group: ServerGroup }
+  | { kind: "retry"; id: string; group: ServerGroup };
+
+type ServerGroup = "mine" | "community";
+
+/** The finder's own-character data: one server-searched list (`GET
+ *  /api/characters?shape=studio&q=`), or — unsearched — the page's first rows
+ *  in the studio order until more are asked for. */
+export interface FinderMine {
+  rows: readonly StudioPickerCharacter[];
+  /** The server's count for the current query (the library count unsearched). */
+  total: number;
+  /** The current query's first page failed (rule 13). */
+  failed: boolean;
+  /** The current query's first page is in flight with nothing to show: the
+   *  label carries no count (a "0 matches" there would be a guess). */
+  pending?: boolean;
+}
 
 /** The finder's community data: one server-searched list (`GET
  *  /api/studio/community?q=`), never the rows the page rendered with
@@ -51,6 +67,9 @@ export interface FinderCommunity {
   any: boolean;
   /** The current query's first page failed (rule 13). */
   failed: boolean;
+  /** The current query's first page is in flight with nothing to show: the
+   *  label carries no count (a "0 matches" there would be a guess). */
+  pending?: boolean;
 }
 
 export interface FinderGroup {
@@ -58,24 +77,9 @@ export interface FinderGroup {
   /** Absent for the create group (a single self-explanatory row). */
   label?: string;
   rows: FinderRow[];
-  /** Rule 13: the community read FAILED — the group says so (and offers a
-   *  retry row) instead of rendering as "nobody opted in". Only ever set on
-   *  the community group. */
+  /** Rule 13: the group's read FAILED — it says so (and offers a retry row)
+   *  instead of rendering as "none" / "nobody opted in". */
   failed?: true;
-}
-
-/** Studio recency leads (the first card/row is the resume door), chat recency
- *  breaks ties so a character you only ever chatted with still surfaces. ONE
- *  definition for the home's cast row and the finder's list. */
-export function sortByStudioRecency(
-  characters: readonly StudioPickerCharacter[],
-): StudioPickerCharacter[] {
-  return [...characters].sort(
-    (a, b) =>
-      b.studioUsedAt - a.studioUsedAt ||
-      b.lastUsedAt - a.lastUsedAt ||
-      a.name.localeCompare(b.name),
-  );
 }
 
 /** The cast tile's meta line: "3 images · Aug 27" / "no images yet". */
@@ -92,9 +96,10 @@ export function communityMeta(c: StudioCommunityCharacter): string {
 }
 
 export function buildFinderGroups(args: {
+  /** The SETTLED query — the one the server lists answer. */
   query: string;
   scope: FinderScope;
-  characters: readonly StudioPickerCharacter[];
+  mine: FinderMine;
   community: FinderCommunity;
 }): FinderGroup[] {
   const terms = searchTerms(args.query);
@@ -102,31 +107,42 @@ export function buildFinderGroups(args: {
   const groups: FinderGroup[] = [];
 
   if (args.scope !== "community") {
-    // With a query: prefix hits before substring hits (the picker's ranking).
-    // Without: studio recency, the first row being the resume door.
-    const rows = needle
-      ? (buildStudioSections({
-          query: args.query,
-          characters: [...args.characters],
-        })[0]?.rows ?? [])
-      : sortByStudioRecency(args.characters);
-    groups.push({
-      key: "mine",
-      label: needle
-        ? `My characters · ${rows.length} ${rows.length === 1 ? "match" : "matches"}`
-        : `My characters · ${rows.length}`,
-      rows: rows.map((c, i) => ({
-        kind: "mine",
-        id: `mine-${c.ref}`,
-        ref: c.ref,
-        name: c.name,
-        avatarPath: c.avatarPath,
-        meta:
-          !needle && i === 0 && c.studioUsedAt > 0
-            ? `Continue · ${formatRelativeTime(c.studioUsedAt)}`
-            : mineMeta(c),
-      })),
-    });
+    // Server order: ranked under a query; unsearched, the studio order (the
+    // first row being the resume door).
+    const m = args.mine;
+    if (m.failed) {
+      groups.push({
+        key: "mine",
+        label: "My characters",
+        rows: [{ kind: "retry", id: "mine-retry", group: "mine" }],
+        failed: true,
+      });
+    } else {
+      groups.push({
+        key: "mine",
+        label: m.pending
+          ? "My characters"
+          : needle
+            ? `My characters · ${m.total} ${m.total === 1 ? "match" : "matches"}`
+            : `My characters · ${m.total}`,
+        rows: [
+          ...m.rows.map(
+            (c, i): FinderRow => ({
+              kind: "mine",
+              id: `mine-${c.ref}`,
+              ref: c.ref,
+              name: c.name,
+              avatarPath: c.avatarPath,
+              meta:
+                !needle && i === 0 && c.studioUsedAt > 0
+                  ? `Continue · ${formatRelativeTime(c.studioUsedAt)}`
+                  : mineMeta(c),
+            }),
+          ),
+          ...(m.rows.length < m.total ? [{ kind: "more", id: "mine-more", group: "mine" } as const] : []),
+        ],
+      });
+    }
   }
 
   if (args.scope !== "mine") {
@@ -135,7 +151,7 @@ export function buildFinderGroups(args: {
       groups.push({
         key: "community",
         label: "From the community",
-        rows: [{ kind: "retry", id: "community-retry" }],
+        rows: [{ kind: "retry", id: "community-retry", group: "community" }],
         failed: true,
       });
     } else if (c.rows.length > 0 || (needle && c.any)) {
@@ -157,7 +173,7 @@ export function buildFinderGroups(args: {
               meta: communityMeta(r),
             }),
           ),
-          ...(c.rows.length < c.total ? [{ kind: "more", id: "community-more" } as const] : []),
+          ...(c.rows.length < c.total ? [{ kind: "more", id: "community-more", group: "community" } as const] : []),
         ],
       });
     }

@@ -15,11 +15,13 @@ import type {
   StudioCommunityList,
   StudioCommunityPage,
   StudioPickerCharacter,
+  StudioPickerPage,
 } from "@/lib/studio/studio-schema";
 import type { GeneratedImageView } from "@/lib/validators";
 
 const server = vi.hoisted(() => ({
   rows: [] as StudioCommunityCharacter[],
+  own: [] as StudioPickerCharacter[],
   failWith: null as Error | null,
   apiGet: vi.fn(),
 }));
@@ -31,10 +33,15 @@ vi.mock("@/lib/api-client", async (importOriginal) => {
   return { ...actual, apiGet: (url: string) => server.apiGet(url) };
 });
 
-/** The fake endpoint: `chip=tag:<key>` filters by tag, `q` by name; 48/page. */
-function serve(url: string): StudioCommunityPage {
+/** The fake endpoints: own characters (`/api/characters?shape=studio`) by
+ *  name; community — `chip=tag:<key>` filters by tag, `q` by name; 48/page. */
+function serve(url: string): StudioCommunityPage | StudioPickerPage {
   const u = new URL(url, "http://test");
   const q = (u.searchParams.get("q") ?? "").toLowerCase();
+  if (u.pathname === "/api/characters") {
+    const hits = server.own.filter((r) => r.name.toLowerCase().includes(q));
+    return { items: hits.slice(0, 48), total: hits.length };
+  }
   const chip = u.searchParams.get("chip") ?? "all";
   const offset = Number(u.searchParams.get("offset") ?? 0);
   const hits = server.rows.filter(
@@ -47,6 +54,7 @@ function serve(url: string): StudioCommunityPage {
 
 beforeEach(() => {
   server.rows = [];
+  server.own = [];
   server.failWith = null;
   server.apiGet.mockReset();
   server.apiGet.mockImplementation((url: string) =>
@@ -69,12 +77,13 @@ function char(name: string, over: Partial<StudioPickerCharacter> = {}): StudioPi
     lastUsedAt: 0,
     studioUsedAt: 0,
     imageCount: 0,
-    searchText: name.toLowerCase(),
     ...over,
   };
 }
 
 const NONE: StudioCommunityList = { items: [], total: 0 };
+/** The page's first own rows (server studio order) + the library count. */
+const own = (items: StudioPickerCharacter[], total = items.length) => ({ items, total });
 
 /** `n` opted-in characters on the (fake) server; the page renders with the
  *  first 24 of them, like `loadCommunityCharacters`. */
@@ -119,7 +128,7 @@ describe("prompt starters", () => {
   it("link to the TOP (most recently used in studio) character with the prompt seeded", () => {
     render(
       <StudioHome
-        characters={[char("Astrid", { studioUsedAt: 1 }), char("Hester", { studioUsedAt: 5 })]}
+        mine={own([char("Hester", { studioUsedAt: 5 }), char("Astrid", { studioUsedAt: 1 })])}
         community={NONE}
         recent={[]}
         starters={STARTERS}
@@ -132,8 +141,17 @@ describe("prompt starters", () => {
     );
   });
 
+  it("the section counts the WHOLE library (server count), not the rows held", () => {
+    render(<StudioHome mine={own([char("Hester"), char("Astrid"), char("Wren"), char("Ida"), char("Bo")], 57)} community={NONE} recent={[]} starters={[]} />);
+    expect(screen.getByRole("heading", { name: "My characters · 57" })).toBeTruthy();
+    // The row shows 3; "View all" opens the finder pre-scoped to them.
+    expect(screen.getByRole("link", { name: /Wren/ })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Ida/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "View all" })).toBeTruthy();
+  });
+
   it("hide with no character to open", () => {
-    render(<StudioHome characters={[]} community={NONE} recent={[]} starters={STARTERS} />);
+    render(<StudioHome mine={own([])} community={NONE} recent={[]} starters={STARTERS} />);
     expect(screen.queryByText(/^Try with/)).toBeNull();
   });
 });
@@ -142,7 +160,7 @@ describe("recent work", () => {
   it("renders one tile per image linking to the private viewer, plus View all", () => {
     render(
       <StudioHome
-        characters={[char("Hester")]}
+        mine={own([char("Hester")])}
         community={NONE}
         recent={[image("img1"), image("img2", null)]}
         starters={[]}
@@ -159,13 +177,13 @@ describe("recent work", () => {
   });
 
   it("hides when there is genuinely nothing yet", () => {
-    render(<StudioHome characters={[char("Hester")]} community={NONE} recent={[]} starters={[]} />);
+    render(<StudioHome mine={own([char("Hester")])} community={NONE} recent={[]} starters={[]} />);
     expect(screen.queryByText("Recent work")).toBeNull();
   });
 
   it("a FAILED read is its own state, never the empty one (rule 13)", () => {
     render(
-      <StudioHome characters={[char("Hester")]} community={NONE} recent={null} starters={[]} />,
+      <StudioHome mine={own([char("Hester")])} community={NONE} recent={null} starters={[]} />,
     );
     expect(screen.getByText("Recent work")).toBeTruthy();
     expect(screen.getByRole("alert").textContent).toMatch(/Couldn’t load your recent images/);
@@ -178,7 +196,7 @@ describe("recent work", () => {
 describe("community section gating", () => {
   it("below the minimum the section hides, but the finder still reaches them", () => {
     render(
-      <StudioHome characters={[char("Hester")]} community={community(3)} recent={[]} starters={[]} />,
+      <StudioHome mine={own([char("Hester")])} community={community(3)} recent={[]} starters={[]} />,
     );
     expect(screen.queryByText("From the community")).toBeNull();
     fireEvent.focus(screen.getByRole("combobox"));
@@ -187,7 +205,7 @@ describe("community section gating", () => {
 
   it("at the minimum: the section renders, but no filter chips and no Browse all door", () => {
     render(
-      <StudioHome characters={[char("Hester")]} community={community(4)} recent={[]} starters={[]} />,
+      <StudioHome mine={own([char("Hester")])} community={community(4)} recent={[]} starters={[]} />,
     );
     expect(screen.getByText("From the community")).toBeTruthy();
     expect(screen.getByText("Comm 0")).toBeTruthy();
@@ -197,13 +215,13 @@ describe("community section gating", () => {
 
   it("a full row: chips render; more than the grid cap: Browse all renders", () => {
     const { rerender } = render(
-      <StudioHome characters={[char("Hester")]} community={community(6)} recent={[]} starters={[]} />,
+      <StudioHome mine={own([char("Hester")])} community={community(6)} recent={[]} starters={[]} />,
     );
     expect(screen.getByRole("button", { name: "Popular" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Browse all/ })).toBeNull();
 
     rerender(
-      <StudioHome characters={[char("Hester")]} community={community(12)} recent={[]} starters={[]} />,
+      <StudioHome mine={own([char("Hester")])} community={community(12)} recent={[]} starters={[]} />,
     );
     // The grid still caps at 11 cards + the door.
     expect(screen.queryByText("Comm 11")).toBeNull();
@@ -217,7 +235,7 @@ describe("community section gating", () => {
 
   it("gates on the SERVER's total, not the rows the page holds", () => {
     // 30 opted in, 24 on the page: the door still says there is more.
-    render(<StudioHome characters={[char("Hester")]} community={community(30)} recent={[]} starters={[]} />);
+    render(<StudioHome mine={own([char("Hester")])} community={community(30)} recent={[]} starters={[]} />);
     expect(screen.getByRole("button", { name: /Browse all/ })).toBeTruthy();
   });
 });
@@ -226,7 +244,7 @@ describe("community chips", () => {
   it("a tag chip asks the server over the WHOLE set, not the page's rows", async () => {
     // The only fantasy character is the 40th — not among the 24 the page holds.
     const list = community(40, (i) => (i === 39 ? ["fantasy"] : []));
-    render(<StudioHome characters={[char("Hester")]} community={list} recent={[]} starters={[]} />);
+    render(<StudioHome mine={own([char("Hester")])} community={list} recent={[]} starters={[]} />);
     expect(screen.queryByText("Comm 39")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Fantasy" }));
     expect(await screen.findByText("Comm 39")).toBeTruthy();
@@ -235,7 +253,7 @@ describe("community chips", () => {
   });
 
   it("Trending asks for the chats order; Popular is the page's own rows again", async () => {
-    render(<StudioHome characters={[char("Hester")]} community={community(12)} recent={[]} starters={[]} />);
+    render(<StudioHome mine={own([char("Hester")])} community={community(12)} recent={[]} starters={[]} />);
     fireEvent.click(screen.getByRole("button", { name: "Trending" }));
     await vi.waitFor(() =>
       expect(server.apiGet).toHaveBeenCalledWith("/api/studio/community?sort=chats&offset=0"),
@@ -249,7 +267,7 @@ describe("community chips", () => {
   it("a failed chip is its own state with a retry, never 'No matches' (rule 13)", async () => {
     const list = community(12, () => ["anime"]);
     server.failWith = new Error("down");
-    render(<StudioHome characters={[char("Hester")]} community={list} recent={[]} starters={[]} />);
+    render(<StudioHome mine={own([char("Hester")])} community={list} recent={[]} starters={[]} />);
     fireEvent.click(screen.getByRole("button", { name: "Anime" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/Couldn’t load these characters/);
     expect(screen.queryByText("No matches.")).toBeNull();
@@ -261,10 +279,11 @@ describe("community chips", () => {
 });
 
 describe("the finder replaces the page's inline filtering", () => {
-  it("typing in the search never reshapes the sections beneath it", () => {
+  it("typing in the search never reshapes the sections beneath it", async () => {
+    server.own = [char("Hester"), char("Astrid")];
     render(
       <StudioHome
-        characters={[char("Hester"), char("Astrid")]}
+        mine={own(server.own)}
         community={community(4)}
         recent={[]}
         starters={STARTERS}
@@ -273,16 +292,18 @@ describe("the finder replaces the page's inline filtering", () => {
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "zzz" } });
     // Cast row, starters and community grid all still stand.
     expect(screen.getByRole("link", { name: /Hester/ })).toBeTruthy();
-    expect(screen.getByText("Try with Astrid:")).toBeTruthy();
+    expect(screen.getByText("Try with Hester:")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Comm 0/ })).toBeTruthy();
     // The list is where the miss is reported.
-    expect(screen.getByText("No character matches “zzz”.")).toBeTruthy();
+    expect(await screen.findByText("No character matches “zzz”.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Hester/ })).toBeTruthy();
   });
 
-  it("View all opens the finder scoped to my characters, whole roster listed", () => {
+  it("View all opens the finder scoped to my characters, whole roster from the server", async () => {
+    server.own = ["A", "B", "C", "D", "E", "F", "G"].map((n) => char(n));
     render(
       <StudioHome
-        characters={[char("A"), char("B"), char("C"), char("D"), char("E")]}
+        mine={own(server.own.slice(0, 5), 7)}
         community={NONE}
         recent={[]}
         starters={[]}
@@ -292,7 +313,8 @@ describe("the finder replaces the page's inline filtering", () => {
     expect(screen.queryByRole("link", { name: /^E/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "View all" }));
     const list = within(screen.getByRole("listbox"));
-    expect(list.getByText("My characters · 5")).toBeTruthy();
-    expect(list.getByRole("option", { name: /^E/ })).toBeTruthy();
+    expect(list.getByText("My characters · 7")).toBeTruthy();
+    // G is past the page's 5 rows: only the server's list holds it.
+    expect(await list.findByRole("option", { name: /^G/ })).toBeTruthy();
   });
 });

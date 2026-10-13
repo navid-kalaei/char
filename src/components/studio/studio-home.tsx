@@ -22,17 +22,13 @@ import { usePagedQuery } from "@/lib/hooks/use-paged-query";
 import { LIST_PAGE_SIZE } from "@/lib/list-page";
 import { useCloneAndGo } from "@/components/studio/studio-community-browse";
 import { StudioFinder, useStudioFinder } from "@/components/studio/studio-finder";
-import {
-  communityMeta,
-  mineMeta,
-  sortByStudioRecency,
-} from "@/components/studio/studio-finder-rows";
+import { communityMeta, mineMeta } from "@/components/studio/studio-finder-rows";
 import { StudioTile } from "@/components/studio/studio-tile";
 import { assertNever, cn } from "@/lib/utils";
 import {
   StudioCommunityPageSchema,
   type StudioCommunityList,
-  type StudioPickerCharacter,
+  type StudioPickerPage,
 } from "@/lib/studio/studio-schema";
 import type { GeneratedImageView } from "@/lib/validators";
 
@@ -82,12 +78,15 @@ function communityChipUrl(chip: CommunityChip): string | null {
 }
 
 export function StudioHome({
-  characters,
+  mine,
   community,
   recent,
   starters,
 }: {
-  characters: StudioPickerCharacter[];
+  /** The first own characters in the studio order (studio recency → chat
+   *  recency) + the library count — never the whole library; the finder's
+   *  list pages the rest from the server. */
+  mine: StudioPickerPage;
   /** The first opted-in community rows by the server rank + how many exist
    *  (rule 13: null = the read failed). */
   community: StudioCommunityList | null;
@@ -103,14 +102,13 @@ export function StudioHome({
   const finder = useStudioFinder();
   const { pick, busyId, error } = useCloneAndGo();
 
-  const ordered = sortByStudioRecency(characters);
   // "View all" used to expand the row in place — 39 characters became ten rows
   // of cards on the page. The full roster lives in the finder's list.
-  const shownMine = ordered.slice(0, RECENT_ROW);
-  const hiddenMine = ordered.length - shownMine.length;
+  const shownMine = mine.items.slice(0, RECENT_ROW);
+  const hiddenMine = mine.total - shownMine.length;
   // The starters open the SAME character the row leads with — the resume door —
   // so the label names it and a tap lands where "Continue" would.
-  const top = ordered[0];
+  const top = mine.items[0];
 
   const communityTotal = community?.total ?? 0;
   const chipUrl = communityChipUrl(chip);
@@ -133,7 +131,7 @@ export function StudioHome({
         <h1 className="text-balance text-2xl font-bold tracking-tight sm:text-3xl">
           Who are we creating today?
         </h1>
-        <StudioFinder characters={characters} community={community} finder={finder} />
+        <StudioFinder mine={mine} community={community} finder={finder} />
         {/* Prompt starters — ONE quiet line (pill chips wrapped to three rows
             and outweighed the search box). Hidden for a user with no character
             yet (nothing to open). Plain small text wraps on a phone — a couple
@@ -159,7 +157,7 @@ export function StudioHome({
       {/* My characters — one row: 3 most recently used + New character. */}
       <section className="mt-9">
         <div className="flex items-baseline">
-          <h2 className={SECTION_LABEL}>My characters · {characters.length}</h2>
+          <h2 className={SECTION_LABEL}>My characters · {mine.total}</h2>
           {hiddenMine > 0 ? (
             <button
               type="button"
