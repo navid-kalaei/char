@@ -1532,8 +1532,7 @@ async function run(): Promise<void> {
   const pubC = await seedPublished(ownerId, "cc", `CommC ${RUN}`, { allow: true, archived: true });
   const pubD = await seedPublished(ownerId, "cd", `CommD ${RUN}`, { allow: true, removed: true });
   // Searchable card text on A: the hook + desire lists must reach the OWN
-  // picker's `searchText` (Prompt 5 moves that one to the server too); the
-  // system prompt must not.
+  // picker's server search; the system prompt must not.
   await pgPool.query(
     `UPDATE character_card SET card = jsonb_set(card, '{data}', $2::jsonb) WHERE card_id = $1`,
     [
@@ -1566,11 +1565,27 @@ async function run(): Promise<void> {
   check("🔒 community rows ship no search haystack (search is a request now)",
     rowA !== undefined && !("searchText" in rowA));
 
-  const ownPicker = (await loadPickerCharacters(ownerId)).find((c) => c.name === `CommA ${RUN}`);
-  const ownHay = ownPicker?.searchText ?? "";
-  check("own picker searchText carries the hook and kinks",
-    ownHay.includes("owes the harbourmaster") && ownHay.includes("candlewax"), ownHay);
-  check("🔒 own picker searchText never carries the system prompt", !ownHay.includes("zqxsysprompt"));
+  // The own picker's search is a SERVER request now (Prompt 5): the
+  // library's query over `?shape=studio`. The card text reaches it (hook,
+  // kinks); the prompt plumbing never does; another user never sees it.
+  type OwnPage = { items: { ref: string; name: string }[]; total: number };
+  const ownSearch = async (who: typeof owner, q: string) =>
+    (await (await who.fetch(`/api/characters?shape=studio&q=${encodeURIComponent(q)}`)).json()) as OwnPage;
+  const hasA = (p: OwnPage) => p.items.some((c) => c.name === `CommA ${RUN}`);
+  check("own picker search finds a character by its hook and kinks",
+    hasA(await ownSearch(owner, "owes the harbourmaster")) && hasA(await ownSearch(owner, "candlewax")));
+  check("🔒 own picker search never matches the system prompt", !hasA(await ownSearch(owner, "zqxsysprompt")));
+  check("🔒 another user's own picker search never returns the owner's character",
+    !hasA(await ownSearch(other, "harbourmaster")));
+  const ownRows = await loadPickerCharacters(ownerId);
+  check("the picker's sections are bounded server rows with a server count",
+    ownRows.mine.items.length <= 5 && ownRows.mine.total >= ownRows.mine.items.length &&
+      ownRows.mine.items.every((c) => !("searchText" in c)), JSON.stringify(ownRows.mine.total));
+  check("🔒 ?shape=studio with no session is a 401",
+    (await fetch(`${BASE}/api/characters?shape=studio&q=a`)).status === 401);
+  check("?shape=<unknown> is a 400", (await owner.fetch("/api/characters?shape=bogus")).status === 400);
+  check("?shape=studio with a bad offset is a 400",
+    (await owner.fetch("/api/characters?shape=studio&offset=-1")).status === 400);
 
   // The studio home (fresh user, no studio pointer) renders the shelf from the
   // same read: flag-on present, flag-off absent.
