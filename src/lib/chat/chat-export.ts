@@ -36,7 +36,7 @@ export interface ExportedMessageGeneration {
 
 /** A stored `ChatMessage`, plus the per-message generation metrics only the admin
  *  export carries. Extends rather than restates it — the two must not drift. */
-interface ExportedChatMessage extends ChatMessage {
+export interface ExportedChatMessage extends ChatMessage {
   /** The model generation(s) behind this message — present on character
    * messages generated after per-message metrics shipped. Usually length 1;
    * length > 1 when the reply was regenerated/swiped. */
@@ -101,7 +101,7 @@ export interface ChatExport {
   chats: ExportedChat[];
 }
 
-function toExportedMessage(
+export function toExportedMessage(
   m: ChatSessionForExport["messages"][number],
   generations?: ExportedMessageGeneration[]
 ): ExportedChatMessage {
@@ -188,6 +188,21 @@ export function generationsByMessage(
   return out;
 }
 
+/** The name a chat composes against — its PINNED snapshot's — or null when it
+ *  can't be resolved (a since-deleted card), never a throw. Shared with the
+ *  admin viewer's transcript so the two read the same name. */
+export async function pinnedCharacterName(
+  userId: string,
+  lineageId: string,
+  cardId: string
+): Promise<string | null> {
+  try {
+    return (await getCharacterSnapshot(userId, lineageId, cardId))?.name ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Build the full export document for a single user's chats. Character display
  * names are resolved best-effort (one lookup per distinct character, cached);
@@ -223,13 +238,7 @@ export async function buildUserChatExport(
     const key = `${lineageId}:${cardId}`;
     const cached = nameCache.get(key);
     if (cached !== undefined) return cached;
-    let name: string | null = null;
-    try {
-      const c = await getCharacterSnapshot(targetUser.id, lineageId, cardId);
-      name = c?.name ?? null;
-    } catch {
-      name = null;
-    }
+    const name = await pinnedCharacterName(targetUser.id, lineageId, cardId);
     nameCache.set(key, name);
     return name;
   }

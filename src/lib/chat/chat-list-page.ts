@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, exists, inArray, not, notExists, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, inArray, not, sql, type SQL } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import {
   characterCard,
@@ -44,18 +44,20 @@ const DELETED_CHARACTER_NAME = "Deleted character";
 
 /** Soft-deleted chats are hidden from every listing (`listChats`'s rule). */
 function listed(userId: string) {
-  return and(
-    eq(chat.userId, userId),
-    notExists(
-      db
-        .select({ one: sql`1` })
-        .from(chatDeleted)
-        .where(and(eq(chatDeleted.userId, userId), eq(chatDeleted.itemId, chat.id))),
-    ),
+  return and(eq(chat.userId, userId), not(isDeleted(userId)));
+}
+
+/** In the user's trash (soft-deleted — the row survives). */
+export function isDeleted(userId: string) {
+  return exists(
+    db
+      .select({ one: sql`1` })
+      .from(chatDeleted)
+      .where(and(eq(chatDeleted.userId, userId), eq(chatDeleted.itemId, chat.id))),
   );
 }
 
-function isArchived(userId: string) {
+export function isArchived(userId: string) {
   return exists(
     db
       .select({ one: sql`1` })
@@ -84,7 +86,7 @@ const hasUserTurn = exists(
 );
 
 /** The chat's latest message (by seq) — what the row's preview shows. */
-function latestMessage(col: PgColumn) {
+export function latestMessage(col: PgColumn) {
   return db
     .select({ v: col })
     .from(chatMessage)
@@ -96,9 +98,9 @@ function latestMessage(col: PgColumn) {
 /** `lastActivityAt`: the last message's time, or createdAt for a chat with no
  *  messages. Deliberately NOT updatedAt — a rename or a background summary must
  *  not reshuffle the list. */
-const activityAt = sql<number>`coalesce((${latestMessage(chatMessage.at)}), ${chat.createdAt})`;
+export const activityAt = sql<number>`coalesce((${latestMessage(chatMessage.at)}), ${chat.createdAt})`;
 
-const messageCount = sql<number>`(${db.select({ n: count() }).from(chatMessage).where(eq(chatMessage.chatId, chat.id))})`;
+export const messageCount = sql<number>`(${db.select({ n: count() }).from(chatMessage).where(eq(chatMessage.chatId, chat.id))})`;
 
 /** What the row shows as the character — needs the lineage + card joins. */
 const characterName = sql<string>`case when ${characterLineage.deletedAt} is null then coalesce(${characterCard.card}->>'name', '') else ${DELETED_CHARACTER_NAME} end`;
