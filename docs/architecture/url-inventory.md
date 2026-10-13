@@ -415,6 +415,8 @@ shows — the Better Auth uuid never reaches the client.
 | `/api/admin/users` | GET POST | none; POST body `{action, userRef, …}` | `/admin/billing` (risk review), `/admin/users/[userId]` |
 | `/api/admin/users/search` | GET | `q` (substring of email · name · short id, `%`/`_` literal) · `limit` 1–20 (def 20); → `{ items }`, short ids only | `/admin/billing` (account picker) |
 | `/api/admin/users/[id]/billing` | GET POST | user short (identity in the PATH now) · `limit` 1–200 (def 100) · `offset` | `/admin/billing` |
+| `/api/admin/users/[id]/chats` | GET | user short · `q` (every term in the title, character name or ANY message body, `%`/`_` literal) · `offset`; → `{ items, total }`, 48/page | `/admin/users/[userId]`, `…/chats` (viewer list) |
+| `/api/admin/users/[id]/chats/[chatRef]` | GET | user short · chat short; → `{ chat, timeline }` (messages + swipes + model timeline); 404 when the chat is not that user's | same (the open conversation) |
 | `/api/admin/users/[id]/chats/export` | GET | user short | `/admin/users/[userId]`, `…/chats` |
 | `/api/admin/billing/stats`, `/risk`, `/providers`, `/integrity` | various | stats: `days`; rest none | `/admin/billing` |
 | `/api/admin/usage` | GET | all of `/api/usage`'s params + `user` **short** | `/admin/usage` |
