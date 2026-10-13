@@ -3,9 +3,9 @@
 // client effects). Session resolution is get-or-create — the chat room's
 // precedent — so the client always has a session to post turns at.
 
-import { listCharacters, getCharacterById } from "@/lib/characters/characters";
-import { characterSearchText } from "@/lib/characters/search-text";
-import { getResumeInfoMap } from "@/lib/chat/chats";
+import { getCharacterById } from "@/lib/characters/characters";
+import { studioPickerPage } from "@/lib/studio/studio-picker";
+import { SECTION_CAP } from "@/components/studio/studio-picker-sections";
 import { ensureStudioFreeGrant } from "@/lib/billing/promo/studio-free-grant";
 import { reportError } from "@/lib/report-error";
 import { publicCharacterForLineage } from "@/lib/community/published-images";
@@ -26,15 +26,12 @@ import {
   setStudioActive,
   type StudioSessionRow,
 } from "@/lib/studio/sessions";
-import { characterLineage, db } from "@/db/index";
-import { studioSession } from "@/db/schema/studio";
-import { generatedImage } from "@/db/schema/images";
-import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import type { GeneratedImageView, PublicImageModel } from "@/lib/validators";
 import type {
   StudioCharacterSummary,
   StudioCommunityList,
-  StudioPickerCharacter,
+  StudioPickerPage,
+  StudioPickerSectionsData,
   StudioSessionListItem,
   StudioSessionWire,
   StudioTurnWire,
@@ -47,7 +44,7 @@ export interface StudioRoomData {
   session: StudioSessionWire;
   turns: StudioTurnWire[];
   sessions: StudioSessionListItem[];
-  pickerCharacters: StudioPickerCharacter[];
+  pickerCharacters: StudioPickerSectionsData;
   /** The first generable community characters (slice 4) and how many there
    *  are. Rule 13 discriminant: `null` = the read FAILED, `total: 0` =
    *  genuinely none opted in — a section that hides is honest only for the
@@ -67,41 +64,6 @@ export interface StudioRoomData {
   /** Composer fallback chips: 2 human-written prompts, weight-sampled server-
    *  side per page load (suggestion-chips.ts) so SSR/hydration agree. */
   defaultChips: string[];
-}
-
-/** Newest studio-session activity per character, keyed by the character's humane
- *  REF — the id its consumer (`Character.id`) holds since §10 A2. Re-keyed here,
- *  at the producer, rather than translated at the call site: both ids are
- *  `string`, so a mismatch would silently read as "never used" instead of
- *  failing. The join also drops sessions whose lineage is gone. */
-async function studioActivityMap(userId: string): Promise<Map<string, number>> {
-  const rows = await db
-    .select({
-      ref: characterLineage.shortId,
-      at: sql<number>`max(${studioSession.updatedAt})`,
-    })
-    .from(studioSession)
-    .innerJoin(characterLineage, eq(characterLineage.id, studioSession.characterLineageId))
-    .where(eq(studioSession.userId, userId))
-    .groupBy(characterLineage.shortId)
-    .orderBy(desc(sql`max(${studioSession.updatedAt})`));
-  return new Map(rows.map((r) => [r.ref, Number(r.at)]));
-}
-
-/** Viewer-owned generated-image counts per lineage — the home cards' meta line
- *  ("12 images · 2h ago"). Covered by generated_image_user_created_idx. */
-async function imageCountMap(userId: string): Promise<Map<string, number>> {
-  // Ref-keyed, for the same reason as `studioActivityMap` above.
-  const rows = await db
-    .select({
-      ref: characterLineage.shortId,
-      n: sql<number>`count(*)`,
-    })
-    .from(generatedImage)
-    .innerJoin(characterLineage, eq(characterLineage.id, generatedImage.characterLineageId))
-    .where(eq(generatedImage.userId, userId))
-    .groupBy(characterLineage.shortId);
-  return new Map(rows.map((r) => [r.ref, Number(r.n)]));
 }
 
 /** The first `STUDIO_COMMUNITY_HOME_ROWS` opted-in community characters by the
@@ -142,25 +104,22 @@ export async function loadRecentImages(userId: string): Promise<GeneratedImageVi
   }
 }
 
-export async function loadPickerCharacters(userId: string): Promise<StudioPickerCharacter[]> {
-  const [characters, resume, studioAt, counts] = await Promise.all([
-    listCharacters(userId),
-    getResumeInfoMap(userId),
-    studioActivityMap(userId),
-    imageCountMap(userId),
+/** The first `SECTION_CAP` own characters in the studio order (last studio
+ *  session → last real chat) + the library count — the studio home's cast row
+ *  and finder. Never the whole library: a search, "View all" and "Show more"
+ *  page `GET /api/characters?shape=studio` (the same `studioPickerPage`). */
+export function loadFirstOwnCharacters(userId: string): Promise<StudioPickerPage> {
+  return studioPickerPage(userId, "studio", { offset: 0, limit: SECTION_CAP });
+}
+
+/** The in-room picker's unsearched sections, bounded: the first own
+ *  characters (above) and the first favourites in the same order. */
+export async function loadPickerCharacters(userId: string): Promise<StudioPickerSectionsData> {
+  const [mine, favorites] = await Promise.all([
+    loadFirstOwnCharacters(userId),
+    studioPickerPage(userId, "studio", { offset: 0, limit: SECTION_CAP, favoritesOnly: true }),
   ]);
-  return characters
-    .filter((c) => !c.archived)
-    .map((c) => ({
-      ref: c.id,
-      name: c.name,
-      avatarPath: c.avatarPath,
-      favorite: c.favorite,
-      lastUsedAt: Math.max(studioAt.get(c.id) ?? 0, resume.get(c.id)?.at ?? 0),
-      studioUsedAt: studioAt.get(c.id) ?? 0,
-      imageCount: counts.get(c.id) ?? 0,
-      searchText: characterSearchText(c),
-    }));
+  return { mine, favorites };
 }
 
 /**

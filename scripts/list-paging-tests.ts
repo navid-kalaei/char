@@ -1,5 +1,7 @@
 // The server-paged personal lists (mobile M-24): /characters, /lorebooks,
-// My images and /ideas sort, filter and page on the server now. Postgres-backed (needs
+// My images, /ideas and the studio's own-character picker (`?shape=studio`,
+// the /characters query with a second row shape) sort, filter and page on the
+// server now. Postgres-backed (needs
 // DATABASE_URL). Covers each list's order, its pages, its filters, and that a
 // second user's rows never appear in the first user's pages or counts (rule 6).
 //
@@ -24,6 +26,7 @@ function check(name: string, cond: boolean, detail = "") {
 
 const USER = "list-paging-test";
 const OTHER = "list-paging-test-b";
+const STUDIO = "list-paging-test-s";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function main() {
@@ -40,7 +43,7 @@ async function main() {
   const { insertGeneratedImage } = await import("../src/lib/images/store.ts");
   const { listImagePage, listImageSubjects, imageLibrarySummary } = await import("../src/lib/images/library.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
-  await wipeUsers(pgPool, [USER, OTHER]);
+  await wipeUsers(pgPool, [USER, OTHER, STUDIO]);
 
   try {
     // ── /characters ──────────────────────────────────────────────────────────
@@ -242,8 +245,112 @@ async function main() {
     check("ideas: a page past the end is empty, not an error", iPast.items.length === 0 && iPast.total === 3);
     const iOther = await listIdeaPage(OTHER, ideaView("newest"), opt(0, 10));
     check("ideas: the other user sees only theirs, cast count 0", iOther.all === 1 && iOther.items[0]?.castCount === 0);
+
+    // ── The studio picker's own characters (`?shape=studio`) ─────────────────
+    // The SAME `pageLineageIds` as /characters with a second row shape; a
+    // search ranks name-prefix → name-contains → card text in SQL.
+    {
+      const { studioPickerPage } = await import("../src/lib/studio/studio-picker.ts");
+      const { loadPickerCharacters } = await import("../src/app/studio/[characterRef]/load-studio.ts");
+      const { createStudioSession } = await import("../src/lib/studio/sessions.ts");
+      const { SECTION_CAP } = await import("../src/components/studio/studio-picker-sections.ts");
+      const mk = async (name: string, over: { personality?: string } = {}) => {
+        const input = emptyCharacterCard();
+        input.name = name;
+        input.description = "A studio test character.";
+        if (over.personality) input.personality = over.personality;
+        return createCharacterCard(STUDIO, input, null);
+      };
+      const marlowe = await mk("Marlowe");
+      await mk("Mara");
+      await mk("Marcy");
+      const tamar = await mk("Tamar");
+      await mk("Amara");
+      const ella = await mk("Ella", { personality: "a marigold heart" });
+      await mk("Bram");
+      for (let i = 0; i < SECTION_CAP + 2; i++) await mk(`Filler ${i}`);
+      const zeph = await mk("Zephyrine");
+      const gone = await mk("Marla Archived");
+      await archiveCharacter(STUDIO, gone.lineageId);
+      {
+        const foreign = emptyCharacterCard();
+        foreign.name = "Marforeign";
+        await createCharacterCard(OTHER, foreign, null);
+      }
+      // Studio recency: Marlowe, then Tamar (newer). Ella: a real chat only.
+      await createStudioSession(STUDIO, marlowe.lineageId);
+      await sleep(5);
+      await createStudioSession(STUDIO, tamar.lineageId);
+      const ellaChat = await startNewChat(STUDIO, ella.lineageId, ella.cardId);
+      await appendMessage(STUDIO, ellaChat.id, { role: "user", content: "hi" });
+      await image(STUDIO, tamar.lineageId, Date.now());
+      // A favourite (the card's `fav` flag), the way an imported ST card carries it.
+      await pgPool.query(
+        `UPDATE character_card SET card = jsonb_set(card, '{fav}', 'true') WHERE card_id = $1`,
+        [zeph.cardId],
+      );
+
+      const sv = { ...viewer, userId: STUDIO };
+      const page = (order: "studio" | "az" | "chatted" | "newest", q = "", offset = 0, limit = 50) =>
+        studioPickerPage(STUDIO, order, { offset, limit, q });
+      const nm = (p: { items: { name: string }[] }) => p.items.map((c) => c.name).join(",");
+
+      check("studio: ranking — prefix (A–Z tie), then contains (A–Z tie), then card text",
+        nm(await page("az", "mar")) === "Mara,Marcy,Marlowe,Amara,Tamar,Ella", nm(await page("az", "mar")));
+      check("studio: inside a rank the studio order breaks ties (studio session first)",
+        nm(await page("studio", "mar")) === "Marlowe,Mara,Marcy,Tamar,Amara,Ella", nm(await page("studio", "mar")));
+      check("studio: the search is case-insensitive and `%` literal",
+        nm(await page("az", "MAR")) === nm(await page("az", "mar")) && (await page("az", "%")).total === 0);
+      const unsearched = await page("studio", "", 0, 4);
+      check("studio: unsearched studio order — studio recency, then real chat, then A–Z",
+        nm(unsearched) === "Tamar,Marlowe,Ella,Amara", nm(unsearched));
+      const tamarRow = unsearched.items[0];
+      check("studio: rows carry studio recency, last use and the image count",
+        (tamarRow?.studioUsedAt ?? 0) > 0 && tamarRow?.lastUsedAt === tamarRow?.studioUsedAt && tamarRow?.imageCount === 1,
+        JSON.stringify(tamarRow));
+      check("studio: a chat-only row has lastUsedAt but no studioUsedAt",
+        unsearched.items[2]?.studioUsedAt === 0 && (unsearched.items[2]?.lastUsedAt ?? 0) > 0);
+
+      // Same ids as the library shape, for every sort, with and without q, per page.
+      let same = true;
+      let detail = "";
+      for (const sort of ["az", "chatted", "newest"] as const) {
+        for (const q of ["", "mar", "studio test"]) {
+          for (const offset of [0, 3]) {
+            const lib = await loadLibraryPage(sv, sort, { offset, limit: 3, q });
+            const st = await page(sort, q, offset, 3);
+            const a = lib.items.map((c) => c.characterRef).join();
+            const b = st.items.map((c) => c.ref).join();
+            if (a !== b || lib.total !== st.total) {
+              same = false;
+              detail = `${sort}/${q}/${offset}: ${a} vs ${b} (${lib.total}/${st.total})`;
+            }
+          }
+        }
+      }
+      check("studio: same ids and count as the library shape for the same q/sort/offset", same, detail);
+
+      const sections = await loadPickerCharacters(STUDIO);
+      const library = await loadLibraryPage(sv, "newest", { offset: 0, limit: 1 });
+      check("studio: sections are bounded at SECTION_CAP; the count is the library count",
+        sections.mine.items.length === SECTION_CAP && sections.mine.total === library.total && library.total === 15,
+        `${sections.mine.items.length}/${sections.mine.total}/${library.total}`);
+      check("studio: a character past SECTION_CAP is not in the section but IS found by search",
+        !sections.mine.items.some((c) => c.ref === zeph.ref) &&
+          (await page("studio", "zephy")).items.some((c) => c.ref === zeph.ref));
+      check("studio: favourites section = the fav-flagged card only",
+        nm(sections.favorites) === "Zephyrine" && sections.favorites.total === 1 && sections.favorites.items[0]?.favorite === true,
+        nm(sections.favorites));
+      check("studio: an archived character is never listed or found", (await page("az", "archived")).total === 0);
+      check("studio: 🔒 never another user's character", (await page("az", "marforeign")).total === 0);
+      const foreignView = await studioPickerPage(OTHER, "studio", { offset: 0, limit: 50, q: "mar" });
+      check("studio: 🔒 the other user's search sees only theirs",
+        nm(foreignView) === "Marforeign" && foreignView.total === 1, nm(foreignView));
+      check("studio: a page past the end is empty with the count kept",
+        (await page("studio", "", 100, 5)).items.length === 0 && (await page("studio", "", 100, 5)).total === 15);
+    }
   } finally {
-    await wipeUsers(pgPool, [USER, OTHER]);
+    await wipeUsers(pgPool, [USER, OTHER, STUDIO]);
   }
 
   console.log(`\n${pass} passed, ${fail} failed`);

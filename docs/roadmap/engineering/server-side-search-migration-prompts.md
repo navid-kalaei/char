@@ -828,7 +828,10 @@ above passed on a clean checkout and the branch is pushed.
 ## Prompt 5 — Studio own-character picker on `GET /api/characters`
 
 **Model:** Claude Sonnet 5.5 · **Effort:** medium
-**Status:** not started
+**Status:** done (2026-10-12, merged to `main`, owner call). Every DB, HTTP,
+unit and static check green locally on branch `feat/studio-own-picker-search`;
+`test:visual` waived by the owner (stopped mid-warm-up, see Leftovers). Not
+re-run from a clean checkout.
 
 ```text
 You are working in the Char repository (Next.js App Router, Postgres via
@@ -914,8 +917,74 @@ docs/roadmap/engineering/server-side-search-migration-prompts.md: fill
 above passed on a clean checkout and the branch is pushed.
 ```
 
-**Leftovers:**
-- _(agent fills in)_
+**Leftovers (2026-10-12, branch `feat/studio-own-picker-search`):**
+- **Sort: an internal `studio` order, not `az`/`chatted`** (owner call). The
+  picker's feel was studio recency → chat recency (the home's first card is
+  the "Continue" door); `chatted` would have dropped the studio half and
+  `az` all recency. `pageLineageIds` takes `LibraryOrder = LibrarySort |
+  "studio"`; `studio` is reachable only through `?shape=studio` (its default)
+  and is not on the /characters menu. The menu's sorts work in the studio
+  shape too, which is how the shape-parity test compares ids.
+- **"View all" only on MY CHARACTERS** (owner call). The endpoint has no
+  used/favourite filter. Recent is the used prefix of the first rows in the
+  same order; Favorites (the card `fav` flag) shows its first `SECTION_CAP`
+  with no door — past that, MY CHARACTERS' "view all" and the search reach
+  them. The SQL favourite test is JSON `true`/`"true"` only (the JS
+  `Boolean()` would also take `"false"`); `favoritesOnly` is server-only,
+  never a URL param.
+- **The name rank also changed /characters' search order.** One
+  `pageLineageIds` for both shapes, so a /characters search now lists name
+  prefix hits, then name hits, then card-text hits, each by the chosen sort.
+  Unsearched lists are unchanged.
+- **The home finder's own group is a request only when needed:** a query,
+  the "View all" door's `mine` scope, or its first "Show more" row. Unscoped
+  and unsearched it shows the page's 5 rows with the library count; a "Show
+  more" row (rows < total) switches to the server list.
+- **400/401 live in `test:studio`, not `test:list-paging`.** `list-paging` is
+  in-process (no booted server); `test:studio` already boots one and now
+  checks `?shape=studio` without a session (401), `?shape=bogus` (400), a bad
+  offset (400), the card-text search (hook, kinks; never the system prompt)
+  and cross-user isolation over HTTP.
+- **`db:explain` (200k `character_lineage` rows, the generated ranked search
+  SQL with the `studio` order):** the clone is an Index Scan on
+  `character_lineage_user_idx`. The tool's verdict still prints SEQ SCAN
+  because of "never executed" Seq Scan nodes on the real, tiny dev tables
+  (`studio_session`, `chat_deleted`, `character_archive`). The new
+  `studio_session` subqueries, EXPLAINed at 200k rows on their own, use
+  `studio_session_user_char_idx`. The `chat`/`chat_message` side is the
+  existing `chatted` subquery, unchanged.
+- **Per-page row stats are extra queries:** last real chat, last studio
+  session and image count per page id (`inArray`, user-scoped). Each studio
+  page load runs two bounded `studioPickerPage` calls (mine + favourites);
+  the home runs one.
+- **Keep-previous-data flash:** when the query changes, the previous key's
+  rows stay until the new first page lands (the `usePagedQuery` pattern the
+  community finder already uses). A stale response never lands on a newer key.
+- **`/browse` pass (own server :3030, QA account with 46 seeded characters =
+  92 own, all deleted after):**
+  - The home read "My characters · 92". The finder found "Quillon Vasquez"
+    (in no first-five) via `GET /api/characters?shape=studio&q=Quillon`;
+    picking it landed in a studio session.
+  - In the room, the picker showed "My characters · 92" + "view all (87
+    more)"; "probe 44" → "Results · 1"; "view all" paged `offset=0` then
+    `offset=48` to all 92.
+  - A forced 500 on `/api/characters` showed "Couldn’t search your
+    characters. Try again"; the retry recovered (14 results, name hits
+    first). Console errors were only the seeded cards' missing avatars (404).
+  - Found and fixed in the pass: the finder labelled an in-flight first
+    search "My characters · 0 matches" above "Searching…", and the picker
+    read "Results · …" on a failure. Both labels now carry no count until
+    the first page lands.
+- **`test:visual` was not run to completion (waived by the owner
+  2026-10-12).** `npm run test:visual -- --grep studio --project=desktop`
+  seeded the fixtures (wallet converged at $21.967, the Prompt 4 drift), then
+  spent ~20 min warming routes: `/admin/moderation/chat/<ref>` hung 90 s and
+  forced a visual-server reboot. It was stopped before any studio capture.
+  The visual fixture has under `SECTION_CAP` own characters, so the home and
+  room render the same rows as before; the new states (search results, load
+  error, "view all" paging) have no visual capture. They are covered by
+  `studio-character-picker.test.tsx`, `studio-finder.test.tsx` and the
+  `/browse` pass.
 
 ---
 

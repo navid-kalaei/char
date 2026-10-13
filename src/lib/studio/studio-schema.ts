@@ -144,23 +144,41 @@ export const StudioOpenerResponseSchema = z.object({
 
 // ── Server→client prop shapes (RSC assembler → StudioRoom) ───────────────────
 
-/** One character row in the studio picker (MY / RECENT / FAVORITES sections)
- *  and the studio-home cards. */
-export interface StudioPickerCharacter {
+/** One own-character row in the studio picker (MY / RECENT / FAVORITES
+ *  sections, search results) and the studio-home cards. ONE declaration: the
+ *  server builder (`studio-picker.ts`), `GET /api/characters?shape=studio` and
+ *  the client parser. No search haystack — the search runs in SQL. */
+export const StudioPickerCharacterSchema = z.object({
   /** Humane short id — the URL ref. */
-  ref: string;
-  name: string;
-  avatarPath: string;
-  favorite: boolean;
-  /** ms — max of last studio activity and last chat activity; 0 = never. */
-  lastUsedAt: number;
+  ref: z.string(),
+  name: z.string(),
+  avatarPath: z.string(),
+  favorite: z.boolean(),
+  /** ms — max of last studio activity and last real-chat activity; 0 = never. */
+  lastUsedAt: z.number(),
   /** ms — last studio session activity only; 0 = never opened in the studio.
    *  The home row leads with this (the "Continue" card), chat recency breaks ties. */
-  studioUsedAt: number;
+  studioUsedAt: z.number(),
   /** Viewer-owned generated images of this character (home meta line). */
-  imageCount: number;
-  /** Lower-cased `characterSearchText` — what the picker + finder match. */
-  searchText: string;
+  imageCount: z.number(),
+});
+export type StudioPickerCharacter = z.infer<typeof StudioPickerCharacterSchema>;
+
+/** One page of own characters (`?shape=studio`) — or a server-built section's
+ *  first rows — with the server's count over the same predicate. */
+export const StudioPickerPageSchema = z.object({
+  items: z.array(StudioPickerCharacterSchema),
+  total: z.number(),
+});
+export type StudioPickerPage = z.infer<typeof StudioPickerPageSchema>;
+
+/** The picker's unsearched sections, server-built and bounded
+ *  (`loadPickerCharacters`): the first `SECTION_CAP` own characters in the
+ *  studio order + the library count, and the same for the favourites. Recent
+ *  is `mine`'s used prefix. */
+export interface StudioPickerSectionsData {
+  mine: StudioPickerPage;
+  favorites: StudioPickerPage;
 }
 
 export interface StudioCharacterSummary {

@@ -1,25 +1,20 @@
-// The finder's grouping: scope → which groups, query → ranking + "N matches"
-// labels, the first row as the resume door, the create row always last, and
-// the rule-13 failed community group. The community rows are the SERVER's
-// answer (`GET /api/studio/community?q=`, matched in SQL — test:studio-
-// community-search), so here they only keep their order, their count and
-// their paging row; nothing filters them.
+// The finder's grouping: scope → which groups, query → "N matches" labels,
+// the first row as the resume door, the create row always last, and the
+// rule-13 failed groups. BOTH groups are the SERVER's answer — own characters
+// from `GET /api/characters?shape=studio` (ranked in SQL — test:list-paging),
+// community from `GET /api/studio/community` (test:studio-community-search) —
+// so here they only keep their order, their count and their paging row;
+// nothing filters or re-ranks them.
 
 import { describe, expect, it } from "vitest";
-import { buildFinderGroups, sortByStudioRecency } from "./studio-finder-rows";
-import { characterSearchText } from "@/lib/characters/search-text";
-import type { Character } from "@/lib/characters/characters";
-import type { FinderCommunity } from "./studio-finder-rows";
+import { buildFinderGroups } from "./studio-finder-rows";
+import type { FinderCommunity, FinderMine } from "./studio-finder-rows";
 import type {
   StudioCommunityCharacter,
   StudioPickerCharacter,
 } from "@/lib/studio/studio-schema";
 
-function char(
-  name: string,
-  over: Partial<StudioPickerCharacter> = {},
-  card: Partial<Character> = {},
-): StudioPickerCharacter {
+function char(name: string, over: Partial<StudioPickerCharacter> = {}): StudioPickerCharacter {
   return {
     ref: name.toLowerCase(),
     name,
@@ -28,7 +23,6 @@ function char(
     lastUsedAt: 0,
     studioUsedAt: 0,
     imageCount: 0,
-    searchText: characterSearchText({ name, description: "", tags: [], ...card }),
     ...over,
   };
 }
@@ -52,42 +46,23 @@ function list(rows: StudioCommunityCharacter[], over: Partial<FinderCommunity> =
   return { rows, total: rows.length, any: true, failed: false, ...over };
 }
 
-const MINE = [char("Astrid", { studioUsedAt: 1 }), char("Hester", { studioUsedAt: 5 }), char("Wren")];
-const COMMUNITY = list([comm("Senna"), comm("Kestrel", { tags: ["anime"], creatorHandle: null })]);
+/** A server answer for own characters: these rows, of `total`. */
+function own(rows: StudioPickerCharacter[], over: Partial<FinderMine> = {}): FinderMine {
+  return { rows, total: rows.length, failed: false, ...over };
+}
 
-/** One card carrying a distinct probe word in every searchable field, plus
- *  two fields `characterSearchFields` deliberately excludes. */
-const CARD: Partial<Character> = {
-  description: "keeps a lighthouse",
-  personality: "a pressure valve for the crew",
-  scenario: "a stranded zeppelin",
-  identity: { age: "30", pronouns: "she/her", hook: "losing her nerve" },
-  tags: ["noir"],
-  desire: { kinks: ["candlewax"], turnOns: ["velvet gloves"], turnOffs: ["loud chewing"] },
-  systemPrompt: "secretprompt",
-  firstMessage: "greetingtext",
-};
+// In the server's studio order (studio recency → chat recency → name).
+const MINE = own([char("Hester", { studioUsedAt: 5 }), char("Astrid", { studioUsedAt: 1 }), char("Wren")]);
+const COMMUNITY = list([comm("Senna"), comm("Kestrel", { tags: ["anime"], creatorHandle: null })]);
 
 const communityNames = (groups: ReturnType<typeof buildFinderGroups>) =>
   groups.find((g) => g.key === "community")?.rows.map((r) => (r.kind === "community" ? r.name : "?"));
 const mineNames = (groups: ReturnType<typeof buildFinderGroups>) =>
   groups.find((g) => g.key === "mine")?.rows.map((r) => (r.kind === "mine" ? r.name : "?"));
 
-describe("sortByStudioRecency", () => {
-  it("studio recency first, then chat recency, then name", () => {
-    const out = sortByStudioRecency([
-      char("B"),
-      char("A"),
-      char("Chat", { lastUsedAt: 9 }),
-      char("Studio", { studioUsedAt: 1 }),
-    ]);
-    expect(out.map((c) => c.name)).toEqual(["Studio", "Chat", "A", "B"]);
-  });
-});
-
 describe("buildFinderGroups", () => {
   it("scope all, no query: mine (resume door first) · community · create", () => {
-    const groups = buildFinderGroups({ query: "", scope: "all", characters: MINE, community: COMMUNITY });
+    const groups = buildFinderGroups({ query: "", scope: "all", mine: MINE, community: COMMUNITY });
     expect(groups.map((g) => g.key)).toEqual(["mine", "community", "create"]);
     expect(groups[0]?.label).toBe("My characters · 3");
     const first = groups[0]?.rows[0];
@@ -98,11 +73,11 @@ describe("buildFinderGroups", () => {
     expect(senna?.kind === "community" && senna.meta).toBe("@maker · 1.2k");
   });
 
-  it("a query ranks prefix hits before substring hits and labels the counts", () => {
+  it("a query labels both groups with the server's match counts", () => {
     const groups = buildFinderGroups({
       query: "es",
       scope: "all",
-      characters: [char("Wesley"), char("Esme"), char("Hester")],
+      mine: own([char("Esme"), char("Hester"), char("Wesley")]),
       community: COMMUNITY,
     });
     expect(groups[0]?.label).toBe("My characters · 3 matches");
@@ -119,7 +94,7 @@ describe("buildFinderGroups", () => {
     const groups = buildFinderGroups({
       query: "zzz-not-in-any-row",
       scope: "community",
-      characters: [],
+      mine: own([]),
       community: list([comm("Zed"), comm("Abe")]),
     });
     expect(communityNames(groups)).toEqual(["Zed", "Abe"]);
@@ -129,76 +104,68 @@ describe("buildFinderGroups", () => {
     const groups = buildFinderGroups({
       query: "",
       scope: "community",
-      characters: [],
+      mine: own([]),
       community: list([comm("Senna"), comm("Kestrel")], { total: 130 }),
     });
     const community = groups.find((g) => g.key === "community");
     expect(community?.label).toBe("From the community · 130");
     expect(community?.rows.map((r) => r.kind)).toEqual(["community", "community", "more"]);
     // Everything shown → no paging row.
-    const all = buildFinderGroups({ query: "", scope: "community", characters: [], community: COMMUNITY });
+    const all = buildFinderGroups({ query: "", scope: "community", mine: own([]), community: COMMUNITY });
     expect(all.find((g) => g.key === "community")?.rows.map((r) => r.kind)).toEqual(["community", "community"]);
   });
 
-  describe("card-text search (own characters — still matched here)", () => {
-    const mine = [char("Amara", {}, CARD), char("Bram")];
-    const find = (query: string) =>
-      buildFinderGroups({ query, scope: "all", characters: mine, community: list([]) });
-
-    it.each([
-      ["description", "lighthouse"],
-      ["personality", "pressure valve"],
-      ["scenario", "zeppelin"],
-      ["identity hook", "losing her nerve"],
-      ["tag", "noir"],
-      ["kink", "candlewax"],
-      ["turn-on", "velvet"],
-      ["turn-off", "chewing"],
-    ])("finds own characters by %s", (_field, query) => {
-      expect(mineNames(find(query))).toEqual(["Amara"]);
+  it("own rows keep the server's order (its rank) and are never filtered here", () => {
+    const groups = buildFinderGroups({
+      query: "zzz-not-in-any-row",
+      scope: "mine",
+      mine: own([char("Zed"), char("Abe")]),
+      community: list([]),
     });
+    expect(mineNames(groups)).toEqual(["Zed", "Abe"]);
+    // No resume-door meta under a query.
+    const first = groups[0]?.rows[0];
+    expect(first?.kind === "mine" && first.meta).toBe("no images yet");
+  });
 
-    it("every word must match, across fields; one stray word fails the row", () => {
-      expect(mineNames(find("candlewax zeppelin"))).toEqual(["Amara"]);
-      expect(mineNames(find("candlewax dragon"))).toEqual([]);
-    });
+  it("an own 'Show more' row closes the group while the server holds more", () => {
+    const groups = buildFinderGroups({ query: "", scope: "mine", mine: own([char("Hester")], { total: 57 }), community: list([]) });
+    const mine = groups.find((g) => g.key === "mine");
+    expect(mine?.label).toBe("My characters · 57");
+    expect(mine?.rows.map((r) => r.kind)).toEqual(["mine", "more"]);
+    expect(mine?.rows.at(-1)).toMatchObject({ kind: "more", group: "mine" });
+  });
 
-    it("never matches a field characterSearchFields excludes", () => {
-      for (const q of ["secretprompt", "greetingtext"]) expect(mineNames(find(q))).toEqual([]);
-    });
+  it("an own search still in flight shows no count (no guessed '0 matches')", () => {
+    const groups = buildFinderGroups({ query: "zed", scope: "mine", mine: own([], { pending: true }), community: list([]) });
+    expect(groups[0]?.label).toBe("My characters");
+  });
 
-    it("own rows keep the picker's ranking: name-prefix, name-contains, then other fields", () => {
-      const groups = buildFinderGroups({
-        query: "mar",
-        scope: "mine",
-        characters: [
-          char("Ella", { studioUsedAt: 30 }, { scenario: "a marigold field" }),
-          char("Tamar", { studioUsedAt: 20 }),
-          char("Marlowe", { studioUsedAt: 10 }),
-        ],
-        community: list([]),
-      });
-      expect(mineNames(groups)).toEqual(["Marlowe", "Tamar", "Ella"]);
-    });
+  it("a FAILED own read is its own group state (rule 13), with a retry row", () => {
+    const groups = buildFinderGroups({ query: "zed", scope: "all", mine: own([], { failed: true }), community: list([]) });
+    const mine = groups.find((g) => g.key === "mine");
+    expect(mine?.failed).toBe(true);
+    expect(mine?.label).toBe("My characters");
+    expect(mine?.rows).toEqual([{ kind: "retry", id: "mine-retry", group: "mine" }]);
   });
 
   it("scope narrows to one group; the create row stays", () => {
-    const mine = buildFinderGroups({ query: "", scope: "mine", characters: MINE, community: COMMUNITY });
+    const mine = buildFinderGroups({ query: "", scope: "mine", mine: MINE, community: COMMUNITY });
     expect(mine.map((g) => g.key)).toEqual(["mine", "create"]);
-    const community = buildFinderGroups({ query: "", scope: "community", characters: MINE, community: COMMUNITY });
+    const community = buildFinderGroups({ query: "", scope: "community", mine: MINE, community: COMMUNITY });
     expect(community.map((g) => g.key)).toEqual(["community", "create"]);
   });
 
   it("empty community hides its group; a zero under a query shows the zero", () => {
     const empty = list([], { any: false });
     expect(
-      buildFinderGroups({ query: "", scope: "all", characters: MINE, community: empty }).map((g) => g.key),
+      buildFinderGroups({ query: "", scope: "all", mine: MINE, community: empty }).map((g) => g.key),
     ).toEqual(["mine", "create"]);
     // Nobody opted in at all: a query has nothing to report either.
     expect(
-      buildFinderGroups({ query: "zzz", scope: "all", characters: MINE, community: empty }).map((g) => g.key),
+      buildFinderGroups({ query: "zzz", scope: "all", mine: MINE, community: empty }).map((g) => g.key),
     ).toEqual(["mine", "create"]);
-    const zero = buildFinderGroups({ query: "zzz", scope: "all", characters: MINE, community: list([]) });
+    const zero = buildFinderGroups({ query: "zzz", scope: "all", mine: own([]), community: list([]) });
     expect(zero[0]?.rows).toHaveLength(0);
     expect(zero[1]?.label).toBe("From the community · 0 matches");
     expect(zero.at(-1)?.key).toBe("create");
@@ -208,7 +175,7 @@ describe("buildFinderGroups", () => {
     const groups = buildFinderGroups({
       query: "",
       scope: "all",
-      characters: MINE,
+      mine: MINE,
       community: list([], { failed: true }),
     });
     const community = groups.find((g) => g.key === "community");

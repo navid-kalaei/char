@@ -285,10 +285,9 @@ fresh session): [`feature-prompts.md`](../archive/studio/feature-prompts.md).
      `characterSearchFields` as `/characters` and Discover — name,
      description, personality, scenario, hook, tags, kinks/turn-ons/turn-offs;
      community rows add the creator's `@handle`) in `loadPickerCharacters` /
-     the publish core (`published_character.search_text`). The own-library
-     rows are matched on the client with `searchTerms` + `matchesAllTerms`
-     (every word, any field, any order); the community rows have been matched
-     in SQL since 2026-10-12 (next entry) and ship no `searchText`.
+     the publish core (`published_character.search_text`). Both halves are
+     SQL now and no row ships a `searchText`: the community rows since
+     2026-10-12 (next entry), the own-library rows since the entry after it.
      Greetings, example dialogue, system prompt and creator notes never ship.
      `{{char}}`/`{{user}}` are NOT templated here (unlike Discover).
      Both modals, the cast row
@@ -320,10 +319,39 @@ fresh session): [`feature-prompts.md`](../archive/studio/feature-prompts.md).
      the home **grid**'s Trending / Fantasy / Anime chips ask the endpoint
      (Popular is the page's rows), and its section / chip / "Browse all"
      thresholds read the server `total`; the in-room picker's section shows the
-     first `SECTION_CAP` of the page's rows. The own-library search still reads
-     the client `searchText` until Prompt 5. `listGenerableCharacters` /
+     first `SECTION_CAP` of the page's rows. `listGenerableCharacters` /
      `listGenerableCatalog` are gone. Suites: `test:studio-community-search`,
      `studio-finder*.test`, `studio-home.test.tsx`.
+     **2026-10-12 — the own-library picker is a server request too**
+     (server-side-search migration, Prompt 5). The pages no longer receive
+     every character the user owns. `loadFirstOwnCharacters` (home) /
+     `loadPickerCharacters` (room: + the first favourites) render the first
+     `SECTION_CAP` rows in the **studio order** (last studio session → last
+     real chat → name → id) + the library COUNT ("My characters · n").
+     Everything else is `GET /api/characters?shape=studio&q=&sort=&offset=`
+     — the SAME route and the SAME `pageLineageIds` (one WHERE, one order,
+     one count) as the /characters cards, returning `StudioPickerCharacter`
+     rows (`studio-picker.ts`; zod `StudioPickerPageSchema`, one declaration).
+     `sort=studio` is the shape's default and is not on the /characters
+     menu; the menu's sorts work too. A search leads its ORDER BY with the
+     name rank the picker used to compute in the browser — whole query as a
+     name prefix (0), in the name (1), only in the card text (2) — then the
+     sort, then the id; /characters' search gets the same rank. Client:
+     `useStudioMine` (`usePagedQuery`, debounced q, page 0 restarts on a new
+     q, a failed first page = alert + "Try again", never "No matches") feeds
+     the in-room picker (Results section; MY CHARACTERS' "view all" pages the
+     endpoint, "Show more" after it) and the home finder's own group (a
+     query, the "View all" door's `mine` scope, or its "Show more" row reach
+     the endpoint; unsearched it shows the page's rows). Recent is the first
+     rows' used prefix (the studio order puts every used character first);
+     Recent and Favorites have no "view all" — owner call, 2026-10-12 — what
+     lies past them is in MY CHARACTERS' "view all" and the search.
+     Favorites = the card's `fav` flag, matched in SQL as JSON `true`/`"true"`.
+     `searchText` and `sortByStudioRecency` are gone. Suites:
+     `test:list-paging` (ranking, shape parity, bounds, isolation),
+     `test:studio` (card-text search over HTTP, 400/401),
+     `studio-character-picker.test.tsx`, `studio-finder*.test`,
+     `studio-picker-sections.test.ts`, `studio-home.test.tsx`.
    - Room chrome matches the v3 anatomy: ← back + identity + "· Image studio"
      in the top header; the ≡ session + ⚙ pills moved into the RAIL's own
      header row. First run: canvas = ghosted dashed avatar + "Nothing here
