@@ -40,7 +40,7 @@
 | Admin settings | `data/admin-settings.json` | config singleton | ✅ `app_settings` (singleton doc) |
 | Catalog health snapshot | `data/char-health.json` | ephemeral cache | ✅ `char_health` (singleton doc) |
 | Account-deletion tombstone | `data/users/<id>/deleted-account.json` | audit record | ✅ `deleted_account_audit` |
-| Managed catalog + keys | `data/char-models.yaml` (now **seed-only**) | operator config, **secret-bearing** | ✅ `char_catalog` (singleton doc; keys **encrypted at rest**). Item #17 — Postgres is the source of truth so admin edits propagate to every replica; the YAML seeds an empty catalog once + is a runtime fallback. |
+| Managed catalog + keys | `data/char-models.yaml` (now **seed-only**) | operator config, **secret-bearing** | ✅ `char_catalog` (singleton doc; keys **encrypted at rest**). Item #17 — Postgres is the source of truth so admin edits propagate to every replica; the YAML seeds an empty catalog once + is a runtime fallback. Since 2026-10-12 every `deploy.sh` run force-re-imports the env's encrypted YAML, so git wins over admin edits; dev uses `npm run catalog:local`. |
 | **Avatar images** | was `char-store/avatars/<sha256>.png`, `persona-avatars/<id>.png` | **binary blobs** | ✅ Postgres `bytea` — `character_avatar` (deduped, hash-keyed) + `persona.avatar_blob`. Item #16 — cross-replica; folds into `pg_dump`. Disk kept only as a rollout read-fallback (§3). |
 
 ## 2. Why files-for-structured-data is the smell (and the fix)

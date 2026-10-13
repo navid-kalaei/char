@@ -506,7 +506,10 @@ without touching its own import lines.
   the managed model + image catalogs (`data/{char,image}-models.<env>.enc.yaml`,
   secrets-only cipher — edit with `npm run catalog:edit -- <file>`; `deploy.sh`
   decrypts, validates, and syncs them into the `char-data` volume — no host-side
-  copy). `deploy.sh`
+  copy — and FORCE-re-imports the char catalog into Postgres, so git is its
+  source of truth and `/admin/models` edits last only until the next deploy;
+  locally, `npm run catalog:local` seeds the dev DB from the staging file,
+  keeping the local key). `deploy.sh`
   takes an unconditional pre-migration backup (no skip flag) and ENV+SHA-tags
   images (`char-app:<env>-<sha>`, `:<env>-previous` = rollback — the `<env>` half
   matters because staging and prod share one docker daemon and `NEXT_PUBLIC_*`

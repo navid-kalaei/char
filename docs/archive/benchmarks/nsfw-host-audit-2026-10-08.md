@@ -136,3 +136,15 @@ npm run prompt:ab -- --model char-deep-0813 --host <host> --n 16 --reasoning off
 ```
 
 Total spend: about $10 on the dev key (hit its daily limit) and under $0.01 each on staging and prod.
+
+## Addendum 2026-10-12: sail-research reinstated (owner decision)
+
+The owner accepted sail-research's ToS RISK (the vague `obscene` clause and the
+response storage) for `char-deep-0813`: it had the best quality in the replay
+above, and losing it costs one fallback, not the service. Staging and production
+now route `order [sail-research/fp4, wafer, coreweave/fp8]`,
+`only [sail-research, wafer, coreweave, parasail, deepinfra]`. Fallbacks stay on
+the ToS-OK hosts. `prompt:ab --n 16` on a real adult turn under that routing:
+0 empties, 0 leaks, 16/16 `stop`, all served by Sail Research, TTFT median
+1040 ms, total median 2722 ms. Do not remove it again on the strength of the
+RISK verdict alone; that verdict stands for every other RISK host.
