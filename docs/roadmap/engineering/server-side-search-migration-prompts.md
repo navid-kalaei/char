@@ -991,9 +991,9 @@ above passed on a clean checkout and the branch is pushed.
 ## Prompt 6 — Admin chat viewer: search and order in SQL instead of shipping transcripts
 
 **Model:** Claude Sonnet 5.5 · **Effort:** medium
-**Status:** in progress — built and every check below green on the working
-tree (2026-10-12, branch `feat/admin-chat-list-server`, committed, NOT pushed,
-not re-run from a clean checkout). Flip to `done` after both.
+**Status:** done (2026-10-12, merged to `main` and pushed, owner call). Every
+DB, HTTP, static and browser check below green on the working tree; not
+re-run from a clean checkout; `test:visual` not run (see Leftovers).
 
 ```text
 You are working in the Char repository (Next.js App Router, Postgres via
