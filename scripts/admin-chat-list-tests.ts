@@ -19,6 +19,7 @@
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { openSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { ensureDatabaseUrl, loadEnvFile, testModerationEnv } from "./test-support.ts";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
@@ -290,7 +291,10 @@ async function main() {
         CHAR_INTEGRITY_INTERVAL_MS: "0",
       },
       detached: true,
-      stdio: ["ignore", "ignore", "ignore"],
+      // ADMIN_CHAT_LIST_SERVER_LOG=<file> keeps the server's output for a failed run.
+      stdio: process.env.ADMIN_CHAT_LIST_SERVER_LOG
+        ? ["ignore", openSync(process.env.ADMIN_CHAT_LIST_SERVER_LOG, "a"), openSync(process.env.ADMIN_CHAT_LIST_SERVER_LOG, "a")]
+        : ["ignore", "ignore", "ignore"],
     });
     let up = false;
     for (let i = 0; i < 180 && !up; i++) {
@@ -361,7 +365,8 @@ async function main() {
       ["transcript", chatUrl(A.short_id, fixture.ref)],
     ] as const) {
       check(`${name}: no session → 401`, (await client()(path)).status === 401);
-      check(`${name}: a plain user → 403`, (await plain(path)).status === 403);
+      const asPlain = await plain(path);
+      check(`${name}: a plain user → 403`, asPlain.status === 403, `${asPlain.status} ${(await asPlain.text()).slice(0, 160)}`);
       const no2fa = await adminNo2fa(path);
       const no2faBody = (await no2fa.json().catch(() => ({}))) as { error?: string };
       check(`${name}: an admin without 2FA → refused (403 TwoFactorRequired)`, no2fa.status === 403 && no2faBody.error === "TwoFactorRequired", `${no2fa.status} ${JSON.stringify(no2faBody)}`);
