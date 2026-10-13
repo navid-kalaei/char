@@ -646,15 +646,13 @@ is pushed.
 ## Prompt 4 — Studio "Community characters" modal on the Discover search endpoint
 
 **Model:** Claude Opus 5.5 · **Effort:** high
-**Status:** in progress (branch `feat/studio-community-search`, pushed
-2026-10-12, not merged). Re-verified on a clean checkout of the pushed branch
-(`190baf0f7`): `test:studio-community-search` 52/52, `test:studio` 210/210,
-vitest 1928/1928, route-guard, guards, typecheck, lint, db-residue all green;
-`db:explain` at 200k rows: trigram Bitmap Index Scan for the opt-in + q page
-and its count, an Index Scan on `published_character_source_idx` for the mine
-count; `/browse` pass done. NOT `done` only because `test:visual` is not green:
-the one failure is pre-existing baseline drift (see Leftovers). It needs the
-owner's waiver, as Prompt 3 got.
+**Status:** done (2026-10-12, merged to `main`). Re-verified on a clean
+checkout of the pushed branch (`190baf0f7`): `test:studio-community-search`
+52/52, `test:studio` 210/210, vitest 1928/1928, route-guard, guards,
+typecheck, lint, db-residue all green; `db:explain` at 200k rows: trigram
+Bitmap Index Scan for the opt-in + q page and its count, an Index Scan on
+`published_character_source_idx` for the mine count; `/browse` pass done.
+`test:visual` waived by the owner (see Leftovers).
 
 ```text
 You are working in the Char repository (Next.js App Router, Postgres via
@@ -785,7 +783,8 @@ above passed on a clean checkout and the branch is pushed.
 - **Not asked for: a rate limit** (bucket `studio_community_search`, 90/min,
   3000/day per user, fails open). It is the same trigram-scan brake as
   Discover's.
-- **`test:visual` is not green, and the cause predates this branch.** The
+- **`test:visual` is not green (waived by the owner 2026-10-12), and the cause
+  predates this branch.** The
   desktop crawl captures for `/studio` (rich, both sessions, empty) pass 4/4
   against the committed baselines. The `studio fixture` flow fails at its
   `home` shot on 17 px: the sidebar wallet reads $21.95 in the baseline, while
@@ -793,6 +792,11 @@ above passed on a clean checkout and the branch is pushed.
   `finder-community` and `finder-mine` shots pixel-identical apart from that
   wallet; the regenerated baselines were reverted, not committed. The other
   four viewports were not run (x86 baselines, ~55 min full run).
+  Root cause: the converged wallet is the fixed ledger ($21.904) PLUS the
+  studio free grant, whose amount is catalog-derived (standard-tier image
+  price + task headroom, `studio-free-grant.ts`), so any catalog price change
+  moves the balance on every full-shell capture. Fix: pin the converged
+  balance in `seed-visual-fixtures.ts` (offset the top-up by the grant).
 - **No visual capture covers the new states.** The visual fixture has 1
   opted-in character, so the home grid, its chips and the modal never render
   in the visual crawl. No flow spec covers the modal's failed/loading states,
