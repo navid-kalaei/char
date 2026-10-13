@@ -71,6 +71,10 @@ services:
     environment:
       DATABASE_URL: postgres://char:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.production}@postgres:5432/char
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET in .env.production}
+      # deploy.sh re-imports the managed catalog through this image, and the
+      # credentials block must be encrypted with the SAME key the app reads
+      # (secret-box prefers CHAR_SECRETS_KEY) — keep in step with `char:` below.
+      CHAR_SECRETS_KEY: ${CHAR_SECRETS_KEY:-}
     networks: [internal]
 
   char:

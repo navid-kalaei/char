@@ -459,10 +459,13 @@ npm run catalog:edit -- data/char-models.staging.enc.yaml     # providerPrefs.or
 npm run catalog:reprice -- data/char-models.staging.enc.yaml            # preview
 npm run catalog:reprice -- data/char-models.staging.enc.yaml --write
 npm run check:catalog
-# repeat for data/char-models.production.enc.yaml and dev data/char-models.yaml (then: npm run catalog:seed -- --force)
+# repeat for data/char-models.production.enc.yaml; locally: npm run catalog:local
 ```
 
-The three catalogs are separate files; fixing one fixes none of the others.
+The two encrypted catalogs are separate files; fixing one fixes neither the other
+nor a live DB until it deploys (deploy.sh re-imports the file). The dev catalog is
+generated from the staging file by `npm run catalog:local` (local key kept) — never
+hand-edit `data/char-models.yaml`.
 A `cost` change on a `showToUsers: true` model is a user-visible price change
 — `price-drift.md` §5a says when that deserves a notice.
 

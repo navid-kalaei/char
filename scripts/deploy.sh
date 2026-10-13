@@ -240,16 +240,14 @@ $DC logs migrate 2>&1 | sed 's/^/    /' | tail -25
 # staging deploys on 2026-08-16: a committed catalog fix that never reached the
 # running app.)
 #
-# There is deliberately no auto-reimport here, because a force-seed CLOBBERS
-# admin edits made at /admin/models, which live only in the DB. Pushing a
-# YAML change to a live environment is therefore an explicit operator step:
-#
-#   1. diff the DB doc against the YAML first (admin edits would be lost)
-#   2. npm run catalog:seed -- --force      # with that env's CHAR_SECRETS_KEY
-#
-# and note CHAR_SECRETS_KEY specifically — the credentials block is re-encrypted
-# on write, and `secret-box` prefers CHAR_SECRETS_KEY over BETTER_AUTH_SECRET, so
-# seeding with the wrong one leaves a catalog the app cannot decrypt.
+# So the encrypted catalog in git is the source of truth (owner decision
+# 2026-10-12): right after the sync, every deploy FORCE-re-imports it into
+# Postgres (below). This CLOBBERS edits made at /admin/models — they last until
+# the next deploy; make durable changes in data/char-models.<env>.enc.yaml.
+# The re-import runs in the migrator image, whose compose env carries the same
+# CHAR_SECRETS_KEY as the app (secret-box prefers it over BETTER_AUTH_SECRET;
+# the wrong key leaves a catalog the app cannot decrypt). The running app
+# re-probes the doc's updated_at and picks it up within CHAR_MODELS_RELOAD_TTL_MS.
 VOL="${PROJECT:-char}_char-data"   # prod's compose project defaults to the checkout dir name "char"
 sync_into_volume() {              # $1 = decrypted tmpfile, $2 = filename inside the volume
   echo "==> Syncing catalog into volume ${VOL} (as data/$2)"
@@ -258,6 +256,13 @@ sync_into_volume() {              # $1 = decrypted tmpfile, $2 = filename inside
 }
 if [ -n "$CATALOG_PLAIN" ]; then sync_into_volume "$CATALOG_PLAIN" char-models.yaml; fi
 if [ -n "$IMAGE_CATALOG_PLAIN" ]; then sync_into_volume "$IMAGE_CATALOG_PLAIN" image-models.yaml; fi
+if [ -n "$CATALOG_PLAIN" ]; then
+  echo "==> Re-importing managed catalog into Postgres (git is the source of truth)"
+  $DC run --rm --no-deps -T --name "${PREFIX}-catalog-seed" \
+    -v "$CATALOG_PLAIN:/tmp/char-models.yaml:ro" \
+    -e CHAR_MODELS_CONFIG=/tmp/char-models.yaml -e CHAR_ENV="$ENV_NAME" \
+    migrate npm run -s catalog:seed -- --force
+fi
 
 echo "==> 7/8 Waiting for the app to report healthy"
 for i in $(seq 1 60); do

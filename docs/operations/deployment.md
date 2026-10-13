@@ -74,7 +74,10 @@ git pull
 #       live data fails HERE, with the live DB untouched and the old app serving
 #   6/8 build (image tagged char-app:<env>-<git-sha>) + migrate (one-shot service; failure
 #       stops the app from ever starting — the OLD container keeps serving, see
-#       "Migration safety" below) + start   7/8 health gate
+#       "Migration safety" below) + start; then the decrypted catalogs are synced
+#       into char-data and the char catalog is FORCE-re-imported into Postgres
+#       (git is its source of truth — /admin/models edits are overwritten)
+#   7/8 health gate
 #   8/8 RELEASE SMOKE (scripts/smoke-release.mjs against the origin: deployed SHA
 #       on /api/health, pages render, referenced static assets serve, unauth API → 401)
 ./scripts/deploy.sh .env.production.enc   # plaintext .env.production also still works
@@ -205,6 +208,9 @@ postgres-healthy → migrate-succeeded → app-start.
   encrypted); until then reads fall back to the YAML, so managed inference stays up
   the whole time — **no extra step, zero downtime**. Thereafter edit via `/admin/models` →
   "Char models"; push a later YAML hand-edit with `npm run catalog:seed -- --force`.
+  *(Superseded 2026-10-12: every `deploy.sh` run force-re-imports the env's
+  encrypted catalog, so the YAML in git wins and admin edits last until the
+  next deploy.)*
   Requires `CHAR_SECRETS_KEY`/`BETTER_AUTH_SECRET` (already set for BYOK).
 - **Avatars in Postgres (item #16):** avatar blobs moved off local disk into
   `bytea`. Migration `0014` (applied in step 1) is **additive** — it only adds the
@@ -444,7 +450,9 @@ GitHub secrets, never in the repo.
      (reasoning-reserve, structured-output, context-window, negative-margin)
      against it, and after `up` syncs it into the `char-data` volume as
      `data/char-models.yaml`, where `CHAR_MODELS_CONFIG` resolves inside the
-     container. Setting `CATALOG_FILE` to a host path still overrides (the old
+     container, then force-re-imports it into Postgres through the migrator
+     image (`catalog:seed -- --force`, the env's `CHAR_SECRETS_KEY`). A host-path
+     `CATALOG_FILE` override is validated and synced but NOT re-imported. Setting `CATALOG_FILE` to a host path still overrides (the old
      `~/char-ops/<env>/char-models.yaml` contract).
      **A task pinned to a model the env's catalog lacks is a real failure mode**
      — the per-env encrypted catalogs are edited separately from the code that
@@ -1511,8 +1519,9 @@ Setup:
      missing every generation refunds and delivers nothing. (Only matters when
      `CHAR_IMAGE_SCREEN=on`; with the screen off the model is never resolved.)
      A DB that was seeded before 2b doesn't have it: add it via the admin
-     Char-models page or `npm run catalog:seed -- --force` (which overwrites
-     admin edits — prefer the admin page on a live instance). Repinning the
+     Char-models page or `npm run catalog:seed -- --force` — and put it in the
+     env's encrypted catalog too, since every deploy re-imports that file over
+     admin edits (2026-10-12). Repinning the
      screen to another model later is an `/admin/prompts` edit, no deploy.
    - **After deploying a change to the `image_screen` PROMPT**, check the live
      template at `/admin/prompts`. `syncPrompts` propagates the registry seed
