@@ -81,6 +81,9 @@ function refundLimit(r: RefundSplit): string | null {
       return `Your top-ups are older than ${REFUND_WINDOW_DAYS} days, which is past the card network’s refund window.`;
     case "crypto_only":
       return "Crypto top-ups are refunded by hand — reply to the deletion receipt and we’ll sort it out.";
+    case "bonus_used":
+      // No figure: bonusUsedMicro is capped at what's left, not the full spend.
+      return "The bonus credit you’ve used covers what’s left, and a refund cancels the bonus, so nothing is sent back.";
     default:
       return assertNever(r.reason);
   }
@@ -128,7 +131,10 @@ function RefundNotice({
           />
           <span>
             Refund {usd(refund.refundableMicro)} to my original payment method. A person
-            handles it; bonus credit isn’t included.
+            handles it; bonus credit isn’t included
+            {refund.bonusUsedMicro > 0
+              ? `, and the ${usd(refund.bonusUsedMicro)} of bonus you’ve used comes off, because a refund cancels the bonus.`
+              : "."}
           </span>
         </label>
       )}

@@ -16,6 +16,7 @@ const base: RefundSplitInput = {
   stripeInWindowMicro: 0,
   stripeEverMicro: 0,
   stripeClawedMicro: 0,
+  bonusConsumedMicro: 0,
   cryptoMicro: 0,
   stripeCustomerRef: "cus_x",
 };
@@ -79,6 +80,60 @@ describe("splitRefund", () => {
   it("never refunds more than the purchased balance", () => {
     const s = split({ availableMicro: 1.5 * USD, stripeInWindowMicro: 50 * USD, stripeEverMicro: 50 * USD });
     expect(s.refundableMicro).toBe(1.5 * USD);
+  });
+});
+
+// Audit F7. A refund cancels the Stripe top-up bonus it funded (the
+// charge.refunded claw-back withdraws it in full), and promo is spent first,
+// so a bonus already spent has to come off the refund or the wallet ends that
+// far below zero. Each case: $20 paid, $4 bonus on that charge.
+describe("splitRefund — spent Stripe bonus nets out (F7)", () => {
+  const paid = { stripeInWindowMicro: 20 * USD, stripeEverMicro: 20 * USD };
+  it("the worked example: $4 bonus spent → $16 back, not $20", () => {
+    // balance 24 − 4 spent = 20, promo remaining 0, bonus consumed 4.
+    const s = split({ ...paid, availableMicro: 20 * USD, bonusConsumedMicro: 4 * USD });
+    expect(s).toMatchObject({ reason: "refundable", refundableMicro: 16 * USD, purchasedMicro: 20 * USD, bonusUsedMicro: 4 * USD });
+    // the claw-back then takes the refund + the full bonus: 20 − 16 − 4 = 0.
+    expect(s.availableMicro - s.refundableMicro - 4 * USD).toBe(0);
+  });
+  it("bonus unspent → it forfeits, the purchase refunds in full", () => {
+    const s = split({ ...paid, availableMicro: 24 * USD, promoRemainingMicro: 4 * USD });
+    expect(s).toMatchObject({ reason: "refundable", refundableMicro: 20 * USD, promoMicro: 4 * USD, bonusUsedMicro: 0 });
+  });
+  it("bonus partly spent ($2 of $4) → $18", () => {
+    const s = split({ ...paid, availableMicro: 22 * USD, promoRemainingMicro: 2 * USD, bonusConsumedMicro: 2 * USD });
+    expect(s).toMatchObject({ reason: "refundable", refundableMicro: 18 * USD, bonusUsedMicro: 2 * USD });
+    expect(s.availableMicro - s.refundableMicro - 4 * USD).toBe(0);
+  });
+  it("spend past the bonus ($10) → off the refund, not just the cap: $10", () => {
+    const s = split({ ...paid, availableMicro: 14 * USD, bonusConsumedMicro: 4 * USD });
+    expect(s).toMatchObject({ reason: "refundable", refundableMicro: 10 * USD, purchasedMicro: 14 * USD });
+    expect(s.availableMicro - s.refundableMicro - 4 * USD).toBe(0);
+  });
+  it("spent bonus covers what's left → bonus_used, nothing back", () => {
+    const s = split({ ...paid, availableMicro: 3 * USD, bonusConsumedMicro: 4 * USD });
+    expect(s).toMatchObject({ reason: "bonus_used", refundableMicro: 0, purchasedMicro: 3 * USD, bonusUsedMicro: 3 * USD });
+  });
+  it("netting can push a refund under the floor", () => {
+    const s = split({ ...paid, availableMicro: 4.5 * USD, bonusConsumedMicro: 4 * USD });
+    expect(s).toMatchObject({ reason: "below_floor", refundableMicro: 0 });
+  });
+  it("no bonus at all → unchanged", () => {
+    expect(split({ ...paid, availableMicro: 20 * USD })).toMatchObject({ reason: "refundable", refundableMicro: 20 * USD, bonusUsedMicro: 0 });
+  });
+  it("crypto and comps still forfeit, window still caps, with a spent bonus", () => {
+    // $20 card + $4 bonus spent + $5 crypto + $3 comp → balance 28; cap = card money.
+    const s = split({ ...paid, availableMicro: 28 * USD, cryptoMicro: 5 * USD, bonusConsumedMicro: 4 * USD });
+    expect(s).toMatchObject({ reason: "refundable", purchasedMicro: 20 * USD, refundableMicro: 16 * USD });
+    // card top-up outside the window → still outside_window.
+    expect(split({ availableMicro: 20 * USD, stripeEverMicro: 20 * USD, bonusConsumedMicro: 4 * USD }).reason).toBe("outside_window");
+    // never paid by card → bonus_only, the netting never applies.
+    expect(split({ availableMicro: 5 * USD, bonusConsumedMicro: 4 * USD }).reason).toBe("bonus_only");
+  });
+  it("a split stored before F7 (no bonusUsedMicro) still parses, as 0", () => {
+    const old = { availableMicro: 1, promoMicro: 0, purchasedMicro: 1, refundableMicro: 1, reason: "refundable", stripeCustomerRef: null };
+    const parsed = RefundSplitSchema.safeParse(old);
+    expect(parsed.success && parsed.data.bonusUsedMicro).toBe(0);
   });
 });
 
