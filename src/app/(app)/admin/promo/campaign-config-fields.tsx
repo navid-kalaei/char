@@ -16,7 +16,9 @@ import { Label } from "@/components/ui/label";
 import {
   MAX_CUSTOM_CODE_GRANT_MICRO,
   MAX_GRANT_MICRO,
+  MAX_SIGNUP_GRANT_EXPIRES_DAYS,
   RedemptionCodeConfigSchema,
+  SignupGrantConfigSchema,
   TopupBonusConfigSchema,
 } from "@/lib/billing/promo/promo-config";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
@@ -160,6 +162,69 @@ export function RedemptionCodeFields({
         />
         <FieldError message={issues.expiresDays} />
       </div>
+    </div>
+  );
+}
+
+// ── signup_grant ────────────────────────────────────────────────────────────
+// Same two fields as a code campaign (so it reuses that form state and
+// builder), but the amount is capped like a guessable code and the expiry is
+// REQUIRED — the welcome credit goes to anyone with a mailbox.
+
+const MAX_SIGNUP_GRANT_USD = MAX_CUSTOM_CODE_GRANT_MICRO / MICRO_PER_USD;
+
+export function validateSignupGrantConfig(
+  f: RedemptionCodeFormState
+): Record<string, string> | null {
+  const parsed = SignupGrantConfigSchema.safeParse(buildRedemptionConfig(f));
+  if (parsed.success) return null;
+  const map = issueMap(parsed.error);
+  if (map.amountMicro) map.amountMicro = `Enter a dollar amount from $0.01 up to $${MAX_SIGNUP_GRANT_USD}.`;
+  if (map.expiresDays) map.expiresDays = `Expiry is required: 1 to ${MAX_SIGNUP_GRANT_EXPIRES_DAYS} days.`;
+  return map;
+}
+
+export function SignupGrantFields({
+  state,
+  onChange,
+  issues,
+}: {
+  state: RedemptionCodeFormState;
+  onChange: (next: RedemptionCodeFormState) => void;
+  issues: Record<string, string>;
+}) {
+  return (
+    <div className="flex flex-wrap gap-4">
+      <div className="space-y-1">
+        <Label htmlFor="cfg-amount">Credit per new person (USD, max ${MAX_SIGNUP_GRANT_USD})</Label>
+        <Input
+          id="cfg-amount"
+          type="number"
+          min="0"
+          step="0.01"
+          value={state.amountUsd}
+          onChange={(e) => onChange({ ...state, amountUsd: e.target.value })}
+          className="w-40"
+        />
+        <FieldError message={issues.amountMicro} />
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor="cfg-expires">Expires after (days)</Label>
+        <Input
+          id="cfg-expires"
+          type="number"
+          min="1"
+          max={MAX_SIGNUP_GRANT_EXPIRES_DAYS}
+          step="1"
+          value={state.expiresDays}
+          onChange={(e) => onChange({ ...state, expiresDays: e.target.value })}
+          className="w-40"
+        />
+        <FieldError message={issues.expiresDays} />
+      </div>
+      <p className="w-full text-xs text-muted-foreground">
+        Changes apply to the next grant only; credit already issued keeps its amount and expiry.
+      </p>
     </div>
   );
 }

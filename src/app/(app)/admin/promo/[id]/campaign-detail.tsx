@@ -17,10 +17,12 @@ import { formatRelativeTime } from "@/lib/relative-time";
 import {
   canTransition,
   parseCampaignConfig,
+  type PromoCampaignKind,
   type PromoCampaignStatus,
   type PromoConfig,
 } from "@/lib/billing/promo/promo-config";
 import type { AuditRow } from "@/lib/billing/promo/promo-admin";
+import { assertNever } from "@/lib/utils";
 import type { CampaignDetailResponse } from "@/app/api/admin/promo/campaigns/[id]/route";
 import type { RedemptionsResponse } from "@/app/api/admin/promo/campaigns/[id]/redemptions/route";
 import { adminPromoErrorMessage } from "../admin-error-messages";
@@ -33,6 +35,7 @@ import {
 } from "../promo-ui";
 import {
   RedemptionCodeFields,
+  SignupGrantFields,
   TopupBonusFields,
   buildRedemptionConfig,
   buildTopupConfig,
@@ -42,6 +45,7 @@ import {
   topupFormState,
   usdToMicro,
   validateRedemptionConfig,
+  validateSignupGrantConfig,
   validateTopupConfig,
   type RedemptionCodeFormState,
   type TopupBonusFormState,
@@ -57,6 +61,27 @@ interface EditorState {
   endsAt: string;
   redemption: RedemptionCodeFormState;
   topup: TopupBonusFormState;
+}
+
+/** The editor's config for this kind: client-side issues (the backend's own
+ *  schema) + the body to PATCH. Exhaustive, so a new kind is a compile error. */
+function editorConfig(
+  kind: PromoCampaignKind,
+  e: EditorState
+): { issues: Record<string, string> | null; config: Record<string, unknown> } {
+  switch (kind) {
+    case "redemption_code":
+      return { issues: validateRedemptionConfig(e.redemption), config: buildRedemptionConfig(e.redemption) };
+    case "signup_grant":
+      // Same two fields as a code campaign, under the welcome credit's caps.
+      return { issues: validateSignupGrantConfig(e.redemption), config: buildRedemptionConfig(e.redemption) };
+    case "topup_bonus":
+      return { issues: validateTopupConfig(e.topup), config: buildTopupConfig(e.topup) };
+    case "studio_first_free":
+      return { issues: null, config: {} }; // never reached: not `editable`
+    default:
+      return assertNever(kind);
+  }
 }
 
 export function CampaignDetail({
@@ -131,7 +156,7 @@ export function CampaignDetail({
       startsAt: isoToLocalInput(campaign.startsAt),
       endsAt: isoToLocalInput(campaign.endsAt),
       redemption:
-        parsedConfig.kind === "redemption_code"
+        parsedConfig.kind === "redemption_code" || parsedConfig.kind === "signup_grant"
           ? redemptionFormState(parsedConfig.config)
           : redemptionFormState(),
       topup: parsedConfig.kind === "topup_bonus" ? topupFormState(parsedConfig.config) : topupFormState(),
@@ -142,10 +167,7 @@ export function CampaignDetail({
     if (!editor) return;
     const fieldIssues: Record<string, string> = {};
     if (editor.name.trim() === "") fieldIssues.name = "Name the campaign.";
-    const configIssues =
-      campaign.kind === "redemption_code"
-        ? validateRedemptionConfig(editor.redemption)
-        : validateTopupConfig(editor.topup);
+    const { issues: configIssues, config } = editorConfig(campaign.kind, editor);
     Object.assign(fieldIssues, configIssues ?? {});
     setIssues(fieldIssues);
     if (Object.keys(fieldIssues).length > 0) return;
@@ -154,10 +176,7 @@ export function CampaignDetail({
     try {
       await apiSend("PATCH", detailUrl, {
         name: editor.name.trim(),
-        config:
-          campaign.kind === "redemption_code"
-            ? buildRedemptionConfig(editor.redemption)
-            : buildTopupConfig(editor.topup),
+        config,
         // Emptied field on a campaign that HAD a value → explicit null (clear);
         // empty either way → omit (no change).
         ...(budgetMicro !== undefined
@@ -342,6 +361,12 @@ export function CampaignDetail({
             </div>
             {campaign.kind === "redemption_code" ? (
               <RedemptionCodeFields
+                state={editor.redemption}
+                onChange={(redemption) => setEditor({ ...editor, redemption })}
+                issues={issues}
+              />
+            ) : campaign.kind === "signup_grant" ? (
+              <SignupGrantFields
                 state={editor.redemption}
                 onChange={(redemption) => setEditor({ ...editor, redemption })}
                 issues={issues}
