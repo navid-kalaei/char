@@ -648,6 +648,26 @@ export async function recordSettleInputs(args: {
     );
 }
 
+const anchorCogsSchema = z.object({ [BASE_COST_KEY]: z.number(), [BASE_COST_ESTIMATED_KEY]: z.boolean() });
+
+/** The summed COGS the reserve's settle anchor last recorded (`recordSettleInputs`
+ * → `cogsMeta`), for a multi-pass job that must resume its running cost rather
+ * than restart it at 0 (the creator build, audit F3). Null when no anchor was
+ * written or it declared no COGS. */
+export async function readSettleAnchorCogs(
+  userId: string,
+  reserveId: string
+): Promise<{ baseCostMicro: number; known: boolean } | null> {
+  const rows = await db
+    .select({ meta: walletReserve.settleMeta })
+    .from(walletReserve)
+    .where(and(eq(walletReserve.id, reserveId), eq(walletReserve.userId, userId)))
+    .limit(1);
+  const parsed = anchorCogsSchema.safeParse(rows[0]?.meta);
+  if (!parsed.success) return null;
+  return { baseCostMicro: parsed.data[BASE_COST_KEY], known: !parsed.data[BASE_COST_ESTIMATED_KEY] };
+}
+
 export interface ReconcileResult {
   /** Un-settled holds past the grace window that were examined. */
   scanned: number;
