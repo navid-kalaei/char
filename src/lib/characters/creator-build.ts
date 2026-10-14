@@ -28,15 +28,16 @@
 //  4. MONEY: COST-PLUS under ONE hold (`CREATOR_BUILD_HOLD_MICRO`) per
 //     character, first portrait included (2026-09-23; flat-priced before). The
 //     stages + first portrait are PLATFORM-paid; the runner holds the cap before
-//     its first spend, sums the provider cost of every leg that LANDS, and
+//     its first spend, sums the provider cost of every leg it PAID FOR, and
 //     settles that × MARGIN_TARGET through `managedCappedChargeMicro` — never
 //     above the hold. It re-anchors the settle inputs on every landed section
 //     (so the wallet reconciler finishes a crashed-but-delivering build at
 //     cost-so-far, not first-section), settles at pass end when anything
 //     landed, and releases when NOTHING did — `charge='refunded'` is the API
 //     "saying so". A retry of a refunded build re-holds: it is economically a
-//     fresh build. A failed attempt's cost never reaches the sum (platform
-//     risk, as before); the portrait's cost enters at KICK, from the catalog,
+//     fresh build. A failed attempt is summed when the provider priced it (a
+//     timeout never is — no figure exists), and a resumed pass seeds the sum
+//     from the anchor (audit F3); the portrait's cost enters at KICK, from the catalog,
 //     so a render the sweeper finishes after the pass settled is still paid for.
 //  5. REROLL ≠ RETRY. Retry re-runs a FAILED stage inside the settled build
 //     (free, platform-paid, resumes the pipeline through its dependents). Reroll
@@ -60,6 +61,7 @@ import { creatorCastMember, creatorPortraitBatch, creatorSuggestion } from "@/db
 import {
   cogsFromQuote,
   getBalance,
+  readSettleAnchorCogs,
   recordSettleInputs,
   releaseReserve,
   reserveForTurn,
@@ -712,9 +714,11 @@ function stageVariables(
 
 interface StageGen<T> {
   object: T;
-  baseCostMicro: number;
-  baseCostKnown: boolean;
 }
+
+/** Where a stage call's provider cost goes — every ANSWERED attempt, landed or
+ *  not (audit F3): the pass's running COGS sum. */
+type StageSpend = (costMicro: number, known: boolean) => void;
 
 /**
  * One PLATFORM-paid stage, retried up to `STAGE_ATTEMPTS` times before the
@@ -728,6 +732,7 @@ async function generateStageObject<T>(
   task: LlmTask,
   vars: Record<string, string>,
   schema: z.ZodType<T>,
+  spend: StageSpend,
   sessionId?: string,
   flowId?: string,
   /** Extra trace metadata (ideaId/lineageId) — filterable in Langfuse. */
@@ -747,7 +752,7 @@ async function generateStageObject<T>(
   const chain = [active.model, ...active.fallbackModels];
   for (let attempt = 1; attempt <= STAGE_ATTEMPTS; attempt++) {
     const modelId = chain[Math.min(attempt - 1, chain.length - 1)] ?? active.model;
-    const got = await generateStageOnce(userId, task, vars, schema, active, modelId, sessionId, flowId, stageMeta, attempt);
+    const got = await generateStageOnce(userId, task, vars, schema, active, modelId, spend, sessionId, flowId, stageMeta, attempt);
     if (got) return got;
     if (attempt < STAGE_ATTEMPTS) {
       // Countable against the usage_event rows the failed attempt still wrote —
@@ -802,6 +807,7 @@ async function generateStageOnce<T>(
   schema: z.ZodType<T>,
   active: ActivePrompt,
   modelId: string,
+  spend: StageSpend,
   sessionId?: string,
   flowId?: string,
   stageMeta?: Record<string, unknown>,
@@ -882,14 +888,17 @@ async function generateStageOnce<T>(
         promptVersion: active.version,
         variant: active.variant,
       });
-      if (!object || !object.success) return null;
-      const base = quoteBaseCostMicro({
-        providerCostUsd: usage.costUsd,
-        realModel: modelId,
-        promptTokens: usage.promptTokens,
-        completionTokens: usage.completionTokens,
-      });
-      return { object: object.data, baseCostMicro: base.costMicro, baseCostKnown: base.priceKnown };
+      const landed = object?.success ? object : null;
+      if (landed || usage.costUsd != null) {
+        const base = quoteBaseCostMicro({
+          providerCostUsd: usage.costUsd,
+          realModel: modelId,
+          promptTokens: usage.promptTokens,
+          completionTokens: usage.completionTokens,
+        });
+        spend(base.costMicro, base.priceKnown);
+      }
+      return landed ? { object: landed.data } : null;
     }
 
     const model = await resolveCatalogModel(modelId);
@@ -961,6 +970,10 @@ async function generateStageOnce<T>(
         // fallback host's row, and `host-health-watch` reads a 60 s host as
         // healthy); 65 of these in one cast showed up only as GlitchTip noise
         // (2026-10-01).
+        // ponytail: a timeout is never billed into the build (audit F3) — OpenRouter
+        // does bill the abandoned generation, but the abort leaves no cost and no
+        // generation id to look it up by. Upgrade: estimate from the rendered prompt's
+        // tokens × the backend input price, if the ledger shows timeouts matter.
         console.warn(`[creator-build] ${task} timed out after ${timeoutMs} ms (model=${model.id}, attempt ${attempt})`);
       }
       // NARROW on purpose: only an endpoint refusing the "don't think" knob is
@@ -1020,6 +1033,19 @@ async function generateStageOnce<T>(
             statusMessage: `no_object: ${result.finishReason ?? "unknown"} (textLen=${result.text.length})`,
           }),
     });
+    // A miss is billed too (audit F3) — but only at the provider's own figure:
+    // a price-table guess for a call that produced nothing would mark the whole
+    // build's COGS estimated over a number nobody measured.
+    if (result.object || result.costUsd != null) {
+      const base = quoteBaseCostMicro({
+        providerCostUsd: result.costUsd,
+        backendCost: primary.cost ?? null,
+        realModel: primary.model,
+        promptTokens: result.promptTokens,
+        completionTokens: result.completionTokens,
+      });
+      spend(base.costMicro, base.priceKnown);
+    }
     if (!result.object) {
       // The miss `STAGE_ATTEMPTS` exists for: the platform paid for this call and
       // got nothing back. Logged with the token counts because a completion that
@@ -1034,14 +1060,7 @@ async function generateStageOnce<T>(
       );
       return null;
     }
-    const base = quoteBaseCostMicro({
-      providerCostUsd: result.costUsd,
-      backendCost: primary.cost ?? null,
-      realModel: primary.model,
-      promptTokens: result.promptTokens,
-      completionTokens: result.completionTokens,
-    });
-    return { object: result.object, baseCostMicro: base.costMicro, baseCostKnown: base.priceKnown };
+    return { object: result.object };
   } catch (err) {
     return fail(failureCodeForThrown(err), err);
   }
@@ -1737,6 +1756,21 @@ export async function runBuild(build: BuildRow): Promise<void> {
       return;
     }
 
+    // A resumed pass (an earlier one died holding the cap — `held`, so no new
+    // reserve) starts from what that pass already spent: the anchor `mark`
+    // re-writes on every landing. Starting at 0 settled a stalled resume for $0
+    // and a finished one for its own legs only (audit F3).
+    // ponytail: the anchor refreshes only on a landing, so spend after the dead
+    // pass's last landing (a failed attempt, a kicked portrait) is lost — upgrade
+    // by re-anchoring on every spend if the ledger shows it matters.
+    if (money.charge === "held" && money.reserveId) {
+      const anchored = await readSettleAnchorCogs(userId, money.reserveId);
+      if (anchored) {
+        money.costMicro = anchored.baseCostMicro;
+        money.costKnown = anchored.known;
+      }
+    }
+
     if (build.attempts > MAX_BUILD_ATTEMPTS) {
       // The pass itself keeps dying — stop burning provider money and wait for
       // a human. Whatever landed stays; the blocking sections go failed.
@@ -1868,9 +1902,9 @@ export async function runBuild(build: BuildRow): Promise<void> {
     const storedBp = storedBlueprintSchema.safeParse(build.blueprint);
     let blueprint: StoredBlueprint | null = storedBp.success ? storedBp.data : null;
 
-    const takeCost = (gen: StageGen<unknown>): void => {
-      money.costMicro += gen.baseCostMicro;
-      money.costKnown = money.costKnown && gen.baseCostKnown;
+    const spend: StageSpend = (costMicro, known) => {
+      money.costMicro += costMicro;
+      money.costKnown = money.costKnown && known;
     };
 
     /** The blueprint: generate if absent, persist BEFORE the identity apply so
@@ -1889,6 +1923,7 @@ export async function runBuild(build: BuildRow): Promise<void> {
           "creator_build_blueprint",
           { idea: idea.text, concept },
           creatorBlueprintResultSchema,
+          spend,
           `build:${memberId}`,
           memberId,
           stageMeta,
@@ -1907,7 +1942,6 @@ export async function runBuild(build: BuildRow): Promise<void> {
           }
           return false;
         }
-        takeCost(gen);
         // BEFORE anything reads it: `visual`, `derivedLook` and every expansion
         // writer all hang off this one object.
         const repaired = repairBlueprintForm(gen.object);
@@ -1977,6 +2011,7 @@ export async function runBuild(build: BuildRow): Promise<void> {
         "creator_build_profile",
         { blueprint: bpJson() },
         creatorProfileResultSchema,
+        spend,
         `build:${memberId}`,
         memberId,
         stageMeta,
@@ -1986,7 +2021,6 @@ export async function runBuild(build: BuildRow): Promise<void> {
         await mark("personality", "failed", "generation_failed");
         return;
       }
-      takeCost(gen);
       const r = gen.object;
       const applied = await serialized(() =>
         applyCardStage(userId, lineageId, (i) => ({
@@ -2013,6 +2047,7 @@ export async function runBuild(build: BuildRow): Promise<void> {
         "creator_build_opening",
         { blueprint: bpJson(), angle_main: angleAt(0) },
         creatorOpeningResultSchema,
+        spend,
         `build:${memberId}`,
         memberId,
         stageMeta,
@@ -2021,7 +2056,6 @@ export async function runBuild(build: BuildRow): Promise<void> {
         await mark("story", "failed", "generation_failed");
         return;
       }
-      takeCost(gen);
       const r = gen.object;
       const applied = await serialized(() =>
         applyCardStage(userId, lineageId, (i) => ({
@@ -2057,6 +2091,7 @@ export async function runBuild(build: BuildRow): Promise<void> {
             angle_alt2: angleAt(2),
           },
                     creatorGreetingsResultSchema,
+          spend,
           `build:${memberId}`,
           memberId,
           stageMeta,
@@ -2066,13 +2101,12 @@ export async function runBuild(build: BuildRow): Promise<void> {
           "creator_build_dialogue",
           { blueprint: bpJson() },
           creatorDialogueResultSchema,
+          spend,
           `build:${memberId}`,
           memberId,
           stageMeta,
         ),
       ]);
-      if (g) takeCost(g);
-      if (dlg) takeCost(dlg);
       if (!g || !dlg) {
         await mark("voice", "failed", "generation_failed");
         return;
@@ -2100,6 +2134,7 @@ export async function runBuild(build: BuildRow): Promise<void> {
         "creator_build_lore_entries",
         { blueprint: bpJson() },
         creatorLoreResultSchema,
+        spend,
         `build:${memberId}`,
         memberId,
         stageMeta,
@@ -2108,7 +2143,6 @@ export async function runBuild(build: BuildRow): Promise<void> {
         await mark("lore", "failed", "generation_failed");
         return;
       }
-      takeCost(gen);
       const name =
         blueprint?.identity.name ?? (await getCharacterById(userId, lineageId))?.name ?? "";
       const ok = await writeLoreEntries(userId, build, name, gen.object);

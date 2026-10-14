@@ -25,7 +25,7 @@ the app could not see. More logging cannot fix that class — only the provider'
 | OpenRouter `or-primary` spent $62.65, app logged $56.42 | **$6.23** | 129 build-stage timeouts logged at $0 (`failure_code='timeout'`); 22 deleted test accounts whose `usage_event` rows `wipeTestFootprint()` removed; calls that errored before logging. |
 | Platform-paid calls never charged to a user | **$3.87** | `image_screen` $3.56 (1,387 calls), `publish_screen`/`card_screen` $0.22, `prompt_playground` $0.09 — live only in `usage_event`. |
 | Prompt test runs on key `sk-or-v1-504…` ($2.36 at provider, $1.16 in `llm_prompt_test_run`) | **$2.36** | Separate key, no ledger row, half of it not even logged. |
-| Failed creator-build attempts | **$1.00** | By design: "A failed attempt's cost never reaches the sum" (`creator-build.ts:38`). Visible as `usage_event.failure_code IS NOT NULL`. |
+| Failed creator-build attempts | **$1.00** | Was by design ("a failed attempt's cost never reaches the sum"); since 2026-10-13 (audit F3) a failed attempt the provider priced is summed into the build's charge. Timeouts still aren't (no figure). Visible as `usage_event.failure_code IS NOT NULL`. |
 | Scripts (`eval`, `prompt:ab`, benchmarks) on `OPENROUTER_MANAGED_KEY` | **$1.12** | Run outside the app; no row anywhere. |
 
 Not verifiable from the app: **Venice** actual spend (inference key gets 401 on
