@@ -107,6 +107,11 @@ sequenceDiagram
   `extraction_failures` (via `commitExtraction`) and un-pauses auto extraction. The
   route re-assembles the turn model + input budget off the reply path via
   `runManualExtraction()` (`src/lib/memory/memory-extract-on-demand.ts`).
+  It and the backfill route share the `memory_manual` rate bucket (429), and a
+  MANAGED user at or below $0 available is refused with 402 before any provider
+  call (`canRunMemoryWork`, `prompts/entitlement.ts`; BYOK is never balance-gated).
+  The same gate stops a queued backfill per lease and skips the pre-compose
+  summariser on a turn that is about to 402 (billing audit F5).
 - **Memory maintenance is metered + co-gated as ONE thing (Concern 6).** The
   summariser and the extractor are two memory-write model calls; they are now
   reasoned about together:
