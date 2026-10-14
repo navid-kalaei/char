@@ -11,6 +11,7 @@
 // nothing here touches Stripe.
 
 import { randomUUID } from "node:crypto";
+import type Stripe from "stripe";
 import { readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -47,8 +48,18 @@ const H = "refund-test-hook";
 const H2 = "refund-test-hook-nohdr";
 const H3 = "refund-test-hook-noreq";
 const O = "refund-test-other"; // isolation: never read, must never leak into another split
-const ALL = [P, B, F, W, C, M, H, H2, H3, O];
+// F7: a spent Stripe top-up bonus nets out of the refund.
+const K = "refund-test-bonus-spent";
+const U = "refund-test-bonus-unspent";
+const X = "refund-test-bonus-overspent";
+const D = "refund-test-bonus-clawed";
+const E = "refund-test-bonus-expired";
+const N = "refund-test-bonus-crypto";
+const Q = "refund-test-code-spent";
+const O2 = "refund-test-bonus-other";
+const ALL = [P, B, F, W, C, M, H, H2, H3, O, K, U, X, D, E, N, Q, O2];
 const CAMPAIGN = "refund-test-campaign";
+const BONUS_CAMPAIGN = "refund-test-bonus-campaign";
 const RUN = randomUUID().slice(0, 8);
 
 async function main() {
@@ -57,7 +68,9 @@ async function main() {
     return;
   }
   const { pgPool } = await import("../src/lib/auth/db.ts");
-  const { credit, adjust } = await import("../src/lib/billing/wallet.ts");
+  const { credit, adjust, debit, getBalance, expirePromoGrant, verifyBalanceInvariant } = await import("../src/lib/billing/wallet.ts");
+  const { applyTopupBonus } = await import("../src/lib/billing/promo/promo.ts");
+  const { handleStripeEvent } = await import("../src/lib/billing/stripe.ts");
   const { getRefundableSplit } = await import("../src/lib/billing/refund-on-delete.ts");
   const { REFUND_FLOOR_MICRO, REFUND_REQUESTED_HEADER } = await import("../src/lib/billing/refund-policy.ts");
   const { retireDeletedUser } = await import("../src/lib/auth/account-cleanup.ts");
@@ -78,6 +91,24 @@ async function main() {
     );
     await credit({ userId, amountMicro: usd * USD, source: "promo", refId: id, meta: { kind: "promo_code" } });
   };
+  /** A Stripe top-up the way both rails land it: the credit, then the
+   *  bonus with the payment_intent recorded for the refund's claw-back. */
+  const stripeWithBonus = async (userId: string, usd: number, pi: string) => {
+    await stripe(userId, usd);
+    return (await applyTopupBonus({ userId, provider: "stripe", topupKey: `cs_${RUN}_${pi}`, topupMicro: usd * USD, providerTxRef: pi })).grantedMicro;
+  };
+  /** Real spend: debit() runs consumePromoRemaining, so promo goes first. */
+  const spend = (userId: string, usd: number) =>
+    debit({ userId, amountMicro: usd * USD, source: "test", refId: `spend_${RUN}_${randomUUID()}`, cogs: { kind: "none", reason: "refund suite" } });
+  /** The operator's dashboard refund, as Stripe delivers it: the real
+   *  charge.refunded handler (no network on this branch). */
+  const refundCharge = (userId: string, pi: string, micro: number) =>
+    handleStripeEvent({
+      id: `evt_${RUN}_${randomUUID()}`,
+      type: "charge.refunded",
+      data: { object: { id: `ch_${RUN}_${pi}`, currency: "usd", amount_refunded: Math.round(micro / 10_000), customer: null, metadata: { userId }, payment_intent: pi } },
+    } as unknown as Stripe.Event);
+  const balance = async (userId: string) => (await getBalance(userId)).balanceMicro;
   const customer = (userId: string) =>
     pgPool.query(`INSERT INTO payment_customer (user_id, provider, customer_ref) VALUES ($1, 'stripe', $2)`, [userId, `cus_${userId}`]);
   const tombstone = async (userId: string) => {
@@ -163,6 +194,99 @@ async function main() {
       check("isolation: user O's $100 never shows in P's split", p.availableMicro === 5 * USD && o.availableMicro === 100 * USD);
     }
 
+    console.log("\nF7: a spent Stripe bonus nets out, so the claw-back can't go negative");
+    // 20% first-top-up bonus, live only for this block.
+    await pgPool.query(
+      `INSERT INTO promo_campaign (id, name, kind, status, config, created_by)
+       VALUES ($1, 'refund suite bonus', 'topup_bonus', 'active', '{"minTopupMicro":0,"bonusPercent":20,"everyTopup":false,"expiresDays":30}'::jsonb, $1)
+       ON CONFLICT (id) DO NOTHING`,
+      [BONUS_CAMPAIGN]
+    );
+    try {
+      check("the bonus campaign grants 20% on a Stripe top-up", (await stripeWithBonus(K, 20, `pi_${RUN}_K`)) === 4 * USD);
+      await spend(K, 4);
+      {
+        const s = await getRefundableSplit(K);
+        check("worked example: $20 + $4 bonus, $4 spent → $16 back (was $20)", s.reason === "refundable" && s.refundableMicro === 16 * USD && s.bonusUsedMicro === 4 * USD && s.purchasedMicro === 20 * USD, JSON.stringify(s));
+        await refundCharge(K, `pi_${RUN}_K`, s.refundableMicro);
+        const inv = await verifyBalanceInvariant(K);
+        check("…the real charge.refunded claws $16 + the $4 bonus and the wallet ends at $0, not −$4", (await balance(K)) === 0 && inv.ok, `balance=${await balance(K)}`);
+      }
+
+      await stripeWithBonus(U, 20, `pi_${RUN}_U`);
+      {
+        const s = await getRefundableSplit(U);
+        check("bonus unspent → it forfeits, the $20 refunds in full", s.reason === "refundable" && s.refundableMicro === 20 * USD && s.promoMicro === 4 * USD && s.bonusUsedMicro === 0, JSON.stringify(s));
+        await refundCharge(U, `pi_${RUN}_U`, s.refundableMicro);
+        check("…claw-back leaves $0", (await balance(U)) === 0);
+      }
+
+      await stripeWithBonus(X, 20, `pi_${RUN}_X`);
+      await spend(X, 10);
+      {
+        const s = await getRefundableSplit(X);
+        check("spent past the bonus ($10 of $24) → $10 back, off the refund itself", s.reason === "refundable" && s.refundableMicro === 10 * USD, JSON.stringify(s));
+        await refundCharge(X, `pi_${RUN}_X`, s.refundableMicro);
+        check("…claw-back leaves $0", (await balance(X)) === 0);
+      }
+
+      // Charge A refunded earlier (its bonus already clawed), then a $20 top-up
+      // with no bonus (first-top-up campaign): the clawed bonus isn't netted twice.
+      await stripeWithBonus(D, 20, `pi_${RUN}_DA`);
+      await spend(D, 4);
+      await refundCharge(D, `pi_${RUN}_DA`, 20 * USD);
+      check("an earlier full refund claws the charge + bonus (−$4 ghost, pre-F7 shape)", (await balance(D)) === -4 * USD, `balance=${await balance(D)}`);
+      check("…a later top-up earns no second first-top-up bonus", (await stripeWithBonus(D, 20, `pi_${RUN}_DB`)) === 0);
+      {
+        const s = await getRefundableSplit(D);
+        check("an already-clawed bonus is not netted again → the $16 left refunds", s.reason === "refundable" && s.refundableMicro === 16 * USD && s.bonusUsedMicro === 0, JSON.stringify(s));
+      }
+
+      // $1 of the bonus spent, the other $3 expired (the sweep clawed it): only
+      // the $1 nets out, and the claw-back takes $1, not the whole $4 again.
+      await stripeWithBonus(E, 20, `pi_${RUN}_E`);
+      await spend(E, 1);
+      await pgPool.query(`UPDATE promo_redemption SET expires_at = now() - interval '1 minute' WHERE user_id = $1`, [E]);
+      const { rows: eGrant } = await pgPool.query<{ id: string }>(`SELECT id FROM promo_redemption WHERE user_id = $1`, [E]);
+      const eId = eGrant[0]?.id ?? "";
+      await expirePromoGrant({ userId: E, redemptionId: eId });
+      {
+        const s = await getRefundableSplit(E);
+        check("expired bonus: only the $1 spent nets out → $19 back", s.reason === "refundable" && s.refundableMicro === 19 * USD && s.bonusUsedMicro === 1 * USD, JSON.stringify(s));
+        await refundCharge(E, `pi_${RUN}_E`, s.refundableMicro);
+        check("…claw-back skips what expiry already took and leaves $0, not −$3", (await balance(E)) === 0, `balance=${await balance(E)}`);
+      }
+
+      // A crypto top-up's bonus (spent) and a spent promo code never net out:
+      // no card refund can claw them.
+      await crypto(N, 10);
+      await applyTopupBonus({ userId: N, provider: "nowpayments", topupKey: `np_${RUN}_N`, topupMicro: 10 * USD, providerTxRef: `np_${RUN}_N` });
+      await stripe(N, 20);
+      await spend(N, 2);
+      {
+        const s = await getRefundableSplit(N);
+        check("spent crypto bonus is not netted → the $20 card money refunds", s.reason === "refundable" && s.refundableMicro === 20 * USD && s.bonusUsedMicro === 0, JSON.stringify(s));
+      }
+      await stripe(Q, 20);
+      await promo(Q, 4);
+      await spend(Q, 4);
+      {
+        const s = await getRefundableSplit(Q);
+        check("spent promo code is not netted → $20 back", s.reason === "refundable" && s.refundableMicro === 20 * USD && s.bonusUsedMicro === 0, JSON.stringify(s));
+      }
+
+      // Isolation: another user's spent Stripe bonus never reaches K's or P's split.
+      await stripeWithBonus(O2, 50, `pi_${RUN}_O2`);
+      await spend(O2, 10);
+      {
+        const o2 = await getRefundableSplit(O2);
+        const p = await getRefundableSplit(P);
+        check("isolation: O2's $10 spent bonus nets only O2's refund", o2.bonusUsedMicro === 10 * USD && p.bonusUsedMicro === 0 && p.refundableMicro === 5 * USD, JSON.stringify({ o2, p }));
+      }
+    } finally {
+      await pgPool.query(`UPDATE promo_campaign SET status = 'ended' WHERE id = $1`, [BONUS_CAMPAIGN]);
+    }
+
     console.log("\nThe tombstone");
     {
       const refund = await getRefundableSplit(P);
@@ -212,7 +336,7 @@ async function main() {
     }
   } finally {
     await wipeTestFootprint(pgPool, { ids: ALL, keepUsers: true });
-    await pgPool.query(`DELETE FROM promo_campaign WHERE id = $1`, [CAMPAIGN]);
+    await pgPool.query(`DELETE FROM promo_campaign WHERE id = ANY($1::text[])`, [[CAMPAIGN, BONUS_CAMPAIGN]]);
     await rm(EMAIL_LOG, { force: true });
     console.log(`\n  ${pass} passed, ${fail} failed`);
     await pgPool.end();

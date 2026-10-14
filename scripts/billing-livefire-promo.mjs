@@ -18,6 +18,13 @@
 // session (metadata overrides) → listen-forwarded `checkout.session.completed`
 // → credit + bonus + payload archive → API refund → listen-forwarded
 // `charge.refunded` → cumulative clawback + full bonus withdrawal.
+//
+// Scenario 2 (audit F7): a second real top-up earns the bonus, the bonus is
+// SPENT (real wallet.debit, promo consumed first), the account is deleted
+// through the real Better Auth route with the refund box ticked, the operator
+// refunds exactly the tombstone's refundable amount, and the forwarded
+// `charge.refunded` claws the refund + the whole bonus. The wallet must end at
+// $0 — before F7 it refunded the bonus-funded spend too and ended negative.
 
 import Stripe from "stripe";
 import pg from "pg";
@@ -44,6 +51,7 @@ const PORT = Number(process.env.LIVEFIRE_PORT ?? 3199);
 const CHAR = `http://localhost:${PORT}`;
 const RUN = Date.now();
 const EMAIL = `billing-test-lf-${RUN}@local.dev`;
+const EMAIL2 = `billing-test-lf-del-${RUN}@local.dev`;
 const PASSWORD = "password12345";
 
 let pass = 0;
@@ -97,6 +105,10 @@ function bootServer() {
       AUTH_DISABLE_RATELIMIT: "1",
       STRIPE_SECRET_KEY: KEY,
       STRIPE_WEBHOOK_SECRET: WHSEC,
+      // Scenario 2 deletes an account with a refund request: keep its receipt
+      // in a throwaway sink and its operator alert off Discord.
+      CHAR_FAKE_EMAIL_LOG: `${process.env.TMPDIR ?? "/tmp"}/billing-livefire-${process.pid}.jsonl`,
+      DISCORD_BILLING_WEBHOOK_URL: "",
     },
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
@@ -180,6 +192,26 @@ const server = bootServer();
 const listener = startListener();
 const CAMP = `lfbonus${RUN}`;
 let userId = null;
+let userId2 = null;
+
+/** A real fixture checkout for `uid` (named test payment method, never a raw
+ *  PAN), stamped the way createTopupCheckout stamps it. */
+function triggerCheckout(uid) {
+  return spawnSync(
+    "stripe",
+    [
+      "trigger",
+      "checkout.session.completed",
+      "--api-key",
+      KEY,
+      "--add",
+      `checkout_session:metadata[userId]=${uid}`,
+      "--add",
+      `checkout_session:payment_intent_data[metadata][userId]=${uid}`,
+    ],
+    { encoding: "utf8" }
+  );
+}
 
 async function main() {
   await waitFor("server up", async () => {
@@ -212,20 +244,7 @@ async function main() {
   // stamps it: session metadata.userId for the credit, payment_intent metadata
   // for refund/dispute attribution.
   console.log("\nTriggering a real checkout.session.completed…");
-  const trigger = spawnSync(
-    "stripe",
-    [
-      "trigger",
-      "checkout.session.completed",
-      "--api-key",
-      KEY,
-      "--add",
-      `checkout_session:metadata[userId]=${userId}`,
-      "--add",
-      `checkout_session:payment_intent_data[metadata][userId]=${userId}`,
-    ],
-    { encoding: "utf8" }
-  );
+  const trigger = triggerCheckout(userId);
   check(
     "stripe trigger ran",
     trigger.status === 0 && /Trigger succeeded/i.test(trigger.stdout + trigger.stderr),
@@ -337,6 +356,94 @@ async function main() {
     [userId]
   );
   check("ledger invariant holds after the live-fire round trip", invariant.rows[0]?.ok === true);
+
+  await deletionRefundScenario();
+}
+
+/** Scenario 2 (audit F7) — see the header. */
+async function deletionRefundScenario() {
+  console.log("\nScenario 2: spend the bonus, delete with a refund, refund what the tombstone says…");
+  const { debit } = await import("../src/lib/billing/wallet.ts");
+  const f2 = await signIn(EMAIL2);
+  userId2 = (await (await f2("/api/auth/get-session")).json())?.user?.id ?? null;
+  check("second user session established", typeof userId2 === "string" && userId2.length > 0);
+
+  const trigger = triggerCheckout(userId2);
+  check("second stripe trigger ran", trigger.status === 0, (trigger.stdout + trigger.stderr).slice(-300));
+  const creditRow = await waitFor("second credit row", async () => {
+    const { rows } = await pool.query(
+      `SELECT amount_micro FROM wallet_ledger WHERE user_id = $1 AND source = 'stripe' AND kind = 'credit'`,
+      [userId2]
+    );
+    return rows[0] ?? null;
+  });
+  const paidMicro = Number(creditRow.amount_micro);
+  const bonusRow = await waitFor("second bonus row", async () => {
+    const { rows } = await pool.query(
+      `SELECT amount_micro, meta FROM wallet_ledger WHERE user_id = $1 AND source = 'promo' AND amount_micro > 0`,
+      [userId2]
+    );
+    return rows[0] ?? null;
+  }, 30_000);
+  const bonusMicro = Number(bonusRow.amount_micro);
+  const pi = String(bonusRow.meta?.providerTxRef ?? "");
+  check("bonus granted with its payment_intent", bonusMicro > 0 && pi.startsWith("pi_"), JSON.stringify(bonusRow.meta));
+
+  // Spend exactly the bonus through the real ledger write (promo goes first).
+  await debit({
+    userId: userId2,
+    amountMicro: bonusMicro,
+    source: "livefire",
+    refId: `livefire-spend-${RUN}`,
+    cogs: { kind: "none", reason: "live-fire spend" },
+  });
+  const spent = await pool.query(`SELECT remaining_micro FROM promo_redemption WHERE user_id = $1`, [userId2]);
+  check("the spend consumed the bonus first", spent.rows[0]?.remaining_micro === "0");
+
+  const del = await f2("/api/auth/delete-user", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-char-refund-requested": "1" },
+    body: JSON.stringify({ password: PASSWORD }),
+  });
+  check("real delete-user with the refund box ticked → 200", del.ok, `${del.status} ${await del.clone().text().catch(() => "")}`);
+  const tomb = await waitFor("deletion tombstone", async () => {
+    const { rows } = await pool.query(`SELECT data FROM deleted_account_audit WHERE id = $1`, [userId2]);
+    return rows[0]?.data?.refund ? rows[0].data : null;
+  }, 30_000);
+  const refund = tomb.refund;
+  check(
+    "tombstone refund = paid − spent bonus (was: paid in full)",
+    tomb.refundRequested === true && refund.reason === "refundable" &&
+      refund.refundableMicro === paidMicro - bonusMicro && refund.bonusUsedMicro === bonusMicro,
+    JSON.stringify(refund)
+  );
+
+  // The operator's manual refund, for exactly the recorded amount.
+  const intent = await stripe.paymentIntents.retrieve(pi);
+  const chargeId = typeof intent.latest_charge === "string" ? intent.latest_charge : intent.latest_charge?.id;
+  const charge = await stripe.charges.retrieve(chargeId);
+  if (!charge.metadata?.userId) await stripe.charges.update(chargeId, { metadata: { userId: userId2 } });
+  await stripe.refunds.create({ payment_intent: pi, amount: Math.round(refund.refundableMicro / 10_000) });
+
+  await waitFor("second refund claw row", async () => {
+    const { rows } = await pool.query(`SELECT 1 FROM wallet_ledger WHERE user_id = $1 AND kind = 'refund'`, [userId2]);
+    return rows[0] ?? null;
+  });
+  await waitFor("second bonus claw row", async () => {
+    const { rows } = await pool.query(
+      `SELECT 1 FROM wallet_ledger WHERE user_id = $1 AND source = 'promo' AND ref_id LIKE 'clawback:%'`,
+      [userId2]
+    );
+    return rows[0] ?? null;
+  }, 30_000);
+  const w = await pool.query(`SELECT balance_micro FROM wallet WHERE user_id = $1`, [userId2]);
+  check("deleted user's wallet ends at $0 after refund + bonus claw-back (was −bonus)", Number(w.rows[0]?.balance_micro) === 0, String(w.rows[0]?.balance_micro));
+  const inv = await pool.query(
+    `SELECT (SELECT balance_micro FROM wallet WHERE user_id = $1) =
+            (SELECT COALESCE(SUM(amount_micro),0) FROM wallet_ledger WHERE user_id = $1) AS ok`,
+    [userId2]
+  );
+  check("ledger invariant holds for the deleted user", inv.rows[0]?.ok === true);
 }
 
 async function cleanup() {
@@ -344,11 +451,13 @@ async function cleanup() {
     await pool.query(`DELETE FROM promo_redemption WHERE campaign_id = $1`, [CAMP]);
     await pool.query(`DELETE FROM promo_audit WHERE campaign_id = $1`, [CAMP]);
     await pool.query(`DELETE FROM promo_campaign WHERE id = $1`, [CAMP]);
-    if (userId) {
-      await pool.query(`DELETE FROM webhook_event WHERE provider = 'stripe' AND user_id = $1`, [userId]);
-      await pool.query(`DELETE FROM provider_snapshot WHERE user_id = $1`, [userId]);
+    const ids = [userId, userId2].filter(Boolean);
+    for (const id of ids) {
+      await pool.query(`DELETE FROM webhook_event WHERE provider = 'stripe' AND user_id = $1`, [id]);
+      await pool.query(`DELETE FROM provider_snapshot WHERE user_id = $1`, [id]);
     }
-    await wipeTestFootprint(pool, { emailLike: `billing-test-lf-%${RUN}@local.dev` });
+    // ids too: scenario 2's user row is gone by cleanup time.
+    await wipeTestFootprint(pool, { emailLike: `billing-test-lf-%${RUN}@local.dev`, ids });
   } finally {
     await pool.end().catch(() => {});
     try {
