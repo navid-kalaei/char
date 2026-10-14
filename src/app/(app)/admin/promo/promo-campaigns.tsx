@@ -19,6 +19,7 @@ import { adminPromoErrorMessage } from "./admin-error-messages";
 import { CreateCampaignForm } from "./create-campaign-form";
 import { BudgetBar, CAMPAIGN_KIND_LABEL, STATUS_VARIANT, Stat, usdFromMicro } from "./promo-ui";
 import { ADMIN_PROMO_CAMPAIGNS_API, adminPromoCampaignApi } from "@/lib/api-urls";
+import { adminPromoCampaignUrl } from "@/lib/app-urls";
 
 export function PromoCampaigns({ initial }: { initial: CampaignRow[] }) {
   const router = useRouter();
@@ -100,7 +101,7 @@ export function PromoCampaigns({ initial }: { initial: CampaignRow[] }) {
       {showCreate ? (
         <CreateCampaignForm
           activeBonusNames={activeBonusNames}
-          onCreated={(id) => router.push(`/admin/promo/${id}`)}
+          onCreated={(id) => router.push(adminPromoCampaignUrl(id))}
         />
       ) : null}
 
@@ -115,7 +116,7 @@ export function PromoCampaigns({ initial }: { initial: CampaignRow[] }) {
             {campaigns.map((c) => (
               <li key={c.id} className="rounded-lg border p-4">
                 <div className="flex items-center justify-between gap-2">
-                  <Link href={`/admin/promo/${c.id}`} className="font-medium hover:underline">
+                  <Link href={adminPromoCampaignUrl(c.id)} className="font-medium hover:underline">
                     {c.name}
                   </Link>
                   <StatusBadge variant={STATUS_VARIANT[c.status]} size="xs">
@@ -153,7 +154,7 @@ export function PromoCampaigns({ initial }: { initial: CampaignRow[] }) {
                 {campaigns.map((c) => (
                   <tr key={c.id} className="hover:bg-muted/20">
                     <td className="px-4 py-2">
-                      <Link href={`/admin/promo/${c.id}`} className="font-medium hover:underline">
+                      <Link href={adminPromoCampaignUrl(c.id)} className="font-medium hover:underline">
                         {c.name}
                       </Link>
                     </td>

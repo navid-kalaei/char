@@ -7,6 +7,7 @@ import { user } from "@/db/schema/auth";
 import { auth } from "@/lib/auth/auth";
 import { withUser } from "@/lib/auth/current-user";
 import { maybeSendWelcome } from "@/lib/auth/welcome-email";
+import { ensureSignupGrant } from "@/lib/billing/promo/signup-grant";
 import { readJsonBody } from "@/lib/validation";
 import { isValidGender, validateBirthdate } from "@/lib/auth/demographics";
 import { publicErrorMessage } from "@/lib/inference/upstream-error";
@@ -59,6 +60,9 @@ export const POST = withUser(async (req, _ctx, userId) => {
     // Sends only if the handle is already claimed (else the claim route will);
     // fire-and-forget so the mail never delays the gate opening.
     if (firstDemographics) void maybeSendWelcome(userId);
+    // Awaited (never throws) so the credit is there when the user lands; a
+    // no-op unless the handle is claimed and the email verified too.
+    await ensureSignupGrant(userId);
     return NextResponse.json({ ok: true });
   } catch (err) {
     const message = publicErrorMessage(err, "Couldn't save. Try again.");

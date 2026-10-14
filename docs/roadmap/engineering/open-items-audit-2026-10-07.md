@@ -145,7 +145,7 @@ the larger of the two per-long-chat leaks.
 
 51. **E8** privacy-bundle 2FA cohort, subscription/entitlement layer, tier-gated depth.
 52. **E9 / E10 / E11 / E12 / E13 / E15 / E16** publish-anonymously, Web Push, named revisions, library search, PNG export, group chats, scene images, LoRA, one-idea page, ST parity, growth funnels F1–F14, `/p` `/u`, gender theming, `creator-mock.ts` retirement.
-53. **M18 / M19 / M20 / M21** refund automation at deletion, `signup_grant`, deal estimate drift, char-screen / char-concept pricing, superseded-model alias.
+53. **M18 / M19 / M20 / M21** refund automation at deletion, signup milestone checklist (flat grant shipped 2026-10-14), deal estimate drift, char-screen / char-concept pricing, superseded-model alias.
 54. **L17 / L18** owner/legal checklist: incest category, EU rep, counsel, Cloudflare CSAM tool, likeness policy. (Processor application, geo-block, DMCA agent, NCMEC ESP moved to the owner-side P0 note above.)
 55. **O14** dashboard and vendor clicks (Stripe subscriptions/descriptor/Radar/`rk_`, NOWPayments IPN, PKCE URL, GlitchTip rule, Discord rule, Resend key, Cloudflare tokens, Runpod levers/volume, key rotations).
 56. **U21** real-device passes (`device-checklist.md` never recorded, touch targets, Firefox scrollbar).
@@ -452,7 +452,7 @@ Shorthand used in the §1.1–1.7 tables and below:
 | M16 | Sweep `--apply` runs `runDueCreatorBuilds` + `sweepImageRenderTasks` in a second process (can exceed `CHAR_IMAGE_MAX_CONCURRENT`); sweep settles a stale `held` charge if it retries such a row. | `creator-cast-sweep.ts:221-222`; no `held` handling (only `user_paid_build` skip `:188/:265`). Doc: cast audit triage. |
 | M17 | `availableProviders(user)` steering policy + per-rail fee accounting — unbuilt. | No `availableProviders|railFee|providerFee` in `src/lib/billing`. Doc: `billing-reserve-and-reasoning.md` L558. |
 | M18 | Stripe `refunds.create` at account deletion still manual (slice 1 by design; slice 2 unscoped). | Only call site is the EFW handler `billing/stripe.ts:750`; `account-cleanup.ts:64-80` records `refundRequested`. Docs: `billing-open-gaps.md` B4, `auth.md` §4.4b. |
-| M19 | `signup_grant` promo kind; welcome balance / milestone checklist; first-chat credit. Owner decision (flat vs milestone) pending. | `grep signup_grant src` → 0; promo kinds are `promo_code|studio_first_free|topup_bonus`. Docs: `promotions.md` L60/L383, `signup-credit-and-onboarding-funnel.md`, growth F4. |
+| M19 | ~~`signup_grant` flat welcome credit~~ **SHIPPED 2026-10-14** (flat $1.00 / 14 d / $200 budget, once per verified onboarded person; `promotions.md` §5.6). Still open: milestone checklist, first-chat credit. | `src/lib/billing/promo/signup-grant.ts`, migration 0102; suite `test:billing:promo`. |
 | M20 | Deal "est." understates charge ≈2× on the pinned host (ops: `provider:survey`). | UNVER. Doc: cast audit. |
 | M21 | `char-screen` 1.00× margin and `char-concept` glm pricing decisions; `default-model-migration-question.md` "superseded model" alias — no `superseded|successor|aliasOf` in `src/lib/inference/`; premise stale (enc catalogs now `defaultModelId: char-mimo-pro`). | Owner decisions, code absent. |
 

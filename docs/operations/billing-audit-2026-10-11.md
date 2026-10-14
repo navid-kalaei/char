@@ -397,7 +397,7 @@ At 1,000 paying users the host needs resizing (the next Hetzner tier is cpx41 at
 | --- | --- | --- |
 | Studio free first image grant | $0.08 to $0.10 of promo credit at today's pins (standard-tier price $0.03 plus the `studio_turn` hold headroom); dev grants in August were $0.0075 to $0.00875 under earlier pins | claimed on the first studio send, not at signup; spendable on any flow; the platform's real outlay is the provider cost of what it funds |
 | Verification and welcome emails | $0.0008 for two emails once past Resend's free tier | |
-| Signup bonus | none exists | |
+| Signup bonus | $1.00 of promo credit per verified, onboarded person, expiring after 14 days; $200 campaign budget (shipped 2026-10-14, `signup_grant`, promotions.md §5.6) | the platform's real outlay is the provider cost of what it funds, and only the spent part; the unspent rest is clawed back at expiry |
 
 ### Liabilities, not costs
 

@@ -51,15 +51,27 @@ discount trio (§10.1 of the planning doc), because that separation is correct:
 | **Code** | `promo_code` | The *typeable key* to a `redemption_code` campaign. Many codes may point at one campaign (a public `SUMMER25X` and 500 generated influencer codes can share one rule/budget). Bonus campaigns have no codes. |
 | **Redemption** | `promo_redemption` | The *applied grant*: who, how much (snapshotted), how much is left, when it expires. Also the per-grant accounting record for expiry and clawback. |
 
-Two campaign **kinds** (a closed set, `assertNever`-dispatched):
+Campaign **kinds** (a closed set, `assertNever`-dispatched). Two are
+admin-authored (`ADMIN_CAMPAIGN_KINDS`, the only ones the create form and
+`POST /api/admin/promo/campaigns` accept):
 
 - `redemption_code` — config `{ amountMicro, expiresDays? }`.
 - `topup_bonus` — config `{ minTopupMicro, bonusPercent XOR bonusMicro,
   maxBonusMicro?, everyTopup, perUserCapMicro?, expiresDays? }`.
 
-A third kind (`signup_grant`) is deliberately deferred to the
-subscriptions/entitlements session — it slots in as a new kind + one grant
-call at onboarding, with no schema change.
+Two are **system singletons** (`SYSTEM_CAMPAIGN_KINDS`): code seeds the one
+row under a fixed id (absent-only, `created_by='system'`) and grants from it;
+an admin can pause/end them like any campaign, and `createCampaign` refuses
+the kind (`wrong_kind`), so a second row can never exist:
+
+- `studio_first_free` (id `studio-first-free`) — config `{}`; the amount is
+  computed live (docs/architecture/studio.md).
+- `signup_grant` (id `signup-grant`, shipped 2026-10-14) — the flat **welcome
+  credit**, config `{ amountMicro ≤ MAX_CUSTOM_CODE_GRANT_MICRO ($5),
+  expiresDays (required, ≤ 365) }`, seeded at $1.00 / 14 days with a $200
+  budget. Admin-editable on `/admin/promo/signup-grant`; an edit changes the
+  NEXT grant only (amount and `expires_at` are snapshotted on the
+  redemption). See §5.6.
 
 Campaign **status machine** (`canTransition` in `promo-config.ts`):
 `draft → active ⇄ paused`, anything `→ ended` (terminal). Nothing re-enters
@@ -297,6 +309,49 @@ parts:
 | (b) missed bonus | crash BEFORE the bonus redemption row existed | re-runs `applyTopupBonus` over the last 48 h of provider credits (only while a bonus campaign is active); per-top-up dedupe makes it a no-op where the bonus landed. A top-up only earns from campaigns that already EXISTED when it settled (`topupAt` vs campaign `created_at`) — without that guard, ACTIVATING a campaign retroactively granted bonuses for up to 48 h of past top-ups |
 | (c) expiry | lapsed grants | drives `expirePromoGrant` (§5.3) |
 
+### 5.6 The welcome credit (`signup_grant`)
+
+`ensureSignupGrant(userId)` (`signup-grant.ts`) grants once per PERSON when
+the account is **email-verified AND onboarded** (`needsOnboarding` false,
+`isMinor` false — the gate predicates, not a copy). It is called from the two
+moments either condition becomes true, because they happen in either order
+(Discord arrives verified; `REQUIRE_EMAIL_VERIFICATION=0` in dev):
+Better Auth's `emailVerification.afterEmailVerification` (`auth.ts`) and the
+two onboarding-completion routes (`/api/onboarding`, `/api/community/handle`
+— onboarding is two set-once writes, whichever runs second completes it).
+Each call is a no-op unless both conditions hold, never throws (failures go to
+`reportError("billing.signup-grant")`), and never blocks the response.
+
+Farming guards, beyond the code-style budget cap:
+- **Unverified is refused outright** — `promoDedupeKeys` falls back to the
+  userId for an unverified address, which delete-and-re-signup would farm.
+- Keyed on the verified-email HMAC (F7), so deleting the account and signing
+  up again under an alias of the same mailbox is refused.
+- **Also blocked by `user_id`**: `afterEmailVerification` re-fires on a
+  change-email verification with a NEW address (a new dedupe key); any prior
+  redemption by this account blocks a second grant.
+- The campaign row is locked `FOR UPDATE` first, so the config read, the
+  prior re-check and the guarded budget bump are one serialized decision.
+
+**Budget-exhausted alert** (`budget-alert.ts`). The grant's locked campaign
+read also says why a refusal happened; only a refusal BECAUSE OF THE BUDGET
+(campaign active and in window, `granted + amount > budget`) alerts, never
+pause/end/window. That branch claims a `promo_audit` marker (actor `system`,
+action `budget_exhausted`, detail `{ budgetMicro, grantedMicro, amountMicro }`)
+with `INSERT … WHERE NOT EXISTS` on the same budget value, while the row lock
+is held, and RETURNS a result rather than throwing (a throw would roll the
+marker back). Only the call whose insert landed posts, after commit, through
+`postDiscordBilling` (an operational event, not an `alertPaymentAnomaly`):
+env tag, `$granted of $budget granted · N people · grant $amount`, the
+`adminPromoCampaignUrl` link; no user identifiers. Exactly once per budget
+value across replicas and restarts; raising the budget re-arms it. Only the
+signup grant is wired; codes and top-up bonuses could call the same helper.
+
+Not shipped: the milestone checklist (`docs/roadmap/monetization/signup-credit-and-onboarding-funnel.md`),
+and any in-product notice of the grant (no app-wide toast/notice primitive
+exists; the billing page shows "Includes $1.00 promo credit · expires …" and a
+"Welcome credit" activity row).
+
 ## 6. Security model
 
 Threat → the actual defence (not the theatrical one):
@@ -392,9 +447,10 @@ figures are what tell you the true cost of a campaign — treat
 - **No Stripe Coupons / payment-price discounts** — §1. Revisit only with
   subscriptions, and even then the §11 rule holds: what the user *pays* and
   what we *credit* are independent numbers.
-- **Signup credit deferred** to the subscriptions/entitlements session (needs
-  the free-tier quota beside it to be farming-safe). The engine is shaped for
-  it: a new campaign kind + one grant call.
+- **Signup credit: flat only** (shipped 2026-10-14, §5.6) — $1.00 once per
+  verified, onboarded person, 14-day expiry, $200 budget. The milestone
+  checklist stays deferred. A genuinely new mailbox per account still earns
+  it; the budget cap is the loss ceiling.
 - **Bonus campaigns STACK.** Every active `topup_bonus` campaign evaluates
   independently against a top-up; two live 20% campaigns grant 40% total.
   This is a feature (layered promotions) with a footgun (accidental overlap) —
@@ -417,6 +473,9 @@ src/lib/billing/promo/promo-config.ts   pure: kinds, zod configs, normalizeCode,
 src/lib/billing/promo/promo.ts          engine: redeemCode, applyTopupBonus,
                                         bonusRedemptionsForProviderTx, sweepPromoGrants
 src/lib/billing/promo/promo-admin.ts    admin ops + promo_audit + error mapping
+src/lib/billing/promo/signup-grant.ts   the welcome credit (§5.6) + its seed constants
+src/lib/billing/promo/budget-alert.ts   once-per-budget "budget used up" Discord alert (§5.6)
+src/lib/billing/promo/studio-free-grant.ts  the studio free-first-image grant
 src/lib/billing/wallet.ts               consumePromoRemaining (FIFO, in applyLedger),
                                         expirePromoGrant, clawbackPromoGrant
 src/lib/billing/margin-sql.ts           PROMO_SOURCE + analytics fragments
@@ -435,7 +494,7 @@ src/app/(app)/admin/billing/payment-rails.tsx  rail health + drift incidents
 
 | Suite | Command | Covers |
 | --- | --- | --- |
-| Promo DB suite (98 checks) | `npm run test:billing:promo` | every §5 flow incl. races, expiry, clawback, sweep, admin policy, per-campaign reversed attribution, the §7 reads (isolation + no-leak), ledger invariant |
+| Promo DB suite (199 checks) | `npm run test:billing:promo` | every §5 flow incl. the §5.6 welcome credit and its budget alert, races, expiry, clawback, sweep, admin policy, per-campaign reversed attribution, the §7 reads (isolation + no-leak), ledger invariant |
 | HTTP TEST 10+11 | `node scripts/billing-tests.mjs` | route gates (401/403/409/429/uniform), archive assertions, bonus + refund clawback via signed events, and the §7 reads over HTTP (401s, cross-user isolation, display-safe offers, non-admin 403) — hermetic |
 | **Live-fire** | `npm run test:billing:livefire` | the real thing: `stripe trigger` fixture session → `stripe listen` delivery → credit+bonus+archive → real API refund → both clawbacks. Needs the Stripe CLI + a test-mode key; refuses live keys. |
 | Pure units | `npm test` | promo-config, provider-reconcile, margin-sql drift guards, payment-watch bursts, `PROMO_SOURCE ∉ rails` |

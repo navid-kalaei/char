@@ -12,7 +12,7 @@ import {
   listCampaigns,
   type CampaignRow,
 } from "@/lib/billing/promo/promo-admin";
-import { PROMO_CAMPAIGN_KINDS } from "@/lib/billing/promo/promo-config";
+import { ADMIN_CAMPAIGN_KINDS } from "@/lib/billing/promo/promo-config";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,7 +21,8 @@ const IsoDate = z.iso.datetime({ offset: true });
 
 const CreateSchema = z.object({
   name: z.string().min(1).max(200),
-  kind: z.enum(PROMO_CAMPAIGN_KINDS),
+  // System singleton kinds are refused here AND in createCampaign.
+  kind: z.enum(ADMIN_CAMPAIGN_KINDS),
   // Per-kind shape is validated by promo-config inside createCampaign; this
   // only pins "a JSON object".
   config: z.record(z.string(), z.unknown()),

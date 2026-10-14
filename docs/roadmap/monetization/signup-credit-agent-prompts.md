@@ -4,9 +4,11 @@
 [signup-credit-and-onboarding-funnel.md](signup-credit-and-onboarding-funnel.md).
 Decision taken: ship the FLAT $1 grant; the milestone checklist stays open.*
 
-Two prompts, run in order. Prompt 1 fixes the admin profit numbers first, because
+Three prompts, run in order. Prompt 1 fixes the admin profit numbers first, because
 `/admin/billing` currently counts promo-funded spend as revenue and margin — harmless
-at $0.10 studio grants, a lie at $1 per signup.
+at $0.10 studio grants, a lie at $1 per signup. Prompt 2 ships the grant. Prompt 3
+pings Discord when the grant's budget runs out (added 2026-10-14, after Prompt 2
+shipped: today the grant stops silently at the cap).
 
 ## How to run
 
@@ -16,7 +18,8 @@ at $0.10 studio grants, a lie at $1 per signup.
   prompt as its argument. Start in plan mode (Shift+Tab until "plan mode") so the
   agent proposes before editing; approve, then let it build.
 - **Order:** Prompt 1 in a fresh session → review → `commit` → Prompt 2 in a fresh
-  session → review → `commit`. After each: `/code-review high`.
+  session → review → `commit` → Prompt 3 in a fresh session → review → `commit`.
+  After each: `/code-review high`.
 - **Preconditions:** Colima + Postgres up, `.env.local` with `SENTRY_DSN`; don't run
   `test:billing` in parallel with another booted suite.
 
@@ -208,6 +211,117 @@ admin steps to pause the grant or change the amount. Never claim "perfect".
 
 ---
 
+## Prompt 3 — Discord alert when the welcome-credit budget runs out
+
+Self-contained: run it in a fresh session after Prompt 2 is committed. It does not
+depend on this file's other prompts beyond the shipped `signup_grant` campaign.
+
+```
+Goal: when the welcome credit's campaign budget is exhausted (the $200 bar on
+/admin/promo/signup-grant), post ONE message to the billing Discord channel so I
+know to raise the budget or let it stop. Today the grant stops silently: users see
+nothing (correct) and neither do I (wrong). Decisions below are made; don't re-ask
+them, do ask about anything else that is genuinely ambiguous before building.
+
+Context (verify each against the code before relying on it):
+- The grant: src/lib/billing/promo/signup-grant.ts, ensureSignupGrant(userId).
+  Inside its transaction it locks the singleton row (`SELECT config ... FOR UPDATE`
+  on promo_campaign id 'signup-grant'), then a guarded UPDATE folds status + window
+  + budget (`granted_micro + amount <= budget_micro`); 0 rows → `throw new GrantSkip()`
+  → returns { granted: false }. It never throws to callers. Architecture:
+  docs/architecture/promotions.md §5.6; ops: docs/operations/promotions-runbook.md
+  "The welcome credit".
+- The Discord seam: src/lib/report-error.ts. postDiscordBilling(content) is the ONE
+  Discord seam (fire-and-forget, never throws, no-ops without
+  DISCORD_BILLING_WEBHOOK_URL, logs + reports a failed POST). alertPaymentAnomaly is
+  for money ANOMALIES (🚨 headline, Sentry error level) — this is not one; it is an
+  expected operational event. Its in-memory throttle (10 min, per process) is NOT an
+  exactly-once guarantee. discordAnomalyMessage shows the house message style:
+  env tag first (`[${process.env.CHAR_ENV || "dev"}]`, dev and prod share a server),
+  one facts line, then an absolute admin link via resolveAppUrl().
+- DISCORD_BILLING_WEBHOOK_URL already exists and is validated by
+  scripts/check-env.mjs. No new env var.
+
+Decisions:
+- Trigger = the moment a grant is REFUSED BECAUSE OF THE BUDGET (granted + amount >
+  budget), not "granted_micro >= budget_micro": at $199.50 granted with a $1 amount
+  the campaign is already unable to grant. A refusal for pause/end/window is NOT a
+  budget event and must never alert. To tell them apart, read status, window,
+  budget_micro and granted_micro in the same `FOR UPDATE` select the grant already
+  does (one query, the row is locked), not a second guess after the fact.
+- Exactly once per budget value, across replicas and restarts: the marker is a
+  promo_audit row (actor 'system', action 'budget_exhausted', detail
+  { budgetMicro, grantedMicro, amountMicro }) inserted with
+  `... WHERE NOT EXISTS (SELECT 1 FROM promo_audit WHERE campaign_id = $id AND
+  action = 'budget_exhausted' AND (detail->>'budgetMicro')::bigint = $budget)`
+  while holding the campaign row lock, so concurrent refusals serialize and only the
+  first inserts. Raising the budget re-arms the alert automatically (new value); it
+  also shows up in the campaign page's audit trail for free. No migration, no new
+  column. Accepted edge: an admin who lowers the budget back to a value that already
+  alerted gets no second alert.
+- THE TRAP: the grant transaction currently throws GrantSkip on refusal, which ROLLS
+  BACK anything written in it, the audit marker included. Restructure so the budget
+  branch commits its marker (return a discriminated result from the transaction
+  instead of throwing for the expected refusals, or write the marker in its own
+  short transaction that re-takes the row lock). Prove it with the test below, not
+  by reading the code.
+- Post AFTER the transaction commits, only when THIS call inserted the marker
+  (rowCount 1). Never inside the transaction, never awaited by the grant path,
+  never throws: ensureSignupGrant's contract ("never throws, never blocks
+  verification or onboarding") is unchanged.
+- Message (postDiscordBilling, not alertPaymentAnomaly):
+  `💸 **[<env>] Welcome credit budget used up**` then one facts line
+  `$<granted> of $<budget> granted · <N> people · grant $<amount>` then the absolute
+  link to the campaign page. µUSD rendered as dollars with 2 decimals; N = count of
+  promo_redemption rows for the campaign. No user ids, emails or names: this is an
+  aggregate event. Add an `adminPromoCampaignUrl(id)` page builder to
+  src/lib/app-urls.ts (none exists today; hand-built admin paths fail
+  `npm run test:community-urls`) and use it here.
+- Scope: the signup_grant campaign only. Write the claim-marker + message as a small
+  helper in src/lib/billing/promo/ so codes/top-up bonuses could call it later, but
+  do NOT wire them in this slice. No 80/90% early-warning alert (not asked; the
+  budget bar on /admin/promo already shows the fill).
+- Runbook: docs/operations/promotions-runbook.md "The welcome credit" gets what the
+  message means and the two responses (raise the budget, or leave it and the grant
+  stays off). promotions.md §5.6 gets one paragraph. No deployment.md change (no
+  new env, no new step); confirm that rather than assume it.
+
+Tests (must add, must run, paste real output):
+- Extend the welcome-credit block in scripts/billing-promo-tests.ts
+  (npm run test:billing:promo). It snapshots and restores the dev 'signup-grant'
+  row; keep that, and delete the promo_audit rows it creates. Capture Discord by
+  setting DISCORD_BILLING_WEBHOOK_URL to a dummy https URL and replacing
+  globalThis.fetch with a recorder for the block (restore it in finally). Cases:
+  budget exhausted → refused AND exactly one POST whose body names the env, the
+  dollar figures and the campaign link, and exactly one 'budget_exhausted' audit row;
+  5 concurrent refused calls → still one POST, one row; call resetAlertThrottle()
+  then refuse again → still no new POST (proves the DB marker, not the in-memory
+  throttle, is the guard); raise the budget via updateCampaign → grants resume and
+  no POST; exhaust the new budget → a second POST naming the new budget; campaign
+  PAUSED (budget fine) → refused, zero POSTs; fetch recorder that rejects / returns
+  500 → ensureSignupGrant still returns { granted: false } without throwing; webhook
+  env unset → no POST, no throw, marker still written (so a later webhook config
+  doesn't fire a stale alert).
+- Vitest for the message builder (pure): dollars not µUSD, env tag first, link from
+  the builder, and no userId/email field even when one is passed in.
+- npm run typecheck, npm run lint, npm run test:guards, npm run test:billing,
+  npm run test:db-residue.
+- Live check in dev, if .env.local has DISCORD_BILLING_WEBHOOK_URL: on your own
+  `next dev` port (never the running :3000 one), set the dev signup-grant budget to
+  its granted_micro (or seed a $1 budget), onboard one fresh verified user (the
+  verify-link minting trick is in the dev-browser-pass memory), and confirm the
+  message arrives in the channel once; a second fresh user produces no second
+  message. Restore the campaign row and delete the test users afterwards
+  (wipeTestFootprint). If there is no webhook in .env.local, say so; do not post to
+  a production channel.
+
+Report: what is tested vs not, real suite output, a screenshot or quote of the
+message as delivered (or why it wasn't live-tested), and the exact admin step to
+re-arm it (raise the budget). Never claim "perfect".
+```
+
+---
+
 ## Prompt 1 — status and leftovers (2026-10-14)
 
 Built on branch `feat/promo-funded-cash-margin` (`1315272f2`..`5ffc79789`) and
@@ -251,6 +365,72 @@ Leftovers, most urgent first:
   is now ≈L690-770 (was ≈L620-700). The cash-margin analytics checks live in that
   same file, not in the realized-margin/spend suites (neither reads wallet-analytics).
   The "stamps meta.promoFundedMicro" expectation in Prompt 2's test list is now real.
+
+---
+
+## Prompt 2 — status and leftovers (2026-10-14)
+
+Built 2026-10-14 directly on `main`, **uncommitted** at the time of writing. What
+shipped: `ensureSignupGrant` (`src/lib/billing/promo/signup-grant.ts`), the
+`signup_grant` kind (migration `0102_signup_grant_kind` + down + checksums), the
+`signup-grant` singleton ($1.00 / 14 days / $200 budget, seeded on the first
+eligible person), triggers in `afterEmailVerification` + `/api/onboarding` +
+`/api/community/handle`, the admin editor (max $5, expiry required), system kinds
+refused on create (client, route zod and `createCampaign`). Docs:
+`promotions.md` §5.6, runbook "The welcome credit". `test:billing:promo` 177/0.
+
+Leftovers, most urgent first:
+
+- **Commit it.** Everything is in the working tree on `main`; branch first, then
+  `commit` (git-committer).
+- **Check that prod can actually spend the credit.** `billing-audit-2026-10-11.md`
+  found prod running without a managed model key. If that still holds, a new user
+  gets $1.00 they cannot spend on chat. Confirm before relying on the grant for
+  activation.
+- **The grant stops silently at the $200 budget.** Users see nothing (correct);
+  neither do you. Prompt 3 is the fix.
+- **No in-product notice.** The prompt's "one dismissable line" was skipped: no
+  app-wide toast/notice primitive exists (only the chat room's `NoticeStrip`).
+  Users see the credit on the billing page ("Includes $1.00 promo credit ·
+  expires …", a "Welcome credit" activity row) and the sidebar wallet badge.
+  Building a notice is a new component — your call.
+- **Existing users get nothing; paused-window signups never catch up.** The grant
+  fires only at verification or onboarding completion after the deploy. Accounts
+  already onboarded never qualify, and anyone who completes signup while the
+  campaign is paused does not get it once it is re-activated. Intended ("new
+  accounts"); a backfill would be a separate one-off.
+- **Latent: the change-email hole in the OTHER once-per-person grants.** Better Auth
+  runs `afterEmailVerification` on a change-email verification too, with a NEW
+  address = a new promo dedupe key. The welcome credit also blocks by `user_id`, so
+  it is safe. The studio free image, promo codes and the first-top-up bonus key only
+  on the email HMAC (+ the pre-F7 userId), so changing your address would re-earn
+  each. Not live today: change-email is not enabled in `auth.ts`. It becomes live the
+  day someone turns it on. Fix = the same `OR user_id = $userId` prior check in
+  `studio-free-grant.ts` and `promo.ts` (redeem + first-top-up bonus), with tests.
+- **Unpriced debits hide the welcome credit's spend** (Prompt 1 leftover, now real
+  money): an image debit on a model with no `costMicroPerImage` is written with
+  `cogs: "none"`, so welcome credit spent on it is invisible to "of which
+  promo-funded" and cash margin on `/admin/billing`.
+- **Accepted risk:** a genuinely new mailbox per account still earns $1.00 each time.
+  The $200 budget is the loss ceiling; the real cost is the provider cost of what
+  gets spent, and the unspent rest is clawed back at expiry.
+- **Small fix shipped alongside:** the backstop sweep's recovered-credit label read
+  `code_id ? "promo_code" : "topup_bonus"`, so a recovered studio or welcome grant was
+  labelled a top-up bonus on the ledger. It now uses the campaign's real kind.
+- **Test gaps:**
+  - The verify link in the browse pass was minted with Better Auth's own
+    `createEmailVerificationToken` (the dev mail sink records only to/subject), then
+    sent to the real `/api/auth/verify-email`, so the hook ran for real; the email
+    body's link itself was not clicked.
+  - The promo-funded spend on `/admin/billing` was produced by a direct `debit()`
+    with `meta.kind: "chat"`, not a real paid chat turn.
+  - No Discord-signup browser pass (the verified-first path is covered at function
+    level in the suite).
+  - `test:visual` not run (baselines are x86). Only the admin campaign editor for
+    `signup_grant` changed visually; the visual fixtures never trigger the grant
+    (`seed-visual-fixtures.ts` writes rows directly, no route or hook).
+  - The suite borrows the dev DB's `signup-grant` row and restores it in `finally`;
+    a run killed mid-block (SIGKILL) can leave it paused or with a test config.
 
 ---
 

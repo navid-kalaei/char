@@ -15,6 +15,7 @@ import { activeHoldForUser } from "@/lib/community/legal-hold";
 import { reportError } from "@/lib/report-error";
 import { sendDeletionReceipt } from "@/lib/auth/deletion-email";
 import { getRefundableSplit } from "@/lib/billing/refund-on-delete";
+import { ensureSignupGrant } from "@/lib/billing/promo/signup-grant";
 import { REFUND_REQUESTED_HEADER } from "@/lib/billing/refund-policy";
 import { truthyEnv } from "@/lib/env-flags";
 import { newPublicId } from "@/lib/short-id";
@@ -154,6 +155,12 @@ export const auth = betterAuth({
     // an existing address; a failure must not distinguish real from fake).
     sendVerificationEmail: async ({ user, url }) => {
       await deliverEmailVerification(user.email, url, greetableFrom(user));
+    },
+    // One of the two moments the welcome credit can become due (the other is
+    // onboarding completion). A no-op unless the user is ALSO onboarded;
+    // never throws, so it cannot fail the verification redirect.
+    afterEmailVerification: async (verified) => {
+      await ensureSignupGrant(verified.id);
     },
   },
 

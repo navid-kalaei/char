@@ -18,6 +18,7 @@ import {
   MIN_CUSTOM_CODE_LENGTH,
   RedemptionCodeConfigSchema,
   canTransition,
+  isAdminCampaignKind,
   newPromoCode,
   normalizeCode,
   parseCampaignConfig,
@@ -102,6 +103,9 @@ export async function createCampaign(
     endsAt?: string | null;
   }
 ): Promise<Result<{ id: string }>> {
+  // System singletons (studio free image, welcome credit) are seeded by code
+  // under a fixed id; a second admin-made row would never grant.
+  if (!isAdminCampaignKind(input.kind)) return { ok: false, error: "wrong_kind" };
   try {
     parseCampaignConfig(input.kind, input.config);
   } catch {

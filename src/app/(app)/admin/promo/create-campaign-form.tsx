@@ -13,8 +13,8 @@ import { Select } from "@/components/ui/select";
 import { apiSend } from "@/lib/api-client";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import {
-  PROMO_CAMPAIGN_KINDS,
-  type PromoCampaignKind,
+  ADMIN_CAMPAIGN_KINDS,
+  type AdminCampaignKind,
 } from "@/lib/billing/promo/promo-config";
 import { adminPromoErrorMessage } from "./admin-error-messages";
 import { CAMPAIGN_KIND_LABEL } from "./promo-ui";
@@ -51,7 +51,7 @@ export function CreateCampaignForm({
   onCreated: (id: string) => void;
 }) {
   const [name, setName] = React.useState("");
-  const [kind, setKind] = React.useState<PromoCampaignKind>("redemption_code");
+  const [kind, setKind] = React.useState<AdminCampaignKind>("redemption_code");
   const [budgetUsd, setBudgetUsd] = React.useState("");
   const [startsAt, setStartsAt] = React.useState("");
   const [endsAt, setEndsAt] = React.useState("");
@@ -128,10 +128,10 @@ export function CreateCampaignForm({
           <Select
             id="camp-kind"
             value={kind}
-            onChange={(e) => setKind(e.target.value as PromoCampaignKind)}
+            onChange={(e) => setKind(e.target.value as AdminCampaignKind)}
             className="w-44"
           >
-            {PROMO_CAMPAIGN_KINDS.map((k) => (
+            {ADMIN_CAMPAIGN_KINDS.map((k) => (
               <option key={k} value={k}>
                 {CAMPAIGN_KIND_LABEL[k]}
               </option>
