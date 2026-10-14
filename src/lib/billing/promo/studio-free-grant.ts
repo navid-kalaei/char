@@ -15,6 +15,7 @@ import { randomUUID } from "crypto";
 import { sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import { credit } from "@/lib/billing/wallet";
+import { promoDedupeKeys } from "@/lib/billing/promo/promo-identity";
 import { PROMO_SOURCE } from "@/lib/billing/margin-sql";
 import { tierPriceMicro } from "@/lib/studio/models";
 import { reasoningOutputCap, resolveCatalogModel } from "@/lib/billing/char-catalog";
@@ -89,7 +90,8 @@ async function ensureStudioFreeCampaign(): Promise<void> {
  * (claiming it if this is their first call) and report whether they currently
  * have an unspent one. Idempotent under concurrency — two simultaneous calls
  * for the same user produce exactly one redemption row (the (campaign_id,
- * dedupe_key) unique index is the guard, dedupe_key = userId).
+ * dedupe_key) unique index is the guard, dedupe_key = the person's promo
+ * identity, promo-identity.ts).
  *
  * `eligible: false` covers every reason the CTA must not say "free": the
  * campaign was paused/ended by an admin, no standard-tier model is configured
@@ -98,12 +100,17 @@ async function ensureStudioFreeCampaign(): Promise<void> {
  * the studio room from loading.
  */
 export async function ensureStudioFreeGrant(userId: string): Promise<{ eligible: boolean }> {
-  const existing = await db.execute<{ remaining_micro: string }>(
-    sql`SELECT remaining_micro FROM promo_redemption
-         WHERE campaign_id = ${STUDIO_FREE_CAMPAIGN_ID} AND dedupe_key = ${userId}`,
+  // Once per PERSON (audit F7): keyed on the verified email, so a deleted and
+  // recreated account finds the old grant. The legacy key is the pre-F7 userId.
+  const keys = await promoDedupeKeys(userId);
+  const existing = await db.execute<{ user_id: string; remaining_micro: string }>(
+    sql`SELECT user_id, remaining_micro FROM promo_redemption
+         WHERE campaign_id = ${STUDIO_FREE_CAMPAIGN_ID} AND dedupe_key IN (${keys.key}, ${keys.legacy})
+         LIMIT 1`,
   );
   const prior = existing.rows[0];
-  if (prior) return { eligible: Number(prior.remaining_micro) > 0 };
+  // Another account's unspent grant is not THIS account's credit.
+  if (prior) return { eligible: prior.user_id === userId && Number(prior.remaining_micro) > 0 };
 
   const priceMicro = await tierPriceMicro("standard");
   if (priceMicro == null) return { eligible: false };
@@ -131,7 +138,7 @@ export async function ensureStudioFreeGrant(userId: string): Promise<{ eligible:
         sql`INSERT INTO promo_redemption
               (id, campaign_id, code_id, user_id, amount_micro, remaining_micro, expires_at, dedupe_key)
             VALUES (${redemptionId}::uuid, ${STUDIO_FREE_CAMPAIGN_ID}, NULL, ${userId},
-                    ${amountMicro}, ${amountMicro}, NULL, ${userId})
+                    ${amountMicro}, ${amountMicro}, NULL, ${keys.key})
             ON CONFLICT (campaign_id, dedupe_key) DO NOTHING`,
       );
       if ((ins.rowCount ?? 0) === 0) throw new GrantSkip();

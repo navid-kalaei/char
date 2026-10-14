@@ -191,12 +191,15 @@ defaults). Remaining operator config, none blocking the deploy:
   - *Purchased* credit (`payment_topup`) refunds to the **original payment
     instrument only** — never another card, never a payout. A
     top-up → delete → "refund me elsewhere" loop is card-testing laundry;
-    refund-to-source makes it pointless. *Promo/bonus* credit forfeits.
+    refund-to-source makes it pointless. *Promo/bonus* credit forfeits, and a
+    Stripe top-up bonus the user already SPENT comes off the refund (a refund
+    cancels the bonus and `charge.refunded` claws it in full; audit F7).
     *NOWPayments crypto* top-ups have no trustworthy refund API → manual only.
   - Limits, stated to the user BEFORE they confirm: Stripe's refund window
     (~180 days from the charge), a floor of about **$1** (Stripe keeps its
     processing fee on a refund, so refunding cents costs more than the cents),
-    and never more than purchased-net-of-spend (FIFO).
+    and never more than purchased-net-of-spend, where spend includes any
+    Stripe top-up bonus already used (`bonusConsumedMicro`, audit F7).
   - The delete dialog (`settings/account/account-form.tsx`) must show the
     split ("$4.20 — $4.20 purchased, $0 bonus") and a default-on *"Refund to my
     original payment method"* checkbox; when nothing is refundable it says

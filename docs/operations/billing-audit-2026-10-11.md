@@ -135,12 +135,12 @@ The three screens always run on the platform credential (rule 10 in `CLAUDE.md`:
 | --- | --- | --- |
 | Stripe Checkout and in-sheet PaymentIntent | $2 minimum, $500 per checkout, 10 creations per hour per user | USD only; the platform absorbs the fee; credit is `amount_total` or `amount_received`; idempotent on Stripe `event.id` |
 | NOWPayments crypto | $15 minimum, $500 per invoice | credit only on `finished` confirmed by a server-side `GET /v1/payment`; the USD requested is credited, not the USD received |
-| Redemption codes | $100 per grant, $5 for human-typed codes, one per user per campaign | `src/lib/billing/promo/` |
+| Redemption codes | $100 per grant, $5 for human-typed codes, one per person per campaign (verified-email identity, F7) | `src/lib/billing/promo/` |
 | Top-up bonus campaigns | percent or fixed, per-user cap, clawed back in full on refund or dispute of the funding charge | none active |
-| Studio free first image | one grant per user on their first studio send, sized live as the standard-tier image price plus the `studio_turn` hold headroom | `studio-free-grant.ts`; spendable on anything because promo credit is consumed first on every debit |
+| Studio free first image | one grant per person (verified-email identity, F7) on their first studio send, sized live as the standard-tier image price plus the `studio_turn` hold headroom | `studio-free-grant.ts`; spendable on anything because promo credit is consumed first on every debit |
 | Admin comp | `withAdmin` (admin plus 2FA), no magnitude cap | `POST /api/admin/users/[id]/billing` |
 
-Refund on account deletion refunds purchased Stripe credit only, to the original instrument, floor about $1, within Stripe's 180-day window; promo and crypto credit forfeit (`src/lib/billing/refund-policy.ts`). Refunds are executed manually in the Stripe dashboard; the resulting `charge.refunded` webhook claws the amount back from the surviving wallet.
+Refund on account deletion refunds purchased Stripe credit only, to the original instrument, floor about $1, within Stripe's 180-day window; promo and crypto credit forfeit, and a Stripe top-up bonus already spent comes off the refund (`src/lib/billing/refund-policy.ts`; F7). Refunds are executed manually in the Stripe dashboard; the resulting `charge.refunded` webhook claws the amount back from the surviving wallet.
 
 ### Detection layer
 
@@ -262,6 +262,58 @@ The studio sheet steers users to $5, $12 and $30 (`src/components/studio/top-up-
 
 Promo credit is consumed first on every debit (`consumePromoRemaining`, `wallet.ts:203`). `splitRefund` (`refund-policy.ts:64`) treats only the unspent promo remainder as promo, so top up $20, earn a $4 bonus, spend $4, delete with refund: refundable = $20. The platform keeps the Stripe fee and ate the $4 of inference. After the manual refund, the `charge.refunded` webhook claws the bonus back from the surviving wallet, leaving a ghost at −$4 that is never recovered. The studio grant and any first-top-up bonus key on `userId`, so a deleted and re-created account earns them again. Bounded by bonus size and campaign budgets. Fix: net consumed bonus out of the refundable amount, and key one-per-person promos on a durable identity.
 
+**Done (Part A) 2026-10-13** (branch `fix/f7-refund-bonus`; not yet merged or deployed).
+- **New input.** `splitRefund` stays pure and takes one new input, `bonusConsumedMicro`. It is the part of the user's Stripe top-up bonuses that a refund's claw-back would take beyond what is still in the wallet: the bonus already spent.
+- **Where it's read.** `getRefundableSplit` gets it from one new reader, `bonusClawExposureMicro` in `wallet.ts`. Per bonus that `charge.refunded` can find (the grant ledger row's `provider='stripe'` and `providerTxRef`, the same predicate as `bonusRedemptionsForProviderTx`) and hasn't clawed yet, it sums `grant − remaining − expired`.
+- **Where it applies.** It comes off the refund itself, after the Stripe cap: `refundable = min(purchased − bonusUsed, window cap)`. The worked example refunds $16. $20 + $4 with $10 spent refunds $10. Applying it only to the cap would still have refunded $14 there and left −$4.
+- **Which bonus counts.** Only Stripe top-up bonuses, because only they are conditional on a charge and clawed when it is refunded. Promo codes and the studio grant are unconditional gifts, a crypto bonus's purchase still stands, and a sweep-recovered bonus (no tx ref) is never clawed. Netting any of those would under-refund.
+- **Split shape.** It records `bonusUsedMicro` (defaulted to 0, so older tombstones still parse). A new reason, `bonus_used`, covers a balance the spent bonus fully absorbs. The delete dialog states the deduction on the refund checkbox, and `bonus_used` gets its own line.
+- **Claw-back fix.** `clawbackPromoGrant` used to claw the whole grant even after the expiry sweep had already clawed its unspent remainder. That was a double-claw on the dispute path too. It now claws `grant − expired`, and the refId prefixes are single-sourced (`PROMO_CLAWBACK_REF_PREFIX`, `PROMO_EXPIRE_REF_PREFIX`).
+- **Terms.** The Terms already promised "what you purchased minus what you have used". The code now matches them; before, it paid more.
+- **Claw-back can't go negative.** It takes `refund + Σ(grant − expired)` over the refunded charge's bonuses, the split leaves `remaining` of each in the wallet, and the gap is exactly what was netted. So the post-refund wallet ends at ≥ $0 as long as the operator refunds no more than the tombstone's figure.
+
+**Tests.** `refund-policy.test.ts` has 9 new pure cases. `npm run test:account-refund` has 15 new DB checks using the real writers (`applyTopupBonus`, `debit()`, `expirePromoGrant`) and the real `handleStripeEvent` `charge.refunded` branch:
+- worked example → $16, and the wallet ends at $0 (was $20 and −$4);
+- unspent bonus → $20;
+- spent past the bonus → $10, wallet $0;
+- already-clawed bonus not netted twice;
+- expired bonus nets only the spent $1, wallet $0 (was −$3);
+- crypto bonus and promo code not netted;
+- cross-user isolation.
+
+`billing-promo-tests` has one more: claw-back after full expiry takes nothing. With the `src/` change stashed, the bug cases fail: $20 refunded and a −$4 wallet, $14 refunded, and −$0.50 from the expiry double-claw. They pass with it restored.
+
+`npm run test:billing:livefire` gains a second scenario against real Stripe test-mode delivery:
+- a fixture checkout with a 20% bonus;
+- the bonus spent through the real `debit()`;
+- the real `POST /api/auth/delete-user` with the refund header;
+- the tombstone records paid − bonus;
+- `refunds.create` for exactly that amount, then the forwarded `charge.refunded`;
+- the wallet ends at $0.
+
+The new reader was EXPLAINed: `(user_id, expires_at)` on a 200k-row `promo_redemption`, and `(source, ref_id)` on a 200k-row promo-heavy ledger. An earlier draft joined on `user_id` too, which made the planner range-scan the user's whole ledger.
+
+**Not covered.**
+- The netting counts every unclawed Stripe bonus, even one on a charge the operator then doesn't refund. That errs toward the platform by at most that bonus (a `ponytail:` comment in `refund-policy.ts`).
+- An operator who refunds more than the tombstone's figure can still push the wallet negative.
+
+**Done (Part B) 2026-10-13** (same branch; not yet merged or deployed). Promo codes, the studio free-first grant and first-top-up bonuses (`everyTopup: false`) are now once per PERSON, not per account.
+- **The key.** One module, `src/lib/billing/promo/promo-identity.ts`, keys them on `email:<HMAC-SHA256>` of the normalized verified email. Normalization lowercases and trims, strips `+tag` on every domain, and for Gmail drops dots and folds `googlemail.com` into `gmail.com`. The HMAC key is derived by HKDF from `BETTER_AUTH_SECRET`, so there is no new env var or secret.
+- **Where it lives.** The key is stored in `promo_redemption.dedupe_key`, so the existing `(campaign_id, dedupe_key)` unique index enforces it. That table is on the erasure "survives" list, so the key outlives account deletion with no schema change and no new destructive door. The legal hold isn't touched.
+- **Legacy rows.** Rows keyed on the userId before this change still block the same account: the redeem transaction and the studio lookup check both keys. A studio grant found under another account reads as not eligible, never as this account's credit.
+- **Unverified users.** They fall back to their userId, so an unverified sign-up with someone else's address can't spend that person's claim. The redeem route already requires verification.
+- **Every-top-up campaigns are unchanged.** They are still keyed per top-up. A redelivered top-up conflicts on the same key, so webhook idempotency holds.
+
+**Tests.** `promo-identity.test.ts` covers the normalization table. `billing-promo-tests` has 14 new checks with real verified `"user"` rows: claim, delete the account, sign up again under an alias of the same mailbox, refused. That holds for codes, the first-top-up bonus and the studio grant. Also checked: a different person is not refused; a sibling code still answers the uniform `invalid_code` (no existence oracle); unverified falls back to the userId; a pre-F7 userId row still blocks; every-top-up campaigns are unchanged. With `promo.ts` and `studio-free-grant.ts` stashed, the four re-signup checks fail (codes and the studio grant granted again, the bonus paid twice); restored, they pass. The identity lookup is an index scan on the unique key at 200k rows.
+
+**Not covered.**
+- A genuinely new mailbox per account still gets each grant once. At these grant sizes a new verified mailbox costs more than the grant.
+- `perUserCapMicro` on every-top-up campaigns is still per account. Each such bonus needs a real top-up, and Part A nets and claws it.
+- A first-top-up bonus earned on a deleted account before this change can't be linked to the person; no such campaign has run.
+- Rotating `BETTER_AUTH_SECRET` re-keys every identity. These three are `ponytail:` comments.
+- The privacy policy does not yet say a keyed email hash is kept after deletion for promo-fraud prevention. That's legal copy for the owner to write.
+- The card-fingerprint key (option 2) was not built.
+
 ### F8. Platform pays on every refunded failure (by design, bounded, verified)
 
 | Case | What the platform pays | Bound |
@@ -304,7 +356,7 @@ These paths were traced end to end and behave as the docs claim. They do not nee
 | Creator | deal reserves per card from the rendered prompt and settles only after the card is persisted; auto-build checks cap times (card hold + $0.12) and each build reserves its own $0.12 before any provider call; import, remix and publish charge the user nothing | `creator-deal.ts:813-848, 916-930`; `creator-build.ts:1399-1401, 1751-1760` |
 | Screens on the platform key | `image_screen`, `publish_screen`, `card_screen` resolve the platform credential and are `cogsClass: platform`; card import no longer runs on the user's key | `tasks.ts`; `card-moderation.ts:16-18, 194-211` |
 | Free things that cost nothing | embeddings are a local ONNX model (`embedder.ts`); OG images are `next/og` with no model call; the nightly host-health, cost-auto, realized-margin and platform-COGS sweeps read tables and free OpenRouter metadata, no paid probes; the catalog health probe is one `max_tokens: 1` call per backend per 24 hours; CSAM hashing (PhotoDNA) and Cloudflare purge are free | `instrumentation-node.ts:428-553`; `char-health.ts:74` |
-| Admin money paths | comp and promo routes are `withAdmin` (admin plus 2FA); promo grants capped at $100 and $5 for typed codes; code redemption is once per user per campaign with a verified-email gate and rate limits | `promo-config.ts:25-27`; `api/promo/redeem/route.ts:58-89` |
+| Admin money paths | comp and promo routes are `withAdmin` (admin plus 2FA); promo grants capped at $100 and $5 for typed codes; code redemption is once per person per campaign with a verified-email gate and rate limits | `promo-config.ts:25-27`; `api/promo/redeem/route.ts:58-89` |
 | NOWPayments | credit only on a `finished` status re-confirmed server-side; partial payments never credit; no refund path exists, so no claw-back is needed | `nowpayments.ts:400-491` |
 
 ## Platform cost inventory
@@ -444,7 +496,7 @@ Before announcing payments:
 
 - [ ] Confirm the Stripe fee schedule on the Canadian account and attach a USD payout account if USD settlement avoids the conversion fee (F6).
 - [ ] Tick the Stripe Radar rules and consider 3-D Secure on first top-ups; the current exposure is $500 per checkout, 10 per hour (`billing-open-gaps.md` B1, B3).
-- [ ] Net consumed bonus out of the deletion refund and key one-per-person promos on a durable identity (F7).
+- [x] Net consumed bonus out of the deletion refund and key one-per-person promos on a durable identity (F7). Done 2026-10-13 on `fix/f7-refund-bonus`, not yet merged: the refund nets the spent Stripe bonus so the claw-back ends at $0, and codes, the studio grant and first-top-up bonuses key on a keyed hash of the verified email; see F7.
 - [ ] Verify the Discord billing webhook delivers in prod with the deployment §7 alert burst.
 
 After the first month of real traffic:

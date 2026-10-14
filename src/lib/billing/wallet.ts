@@ -40,6 +40,7 @@ import {
   BASE_COST_KEY,
   PROMO_SOURCE,
 } from "@/lib/billing/margin-sql";
+import type { PaymentProviderId } from "@/lib/billing/payment-providers";
 import { assertNever } from "@/lib/utils";
 
 // Drizzle transaction handle — the query-builder surface scoped to the open
@@ -926,6 +927,20 @@ export async function clawbackForCharge(args: {
   });
 }
 
+/** Ledger refId prefixes of the two promo-grant reversals; the grant id
+ * follows. ONE spelling — the claw-back, the expiry and the refund-exposure
+ * reader below all key on them. */
+export const PROMO_EXPIRE_REF_PREFIX = "expire:";
+export const PROMO_CLAWBACK_REF_PREFIX = "clawback:";
+
+/** µUSD the expiry sweep already clawed from grant `r` (0 when it never
+ * expired). Expiry is capped at the balance, so this can be below the
+ * remainder it zeroed. */
+const expiredClawedMicro = sql`COALESCE((
+  SELECT -e.amount_micro FROM wallet_ledger e
+   WHERE e.source = ${PROMO_SOURCE}
+     AND e.ref_id = ${PROMO_EXPIRE_REF_PREFIX} || r.id::text), 0)`;
+
 /**
  * Expire one promo grant: zero its remaining_micro and claw back that remainder,
  * capped at the CURRENT balance so expiry never *creates* a negative wallet
@@ -958,7 +973,7 @@ export async function expirePromoGrant(args: {
     if (clawMicro > 0) {
       await applyLedger(tx, userId, balanceMicro, LEDGER_KIND.ADJUSTMENT, -clawMicro, {
         source: PROMO_SOURCE,
-        refId: `expire:${redemptionId}`,
+        refId: `${PROMO_EXPIRE_REF_PREFIX}${redemptionId}`,
         meta: { kind: "promo_expiry", redemptionId, remainingMicro: remaining },
       });
     }
@@ -969,7 +984,8 @@ export async function expirePromoGrant(args: {
 /**
  * Reverse a promo grant in FULL — the funding top-up was refunded/disputed, so
  * its bonus is withdrawn (policy: the bonus was conditional on the purchase
- * standing; a partial refund still voids the whole bonus). May take the wallet
+ * standing; a partial refund still voids the whole bonus). "Full" means the
+ * grant minus whatever the expiry sweep already clawed. May take the wallet
  * negative — same accepted posture as clawbackForCharge; wallet-went-negative
  * fires. Idempotent on the ledger refId `clawback:<redemptionId>`.
  */
@@ -981,14 +997,21 @@ export async function clawbackPromoGrant(args: {
 }): Promise<{ applied: boolean; clawedMicro: number; balanceMicro: number }> {
   const { userId, redemptionId, reason, meta = null } = args;
   return withWalletLock(userId, async (tx, balanceMicro) => {
-    const { rows } = await tx.execute<{ amount_micro: string }>(
-      sql`SELECT amount_micro FROM promo_redemption
-           WHERE id = ${redemptionId}::uuid AND user_id = ${userId}
+    const { rows } = await tx.execute<{ amount_micro: string; expired_micro: string }>(
+      sql`SELECT r.amount_micro, ${expiredClawedMicro} AS expired_micro
+            FROM promo_redemption r
+           WHERE r.id = ${redemptionId}::uuid AND r.user_id = ${userId}
            FOR UPDATE`
     );
     const first = rows[0];
     if (!first) return { applied: false, clawedMicro: 0, balanceMicro };
-    const amountMicro = Number(first.amount_micro);
+    // What expiry already took back is not clawed twice (audit F7): only the
+    // part the user spent, plus any remainder still in the wallet, goes.
+    const amountMicro = Math.max(
+      0,
+      reqNum(first.amount_micro, "amount_micro") - reqNum(first.expired_micro, "expired_micro")
+    );
+    if (amountMicro === 0) return { applied: false, clawedMicro: 0, balanceMicro };
     const { applied, newBalance } = await applyLedger(
       tx,
       userId,
@@ -997,7 +1020,7 @@ export async function clawbackPromoGrant(args: {
       -amountMicro,
       {
         source: PROMO_SOURCE,
-        refId: `clawback:${redemptionId}`,
+        refId: `${PROMO_CLAWBACK_REF_PREFIX}${redemptionId}`,
         meta: { ...(meta ?? {}), kind: "promo_clawback", redemptionId, reason },
       }
     );
@@ -1008,6 +1031,42 @@ export async function clawbackPromoGrant(args: {
     }
     return { applied, clawedMicro: applied ? amountMicro : 0, balanceMicro: newBalance };
   });
+}
+
+/**
+ * What refunding the user's `provider` top-ups would make `clawbackPromoGrant`
+ * take BEYOND what is still in the wallet: per bonus that a refund can find
+ * (the same grant-row predicate as `bonusRedemptionsForProviderTx`) and that
+ * hasn't been clawed yet, the claw (grant − expired) minus its unspent
+ * remainder, i.e. the bonus already spent. The deletion refund nets it out so
+ * the post-refund claw-back can't leave the wallet negative (audit F7).
+ * Promo codes, the studio grant and recovered bonuses (no tx ref) are never
+ * clawed by a refund, so they never count. Scoped by userId; driven by the
+ * (user_id, expires_at) index, then unique (source, ref_id) lookups.
+ */
+export async function bonusClawExposureMicro(
+  userId: string,
+  provider: PaymentProviderId
+): Promise<number> {
+  const { rows } = await db.execute<{ exposure: string }>(sql`
+    SELECT COALESCE(SUM(GREATEST(0, r.amount_micro - r.remaining_micro - ${expiredClawedMicro})), 0) AS exposure
+      FROM promo_redemption r
+      -- No user_id equality on the ledger joins: ref_id is r's own uuid (unique
+      -- per source) and r is already this user's, while a user_id predicate
+      -- makes the planner range-scan the user's whole ledger instead.
+      JOIN wallet_ledger g
+        ON g.source = ${PROMO_SOURCE} AND g.ref_id = r.id::text
+     WHERE r.user_id = ${userId}
+       AND g.amount_micro > 0
+       AND g.meta->>'kind' = 'topup_bonus'
+       AND g.meta->>'provider' = ${provider}
+       AND g.meta->>'providerTxRef' IS NOT NULL
+       AND NOT EXISTS (
+         SELECT 1 FROM wallet_ledger c
+          WHERE c.source = ${PROMO_SOURCE}
+            AND c.ref_id = ${PROMO_CLAWBACK_REF_PREFIX} || r.id::text)
+  `);
+  return reqNum(rows[0]?.exposure ?? 0, "exposure");
 }
 
 /** Verify the accuracy invariant for a user: cached balance == SUM(ledger).

@@ -98,11 +98,15 @@ promo_redemption                        promo_audit (append-only)
 
 Key modelling choices:
 
-- **`dedupe_key`, not `UNIQUE(campaign_id, user_id)`**: code redemptions use
-  the userId (once per user *per campaign* — even across different codes of
-  that campaign), while bonuses use the top-up's provider reference, which is
-  what lets `everyTopup` campaigns grant repeatedly while staying exactly-once
-  *per top-up* across webhook redeliveries.
+- **`dedupe_key`, not `UNIQUE(campaign_id, user_id)`**: code redemptions,
+  first-top-up bonuses and the studio free grant use the person's promo
+  identity (once per PERSON *per campaign* — even across different codes of
+  that campaign, and across a deleted-and-recreated account): an HMAC of the
+  normalized verified email, `promo-identity.ts` (billing audit F7). An
+  unverified user, and rows written before F7, key on the userId.
+  `everyTopup` bonuses use the top-up's provider reference, which is what
+  lets them grant repeatedly while staying exactly-once *per top-up* across
+  webhook redeliveries.
 - **`amount_micro` is a snapshot.** The ledger credit, the backstop sweep, and
   the clawback all read the redemption row, never the (mutable) campaign
   config — an admin edit between commit and credit can't change what lands.
@@ -303,7 +307,7 @@ Threat → the actual defence (not the theatrical one):
 | **Guessing custom codes** (`SUMMER25X`) | They are *public-by-design* — guessable by construction. Their real protection is the campaign **budget cap**; that's why a custom code's per-redemption grant is hard-capped at **$5** (`MAX_CUSTOM_CODE_GRANT_MICRO`) and higher-value codes must be generated. |
 | **Brute-force / DB load** | Per-IP (3×) then per-user fixed-window limits (`promo_redeem` bucket, `CHAR_PROMO_RATE_PER_MIN/DAY`, 429 + Retry-After). Checked before any promo query. |
 | **The limiter fails OPEN** (by design, DB hiccup) | The in-memory `promo-redeem-burst` counter (payment-watch) alerts regardless — detection survives the degradation. |
-| **Multi-account farming** | Verified-email gate (throwaways can't redeem), signup friction (5/hr/IP), once-per-user-per-campaign, and the **budget cap as the hard loss ceiling** — even successful farming can't exceed what the campaign owner budgeted. Device fingerprinting deliberately skipped as disproportionate. |
+| **Multi-account farming** | Verified-email gate (throwaways can't redeem), signup friction (5/hr/IP), once-per-person-per-campaign (keyed on the verified email, so deleting and re-creating the account doesn't reset it; a new mailbox still does), and the **budget cap as the hard loss ceiling** — even successful farming can't exceed what the campaign owner budgeted. Device fingerprinting deliberately skipped as disproportionate. |
 | **Enumeration / oracle** | One uniform failure body for every unredeemable cause — including a guess that hits a **sibling code** of a campaign the user already redeemed: `already_redeemed` (409) is answered ONLY for the exact code the user's redemption row records (`redeemCode` re-checks `code_id` on conflict); any other code of that campaign stays `invalid_code` and feeds the burst counter. Residual: a timing side-channel between "no such code" (one lookup) and "exists but blocked" (guarded tx) — accepted, because confirming a generated code's existence doesn't help redeem it, and custom codes are public anyway. |
 | **Race-based oversell** (last slot, budget, per-user cap, concurrent settles) | Guarded UPDATEs + rowcount aborts + the campaign-row lock (§4.3–4.4); empirically raced in `test:billing:promo` (5 racers, exactly 2 win). |
 | **Refund abuse** ("spend the bonus, dispute the charge") | Full bonus clawback (§5.4), negative balances allowed + surfaced, EFW/dispute machinery unchanged. |
@@ -387,12 +391,12 @@ marketing spend (CAC), not revenue foregone.
   independently against a top-up; two live 20% campaigns grant 40% total.
   This is a feature (layered promotions) with a footgun (accidental overlap) —
   the runbook's checklist covers it. Codes don't stack per-campaign
-  (once-per-user-per-campaign), but a user may redeem codes from different
+  (once-per-person-per-campaign), but a user may redeem codes from different
   campaigns.
 - **No credit expiry ≠ no campaign expiry.** Codes and campaigns have
   windows/expiries independent of grant expiry (`expiresDays`).
-- **Re-redeeming**: once per user per campaign, forever — including after the
-  grant expired. (A "come back" offer is a new campaign.)
+- **Re-redeeming**: once per person per campaign, forever — including after the
+  grant expired and after the account was deleted. (A "come back" offer is a new campaign.)
 - **Entitlement grants** (§13's "memory for a month") are out of scope until
   the entitlements layer exists; the `config` jsonb + zod-per-kind design
   leaves room without a migration.

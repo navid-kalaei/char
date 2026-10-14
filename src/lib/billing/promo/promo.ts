@@ -25,6 +25,7 @@ import { db } from "@/db/index";
 import { credit, expirePromoGrant } from "@/lib/billing/wallet";
 import { PROMO_SOURCE } from "@/lib/billing/margin-sql";
 import { PAYMENT_PROVIDER_IDS, type PaymentProviderId } from "@/lib/billing/payment-providers";
+import { promoDedupeKeys } from "@/lib/billing/promo/promo-identity";
 import {
   normalizeCode,
   parseCampaignConfig,
@@ -106,6 +107,8 @@ export async function redeemCode(userId: string, rawCode: string): Promise<Redee
     return { ok: false, reason: "invalid_code" };
   }
 
+  // Once per PERSON, not per account (audit F7): keyed on the verified email.
+  const keys = await promoDedupeKeys(userId);
   const redemptionId = randomUUID();
   try {
     await db.transaction(async (tx) => {
@@ -137,13 +140,19 @@ export async function redeemCode(userId: string, rawCode: string): Promise<Redee
       );
       if ((codeRow.rowCount ?? 0) === 0) throw new RedeemAbort("invalid_code");
 
-      // (c) Once per user per campaign — the INSERT is the check; a conflict
-      // rolls back both counter bumps above.
+      // (c) Once per person per campaign — the INSERT is the check; a conflict
+      // rolls back both counter bumps above. A pre-F7 row keyed on this userId
+      // blocks too (serialized by the campaign row lock taken in (a)).
+      const legacy = await tx.execute(
+        sql`SELECT 1 FROM promo_redemption
+             WHERE campaign_id = ${found.campaign_id} AND dedupe_key = ${keys.legacy} LIMIT 1`
+      );
+      if ((legacy.rowCount ?? 0) > 0) throw new RedeemAbort("already_redeemed");
       const ins = await tx.execute(
         sql`INSERT INTO promo_redemption
               (id, campaign_id, code_id, user_id, amount_micro, remaining_micro, expires_at, dedupe_key)
             VALUES (${redemptionId}::uuid, ${found.campaign_id}, ${found.code_id}, ${userId},
-                    ${amountMicro}, ${amountMicro}, ${expiresAt}, ${userId})
+                    ${amountMicro}, ${amountMicro}, ${expiresAt}, ${keys.key})
             ON CONFLICT (campaign_id, dedupe_key) DO NOTHING`
       );
       if ((ins.rowCount ?? 0) === 0) throw new RedeemAbort("already_redeemed");
@@ -159,7 +168,8 @@ export async function redeemCode(userId: string, rawCode: string): Promise<Redee
         // everything else stays the uniform invalid_code.
         const prior = await db.execute<{ code_id: string | null }>(
           sql`SELECT code_id FROM promo_redemption
-               WHERE campaign_id = ${found.campaign_id} AND dedupe_key = ${userId}`
+               WHERE campaign_id = ${found.campaign_id} AND dedupe_key IN (${keys.key}, ${keys.legacy})
+               LIMIT 1`
         );
         if (prior.rows[0]?.code_id !== found.code_id) {
           return { ok: false, reason: "invalid_code" };
@@ -369,7 +379,14 @@ async function applyOneBonus(
   if (bonusMicro <= 0) return 0;
 
   const redemptionId = randomUUID();
-  const dedupeKey = `topup:${args.provider}:${args.topupKey}`;
+  // Every-top-up campaigns dedupe per top-up. A first-top-up campaign dedupes
+  // per PERSON (audit F7), so a deleted-and-recreated account can't earn it
+  // again; a redelivered top-up conflicts on the same key, so it stays
+  // idempotent. ponytail: perUserCapMicro on every-top-up campaigns is still
+  // per account — each such bonus needs a real top-up, and a refund claws it.
+  const dedupeKey = config.everyTopup
+    ? `topup:${args.provider}:${args.topupKey}`
+    : (await promoDedupeKeys(args.userId)).key;
   try {
     await db.transaction(async (tx) => {
       // Budget + liveness, atomically — the campaign row lock also serializes
@@ -390,6 +407,10 @@ async function applyOneBonus(
       // these statements take fresh snapshots after the lock, so they see a
       // concurrent winner's committed rows).
       if (!config.everyTopup) {
+        // user_id catches this account's pre-F7 bonus (keyed per top-up); the
+        // identity key on the INSERT below catches every other account of the
+        // same person. ponytail: a pre-F7 first-top-up bonus on a DELETED
+        // account can't be linked to the person (none ran before F7).
         const prior = await tx.execute(
           sql`SELECT 1 FROM promo_redemption
                WHERE campaign_id = ${campaign.id} AND user_id = ${args.userId} LIMIT 1`
