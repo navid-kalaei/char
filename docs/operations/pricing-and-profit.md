@@ -103,10 +103,11 @@ when the multiplier and the constant disagree.
 |---|---|---|
 | Creator suggestion | cost-plus per dealt card (provider cost × 3, `managedChargeMicro`); est. ≈ $0.005/card — B13, 2026-09-17 | `src/lib/characters/creator-deal-price.ts` |
 | Creator build | cost-plus per build (summed provider cost of every stage + portrait that LANDED × 3, `managedCappedChargeMicro`), capped at the hold `CREATOR_BUILD_HOLD_MICRO` = $0.12; the button quotes `CREATOR_BUILD_ESTIMATE_MICRO` ≈ $0.078 (3 × the 26,000 µ measured median) — 2026-09-23. Was the flat `CREATOR_BUILD_PRICE_MICRO` = $0.05, which had drifted to 1.8× once prompts grew and latency-first routing landed builds on the pricier GLM hosts | `src/lib/characters/creator-schema.ts` (quote + hold), `creator-build.ts` (settle) |
-| Generated image | `priceMicroPerImage` per image model (e.g. $0.015 = 3 × measured render + screen) | image catalog (`data/image-models.<env>.enc.yaml`) |
+| Generated image | catalog `priceMicroPerImage` (3 × measured RENDER cost) **+ the screen's share**, derived live from the active `image_screen` pin's catalog price at the measured screen token shape (`imageScreenPriceMicro()`, `src/lib/images/screen-price.ts`) and folded into every loaded row by the image-catalog loader — one all-in number for the hold, the settle, every gate and every button (billing audit 2026-10-11 F2, shipped 2026-10-14). Venice today: 30 000 + ≈8 800 µ ≈ $0.039 | image catalog (`data/image-models.<env>.enc.yaml`) + `screen-price.ts` |
 | Studio turns | ride `runTask` → cost-plus (§2) | `src/lib/studio/` |
 | Studio free grant | a gift sized on the plain estimate (`reserveMicro`), not a hold | `src/lib/billing/promo/studio-free-grant.ts` |
-| Safety screens (`image_screen`, `publish_screen`, `card_screen`) | platform-paid, never billed | `cogsClass: "platform"` |
+| Safety screens on FREE actions (`publish_screen`, `card_screen`) + `studio_opener` | platform-paid, never billed — there is no billed action to attach them to | `cogsClass: "platform"` |
+| `image_screen` | no wallet row of its own; priced into the image (row above) and its ACTUAL cost stamped into the image debit's `baseCostMicro` (`deliver.ts`). A REFUSED image releases its hold, so that screen stays platform-paid (bounded by the refusal strikes) | `cogsClass: "ledger"` |
 
 ---
 

@@ -212,6 +212,8 @@ Fix: disable the two Runpod rows (`enabled: false` in both encrypted image catal
 
 Fix: fold the screen cost into `costMicroPerImage` for every row (the doc's own rule is cost = measured render + screen), or downscale the image sent to the screen (a 512-px thumbnail would cut the vision tokens roughly 4×).
 
+**Done 2026-10-14**, by a third route the owner chose so no screen price is hand-typed into a catalog: `src/lib/images/screen-price.ts` derives the screen's share live from the active `image_screen` pin's branded catalog price (`char-screen`, 3× its backend cost) at the measured token shape (3,500 prompt tokens, 128 cap → ≈8 800 µ), and `loadImageCatalog` folds it into every row's `priceMicroPerImage`, so the hold, the settle, the studio and creator balance gates, the free grant and every price button move together (Venice: $0.03 → ≈$0.039). The settle stamps render COGS + the screen's ACTUAL reported cost into the debit's `baseCostMicro`, so the realized-margin sweep now reads the true all-in ratio; `image_screen` became `cogsClass: "ledger"` and the platform-COGS alarm excludes its usage rows (they were about to be double-counted). A refused image still releases its whole hold (F8 stands). `publish_screen`, `card_screen` and `studio_opener` were checked and stay platform-paid: they guard free actions (publish, import, session open), so there is no billed action to fold them into. Verified: `npm run test:images` pins "served price = render + `imageScreenPriceMicro()`" and "debit = served price, COGS = render + screen usage row"; unit tests in `screen-price.test.ts`. Not done: downscaling the screen's input (a change to what a safety classifier sees — needs its own measured pass).
+
 ### F3. A resumed or stalled character build settles at $0 (money-loss, verified in code)
 
 `runBuild` in `src/lib/characters/creator-build.ts` starts every pass with `money.costMicro = 0` (line 1646) and never reads the reserve's `actual_cost_micro` anchor back. A pass that crashed after landing the blueprint and some sections is re-leased with `charge = "held"` and no new reserve. If the retry pass then stalls (`build.attempts > MAX_BUILD_ATTEMPTS`, line 1708), `settleOrRelease` is called with a cost of zero: `managedCappedChargeMicro` returns 0, `settleWithMeta` in `wallet.ts` marks the reserve `settled` and then returns before debiting because `cost === 0` (lines 579 to 603). The hold is gone, nothing was charged, and the character keeps every landed section. Even when the retry pass succeeds, only that pass's legs are summed, so the first pass's provider cost is never charged.
@@ -413,17 +415,17 @@ What pushes it higher is the work this audit already recommends: fix the Runpod 
 - NOWPayments: whether `is_fee_paid_by_user` is set on the account (the invoice code does not set it) and how an under-payment within tolerance is reported. Only a live invoice answers this.
 - The image screen's vision token count was measured on 832×1216 renders; a different render size changes the $0.0026.
 - The realized-margin sweep, the platform-COGS cap and the Discord billing webhook have never run against real traffic, because prod is on the July build. Their first real alerts will be the first real test of the alerting chain (`docs/operations/billing-open-gaps.md` O1).
-- Whether the seven positive prod wallets belong to the owner's own accounts or to real users who saw a balance they never paid for. The user ids are in the prod `wallet` table.
+- ~~Whether the seven positive prod wallets belong to the owner's own accounts or to real users.~~ Answered 2026-10-14: neither; all seven user ids are deleted accounts.
 - The `wallet-went-negative` and `negative-margin` alerts are fire-and-forget; nothing confirms a human reads them.
 
 ## Recommended actions, in order
 
 Before the managed key goes into production:
 
-- [ ] Zero or delete the seven positive prod wallets minted by test-mode events, and clean the 37 ghost negative wallets of deleted users (F4).
+- [x] Zero or delete the seven positive prod wallets minted by test-mode events, and clean the 37 ghost negative wallets of deleted users (F4). Done 2026-10-14: all 44 belonged to deleted users (none of the 49 prod wallets has a live user); each zeroed with an `adjustment` ledger row (`source='admin'`, previous balance in `meta`), ledger now nets to $0. Pre-change dump: `/root/wallet-backup-20261014-020140.sql` on the prod host.
 - [ ] Reject Stripe webhook events whose `livemode` disagrees with the key mode, in `src/lib/billing/stripe.ts` (F4).
 - [x] Disable the two Runpod image rows in both encrypted image catalogs until traffic is dense, or reprice them above $0.03 with `costMicroPerImage` taken from the Runpod bill (F1). Done 2026-10-13, both catalogs; not yet deployed.
-- [ ] Fold the $0.0026 screen into every image row's `costMicroPerImage`, or downscale the image sent to the screen (F2).
+- [x] Fold the $0.0026 screen into every image row's `costMicroPerImage`, or downscale the image sent to the screen (F2). Done 2026-10-14 — priced in DYNAMICALLY (`screen-price.ts`, no catalog number) rather than typed into the rows; see F2.
 - [ ] Seed a resumed build's running cost from the reserve anchor, and sum failed and timed-out attempts when the provider reports a cost (F3).
 - [ ] Gate the manual memory routes on a positive balance and a rate bucket; move the summariser after the turn's reserve (F5).
 - [ ] Put a hard monthly spend limit on the prod OpenRouter key, as `docs/operations/deployment.md` requires; the dev keys already carry $3 per day and $5 per week caps.
