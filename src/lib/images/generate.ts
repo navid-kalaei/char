@@ -136,10 +136,12 @@ export type GenerateImageResult =
       url: string;
       explicit: boolean;
       verdict: "allow" | "flag";
-      /** The catalog's measured per-image COGS (null when unmeasured). Server-
-       *  internal — the route never serializes it. A platform-paid caller sums
-       *  it into ITS settle's `baseCostMicro` so the spend stays visible to
-       *  margin analytics despite having no ledger row of its own. */
+      /** The render's ALL-IN COGS: the catalog's measured per-image render cost
+       *  plus what the screen call actually cost (null when the render cost is
+       *  unmeasured). Server-internal — the route never serializes it. A
+       *  platform-paid caller sums it into ITS settle's `baseCostMicro` so the
+       *  spend stays visible to margin analytics despite having no ledger row
+       *  of its own. */
       costMicro: number | null;
     }
   | {

@@ -7,8 +7,10 @@
 // nothing delivered. The provenance registry must only ever contain screened
 // hashes.
 //
-// This is deliberately NOT runTask: the screen's cost is PLATFORM COGS inside
-// the per-image markup (never metered to the user), it needs an image part
+// This is deliberately NOT runTask: the screen has no wallet row of its own —
+// its share is PRICED INTO the image (screen-price.ts folds it into every
+// catalog row's price) and its ACTUAL cost rides the image debit's COGS
+// (`costMicro` on the result → deliver.ts), it needs an image part
 // (multimodal), and its output is provider structured output — but its prompt
 // text lives in the SAME llm_prompt store (task "image_screen"), so it is
 // owner-tunable in /admin/prompts like every other task, and its model pin is
@@ -78,9 +80,9 @@ function recordFakeScreenUsage(
   model: string,
   sessionId?: string,
   flow?: { flowId?: string; flowName?: string },
-): void {
+): ScreenCost {
   const cfg = resolveFakeConfig();
-  recordInternalTaskUsage({
+  const cost = recordInternalTaskUsage({
     kind: "screen",
     userId,
     model,
@@ -102,7 +104,17 @@ function recordFakeScreenUsage(
     flowId: flow?.flowId,
     flowName: flow?.flowName,
   });
+  return cost;
 }
+
+/** What the screen call cost us, µUSD — the usage row's own resolution
+ *  (provider-reported when present, else the backend's declared rate). `0` /
+ *  known when the screen is off (no call). */
+export interface ScreenCost {
+  costMicro: number;
+  costKnown: boolean;
+}
+export type ScreenOutcome = ImageScreenResult & ScreenCost;
 
 export interface ScreenArgs {
   /** The generated PNG bytes — the thing actually classified. */
@@ -112,7 +124,8 @@ export interface ScreenArgs {
   /** The chosen image model's hint tag (style context). */
   hintTag: string;
   /** Whose generation triggered the screen — for the usage log ONLY (the screen
-   * is platform-paid, never metered to the user; spend-tracking G1). */
+   * writes no wallet row of its own; its cost reaches the wallet through the
+   * image debit the caller settles; spend-tracking G1). */
   userId: string;
   /** Flow grouping for the platform trace (`studio:<id>` / `build:<memberId>`). */
   sessionId?: string;
@@ -123,10 +136,10 @@ export interface ScreenArgs {
 }
 
 /**
- * Classify one generated image. Returns the verdict or THROWS (fail-closed —
- * the caller refunds and delivers nothing on any throw).
+ * Classify one generated image. Returns the verdict + what the call cost, or
+ * THROWS (fail-closed — the caller refunds and delivers nothing on any throw).
  */
-export async function screenGeneratedImage(args: ScreenArgs): Promise<ImageScreenResult> {
+export async function screenGeneratedImage(args: ScreenArgs): Promise<ScreenOutcome> {
   // Screen off: no model call, no usage row, no latency, no COGS. Two choices
   // in this literal are load-bearing:
   //   • verdict "allow" — seven read sites filter `ne(screenVerdict,"refuse")`
@@ -139,7 +152,7 @@ export async function screenGeneratedImage(args: ScreenArgs): Promise<ImageScree
   //     the cheap side of that asymmetry ("when unsure, gate it" —
   //     docs/operations/legal-risk-and-content-compliance.md).
   if (!imageScreenEnabled()) {
-    return { verdict: "allow", minor: false, explicit: true, reason: null };
+    return { verdict: "allow", minor: false, explicit: true, reason: null, costMicro: 0, costKnown: true };
   }
   // The prompt text is owner-tunable state — resolve it first so a missing
   // active row fails closed even in the fake path (C6 discipline).
@@ -153,11 +166,10 @@ export async function screenGeneratedImage(args: ScreenArgs): Promise<ImageScree
     for (const { marker, result } of FAKE_MARKERS) {
       if (!args.prompt.includes(marker)) continue;
       if (result === "throw") throw new Error("fake screen failure (FAKE_SCREEN_ERROR)");
-      recordFakeScreenUsage(args.userId, active.model, args.sessionId, args);
-      return result;
+      return { ...result, ...recordFakeScreenUsage(args.userId, active.model, args.sessionId, args) };
     }
-    recordFakeScreenUsage(args.userId, active.model, args.sessionId, args);
-    return { verdict: "allow", minor: false, explicit: false, reason: null };
+    const cost = recordFakeScreenUsage(args.userId, active.model, args.sessionId, args);
+    return { verdict: "allow", minor: false, explicit: false, reason: null, ...cost };
   }
 
   const model = await resolveCatalogModel(active.model);
@@ -204,9 +216,10 @@ export async function screenGeneratedImage(args: ScreenArgs): Promise<ImageScree
       providerTimeoutMsFor(model, SCREEN_TIMEOUT_MS, SCREEN_TIMEOUT_CEILING_MS),
     ),
   });
-  // Usage row FIRST (G1: the platform-paid burn happened whether or not a
-  // verdict came back) — fire-and-forget, cannot affect the fail-closed throw.
-  recordInternalTaskUsage({
+  // Usage row FIRST (G1: the burn happened whether or not a verdict came back —
+  // a no-verdict screen releases the image hold, so this row is the only trace
+  // of that cost) — fire-and-forget, cannot affect the fail-closed throw.
+  const cost = recordInternalTaskUsage({
     kind: "screen",
     userId: args.userId,
     model: model.id,
@@ -242,5 +255,5 @@ export async function screenGeneratedImage(args: ScreenArgs): Promise<ImageScree
   if (!result.object) {
     throw new Error(`image_screen produced no verdict (finishReason: ${result.finishReason})`);
   }
-  return result.object;
+  return { ...result.object, ...cost };
 }

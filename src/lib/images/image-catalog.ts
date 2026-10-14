@@ -24,6 +24,7 @@ import { numEnv } from "@/lib/env-flags";
 // images with the token catalogs (fragility rule 3).
 import { MARGIN_TARGET } from "@/lib/billing/margin-policy";
 import { decryptString, encryptString } from "@/lib/crypto/secret-box";
+import { imageScreenPriceMicro } from "@/lib/images/screen-price";
 import type { PublicImageModel } from "@/lib/validators";
 
 // --- shape (zod is the validator at BOTH external boundaries — the stored JSONB
@@ -156,9 +157,14 @@ export const imageModelSchema = z.object({
    *  "standard" (currently `quick`). */
   tier: z.enum(["standard", "ultra"]).default("ultra"),
   enabled: z.boolean(),
-  /** User price per image, µUSD (ALL-IN). */
+  /** RENDER price per image, µUSD, as written in the catalog. The LOADER
+   *  returns the ALL-IN price — this plus the screen's share
+   *  (`imageScreenPriceMicro()`, screen-price.ts) — so every reader of a loaded
+   *  row (hold, settle, gates, buttons) sees one number. The write-path checks
+   *  (`assertLiveCostsMeasured`) run on the raw render price. */
   priceMicroPerImage: z.number().int().nonnegative(),
-  /** Operator-declared COGS per image, µUSD — margin analytics only. */
+  /** Operator-declared RENDER COGS per image, µUSD — margin analytics only.
+   *  The settle adds the screen's actual cost on top (deliver.ts). */
   costMicroPerImage: z.number().int().nonnegative().optional(),
   /** Branches the prompt-derivation task's format instruction (§11.1). */
   promptFormat: z.enum(["booru", "prose"]),
@@ -393,27 +399,42 @@ export function loadImageCatalog(): Promise<ImageCatalogConfig | null> {
   if (inflight) return inflight;
   inflight = (async () => {
     const now = Date.now();
-    if (cache && now - lastCheckAt < RELOAD_TTL_MS) return cache.config;
+    if (cache && now - lastCheckAt < RELOAD_TTL_MS) return priced(cache.config);
     lastCheckAt = now;
 
     const dbVersion = await probeDbVersion();
     if (dbVersion !== null) {
-      if (cache && cache.source === "db" && cache.token === dbVersion) return cache.config;
+      if (cache && cache.source === "db" && cache.token === dbVersion) return priced(cache.config);
       const config = await readDbConfig();
       cache = { config, source: "db", token: dbVersion };
-      return config;
+      return priced(config);
     }
 
     const mtimeMs = await statMtime();
-    if (cache && cache.source === "file" && cache.token === mtimeMs) return cache.config;
+    if (cache && cache.source === "file" && cache.token === mtimeMs) return priced(cache.config);
     const raw = await readRawFromFile();
     const config = raw ? validateConfig(raw) : null;
     cache = { config, source: "file", token: mtimeMs };
-    return config;
+    return priced(config);
   })().finally(() => {
     inflight = null;
   });
   return inflight;
+}
+
+/** The ONE fold that makes the image price all-in (screen-price.ts header):
+ *  every loaded row's `priceMicroPerImage` = catalog render price + the screen's
+ *  share. Applied on the way OUT of the cache, never into it — the raw doc is
+ *  what validation and the admin seed compare, and the screen price has its own
+ *  memo keyed on the (repinnable) screen model. */
+async function priced(config: ImageCatalogConfig | null): Promise<ImageCatalogConfig | null> {
+  if (!config) return null;
+  const screenMicro = await imageScreenPriceMicro();
+  if (screenMicro === 0) return config;
+  return {
+    ...config,
+    catalog: config.catalog.map((m) => ({ ...m, priceMicroPerImage: m.priceMicroPerImage + screenMicro })),
+  };
 }
 
 /** Drop the cache so the next load re-probes (used after seed/reimport). */

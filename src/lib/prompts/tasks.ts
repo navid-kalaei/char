@@ -294,9 +294,10 @@ export interface TaskDef {
   byok?: boolean;
   /**
    * Money classification of this task's usage_event rows for the platform-COGS
-   * cap (platform-cogs-watch.ts): "ledger" = platform-called but flat-settled
-   * WITH its summed COGS into wallet_ledger (its usage rows must be EXCLUDED
-   * from the usage leg or every run double-counts); "platform" = pure platform
+   * cap (platform-cogs-watch.ts): "ledger" = platform-called but settled WITH
+   * its summed COGS into wallet_ledger — the creator stages inside the build's
+   * flat settle, the image screen inside the image debit (its usage rows must
+   * be EXCLUDED from the usage leg or every run double-counts); "platform" = pure platform
    * spend, usage_event is its only accounting; "user" = runTask-metered (the
    * ledger leg when managed; the user's own key when BYOK — not our COGS).
    * REQUIRED so adding a task forces the classification: tsc is the
@@ -1057,7 +1058,11 @@ export const TASK_DEFS: Record<LlmTask, TaskDef> = {
     outputTokenCap: 128,
     temperature: 0,
     internal: true,
-    cogsClass: "platform",
+    // Priced into the image (screen-price.ts) and its actual cost rides the
+    // image debit's baseCostMicro (deliver.ts) — so the usage row is ledger-
+    // covered. A REFUSED image's screen stays platform-paid (hold released) and
+    // is the one case this class under-counts; see platform-cogs-watch.ts.
+    cogsClass: "ledger",
   },
   publish_screen: {
     structured: true,

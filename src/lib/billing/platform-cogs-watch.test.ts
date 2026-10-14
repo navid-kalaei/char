@@ -23,10 +23,13 @@ describe("ledger-covered task derivation", () => {
     for (const t of ["creator_suggestion", "creator_build_identity"]) {
       expect(LEDGER_COVERED_TASKS).toContain(t);
     }
-    // Screens are platform-only: usage_event is their ONLY accounting, so they
-    // must NOT be excluded from the usage leg.
-    expect(LEDGER_COVERED_TASKS).not.toContain("image_screen");
+    // The IMAGE screen joined them on 2026-10-14 (billing audit F2): it is
+    // priced into the image and its cost lands in the image debit's COGS.
+    expect(LEDGER_COVERED_TASKS).toContain("image_screen");
+    // The free-action screens stay platform-only: usage_event is their ONLY
+    // accounting, so they must NOT be excluded from the usage leg.
     expect(LEDGER_COVERED_TASKS).not.toContain("publish_screen");
+    expect(LEDGER_COVERED_TASKS).not.toContain("card_screen");
   });
 });
 
