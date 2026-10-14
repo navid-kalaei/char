@@ -194,6 +194,12 @@ export function adminBillingUrl(userRef?: string): string {
   return userRef ? `/admin/billing?user=${encodeURIComponent(userRef)}` : "/admin/billing";
 }
 
+/** One promo campaign's detail page — the budget-exhausted Discord alert's
+ *  deep-link target (promo/budget-alert.ts). */
+export function adminPromoCampaignUrl(campaignId: string): string {
+  return `/admin/promo/${encodeURIComponent(campaignId)}`;
+}
+
 /** One reported target's moderation detail. `kind` is a `COMMUNITY_TARGET_KIND`
  *  verbatim, underscore and all (§15.11: a hyphenated URL alias would be a
  *  second parallel list of the union). A `chat_message` id is the composite
