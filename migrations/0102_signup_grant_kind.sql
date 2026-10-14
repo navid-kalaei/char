@@ -1,0 +1,2 @@
+ALTER TABLE "promo_campaign" DROP CONSTRAINT "promo_campaign_kind_chk";--> statement-breakpoint
+ALTER TABLE "promo_campaign" ADD CONSTRAINT "promo_campaign_kind_chk" CHECK (kind IN ('redemption_code','topup_bonus','studio_first_free','signup_grant'));
