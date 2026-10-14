@@ -51,6 +51,7 @@ const spied = (scope: string): SpiedReport[] =>
 // so the cost-plus clamp alarm (real plumbing, fake economics) stays quiet —
 // the one cap-hit case below raises the cost on purpose.
 const FAKE_BASE = "cost=0.0005";
+const FAKE_STAGE_MICRO = 500; // FAKE_BASE's cost=0.0005, in µ — what ONE fake stage attempt bills
 process.env.CHAR_FAKE_INFERENCE = FAKE_BASE;
 // Mandatory moderation config for an in-process suite. This one runs with the
 // generation screen OFF (every render allowed, no classifier call); the one
@@ -198,6 +199,7 @@ const USER_C = "creator-build-c"; // the brake's throwaway farm (§9b) — never
 const USER_D = "creator-build-d"; // the concurrency-cap 5-pick (§10)
 const USER_E = "creator-build-e"; // §10's neighbour — must not starve behind D's cap
 const USER_F = "creator-build-f"; // §sweep's subject — a clean population (audit B1/B5/B12)
+const USER_G = "creator-build-g"; // §5c's resumed builds (audit F3) — its own ledger
 const IDEA = "a melancholy lighthouse keeper who talks to storms";
 
 async function main() {
@@ -220,7 +222,7 @@ async function main() {
   const catalog = await import("../src/lib/images/image-catalog.ts");
   const { SEED_MAX } = await import("../src/lib/images/providers/contract.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
-  await wipeUsers(pgPool, [USER_A, USER_B, USER_C, USER_D, USER_E, USER_F]);
+  await wipeUsers(pgPool, [USER_A, USER_B, USER_C, USER_D, USER_E, USER_F, USER_G]);
 
   // The stages read ACTIVE prompt rows even on the fake path. syncPrompts, not
   // absent-only seeding: the fallback-chain test below needs the CODE seed
@@ -824,12 +826,13 @@ async function main() {
   check("failure: the portrait still rendered (never blocks)", sF.portrait?.state === "done");
   const movedF = beforeF.balanceMicro - (await wallet.getBalance(USER_A)).balanceMicro;
   const debitF = (await debitsOf(USER_A)).find((d) => d.meta?.memberId === bF.id);
+  // Not "less than a full build" any more (audit F3): every priced attempt is
+  // COGS, and the failed story's attempts were all billed by the provider.
   check(
-    "failure: partial delivery charges cost-plus for what LANDED — once, and less than a full build",
+    "failure: partial delivery charges cost-plus for every priced leg — once",
     typeof debitF?.meta?.baseCostMicro === "number" &&
       movedF === chargeOf(debitF.meta.baseCostMicro) &&
-      movedF > 0 &&
-      movedF < moved1,
+      movedF > 0,
     `moved ${movedF} (full build moved ${moved1}), meta ${JSON.stringify(debitF?.meta)}`,
   );
   check(
@@ -912,6 +915,14 @@ async function main() {
     check(
       "fallback: build is ready",
       (await store.getMember(USER_A, bFb.id))?.status === "ready",
+    );
+    // F3: the pin's failed attempt was priced by the provider, so it is in the
+    // COGS — exactly one fake stage on top of a clean build's.
+    const baseFb = (await debitsOf(USER_A)).find((d) => d.meta?.memberId === bFb.id)?.meta?.baseCostMicro;
+    check(
+      "F3 failed attempt: a priced miss is summed into the debit's COGS",
+      typeof base1 === "number" && baseFb === base1 + FAKE_STAGE_MICRO,
+      `base ${baseFb}, clean build ${base1}`,
     );
     const rowsAfter = await storyRows();
     check(
@@ -1479,6 +1490,94 @@ async function main() {
   await drain();
   check("release: the cast still holds exactly one member", (await store.listCast(USER_A, ideaR.id)).length === 1);
   check("release: the resumed build completes", (await memberOf(USER_A, firstMemberRef))?.status === "ready");
+
+  // --- 5c. a RESUMED build charges what the dead pass spent (audit F3) --------
+  // The harness cannot kill a pass mid-flight (see §6a), so the dead pass is
+  // built from the real writers: the runner's own hold, and the settle anchor
+  // `mark()` writes on every landing — X stands for the legs pass 1 landed.
+  {
+    const X = 7 * FAKE_STAGE_MICRO;
+    await fund(USER_G, HOLD * 4);
+    const crashed = async (label: string, sql: string) => {
+      const idea = (await store.createOrReopenIdea(USER_G, label)).idea;
+      const k = await builder.enqueueBuilds(USER_G, idea.id, { asWritten: true });
+      const m = await memberOf(USER_G, k.ok ? k.members[0]?.memberRef : undefined);
+      if (!m) throw new Error(`${label}: failed to enqueue`);
+      const r = await wallet.reserveForTurn({
+        userId: USER_G,
+        maxCostMicro: HOLD,
+        priceKnown: true,
+        model: builder.CREATOR_BUILD_RESERVE_MODEL,
+      });
+      if (!r.ok) throw new Error(`${label}: hold refused`);
+      await wallet.recordSettleInputs({
+        userId: USER_G,
+        reserveId: r.reserveId,
+        actualCostMicro: chargeOf(X),
+        cogs: wallet.cogsFromQuote(X, true),
+        meta: { kind: builder.CREATOR_BUILD_LEDGER_META_KIND, memberId: m.id },
+      });
+      await pgPool.query(
+        `UPDATE creator_cast_member SET charge = 'held', reserve_id = $2, updated_at = $3 ${sql} WHERE id = $1`,
+        [m.id, r.reserveId, Date.now()],
+      );
+      return { m, reserveId: r.reserveId };
+    };
+    const reserveStatus = async (id: string) =>
+      (await pgPool.query<{ status: string }>(`SELECT status FROM wallet_reserve WHERE id = $1`, [id])).rows[0]?.status;
+
+    // Stalled: identity landed, then the pass kept dying. Before F3 the stall
+    // settled 0 → reserve `settled`, NO debit, the hold simply gone.
+    const stall = await crashed(
+      "a build whose resume stalls",
+      `, attempts = 99, sections = sections || jsonb_build_object('identity', jsonb_build_object('state', 'done', 'error', null, 'at', $3::bigint))`,
+    );
+    const beforeS = await wallet.getBalance(USER_G);
+    await drain();
+    const afterS = await wallet.getBalance(USER_G);
+    const debitS = (await debitsOf(USER_G)).filter((d) => d.meta?.memberId === stall.m.id);
+    check(
+      "F3 stall: the stalled resume debits the dead pass's COGS × MARGIN_TARGET — once, not $0",
+      debitS.length === 1 &&
+        debitS[0]?.meta?.baseCostMicro === X &&
+        beforeS.balanceMicro - afterS.balanceMicro === chargeOf(X) &&
+        chargeOf(X) === Math.round(X * MARGIN_TARGET) &&
+        debitS[0]?.meta?.chargeBasis === "provider_cost",
+      `debits ${JSON.stringify(debitS.map((d) => d.meta))}, moved ${beforeS.balanceMicro - afterS.balanceMicro}`,
+    );
+    check(
+      "F3 stall: reserve settled, nothing held",
+      (await reserveStatus(stall.reserveId)) === "settled" && afterS.heldMicro === 0,
+    );
+    check(
+      "F3 stall: the blocking sections went failed/stalled",
+      (await store.getMember(USER_G, stall.m.id))?.sections.lore?.error === "stalled",
+    );
+
+    // Resumed and finished: the debit covers BOTH passes — the anchor plus a
+    // whole clean pass (base1), not the second pass alone.
+    const resumed = await crashed("a build whose resume finishes", "");
+    const beforeR = await wallet.getBalance(USER_G);
+    await drain();
+    const afterR = await wallet.getBalance(USER_G);
+    const debitR = (await debitsOf(USER_G)).filter((d) => d.meta?.memberId === resumed.m.id);
+    const baseR = debitR[0]?.meta?.baseCostMicro;
+    check("F3 resume: the resumed build completes", (await store.getMember(USER_G, resumed.m.id))?.status === "ready");
+    check(
+      "F3 resume: one debit for both passes' legs (anchor + this pass)",
+      debitR.length === 1 && typeof base1 === "number" && baseR === X + base1,
+      `base ${baseR}, expected ${X} + ${base1}`,
+    );
+    check(
+      "F3 resume: charged COGS × MARGIN_TARGET through the seam, under the cap, nothing held",
+      typeof baseR === "number" &&
+        beforeR.balanceMicro - afterR.balanceMicro === Math.round(baseR * MARGIN_TARGET) &&
+        debitR[0]?.meta?.chargeBasis === "provider_cost" &&
+        (await reserveStatus(resumed.reserveId)) === "settled" &&
+        afterR.heldMicro === 0,
+      `moved ${beforeR.balanceMicro - afterR.balanceMicro}, meta ${JSON.stringify(debitR[0]?.meta)}`,
+    );
+  }
 
   // --- 6. the balance gate is all-or-nothing ----------------------------------
   const ideaB = (await store.createOrReopenIdea(USER_B, IDEA)).idea;
@@ -2398,20 +2497,20 @@ async function main() {
   // --- cleanup -----------------------------------------------------------------
   // Blobs + avatar copies this run minted (fake bytes are unique per render).
   const hashes = await pgPool.query<{ hash: string }>(
-    `SELECT DISTINCT hash FROM generated_image WHERE user_id IN ($1, $2, $3, $4, $5)`,
-    [USER_A, USER_B, USER_D, USER_E, USER_F],
+    `SELECT DISTINCT hash FROM generated_image WHERE user_id IN ($1, $2, $3, $4, $5, $6)`,
+    [USER_A, USER_B, USER_D, USER_E, USER_F, USER_G],
   );
   const { deleteBlob } = await import("../src/lib/images/blobs.ts");
   for (const row of hashes.rows) {
     await deleteBlob(row.hash).catch(() => {});
     await pgPool.query(`DELETE FROM character_avatar WHERE hash = $1`, [row.hash]).catch(() => {});
   }
-  await pgPool.query(`DELETE FROM generated_image WHERE user_id IN ($1, $2, $3, $4, $5)`, [USER_A, USER_B, USER_D, USER_E, USER_F]);
+  await pgPool.query(`DELETE FROM generated_image WHERE user_id IN ($1, $2, $3, $4, $5, $6)`, [USER_A, USER_B, USER_D, USER_E, USER_F, USER_G]);
   } finally {
     // Restore the dev database's real image roster — on success AND on a throw.
     await restoreCatalogOnce();
   }
-  await wipeUsers(pgPool, [USER_A, USER_B, USER_C, USER_D, USER_E, USER_F]);
+  await wipeUsers(pgPool, [USER_A, USER_B, USER_C, USER_D, USER_E, USER_F, USER_G]);
   await pgPool.end().catch(() => {});
   console.log(`\n=== ${pass} passed, ${fail} failed ===`);
   if (fail > 0) process.exit(1);
