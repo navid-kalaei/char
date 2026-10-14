@@ -15,8 +15,26 @@
 import { z } from "zod";
 import { assertNever } from "@/lib/utils";
 
-export const PROMO_CAMPAIGN_KINDS = ["redemption_code", "topup_bonus", "studio_first_free"] as const;
+/** Kinds an admin authors on /admin/promo (create form + POST). */
+export const ADMIN_CAMPAIGN_KINDS = ["redemption_code", "topup_bonus"] as const;
+export type AdminCampaignKind = (typeof ADMIN_CAMPAIGN_KINDS)[number];
+/** System-owned SINGLETONS: the code seeds the one row (fixed id) and grants
+ *  from it. An admin may pause/end/edit them, never create another. */
+export const SYSTEM_CAMPAIGN_KINDS = ["studio_first_free", "signup_grant"] as const;
+export const PROMO_CAMPAIGN_KINDS = [...ADMIN_CAMPAIGN_KINDS, ...SYSTEM_CAMPAIGN_KINDS] as const;
 export type PromoCampaignKind = (typeof PROMO_CAMPAIGN_KINDS)[number];
+
+/** What a grant is called on the user side (activePromoGrants, /api/promo/grants)
+ *  AND in its ledger row's meta.kind: the campaign kind, except a code
+ *  campaign's grant reads "promo_code". ONE declaration (fragility rule 11). */
+export type PromoGrantKind = Exclude<PromoCampaignKind, "redemption_code"> | "promo_code";
+export function promoGrantKind(kind: PromoCampaignKind): PromoGrantKind {
+  return kind === "redemption_code" ? "promo_code" : kind;
+}
+
+export function isAdminCampaignKind(kind: PromoCampaignKind): kind is AdminCampaignKind {
+  return (ADMIN_CAMPAIGN_KINDS as readonly string[]).includes(kind);
+}
 
 export const PROMO_CAMPAIGN_STATUSES = ["draft", "active", "paused", "ended"] as const;
 export type PromoCampaignStatus = (typeof PROMO_CAMPAIGN_STATUSES)[number];
@@ -66,10 +84,24 @@ export type TopupBonusConfig = z.infer<typeof TopupBonusConfigSchema>;
 export const StudioFirstFreeConfigSchema = z.object({}).strict();
 export type StudioFirstFreeConfig = z.infer<typeof StudioFirstFreeConfigSchema>;
 
+/** The flat welcome credit (docs/architecture/promotions.md): handed to anyone
+ *  with a verified mailbox, so it is treated like a guessable code — the
+ *  per-grant amount is capped at MAX_CUSTOM_CODE_GRANT_MICRO, and the grant
+ *  ALWAYS expires (expiresDays is required, not optional). */
+export const MAX_SIGNUP_GRANT_EXPIRES_DAYS = 365;
+export const SignupGrantConfigSchema = z
+  .object({
+    amountMicro: z.number().int().positive().max(MAX_CUSTOM_CODE_GRANT_MICRO),
+    expiresDays: z.number().int().positive().max(MAX_SIGNUP_GRANT_EXPIRES_DAYS),
+  })
+  .strict();
+export type SignupGrantConfig = z.infer<typeof SignupGrantConfigSchema>;
+
 export type PromoConfig =
   | { kind: "redemption_code"; config: RedemptionCodeConfig }
   | { kind: "topup_bonus"; config: TopupBonusConfig }
-  | { kind: "studio_first_free"; config: StudioFirstFreeConfig };
+  | { kind: "studio_first_free"; config: StudioFirstFreeConfig }
+  | { kind: "signup_grant"; config: SignupGrantConfig };
 
 /** Parse a campaign's config for its kind. Throws ZodError on mismatch — a
  *  stored-config parse failure is a bug/tamper signal, never business-as-usual. */
@@ -81,6 +113,8 @@ export function parseCampaignConfig(kind: PromoCampaignKind, raw: unknown): Prom
       return { kind, config: TopupBonusConfigSchema.parse(raw) };
     case "studio_first_free":
       return { kind, config: StudioFirstFreeConfigSchema.parse(raw) };
+    case "signup_grant":
+      return { kind, config: SignupGrantConfigSchema.parse(raw) };
     default:
       return assertNever(kind);
   }

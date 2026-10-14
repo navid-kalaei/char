@@ -4,7 +4,7 @@
 
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
-import { activePromoGrants } from "@/lib/billing/promo/promo";
+import { activePromoGrants, type UserPromoGrant } from "@/lib/billing/promo/promo";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 
 export const runtime = "nodejs";
@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 export interface PromoMineResponse {
   grants: {
     id: string;
-    kind: "promo_code" | "topup_bonus" | "studio_first_free";
+    kind: UserPromoGrant["kind"];
     amountUsd: number;
     remainingUsd: number;
     expiresAt: string | null;

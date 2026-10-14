@@ -29,8 +29,10 @@ import { promoDedupeKeys } from "@/lib/billing/promo/promo-identity";
 import {
   normalizeCode,
   parseCampaignConfig,
+  promoGrantKind,
   TopupBonusConfigSchema,
   type PromoCampaignKind,
+  type PromoGrantKind,
   type TopupBonusConfig,
 } from "@/lib/billing/promo/promo-config";
 
@@ -196,7 +198,7 @@ export async function redeemCode(userId: string, rawCode: string): Promise<Redee
 
 export interface UserPromoGrant {
   id: string;
-  kind: "promo_code" | "topup_bonus" | "studio_first_free";
+  kind: PromoGrantKind;
   amountMicro: number;
   remainingMicro: number;
   expiresAt: string | null;
@@ -230,7 +232,7 @@ export async function activePromoGrants(userId: string): Promise<UserPromoGrant[
   );
   return rows.map((r) => ({
     id: r.id,
-    kind: r.campaign_kind === "redemption_code" ? "promo_code" : r.campaign_kind,
+    kind: promoGrantKind(r.campaign_kind),
     amountMicro: Number(r.amount_micro),
     remainingMicro: Number(r.remaining_micro),
     expiresAt: r.expires_at,
@@ -509,11 +511,13 @@ export async function sweepPromoGrants(
     id: string;
     campaign_id: string;
     code_id: string | null;
+    campaign_kind: PromoCampaignKind;
     user_id: string;
     amount_micro: string;
   }>(
-    sql`SELECT r.id, r.campaign_id, r.code_id, r.user_id, r.amount_micro
+    sql`SELECT r.id, r.campaign_id, r.code_id, camp.kind AS campaign_kind, r.user_id, r.amount_micro
           FROM promo_redemption r
+          JOIN promo_campaign camp ON camp.id = r.campaign_id
          WHERE r.created_at < now() - make_interval(mins => ${olderThanMinutes})
            AND NOT EXISTS (
              SELECT 1 FROM wallet_ledger l
@@ -532,7 +536,9 @@ export async function sweepPromoGrants(
       meta: {
         campaignId: row.campaign_id,
         ...(row.code_id ? { codeId: row.code_id } : {}),
-        kind: row.code_id ? "promo_code" : "topup_bonus",
+        // The campaign's real kind — `code_id ? code : bonus` mislabelled every
+        // recovered studio/welcome grant as a top-up bonus.
+        kind: promoGrantKind(row.campaign_kind),
         recovered: true,
       },
     });

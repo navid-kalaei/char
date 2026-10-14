@@ -8,6 +8,7 @@
 // So the label keys off (source, meta.kind) first and falls back to kind.
 
 import { PROMO_SOURCE } from "@/lib/billing/margin-sql";
+import type { PromoGrantKind } from "@/lib/billing/promo/promo-config";
 
 const KIND_LABEL: Record<string, string> = {
   credit: "Top-up",
@@ -17,11 +18,13 @@ const KIND_LABEL: Record<string, string> = {
   adjustment: "Adjustment",
 };
 
-/** meta.kind values the promo engine writes (grants + reversals). */
-const PROMO_META_KIND_LABEL: Record<string, string> = {
+/** meta.kind values the promo engine writes (grants + reversals). Exhaustive
+ *  over grant kinds: a new campaign kind is a compile error here. */
+const PROMO_META_KIND_LABEL: Record<PromoGrantKind | "promo_expiry" | "promo_clawback", string> = {
   promo_code: "Promo code",
   topup_bonus: "Top-up bonus",
   studio_first_free: "Free first image",
+  signup_grant: "Welcome credit",
   promo_expiry: "Promo credit expired",
   promo_clawback: "Promo credit reversed",
 };
@@ -65,7 +68,7 @@ export function ledgerEntryLabel(entry: {
   if (entry.source === PROMO_SOURCE) {
     const metaKind = entry.meta?.kind;
     if (typeof metaKind === "string") {
-      const label = PROMO_META_KIND_LABEL[metaKind];
+      const label = (PROMO_META_KIND_LABEL as Record<string, string | undefined>)[metaKind];
       if (label) return label;
     }
     // A promo row without a known meta.kind still reads as promo, not "Top-up".
