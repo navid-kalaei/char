@@ -228,6 +228,8 @@ Fix: seed `money.costMicro` from the reserve anchor on resume (the anchor alread
 
 No `livemode` check exists in `src/lib/billing/stripe.ts` or the webhook route. This is how $685 of test credit and $700 of test refunds landed in the prod ledger (see State of production money). Fix: reject (or at least alert and skip) any event whose `livemode` disagrees with the key prefix, and zero the seven positive prod wallets before the managed key is set.
 
+**Wallets zeroed 2026-10-14** (see the action list). **`livemode` check deferred 2026-10-13:** it can't be tested end to end without the real Stripe account, so it waits for live Stripe.
+
 ### F5. Memory work bypasses the wallet gate (money-loss, bounded, verified)
 
 - The rolling summariser runs before the turn's reserve: `maybeSummarise` at `src/app/api/chats/[id]/messages/route.ts:285`, `reserveTurn` at line 405. It debits through the reserve-less `debit()` in `wallet.ts:755` (comment: "May take the balance slightly negative; bounded and accepted"). Every send appends the user's message even when the turn then 402s, so a zero-balance user's history keeps growing and the summariser keeps firing on the platform key.
@@ -425,7 +427,7 @@ What pushes it higher is the work this audit already recommends: fix the Runpod 
 Before the managed key goes into production:
 
 - [x] Zero or delete the seven positive prod wallets minted by test-mode events, and clean the 37 ghost negative wallets of deleted users (F4). Done 2026-10-14: all 44 belonged to deleted users (none of the 49 prod wallets has a live user); each zeroed with an `adjustment` ledger row (`source='admin'`, previous balance in `meta`), ledger now nets to $0. Pre-change dump: `/root/wallet-backup-20261014-020140.sql` on the prod host.
-- [ ] Reject Stripe webhook events whose `livemode` disagrees with the key mode, in `src/lib/billing/stripe.ts` (F4).
+- [ ] Reject Stripe webhook events whose `livemode` disagrees with the key mode, in `src/lib/billing/stripe.ts` (F4). **Deferred 2026-10-13:** can't be tested end to end until the real (live) Stripe account is in use. Do it when live Stripe is set up, and before the managed key goes into prod.
 - [x] Disable the two Runpod image rows in both encrypted image catalogs until traffic is dense, or reprice them above $0.03 with `costMicroPerImage` taken from the Runpod bill (F1). Done 2026-10-13, both catalogs; not yet deployed.
 - [x] Fold the $0.0026 screen into every image row's `costMicroPerImage`, or downscale the image sent to the screen (F2). Done 2026-10-14 — priced in DYNAMICALLY (`screen-price.ts`, no catalog number) rather than typed into the rows; see F2.
 - [x] Seed a resumed build's running cost from the reserve anchor, and sum failed and timed-out attempts when the provider reports a cost (F3). Done 2026-10-13: resume seeds from `readSettleAnchorCogs`; failed attempts summed when the provider priced them; timeouts stay unbilled (no figure exists); see F3.
