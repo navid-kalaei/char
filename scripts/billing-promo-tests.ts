@@ -9,21 +9,16 @@
 // Skips LOUDLY (exit 0) if the DB isn't reachable, so `npm run test:billing`
 // stays green on a machine without the local Postgres running.
 
-import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
+import { ensureDatabaseUrl, setTestModerationConfig } from "./test-support.ts";
 
 // pgPool in lib/auth/db reads process.env.DATABASE_URL AT IMPORT — set it from
 // .env.local BEFORE importing the wallet/promo modules (hence dynamic imports).
-if (!process.env.DATABASE_URL) {
-  try {
-    const raw = readFileSync(".env.local", "utf8");
-    const m = raw.match(/^\s*DATABASE_URL\s*=\s*(.*)$/m);
-    if (m) process.env.DATABASE_URL = m[1]?.trim().replace(/^["']|["']$/g, "");
-  } catch {
-    /* ignore */
-  }
-}
+// BETTER_AUTH_SECRET too: the once-per-person promo identity is keyed on it.
+ensureDatabaseUrl();
+// The studio free grant prices an image row, which reads the image-screen posture.
+setTestModerationConfig();
 
 const ADMIN = "promo-test-admin";
 const RED1 = "promo-test-redeem-1";
@@ -352,6 +347,11 @@ async function main() {
     check("remaining still zeroed", (await remaining(negGrant)) === 0);
     check("no expiry ledger row (nothing to claw)", (await ledgerCount(`expire:${negGrant}`)) === 0);
 
+    // Refund/dispute claw-back AFTER expiry (audit F7): what expiry already
+    // took back is not clawed a second time (was: the whole grant again → −$0.50).
+    const expClaw = await clawbackPromoGrant({ userId: EXP_USER, redemptionId: expGrant, reason: "refund" });
+    check("claw-back of a fully-expired grant takes nothing more", !expClaw.applied && (await bal(EXP_USER)) === 0, `${await bal(EXP_USER)}µ`);
+
     // ── Top-up bonuses ───────────────────────────────────────────────────────
     console.log("\nTop-up bonuses");
     const campBonus = await makeCampaign("topup_bonus", {
@@ -614,6 +614,89 @@ async function main() {
     const offersPaused = await activeBonusOffers();
     check("activeBonusOffers: paused campaign absent", offersPaused.every((o) => o.name !== offerName));
     await updateCampaign(ADMIN, offerCamp, { status: "ended" });
+
+    // ── Once per PERSON, not per account (audit F7, Part B) ──────────────────
+    // Each grant: a verified person claims, their account is deleted (the user
+    // row goes; promo_redemption survives, as in product), the same person
+    // signs up again under an alias of the same mailbox → refused. A different
+    // person is unaffected; an unverified sign-up falls back to its userId.
+    console.log("\nOnce per person (F7)");
+    const { ensureStudioFreeGrant } = await import("../src/lib/billing/promo/studio-free-grant.ts");
+    const { wipeTestFootprint } = await import("./lib/test-cleanup.mjs");
+    const { testShortId } = await import("./lib/test-ids.mjs");
+    const run = randomUUID().slice(0, 8);
+    const personIds: string[] = [];
+    const person = async (email: string, verified = true) => {
+      const id = `promo-test-person-${run}-${personIds.length}`;
+      personIds.push(id);
+      await pool.query(
+        `INSERT INTO "user" (id, name, email, "emailVerified", short_id, "createdAt", "updatedAt")
+         VALUES ($1, $1, $2, $3, $4, now(), now())`,
+        [id, email, verified, testShortId()]
+      );
+      return id;
+    };
+    const deleteAccount = (id: string) => pool.query(`DELETE FROM "user" WHERE id = $1`, [id]);
+    try {
+      // Codes.
+      const campPerson = await makeCampaign("redemption_code", { amountMicro: 700_000 });
+      const personCode = await makeCode(campPerson);
+      const a1 = await person(`code.person-${run}+one@gmail.com`);
+      check("person redeems once", (await redeemCode(a1, personCode)).ok);
+      await deleteAccount(a1);
+      const a2 = await person(`codeperson-${run}@googlemail.com`);
+      const again = await redeemCode(a2, personCode);
+      check("same mailbox, new account → refused (was: granted again)", !again.ok && again.reason === "already_redeemed", JSON.stringify(again));
+      check("…and no credit landed", (await bal(a2)) === 0);
+      const sibling = await redeemCode(a2, await makeCode(campPerson));
+      check("…a sibling code of the campaign stays the uniform invalid_code (no oracle)", !sibling.ok && sibling.reason === "invalid_code");
+      const other = await person(`someone-else-${run}@gmail.com`);
+      check("a different person is not refused", (await redeemCode(other, personCode)).ok);
+      const unverified = await person(`codeperson-${run}@gmail.com`, false);
+      check("an unverified sign-up keys on its userId, not the address", (await redeemCode(unverified, personCode)).ok);
+      const legacyUser = await person(`legacy-${run}@gmail.com`);
+      await pool.query(
+        `INSERT INTO promo_redemption (id, campaign_id, code_id, user_id, amount_micro, remaining_micro, expires_at, dedupe_key)
+         VALUES ($1::uuid, $2, NULL, $3, 0, 0, NULL, $3)`,
+        [randomUUID(), campPerson, legacyUser]
+      );
+      const legacyTry = await redeemCode(legacyUser, personCode);
+      check("a pre-F7 row keyed on the userId still blocks that account", !legacyTry.ok, JSON.stringify(legacyTry));
+      await updateCampaign(ADMIN, campPerson, { status: "ended" });
+
+      // First-top-up bonus.
+      const firstOnly = await makeCampaign("topup_bonus", { bonusMicro: 1_000_000, everyTopup: false });
+      const b1 = await person(`bonus.person-${run}@gmail.com`);
+      check("first top-up bonus granted", (await applyTopupBonus({ userId: b1, provider: "stripe", topupKey: `cs_${run}_b1`, topupMicro: 10_000_000 })).grantedMicro === 1_000_000);
+      check("…a redelivered top-up stays idempotent", (await applyTopupBonus({ userId: b1, provider: "stripe", topupKey: `cs_${run}_b1`, topupMicro: 10_000_000 })).grantedMicro === 0);
+      await deleteAccount(b1);
+      const b2 = await person(`bonusperson-${run}+again@gmail.com`);
+      check("same mailbox, new account → no second first-top-up bonus", (await applyTopupBonus({ userId: b2, provider: "stripe", topupKey: `cs_${run}_b2`, topupMicro: 10_000_000 })).grantedMicro === 0);
+      const b3 = await person(`bonus-other-${run}@gmail.com`);
+      check("a different person still earns it", (await applyTopupBonus({ userId: b3, provider: "stripe", topupKey: `cs_${run}_b3`, topupMicro: 10_000_000 })).grantedMicro === 1_000_000);
+      await updateCampaign(ADMIN, firstOnly, { status: "ended" });
+      const everyCamp = await makeCampaign("topup_bonus", { bonusMicro: 500_000, everyTopup: true });
+      const e1 = await applyTopupBonus({ userId: b2, provider: "stripe", topupKey: `cs_${run}_e1`, topupMicro: 10_000_000 });
+      const e2 = await applyTopupBonus({ userId: b2, provider: "stripe", topupKey: `cs_${run}_e2`, topupMicro: 10_000_000 });
+      check("every-top-up campaigns are unchanged (one bonus per top-up)", e1.grantedMicro === 500_000 && e2.grantedMicro === 500_000);
+      await updateCampaign(ADMIN, everyCamp, { status: "ended" });
+
+      // Studio free-first grant (needs a priced standard-tier image row).
+      const s1 = await person(`studio.person-${run}@gmail.com`);
+      const g1 = await ensureStudioFreeGrant(s1);
+      if (!g1.eligible) {
+        console.log("  \x1b[33m⊘ SKIP\x1b[0m studio grant: no priced standard-tier image model in this DB");
+      } else {
+        await deleteAccount(s1);
+        const s2 = await person(`studioperson-${run}+2@gmail.com`);
+        const g2 = await ensureStudioFreeGrant(s2);
+        check("studio grant: same mailbox, new account → not eligible, nothing credited", !g2.eligible && (await bal(s2)) === 0, JSON.stringify(g2));
+        const s3 = await person(`studio-other-${run}@gmail.com`);
+        check("studio grant: a different person still gets it", (await ensureStudioFreeGrant(s3)).eligible && (await bal(s3)) > 0);
+      }
+    } finally {
+      await wipeTestFootprint(pool, { ids: personIds });
+    }
 
     // ── Balance invariant for every touched user ─────────────────────────────
     console.log("\nLedger invariant");

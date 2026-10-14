@@ -1681,7 +1681,7 @@ async function run(): Promise<void> {
   );
 
   const redemptionRows = await pgPool.query<{ campaign_id: string; remaining_micro: string }>(
-    `SELECT campaign_id, remaining_micro FROM promo_redemption WHERE user_id = $1 AND dedupe_key = $1`,
+    `SELECT campaign_id, remaining_micro FROM promo_redemption WHERE user_id = $1`,
     [freeUserId],
   );
   check(
