@@ -263,7 +263,10 @@ export function MemoryDrawer({
       setUpdateError(
         err instanceof ApiError && err.status === 409
           ? "Memory is turned off — enable it in Settings → Character memory."
-          : "Couldn’t update memory. Try again."
+          : // 402 out of credit / 429 too often (billing audit F5): the server's copy says what to do.
+            err instanceof ApiError && (err.status === 402 || err.status === 429)
+            ? err.message
+            : "Couldn’t update memory. Try again."
       );
     } finally {
       setUpdating(false);
