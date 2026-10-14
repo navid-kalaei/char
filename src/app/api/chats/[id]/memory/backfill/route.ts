@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { estimateBackfill, resumeBackfill, startBackfill } from "@/lib/memory/memory-backfill";
 import { readJobsForChat } from "@/lib/memory/memory-jobs";
+import { checkMemoryRateLimit, MEMORY_NO_CREDIT_MESSAGE } from "@/lib/memory/memory-extract-on-demand";
 import { assertNever } from "@/lib/utils";
 import { resolveChatRef } from "@/lib/chat/chats";
 import { readJsonBody } from "@/lib/validation";
@@ -57,6 +58,13 @@ export const POST = withUser(async (req, { params }: Ctx, userId) => {
   const parsed = await readJsonBody(req, BackfillBodySchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   const resume = parsed.data.resume === true;
+  const rate = await checkMemoryRateLimit(userId);
+  if (!rate.ok) {
+    return NextResponse.json(
+      { error: "You’re starting memory builds too often. Try again in a moment.", code: "rate_limited" },
+      { status: 429, headers: { "Retry-After": String(rate.retryAfterSec) } }
+    );
+  }
   const outcome = resume ? await resumeBackfill(userId, chatId) : await startBackfill(userId, chatId);
   if (outcome.ok) return NextResponse.json({ queued: true });
 
@@ -77,6 +85,8 @@ export const POST = withUser(async (req, { params }: Ctx, userId) => {
         },
         { status: 409 }
       );
+    case "insufficient_balance":
+      return NextResponse.json({ error: MEMORY_NO_CREDIT_MESSAGE, code: "insufficient_credit" }, { status: 402 });
     default:
       return assertNever(outcome.reason);
   }

@@ -34,3 +34,14 @@ export async function canUseLlmTasks(
   if (availableMicro <= 0) return { ok: false, reason: "insufficient_balance", availableMicro };
   return { ok: true, availableMicro };
 }
+
+/**
+ * Billing audit F5 — whether memory work (the rolling summary, entity extraction,
+ * a backfill) may run for `userId`. It debits reserve-less, so a managed user at or
+ * below $0 is refused; BYOK always passes (it runs on the user's own key, and their
+ * wallet is irrelevant). The same predicate as canUseLlmTasks, minus the tier gate.
+ */
+export async function canRunMemoryWork(userId: string, settings?: AppSettings): Promise<boolean> {
+  const e = await canUseLlmTasks(userId, settings);
+  return e.ok || e.reason === "byok";
+}

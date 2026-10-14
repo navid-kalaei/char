@@ -11,6 +11,8 @@ import { resolveReplyCap } from "@/lib/billing/reply-cap";
 import { preloadTokenizer, isExactTokenizer } from "@/lib/prompts/tokenizer";
 import { maybeExtractEntities, type ExtractionPassOutcome } from "@/lib/entity-extraction";
 import { isManagedSource } from "@/lib/connection/providers";
+import { canRunMemoryWork } from "@/lib/prompts/entitlement";
+import { checkRateLimit, type RateResult } from "@/lib/rate-limit";
 
 // On-demand "Update memory now" (3.4). The per-turn extraction runs inside the
 // chat route where the turn model + context budget are already resolved; this is
@@ -24,7 +26,24 @@ import { isManagedSource } from "@/lib/connection/providers";
 
 export type ManualExtractionOutcome =
   | { ok: true; pass: ExtractionPassOutcome }
-  | { ok: false; reason: "not_found" | "disabled" };
+  | { ok: false; reason: "not_found" | "disabled" | "insufficient_balance" };
+
+/** The 402 copy both manual memory routes (extract, backfill) return. */
+export const MEMORY_NO_CREDIT_MESSAGE = "You’re out of credit. Add funds to update this chat’s memory.";
+
+// Billing audit F5 — the manual memory routes share ONE budget (a backfill and an
+// "Update now" are the same work: forced extraction passes). The wallet gate is the
+// cost bound; this is the abuse brake. Fail-OPEN on purpose (not in FAIL_CLOSED):
+// every managed pass is metered to the user, and the limiter shares the wallet's
+// Postgres, so "limiter down" also fails the balance read rather than waving a free
+// call through.
+const MEMORY_RATE_PER_MIN = 6;
+const MEMORY_RATE_PER_DAY = 120;
+
+/** Record-and-check one manual memory action (extract or backfill) for `userId`. */
+export function checkMemoryRateLimit(userId: string): Promise<RateResult> {
+  return checkRateLimit({ bucket: "memory_manual", subject: userId, perMin: MEMORY_RATE_PER_MIN, perDay: MEMORY_RATE_PER_DAY });
+}
 
 /**
  * Run a single user-initiated extraction pass over `chatId`'s unprocessed window.
@@ -44,6 +63,9 @@ export async function runManualExtraction(
   // memoryEnabled gates the whole tier — a disabled chat never extracts, even on
   // demand. Surfaced to the caller so the button can explain itself.
   if (!settings.memoryEnabled) return { ok: false, reason: "disabled" };
+  // Billing audit F5 — refuse BEFORE any provider call. Also the backfill job's
+  // per-lease gate, so a queued build stops when the wallet runs dry.
+  if (!(await canRunMemoryWork(userId, settings))) return { ok: false, reason: "insufficient_balance" };
 
   // The character identity is the lineage.
   const characterId = chat.lineageId;

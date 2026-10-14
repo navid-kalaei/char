@@ -347,7 +347,7 @@ This is the **current focus**. The goal is coverage of *every* billing/wallet fl
 - **Managed** (`charModel != null`): reserve at branded max → settle at branded actual (token count × catalog price, **independent of which backend served**). COGS attribution from provider-reported cost, else token-estimate fallback.
 - **BYOK** (`charModel == null`): `reserveId == null`, **zero wallet mutations**.
 - Failover billing: branded price regardless of backend swaps.
-- Summarizer: a **reserve-less `debit()`** path.
+- Summarizer: a **reserve-less `debit()`** path, skipped for a managed user at or below $0 available (billing audit F5).
 
 **Pricing / µUSD math** (`src/lib/billing/usage-pricing.ts`)
 - `MICRO_PER_USD = 1_000_000` (integer math, no float drift).
