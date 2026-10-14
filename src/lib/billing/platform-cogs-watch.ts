@@ -1,13 +1,19 @@
 // Platform-COGS cap alarm — did the platform pay providers more than
 // PLATFORM_COGS_DAILY_CAP_MICRO in the last 24 hours?
 //
-// This is the ONLY watcher platform-paid spend has. Screens (image_screen,
-// publish_screen) are recorded in `usage_event`, NEVER in the wallet ledger
-// (decided policy: platform COGS, never charged), so the realized-margin sweep
-// is structurally blind to them — revenue is $0 by design and "margin" doesn't
-// apply. Total spend is the only question you can ask about them, and this asks
-// it — the class of bug it exists for is a retry loop or a screen firing on
-// every request, where each individual call looks perfectly normal.
+// This is the ONLY watcher platform-paid spend has. The free-action screens
+// (publish_screen, card_screen) are recorded in `usage_event`, NEVER in the
+// wallet ledger (decided policy: platform COGS, never charged), so the
+// realized-margin sweep is structurally blind to them — revenue is $0 by design
+// and "margin" doesn't apply. Total spend is the only question you can ask
+// about them, and this asks it — the class of bug it exists for is a retry loop
+// or a screen firing on every request, where each individual call looks
+// perfectly normal. The IMAGE screen is different since 2026-10-14: it is priced
+// into the image and its cost lands in the image debit's baseCostMicro
+// (`cogsClass: "ledger"`), so the ledger leg below already counts it.
+// ponytail: a REFUSED image's screen is released, never debited, and so goes
+// uncounted here — bounded at REFUSAL_STRIKES_PER_DAY × ~$0.0026 per user per
+// day; join usage_event to generated_image.screen_verdict if that ever matters.
 //
 // ponytail: absolute daily cap, not a trailing-median "is today unusual?"
 // baseline — at current volume the operator knows what normal is, and the
@@ -41,10 +47,10 @@ export const LEDGER_COVERED_TASKS = LLM_TASKS.filter(
  * Total platform COGS over the trailing 24h (µUSD) — BOTH halves of what we pay
  * providers:
  *  - `usage_event` COGS for platform-paid work that never reaches the ledger:
- *    screens, plus non-runTask task rows (`dedup_key IS NULL` excludes runTask's
- *    user-billed `task:<runId>` rows) that are not ledger-covered. Rows with
- *    task IS NULL predate the attribution column (2026-08-16); they keep the
- *    old NULL-dedup heuristic and have long aged out of a 24h window.
+ *    screens and non-runTask task rows (`dedup_key IS NULL` excludes runTask's
+ *    user-billed `task:<runId>` rows), BOTH minus the ledger-covered tasks. Rows
+ *    with task IS NULL predate the attribution column (2026-08-16); they keep
+ *    the old NULL-dedup heuristic and have long aged out of a 24h window.
  *  - `wallet_ledger` COGS on priced debits, via the same one-definition
  *    fragment the margin sweep uses.
  * A trailing 24h window from now(), not the calendar day — the live calendar
@@ -56,12 +62,11 @@ async function loadCogs24hMicro(): Promise<number> {
             COALESCE((SELECT SUM(cost_usd) * ${MICRO_PER_USD}
                FROM usage_event
               WHERE created_at > now() - interval '24 hours'
-                AND (kind = 'screen'
-                     OR (kind = 'task' AND dedup_key IS NULL
-                         AND (task IS NULL OR task NOT IN (${sql.join(
-                           LEDGER_COVERED_TASKS.map((t) => sql`${t}`),
-                           sql`, `
-                         )}))))), 0)
+                AND (kind = 'screen' OR (kind = 'task' AND dedup_key IS NULL))
+                AND (task IS NULL OR task NOT IN (${sql.join(
+                  LEDGER_COVERED_TASKS.map((t) => sql`${t}`),
+                  sql`, `
+                )}))), 0)
           + (SELECT ${sql.raw(costMicroSql())}
                FROM wallet_ledger
               WHERE created_at > now() - interval '24 hours')

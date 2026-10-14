@@ -249,7 +249,7 @@ export function recordInternalTaskUsage(args: {
    *  this table: it finishes `stop` and costs the same. See the column comment
    *  in db/schema/usage.ts. */
   failureCode?: string | null;
-}): void {
+}): { costMicro: number; costKnown: boolean } {
   const base = quoteBaseCostMicro({
     providerCostUsd: args.costUsd,
     backendCost: args.backendCost ?? null,
@@ -278,6 +278,10 @@ export function recordInternalTaskUsage(args: {
     attempts: args.attempts ?? null,
     failureCode: args.failureCode ?? null,
   });
+  // The COGS this row carries, for a caller that folds it into a user debit's
+  // `baseCostMicro` (the image screen rides the image settle, deliver.ts) —
+  // the SAME resolution the row stores, so ledger and usage_event never drift.
+  return { costMicro: base.costMicro, costKnown: base.priceKnown };
 }
 
 export interface UsageQuery {

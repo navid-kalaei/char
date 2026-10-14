@@ -245,9 +245,12 @@ export async function deliverRenderedImage(
     };
     // Plan R4: a null `costMicroPerImage` is a stated "none", never a silent
     // drop; the catalog rejects a live model without a measured cost.
+    // The screen's ACTUAL cost joins the render's: the price the user paid is
+    // all-in (screen-price.ts), so the COGS must be too, or the realized-margin
+    // sweep reads 3× on a row that netted 2.4× (billing audit F2).
     const cogs: DebitCogs =
       model.costMicroPerImage != null
-        ? { kind: "measured", baseCostMicro: model.costMicroPerImage }
+        ? { kind: screen.costKnown ? "measured" : "estimated", baseCostMicro: model.costMicroPerImage + screen.costMicro }
         : { kind: "none", reason: `image model ${model.id} declares no costMicroPerImage` };
     await recordSettleInputs({
       userId,
@@ -269,7 +272,8 @@ export async function deliverRenderedImage(
   }
 
   // Mirror the render to the prompt platform — prompt in, image HASH out
-  // (never bytes). Cost = the catalog's per-image COGS.
+  // (never bytes). Cost = the catalog's per-image render COGS + the screen's.
+  const allInCogsMicro = model.costMicroPerImage != null ? model.costMicroPerImage + screen.costMicro : null;
   traceGeneration({
     userId,
     task: "image_render",
@@ -279,7 +283,7 @@ export async function deliverRenderedImage(
     sessionId: ctx.sessionId,
     flowId: ctx.flowId,
     flowName: ctx.flowName,
-    costMicro: model.costMicroPerImage ?? null,
+    costMicro: allInCogsMicro,
     durationMs,
     metadata: {
       hash,
@@ -299,7 +303,7 @@ export async function deliverRenderedImage(
     url: imagePath(hash),
     explicit: screen.explicit,
     verdict: screen.verdict,
-    costMicro: model.costMicroPerImage ?? null,
+    costMicro: allInCogsMicro,
   };
 }
 

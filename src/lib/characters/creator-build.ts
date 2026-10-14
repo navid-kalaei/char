@@ -2424,6 +2424,12 @@ async function runFirstPortrait(
     if (result.code === "screen_refused") await remintPortraitSeed(userId, build.id);
     return;
   }
+  // The result's COGS is all-in (render + what the screen actually cost); the
+  // kick added the catalog render figure, so only the screen's share is new.
+  // ponytail: a sweeper-delivered portrait (the `pending` return above) keeps
+  // the render-only figure — ~$0.0026 of screen COGS per handed-off build; fold
+  // it into attachDeliveredBuildPortrait if the F3 settle rework touches it.
+  if (result.costMicro != null && portraitCostMicro !== null) money.costMicro += result.costMicro - portraitCostMicro;
   // The avatar apply takes the humane ref (§10 A2); `image_ids` keep the uuid.
   await serialized(() => applyPortraitAvatar(userId, result.ref, build.lineageId));
   await mark("portrait", "done");

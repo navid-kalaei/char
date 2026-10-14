@@ -56,9 +56,12 @@ them to agree would be wrong. They answer different questions:
   usage log records a row whatever connection served the turn (`src/lib/billing/usage-log.ts`;
   a catalog turn logs the branded model under provider `char`, BYOK logs the real
   source). Since 2026-08-05 (spend-tracking G1/G3) that is literally every managed
-  call: wand/prompt tasks record `kind='task'` and the platform-paid
-  image/publish content screens record `kind='screen'` (their only cost trace —
-  screens are never metered to a user), alongside `chat`/`summary`/`extraction`.
+  call: wand/prompt tasks record `kind='task'` and the image/publish content
+  screens record `kind='screen'` (no screen ever gets a wallet row of its own;
+  the publish/card screens are platform-paid and this row is their only cost
+  trace, while the image screen's share is priced into the image and its actual
+  cost also lands in the image debit's `baseCostMicro` — `src/lib/images/screen-price.ts`,
+  2026-10-14), alongside `chat`/`summary`/`extraction`.
   For a managed call it holds char's **provider COGS** (the provider's own
   reported cost when we get one, else our market-rate estimate from
   `src/lib/billing/usage-pricing.ts`) — never the branded charge; for a BYOK turn it holds

@@ -247,9 +247,10 @@ defaults). Remaining operator config, none blocking the deploy:
   *Still open:* the **fees-aware** number this was also meant to home — every
   figure here is COGS-only and ignores Stripe's ~2.9% + 30¢, refunds,
   chargebacks and promo grants. `MARGIN_WARN` at 1.5× is the current stand-in.
-  (`margin-plan-review.md` R5, `price-drift.md` G10.) *Also unmodelled:* the
-  image price's 2× markup covers a screen cost the realized sweep's cost leg
-  doesn't record, so image margin still reads better than it is.
+  (`margin-plan-review.md` R5, `price-drift.md` G10.) *~~Also unmodelled:~~
+  the image screen's cost — CLOSED 2026-10-14 (billing audit F2): it is now
+  priced into the image (`screen-price.ts`) and stamped into the image debit's
+  `baseCostMicro`, so the realized sweep reads the true all-in image margin.*
 - **O7 — ~~Every margin guard detects; none of them acts~~ LARGELY CLOSED
   2026-08-16** (plan **R2**, decided AUTO-TRIP in §6.7). The realized-margin
   sweep now *acts*: a group proven underwater on the 7-day leg is auto-disabled
@@ -346,5 +347,15 @@ defaults). Remaining operator config, none blocking the deploy:
   risk, legal exposure), a per-screen charge inverts safety incentives and
   makes refused generations a refund-complaint generator, and the amounts
   (fractions of a cent) don't justify reserve/settle machinery on free actions.
-  It is priced into margins instead (the image price's 2× markup explicitly
-  covers its screen) and kept visible via `usage_event` kind=`screen`.
+  It is priced into margins instead and kept visible via `usage_event`
+  kind=`screen`. **Amended 2026-10-14 (billing audit F2):** "priced into the
+  image" is now literal rather than assumed — the 2026-10-11 audit measured
+  the image screen at $0.0026/image, outside the markup, netting Venice images
+  2.4× not 3×. `src/lib/images/screen-price.ts` derives the screen's share from
+  the active pin's catalog price and the loader folds it into every image row's
+  price; the settle stamps the screen's ACTUAL cost into the image debit's COGS
+  (`cogsClass: "ledger"`). Still no per-screen wallet row, still no charge on
+  a refused generation (the hold is released; that screen stays platform-paid,
+  bounded by the refusal strikes). The free-action screens (`publish_screen`,
+  `card_screen`) and `studio_opener` are unchanged: platform-paid, nothing
+  billed to attach them to.

@@ -174,10 +174,22 @@ starts (~$1.10/hr).
 - `src/components/images/price.ts` — `usdFromMicro` renders whole-cent prices
   with two decimals and sub-cent prices (quick's $0.0025) with up to four,
   trailing zeros trimmed — without this, quick would display a lying "$0.00".
-- The user is charged `priceMicroPerImage` per image at reserve time
-  (`src/lib/images/generate.ts`); margin analytics read `costMicroPerImage`
-  from the catalog. Users only ever see the public projection (name, hint tag,
-  price) — never checkpoint, provider, or params.
+- **The catalog's `priceMicroPerImage` is the RENDER price; what the app serves
+  and charges is all-in.** Since 2026-10-14 (billing audit F2) the loader
+  (`loadImageCatalog`) returns every row with `priceMicroPerImage` = render
+  price + `imageScreenPriceMicro()` (`src/lib/images/screen-price.ts`): the
+  active `image_screen` pin's branded catalog price at the measured screen
+  token shape (~3,500 prompt tokens → ≈8 800 µ on `char-screen`). Nothing is
+  hand-typed — a repin at /admin/prompts or a `char-screen` price edit moves
+  the image price with it, and the screen's share is 0 when the screen is off.
+  The user is charged that all-in number at reserve time
+  (`src/lib/images/generate.ts`); the settle stamps `costMicroPerImage` + the
+  screen's ACTUAL reported cost as the debit's COGS (`deliver.ts`), so the
+  realized-margin sweep judges the true all-in ratio. `assertLiveCostsMeasured`
+  and the 3× table above are about the RENDER half only — the screen's half is
+  3× by construction (its catalog price is `MARGIN_TARGET` × its backend cost).
+  Users only ever see the public projection (name, hint tag, all-in price) —
+  never checkpoint, provider, or params.
 
 ## Re-measure runbook (~10 min, ~$0.05)
 

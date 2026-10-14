@@ -48,7 +48,12 @@ ensureDatabaseUrl(); // also loads the secret-box keys (encrypt-at-rest catalog 
 // catalog selling under MARGIN_TARGET, so a hardcoded pair silently becomes an
 // invalid fixture the day the house rule moves (it did, 2× → 3×, 2026-08-16).
 const COST = 10_000; // µUSD — the roster's declared per-image COGS (audit G2)
-const PRICE = Math.ceil(COST * MARGIN_TARGET); // µUSD
+const PRICE = Math.ceil(COST * MARGIN_TARGET); // µUSD — the RENDER price written to the roster
+// What the booted server actually SERVES and CHARGES: the render price plus the
+// screen's share (screen-price.ts — the server runs the screen ON). Read off
+// GET /api/images/models once the server is up, never derived here: the money
+// assertions below pin "the button's number is the debit", whatever it is.
+let SERVED_PRICE = PRICE;
 const IMG_YAML = path.join(mkdtempSync(path.join(tmpdir(), "char-imgcat-")), "image-models.yaml");
 writeFileSync(
   IMG_YAML,
@@ -711,7 +716,8 @@ async function testImageCatalog(): Promise<void> {
   const pub = await getPublicImageCatalog();
   const test = pub.find((m) => m.id === "imgtest");
   check("public roster lists the enabled model", !!test);
-  check("public price is the catalog price", test?.priceMicroPerImage === PRICE);
+  // In-process the screen is OFF, so the share is 0 and the public price IS the render price.
+  check("public price is the catalog price (screen off → no screen share)", test?.priceMicroPerImage === PRICE);
   check("public hint tag rides along", test?.hintTag === "photorealistic");
   check("disabled model is absent from the public roster", !pub.some((m) => m.id === "imgoff"));
   const wire = JSON.stringify(pub);
@@ -816,7 +822,7 @@ async function testCardPortrait(
   ownerId: string,
 ): Promise<void> {
   console.log("\nOne-click card portrait — POST /api/characters/[ref]/portrait\n");
-  await fund(ownerId, 4 * PRICE);
+  await fund(ownerId, 4 * SERVED_PRICE);
 
   // A character created through the normal route WITH an uploaded portrait —
   // the very thing the gate is about.
@@ -933,25 +939,12 @@ async function testGeneration(
   check("happy path returns 200", ok.status === 200, `status ${ok.status}`);
   check("response carries id/hash/url/explicit/verdict", !!okBody.id && !!okBody.hash && okBody.url === `/img/${okBody.hash}`);
   check("clean image is allow + not explicit", okBody.verdict === "allow" && okBody.explicit === false);
-  check("💰 debit is EXACTLY the catalog price", (await balanceOf(ownerId)) === b - PRICE, `bal ${await balanceOf(ownerId)} want ${b - PRICE}`);
+  check("💰 debit is EXACTLY the served (all-in) price", (await balanceOf(ownerId)) === b - SERVED_PRICE, `bal ${await balanceOf(ownerId)} want ${b - SERVED_PRICE}`);
   check("💰 exactly one new debit ledger row", (await debitCount(ownerId)) === d + 1);
   check("💰 no leaked reserve", (await heldOf(ownerId)) === 0);
-  // Audit G2 drift guard: the image debit must stamp the catalog COGS in its
-  // meta, or image margin falls back out of margin-sql analytics and the
-  // negative-margin anomaly.
-  const debitMeta = (
-    await pgPool.query<{ meta: Record<string, unknown> }>(
-      `SELECT meta FROM wallet_ledger WHERE user_id = $1 AND kind = 'debit' ORDER BY created_at DESC LIMIT 1`,
-      [ownerId],
-    )
-  ).rows[0]?.meta;
-  check(
-    "💰 image debit meta carries baseCostMicro (COGS in margin analytics)",
-    debitMeta?.baseCostMicro === COST && debitMeta?.baseCostEstimated === false,
-    JSON.stringify(debitMeta),
-  );
-  // G1: the (platform-paid) image screen must leave a usage_event row — its
-  // only cost trace. The fake seam fakes the provider call; metering runs real.
+  // G1: the image screen must leave a usage_event row — its cost trace, and
+  // (since F2) the number the debit's COGS folds in. The fake seam fakes the
+  // provider call; metering runs real.
   const screenRows = (
     await pgPool.query<{ kind: string; cost_usd: string }>(
       `SELECT kind, cost_usd FROM usage_event WHERE user_id = $1 AND kind = 'screen'`,
@@ -962,6 +955,22 @@ async function testGeneration(
     "🧾 screen call recorded in usage_event (kind=screen, cost present)",
     screenRows.length >= 1 && Number(screenRows[0]?.cost_usd) > 0,
     JSON.stringify(screenRows),
+  );
+  const screenCostMicro = Math.round(Number(screenRows[0]?.cost_usd ?? 0) * 1_000_000);
+  // Audit G2 drift guard: the image debit must stamp the ALL-IN COGS (render +
+  // what the screen actually cost) in its meta, or image margin reads 3× on a
+  // row that netted less (billing audit F2) — and a missing stamp drops the
+  // row out of margin-sql analytics and the negative-margin anomaly entirely.
+  const debitMeta = (
+    await pgPool.query<{ meta: Record<string, unknown> }>(
+      `SELECT meta FROM wallet_ledger WHERE user_id = $1 AND kind = 'debit' ORDER BY created_at DESC LIMIT 1`,
+      [ownerId],
+    )
+  ).rows[0]?.meta;
+  check(
+    "💰 image debit meta carries baseCostMicro = render COGS + the screen's actual cost",
+    debitMeta?.baseCostMicro === COST + screenCostMicro && debitMeta?.baseCostEstimated === false,
+    `${JSON.stringify(debitMeta)} want base ${COST + screenCostMicro}`,
   );
   const okRow = await rowById(okBody.id);
   deliveredHashes.push(okBody.hash);
@@ -1038,7 +1047,7 @@ async function testGeneration(
     await pgPool.query<{ id: string }>(`SELECT id FROM persona WHERE short_id = $1`, [persona.id])
   ).rows[0]?.id;
   check("…row roots in the persona (lineage NULL)", pRow?.persona_id === personaUuid && pRow?.character_lineage_id === null);
-  check("💰 …and debits the price", (await balanceOf(ownerId)) === b - PRICE);
+  check("💰 …and debits the price", (await balanceOf(ownerId)) === b - SERVED_PRICE);
 
   // ── Explicit flag: classifier-stamped, not user-supplied ──
   const ex = await gen(owner, { prompt: `red hair, portrait ${M_EXPLICIT}` });
@@ -1052,7 +1061,7 @@ async function testGeneration(
   const fl = await gen(owner, { prompt: `red hair, portrait ${M_FLAG}` });
   const flBody = (await fl.json()) as GenOk;
   check("flag verdict still DELIVERS (allow-and-flag §10.1)", fl.status === 200 && flBody.verdict === "flag");
-  check("💰 flagged generation is billed", (await balanceOf(ownerId)) === b - PRICE);
+  check("💰 flagged generation is billed", (await balanceOf(ownerId)) === b - SERVED_PRICE);
   check("flag verdict stored for the slice-7 queue", (await rowById(flBody.id))?.screen_verdict === "flag");
   check("flagged bytes exist (delivered)", (await getBlob(flBody.hash)) !== null);
   deliveredHashes.push(flBody.hash);
@@ -1072,7 +1081,7 @@ async function testGeneration(
   check("downgraded row is marked explicit for the review queue", (await rowById(softBody.id))?.explicit === true);
   check("downgraded bytes are KEPT (delivered)", (await getBlob(softBody.hash)) !== null);
   check("🔒 downgraded image serves to its owner", (await owner.fetch(imagePath(softBody.hash))).status === 200);
-  check("💰 downgraded generation is billed like any delivery", (await balanceOf(ownerId)) === b - PRICE);
+  check("💰 downgraded generation is billed like any delivery", (await balanceOf(ownerId)) === b - SERVED_PRICE);
   deliveredHashes.push(softBody.hash);
 
   // ── Screen refuse on the APPARENT-MINOR axis: the ONE hard block — refund,
@@ -1135,7 +1144,7 @@ async function testGeneration(
   const ins = await gen(poor, { subject: { characterRef: poorLineageRef } });
   const insBody = (await ins.json()) as GenErr;
   check("insufficient balance → 402 with the micro amounts", ins.status === 402 && insBody.code === "insufficient_balance", `status ${ins.status}`);
-  check("…requiredMicro = the price, availableMicro = the wallet", insBody.requiredMicro === PRICE && insBody.availableMicro === 5_000);
+  check("…requiredMicro = the served price, availableMicro = the wallet", insBody.requiredMicro === SERVED_PRICE && insBody.availableMicro === 5_000);
   check("💰 blocked generation debits nothing", (await debitCount(poorId)) === 0);
   check("💰 blocked generation holds nothing", (await heldOf(poorId)) === 0);
 
@@ -1190,9 +1199,9 @@ async function testGeneration(
   });
   check("🔒 a body-supplied `platformPaid` does not make the render free", bypass.status === 200, `status ${bypass.status}`);
   check(
-    "💰 …the wallet still moved the full catalog price",
-    (await balanceOf(ownerId)) === bBypass - PRICE && (await heldOf(ownerId)) === 0,
-    `moved ${bBypass - (await balanceOf(ownerId))} want ${PRICE}`,
+    "💰 …the wallet still moved the full served price",
+    (await balanceOf(ownerId)) === bBypass - SERVED_PRICE && (await heldOf(ownerId)) === 0,
+    `moved ${bBypass - (await balanceOf(ownerId))} want ${SERVED_PRICE}`,
   );
 
   // ── Gate matrix: minor + logged-out ──
@@ -1233,7 +1242,7 @@ async function testSubjectAnchor(owner: ReturnType<typeof client>, ownerId: stri
   const { renderVisualIdentity } = await import("@/lib/images/visual-identity");
   // Exactly this section's eight renders, so the breaker block's balance
   // arithmetic after it is untouched.
-  await fund(ownerId, 8 * PRICE);
+  await fund(ownerId, 8 * SERVED_PRICE);
 
   const promptOf = async (res: Response): Promise<string> => {
     const body = (await res.json()) as GenOk;
@@ -1316,7 +1325,7 @@ async function testStudioRoutes(
   const testModel = rosterBody.models?.find((m) => m.id === "imgtest");
   check("…lists the enabled model with name + hint + price + promptFormat", !!testModel &&
     testModel.name === "Test Model" && testModel.hintTag === "photorealistic" &&
-    testModel.priceMicroPerImage === PRICE && testModel.promptFormat === "booru");
+    testModel.priceMicroPerImage === SERVED_PRICE && testModel.promptFormat === "booru");
   check("…omits the DISABLED model", !rosterBody.models?.some((m) => m.id === "imgoff"));
   const rosterJson = JSON.stringify(rosterBody);
   check(
@@ -2065,6 +2074,23 @@ async function main(): Promise<void> {
     if (!imported.imported) throw new Error(`image catalog import failed: ${imported.reason}`);
     await fund(ownerId, 500_000); // covers 4 priced generations + the wand runs
     await fund(poorId, 5_000); // under the 20 000 µUSD price → the 402 case
+
+    // The served price = render price + the screen's share (billing audit F2).
+    // The server runs the screen ON; this process runs it OFF, so derive the
+    // share here under the ON posture and pin that the two agree — a fold in
+    // the loader that drifted from screen-price.ts would show up as a mismatch.
+    console.log("\nAll-in image price — render + screen share (screen-price.ts)\n");
+    const rosterRes = await owner.fetch("/api/images/models");
+    const rosterRows = ((await rosterRes.json()) as { models?: { id: string; priceMicroPerImage: number }[] }).models ?? [];
+    SERVED_PRICE = rosterRows.find((m) => m.id === "imgtest")?.priceMicroPerImage ?? PRICE;
+    const { imageScreenPriceMicro, resetImageScreenPriceCache } = await import("@/lib/images/screen-price");
+    setTestModerationConfig({ imageScreen: "on" });
+    resetImageScreenPriceCache();
+    const screenShare = await imageScreenPriceMicro();
+    setTestModerationConfig({ imageScreen: "off" });
+    resetImageScreenPriceCache();
+    check("💰 the served price carries the screen's share (screen ON → price > render price)", SERVED_PRICE > PRICE, `served ${SERVED_PRICE} render ${PRICE}`);
+    check("💰 …and the share is exactly screen-price.ts's derivation from the active pin", SERVED_PRICE - PRICE === screenShare, `delta ${SERVED_PRICE - PRICE} want ${screenShare}`);
 
     const owned = await seedImage(ownerId, png(2), { tile: true });
     const refused = await seedImage(ownerId, png(3), { verdict: "refuse", store: false });
