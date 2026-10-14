@@ -401,7 +401,7 @@ At 1,000 paying users the host needs resizing (the next Hetzner tier is cpx41 at
 
 ### Liabilities, not costs
 
-Prepaid balances are money owed to users, not revenue, until debited. Promo credit is platform-funded and shows as revenue in the margin sweep and the admin analytics when spent. Nothing tells the two apart per debit: the `promoFunded` stamp and the sweep's `promoFraction` were removed in the 2026-08-17 simplification (`billing-open-gaps.md` header), and `consumePromoRemaining` computes the promo share of each debit but `applyLedger` discards it. Platform-level promo granted and reversed totals are still reported (`wallet-analytics.ts`).
+Prepaid balances are money owed to users, not revenue, until debited. Promo credit is platform-funded and shows as revenue in the margin sweep and the admin analytics when spent. Nothing tells the two apart per debit: the `promoFunded` stamp and the sweep's `promoFraction` were removed in the 2026-08-17 simplification (`billing-open-gaps.md` header), and `consumePromoRemaining` computes the promo share of each debit but `applyLedger` discards it. Platform-level promo granted and reversed totals are still reported (`wallet-analytics.ts`). **Update 2026-10-14:** the per-debit stamp is back (`meta.promoFundedMicro`) and `/admin/billing` subtracts it (cash margin); the realized-margin sweep still reads blended.
 
 ## Profit model and scenarios
 
@@ -501,7 +501,7 @@ Before announcing payments:
 - [ ] Release a failed swept portrait's share of the build charge instead of keeping it behind one free retry (F9, `creator-build.ts`).
 - [ ] Stop billing the summariser's empty-but-not-refused primary attempt when it escalates to the fallback (F9, `chat-summarisation.ts`).
 - [ ] Admit a queued studio turn on the `studio_turn` hold plus the image price, not the image price alone, so a user with a few cents isn't parked for 24 hours (F9, `queue.ts`; the live turn gate in `turns.ts` has the same shape).
-- [ ] Separate promo-funded spend from cash revenue: stamp each debit with the promo share `consumePromoRemaining` already returns (`applyLedger` discards it today), then subtract it on the admin analytics page and report it in the realized-margin sweep (Liabilities, not costs).
+- [x] Separate promo-funded spend from cash revenue: stamp each debit with the promo share `consumePromoRemaining` already returns, then subtract it on the admin analytics page. **Done 2026-10-14** (`meta.promoFundedMicro`; `/admin/billing` margin is cash margin). Not done, by decision: the realized-margin sweep stays on the blended ratio.
 
 After the first month of real traffic:
 

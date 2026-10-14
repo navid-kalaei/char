@@ -539,6 +539,26 @@ them. The money contract:
   payment-watch, which is contractually no-money-writes) re-credits redemption
   rows whose ledger credit never landed, re-evaluates recent provider credits
   for missed bonuses, and expires lapsed grants. All idempotent.
+- **The promo-funded stamp (restored 2026-10-14).** Every non-promo debit whose
+  spend consumed promo credit carries `meta.promoFundedMicro` (`PROMO_FUNDED_KEY`,
+  `margin-sql.ts`) = the µUSD `consumePromoRemaining` took from grants, i.e.
+  `min(grant remaining, debit)`. It is written by a same-transaction UPDATE of
+  the row `applyLedger` just inserted — never computed before the insert and
+  passed via `opts.meta`, which would double-consume promo on a replayed
+  `(source, refId)` debit. Absent = 0 = all cash (an all-cash debit stays one
+  write). Promo-source rows (grants, `expire:`, `clawback:`) never carry it.
+  Suite: `test:billing:promo` (stamp, partial, replay, promo-row cases).
+- **Admin margin is CASH margin.** `marginMicroSql` = revenue − `promoFundedMicroSql`
+  − cost, all three over the same priced-debit predicate (drift-guarded in
+  `margin-sql.test.ts`). `/admin/billing`'s Margin card, per-user leaderboard,
+  daily series and model/character breakdowns all splice it; a wholly
+  promo-funded turn reads as negative margin. "Spent (revenue)" stays gross,
+  with the promo-funded share shown under it. Debits before 2026-10-14
+  (`PROMO_FUNDED_STAMP_SINCE`) carry no stamp and read as cash, so historic
+  margin is overstated by whatever promo they spent (the stamp briefly existed
+  2026-08-16→17, so a few rows from then do carry it). The realized-margin sweep
+  and platform-COGS watch still compare charge vs cost per row (blended) on
+  purpose: promo funding changes neither.
 
 ### Rail #2 shipped (NOWPayments, 2026-08-09)
 

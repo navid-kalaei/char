@@ -373,11 +373,19 @@ so a hand-retyped `source = 'promo'` literal in analytics fails CI.
 remainder — the giveaway share of wallet liability); the per-user leaderboard
 gains `promoMicro`. Per-campaign figures come from `campaignStats`.
 
-Read margin numbers with this in mind: **promo-funded inference still counts
-as revenue** in the margin aggregates (the debit is real; its funding was a
-giveaway). The granted/reversed/outstanding figures are what tell you the true
-cost of a campaign — treat `promoGrantedMicro − promoReversedMicro` as
-marketing spend (CAC), not revenue foregone.
+Since 2026-10-14 each debit records its promo-funded share in
+`meta.promoFundedMicro` (`PROMO_FUNDED_KEY`, stamped by `applyLedger`; contract in
+`billing-reserve-and-reasoning.md` §9 "The promo ledger contract"), and the
+admin dashboard's **margin is cash margin**: revenue − promo-funded − provider
+cost (`marginMicroSql`). "Spent (revenue)" stays the gross debit total, with
+`promoFundedMicro` shown under it as "of which promo-funded". A giveaway-funded
+turn therefore shows its provider cost as negative margin. Debits older than
+the stamp read as cash, so historic margin is overstated by the promo they
+spent. The realized-margin sweep still uses the blended charge-vs-cost ratio
+(a promo turn is still charged at the branded price, so blended is what
+detects a provider reprice mid-campaign). The granted/reversed/outstanding
+figures are what tell you the true cost of a campaign — treat
+`promoGrantedMicro − promoReversedMicro` as marketing spend (CAC).
 
 ## 9. Deliberate non-features & known behaviors
 

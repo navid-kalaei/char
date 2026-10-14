@@ -47,6 +47,9 @@ charge = min( provider_cost × MARGIN_TARGET ,  estimate(tokens) × PRICE_CEILIN
 - Every debit records its **`chargeBasis`** in the ledger meta
   (`provider_cost` | `ceiling` | `estimate`; rows from before the cutover say
   `fixed`) — that is what the realized-margin sweep judges against (§5).
+- A debit that spent promo credit also records **`promoFundedMicro`** (the µUSD
+  taken from grants; absent = all cash, since 2026-10-14). `/admin/billing`
+  subtracts it, so its margin is CASH margin; the sweep ignores it.
 
 ### The hold — what is reserved before the call
 
