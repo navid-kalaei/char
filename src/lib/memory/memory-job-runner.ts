@@ -192,8 +192,18 @@ async function runExtractionSlice(job: MemoryJob): Promise<SliceOutcome> {
   const outcome = await runManualExtraction(userId, chatId, { sliceTokensCap: sliceCapForAttempt(job.attempts) });
   if (!outcome.ok) {
     // "disabled" = the user turned memory off; that's an answer, not a failure.
-    if (outcome.reason === "disabled") return { done: true };
-    return { done: true }; // not_found — the chat is gone
+    switch (outcome.reason) {
+      case "disabled":
+      case "not_found": // the chat is gone
+        return { done: true };
+      // Billing audit F5 — the wallet ran dry mid-build. "balance" matches the
+      // terminal regex below, so this parks at once (no retries) with a reason the
+      // panel shows; its Resume continues from the pointer after a top-up.
+      case "insufficient_balance":
+        throw new SliceError("Your balance ran out. Add funds, then resume the memory build.");
+      default:
+        return assertNever(outcome.reason);
+    }
   }
 
   const after = await readChatById(userId, chatId);

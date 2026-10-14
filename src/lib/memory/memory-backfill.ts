@@ -14,6 +14,7 @@
 
 import { readChatById, resetMeteredMemory } from "@/lib/chat/chats";
 import { readEffectiveSettings } from "@/lib/settings/settings";
+import { canRunMemoryWork } from "@/lib/prompts/entitlement";
 import { rollbackEntities } from "@/lib/memory/chat-memory-entities";
 import { enqueueMemoryJob, hasLiveMemoryJob, readJobsForChat } from "@/lib/memory/memory-jobs";
 import { resolveExtractionModel } from "@/lib/billing/char-catalog";
@@ -116,7 +117,7 @@ export async function estimateBackfill(
 
 export type StartBackfillOutcome =
   | { ok: true }
-  | { ok: false; reason: "not_found" | "disabled" | "nothing_to_do" };
+  | { ok: false; reason: "not_found" | "disabled" | "nothing_to_do" | "insufficient_balance" };
 
 /**
  * Rewind the metered memory pointers and queue the backfill. Idempotent: enqueueing
@@ -130,6 +131,9 @@ export async function startBackfill(userId: string, chatId: string): Promise<Sta
 
   const settings = await readEffectiveSettings(userId);
   if (!settings.memoryEnabled) return { ok: false, reason: "disabled" };
+  // Billing audit F5 — before the rollback + rewind below, so a broke user's click
+  // neither queues unpaid work nor erases the memory they already have.
+  if (!(await canRunMemoryWork(userId, settings))) return { ok: false, reason: "insufficient_balance" };
 
   // A backfill is already queued/running — this click is a duplicate (a second
   // tab, a refresh race, a raw API call). The ENQUEUE below would no-op anyway
@@ -165,6 +169,7 @@ export async function resumeBackfill(userId: string, chatId: string): Promise<St
 
   const settings = await readEffectiveSettings(userId);
   if (!settings.memoryEnabled) return { ok: false, reason: "disabled" };
+  if (!(await canRunMemoryWork(userId, settings))) return { ok: false, reason: "insufficient_balance" };
 
   if (await hasLiveMemoryJob(userId, chatId, "memory_backfill")) return { ok: true };
   if (chat.extractedThrough >= chat.messages.length) return { ok: false, reason: "nothing_to_do" };

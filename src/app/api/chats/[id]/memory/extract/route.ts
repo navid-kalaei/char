@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { memoryView, MemoryError } from "@/lib/memory/chat-memory-entities";
-import { runManualExtraction } from "@/lib/memory/memory-extract-on-demand";
+import { checkMemoryRateLimit, MEMORY_NO_CREDIT_MESSAGE, runManualExtraction } from "@/lib/memory/memory-extract-on-demand";
+import { assertNever } from "@/lib/utils";
 import { resolveChatRef } from "@/lib/chat/chats";
 
 export const runtime = "nodejs";
@@ -23,16 +24,29 @@ export const POST = withUser(async (_req, { params }: Ctx, userId) => {
   const resolved = await resolveChatRef(userId, decodeURIComponent((await params).id));
   if (!resolved) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const chatId = resolved.id;
+  const rate = await checkMemoryRateLimit(userId);
+  if (!rate.ok) {
+    return NextResponse.json(
+      { error: "You’re updating memory too often. Try again in a moment.", code: "rate_limited" },
+      { status: 429, headers: { "Retry-After": String(rate.retryAfterSec) } }
+    );
+  }
   const outcome = await runManualExtraction(userId, chatId);
   if (!outcome.ok) {
-    if (outcome.reason === "not_found") {
-      return NextResponse.json({ error: "Chat not found" }, { status: 404 });
+    switch (outcome.reason) {
+      case "not_found":
+        return NextResponse.json({ error: "Chat not found" }, { status: 404 });
+      // memoryEnabled is off — the tier is disabled, so there's nothing to update.
+      case "disabled":
+        return NextResponse.json(
+          { error: "Memory is turned off for your account. Enable it in Settings → Character memory." },
+          { status: 409 }
+        );
+      case "insufficient_balance":
+        return NextResponse.json({ error: MEMORY_NO_CREDIT_MESSAGE, code: "insufficient_credit" }, { status: 402 });
+      default:
+        return assertNever(outcome.reason);
     }
-    // memoryEnabled is off — the tier is disabled, so there's nothing to update.
-    return NextResponse.json(
-      { error: "Memory is turned off for your account. Enable it in Settings → Character memory." },
-      { status: 409 }
-    );
   }
   try {
     return NextResponse.json(await memoryView(userId, chatId));

@@ -111,7 +111,12 @@ export type RateBucket =
   | "discover_search"
   // The studio's community search (Prompt 4): the same trigram scan, signed-in
   // only. Its own budget, so browsing one surface never eats the other's.
-  | "studio_community_search";
+  | "studio_community_search"
+  // Billing audit F5: the manual memory routes ("Update memory now" + "Build
+  // memory from this history"). One budget for both — they run the same forced
+  // extraction passes. Fail-open: each pass is metered to the user's wallet,
+  // which is gated on a positive balance first.
+  | "memory_manual";
 
 export type RateScope = "minute" | "day";
 

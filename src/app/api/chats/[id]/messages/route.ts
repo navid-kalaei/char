@@ -15,6 +15,7 @@ import { maybeSummarise } from "@/lib/memory/chat-summarisation";
 import { maybeExtractEntities } from "@/lib/entity-extraction";
 import { hasLiveMemoryJob } from "@/lib/memory/memory-jobs";
 import { combinedOwnsSummary, isMemoryMaintenanceTurn } from "@/lib/memory/memory-maintenance";
+import { canRunMemoryWork } from "@/lib/prompts/entitlement";
 import { rollbackEntities } from "@/lib/memory/chat-memory-entities";
 import { compose } from "@/lib/prompts/prompt-composer";
 import { traceGeneration } from "@/lib/prompts/platform";
@@ -281,7 +282,16 @@ async function runTurn(
   // ONE Langfuse flow trace per chat turn: the pre-compose summary, the reply,
   // and the post-reply extraction all nest under it (platform.ts flowId).
   const turnFlowId = randomUUID();
-  if (maintenanceDue && !combinedOwns) {
+  // Billing audit F5 — the summariser debits reserve-less and runs BEFORE
+  // reserveTurn, so a managed user at or below $0 would still buy a summary on the
+  // platform key and then 402. Skip it for them (BYOK always passes). No funded
+  // turn's prompt changes: reserveForTurn refuses whenever available < the hold,
+  // so a turn this gate skips never reaches the model.
+  // ponytail: a balance gate, not reserve-first — moving the summariser after
+  // reserveTurn changes the prompt the hold is sized on (needs prompt:ab). Ceiling:
+  // a user just above $0 still buys one summary and dips slightly negative, then
+  // this gate holds. A per-call hold would close that tail.
+  if (maintenanceDue && !combinedOwns && (await canRunMemoryWork(userId, settings))) {
     await maybeSummarise({
       userId,
       chat,
