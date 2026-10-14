@@ -149,6 +149,46 @@ codes table.
 Every mutation lands in `promo_audit` (who/what/when) — the first place to
 look when a campaign's numbers surprise you.
 
+### The welcome credit (`signup-grant`)
+
+The flat signup credit (architecture §5.6) is a system singleton: there is
+nothing to create. The row appears (active, $1.00, 14 days, $200 budget) the
+first time any verified, onboarded person qualifies. Open it at
+**`/admin/promo/signup-grant`** (listed on `/admin/promo` as "Welcome credit").
+
+- **Pause it:** **Pause** on the campaign page (or
+  `PATCH /api/admin/promo/campaigns/signup-grant {"status":"paused"}`). New
+  people stop getting credit immediately and see nothing (no error, no copy);
+  grants already issued keep running to their expiry. **Activate** resumes it.
+  People who completed signup while it was paused do NOT get it retroactively:
+  the grant only fires at verification / onboarding completion.
+- **Change the amount or expiry:** **Edit** → "Credit per new person" (max $5,
+  same cap as a guessable code) and "Expires after (days)" (required, 1–365)
+  → Save. Applies to the next person only; issued credit keeps its amount and
+  expiry.
+- **Raise the budget:** **Edit** → "Budget cap (USD)" → Save. At the cap the
+  grant stops silently for users (no error, no copy). Don't clear the field:
+  an uncapped welcome credit has no loss ceiling.
+- **"💸 [env] Welcome credit budget used up" in the billing Discord channel**
+  means the grant just refused someone because the next credit no longer fits
+  the budget (it can fire with a few cents left, e.g. $199.50 of $200 with a
+  $1 grant). New people get nothing until you act. The message names the
+  environment, `$granted of $budget granted · N people · grant $amount`, and
+  links to this campaign page. Two responses:
+  1. **Keep it going:** raise "Budget cap (USD)" as above. That also re-arms
+     the alert: it fires once per budget VALUE, so the next exhaustion posts
+     again.
+  2. **Let it stop:** do nothing. The grant stays off (users see nothing) and
+     no further message posts for this budget value; Pause it if you want the
+     state to read as deliberate.
+  The alert is recorded as a `budget exhausted` row (actor `system`) in the
+  campaign's audit trail, which is also the exactly-once marker: it is written
+  even when `DISCORD_BILLING_WEBHOOK_URL` is unset or the POST fails, so a
+  missed post is not retried. If you lower the budget back to a value that
+  already alerted, it will not alert again.
+- **End it** only to retire the offer for good (`ended` is terminal, and the
+  singleton id can't be recreated without deleting the row).
+
 ## 5. Incidents
 
 **A code leaked / is being farmed.** Panic is optional: the campaign

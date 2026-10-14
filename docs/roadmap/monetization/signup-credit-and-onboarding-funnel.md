@@ -1,6 +1,11 @@
 # Signup credit & onboarding funnel — recommendation
 
-*Written 2026-08-26. Design-only — nothing here is built. Prices cited are the
+> **Status 2026-10-14:** the FLAT grant shipped — $1.00 once per verified,
+> onboarded person, expiring after 14 days, $200 campaign budget, admin-editable
+> on `/admin/promo/signup-grant` (`docs/architecture/promotions.md` §5.6). The
+> milestone checklist below is still OPEN and unbuilt.
+
+*Written 2026-08-26. Design-only when written. Prices cited are the
 real, current, measured numbers (`platform-cost-breakdown.md`,
 `creator-schema.ts`), not the archived speculative projections in
 `docs/archive/memory/memory-and-dynamic-characters.md` §12.9.*
