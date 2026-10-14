@@ -761,6 +761,295 @@ async function main() {
       await wipeTestFootprint(pool, { ids: personIds });
     }
 
+    // ── Welcome credit (signup_grant) ────────────────────────────────────────
+    // The singleton row is shared with the dev DB, so its state is snapshotted
+    // and restored exactly; every grant here goes to a throwaway person.
+    console.log("\nWelcome credit (signup_grant)");
+    const { ensureSignupGrant, SIGNUP_GRANT_CAMPAIGN_ID, SIGNUP_GRANT_SEED_CONFIG, SIGNUP_GRANT_SEED_BUDGET_MICRO } =
+      await import("../src/lib/billing/promo/signup-grant.ts");
+    const { ledgerEntryLabel } = await import("../src/lib/billing/ledger-labels.ts");
+    const { getRefundableSplit } = await import("../src/lib/billing/refund-on-delete.ts");
+    const SG = SIGNUP_GRANT_CAMPAIGN_ID;
+    const snap = (
+      await pool.query<{ status: string; config: unknown; budget_micro: string | null; granted_micro: string; starts_at: string | null; ends_at: string | null }>(
+        "SELECT status, config, budget_micro, granted_micro, starts_at, ends_at FROM promo_campaign WHERE id=$1", [SG]
+      )
+    ).rows[0];
+    const sgIds: string[] = [];
+    const sgStart = new Date();
+    const DAY = 24 * 60 * 60 * 1000;
+    /** A real "user" row; onboarded = birthdate + gender + handle (needsOnboarding false). */
+    const signup = async (email: string, opts: { verified?: boolean; onboarded?: boolean; birthdate?: string } = {}) => {
+      const id = `promo-test-signup-${run}-${sgIds.length}`;
+      sgIds.push(id);
+      const onboarded = opts.onboarded ?? true;
+      await pool.query(
+        `INSERT INTO "user" (id, name, email, "emailVerified", short_id, birthdate, gender, handle, "createdAt", "updatedAt")
+         VALUES ($1, $1, $2, $3, $4, $5, $6, $7, now(), now())`,
+        [id, email, opts.verified ?? true, testShortId(),
+         onboarded ? (opts.birthdate ?? "1990-01-01") : null, onboarded ? "undisclosed" : null,
+         onboarded ? `pt${run}s${sgIds.length}` : null]
+      );
+      return id;
+    };
+    const sgRows = async (u: string) =>
+      (await pool.query<{ id: string; amount_micro: string; remaining_micro: string; expires_at: Date }>(
+        "SELECT id, amount_micro, remaining_micro, expires_at FROM promo_redemption WHERE campaign_id=$1 AND user_id=$2", [SG, u]
+      )).rows;
+    try {
+      check("no user row → not granted, no throw", !(await ensureSignupGrant(`promo-test-signup-nobody-${run}`)).granted);
+      // Known starting state. Absent → the first grant seeds it (checked below);
+      // present → forced to seed config, active, uncapped (budget tested below).
+      if (snap) {
+        await pool.query(
+          "UPDATE promo_campaign SET status='active', config=$2::jsonb, budget_micro=NULL, starts_at=NULL, ends_at=NULL WHERE id=$1",
+          [SG, JSON.stringify(SIGNUP_GRANT_SEED_CONFIG)]
+        );
+      }
+
+      const w1 = await signup(`welcome.one-${run}@gmail.com`);
+      const t0 = Date.now();
+      const g1 = await ensureSignupGrant(w1);
+      const rows1 = await sgRows(w1);
+      check("verified + onboarded → granted", g1.granted && rows1.length === 1, JSON.stringify(g1));
+      if (!snap) {
+        const seededRow = (await pool.query<{ status: string; config: unknown; budget_micro: string; created_by: string }>(
+          "SELECT status, config, budget_micro, created_by FROM promo_campaign WHERE id=$1", [SG]
+        )).rows[0];
+        check("…first grant seeded the singleton: active, $1/14 d, $200 budget, created_by system",
+          seededRow?.status === "active" && seededRow.created_by === "system" && Number(seededRow.budget_micro) === SIGNUP_GRANT_SEED_BUDGET_MICRO &&
+            JSON.stringify(seededRow.config) === JSON.stringify(SIGNUP_GRANT_SEED_CONFIG), JSON.stringify(seededRow));
+      }
+      check("…balance is exactly $1.00", (await bal(w1)) === 1_000_000, `${await bal(w1)}`);
+      const exp = rows1[0]?.expires_at.getTime() ?? 0;
+      check("…expires_at ≈ now + 14 d", Math.abs(exp - (t0 + 14 * DAY)) < 60_000, rows1[0]?.expires_at.toISOString());
+      const led = (await pool.query<{ kind: string; source: string; meta: Record<string, unknown> }>(
+        "SELECT kind, source, meta FROM wallet_ledger WHERE ref_id=$1", [rows1[0]?.id ?? ""]
+      )).rows[0];
+      check("…ledger row is a promo credit labelled “Welcome credit”", led !== undefined && led.source === "promo" && led.meta.kind === "signup_grant" && ledgerEntryLabel(led) === "Welcome credit", JSON.stringify(led));
+      check("…activePromoGrants reports kind signup_grant", (await activePromoGrants(w1)).some((g) => g.kind === "signup_grant" && g.remainingMicro === 1_000_000));
+      check("second call → not granted, still one row, balance unchanged",
+        !(await ensureSignupGrant(w1)).granted && (await sgRows(w1)).length === 1 && (await bal(w1)) === 1_000_000);
+
+      const w2 = await signup(`welcome-race-${run}@gmail.com`);
+      const race = await Promise.all(Array.from({ length: 5 }, () => ensureSignupGrant(w2)));
+      check("5 concurrent calls → exactly one grant, one row, $1.00",
+        race.filter((r) => r.granted).length === 1 && (await sgRows(w2)).length === 1 && (await bal(w2)) === 1_000_000);
+
+      const unv = await signup(`welcome-unverified-${run}@gmail.com`, { verified: false });
+      check("unverified (onboarded) → refused, balance 0", !(await ensureSignupGrant(unv)).granted && (await bal(unv)) === 0);
+      await pool.query(`UPDATE "user" SET "emailVerified"=true WHERE id=$1`, [unv]);
+      check("…verifying LATER grants it (either order)", (await ensureSignupGrant(unv)).granted && (await bal(unv)) === 1_000_000);
+
+      const notOnb = await signup(`welcome-notonboarded-${run}@gmail.com`, { onboarded: false });
+      check("verified but not onboarded → refused", !(await ensureSignupGrant(notOnb)).granted && (await bal(notOnb)) === 0);
+      await pool.query(`UPDATE "user" SET birthdate='1990-01-01', gender='undisclosed' WHERE id=$1`, [notOnb]);
+      check("…demographics without a handle → still refused", !(await ensureSignupGrant(notOnb)).granted);
+      await pool.query(`UPDATE "user" SET handle=$2 WHERE id=$1`, [notOnb, `pt${run}late`]);
+      check("…handle claimed → granted", (await ensureSignupGrant(notOnb)).granted && (await bal(notOnb)) === 1_000_000);
+
+      const minorDob = new Date(Date.now() - 10 * 365 * DAY).toISOString().slice(0, 10);
+      const minor = await signup(`welcome-minor-${run}@gmail.com`, { birthdate: minorDob });
+      check("stored minor → refused, balance 0", !(await ensureSignupGrant(minor)).granted && (await bal(minor)) === 0);
+
+      await deleteAccount(w1);
+      const w1again = await signup(`welcomeone-${run}+again@googlemail.com`);
+      check("same mailbox, deleted + re-signed-up → refused, balance 0",
+        !(await ensureSignupGrant(w1again)).granted && (await bal(w1again)) === 0);
+      await pool.query(`UPDATE "user" SET email=$2 WHERE id=$1`, [w2, `welcome-changed-${run}@gmail.com`]);
+      check("change-email to a fresh verified address → refused (no second grant)",
+        !(await ensureSignupGrant(w2)).granted && (await sgRows(w2)).length === 1);
+
+      // FIFO spend + the cash-margin stamp, then the expiry sweep on the rest.
+      const spendRef = `signup-spend-${run}`;
+      await debit({ userId: w2, amountMicro: 300_000, source: "test", refId: spendRef, cogs: NO_COGS });
+      const w2Row = (await sgRows(w2))[0];
+      check("a debit consumes the welcome credit first (FIFO)", w2Row !== undefined && Number(w2Row.remaining_micro) === 700_000, w2Row?.remaining_micro);
+      check("…and stamps the debit promo-funded", (await promoFunded(spendRef)) === 300_000, `${await promoFunded(spendRef)}`);
+      await pool.query("UPDATE promo_redemption SET expires_at = now() - interval '1 hour' WHERE id=$1", [w2Row?.id ?? ""]);
+      await sweepPromoGrants();
+      check("expiry sweep claws back the unspent $0.70", (await bal(w2)) === 0 && (await remaining(w2Row?.id ?? "")) === 0, `${await bal(w2)}`);
+
+      // Account deletion: the welcome credit is promo, never refundable money.
+      const r1 = await signup(`welcome-refund-${run}@gmail.com`);
+      await ensureSignupGrant(r1);
+      const split = await getRefundableSplit(r1);
+      check("refund-on-delete: welcome credit only → bonus_only, $0 refundable",
+        split.reason === "bonus_only" && split.refundableMicro === 0 && split.promoMicro === 1_000_000, JSON.stringify(split));
+
+      // Kill switch: the same admin PATCH every campaign uses.
+      check("admin pauses the campaign", (await updateCampaign(ADMIN, SG, { status: "paused" })).ok);
+      const paused = await signup(`welcome-paused-${run}@gmail.com`);
+      check("paused → refused, balance 0", !(await ensureSignupGrant(paused)).granted && (await bal(paused)) === 0);
+      check("admin re-activates", (await updateCampaign(ADMIN, SG, { status: "active" })).ok);
+      check("…and the same person is then granted", (await ensureSignupGrant(paused)).granted);
+
+      // ── Budget exhausted → ONE billing-Discord alert per budget value ──────
+      // Discord is captured by pointing the webhook at a dummy URL and swapping
+      // globalThis.fetch for a recorder; the alert is fire-and-forget, so each
+      // check waits for the POST (or for silence) before asserting.
+      const HOOK = "https://discord.invalid/api/webhooks/promo-test";
+      const realFetch = globalThis.fetch;
+      const realHook = process.env.DISCORD_BILLING_WEBHOOK_URL;
+      const posts: string[] = [];
+      let hookMode: "ok" | "reject" | "500" = "ok";
+      globalThis.fetch = async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        if (String(input) !== HOOK) return realFetch(input, init);
+        posts.push(String(init?.body));
+        if (hookMode === "reject") throw new Error("network down (test)");
+        return new Response(null, { status: hookMode === "500" ? 500 : 204 });
+      };
+      process.env.DISCORD_BILLING_WEBHOOK_URL = HOOK;
+      const quiet = () => new Promise((r) => setTimeout(r, 400));
+      const waitPosts = async (n: number) => {
+        for (let i = 0; i < 50 && posts.length < n; i++) await new Promise((r) => setTimeout(r, 50));
+        await quiet(); // and nothing more arrives after it
+      };
+      const markers = async (budget?: number) =>
+        Number((await pool.query<{ n: string }>(
+          `SELECT COUNT(*) AS n FROM promo_audit WHERE campaign_id=$1 AND action='budget_exhausted' AND actor='system'
+             AND ($2::bigint IS NULL OR (detail->>'budgetMicro')::bigint = $2)`, [SG, budget ?? null]
+        )).rows[0]?.n ?? 0);
+      const granted = async () =>
+        Number((await pool.query<{ g: string }>("SELECT granted_micro AS g FROM promo_campaign WHERE id=$1", [SG])).rows[0]?.g ?? 0);
+      const people = async () =>
+        Number((await pool.query<{ n: string }>("SELECT COUNT(*) AS n FROM promo_redemption WHERE campaign_id=$1", [SG])).rows[0]?.n ?? 0);
+      const { resetAlertThrottle } = await import("../src/lib/report-error.ts");
+      const { resolveAppUrl } = await import("../src/lib/billing/app-url.ts");
+      const { adminPromoCampaignUrl } = await import("../src/lib/app-urls.ts");
+      const usd = (m: number) => `$${(m / 1_000_000).toFixed(2)}`;
+      const envTag = `[${process.env.CHAR_ENV || "dev"}]`;
+      const link = `${resolveAppUrl()}${adminPromoCampaignUrl(SG)}`;
+      try {
+        // $0.50 of headroom with a $1 grant: NOT at the cap, already unable to grant.
+        const g0 = await granted();
+        const budget1 = g0 + 500_000;
+        await pool.query("UPDATE promo_campaign SET budget_micro=$2 WHERE id=$1", [SG, budget1]);
+        const broke = await signup(`welcome-budget-${run}@gmail.com`);
+        check("budget can't fit one more grant ($0.50 left, $1 grant) → refused, balance 0",
+          !(await ensureSignupGrant(broke)).granted && (await bal(broke)) === 0);
+        await waitPosts(1);
+        const body = posts[0] ?? "";
+        check("…exactly one Discord POST", posts.length === 1, `${posts.length}`);
+        check("…headline leads with the env tag", body.includes(`💸 **${envTag} Welcome credit budget used up**`), body);
+        check("…facts line in dollars: granted of budget · people · grant",
+          body.includes(`${usd(g0)} of ${usd(budget1)} granted · ${await people()} people · grant $1.00`), body);
+        check("…absolute link to the campaign page", body.includes(link), body);
+        check("…exactly one 'budget_exhausted' audit row for this budget, actor system", (await markers(budget1)) === 1);
+        const det = (await pool.query<{ detail: Record<string, unknown> }>(
+          "SELECT detail FROM promo_audit WHERE campaign_id=$1 AND action='budget_exhausted' AND (detail->>'budgetMicro')::bigint=$2", [SG, budget1]
+        )).rows[0]?.detail;
+        check("…marker detail = { budgetMicro, grantedMicro, amountMicro }",
+          det?.budgetMicro === budget1 && det.grantedMicro === g0 && det.amountMicro === 1_000_000, JSON.stringify(det));
+
+        const crowd = await Promise.all(Array.from({ length: 5 }, (_, i) => signup(`welcome-crowd${i}-${run}@gmail.com`)));
+        const crowdRes = await Promise.all(crowd.map((u) => ensureSignupGrant(u)));
+        await quiet();
+        check("5 concurrent refused calls → still one POST, one marker",
+          crowdRes.every((r) => !r.granted) && posts.length === 1 && (await markers(budget1)) === 1, `${posts.length}`);
+
+        resetAlertThrottle();
+        const again = await signup(`welcome-again-${run}@gmail.com`);
+        check("throttle reset, refused again → still no new POST (the DB marker is the guard)",
+          !(await ensureSignupGrant(again)).granted && (await quiet(), posts.length === 1), `${posts.length}`);
+
+        // Raise the budget to fit exactly one more grant: it resumes, silently.
+        const budget2 = g0 + 1_000_000;
+        check("admin raises the budget via updateCampaign", (await updateCampaign(ADMIN, SG, { budgetMicro: budget2 })).ok);
+        check("…grants resume", (await ensureSignupGrant(again)).granted && (await bal(again)) === 1_000_000);
+        await quiet();
+        check("…and a grant posts nothing", posts.length === 1, `${posts.length}`);
+        const late = await signup(`welcome-late-${run}@gmail.com`);
+        check("new budget exhausted → refused", !(await ensureSignupGrant(late)).granted);
+        await waitPosts(2);
+        check("…a second POST, naming the new budget",
+          posts.length === 2 && (posts[1] ?? "").includes(`${usd(budget2)} of ${usd(budget2)} granted`), posts[1]);
+        check("…one marker per budget value", (await markers(budget1)) === 1 && (await markers(budget2)) === 1);
+
+        // Paused is not a budget event — budget fine, AND budget exhausted.
+        await pool.query("UPDATE promo_campaign SET budget_micro=NULL WHERE id=$1", [SG]);
+        check("admin pauses (budget unlimited)", (await updateCampaign(ADMIN, SG, { status: "paused" })).ok);
+        const p1 = await signup(`welcome-p1-${run}@gmail.com`);
+        check("paused, budget fine → refused, zero POSTs", !(await ensureSignupGrant(p1)).granted && (await quiet(), posts.length === 2));
+        const budget3 = (await granted()) + 500_000;
+        await pool.query("UPDATE promo_campaign SET budget_micro=$2 WHERE id=$1", [SG, budget3]);
+        check("paused AND over budget → refused, zero POSTs, no marker",
+          !(await ensureSignupGrant(p1)).granted && (await quiet(), posts.length === 2) && (await markers(budget3)) === 0);
+        check("admin re-activates", (await updateCampaign(ADMIN, SG, { status: "active" })).ok);
+
+        // A broken webhook never breaks the grant path.
+        hookMode = "reject";
+        const r1u = await signup(`welcome-reject-${run}@gmail.com`);
+        let threw = false;
+        let res = { granted: true };
+        try { res = await ensureSignupGrant(r1u); } catch { threw = true; }
+        await waitPosts(3);
+        check("webhook POST rejects → { granted: false }, no throw, marker written",
+          !threw && !res.granted && posts.length === 3 && (await markers(budget3)) === 1, `${posts.length}`);
+        hookMode = "500";
+        const budget4 = budget3 + 1;
+        await pool.query("UPDATE promo_campaign SET budget_micro=$2 WHERE id=$1", [SG, budget4]);
+        threw = false;
+        try { res = await ensureSignupGrant(r1u); } catch { threw = true; }
+        await waitPosts(4);
+        check("webhook returns 500 → { granted: false }, no throw, marker written",
+          !threw && !res.granted && posts.length === 4 && (await markers(budget4)) === 1, `${posts.length}`);
+        hookMode = "ok";
+
+        // No webhook configured: no POST, no throw, marker still claimed — so
+        // configuring the webhook later doesn't fire a stale alert.
+        delete process.env.DISCORD_BILLING_WEBHOOK_URL;
+        const budget5 = budget4 + 1;
+        await pool.query("UPDATE promo_campaign SET budget_micro=$2 WHERE id=$1", [SG, budget5]);
+        threw = false;
+        try { res = await ensureSignupGrant(r1u); } catch { threw = true; }
+        await quiet();
+        check("webhook unset → refused, no POST, no throw, marker written",
+          !threw && !res.granted && posts.length === 4 && (await markers(budget5)) === 1, `${posts.length}`);
+        process.env.DISCORD_BILLING_WEBHOOK_URL = HOOK;
+        check("…webhook configured later, refused again → no stale alert",
+          !(await ensureSignupGrant(r1u)).granted && (await quiet(), posts.length === 4), `${posts.length}`);
+      } finally {
+        globalThis.fetch = realFetch;
+        if (realHook === undefined) delete process.env.DISCORD_BILLING_WEBHOOK_URL;
+        else process.env.DISCORD_BILLING_WEBHOOK_URL = realHook;
+        await pool.query("DELETE FROM promo_audit WHERE campaign_id=$1 AND action='budget_exhausted' AND created_at >= $2", [SG, sgStart]);
+        await pool.query("UPDATE promo_campaign SET budget_micro = NULL, status='active' WHERE id=$1", [SG]);
+      }
+
+      // Config edits: capped like a guessable code; apply to the NEXT grant only.
+      const over = await updateCampaign(ADMIN, SG, { config: { amountMicro: 5_000_001, expiresDays: 14 } });
+      check("admin edit above $5 → invalid_config", !over.ok && over.error === "invalid_config");
+      const noExp = await updateCampaign(ADMIN, SG, { config: { amountMicro: 1_000_000 } });
+      check("admin edit without expiresDays → invalid_config", !noExp.ok && noExp.error === "invalid_config");
+      check("admin raises the amount to $2", (await updateCampaign(ADMIN, SG, { config: { amountMicro: 2_000_000, expiresDays: 14 } })).ok);
+      const next = await signup(`welcome-next-${run}@gmail.com`);
+      check("…the next person gets $2.00", (await ensureSignupGrant(next)).granted && (await bal(next)) === 2_000_000);
+      check("…a past grant keeps its $1.00", Number((await sgRows(r1))[0]?.amount_micro) === 1_000_000 && (await bal(r1)) === 1_000_000);
+
+      await pool.query("UPDATE promo_campaign SET config = '{}'::jsonb WHERE id=$1", [SG]);
+      const tamper = await signup(`welcome-tamper-${run}@gmail.com`);
+      check("a stored config that no longer parses → not granted, no throw",
+        !(await ensureSignupGrant(tamper)).granted && (await bal(tamper)) === 0);
+
+      // Admins never create a system singleton (the route's zod refuses first).
+      for (const kind of ["signup_grant", "studio_first_free"] as const) {
+        const made = await createCampaign(ADMIN, { name: `nope ${kind}`, kind, config: {} });
+        check(`createCampaign refuses system kind ${kind}`, !made.ok && made.error === "wrong_kind");
+      }
+    } finally {
+      await wipeTestFootprint(pool, { ids: sgIds });
+      await pool.query("DELETE FROM promo_audit WHERE campaign_id=$1 AND actor=$2", [SG, ADMIN]);
+      if (snap) {
+        await pool.query(
+          `UPDATE promo_campaign SET status=$2, config=$3::jsonb, budget_micro=$4, granted_micro=$5, starts_at=$6, ends_at=$7 WHERE id=$1`,
+          [SG, snap.status, JSON.stringify(snap.config), snap.budget_micro, snap.granted_micro, snap.starts_at, snap.ends_at]
+        );
+      } else {
+        await pool.query("DELETE FROM promo_campaign WHERE id=$1", [SG]);
+      }
+    }
+
     // ── Balance invariant for every touched user ─────────────────────────────
     console.log("\nLedger invariant");
     for (const u of ALL_USERS) {
