@@ -155,7 +155,9 @@ delete dialog (`settings/account/account-form.tsx`) shows the wallet split
 before the user confirms — `getRefundableSplit` (`lib/billing/refund-on-delete.ts`)
 over the pure policy in `lib/billing/refund-policy.ts`: purchased (Stripe) credit
 refunds to the ORIGINAL instrument, promo/bonus credit, admin comps and crypto
-top-ups don't, bounded by the floor and the window. A ticked "refund me" rides
+top-ups don't, bounded by the floor and the window. A Stripe top-up bonus the
+user already spent comes off the refund, because the refund's `charge.refunded`
+claws that bonus back in full (billing audit F7). A ticked "refund me" rides
 to the hook as the `x-char-refund-requested` header (Better Auth's body schema
 drops unknown keys), and the hook records `refundRequested` + the split on the
 tombstone and posts `account-deletion-refund-requested` through

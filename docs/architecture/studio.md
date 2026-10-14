@@ -166,8 +166,9 @@ fresh session): [`feature-prompts.md`](../archive/studio/feature-prompts.md).
      (real prompts run 2,200 median / 3,400 p95) — every grant-only first turn
      QUEUED until test:studio caught it. It moves on its own with a repin
      (~$0.10 on char-concept at the p95 estimate; the realized charge is ~$0.01).
-     `ensureStudioFreeGrant(userId)` is idempotent (one redemption per user,
-     dedupe_key = userId) and fails closed (paused/ended campaign, no
+     `ensureStudioFreeGrant(userId)` is idempotent (one redemption per person,
+     dedupe_key = the verified-email promo identity, `promo-identity.ts`, so a
+     re-created account doesn't get a second one) and fails closed (paused/ended campaign, no
      standard-tier model) — the first-run
      CTA (`StudioThread`) only shows the gradient "✦ Make {Name}'s portrait —
      free" copy when `freeFirstImage` (from `loadStudioRoom`) is true; the
