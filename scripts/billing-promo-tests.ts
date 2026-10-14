@@ -33,7 +33,10 @@ const SWEEP_USER = "promo-test-sweep";
 /** Owns the R1 promo-funded-stamp cases: they spend a grant to exhaustion, which
  *  would break FIFO_USER's own later grant assertions. */
 const STAMP_USER = "promo-test-stamp";
-const ALL_USERS = [ADMIN, RED1, RED2, ...RACERS, FIFO_USER, EXP_USER, NEG_USER, BONUS_USER, BONUS_USER2, SWEEP_USER, STAMP_USER];
+/** Cash-margin analytics: one wholly promo-funded spender, one cash spender. */
+const MARGIN_PROMO_USER = "promo-test-margin-promo";
+const MARGIN_CASH_USER = "promo-test-margin-cash";
+const ALL_USERS = [ADMIN, RED1, RED2, ...RACERS, FIFO_USER, EXP_USER, NEG_USER, BONUS_USER, BONUS_USER2, SWEEP_USER, STAMP_USER, MARGIN_PROMO_USER, MARGIN_CASH_USER];
 
 let pass = 0;
 let fail = 0;
@@ -70,7 +73,8 @@ async function main() {
     await import("../src/lib/billing/promo/promo.ts");
   const { createCampaign, updateCampaign, generateCodes, setCodeDisabled, campaignStats, listCodes, listRedemptions } =
     await import("../src/lib/billing/promo/promo-admin.ts");
-  const { getPlatformStats } = await import("../src/lib/billing/wallet-analytics.ts");
+  const { getPlatformStats, getUserBreakdown } = await import("../src/lib/billing/wallet-analytics.ts");
+  const { PROMO_FUNDED_KEY } = await import("../src/lib/billing/margin-sql.ts");
 
   const cleanup = async () => {
     await pool.query(
@@ -98,6 +102,15 @@ async function main() {
       (await pool.query<{ r: string }>("SELECT remaining_micro AS r FROM promo_redemption WHERE id=$1", [redemptionId]))
         .rows[0]?.r ?? -1
     );
+  // The promo-funded stamp on a test debit row (null = no stamp = all cash).
+  const promoFunded = async (refId: string): Promise<number | null> => {
+    const r = await pool.query<{ v: string | null }>(
+      "SELECT meta->>$2 AS v FROM wallet_ledger WHERE source='test' AND ref_id=$1",
+      [refId, PROMO_FUNDED_KEY]
+    );
+    const v = r.rows[0]?.v;
+    return v == null ? null : Number(v);
+  };
   const ledgerCount = async (refId: string) =>
     Number(
       (await pool.query<{ n: string }>("SELECT COUNT(*) AS n FROM wallet_ledger WHERE source='promo' AND ref_id=$1", [refId]))
@@ -271,6 +284,9 @@ async function main() {
     check("later grant untouched", (await remaining(laterGrant)) === 500_000);
     await debit({ userId: FIFO_USER, amountMicro: 400_000, source: "test", refId: "fifo-spend-2", cogs: NO_COGS });
     check("overflow rolls into the next grant", (await remaining(soonGrant)) === 0 && (await remaining(laterGrant)) === 300_000);
+    // The stamp = what consumePromoRemaining took = min(grant remaining, debit).
+    check("stamp: a fully promo-funded debit stamps its whole amount", (await promoFunded("fifo-spend-1")) === 300_000, String(await promoFunded("fifo-spend-1")));
+    check("stamp: a debit spanning TWO grants stamps the total taken from both", (await promoFunded("fifo-spend-2")) === 400_000, String(await promoFunded("fifo-spend-2")));
     // Debits alone preserve remaining ≤ balance (promo-first spend order)…
     const fifoBal = await bal(FIFO_USER);
     check("after debits: unexpired remaining ≤ balance", 300_000 <= Math.max(0, fifoBal), `bal=${fifoBal}`);
@@ -293,6 +309,9 @@ async function main() {
     await credit({ userId: STAMP_USER, amountMicro: 1_000_000, source: "test", refId: "stamp-topup" });
     await debit({ userId: STAMP_USER, amountMicro: 500_000, source: "test", refId: "stamp-partial", cogs: NO_COGS });
     check("a partly-cash debit consumes only up to the grant (now exhausted)", (await remaining(stampGrant)) === 0);
+    check("stamp: a partly-cash debit stamps only the promo part", (await promoFunded("stamp-partial")) === 300_000, String(await promoFunded("stamp-partial")));
+    await debit({ userId: STAMP_USER, amountMicro: 200_000, source: "test", refId: "stamp-cash", cogs: NO_COGS });
+    check("stamp: an all-cash debit carries NO stamp (absent reads as 0)", (await promoFunded("stamp-cash")) === null, String(await promoFunded("stamp-cash")));
 
     // The ordering trap: applyLedger inserts FIRST and only consumes promo
     // when the insert applied, which is what makes a replayed (source, refId)
@@ -315,6 +334,35 @@ async function main() {
       "SELECT COUNT(*) AS n FROM wallet_ledger WHERE source='test' AND ref_id='replay-1'"
     );
     check("the replay leaves exactly one ledger row", replayRows.rows[0]?.n === "1", String(replayRows.rows[0]?.n));
+    check("stamp: the replay stamps nothing new (first debit's 100000 only)", (await promoFunded("replay-1")) === 100_000, String(await promoFunded("replay-1")));
+
+    // ── Cash margin in the admin analytics (wallet-analytics) ────────────────
+    // A promo-funded turn has real provider cost and zero cash: the dashboard
+    // must show it as NEGATIVE margin, not as a healthy 3× turn.
+    console.log("\nCash margin (admin analytics)");
+    const sumDailyMargin = (p: Awaited<ReturnType<typeof getPlatformStats>>) =>
+      p.daily.reduce((a, d) => a + d.marginMicro, 0);
+    const pm0 = await getPlatformStats(0);
+    const campMargin = await makeCampaign("redemption_code", { amountMicro: 300_000, expiresDays: 30 });
+    await redeemCode(MARGIN_PROMO_USER, await makeCode(campMargin));
+    const priced = { kind: "measured", baseCostMicro: 100_000 } as const;
+    await debit({ userId: MARGIN_PROMO_USER, amountMicro: 300_000, source: "test", refId: "margin-promo", cogs: priced });
+    await credit({ userId: MARGIN_CASH_USER, amountMicro: 300_000, source: "test", refId: "margin-cash-topup" });
+    await debit({ userId: MARGIN_CASH_USER, amountMicro: 300_000, source: "test", refId: "margin-cash", cogs: priced });
+    const pm1 = await getPlatformStats(0);
+    const users = await getUserBreakdown(0);
+    const uPromo = users.find((u) => u.userId === MARGIN_PROMO_USER);
+    const uCash = users.find((u) => u.userId === MARGIN_CASH_USER);
+    check("leaderboard: promo user spent $0.30 gross", uPromo?.spentMicro === 300_000, JSON.stringify(uPromo));
+    check("leaderboard: promo user's margin is −$0.10 (cash $0 − cost $0.10)", uPromo?.marginMicro === -100_000, JSON.stringify(uPromo));
+    check("leaderboard: cash user's margin is +$0.20", uCash?.marginMicro === 200_000, JSON.stringify(uCash));
+    // Platform totals: exact deltas (a dev server debiting concurrently would
+    // perturb these — rerun on an idle dev DB).
+    check("platform: gross spent grew by both debits ($0.60)", pm1.spentMicro - pm0.spentMicro === 600_000, `Δ=${pm1.spentMicro - pm0.spentMicro}`);
+    check("platform: promo-funded grew by the promo debit only ($0.30)", pm1.promoFundedMicro - pm0.promoFundedMicro === 300_000, `Δ=${pm1.promoFundedMicro - pm0.promoFundedMicro}`);
+    check("platform: provider cost grew by $0.20", pm1.providerCostMicro - pm0.providerCostMicro === 200_000, `Δ=${pm1.providerCostMicro - pm0.providerCostMicro}`);
+    check("platform: cash margin grew by −$0.10 + $0.20 = $0.10", pm1.marginMicro - pm0.marginMicro === 100_000, `Δ=${pm1.marginMicro - pm0.marginMicro}`);
+    check("daily series: Σ margin moved by the same cash $0.10", sumDailyMargin(pm1) - sumDailyMargin(pm0) === 100_000, `Δ=${sumDailyMargin(pm1) - sumDailyMargin(pm0)}`);
 
     // ── Expiry clawback ──────────────────────────────────────────────────────
     console.log("\nExpiry clawback");
@@ -521,6 +569,21 @@ async function main() {
     check("stats: bonus clawback attributed to its campaign", statsClaw.reversedMicro === 2_000_000, `${statsClaw.reversedMicro}µ`);
     const statsNeg = await campaignStats(campNeg);
     check("stats: capped-to-zero expiry reverses nothing", statsNeg.reversedMicro === 0, `${statsNeg.reversedMicro}µ`);
+
+    // Promo-source rows (grants, expiry, clawback) never consume promo, so they
+    // never carry a funding stamp — only spend debits do.
+    const promoRows = await pool.query<{ n: string; stamped: string; reversals: string }>(
+      `SELECT COUNT(*) AS n, COUNT(*) FILTER (WHERE meta ? $2) AS stamped,
+              COUNT(*) FILTER (WHERE amount_micro < 0) AS reversals
+         FROM wallet_ledger WHERE source='promo' AND user_id = ANY($1::text[])`,
+      [ALL_USERS, PROMO_FUNDED_KEY]
+    );
+    const pr = promoRows.rows[0];
+    check(
+      "stamp: no promo-source row (grant/expiry/clawback) carries one",
+      Number(pr?.reversals) > 0 && pr?.stamped === "0",
+      JSON.stringify(pr)
+    );
 
     // Platform stats carry the promo aggregates end-to-end (deltas vs baseline).
     const p1 = await getPlatformStats(0);

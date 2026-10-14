@@ -3,9 +3,11 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   PROMO_SOURCE,
+  PROMO_FUNDED_KEY,
   costMicroSql,
   marginMicroSql,
   pricedDebitPredicateSql,
+  promoFundedMicroSql,
   promoGrantedMicroSql,
   promoReversedMicroSql,
   revenueMicroSql,
@@ -49,9 +51,18 @@ describe("fragment text (unaliased and joined forms)", () => {
     );
   });
 
-  it("emits margin as revenue − cost, composed from the same two fragments", () => {
-    expect(marginMicroSql()).toBe(`${revenueMicroSql()} - ${costMicroSql()}`);
-    expect(marginMicroSql("l.")).toBe(`${revenueMicroSql("l.")} - ${costMicroSql("l.")}`);
+  it("emits promo-funded as the stamped share over the priced subset", () => {
+    expect(PROMO_FUNDED_KEY).toBe("promoFundedMicro"); // the wire key older rows carry
+    expect(promoFundedMicroSql()).toBe(
+      `COALESCE( SUM((meta->>'promoFundedMicro')::bigint) FILTER (WHERE ${PRICED_DEBIT}), 0)`
+    );
+  });
+
+  it("emits margin as CASH margin: revenue − promo-funded − cost, from the same fragments", () => {
+    expect(marginMicroSql()).toBe(`${revenueMicroSql()} - ${promoFundedMicroSql()} - ${costMicroSql()}`);
+    expect(marginMicroSql("l.")).toBe(
+      `${revenueMicroSql("l.")} - ${promoFundedMicroSql("l.")} - ${costMicroSql("l.")}`
+    );
   });
 
   it("emits top-ups as the positive sum over the registry's provider sources", () => {
@@ -91,18 +102,22 @@ describe("the subset invariant (the bug this module fixes)", () => {
     return m[1];
   };
 
-  it("filters revenue and cost on an IDENTICAL predicate (unaliased)", () => {
+  // promo-funded is the third leg of cash margin: subtracting it over a different
+  // subset than revenue would make cash revenue negative or overstated.
+  it("filters revenue, promo-funded and cost on an IDENTICAL predicate (unaliased)", () => {
     expect(filterOf(revenueMicroSql())).toBe(filterOf(costMicroSql()));
+    expect(filterOf(promoFundedMicroSql())).toBe(filterOf(revenueMicroSql()));
     expect(filterOf(revenueMicroSql())).toBe(pricedDebitPredicateSql());
   });
 
-  it("filters revenue and cost on an IDENTICAL predicate (aliased)", () => {
+  it("filters revenue, promo-funded and cost on an IDENTICAL predicate (aliased)", () => {
     expect(filterOf(revenueMicroSql("l."))).toBe(filterOf(costMicroSql("l.")));
+    expect(filterOf(promoFundedMicroSql("l."))).toBe(filterOf(revenueMicroSql("l.")));
     expect(filterOf(revenueMicroSql("l."))).toBe(pricedDebitPredicateSql("l."));
   });
 
-  it("requires BOTH legs to be inference debits AND to carry a recorded base cost", () => {
-    for (const leg of [revenueMicroSql(), costMicroSql()]) {
+  it("requires every leg to be an inference debit AND to carry a recorded base cost", () => {
+    for (const leg of [revenueMicroSql(), costMicroSql(), promoFundedMicroSql()]) {
       expect(filterOf(leg)).toContain("kind = 'debit'");
       expect(filterOf(leg)).toContain("meta ? 'baseCostMicro'");
     }
@@ -121,8 +136,16 @@ describe("single-source drift guard", () => {
     "utf8"
   );
 
-  it("leaves no hand-written baseCostMicro arithmetic in wallet-analytics.ts", () => {
+  it("leaves no hand-written baseCostMicro / promoFundedMicro arithmetic in wallet-analytics.ts", () => {
     expect(analyticsSrc).not.toContain("meta->>'baseCostMicro')::bigint");
+    expect(analyticsSrc).not.toContain("promoFundedMicro'");
+  });
+
+  it("never hand-subtracts margin in TS — every margin comes from marginMicroSql", () => {
+    // The platform totals and breakdowns used to compute `revenue − cost` in
+    // TS from two selected legs; with a third (promo-funded) leg that copy is
+    // exactly where cash margin would silently drift back to blended.
+    expect(analyticsSrc).not.toMatch(/revenue\w*\s*-\s*\w*cost/i);
   });
 
   it("leaves no hand-written top-up source list in wallet-analytics.ts", () => {
@@ -136,15 +159,17 @@ describe("single-source drift guard", () => {
 
   it("sources every money aggregate from margin-sql.ts", () => {
     expect(analyticsSrc).toContain('from "@/lib/billing/margin-sql"');
-    // 2 × marginMicroSql (per-user leaderboard, daily series)
-    // + costMicroSql/revenueMicroSql (platform totals) + both again (breakdowns)
+    // 4 × marginMicroSql (per-user leaderboard, platform totals, daily series,
+    //   breakdowns)
+    // + promoFundedMicroSql + costMicroSql (platform totals)
+    // + revenueMicroSql + costMicroSql (breakdowns)
     // + 4 × topupsMicroSql (leaderboard select + its ORDER BY, platform totals,
     //   daily series)
     // + 3 × promo fragments (leaderboard promo, platform granted + reversed).
     const spliced = analyticsSrc.match(
-      /sql\.raw\((?:marginMicroSql|revenueMicroSql|costMicroSql|topupsMicroSql|promoGrantedMicroSql|promoReversedMicroSql)\(/g
+      /sql\.raw\((?:marginMicroSql|revenueMicroSql|costMicroSql|promoFundedMicroSql|topupsMicroSql|promoGrantedMicroSql|promoReversedMicroSql)\(/g
     );
-    expect(spliced?.length).toBe(13);
+    expect(spliced?.length).toBe(15);
   });
 
   it("leaves no hand-written promo source literal in wallet-analytics.ts", () => {

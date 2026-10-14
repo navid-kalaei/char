@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import type { StatsBreakdownRow, StatsResponse } from "@/app/api/admin/billing/stats/route";
 import { adminBillingStatsApi } from "@/lib/api-urls";
+import { PROMO_FUNDED_STAMP_SINCE } from "@/lib/billing/margin-sql";
 
 // The route's own response type — imported, not re-typed (`import type` is
 // erased, so no server code ships to the client).
@@ -33,7 +34,7 @@ function StatCard({
 }: {
   label: string;
   value: string;
-  hint?: string;
+  hint?: React.ReactNode;
   tone?: "pos" | "muted";
 }) {
   return (
@@ -252,8 +253,8 @@ export function PlatformOverview() {
         <div className="space-y-1">
           <h2 className="text-lg font-semibold">Platform overview</h2>
           <p className="text-sm text-muted-foreground">
-            Across all users. Margin = what users paid for inference minus what char
-            paid providers.
+            Across all users. Margin = what users paid for inference in cash (not
+            promo credit) minus what char paid providers.
           </p>
         </div>
         <div className="flex gap-1">
@@ -291,7 +292,13 @@ export function PlatformOverview() {
             <StatCard
               label="Spent (revenue)"
               value={usd(stats.spentUsd)}
-              hint="managed inference only — BYOK isn't billed here"
+              hint={
+                <>
+                  of which promo-funded {usd(stats.promoFundedUsd)}
+                  <br />
+                  managed inference only — BYOK isn’t billed here
+                </>
+              }
             />
             <StatCard
               label="Provider cost"
@@ -302,8 +309,8 @@ export function PlatformOverview() {
             <StatCard
               label="Margin"
               value={usd(stats.marginUsd)}
-              hint="revenue − provider cost"
-              tone="pos"
+              hint={`cash revenue (spent − promo-funded) − provider cost · debits before ${PROMO_FUNDED_STAMP_SINCE} carry no promo stamp, count as cash, and overstate margin`}
+              tone={stats.marginUsd > 0 ? "pos" : undefined}
             />
             <StatCard
               label="Outstanding credit"
@@ -314,7 +321,7 @@ export function PlatformOverview() {
             <StatCard
               label="Promo granted"
               value={usd(stats.promoGrantedUsd)}
-              hint="codes + top-up bonuses"
+              hint="codes, top-up bonuses, free grants"
             />
             <StatCard
               label="Promo reversed"

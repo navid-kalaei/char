@@ -136,6 +136,10 @@ defaults). Remaining operator config, none blocking the deploy:
   *Still open:* `/admin/analytics` (`wallet-analytics.ts`) does not read the
   marker — the dashboard still shows the blended figure, so a campaign still
   *looks* ~2× there. The data to split it now exists on every debit.
+  **2026-10-14:** the stamp (removed in the 08-17 simplification) is restored and
+  the `/admin/billing` overview now reports CASH margin (`marginMicroSql` =
+  revenue − promo-funded − cost). The sweep's `cashRatio`/`promoFraction` stay
+  removed. Debits before 2026-10-14 carry no stamp and read as cash.
 - **P5 — ~~Image COGS is recorded conditionally~~ — CLOSED 2026-08-16.**
   Was: `images/generate.ts` spread `baseCostMicro` only when
   `model.costMicroPerImage != null`, so a null field inserted a clean row that

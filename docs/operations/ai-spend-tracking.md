@@ -118,7 +118,9 @@ charged surfaces either way.
   — branded catalog price only (audit-verified).
 - Every debit that records COGS uses the `baseCostMicro` meta key from
   `margin-sql.ts` (`BASE_COST_KEY`) — that key drives margin analytics AND the
-  `negative-margin` anomaly.
+  `negative-margin` anomaly. Its sibling keys, also named once in `margin-sql.ts`:
+  `baseCostEstimated`, `chargeBasis`, and `promoFundedMicro` (`PROMO_FUNDED_KEY`,
+  the promo-funded share; `/admin/billing` subtracts it for cash margin).
 - **Recording it is no longer optional** (2026-08-16, margin-integrity-plan P3):
   `settleTurn` / `debit` / `recordSettleInputs` all take a REQUIRED `DebitCogs`
   (`billing/wallet.ts`) — `measured` / `estimated` / `none` + a reason. The seam

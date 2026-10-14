@@ -20,6 +20,7 @@ import { reqNum } from "@/db/coerce";
 import {
   costMicroSql,
   marginMicroSql,
+  promoFundedMicroSql,
   promoGrantedMicroSql,
   promoReversedMicroSql,
   revenueMicroSql,
@@ -195,7 +196,7 @@ export interface Breakdown {
   revenueMicro: number;
   /** Provider cost for this group (µUSD). */
   costMicro: number;
-  /** Margin = revenue − cost (µUSD). */
+  /** Cash margin = revenue − promo-funded − cost (µUSD; marginMicroSql). */
   marginMicro: number;
   /** Number of billed turns. */
   turns: number;
@@ -208,7 +209,7 @@ export interface PlatformStats {
   topupsMicro: number;
   /** Credit comped by admins (not real revenue), µUSD. Windowed. */
   compedMicro: number;
-  /** Promo credit granted (codes + top-up bonuses — giveaways, not revenue), µUSD. Windowed. */
+  /** Promo credit granted (codes, top-up bonuses, free grants — giveaways, not revenue), µUSD. Windowed. */
   promoGrantedMicro: number;
   /** Promo credit reversed (expiry sweeps + bonus clawbacks), µUSD. Windowed. */
   promoReversedMicro: number;
@@ -216,9 +217,12 @@ export interface PlatformStats {
   promoOutstandingMicro: number;
   /** Total spent on inference across all users (revenue), µUSD. Windowed. */
   spentMicro: number;
+  /** The promo-funded share of priced spend (giveaway, not cash), µUSD. Windowed.
+   * Rows predating the stamp read as cash (PROMO_FUNDED_KEY). */
+  promoFundedMicro: number;
   /** What char paid providers for that inference (COGS), µUSD. Windowed. */
   providerCostMicro: number;
-  /** Gross margin on inference = revenue − COGS over rows with a base cost. Windowed. */
+  /** CASH margin on inference = revenue − promo-funded − COGS over rows with a base cost. Windowed. */
   marginMicro: number;
   /** Refunds + chargebacks paid back out, µUSD. Windowed. */
   refundedMicro: number;
@@ -244,7 +248,8 @@ export interface UserSpendRow {
   promoMicro: number;
   /** Spent on inference within the window, µUSD. */
   spentMicro: number;
-  /** Margin earned on that spend within the window, µUSD. */
+  /** Cash margin earned on that spend within the window (promo-funded spend
+   * counts as zero revenue), µUSD. */
   marginMicro: number;
   /** Billed turns within the window. */
   turns: number;
@@ -318,8 +323,9 @@ export async function getPlatformStats(sinceDays = 30): Promise<PlatformStats> {
     promo_granted: string;
     promo_reversed: string;
     spent: string;
+    promo_funded: string;
     provider_cost: string;
-    revenue_with_base: string;
+    margin: string;
     refunded: string;
   }>(
     sql`SELECT
@@ -328,8 +334,9 @@ export async function getPlatformStats(sinceDays = 30): Promise<PlatformStats> {
           ${sql.raw(promoGrantedMicroSql())} AS promo_granted,
           ${sql.raw(promoReversedMicroSql())} AS promo_reversed,
           COALESCE(-SUM(amount_micro) FILTER (WHERE kind = 'debit'), 0) AS spent,
+          ${sql.raw(promoFundedMicroSql())} AS promo_funded,
           ${sql.raw(costMicroSql())} AS provider_cost,
-          ${sql.raw(revenueMicroSql())} AS revenue_with_base,
+          ${sql.raw(marginMicroSql())} AS margin,
           COALESCE(-SUM(amount_micro) FILTER (WHERE kind IN ('refund','chargeback')), 0) AS refunded
         FROM wallet_ledger WHERE TRUE${win}`
   );
@@ -357,16 +364,17 @@ export async function getPlatformStats(sinceDays = 30): Promise<PlatformStats> {
   );
 
   // Breakdowns: group inference debits by a meta key (bound as a param — it's a
-  // fixed internal key, never user input). revenue = charged, cost = base cost —
-  // both over the SAME priced-debit subset. (Before margin-sql.ts the revenue leg
+  // fixed internal key, never user input). revenue = charged (gross), cost = base
+  // cost, margin = CASH margin (marginMicroSql) — all over the SAME priced-debit subset. (Before margin-sql.ts the revenue leg
   // here summed ALL debits while the cost leg summed only priced ones, so this
   // margin was a subtraction across two subsets; the WHERE below already pins
   // kind = 'debit', so the shared predicate only adds the missing base-cost leg.)
   const breakdown = (metaKey: string) =>
-    db.execute<{ key: string; revenue: string; cost: string; turns: string }>(
+    db.execute<{ key: string; revenue: string; cost: string; margin: string; turns: string }>(
       sql`SELECT meta->>${metaKey} AS key,
             ${sql.raw(revenueMicroSql())} AS revenue,
             ${sql.raw(costMicroSql())} AS cost,
+            ${sql.raw(marginMicroSql())} AS margin,
             COUNT(*) AS turns
           FROM wallet_ledger
           WHERE kind = 'debit' AND meta ? ${metaKey}${win}
@@ -383,20 +391,14 @@ export async function getPlatformStats(sinceDays = 30): Promise<PlatformStats> {
   ]);
 
   const t = totals.rows[0];
-  const providerCostMicro = reqNum(t?.provider_cost, "provider_cost");
-  const revenueWithBase = reqNum(t?.revenue_with_base, "revenue_with_base");
-  const toBreakdown = (rows: Array<{ key: string; revenue: string; cost: string; turns: string }>): Breakdown[] =>
-    rows.map((r) => {
-      const revenueMicro = Number(r.revenue);
-      const costMicro = Number(r.cost);
-      return {
-        key: r.key,
-        revenueMicro,
-        costMicro,
-        marginMicro: revenueMicro - costMicro,
-        turns: Number(r.turns),
-      };
-    });
+  const toBreakdown = (rows: Array<{ key: string; revenue: string; cost: string; margin: string; turns: string }>): Breakdown[] =>
+    rows.map((r) => ({
+      key: r.key,
+      revenueMicro: Number(r.revenue),
+      costMicro: Number(r.cost),
+      marginMicro: Number(r.margin),
+      turns: Number(r.turns),
+    }));
 
   return {
     sinceDays,
@@ -406,8 +408,9 @@ export async function getPlatformStats(sinceDays = 30): Promise<PlatformStats> {
     promoReversedMicro: reqNum(t?.promo_reversed, "promo_reversed"),
     promoOutstandingMicro: reqNum(promoOutstanding.rows[0]?.outstanding, "outstanding"),
     spentMicro: reqNum(t?.spent, "spent"),
-    providerCostMicro,
-    marginMicro: revenueWithBase - providerCostMicro,
+    promoFundedMicro: reqNum(t?.promo_funded, "promo_funded"),
+    providerCostMicro: reqNum(t?.provider_cost, "provider_cost"),
+    marginMicro: reqNum(t?.margin, "margin"),
     refundedMicro: reqNum(t?.refunded, "refunded"),
     liabilityMicro: reqNum(liability.rows[0]?.liability, "liability"),
     fundedWallets: reqNum(liability.rows[0]?.funded, "funded"),
