@@ -34,6 +34,18 @@ export type LedgerAlias = "" | "l.";
  * these aggregates filter on — one literal, no drift. */
 export const BASE_COST_KEY = "baseCostMicro";
 
+/** The meta key holding the promo-funded portion (µUSD) of a debit — how much of
+ * what the wallet was charged came from a giveaway grant rather than cash.
+ * Stamped by applyLedger (wallet.ts) from consumePromoRemaining's return value,
+ * by a same-transaction UPDATE of the row just inserted; absent = 0 = all cash.
+ * Rows from before PROMO_FUNDED_STAMP_SINCE carry no stamp (it ran only
+ * 2026-08-16→17, was removed, then restored) and so read as cash — a historic
+ * overstatement of cash revenue. ONE literal so the writer and the aggregates
+ * cannot drift. */
+export const PROMO_FUNDED_KEY = "promoFundedMicro";
+/** The day the stamp was restored — the admin dashboard's caveat names it. */
+export const PROMO_FUNDED_STAMP_SINCE = "2026-10-14";
+
 /** The meta key marking that `baseCostMicro` is a substring-table ESTIMATE
  * rather than a provider-reported/operator-declared figure. Written in exactly
  * ONE place (`DebitCogs` → `cogsMeta` in ./wallet) and read here-adjacent by the
@@ -83,9 +95,19 @@ export function costMicroSql(alias: LedgerAlias = ""): string {
   return `COALESCE( SUM((${alias}meta->>'${BASE_COST_KEY}')::bigint) FILTER (WHERE ${pricedDebitPredicateSql(alias)}), 0)`;
 }
 
-/** Gross margin = revenue − cost, over the SAME priced-debit subset (µUSD). */
+/** Promo-funded revenue over the priced-debit subset (µUSD, positive) — the
+ * giveaway share of what the revenue leg counts. Same predicate as revenue and
+ * cost, so `revenue − this` is cash revenue over the SAME rows. */
+export function promoFundedMicroSql(alias: LedgerAlias = ""): string {
+  return `COALESCE( SUM((${alias}meta->>'${PROMO_FUNDED_KEY}')::bigint) FILTER (WHERE ${pricedDebitPredicateSql(alias)}), 0)`;
+}
+
+/** CASH margin = (revenue − promo-funded) − cost, over the SAME priced-debit
+ * subset (µUSD). A promo-funded turn has real provider cost and zero cash, so it
+ * shows as negative margin. Dashboards only (wallet-analytics); the realized-
+ * margin sweep compares charge vs cost per row and stays on the blended legs. */
 export function marginMicroSql(alias: LedgerAlias = ""): string {
-  return `${revenueMicroSql(alias)} - ${costMicroSql(alias)}`;
+  return `${revenueMicroSql(alias)} - ${promoFundedMicroSql(alias)} - ${costMicroSql(alias)}`;
 }
 
 /** The provider-source tuple, e.g. `('stripe')` — derived from the ONE registry.

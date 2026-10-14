@@ -38,6 +38,7 @@ import { debitCategory } from "@/lib/billing/spend-categories";
 import {
   BASE_COST_ESTIMATED_KEY,
   BASE_COST_KEY,
+  PROMO_FUNDED_KEY,
   PROMO_SOURCE,
 } from "@/lib/billing/margin-sql";
 import type { PaymentProviderId } from "@/lib/billing/payment-providers";
@@ -275,9 +276,21 @@ async function applyLedger(
   // ORDERING is load-bearing and must not be "tidied": the insert runs FIRST
   // and this only runs when it actually applied, which is what makes promo
   // consumption idempotent — a replayed (source, refId) debit returns above and
-  // never re-consumes a grant.
+  // never re-consumes a grant. So the funding split is stamped onto the row
+  // just inserted, by id, in this same transaction — never computed up front
+  // and passed in via opts.meta (that would double-consume on every replay).
   if (kind === LEDGER_KIND.DEBIT && opts.source !== PROMO_SOURCE) {
-    await consumePromoRemaining(tx, userId, -amountMicro);
+    const promoFundedMicro = await consumePromoRemaining(tx, userId, -amountMicro);
+    const rowId = inserted[0]?.id;
+    // ponytail: skipped when 0 — absent and 0 read identically (COALESCE), and
+    // the common all-cash debit stays one write.
+    if (promoFundedMicro > 0 && rowId) {
+      await tx.execute(
+        sql`UPDATE wallet_ledger
+               SET meta = COALESCE(meta, '{}'::jsonb) || jsonb_build_object(${PROMO_FUNDED_KEY}::text, ${promoFundedMicro}::bigint)
+             WHERE id = ${rowId}`
+      );
+    }
   }
   // Money-anomaly alert: a balance-reducing event that left the wallet in the RED
   // (crossed into negative, or pushed an already-negative wallet deeper). The
