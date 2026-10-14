@@ -26,14 +26,17 @@ export interface StatsResponse {
   sinceDays: number;
   topupsUsd: number;
   compedUsd: number;
-  /** Promo credit granted in the window (codes + top-up bonuses). */
+  /** Promo credit granted in the window (codes, top-up bonuses, free grants). */
   promoGrantedUsd: number;
   /** Promo credit reversed in the window (expiry sweeps + clawbacks). */
   promoReversedUsd: number;
   /** Unspent, unexpired promo credit outstanding (point-in-time liability). */
   promoOutstandingUsd: number;
   spentUsd: number;
+  /** The promo-funded share of priced spend (giveaway, not cash). */
+  promoFundedUsd: number;
   providerCostUsd: number;
+  /** CASH margin: revenue − promo-funded − provider cost. */
   marginUsd: number;
   refundedUsd: number;
   liabilityUsd: number;
@@ -86,6 +89,7 @@ export const GET = withAdmin(async (req, _ctx, _userId) => {
     promoReversedUsd: usd(s.promoReversedMicro),
     promoOutstandingUsd: usd(s.promoOutstandingMicro),
     spentUsd: usd(s.spentMicro),
+    promoFundedUsd: usd(s.promoFundedMicro),
     providerCostUsd: usd(s.providerCostMicro),
     marginUsd: usd(s.marginMicro),
     refundedUsd: usd(s.refundedMicro),
