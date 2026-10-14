@@ -262,7 +262,7 @@ The studio sheet steers users to $5, $12 and $30 (`src/components/studio/top-up-
 
 Promo credit is consumed first on every debit (`consumePromoRemaining`, `wallet.ts:203`). `splitRefund` (`refund-policy.ts:64`) treats only the unspent promo remainder as promo, so top up $20, earn a $4 bonus, spend $4, delete with refund: refundable = $20. The platform keeps the Stripe fee and ate the $4 of inference. After the manual refund, the `charge.refunded` webhook claws the bonus back from the surviving wallet, leaving a ghost at −$4 that is never recovered. The studio grant and any first-top-up bonus key on `userId`, so a deleted and re-created account earns them again. Bounded by bonus size and campaign budgets. Fix: net consumed bonus out of the refundable amount, and key one-per-person promos on a durable identity.
 
-**Done (Part A) 2026-10-13** (branch `fix/f7-refund-bonus`; not yet merged or deployed).
+**Done (Part A) 2026-10-13** (merged to `main` from `fix/f7-refund-bonus`; not yet deployed).
 - **New input.** `splitRefund` stays pure and takes one new input, `bonusConsumedMicro`. It is the part of the user's Stripe top-up bonuses that a refund's claw-back would take beyond what is still in the wallet: the bonus already spent.
 - **Where it's read.** `getRefundableSplit` gets it from one new reader, `bonusClawExposureMicro` in `wallet.ts`. Per bonus that `charge.refunded` can find (the grant ledger row's `provider='stripe'` and `providerTxRef`, the same predicate as `bonusRedemptionsForProviderTx`) and hasn't clawed yet, it sums `grant − remaining − expired`.
 - **Where it applies.** It comes off the refund itself, after the Stripe cap: `refundable = min(purchased − bonusUsed, window cap)`. The worked example refunds $16. $20 + $4 with $10 spent refunds $10. Applying it only to the cap would still have refunded $14 there and left −$4.
@@ -297,7 +297,7 @@ The new reader was EXPLAINed: `(user_id, expires_at)` on a 200k-row `promo_redem
 - The netting counts every unclawed Stripe bonus, even one on a charge the operator then doesn't refund. That errs toward the platform by at most that bonus (a `ponytail:` comment in `refund-policy.ts`).
 - An operator who refunds more than the tombstone's figure can still push the wallet negative.
 
-**Done (Part B) 2026-10-13** (same branch; not yet merged or deployed). Promo codes, the studio free-first grant and first-top-up bonuses (`everyTopup: false`) are now once per PERSON, not per account.
+**Done (Part B) 2026-10-13** (same branch, merged to `main`; not yet deployed). Promo codes, the studio free-first grant and first-top-up bonuses (`everyTopup: false`) are now once per PERSON, not per account.
 - **The key.** One module, `src/lib/billing/promo/promo-identity.ts`, keys them on `email:<HMAC-SHA256>` of the normalized verified email. Normalization lowercases and trims, strips `+tag` on every domain, and for Gmail drops dots and folds `googlemail.com` into `gmail.com`. The HMAC key is derived by HKDF from `BETTER_AUTH_SECRET`, so there is no new env var or secret.
 - **Where it lives.** The key is stored in `promo_redemption.dedupe_key`, so the existing `(campaign_id, dedupe_key)` unique index enforces it. That table is on the erasure "survives" list, so the key outlives account deletion with no schema change and no new destructive door. The legal hold isn't touched.
 - **Legacy rows.** Rows keyed on the userId before this change still block the same account: the redeem transaction and the studio lookup check both keys. A studio grant found under another account reads as not eligible, never as this account's credit.
@@ -352,7 +352,7 @@ These paths were traced end to end and behave as the docs claim. They do not nee
 | BYOK | a BYOK task binding skips reserve and settle entirely; a BYOK chat turn writes a usage row and no ledger row | `task-executor.ts:390-451, 684-759` |
 | Guests | all `/api/chats/*`, `/api/studio/*`, `/api/images`, memory and task routes are `withUser`; the guest studio composer only pushes to `/login`; chat creation seeds the card greeting without inference | `proxy.ts:23-46`; `guest-studio.tsx:63` |
 | Images | one render seam (`renderImage` called only from `generate.ts:571` and the admin playground); full price reserved before the provider call; any failure or refusal releases it; no automatic provider failover, so one debit covers one provider job; img2img is priced the same as txt2img and costs less on Runpod | `generate.ts:424-439`; `deliver.ts:217, 252-268, 373`; `dispatch.ts:170-181` |
-| Studio | turn gated on the image price, `studio_turn` held and settled through `runTask`, each image its own reserve; parked turns re-check balance and re-reserve at render time; the free grant is one per `userId` under a campaign kill switch | `turns.ts:502-509, 712, 740-747`; `queue.ts:170-174`; `studio-free-grant.ts:100-152` |
+| Studio | turn gated on the image price, `studio_turn` held and settled through `runTask`, each image its own reserve; parked turns re-check balance and re-reserve at render time; the free grant is one per person (verified-email identity since F7) under a campaign kill switch | `turns.ts:502-509, 712, 740-747`; `queue.ts:170-174`; `studio-free-grant.ts:100-152` |
 | Creator | deal reserves per card from the rendered prompt and settles only after the card is persisted; auto-build checks cap times (card hold + $0.12) and each build reserves its own $0.12 before any provider call; import, remix and publish charge the user nothing | `creator-deal.ts:813-848, 916-930`; `creator-build.ts:1399-1401, 1751-1760` |
 | Screens on the platform key | `image_screen`, `publish_screen`, `card_screen` resolve the platform credential and are `cogsClass: platform`; card import no longer runs on the user's key | `tasks.ts`; `card-moderation.ts:16-18, 194-211` |
 | Free things that cost nothing | embeddings are a local ONNX model (`embedder.ts`); OG images are `next/og` with no model call; the nightly host-health, cost-auto, realized-margin and platform-COGS sweeps read tables and free OpenRouter metadata, no paid probes; the catalog health probe is one `max_tokens: 1` call per backend per 24 hours; CSAM hashing (PhotoDNA) and Cloudflare purge are free | `instrumentation-node.ts:428-553`; `char-health.ts:74` |
@@ -401,7 +401,7 @@ At 1,000 paying users the host needs resizing (the next Hetzner tier is cpx41 at
 
 ### Liabilities, not costs
 
-Prepaid balances are money owed to users, not revenue, until debited. Promo credit is platform-funded and shows as revenue in the margin sweep when spent (the debit row carries a `promoFunded` stamp, but the admin analytics page does not yet subtract it).
+Prepaid balances are money owed to users, not revenue, until debited. Promo credit is platform-funded and shows as revenue in the margin sweep and the admin analytics when spent. Nothing tells the two apart per debit: the `promoFunded` stamp and the sweep's `promoFraction` were removed in the 2026-08-17 simplification (`billing-open-gaps.md` header), and `consumePromoRemaining` computes the promo share of each debit but `applyLedger` discards it. Platform-level promo granted and reversed totals are still reported (`wallet-analytics.ts`).
 
 ## Profit model and scenarios
 
@@ -421,7 +421,7 @@ What moves this number:
 - Images on Runpod rows at sparse traffic: each render loses about $0.10 net, so 1,000 such images a month erase $100 of contribution. Venice images contribute $0.017 each (58%), in line with the rest.
 - A USD payout account on the Stripe side, or a higher minimum pack, moves the fee line by 2 to 4 cents per dollar.
 - Crypto top-ups via NOWPayments carry no card fee but a $15 minimum; the service fee is on the merchant side.
-- Promo grants and the studio free image are spent at full provider cost with zero revenue; the realized margin sweep counts them as revenue, so watch `promoFraction` on its reports.
+- Promo grants and the studio free image are spent at full provider cost with zero revenue; the realized margin sweep counts them as revenue and no longer reports a promo share, so compare against the platform promo granted and reversed totals until the per-debit split is restored.
 
 ### Break-even and scenarios
 
@@ -485,7 +485,7 @@ What pushes it higher is the work this audit already recommends: fix the Runpod 
 Before the managed key goes into production:
 
 - [x] Zero or delete the seven positive prod wallets minted by test-mode events, and clean the 37 ghost negative wallets of deleted users (F4). Done 2026-10-14: all 44 belonged to deleted users (none of the 49 prod wallets has a live user); each zeroed with an `adjustment` ledger row (`source='admin'`, previous balance in `meta`), ledger now nets to $0. Pre-change dump: `/root/wallet-backup-20261014-020140.sql` on the prod host.
-- [ ] Reject Stripe webhook events whose `livemode` disagrees with the key mode, in `src/lib/billing/stripe.ts` (F4). **Deferred 2026-10-13:** can't be tested end to end until the real (live) Stripe account is in use. Do it when live Stripe is set up, and before the managed key goes into prod.
+- [ ] Reject Stripe webhook events whose `livemode` disagrees with the key mode, in `src/lib/billing/stripe.ts` (F4). **Deferred 2026-10-13:** can't be tested end to end until the real (live) Stripe account is in use. Do it when live Stripe is set up, and before the managed key goes into prod. Only the live-key path needs live Stripe: the reject path (an event whose `livemode` disagrees with an `sk_test` key) can be tested now with the self-signed events `scripts/billing-tests.mjs` already sends.
 - [x] Disable the two Runpod image rows in both encrypted image catalogs until traffic is dense, or reprice them above $0.03 with `costMicroPerImage` taken from the Runpod bill (F1). Done 2026-10-13, both catalogs; not yet deployed.
 - [x] Fold the $0.0026 screen into every image row's `costMicroPerImage`, or downscale the image sent to the screen (F2). Done 2026-10-14 — priced in DYNAMICALLY (`screen-price.ts`, no catalog number) rather than typed into the rows; see F2.
 - [x] Seed a resumed build's running cost from the reserve anchor, and sum failed and timed-out attempts when the provider reports a cost (F3). Done 2026-10-13: resume seeds from `readSettleAnchorCogs`; failed attempts summed when the provider priced them; timeouts stay unbilled (no figure exists); see F3.
@@ -496,11 +496,16 @@ Before announcing payments:
 
 - [ ] Confirm the Stripe fee schedule on the Canadian account and attach a USD payout account if USD settlement avoids the conversion fee (F6).
 - [ ] Tick the Stripe Radar rules and consider 3-D Secure on first top-ups; the current exposure is $500 per checkout, 10 per hour (`billing-open-gaps.md` B1, B3).
-- [x] Net consumed bonus out of the deletion refund and key one-per-person promos on a durable identity (F7). Done 2026-10-13 on `fix/f7-refund-bonus`, not yet merged: the refund nets the spent Stripe bonus so the claw-back ends at $0, and codes, the studio grant and first-top-up bonuses key on a keyed hash of the verified email; see F7.
+- [x] Net consumed bonus out of the deletion refund and key one-per-person promos on a durable identity (F7). Done 2026-10-13 (merged to `main`, not yet deployed): the refund nets the spent Stripe bonus so the claw-back ends at $0, and codes, the studio grant and first-top-up bonuses key on a keyed hash of the verified email; see F7.
 - [ ] Verify the Discord billing webhook delivers in prod with the deployment §7 alert burst.
+- [ ] Release a failed swept portrait's share of the build charge instead of keeping it behind one free retry (F9, `creator-build.ts`).
+- [ ] Stop billing the summariser's empty-but-not-refused primary attempt when it escalates to the fallback (F9, `chat-summarisation.ts`).
+- [ ] Admit a queued studio turn on the `studio_turn` hold plus the image price, not the image price alone, so a user with a few cents isn't parked for 24 hours (F9, `queue.ts`; the live turn gate in `turns.ts` has the same shape).
+- [ ] Separate promo-funded spend from cash revenue: stamp each debit with the promo share `consumePromoRemaining` already returns (`applyLedger` discards it today), then subtract it on the admin analytics page and report it in the realized-margin sweep (Liabilities, not costs).
 
 After the first month of real traffic:
 
 - [ ] Re-measure Runpod cost per image from the bill divided by delivered renders, per `image-model-pricing.md` §Runpod, and decide whether the rows can return — or, if Runpod stays retired, delete the `char-vol` volume ($5.60 per month) and the `char-images` endpoint.
-- [ ] Read the realized-margin sweep's `promoFraction` and the ledger by `spend_category`; replace every assumption in the profit model with ledger numbers.
+- [ ] Read the realized-margin sweep, the platform promo granted and reversed totals, and the ledger by `spend_category`; replace every assumption in the profit model with ledger numbers.
+- [ ] Optional: send the image screen a downscaled render (a 512-px thumbnail cuts its vision tokens roughly 4×), after a measured pass shows the classifier's verdicts don't change (F2).
 - [ ] Update `docs/operations/platform-cost-breakdown.md`: one host, the Runpod volume, the measured screen cost, the Stripe account facts.
