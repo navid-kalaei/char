@@ -673,3 +673,10 @@ export function adminPromoCodesApi(id: string): string {
 export function adminPromoRedemptionsApi(id: string): string {
   return `${adminPromoCampaignApi(id)}/redemptions`;
 }
+
+// ── achievements ─────────────────────────────────────────────────────────────
+
+/** The signed-in user's unlocked achievements (docs/features/celebrations.md). */
+export const ACHIEVEMENTS_API = "/api/achievements";
+/** POST `{ keys }` once the client has celebrated them. */
+export const ACHIEVEMENTS_SEEN_API = "/api/achievements/seen";
