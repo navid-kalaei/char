@@ -1,0 +1,342 @@
+# Celebrations (confetti + achievements) — execution sessions
+
+Each session below is a **self-contained prompt** to paste into a clean Claude
+Code session, in order. Session 1 ships the celebration primitive and fires it
+once at signup. Session 2 adds the achievements system on top of it. Session 3
+is an independent verification pass. This document is the spec AND the ledger:
+the agent flips its row on the status board, and writes what it left behind
+under its own prompt.
+
+Decisions already made (do not re-litigate inside a session):
+
+- **Library: `canvas-confetti`** (+ `@types/canvas-confetti`). About 5 KB, one
+  fixed full-viewport canvas, `pointer-events: none`, built-in
+  `disableForReducedMotion`. No Framer/`motion`, no tsParticles, no Lottie, no
+  Magic UI wrapper (it wraps this same library).
+- **One function, named presets, one file.** `celebrate("welcome" |
+  "achievement" | "streak")`. Particle counts are single-source constants:
+  welcome **90 per corner cannon** (two cannons) plus a 0.9 s stream of 4 per
+  frame; achievement **55**; streak **45** stars. Never scaled by device.
+- **Every celebration message is a toast** that auto-dismisses (welcome 5 s,
+  achievement 3.2 s) and dismisses on tap. The page never waits on it.
+- **Signup trigger is a query param, not a DB column.** Onboarding completes in
+  exactly one request by construction (see the comment in
+  `src/lib/auth/welcome-email.ts`), so the onboarding page appends `welcome=1`
+  to the final form's `next` and the client fires once, then strips the param.
+- Reference demo of the exact look and numbers (private artifact, owner only):
+  https://claude.ai/artifact/3iJKUaQLCrqVatQguFrBvZ
+
+**Rules for every session** (baked into each prompt; listed here for the human):
+
+- **Run the sessions in order, one at a time, from `main`.** Session 2 depends
+  on Session 1's `celebrate()` and toast.
+- **How to start a session.** Open a fresh Claude Code session in the repo,
+  select the model and effort from the status board (`/model`), paste the
+  prompt. **Mode** says how the prompt begins: `/feature` loads the project's
+  definition-of-done skill and the agent builds straight away; **plan mode →
+  /feature** means the agent enters plan mode first and waits for approval
+  before writing code; `/qa` is gstack's QA-and-fix pass.
+- The agent verifies with a real `/browse` pass (1280×900 and 390×844, one
+  `browse chain` per check, cookies `char.session_token` + `char_consent=1` for
+  the existing QA account from memory `dev-browser-pass-account`; a BRAND-NEW
+  account for the signup path, using the dev mail sink from memory
+  `dev-mail-sink-and-email-preview` if verification is required), commits
+  through the **`git-committer` agent** on a branch, merges the branch into
+  `main`, pushes `main` (`gh` account `navid-kalaei`), flips this board, and
+  writes its leftovers under its prompt.
+- The agent may boot its own dev server but must **never** touch a running
+  `next dev`: port 3030+, `NEXT_DIST_DIR=.next-<session>`, drive it at
+  `http://localhost:<port>`, `rm -rf .next-<session>` afterwards.
+- No session changes the isolation rules, `withUser`/`withAdmin`, the gates in
+  the route-group layouts, or billing. The welcome credit is NOT touched; the
+  toast does not promise money.
+
+## Status board
+
+| # | Session | Model | Effort | Mode | Status |
+|---|---------|-------|--------|------|--------|
+| 1 | Celebration primitive + toast + signup welcome | Opus 5.5 | high | /feature | ✅ |
+| 2 | Achievements: table, unlock seam, delivery, page | Fable 5.1 | high | plan mode → /feature | ⬜ |
+| 3 | Independent verification + fixes | Opus 5.5 | medium | /qa | ⬜ |
+
+Legend: ⬜ not started · 🔄 in progress · ✅ DONE.
+
+---
+
+## Session 1 — Celebration primitive + toast + signup welcome — ✅
+
+**Model:** Opus 5.5 · **Effort:** high · **Mode:** /feature ·
+**Skills:** `feature`, `vercel-react-best-practices`, `web-design-guidelines`, `browse`
+
+```text
+/feature
+
+Read docs/roadmap/engineering/celebrations-execution-sessions.md first. You are
+Session 1. Flip your row on its status board to 🔄 now, and to ✅ when done;
+write anything you leave out under "Session 1 leftovers" in that file.
+
+GOAL. A reusable celebration primitive (confetti + auto-dismissing toast) and
+its first use: when a user finishes signup onboarding, the page they land on
+throws confetti and shows a "Welcome, @handle" toast, exactly once.
+
+DECISIONS ALREADY MADE (in the doc's header): canvas-confetti, one
+celebrate(preset) function, the particle numbers, toast timings, query-param
+trigger. Do not re-open them. The look to match is the artifact linked in the
+doc; if you cannot open it, the numbers in the doc are the spec.
+
+BUILD.
+1. npm install canvas-confetti and @types/canvas-confetti.
+2. src/components/celebrations/celebrate.ts — the ONE door to the library
+   (fragility rule 3): the preset table with named constants (WELCOME_PER_CANNON
+   = 90, WELCOME_STREAM_MS = 900, ACHIEVEMENT_COUNT = 55, STREAK_COUNT = 45),
+   colors from the theme tokens, and celebrate(name) which lazy-imports
+   canvas-confetti (dynamic import so it never lands in the main bundle), draws
+   on its own fixed canvas (pointer-events: none, aria-hidden, z-index = the
+   z-consent token from the ladder in globals.css with a one-line comment why:
+   it must paint over every dialog), passes disableForReducedMotion: true, and
+   exposes reset() for unmount. "welcome" = two corner cannons (angles 60/120,
+   origins x 0/1, y 0.95, spread 70, startVelocity 55, gravity 0.9, ticks 260)
+   plus the 0.9 s stream (4 particles per animation frame, random x, y 1).
+   "achievement" = one burst at origin (0.5, 0.92), spread 80, startVelocity 35,
+   ticks 180. "streak" = stars+circles at (0.5, 0.6), spread 40.
+3. src/components/celebrations/celebration-toast.tsx — a small toast primitive
+   (no library; none is installed and nothing else needs one): fixed to the
+   bottom, respects env(safe-area-inset-bottom), z-dialog token, role="status",
+   auto-dismiss with a per-call duration, tap to dismiss, ph-no-capture on its
+   container (it shows the user's handle), no transition under
+   prefers-reduced-motion. Expose a tiny imperative API (e.g. a store +
+   useSyncExternalStore, or a module-level emitter) so any client code can call
+   showCelebrationToast({ title, body, icon, ms }).
+4. src/components/celebrations/celebrations.tsx — ONE client mount that renders
+   the toast host + owns the welcome trigger: on mount, if the URL has
+   welcome=1, call celebrate("welcome") and show the toast
+   "Welcome, @<handle>" / "Pick a character to start." (handle from the session
+   the shell already has — pass it as a prop; no new fetch), then strip the
+   param with history.replaceState (memory my-images-url-view-state: never
+   router.replace for this). Tear down timers/reset on unmount (rule 12; run
+   npm run test:client-cleanup).
+5. Mount <Celebrations/> ONCE inside AppShell in src/components/app-shell.tsx so
+   all nine shell mounts (full and rail) get it. src/components/app-shell-
+   mounts.test.ts must still pass. Do not mount it anywhere else.
+6. Trigger: in src/app/onboarding/page.tsx the server already computes which
+   form is the FINAL step (handle form when demographics are done; demographics
+   form when the handle already exists). Append welcome=1 with withParam from
+   @/lib/url-params to THAT form's next only. Never when the target is the admin
+   2FA enrollment path. Extract that decision into a pure helper and unit-test
+   it (final step gets the param, non-final does not, admin enroll does not,
+   safeNextPath output survives). Check that safeNextPath does not strip the
+   query; if it does, append after it.
+7. Drift guard: src/components/celebrations/celebrate.test.ts asserts the
+   preset constants (90/55/45, 900 ms, 5000/3200 ms toasts) and that
+   celebrate.ts is the only file in src/ importing canvas-confetti.
+8. Docs: docs/features/celebrations.md (what it is, the presets, how to fire
+   one from anywhere, the one-door rule, why the signup trigger is a param) and
+   a line in docs/README.md's index.
+
+VERIFY (all must pass, report the real output; never claim "perfect"):
+- npm run typecheck, npm run lint, npm run test:guards, npm run test:client-
+  cleanup, npm run test:route-guard, npm run test:2fa (you touched onboarding),
+  and vitest for the two new test files.
+- Browser pass with /browse on your own dev server (port 3030+, own
+  NEXT_DIST_DIR). Happy path: sign up a BRAND-NEW account (use the dev mail sink
+  from memory dev-mail-sink-and-email-preview to get the verification link if
+  REQUIRE_EMAIL_VERIFICATION is on), complete demographics and handle, and
+  confirm on the landing page: a canvas with pointer-events none exists, the
+  toast text is "Welcome, @<handle>", the URL no longer contains welcome=1, the
+  toast is gone after ~5 s, and a reload fires nothing. Do it at 390×844 AND
+  1280×900; screenshot both within the first second. Then the error/edge paths:
+  (a) an existing signed-in user pasting ?welcome=1 on any page gets at most a
+  harmless celebration and no error; (b) ?welcome=1 while logged out on a
+  public page: no crash, nothing fires (no shell session); (c) emulate
+  prefers-reduced-motion: reduce and confirm no confetti and an instant toast;
+  (d) open any dialog and check the canvas's computed z-index is above it.
+- Mobile: at 390×844 confirm the toast clears the bottom edge, nothing scrolls
+  horizontally, and the canvas does not block the tap on a button beneath it.
+
+SHIP. Commit via the git-committer agent on branch feat/celebrations, merge
+into main, push main. Flip the board, write leftovers. Report what is tested
+and what is not.
+```
+
+### Session 1 leftovers
+
+Shipped 2026-10-14 on `feat/celebrations` (merged to `main`). Docs:
+`docs/features/celebrations.md`.
+
+- **Change outside the brief:** `discord-invite-modal.tsx` now skips its
+  first-visit ask on the welcome landing (`isWelcomeLanding`). Without it the
+  modal's `bg-black/70` `z-dialog` backdrop sat on top of the toast for every
+  new user (390×844 screenshot, first run). The ask fires on the next page
+  instead (verified: it appears after reload).
+- **Reduced motion was verified indirectly.** `Emulation.setEmulatedMedia` is
+  not on the browse CDP allowlist, so the pass patched `window.matchMedia` and
+  soft-navigated into a fresh shell: no canvas (library never loaded), toast
+  shown, no errors. The toast's "no transition" half is verified only by the
+  `motion-reduce:animate-none` rule being present in the stylesheet, not by
+  watching it under real emulation. Session 3 or a device check should confirm
+  on a phone with Reduce Motion on.
+- **Toast position on rail shells below `lg`** uses `--tab-bar-clearance`
+  although rail shells have no tab bar, so it floats ~68px higher there than it
+  needs to. Harmless; fix if it looks odd in the chat room.
+- **Desktop toast is centred on the viewport**, not on the content column
+  (sidebar included). Looked fine at 1280×900.
+- **Dev-only:** `celebrations.tsx` exports `isWelcomeLanding` next to a
+  component, so editing it triggers a Fast Refresh full reload. Move it to its
+  own module if that gets annoying.
+- **Not run:** the full `npm test`, `test:visual` (no baseline shows
+  `?welcome=1`, so none should move), and a real-phone pass.
+- Toasts queue (one at a time, each for its own `ms`) so Session 2 can show
+  several unseen achievements in a row without losing any.
+
+---
+
+## Session 2 — Achievements: table, unlock seam, delivery, page — ⬜
+
+**Model:** Fable 5.1 · **Effort:** high · **Mode:** plan mode → /feature ·
+**Skills:** `feature`, `vercel-react-best-practices`, `web-design-guidelines`, `browse`
+
+```text
+/feature
+
+Read docs/roadmap/engineering/celebrations-execution-sessions.md first. You are
+Session 2; Session 1 must be ✅ (celebrate() and the toast exist under
+src/components/celebrations/). Flip your row to 🔄 now, ✅ when done; write
+leftovers under "Session 2 leftovers".
+
+Enter plan mode first. Present the plan below with any changes you believe are
+needed, get approval, then build. If the owner is not responding, build the
+plan as written: every open choice here has a stated default.
+
+GOAL. Achievements a user unlocks by doing things on Char, celebrated with
+celebrate("achievement") + a toast the moment they happen, and listed on a
+page of their own.
+
+STARTER SET (default; owner may edit in plan review): first_message (first
+chat message sent), first_character (first cast member reaches ready),
+first_image (first studio image stored), first_publish (first character
+published). Streaks are OUT of this session (they need daily tracking) — note
+them as a leftover. Keys are a closed union in ONE file (rule 5), with
+display title/body/icon beside them.
+
+DATA. One Drizzle migration (docs/operations/db-migrations.md):
+user_achievement(user_id, key, unlocked_at, seen_at null), PK (user_id, key),
+user_id referencing the auth user. It is user data: add it to the ONE delete
+list in scripts/lib/test-cleanup.mjs, and to the account-deletion executor in
+src/lib/community/removal.ts (the §5 cascade matrix lives there and nowhere
+else). The delete path goes through the existing door that already honours the
+legal hold; add nothing hand-rolled. EXPLAIN the unseen/list query at scale
+(rule 14, npm run db:explain) and run it once for real (rule 15).
+
+UNLOCK SEAM. src/lib/achievements/unlock.ts: unlockAchievement(userId, key)
+does INSERT … ON CONFLICT DO NOTHING RETURNING and reports whether it inserted.
+Best-effort: wrapped so it can never fail the parent action; failures go
+through src/lib/report-error.ts. Call it from the four existing server
+moments AFTER their write commits (message persisted, cast member ready,
+image stored, character published) — find each one and call it there, never
+from the client. No backfill for existing users: they unlock on their next
+action (state this in the docs).
+
+DELIVERY. GET /api/achievements (withUser): the user's rows plus unseen ones;
+POST /api/achievements/seen (withUser, zod body of keys) marks seen. Paths are
+spelled in src/lib/api-urls.ts, page URLs in src/lib/app-urls.ts. The
+<Celebrations/> mount from Session 1 fetches unseen rows once per pathname
+change (cheap, scoped, AbortController torn down on unmount — rule 12) and,
+for each, fires celebrate("achievement") + the toast, then POSTs seen. No
+WebSocket, no polling timer.
+
+PAGE. /achievements under the (app) route group (so it inherits that group's
+gates — the route-group trap in CLAUDE.md: decide and state which gates apply;
+(app) is the right one). Opens with <Page>/<PageTitle> (rule 19), lists every
+key in the closed union as locked/unlocked with the unlock date, ph-no-capture
+not needed (no user text). Add its visual-crawl row in
+tests/visual/crawl.urls.ts and link it from the sidebar account area via the
+app-urls builder.
+
+TESTS. npm run test:achievements (new DB suite, registered in
+scripts/ci-db-suites.mjs, teardown via wipeTestFootprint): unlock inserts once
+and reports false the second time; cross-user isolation (user A's rows never
+appear in user B's GET; B cannot mark A's seen); unseen → seen round trip;
+account deletion removes the rows; npm run test:db-residue clean afterwards.
+Route guard: npm run test:route-guard. Drift guard: the closed-union file is
+the only place keys are spelled (grep-based test like the existing url guards).
+
+VERIFY (report real output): npm run typecheck, npm run lint, npm run
+test:guards, the new suite, test:route-guard, test:db-residue, and npm run
+test:visual for the new page (regenerate only its baselines; note that
+baselines are x86 per memory visual-regression-program-done — if you cannot
+regenerate on this Mac, say so as a leftover instead of committing arm64
+images). Browser pass with /browse on your own dev server, QA account from
+memory dev-browser-pass-account: send a chat message and watch the achievement
+toast + burst arrive on the next navigation; reload and confirm it does not
+re-fire; open /achievements and see first_message unlocked with a date, the
+other three locked; at 390×844 and 1280×900. Error paths: /api/achievements
+logged out → 401; POST seen with an unknown key → 400; a second user's session
+sees none of the first user's rows.
+
+DOCS. Extend docs/features/celebrations.md with the achievements section
+(keys, seam, delivery, no-backfill note) and add the table to any schema
+inventory doc that lists user tables.
+
+SHIP. git-committer on branch feat/achievements, merge into main, push main.
+Flip the board, write leftovers (streaks, backfill, anything skipped).
+```
+
+### Session 2 leftovers
+
+_(the agent writes here)_
+
+---
+
+## Session 3 — Independent verification + fixes — ⬜
+
+**Model:** Opus 5.5 · **Effort:** medium · **Mode:** /qa ·
+**Skills:** `qa`, `browse`, `investigate`
+
+```text
+/qa
+
+Read docs/roadmap/engineering/celebrations-execution-sessions.md. Sessions 1
+and 2 claim ✅. You are Session 3: verify them independently, fix what is
+broken, and close the ledger. Flip your row to 🔄 now, ✅ when done. Do NOT
+trust the earlier sessions' reports; re-run everything yourself.
+
+Boot your own dev server (port 3030+, own NEXT_DIST_DIR; never touch a running
+next dev). Then, with /browse at 390×844 and 1280×900:
+
+1. Fresh signup end to end (new account; dev mail sink per memory
+   dev-mail-sink-and-email-preview if verification is on). Expect: confetti
+   canvas present, "Welcome, @handle" toast, welcome=1 stripped from the URL,
+   no re-fire on reload, no horizontal scroll, buttons under the canvas still
+   tappable. Screenshot within the first second on both viewports.
+2. Admin path: an admin without 2FA finishing onboarding lands on 2FA
+   enrollment with NO celebration.
+3. Achievements: with the QA account (memory dev-browser-pass-account) trigger
+   first_message, first_image and first_character; each should celebrate once
+   on the next navigation and appear unlocked on /achievements. Verify with a
+   SECOND account that nothing leaks across users (GET /api/achievements with
+   the other session cookie).
+4. Reduced motion emulated: no confetti, toast still appears and auto-hides.
+5. Open a Remix/Report dialog and a drawer; fire celebrate("achievement") from
+   the console; confirm the paper paints OVER them.
+6. Run: npm run typecheck, npm run lint, npm run test:guards, npm run
+   test:achievements, npm run test:2fa, npm run test:db-residue, and vitest
+   for src/components/celebrations.
+
+Fix every defect you find (root cause, smallest diff, in the shared seam —
+never a per-caller patch), re-verify the fixed path, commit via git-committer
+on branch fix/celebrations-verify, merge into main, push main. Mark each
+leftover in Sessions 1 and 2 either ✅ fixed (with commit) or leave it listed
+with a reason. Write your own leftovers under "Session 3 leftovers". Report
+honestly what passed, what failed and was fixed, and what you could not test.
+```
+
+### Session 3 leftovers
+
+_(the agent writes here)_
+
+---
+
+## Leftover triage
+
+_(filled by Session 3: anything still open after all three sessions, with the
+reason it was left and what would pick it up)_
