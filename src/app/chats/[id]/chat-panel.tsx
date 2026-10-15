@@ -44,7 +44,6 @@ import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { applyTemplating } from "@/lib/prompts/templating";
 import { cn } from "@/lib/utils";
 import { markChatImagesSeen, useChatImagesSeenAt } from "@/lib/images/unseen";
-import { recordMessageSent } from "@/lib/discord/discord-funnel";
 import { track } from "@/lib/analytics/analytics-client";
 import { recordEvent } from "@/lib/analytics/analytics-events-client";
 import { type Message, greetingFallback } from "@/lib/chat/chat-message";
@@ -821,8 +820,6 @@ export function ChatPanel({
       { role: "user", content: text },
       { role: "character", content: "" },
     ]);
-    // Engagement signal for the Discord re-ask funnel; read back on calm pages.
-    recordMessageSent();
     // message_sent fires at DISPATCH (an attempt, not success) so the failure
     // funnel is computable: a following message_send_failed for the same
     // chat_id marks the failure (success rate = message_sent − send_failed).
