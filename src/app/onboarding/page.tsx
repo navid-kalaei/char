@@ -1,7 +1,8 @@
 import { redirect } from "next/navigation";
-import { AGE_RESTRICTED_PATH, ENROLL_2FA_PATH, ONBOARDING_PATH } from "@/lib/auth/auth-paths";
+import { AGE_RESTRICTED_PATH } from "@/lib/auth/auth-paths";
 import { getSession, needsTwoFactorEnrollment } from "@/lib/auth/current-user";
-import { loginPath, returnTo } from "@/lib/auth/gate-redirects";
+import { loginPath } from "@/lib/auth/gate-redirects";
+import { onboardingStepNext } from "@/lib/auth/onboarding-next";
 import { isMinor } from "@/lib/auth/demographics";
 import { safeNextPath } from "@/lib/auth/safe-redirect";
 import { AuthShell, MutedLink } from "@/components/auth/auth-ui";
@@ -52,8 +53,9 @@ export default async function OnboardingPage(
   // Admins are required to have 2FA. Send them straight to enrollment after
   // onboarding rather than dropping them into the app where admin actions would
   // dead-end (the action would 403 and bounce them here anyway).
+  // The final step's `next` also carries `?welcome=1` (never for an admin
+  // headed to enrollment) — see onboardingStepNext.
   const adminNeedsEnroll = needsTwoFactorEnrollment(user);
-  const target = adminNeedsEnroll ? ENROLL_2FA_PATH : next;
 
   if (needsHandle && !needsDemographics) {
     return (
@@ -77,17 +79,19 @@ export default async function OnboardingPage(
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <HandleForm next={target} currentName={user.name} />
+            <HandleForm
+              next={onboardingStepNext({ step: "handle", next, needsHandle, adminNeedsEnroll })}
+              currentName={user.name}
+            />
           </CardContent>
         </Card>
       </AuthShell>
     );
   }
 
-  // Demographics step. While a handle is still owed, come BACK here rather than
-  // going to `next` — otherwise the gate at `next` bounces the user here anyway,
-  // costing a round trip (and, from a force-dynamic page, a meta-refresh).
-  const afterDemographics = needsHandle ? returnTo(ONBOARDING_PATH, next) : target;
+  // Demographics step. While a handle is still owed it comes BACK here rather
+  // than going to `next` (onboardingStepNext explains why).
+  const afterDemographics = onboardingStepNext({ step: "demographics", next, needsHandle, adminNeedsEnroll });
 
   return (
     <AuthShell>
