@@ -7,6 +7,7 @@ import { storiesNavVisible } from "@/lib/community/published-chats";
 import { AppNav } from "@/components/app-nav";
 import { AppThemeShell } from "@/components/app-theme-shell";
 import { DiscordInviteModal } from "@/components/discord-invite-modal";
+import { Celebrations } from "@/components/celebrations/celebrations";
 
 /**
  * THE app shell — `AppThemeShell` + `AppNav` (sidebar + mobile chrome) with the
@@ -83,6 +84,8 @@ export async function AppShell({
           signed-in only: the modal's funnel is a member-growth ask, and its
           first-visit trigger would pop over a visitor's very first page. */}
       {variant === "full" && !guest ? <DiscordInviteModal /> : null}
+      {/* Confetti + toasts, once per shell (docs/features/celebrations.md). */}
+      <Celebrations handle={session?.user?.handle ?? null} />
     </AppThemeShell>
   );
 }

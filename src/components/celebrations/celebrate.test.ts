@@ -1,0 +1,70 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { act, render, screen } from "@testing-library/react";
+import { createElement } from "react";
+import { describe, expect, it, vi } from "vitest";
+import {
+  ACHIEVEMENT_COUNT,
+  ACHIEVEMENT_TOAST_MS,
+  STREAK_COUNT,
+  WELCOME_PER_CANNON,
+  WELCOME_STREAM_MS,
+  WELCOME_TOAST_MS,
+} from "./celebrate";
+import { CelebrationToastHost, dismissCelebrationToast, showCelebrationToast } from "./celebration-toast";
+
+// ── Drift guard: the celebration numbers + the ONE door to canvas-confetti ───
+// The numbers are the owner-approved look (reference demo, celebrations doc);
+// a change here is a product decision, not a tweak.
+
+describe("celebration presets", () => {
+  it("keeps the approved particle counts and timings", () => {
+    expect(WELCOME_PER_CANNON).toBe(90);
+    expect(WELCOME_STREAM_MS).toBe(900);
+    expect(ACHIEVEMENT_COUNT).toBe(55);
+    expect(STREAK_COUNT).toBe(45);
+    expect(WELCOME_TOAST_MS).toBe(5000);
+    expect(ACHIEVEMENT_TOAST_MS).toBe(3200);
+  });
+});
+
+const SRC = join(__dirname, "..", "..");
+
+function walk(dir: string, out: string[] = []): string[] {
+  for (const name of readdirSync(dir)) {
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) walk(full, out);
+    else if (/\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name)) out.push(full.slice(SRC.length + 1));
+  }
+  return out;
+}
+
+describe("canvas-confetti has one door", () => {
+  it("only components/celebrations/celebrate.ts imports it", () => {
+    const importers = walk(SRC).filter((file) =>
+      /from\s+["']canvas-confetti["']|import\(\s*["']canvas-confetti["']\s*\)|require\(\s*["']canvas-confetti["']/.test(
+        readFileSync(join(SRC, file), "utf8"),
+      ),
+    );
+    expect(importers).toEqual(["components/celebrations/celebrate.ts"]);
+  });
+});
+
+describe("celebration toast queue", () => {
+  it("shows the head for its own ms, then the next; tap-dismiss advances", () => {
+    vi.useFakeTimers();
+    render(createElement(CelebrationToastHost));
+    act(() => {
+      showCelebrationToast({ title: "first", ms: 1000 });
+      showCelebrationToast({ title: "second", ms: 2000 });
+    });
+    expect(screen.getByRole("status").textContent).toContain("first");
+    act(() => vi.advanceTimersByTime(1000));
+    expect(screen.getByRole("status").textContent).toContain("second");
+    act(() => vi.advanceTimersByTime(1999));
+    expect(screen.getByRole("status").textContent).toContain("second");
+    act(() => dismissCelebrationToast());
+    expect(screen.getByRole("status").textContent).toBe("");
+    vi.useRealTimers();
+  });
+});
