@@ -78,8 +78,14 @@ achievement toasts and a Discord modal each decided alone and stacked.
   paper (at `z-dialog` a dialog portaled after it hid the message under its
   backdrop), docked above the mobile tab bar through `--tab-bar-clearance`
   (which carries `env(safe-area-inset-bottom)`), slide-in dropped under
-  `prefers-reduced-motion`. A toast with `links` is a card: a ✕ closes it, a
-  link closes it on the way out, and its timer pauses while hovered or focused.
+  `prefers-reduced-motion`. **A tap anywhere on any moment puts it away**
+  (Session 5): a plain toast is one button; a toast with `links` is a card
+  whose body tap, ✕ (the keyboard path) and links all dismiss it, and whose
+  timer pauses while focused or while the pointer MOVES over it — never on a
+  bare `mouseenter`, because the welcome appears under the pointer parked on
+  "Confirm handle" and a phone tap fires a compat `mouseenter` with no
+  `mouseleave`; both froze it. An ask's body tap dismisses it with reason
+  `"tap"` (unanswered, like walking away).
   An ask is a card with its two actions as a real anchor/button pair, 44 px
   tall, on one row when they fit and wrapped otherwise — no backdrop, no
   scroll lock, no focus trap, no Escape (it is not a dialog and never
@@ -89,7 +95,10 @@ achievement toasts and a Discord modal each decided alone and stacked.
   full and rail, signed-in and guest — has the slot. It owns two triggers:
   the welcome, and ONE `GET /api/moments` per pathname that returns the
   achievement rows AND the server-decided asks (below). Unseen achievements
-  are celebrated and stamped seen; each pending ask is queued through
+  are queued as toasts (BEFORE the asks — `showMoment` evaluates at once and
+  priority only orders the queue, so an ask queued first on a settled page
+  would take the slot and park the toast behind it, timerless) and each is
+  celebrated and stamped seen when it SHOWS; each pending ask is queued through
   `ASK_REQUESTERS` (a map keyed by `MomentKey` — `discord_ask` →
   `requestDiscordAsk()`, `discord-ask.tsx`, see
   `docs/features/discord-growth.md` §2.4) on a FULL shell only. Do not mount
@@ -179,6 +188,12 @@ Counts are never scaled by device. Toast durations: `WELCOME_TOAST_MS` = 12000 (
 (`--primary`, `--favorite`, `--remix`, `--success`, `--warning`) at fire time,
 plus white. All of these are pinned by `celebrate.test.ts`; changing one is a
 product decision.
+
+**The paper falls WITH its card, never before it:** both the welcome and the
+achievement burst are fired from the moment's `onShow`, so a hold (the consent
+gate, a focused route, a modal, a slow credit read) holds the paper too. Session
+5 saw confetti over the 18+ consent dialog and over a character sheet with no
+message in sight when the burst rode the fetch instead.
 
 **Reduced motion:** `celebrate()` returns before even downloading the library
 when `prefers-reduced-motion: reduce` matches (and passes
@@ -295,9 +310,14 @@ history for a celebration.
 - `<Moments>` (the one mount in `AppShell`) fetches the rows **once per
   pathname change** when the shell has a session handle — no timer, no
   WebSocket; the request is aborted on unmount (rule 12). For the unseen rows
-  it fires ONE `celebrate("achievement")` burst, queues one `achievement`
-  moment per row (`ACHIEVEMENT_TOAST_MS` each, key `achievement:<key>`), then
-  POSTs them seen so a reload or the next page never re-fires. A failed fetch
+  it queues one `achievement` moment per row (`ACHIEVEMENT_TOAST_MS` each,
+  key `achievement:<key>`); when the FIRST one shows it fires ONE
+  `celebrate("achievement")` burst, and each toast POSTs its own key seen as
+  it shows (`onShow`), so a reload or the next page never re-fires. **Seen
+  means shown** (Session 5): the burst and the stamp used to fire when the row
+  ARRIVED, so a toast held on a focused page — the character page the room's
+  Back lands on, or under the 18+ consent gate — burst there with no message,
+  and a reload on that page lost it for good. A failed fetch
   is silent: a celebration is never an error surface, and the next navigation
   retries.
 - Because the fetch rides the NEXT navigation, an achievement earned on a page

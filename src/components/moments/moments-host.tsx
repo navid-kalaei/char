@@ -87,18 +87,28 @@ function MomentCard({ moment }: { moment: Moment }) {
   switch (moment.kind) {
     case "ask":
       // A card, not a dialog: no backdrop, no focus trap, no Escape, no ✕ — the
-      // secondary action is the close. It stays until answered or navigated away.
+      // secondary action is the answer. A tap on the card itself puts it away
+      // unanswered (like walking away: it may return after ASK_RESHOW_DAYS);
+      // otherwise it stays until answered or navigated away.
       return (
-        <div className={cn(CARD, "items-start")}>
+        <div onClick={() => dismissMoment("tap")} className={cn(CARD, "items-start")}>
           <MomentText moment={moment} />
         </div>
       );
     case "toast":
-      // A toast with links is a card: a ✕ instead of tap-anywhere, and its timer
-      // pauses while hovered or focused (a link that vanishes mid-reach is no link).
+      // A toast with links is a card: a ✕ for the keyboard, and a tap anywhere
+      // on it dismisses (a link or the ✕ dismisses on its own first; the bubble
+      // is a no-op). Its timer pauses while focused or while the pointer MOVES
+      // over it (a link that vanishes mid-reach is no link). Not on mouseenter:
+      // the card appears under the pointer parked where "Confirm handle" was,
+      // and a tap on a phone fires a compat mouseenter with no mouseleave —
+      // both froze the welcome for good (Session 5).
       return moment.links ? (
         <div
-          onMouseEnter={pauseMoment}
+          onClick={() => dismissMoment("tap")}
+          onMouseMove={(e) => {
+            if (e.movementX || e.movementY) pauseMoment();
+          }}
           onMouseLeave={resumeMoment}
           onFocus={pauseMoment}
           onBlur={resumeMoment}

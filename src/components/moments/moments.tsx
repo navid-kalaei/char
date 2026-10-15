@@ -38,8 +38,8 @@ const LEGACY_FUNNEL_KEYS = ["char:discord-funnel:v1", "char:discord-modal:v1"];
  * shell makes ONE request, `GET /api/moments`, and gets back the user's
  * achievement rows AND the asks the server says are pending
  * (docs/features/celebrations.md §Server-owned moments). Unseen achievements
- * are celebrated — ONE burst, one queued toast each — and marked seen, so a
- * reload never re-fires. Each pending ask is queued through its requester on a
+ * are queued as toasts — ONE burst, and each marked seen, when it SHOWS — so a
+ * reload never re-fires and a held toast is never lost. Each pending ask is queued through its requester on a
  * FULL shell only (a rail surface owns its viewport); the store dedups by key,
  * and the card reports "shown" back when it actually shows. The client never
  * computes eligibility. Scoped by the session on the server; aborted on
@@ -66,7 +66,6 @@ export function Moments({ handle, variant }: { handle: string | null; variant: "
     url.searchParams.delete(WELCOME_PARAM);
     window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
     if (!handle) return;
-    celebrate("welcome");
     const links = [
       { href: "/", label: "Discover characters" },
       { href: IDEA_NEW_PATH, label: "Create your own" },
@@ -87,6 +86,11 @@ export function Moments({ handle, variant }: { handle: string | null; variant: "
           note,
           links: links.length > 0 ? links : undefined,
           ms: WELCOME_TOAST_MS,
+          // The paper falls WITH the card, never before it: the slot may hold
+          // the card (a focused landing, the consent gate, a slow credit read),
+          // and paper over an 18+ consent form or a character sheet with no
+          // message in sight is the thing a stranger remembers (Session 5).
+          onShow: () => celebrate("welcome"),
         });
       });
   }, [handle]);
@@ -97,18 +101,36 @@ export function Moments({ handle, variant }: { handle: string | null; variant: "
     apiGet(MOMENTS_API, MomentsResponseSchema, { signal: ctrl.signal })
       .then(({ achievements, asks }) => {
         if (ctrl.signal.aborted) return;
+        // Toasts are queued BEFORE the asks: `showMoment` evaluates at once,
+        // and priority only orders what is QUEUED — an ask queued first on a
+        // settled page takes the slot and the toast waits behind it, with no
+        // timer, until the user answers (seen under a slow GET, Session 5).
+        achievements
+          .filter((a) => a.seenAt === null)
+          .forEach(({ key }, i) => {
+            const { title, body, icon } = ACHIEVEMENTS[key];
+            showMoment({
+              key: `achievement:${key}`,
+              kind: "toast",
+              priority: "achievement",
+              title,
+              body,
+              icon,
+              ms: ACHIEVEMENT_TOAST_MS,
+              // Seen means SEEN: the burst and the seen stamp both fire when the
+              // toast shows, not when the row arrives. A toast held on a focused
+              // page (the character page the room's Back lands on) used to burst
+              // there with no message and be stamped seen — a reload on that
+              // page lost it for good. One burst for a batch; the store dedups
+              // by key, so the next page's GET cannot queue it twice (ponytail:
+              // a navigation inside the stamp's round trip could; not seen).
+              onShow: () => {
+                if (i === 0) celebrate("achievement");
+                void apiSend("POST", ACHIEVEMENTS_SEEN_API, { keys: [key] }).catch(() => undefined);
+              },
+            });
+          });
         if (variant === "full") for (const { key } of asks) ASK_REQUESTERS[key]();
-        const unseen = achievements.filter((a) => a.seenAt === null);
-        if (unseen.length === 0) return;
-        celebrate("achievement");
-        for (const { key } of unseen) {
-          const { title, body, icon } = ACHIEVEMENTS[key];
-          showMoment({ key: `achievement:${key}`, kind: "toast", priority: "achievement", title, body, icon, ms: ACHIEVEMENT_TOAST_MS });
-        }
-        // The toast is already queued; the stamp is what stops a re-fire on
-        // the next page. Not aborted on unmount on purpose — a navigation
-        // mid-request must not re-celebrate on arrival.
-        return apiSend("POST", ACHIEVEMENTS_SEEN_API, { keys: unseen.map((a) => a.key) });
       })
       .catch(() => {
         /* a celebration is never an error surface; the next page retries */

@@ -150,7 +150,7 @@ gone; this is a non-blocking card in the attention slot
 
 **What it is.** A bottom-docked card in the same visual family as the welcome
 card: Discord icon, title **"Your story has company"**, body **"Char's Discord
-is where people share what they're making and get help when they're stuck."**,
+is where people share what they make and help each other out."**,
 and two actions — **Join Discord** (primary, `bg-discord-brand`, an anchor that
 opens the invite in a new tab) and **No thanks** (ghost). No backdrop, no
 scroll lock, no focus trap, no Escape, no ✕, no auto-dismiss: it stays until
