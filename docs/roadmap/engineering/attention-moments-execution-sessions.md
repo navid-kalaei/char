@@ -329,7 +329,7 @@ for checks (a)–(h) and the fetch-reject error path. Left out or only partly pr
 - ✅ **Fixed by Session 2** (`dismissed_at`; Session 4: reload, navigation and a new session never showed it again). ~~**"No thanks" does not change the funnel**~~ (the old modal's dismiss didn't
   either); the show-time `markShown()` stamp is what stops a re-pop. Session 2's
   `dismissed_at` makes dismissal stick.
-- Stays (by design). Session 4 changed the neighbouring rule: a showing TOAST is now DISMISSED when the user navigates into a focused route (it used to be re-queued and the welcome came back in full after the first chat) — `fix/moments-verify`. **Priority applies to QUEUED moments; a showing one is never preempted.** The
+- Stays (by design). Session 4 changed the neighbouring rule: a showing TOAST is now DISMISSED when the user navigates into a focused route (it used to be re-queued and the welcome came back in full after the first chat) — `9552fde6b`. **Priority applies to QUEUED moments; a showing one is never preempted.** The
   welcome is queued only after its ≤ 3 s credit-note read, so an achievement
   unlocked on the same page can show first (seen in the synthetic (f) run:
   achievement → welcome → card). Impossible in the real flow (a new user has no
@@ -342,7 +342,7 @@ for checks (a)–(h) and the fetch-reject error path. Left out or only partly pr
   dismiss. The store now emits BEFORE calling `onShow`/`onDismiss` and guards
   both with try/catch, so a throwing callback can no longer leave `current` set
   with nothing rendered. Session 4: watch for it on a real device.
-- ✅ **Fixed by Session 4** — the by-construction rule is built: the slot holds while a MODAL layer is registered in `dialog-stack` (`subscribeModalOpen` → `setModalOpen`), and the mobile "+"/"More" sheets now register as modal layers; the two exact pathnames stay focused. **No dedicated account-deletion / checkout PAGE exists.** Deletion is a dialog
+- ✅ **Fixed by Session 4** (`9552fde6b` + `12863093f`) — the by-construction rule is built: the slot holds while a MODAL layer is registered in `dialog-stack` (`subscribeModalOpen` → `setModalOpen`), and the mobile "+"/"More" sheets now register as modal layers; the two exact pathnames stay focused. **No dedicated account-deletion / checkout PAGE exists.** Deletion is a dialog
   on `/settings/account`, checkout is the in-sheet top-up on `/settings/billing`;
   both exact pathnames are focused (`ACCOUNT_SETTINGS_PATH`, `BILLING_PATH`).
   The by-construction rule — "hold while a MODAL layer is registered in
@@ -354,7 +354,7 @@ for checks (a)–(h) and the fetch-reject error path. Left out or only partly pr
   captures (memory `visual-regression-program-done`). Session 4 can add a flow
   spec that lands with `?welcome=1` (welcome card) and one that clears the funnel
   keys and waits 2 s on `/chats` (Discord card), captured on CI.
-- ✅ Device-checklist row added by Session 4 (`docs/testing/device-checklist.md` iPhone §12); the device pass itself is still open. **Emulation limits (Session 4 / device checklist):** `pointer: coarse`,
+- ✅ Device-checklist row added by Session 4 (`f416ee165`, `docs/testing/device-checklist.md` iPhone §12); the device pass itself is still open. **Emulation limits (Session 4 / device checklist):** `pointer: coarse`,
   `prefers-reduced-motion` and `env(safe-area-inset-bottom)` cannot be emulated
   through browse — `--tab-bar-clearance` read `calc(68px + 0px)`; the card's
   bottom sat 80 px above the viewport edge at all three phone widths with no
@@ -808,7 +808,7 @@ Nothing from Sessions 1–3 was taken on trust; every check below was re-run.
   and no sheet (captures land before the 1.5 s settle). Not caused here, not
   fixable here: re-baselining is container-only on x86 (`test:visual:update`).
 
-**Failed and fixed (all three at the root, on `fix/moments-verify`):**
+**Failed and fixed (all three at the root, on `fix/moments-verify` — `9552fde6b` store/host/dialog-stack, `12863093f` nav sheets, `f416ee165` docs):**
 
 1. **The card painted OVER the open mobile "More" sheet** (and the "+" sheet),
    covering its rows — the audit's own "overlays never cover" principle, and the
