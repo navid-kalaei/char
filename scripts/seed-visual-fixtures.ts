@@ -1681,6 +1681,12 @@ async function backdate(ids: string[]): Promise<void> {
           WHERE ${owned}`,
     sql`UPDATE entity_view SET at = ${ms}
           WHERE viewer_hash = ANY(SELECT 'u:' || unnest(${idList}))`,
+    // Achievements: the fixture's publish unlocked `first_publish` through the
+    // real seam. `seen_at` is CONVERGENCE like read_at above — an unseen row
+    // celebrates (toast + confetti) on the FIRST page a crawl visits, which
+    // would make that capture order-dependent; stamped seen, /achievements
+    // shows the pinned date and nothing fires.
+    sql`UPDATE user_achievement SET unlocked_at = ${ms}, seen_at = ${ms} WHERE ${owned}`,
     // timestamptz halves.
     sql`UPDATE wallet SET created_at = ${at}, updated_at = ${at} WHERE ${owned}`,
     sql`UPDATE wallet_ledger SET created_at = ${at} WHERE ${owned}`,
