@@ -38,25 +38,68 @@ describe("<MomentsHost/>", () => {
     expect(screen.getByRole("status").textContent).toBe("");
   });
 
-  it("a linked toast is a card with a close button, and hover holds it", () => {
+  const linked = () =>
+    showMoment({
+      key: "w",
+      kind: "toast",
+      priority: "welcome",
+      title: "hi",
+      ms: 1000,
+      links: [{ href: "/", label: "Discover characters" }],
+    });
+
+  it("a linked toast is a card with a close button, and a MOVING pointer over it holds it", () => {
     render(<MomentsHost />);
-    act(() =>
-      showMoment({
-        key: "w",
-        kind: "toast",
-        priority: "welcome",
-        title: "hi",
-        ms: 1000,
-        links: [{ href: "/", label: "Discover characters" }],
-      }),
-    );
+    act(linked);
     const link = screen.getByRole("link", { name: "Discover characters" });
+    const card = link.closest("div") as HTMLElement;
     expect(screen.getByRole("button", { name: "Dismiss" })).toBeTruthy();
-    act(() => fireEvent.mouseEnter(link.closest("div") as HTMLElement));
+    act(() => fireEvent.mouseMove(card, { movementX: 3, movementY: 0 }));
     act(() => vi.advanceTimersByTime(5000));
     expect(screen.getByRole("status").textContent).toContain("hi");
-    act(() => fireEvent.mouseLeave(link.closest("div") as HTMLElement));
+    act(() => fireEvent.mouseLeave(card));
     act(() => vi.advanceTimersByTime(1000));
+    expect(screen.getByRole("status").textContent).toBe("");
+  });
+
+  it("a parked pointer (the card appears under it: enter + a zero-movement move) never holds the card", () => {
+    // Session 5: the welcome showed up under the pointer parked on "Confirm
+    // handle" and stayed until the mouse moved; a phone tap fired the same
+    // compat mouseenter with no mouseleave and froze it for good.
+    render(<MomentsHost />);
+    act(linked);
+    const card = screen.getByRole("link", { name: "Discover characters" }).closest("div") as HTMLElement;
+    act(() => fireEvent.mouseEnter(card));
+    act(() => fireEvent.mouseMove(card, { movementX: 0, movementY: 0 }));
+    act(() => vi.advanceTimersByTime(1000));
+    expect(screen.getByRole("status").textContent).toBe("");
+  });
+
+  it("a tap anywhere on a linked toast dismisses it", () => {
+    render(<MomentsHost />);
+    act(linked);
+    act(() => fireEvent.click(screen.getByText("hi")));
+    expect(screen.getByRole("status").textContent).toBe("");
+  });
+
+  it("a tap on an ask's body puts it away with reason 'tap', without selecting an action", () => {
+    render(<MomentsHost />);
+    const onDismiss = vi.fn();
+    const onSecondary = vi.fn();
+    act(() =>
+      showMoment({
+        key: "ask",
+        kind: "ask",
+        priority: "ask",
+        title: "Your story has company",
+        onDismiss,
+        actions: { primary: { label: "Join Discord", href: "https://discord.gg/x" }, secondary: { label: "No thanks", onSelect: onSecondary } },
+      }),
+    );
+    act(() => vi.advanceTimersByTime(ASK_SETTLE_MS));
+    act(() => fireEvent.click(screen.getByText("Your story has company")));
+    expect(onDismiss).toHaveBeenCalledWith("tap");
+    expect(onSecondary).not.toHaveBeenCalled();
     expect(screen.getByRole("status").textContent).toBe("");
   });
 
