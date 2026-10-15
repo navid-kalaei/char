@@ -160,6 +160,20 @@ if (set("NEXT_PUBLIC_DISCORD_INVITE_URL")) {
 } else W(`NEXT_PUBLIC_DISCORD_INVITE_URL blank — all Discord community surfaces self-hide`);
 if (set("DISCORD_GUILD_ID") && !/^\d{17,20}$/.test(env.DISCORD_GUILD_ID))
   W(`DISCORD_GUILD_ID doesn't look like a numeric snowflake id`);
+// Bot token (membership detection — members are never asked to join). Optional;
+// blank = off. FULL-string shape: three base64url segments joined by dots (the
+// first is the bot's user id, base64-encoded). Anything else — whitespace, a
+// quote, a "Bot " prefix pasted from a curl example, a truncated segment — is a
+// paste artifact that would 401 on every read, and the live half
+// (scripts/discord-bot-preflight.mjs) would then block the deploy anyway.
+const BOT_TOKEN_RE = /^[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}$/;
+if (set("DISCORD_BOT_TOKEN")) {
+  if (!BOT_TOKEN_RE.test(env.DISCORD_BOT_TOKEN))
+    E(`DISCORD_BOT_TOKEN is not a Discord bot token (three base64url segments joined by dots, no spaces/quotes, no "Bot " prefix) — every membership read would 401`);
+  else if (!set("DISCORD_GUILD_ID"))
+    E(`DISCORD_BOT_TOKEN set but DISCORD_GUILD_ID blank — the membership read has no guild to ask (set the guild id or clear the token)`);
+  else OK(`Discord bot token set (membership detection on; run check:discord-bot for the live read)`);
+} else W(`DISCORD_BOT_TOKEN blank — Discord membership detection OFF (members get the Join ask like everyone else)`);
 
 // ── Payments / billing ───────────────────────────────────────────────────────
 if (set("STRIPE_SECRET_KEY")) {

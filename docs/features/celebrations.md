@@ -105,9 +105,11 @@ was deleted). The client renders and holds; it never computes eligibility.
   `stampMoment(…)` call (the server's value gate and the client's requester
   are maps keyed by the union, so a new key without them is a compile error).
 - **Table:** `user_moment(user_id, key, shown_count default 0,
-  first_shown_at, last_shown_at, dismissed_at, clicked_at)`, PK
-  `(user_id, key)`, epoch-ms bigints — migration `0104`. Absent row = never
-  shown. No FK onto the Better-Auth `user` table (house convention); purged
+  first_shown_at, last_shown_at, dismissed_at, clicked_at,
+  member_checked_at, is_member)`, PK `(user_id, key)`, epoch-ms bigints —
+  migrations `0104` + `0105` (the two cache columns, Session 3). Absent row =
+  never shown; a row with `shown_count` 0 and a `member_checked_at` stamp is
+  the membership cache alone. `is_member` NULL under a stamp = unknown. No FK onto the Better-Auth `user` table (house convention); purged
   by `retireDeletedUser` (`lib/auth/account-cleanup.ts`, best-effort beside
   the achievements purge); wiped by the one list in
   `scripts/lib/test-cleanup.mjs`. **No backfill:** an existing user with
@@ -119,8 +121,16 @@ was deleted). The client renders and holds; it never computes eligibility.
   user has sent at least one chat message — `EXISTS` over their own `chat`
   rows into `chat_message … role = 'user'`, index scans on `chat_user_idx` +
   `chat_message_chat_idx` at 200k rows; an opener-only chat does not count)
-  → `isAlreadyMember(key)`, Session 3's membership seam, asked LAST and only
-  when the ask would otherwise be pending. `discord_ask` is off when
+  → the key's ALREADY-IN check (Session 3), asked LAST and only when the ask
+  would otherwise be pending: `discord_ask` is not pending when the user signed
+  in with Discord AND the bot sees them in the guild
+  (`lib/discord/guild-membership.ts`; `docs/features/discord-growth.md` §2.4
+  "Members are never asked"). The answer — true / false / unknown — is cached
+  on the row and re-read at most once per `MEMBER_RECHECK_DAYS` = 7; only
+  `true` suppresses, unknown means ask; an email-only user or a blank
+  `DISCORD_BOT_TOKEN` never calls Discord. `isAlreadyMember(key)` in the
+  options replaces the whole step (tests). `isCachedMember(userId, key)` is
+  the shell's live-call-free read for the nav's "Open Discord" label. `discord_ask` is off when
   `NEXT_PUBLIC_DISCORD_INVITE_URL` is blank. `now` is injectable (the suite
   moves the clock, it never sleeps).
 - **Policy, in words:** it fires after value, never after a page; walking away
@@ -140,7 +150,10 @@ was deleted). The client renders and holds; it never computes eligibility.
   never awaited, a no-op for guests.
 - **Tests:** `npm run test:moments` (`scripts/moments-tests.ts`, in the CI DB
   list): the predicate over an injected clock (before/after a message, 7-day
-  reshow, 2 shows then never, dismissed/clicked end it, the seam asked last),
+  reshow, 2 shows then never, dismissed/clicked end it, the seam asked last;
+  the membership step over a fake Discord API — member/non-member/unknown,
+  the 7-day cache, no call for an email-only user, B's Discord id never read
+  for A, blank token = off),
   B never reads or stamps A's row, the deletion purge, and the HTTP half on
   its own server (401, 400 on an unknown key/action/JSON, a second user's
   GET/POST touch only their own row, a forged `userId` in the body ignored).

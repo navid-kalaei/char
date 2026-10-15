@@ -121,6 +121,72 @@ async function main() {
     check("the seam is NOT asked when the row already blocks (B is dismissed)", (await pendingMoments(B, { now: T0, isAlreadyMember: member })).length === 0 && asked === 0);
     check("…nor before value (no message yet)", (await pendingMoments(`${A}-nobody`, { now: T0, isAlreadyMember: member })).length === 0 && asked === 0);
 
+    console.log("\nmembership detection (Session 3): the real step over a fake Discord API");
+    const { MEMBER_RECHECK_DAYS } = await import("../src/lib/moments/keys.ts");
+    const { recordMembership } = await import("../src/lib/moments/store.ts");
+    const D = `${A}-discord`;
+    await pgPool.query(`INSERT INTO "user" (id, name, email, "emailVerified", short_id) VALUES ($1, $1, $2, true, $3)`, [D, `${D}@moments.test`, newPublicId()]);
+    const lineageD = (await cstore.createLineage(D, cardId, "created", 1000)).id;
+    const chatD = await chats.getOrCreateActiveChat(D, lineageD, cardId, {});
+    await chats.appendMessage(D, chatD.id, { role: "user", content: "hello" });
+    // D signed in with Discord (a Better-Auth `account` row); C did not.
+    const D_DISCORD_ID = "123456789012345678";
+    await pgPool.query(
+      `INSERT INTO account (id, "accountId", "providerId", "userId", "createdAt", "updatedAt") VALUES ($1, $2, 'discord', $3, now(), now())`,
+      [`${D}-acct`, D_DISCORD_ID, D],
+    );
+    const savedToken = process.env.DISCORD_BOT_TOKEN;
+    const savedGuild = process.env.DISCORD_GUILD_ID;
+    process.env.DISCORD_BOT_TOKEN = "fake.fake.fake";
+    process.env.DISCORD_GUILD_ID = "999999999999999999";
+    const realFetch = globalThis.fetch;
+    const calls: string[] = [];
+    let answer: { status: number; body?: unknown } = { status: 404 };
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (!url.startsWith("https://discord.com/api/v10/guilds/")) return realFetch(input, init);
+      calls.push(url);
+      const auth = new Headers(init?.headers).get("authorization");
+      if (auth !== "Bot fake.fake.fake") return new Response("{}", { status: 401 });
+      return new Response(JSON.stringify(answer.body ?? { message: "Unknown Member" }), { status: answer.status });
+    });
+    try {
+      check("an email-only user (C) pends without any Discord call", (await pendingMoments(C, { now: T0 })).length === 1 && calls.length === 0);
+      check("…and nothing was cached on C's row", (await readMoment(C, KEY))?.memberCheckedAt == null);
+      answer = { status: 404 };
+      check("Discord user, 404 (not a member) → pending, one call with D's id", (await pendingMoments(D, { now: T0 })).length === 1 && calls.length === 1 && (calls[0] ?? "").endsWith(`/members/${D_DISCORD_ID}`));
+      let dRow = await readMoment(D, KEY);
+      check("…cached is_member=false, stamped, shown_count untouched", dRow?.isMember === false && dRow.memberCheckedAt === T0 && dRow.shownCount === 0, JSON.stringify(dRow));
+      check("the next poll inside the window is served from the cache (no call)", (await pendingMoments(D, { now: T0 + MS_PER_DAY })).length === 1 && calls.length === 1);
+      answer = { status: 200, body: { user: { id: D_DISCORD_ID } } };
+      const T2 = T0 + (MEMBER_RECHECK_DAYS + 1) * MS_PER_DAY;
+      check(`re-checked after ${MEMBER_RECHECK_DAYS} days: 200 (member) → NOT pending`, (await pendingMoments(D, { now: T2 })).length === 0 && calls.length === 2);
+      dRow = await readMoment(D, KEY);
+      check("…cached is_member=true", dRow?.isMember === true && dRow.memberCheckedAt === T2, JSON.stringify(dRow));
+      check("a member stays silent on the next poll, from the cache", (await pendingMoments(D, { now: T2 + 1000 })).length === 0 && calls.length === 2);
+      answer = { status: 500 };
+      const T3 = T2 + (MEMBER_RECHECK_DAYS + 1) * MS_PER_DAY;
+      check("5xx (unknown) → pending again (unknown means ASK)", (await pendingMoments(D, { now: T3 })).length === 1 && calls.length === 3);
+      check("…cached as unknown (null), so the week is still free", (await readMoment(D, KEY))?.isMember === null && (await pendingMoments(D, { now: T3 + 1000 })).length === 1 && calls.length === 3);
+      answer = { status: 200, body: { user: { id: "000000000000000000" } } };
+      await recordMembership(D, KEY, null, 0); // expire the cache
+      check("a 200 whose body names another user is unknown, never a member", (await pendingMoments(D, { now: T3 })).length === 1 && (await readMoment(D, KEY))?.isMember === null);
+      await recordMembership(D, KEY, true, T3);
+      check("isolation: evaluating C never reads D's Discord id (no call, C still pends)", (await pendingMoments(C, { now: T3 })).length === 1 && calls.length === 4);
+      const { isCachedMember } = await import("../src/lib/moments/store.ts");
+      check("the shell's cached read: D member, C not", (await isCachedMember(D, KEY)) === true && (await isCachedMember(C, KEY)) === false);
+      process.env.DISCORD_BOT_TOKEN = "";
+      await recordMembership(D, KEY, null, 0);
+      check("token blank → feature off: no call, no stamp, the ask is unchanged", (await pendingMoments(D, { now: T3 })).length === 1 && calls.length === 4 && (await readMoment(D, KEY))?.memberCheckedAt === 0);
+    } finally {
+      globalThis.fetch = realFetch;
+      process.env.DISCORD_BOT_TOKEN = savedToken;
+      process.env.DISCORD_GUILD_ID = savedGuild;
+    }
+    await pgPool.query(`DELETE FROM account WHERE "userId" = $1`, [D]);
+    await pgPool.query(`DELETE FROM user_moment WHERE user_id = $1`, [D]);
+    await wipeTestFootprint(pgPool, { ids: [D], keepUsers: false });
+
     console.log("\nconfig switch");
     const saved = process.env.NEXT_PUBLIC_DISCORD_INVITE_URL;
     process.env.NEXT_PUBLIC_DISCORD_INVITE_URL = "";

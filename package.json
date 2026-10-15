@@ -72,6 +72,7 @@
     "check:env": "node scripts/check-env.mjs",
     "check:stripe": "node scripts/stripe-preflight.mjs",
     "check:discord": "node scripts/discord-preflight.mjs",
+    "check:discord-bot": "node scripts/discord-bot-preflight.mjs",
     "check:glitchtip": "node scripts/glitchtip-preflight.mjs",
     "check:photodna": "node scripts/photodna-preflight.mjs",
     "check:r2": "node scripts/r2-preflight.mjs",
