@@ -57,7 +57,7 @@ Decisions already made (do not re-litigate inside a session):
 |---|---------|-------|--------|------|--------|
 | 1 | Celebration primitive + toast + signup welcome | Opus 5.5 | high | /feature | ✅ |
 | 2 | Achievements: table, unlock seam, delivery, page | Fable 5.1 | high | plan mode → /feature | ✅ |
-| 3 | Independent verification + fixes | Opus 5.5 | medium | /qa | ⬜ |
+| 3 | Independent verification + fixes | Opus 5.5 | medium | /qa | ✅ |
 
 Legend: ⬜ not started · 🔄 in progress · ✅ DONE.
 
@@ -168,6 +168,9 @@ Shipped 2026-10-14 on `feat/celebrations` (merged to `main`). Docs:
   modal's `bg-black/70` `z-dialog` backdrop sat on top of the toast for every
   new user (390×844 screenshot, first run). The ask fires on the next page
   instead (verified: it appears after reload).
+  **Session 3: kept, reason.** The z half is now fixed at the root (`961394a7f`,
+  the toast moved to `z-consent`), so this deferral is no longer what keeps the
+  toast visible. It stays because two asks on one landing is one too many.
 - **Reduced motion was verified indirectly.** `Emulation.setEmulatedMedia` is
   not on the browse CDP allowlist, so the pass patched `window.matchMedia` and
   soft-navigated into a fresh shell: no canvas (library never loaded), toast
@@ -175,18 +178,29 @@ Shipped 2026-10-14 on `feat/celebrations` (merged to `main`). Docs:
   `motion-reduce:animate-none` rule being present in the stylesheet, not by
   watching it under real emulation. Session 3 or a device check should confirm
   on a phone with Reduce Motion on.
+  **Session 3: ✅ verified under real emulation** (Playwright
+  `reducedMotion: "reduce"`, 390×844): no canvas, toast `animation-name: none`,
+  hidden after 5 s (welcome) and 3.2 s (achievement). Still listed: a real phone
+  with Reduce Motion on (device checklist).
 - **Toast position on rail shells below `lg`** uses `--tab-bar-clearance`
   although rail shells have no tab bar, so it floats ~68px higher there than it
   needs to. Harmless; fix if it looks odd in the chat room.
+  **Session 3: ✅ closed, no change.** In the chat room at 390×844 the toast sits
+  just above the composer instead of covering it, which is the better spot.
 - **Desktop toast is centred on the viewport**, not on the content column
   (sidebar included). Looked fine at 1280×900.
+  **Session 3: ✅ closed, no change.** Looked right again at 1280×900.
 - **Dev-only:** `celebrations.tsx` exports `isWelcomeLanding` next to a
   component, so editing it triggers a Fast Refresh full reload. Move it to its
   own module if that gets annoying.
+  **Session 3: left listed.** Dev-only ergonomics, no user-visible defect.
 - **Not run:** the full `npm test`, `test:visual` (no baseline shows
   `?welcome=1`, so none should move), and a real-phone pass.
+  **Session 3: still not run.** See Session 3 leftovers.
 - Toasts queue (one at a time, each for its own `ms`) so Session 2 can show
   several unseen achievements in a row without losing any.
+  **Session 3: ✅ verified in the browser.** Three unseen rows gave one burst,
+  then toasts at 0.3 s, 3.5 s and 6.7 s in unlock order, all stamped seen.
 
 ---
 
@@ -295,13 +309,18 @@ Shipped 2026-10-14 on `feat/achievements` (merged to `main`). Docs:
   erase a living account's achievements; `removal.ts` is untouched. (3)
   `first_image` counts only a STUDIO render (`ctx.sessionId` set) — creator
   portrait batches and chat renders don't unlock it.
+  **Session 3: kept, reason.** Owner-approved decisions, not defects. The
+  isolation they rely on held: a second account's GET returned `[]`, and its
+  POST seen of the QA account's keys (with a smuggled `userId`) stamped 0 rows.
 - **Streaks** — out, as briefed: they need daily tracking (a `streak` preset
   already exists in `celebrate.ts`; the data model, the "day" boundary and the
   timezone question are all open).
+  **Session 3: left listed.** Needs a product decision on the day boundary.
 - **No backfill** — existing users unlock on their next qualifying action, not
   their first ever. Documented; a one-off SQL backfill is possible later from
   `chat_message` / `creator_cast_member.ready_at` / `generated_image` /
   `published_character` if the owner wants it.
+  **Session 3: left listed.** Owner's call; nothing is broken without it.
 - **Visual baselines for `/achievements` are NOT committed.** This Mac is arm64
   and every committed baseline is x86 (memory `visual-regression-program-done`),
   so `npm run test:visual -- --grep achievements --project=desktop --no-deps`
@@ -310,6 +329,7 @@ Shipped 2026-10-14 on `feat/achievements` (merged to `main`). Docs:
   deleted. Generate `rich/achievements--*.png` + `empty/achievements--*.png` on
   the x86 host with `test:visual:update`. The crawl row is in
   `tests/visual/crawl.urls.ts`.
+  **Session 3: left listed.** Same reason: this Mac is arm64.
 - **Found by that gate run and fixed in this session:** `seed:visual`'s rich
   fixture publishes a character, so the real seam unlocked `first_publish` with
   the real clock and left it UNSEEN — the toast + confetti would have landed on
@@ -320,18 +340,28 @@ Shipped 2026-10-14 on `feat/achievements` (merged to `main`). Docs:
   change, no timer/socket). An achievement earned on a page the user stays on
   — the chat room — only shows when they leave it. If that feels late, the
   chat send path could call the GET after a successful turn; not done here.
+  **Session 3: left listed.** Confirmed in the browser: `first_message`
+  unlocked unseen while the room stayed open, then celebrated on leaving it.
+  Changing that is a product choice.
 - **Toast for several unseen achievements at once:** ONE burst, then the
   toasts queue (Session 1's queue). Not exercised in the browser pass (only
   `first_message` was earned); the HTTP suite covers the data half.
+  **Session 3: ✅ verified in the browser** (one burst, three queued toasts).
 - **Not run:** the full `npm test`, a real-phone pass, and the
   `first_character` / `first_image` / `first_publish` unlocks in the browser
   (verified only at the seam level by code reading — the gate run DID prove
   `first_publish` fires through the real `publishCharacter` path, see above).
   Session 3 triggers all three per its prompt.
+  **Session 3: ✅ `first_character` and `first_image` verified in the browser**
+  through the real creator build and studio turn (fake inference and fake image
+  seams). Each celebrated once on the next navigation and shows unlocked on
+  `/achievements`. `first_publish` is still seam-only: the QA account is not
+  email-verified, so publishing is gated. Full `npm test` and a real phone are
+  still not run.
 
 ---
 
-## Session 3 — Independent verification + fixes — ⬜
+## Session 3 — Independent verification + fixes — ✅
 
 **Model:** Opus 5.5 · **Effort:** medium · **Mode:** /qa ·
 **Skills:** `qa`, `browse`, `investigate`
@@ -376,11 +406,68 @@ honestly what passed, what failed and was fixed, and what you could not test.
 
 ### Session 3 leftovers
 
-_(the agent writes here)_
+Run 2026-10-14 on `fix/celebrations-verify` (merged to `main`), own dev server
+on :3030 with fake inference and fake images.
+
+**Passed, re-run from scratch:** `typecheck`, `lint`, `test:guards`,
+`test:achievements` (29/29), `test:2fa` (47/47), `test:db-residue` (clean),
+and vitest for `src/components/celebrations` plus the achievement keys and
+onboarding-next tests. In the browser: brand-new signup at 390×844 and
+1280×900 (canvas with `pointer-events: none` and `aria-hidden`, "Welcome,
+@handle" toast, `welcome=1` stripped, gone after 5 s, no re-fire on reload, no
+horizontal scroll, a tap under the live canvas focuses the input); an admin
+without 2FA lands on `/settings/account?enroll=2fa` with no canvas or toast; a
+logged-out `?welcome=1` strips the param and makes no API call; the three
+achievements, isolation and reduced motion as noted above.
+
+- **✅ Fixed in `961394a7f`: the toast hid under any dialog.** The host sat on
+  `z-dialog`, so a dialog portaled after it (the Discord first-visit ask at
+  390×844, Remix and Report at 1280×900) dimmed the message under its backdrop
+  while the paper painted on top. It now shares the paper's `z-consent` rung.
+  Re-verified over Remix, Report and the `ui/drawer` sheet at 390×844. Tapping
+  the toast dismisses it and leaves the dialog open. A regression test in
+  `celebrate.test.ts` fails on the old class.
+- **How item 5 was fired.** `celebrate()` cannot be called from the console:
+  Turbopack keeps its module cache private. The pass fired the real path
+  instead: open the dialog, reset a row's `seen_at`, then
+  `history.pushState(null, "", "<path>/qa-probe")`. Next syncs `usePathname`
+  without unmounting the page, so the dialog stays open. The nav "More" sheet
+  closes itself on any pathname change, so the drawer case used the Report
+  dialog, which is a `ui/drawer` below `sm`.
+- **Toast now covers a drawer's footer on a phone** for up to 3.2 s (the
+  Report sheet's Submit button at 390×844). A tap dismisses it. Accepted as
+  the price of the message being readable.
+- **Unverified: is the confetti chunk downloaded under reduced motion in
+  production?** In Turbopack dev, the `canvas-confetti` chunk is fetched on
+  every shell page, even with reduced motion and no celebration. The library
+  never runs, so no canvas appears. The docs' "never downloaded" claim needs one
+  production build on its own dist dir with a network check.
+- **Not run:** the full `npm test`, `test:visual` (no baseline shows a toast),
+  a real-phone pass, and `first_publish` in the browser.
+- **Dev DB residue, all through the real app:** four accounts
+  (`s3qa-*`, `s3qb-*`, `s3qadm-*`, `s3qadm2-*` `@local.dev`; the last is an
+  admin without 2FA). On the QA account: one chat message plus its fake reply
+  in the Sander chat, one studio turn with fake images, and one character built
+  from idea `vm2b44tt8ch5`. Its three achievement rows are unlocked and seen.
 
 ---
 
 ## Leftover triage
 
-_(filled by Session 3: anything still open after all three sessions, with the
-reason it was left and what would pick it up)_
+Still open after all three sessions:
+
+- **Streaks.** Need a product decision on the day boundary and timezone. Picks
+  up as its own feature session; the `streak` preset already exists.
+- **Backfill for existing users.** Owner's call. A one-off SQL from the source
+  tables listed under Session 2.
+- **Achievement shown on the next navigation, not in place.** Product choice.
+  The chat send path could re-run the GET after a turn.
+- **`/achievements` visual baselines.** Need the x86 host:
+  `npm run test:visual:update -- --grep achievements`.
+- **Real-phone pass with Reduce Motion on.** Device checklist before release.
+- **Confetti chunk under reduced motion in production.** One production build
+  with a network check (Session 3 leftovers).
+- **`first_publish` in a browser.** Needs an email-verified account, such as
+  the `seed:visual` fixture.
+- **`isWelcomeLanding` Fast Refresh reload.** Dev-only; move it to its own
+  module if it gets in the way.
