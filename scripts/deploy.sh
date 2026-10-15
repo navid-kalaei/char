@@ -80,6 +80,9 @@ node scripts/stripe-preflight.mjs "$ENV_FILE"
 # Same semantics for the money-alert channel: a POSTed ping proves the webhook
 # still exists (401/403/404 = deleted/rotated → block); a Discord outage warns.
 node scripts/discord-preflight.mjs "$ENV_FILE"
+# The membership bot token (when set): a read-only GET of the guild proves the
+# token is live AND the bot is in the server (401/403/404 → block; outage warns).
+node scripts/discord-bot-preflight.mjs "$ENV_FILE"
 # STRICTER semantics for the error backend (owner call 2026-08-22): the boot
 # gate (src/lib/observability-gate.ts) refuses to start without a live DSN, so
 # an unreachable/rejecting GlitchTip blocks the deploy too — shipping would
