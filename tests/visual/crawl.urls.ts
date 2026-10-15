@@ -11,6 +11,7 @@
 // in the same change.
 
 import {
+  ACHIEVEMENTS_PATH,
   BILLING_PATH,
   BILLING_PAYMENTS_PATH,
   BILLING_USAGE_PATH,
@@ -170,6 +171,7 @@ export const CRAWL: CrawlRow[] = [
   { name: "lorebooks", path: "/lorebooks", states: SIGNED_IN, page: "(app)/lorebooks/(index)/page.tsx" },
   { name: "lorebooks-new", path: "/lorebooks/new", states: SIGNED_IN, page: "(app)/lorebooks/new/page.tsx" },
   ...rowsOf(p.lorebooks, "lorebook-editor", "(app)/lorebooks/[id]/page.tsx", RICH),
+  { name: "achievements", path: ACHIEVEMENTS_PATH, states: SIGNED_IN, page: "(app)/achievements/page.tsx" },
   { name: "settings", path: "/settings", states: SIGNED_IN, page: "(app)/settings/page.tsx" },
   { name: "settings-account", path: "/settings/account", states: SIGNED_IN, page: "(app)/settings/account/page.tsx" },
   { name: "billing", path: BILLING_PATH, states: SIGNED_IN, page: "(app)/settings/billing/page.tsx" },

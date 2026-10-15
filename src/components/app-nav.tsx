@@ -21,6 +21,7 @@ import {
   ScrollText,
   Settings,
   Shield,
+  Trophy,
   Sparkles,
   Star,
   UserCog,
@@ -42,6 +43,7 @@ import { MyImagesRow, useNavImages, YourLatestCard } from "@/components/nav-imag
 import { useWalletBalance, WalletRow } from "@/components/nav-wallet";
 import { cn, initialsFrom, TOUCH_ZONE } from "@/lib/utils";
 import {
+  ACHIEVEMENTS_PATH,
   BILLING_PATH,
   CHARACTERS_PATH,
   CHAT_IMPORT_PATH,
@@ -148,6 +150,9 @@ const TAB_CLASS =
  *  `MyImagesRow` — it IS the image library, ✨ belongs to Studio. */
 const MY_IMAGES_ITEM: NavItem = { href: MY_IMAGES_PATH, label: "My images", icon: Images };
 
+/** Achievements — account plumbing like Wallet and Settings, so it sits in
+ *  the account cluster (and the mobile More sheet) through `tailItems`. */
+const ACHIEVEMENTS_ITEM: NavItem = { href: ACHIEVEMENTS_PATH, label: "Achievements", icon: Trophy };
 const SETTINGS_ITEM: NavItem = { href: "/settings", label: "Settings", icon: Settings };
 const ADMIN_ITEM: NavItem = { href: "/admin", label: "Admin", icon: Shield };
 /** Rendered by `WalletRow` (it carries the balance); listed here so the
@@ -179,6 +184,7 @@ const ALL_NAV_ITEMS: NavItem[] = [
   MY_IMAGES_ITEM,
   ...WORKSHOP,
   WALLET_ITEM,
+  ACHIEVEMENTS_ITEM,
   SETTINGS_ITEM,
   ADMIN_ITEM,
 ];
@@ -621,7 +627,7 @@ export function AppNav({
       ? "Join the Char Discord"
       : `Join the Char Discord — ${discordOnline.toLocaleString()} online`;
 
-  const tailItems = guest ? [] : isAdmin ? [ADMIN_ITEM, SETTINGS_ITEM] : [SETTINGS_ITEM];
+  const tailItems = guest ? [] : isAdmin ? [ACHIEVEMENTS_ITEM, ADMIN_ITEM, SETTINGS_ITEM] : [ACHIEVEMENTS_ITEM, SETTINGS_ITEM];
   // Guests get Discover only from the primary loop — the signed-in sections
   // are not shown as teasers.
   const primaryItems = guest ? PRIMARY.slice(0, 1) : PRIMARY;
