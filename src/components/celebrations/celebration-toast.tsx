@@ -1,19 +1,27 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import Link from "next/link";
+import { X } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 /**
  * The celebration toast — a tiny module-level store so any client code can call
  * `showCelebrationToast(…)` without a provider, and ONE host (mounted by
  * <Celebrations/> inside AppShell) renders it. Toasts queue: the head shows for
  * its own `ms`, a tap dismisses it early, and the next one takes its place.
- * The page never waits on a toast.
+ * The page never waits on a toast. A toast with `links` is a card, not a
+ * button: a close ✕ instead of tap-anywhere, and its timer pauses while it is
+ * hovered or focused (a link that vanishes mid-reach is no link).
  */
 
 export interface CelebrationToast {
   title: string;
   body?: string;
   icon?: string;
+  /** A third, quieter line (the welcome's credit note). */
+  note?: string;
+  links?: { href: string; label: string }[];
   ms: number;
 }
 
@@ -40,6 +48,12 @@ export function showCelebrationToast(toast: CelebrationToast): void {
   if (queue.length === 1) armHead();
   emit();
 }
+
+/** Hover/focus on a linked toast: hold it; leaving re-arms its full `ms`. */
+export function pauseCelebrationToast(): void {
+  clearTimeout(timer);
+}
+export const resumeCelebrationToast = armHead;
 
 export function dismissCelebrationToast(): void {
   queue = queue.slice(1);
@@ -69,25 +83,65 @@ export function CelebrationToastHost() {
       aria-live="polite"
       className="ph-no-capture pointer-events-none fixed inset-x-0 bottom-(--tab-bar-clearance) z-consent flex justify-center px-4 pb-3 lg:bottom-0 lg:pb-6"
     >
-      {toast ? (
-        <button
+      {toast?.links ? (
+        <div
           key={toast.id}
-          type="button"
-          onClick={dismissCelebrationToast}
-          className="pointer-events-auto flex w-full max-w-sm items-center gap-3 rounded-2xl border bg-card px-4 py-3 text-left text-card-foreground shadow-2xl duration-300 animate-in fade-in slide-in-from-bottom-4 motion-reduce:animate-none"
+          onMouseEnter={pauseCelebrationToast}
+          onMouseLeave={resumeCelebrationToast}
+          onFocus={pauseCelebrationToast}
+          onBlur={resumeCelebrationToast}
+          className={cn(CARD, "relative items-start pr-10")}
         >
-          {toast.icon ? (
-            <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary/15 text-2xl">
-              {toast.icon}
-            </span>
-          ) : null}
-          <span className="min-w-0">
-            <span className="block truncate font-semibold">{toast.title}</span>
-            {toast.body ? <span className="block text-sm text-muted-foreground">{toast.body}</span> : null}
-          </span>
+          <ToastText toast={toast} />
+          <button
+            type="button"
+            onClick={dismissCelebrationToast}
+            aria-label="Dismiss"
+            className="absolute top-2 right-2 grid size-8 place-items-center rounded-full text-muted-foreground hover:text-foreground"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+      ) : toast ? (
+        <button key={toast.id} type="button" onClick={dismissCelebrationToast} className={cn(CARD, "items-center")}>
+          <ToastText toast={toast} />
           <span className="sr-only">Dismiss</span>
         </button>
       ) : null}
     </div>
+  );
+}
+
+const CARD =
+  "pointer-events-auto flex w-full max-w-sm gap-3 rounded-2xl border bg-card px-4 py-3 text-left text-card-foreground shadow-2xl duration-300 animate-in fade-in slide-in-from-bottom-4 motion-reduce:animate-none";
+
+function ToastText({ toast }: { toast: QueuedToast }) {
+  return (
+    <>
+      {toast.icon ? (
+        <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary/15 text-2xl">
+          {toast.icon}
+        </span>
+      ) : null}
+      <span className="min-w-0">
+        <span className="block font-semibold">{toast.title}</span>
+        {toast.body ? <span className="block text-sm text-muted-foreground">{toast.body}</span> : null}
+        {toast.note ? <span className="mt-1.5 block text-xs font-medium text-primary">{toast.note}</span> : null}
+        {toast.links ? (
+          <span className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+            {toast.links.map((link) => (
+              <Link
+                key={link.href}
+                href={link.href}
+                onClick={dismissCelebrationToast}
+                className="text-sm font-medium text-primary underline-offset-4 hover:underline"
+              >
+                {link.label}
+              </Link>
+            ))}
+          </span>
+        ) : null}
+      </span>
+    </>
   );
 }

@@ -20,8 +20,9 @@ export const WELCOME_STREAM_PER_FRAME = 4;
 export const ACHIEVEMENT_COUNT = 55;
 export const STREAK_COUNT = 45;
 
-/** How long each celebration's toast stays up (tap dismisses it earlier). */
-export const WELCOME_TOAST_MS = 5000;
+/** How long each celebration's toast stays up (tap dismisses it earlier). The
+ *  welcome carries two links, so it lives longer and pauses under hover/focus. */
+export const WELCOME_TOAST_MS = 12_000;
 export const ACHIEVEMENT_TOAST_MS = 3200;
 
 /** Theme tokens the paper is cut from (HSL triples in globals.css), plus white. */
