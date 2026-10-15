@@ -102,5 +102,6 @@
   "0100_admin_user_search_trgm.sql": "829098f9fe413490890d18bb5cce9c61ca758c97e2367c2294c73d896695f88d",
   "0101_discover_search.sql": "a314f7dc4d08db7460f18180018ea098d9e7272a4246f975967b6975f8102b73",
   "0102_signup_grant_kind.sql": "6f3735d58356adac353fd7315b9c9ec9d0f97c886d2527a99bbac82cebd876a5",
-  "0103_user_achievement.sql": "5cada4d39efb425de5f4e259e6ebd8388a748678cbd064c1d6c04fdc8e8ab9f5"
+  "0103_user_achievement.sql": "5cada4d39efb425de5f4e259e6ebd8388a748678cbd064c1d6c04fdc8e8ab9f5",
+  "0104_user_moment.sql": "af2b6c89eff4cd6ae01749ef79363c8dd6300993c00a2f33b3c7926fcb9b392b"
 }

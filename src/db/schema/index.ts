@@ -30,3 +30,4 @@ export * from "./studio";
 export * from "./upload-quarantine";
 export * from "./discover";
 export * from "./achievements";
+export * from "./moments";
