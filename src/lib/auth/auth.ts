@@ -18,6 +18,7 @@ import { getRefundableSplit } from "@/lib/billing/refund-on-delete";
 import { ensureSignupGrant } from "@/lib/billing/promo/signup-grant";
 import { REFUND_REQUESTED_HEADER } from "@/lib/billing/refund-policy";
 import { truthyEnv } from "@/lib/env-flags";
+import { BANNED_USER_MESSAGE } from "@/lib/auth/auth-errors";
 import { newPublicId } from "@/lib/short-id";
 import {
   deliverEmailVerification,
@@ -378,6 +379,9 @@ export const auth = betterAuth({
     admin({
       defaultRole: "user",
       adminRoles: ["admin"],
+      // Shown on a password sign-in; the Discord path maps BANNED_USER to the
+      // same constant (auth-errors.ts). No "contact support" — there's no channel.
+      bannedUserMessage: BANNED_USER_MESSAGE,
     }),
     // Two-factor authentication. Optional opt-in for every user; ENFORCED for
     // admins (see requireAdmin in current-user.ts). Enabling it provisions a

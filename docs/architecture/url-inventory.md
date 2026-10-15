@@ -102,7 +102,7 @@ All bare top-level directories under `src/app/` (URL = path: `login/page.tsx`,
 - **`/login` / `/signup` — Sign in / create account.** Email+password and
   Discord OAuth. Query: `next` = post-auth destination (root-relative only, via
   `safeNextPath`, falls back `/`) — the login↔signup toggle preserves it.
-  **Conditional:** `error=discord` renders the Discord-OAuth-failure banner.
+  **Conditional:** `social=discord` (our marker) + `error=<CODE>` (appended by Better Auth) renders the Discord-OAuth-failure banner; `BANNED_USER` shows the ban message (`lib/auth/auth-errors.ts`).
 - **`/two-factor` — Second-factor challenge.** Reached mid-login AFTER the
   password step, BEFORE a full session exists (only the short-lived two-factor
   cookie is set — that's why it's proxy-public). Query: `next` (sanitized) =

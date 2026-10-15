@@ -87,8 +87,8 @@ with `replaceState` (`/chats`, `/ideas`, `/images`).
 
 | URL | page | accepts |
 |---|---|---|
-| `/login` | Sign in | `?next=<path>` `?error=discord` |
-| `/signup` | Create account | `?next=<path>` `?error=discord` |
+| `/login` | Sign in | `?next=<path>` `?social=discord&error=<CODE>` |
+| `/signup` | Create account | `?next=<path>` `?social=discord&error=<CODE>` |
 | `/two-factor` | Second-factor challenge | `?next=<path>` |
 | `/onboarding` | First-run (handle + demographics) | `?next=<path>` |
 | `/forgot-password` | Request a reset email | — |
@@ -208,7 +208,7 @@ sit in `proxy.ts`'s `PUBLIC_PATHS` and must self-gate.
 
 | URL | page | query params | conditional behavior |
 |---|---|---|---|
-| `/login` | **Sign in** — email+password + Discord | `next` = post-auth destination · `error` | `next` root-relative only via `safeNextPath`, falls back `/`; the login↔signup toggle preserves it · already signed in → `redirect(next)` · `error=discord` → OAuth-failure banner · `next` starting `/start/` adds the Discord-start attribution footer |
+| `/login` | **Sign in** — email+password + Discord | `next` = post-auth destination · `social` · `error` | `next` root-relative only via `safeNextPath`, falls back `/`; the login↔signup toggle preserves it · already signed in → `redirect(next)` · `social=discord` + Better Auth `error=<CODE>` → OAuth-failure banner (`BANNED_USER` → the ban message; `lib/auth/auth-errors.ts`) · `next` starting `/start/` adds the Discord-start attribution footer |
 | `/signup` | **Create account** | `next` · `error` | same as `/login` (no signed-in redirect) |
 | `/two-factor` | **Second-factor challenge** — after password, before a full session | `next` (sanitized) | proxy-public because only the short-lived 2FA cookie exists at this point |
 | `/onboarding` | **First-run** — handle claim + birthdate/gender | `next` (sanitized) | **redirect matrix:** nothing left to collect → `redirect(next)` · admin still needing 2FA → `/settings/account?enroll=2fa` · stored minor → `/eighteen-plus` · no session → `/login` |
@@ -587,8 +587,8 @@ stories index; `/p` `/u` 404 (rule 2).
 
 | URL | page | accepts |
 |---|---|---|
-| `/login` | Sign in | `?next=<path>` `?error=discord` |
-| `/signup` | Create account | `?next=<path>` `?error=discord` |
+| `/login` | Sign in | `?next=<path>` `?social=discord&error=<CODE>` |
+| `/signup` | Create account | `?next=<path>` `?social=discord&error=<CODE>` |
 | `/two-factor` | Second-factor challenge | `?next=<path>` |
 | `/onboarding` | First-run | `?next=<path>` |
 | `/forgot-password` | Request a reset email | — |

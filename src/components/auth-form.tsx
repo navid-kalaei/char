@@ -24,6 +24,7 @@ import {
 } from "@/components/auth/auth-ui";
 import { Turnstile, captchaEnabled } from "@/components/auth/turnstile";
 import { truthyEnv } from "@/lib/env-flags";
+import { SOCIAL_ERROR_MARKER, socialErrorMessage } from "@/lib/auth/auth-errors";
 
 // Mirror of the server REQUIRE_EMAIL_VERIFICATION flag, exposed to the browser
 // so the form can show the "confirm your email" flow. Both default off.
@@ -39,7 +40,7 @@ export function AuthForm({
   next = "/",
   footer,
   intro,
-  socialError = false,
+  socialError,
 }: {
   mode: "login" | "signup";
   /** Where to land after a successful sign-in (sanitized, same-origin path). */
@@ -50,9 +51,9 @@ export function AuthForm({
   /** Replaces the card's default one-liner when `next` names a feature page
    *  (see `lib/auth/auth-intro.ts`): says what the sign-in is FOR. */
   intro?: string;
-  /** True when the page was reached via the Discord OAuth error redirect
-   *  (`?error=discord`), so we can greet the user with a recoverable message. */
-  socialError?: boolean;
+  /** Better Auth's error code when the page was reached via the Discord OAuth
+   *  error redirect (`?social=discord&error=<CODE>`; see auth-errors.ts). */
+  socialError?: string;
 }) {
   const isSignup = mode === "signup";
   // Keep the return URL when toggling between sign in / create account.
@@ -62,9 +63,7 @@ export function AuthForm({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(
-    socialError
-      ? "Discord sign-in didn't complete. Try again, or use your email below."
-      : null
+    socialError === undefined ? null : socialErrorMessage(socialError)
   );
   const [busy, setBusy] = useState(false);
   // Separate from `busy` so the email form stays interactive while the Discord
@@ -95,7 +94,7 @@ export function AuthForm({
       // failed Discord flow drops the user back here with a friendly message.
       const errParams = new URLSearchParams();
       if (next && next !== "/") errParams.set("next", next);
-      errParams.set("error", "discord");
+      errParams.set(SOCIAL_ERROR_MARKER.key, SOCIAL_ERROR_MARKER.value);
       const here = isSignup ? "/signup" : "/login";
 
       const res = await signIn.social({
