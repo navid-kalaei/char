@@ -75,8 +75,9 @@ the screen.
   tab) and **No thanks** (ghost). No backdrop, no scroll lock, no focus trap,
   no auto-dismiss timer: it stays until answered or until the pathname
   changes. Copy: title **"Your story has company"**, body **"Char's Discord
-  is where people share what they're making and get help when they're
-  stuck."** The component is `src/components/moments/discord-ask.tsx`;
+  is where people share what they make and help each other out."** (Session 5
+  cut it from 16 words to 14 — the slot's bar; it was "…share what they're
+  making and get help when they're stuck."). The component is `src/components/moments/discord-ask.tsx`;
   `discord-invite-modal.tsx` is deleted.
 - **It fires after value, not after a page.** `discord_ask` is eligible only
   once the user has sent at least one chat message (new users: their
@@ -167,6 +168,7 @@ the screen.
 | 2 | Server-owned moments: `user_moment`, `/api/moments`, post-value trigger, dismissal policy | Fable 5.1 | high | plan mode → /feature | ✅ |
 | 3 | Discord membership detection: bot token, guild read, preflight, nav "Open Discord" | Opus 5.5 | high | /feature | ✅ |
 | 4 | Independent verification on phone viewports + fixes | Opus 5.5 | high | /qa | ✅ |
+| 5 | UX judgment pass: does any moment push a user away? | Fable 5.1 | high | /design-review | ✅ |
 
 Legend: ⬜ not started · 🔄 in progress · ✅ DONE.
 
@@ -863,6 +865,277 @@ Nothing from Sessions 1–3 was taken on trust; every check below was re-run.
 
 ---
 
+## Session 5 — UX judgment pass: does any moment push a user away? — ✅
+
+**Model:** Fable 5.1 · **Effort:** high · **Mode:** /design-review ·
+**Skills:** `design-review`, `browse`, `web-design-guidelines`, `qa`
+
+```text
+/design-review
+
+Read docs/roadmap/engineering/attention-moments-execution-sessions.md and
+docs/roadmap/engineering/celebrations-execution-sessions.md (both boards are
+✅), then docs/features/celebrations.md. You are Session 5. Flip your row to
+🔄 now, ✅ when done. Sessions 3 and 4 of the two docs already proved the code
+does what the spec says. Your question is different and nobody has asked it
+yet: is the SPEC right? Walk the product as a stranger would and decide, for
+every unsolicited moment — the signup welcome (confetti + 12 s card), the four
+achievement toasts, the Discord ask card — whether it ever makes a user stop,
+hesitate, lose their place, or leave. Then fix what fails that bar.
+
+The code, all of it: src/components/celebrations/celebrate.ts (the confetti
+presets and the two durations), src/components/moments/ (moments-store.ts =
+the slot, moments-host.tsx = the card, moments.tsx = the welcome trigger and
+the one GET /api/moments per pathname, discord-ask.tsx), src/lib/moments/
+(routes.ts = the focused-route hold list, store.ts = pendingMoments, the ask
+predicate; keys.ts = ASK_RESHOW_DAYS / ASK_MAX_SHOWS), src/lib/achievements/
+(keys.ts = the four achievements and their copy; unlock.ts), the welcome
+credit note in src/components/celebrations/welcome-credit.ts, and the consent
+gate src/components/consent-gate.tsx. Read every file before you open a
+browser; write down the intrusiveness risks you see in the code FIRST, then
+go find out whether each one is real on screen.
+
+Decided, do not re-litigate: one slot, the priority order welcome >
+achievement > ask, the hold rules, the Discord ask is a card and never a
+modal, canvas-confetti behind the one celebrate() door, the server-owned
+user_moment row. Everything ELSE — durations, counts, copy, icons, which
+page a moment lands on, how long after the trigger, the 600 ms gap, the
+1.5 s ask settle, the 7-day / twice re-show, the welcome's links, the credit
+note — is a product knob and in scope.
+
+THE BAR (the stranger test). A moment passes only if ALL hold:
+ a. It never covers the thing the user is about to tap, the composer, a
+    form field, a dialog's actions, or the mobile tab bar; it never shifts
+    layout (measure CLS: nothing under it moves when it mounts or leaves).
+ b. The user can keep doing what they were doing with zero taps: scroll,
+    type, tap through to content beside it. One tap anywhere on it dismisses
+    it; the confetti canvas never eats a tap (pointer-events: none, and gone
+    from the DOM or idle once the animation ends).
+ c. It is gone before it is annoying: on first sight it reads in under 3 s
+    (title ≤ 6 words, body ≤ 14 words, no second idea), and the timer feels
+    like the card knows you read it. 12 s for the welcome is a claim — time
+    how long a first-time user actually needs to read it and decide, and
+    change WELCOME_TOAST_MS if the number lies either way.
+ d. It arrives when the user has a free second, not mid-intent. The
+    achievement toast lands on the NEXT navigation after the unlock — judge
+    whether "It begins" arriving on /chats after leaving the room still
+    feels connected to sending the message, or like a stray notification.
+    Judge the Discord ask after ONE message: is that post-value, or is it
+    the first thing a user sees after their first real success? If 1.5 s
+    settle is too fast or too slow on a phone, say so with a number.
+ e. It never shows twice, never shows to the wrong person, never promises
+    money (the credit note states a fact, no amount it has not been given),
+    and "No thanks" means never.
+ f. Motion is proportionate: the welcome's two cannons + stream and the
+    achievement burst on a 360 px phone — do they obscure the card or the
+    page, and does the paper finish before the user wants to move? Reduced
+    motion: no paper, no slide, card still there.
+ g. It is honest in the dark theme at 360 px: contrast of body text and the
+    ghost action ≥ 4.5:1 measured, radius/shadow/weight consistent with the
+    rest of the app's cards, emoji icons render on Linux Chromium the same
+    size as the title (not a tofu box), no AI-slop phrasing ("Unlock your
+    journey"), no exclamation marks doing the work of a design.
+ h. A screen reader hears each moment once (role=status text lands in the
+    DOM, is not re-announced on every state tick) and Tab lands on the
+    card's controls in reading order only when the card is up.
+
+THE WALK. Boot your own dev server (port 3030+, own NEXT_DIST_DIR, same fake
+inference + fake image env Session 4 used — see its leftovers; never touch a
+running next dev). Use /browse, one chain per check, ≤ 8 steps per chain, at
+360×800, 390×844, 430×932 and 1280×900; force the pointer-coarse styles on
+before judging any phone screenshot (browse never renders them by itself —
+memory "Touch styles preview"). Hover the h1 first in a chain that times a
+toast (the mouse parks on the last click and pauses a linked card). Probe the
+slot with [role=status].z-consent, never a bare role=status (the chat room
+has its own). Three personas, each a REAL account:
+
+ 1. Brand-new (signup → onboarding → ?welcome=1 landing → first character
+    → first chat → one message → leave → next page → first image in the
+    studio → publish). Record for every moment: the page, the seconds after
+    the trigger, the seconds on screen, what it sat over, and what ONE tap
+    the user most likely wanted at that instant. Screenshot each scene; put
+    the paths in your leftovers.
+ 2. Returning after a week with an achievement unseen and the Discord row
+    aged past ASK_RESHOW_DAYS (set last_shown_at by SQL): the consent gate,
+    then what — in which order, with what gap, over which page.
+ 3. A user who says "No thanks" and a user who ignores the card twice
+    (navigate away, age the row, navigate again): confirm silence forever
+    in both cases, by the row AND the screen.
+
+Also: open every sheet, menu, dialog and the mobile "+"/"More" with a card
+pending and judge where it returns and whether returning at all is right;
+land ?welcome=1 directly on /chats and on a character overlay; resize
+1280 → 390 with the card up; throttle the network (CDP: Slow 3G) so the
+welcome credit note resolves late and see what the card does meanwhile.
+
+FIX at the root (the store, the host, the predicate, a constant in ONE
+place), never per caller. A product knob you change is a one-line pin in its
+test (celebrate.test.ts / moments-store.test.ts / keys.test.ts) and one line
+in docs/features/celebrations.md. Copy changes go in the one file that owns
+them. Do not add a new library, a new setting, or an opt-out UI. Apply a
+judgment change yourself only when it is a single constant or a line of copy
+AND the bar above says plainly why; anything bigger (moving the achievement
+delivery to the same page, dropping an achievement, changing the welcome's
+links) goes in a "Decisions for the owner" table with the current value, the
+recommended value, and the one observation that justifies it — the owner
+decides those. Then: npm run typecheck, lint, test:guards, test:moments,
+test:achievements, vitest for src/components/moments src/components/
+celebrations src/lib/moments src/lib/achievements, and a scoped test:visual
+if you touched geometry (triage per docs/testing/visual-triage.md). Commit via
+git-committer on branch fix/moments-ux, merge into main, push main (gh account
+navid-kalaei), flip the board, write "Session 5 leftovers" with the
+screenshot paths, the decisions table, and what you could not test (real
+device: safe-area, soft keyboard, Reduce Motion; the live Discord guild).
+
+Report as a ranked table — severity (leaves / hesitates / notices / fine),
+moment, persona + viewport, what you saw, what you changed or recommend — and
+end with one honest sentence per moment: would you ship it to a stranger
+today, and if not, what is the one thing in the way. No "perfect".
+```
+
+### Session 5 leftovers
+
+Ran 2026-10-15 on Fable 5.1, branch `fix/moments-ux` (merged to `main`), own server
+`:3036` (`NEXT_DIST_DIR=.next-s5m`, fake inference + fake images), gstack browse at
+360×800 / 390×844 / 430×932 / 1280×900 with the `pointer: coarse` rules forced on,
+plus the repo's Playwright for what browse cannot emulate (touch, reduced motion,
+per-request delays). Three real accounts: `s5-new-1792100610@local.dev`
+(`@s5stranger_longname1`, the brand-new persona, then aged by SQL into persona 2
+and 3), `s5-desk-…@local.dev` (`@s5desk`, the desktop signup). Both stay in the dev
+DB, alive. Screenshots (this machine, git-ignored):
+`.gstack/design-reports/screenshots/moments-s5/` — `p1-*` persona 1 at 390
+(onboarding, landing at 0 s / 1 s / card, under-the-welcome, overlay, room, Back
+→ character page with paper and no card, Discover "It begins" then the ask, More
+and Create sheets with the ask pending, studio session and Back → "Picture
+this"), `p1-24/25` the welcome at 360 and 430, `p2-*` the returning user (consent
+gate WITH paper over it, then toast, then ask), `p3-*` the ask at 360 / 430 /
+1280, `p4-01` the desktop landing, `pw-*` the Playwright scenes (touch tap,
+reduced motion, slow credit read, resize, overlay welcome, and the `pw-G`/`pw-H`
+after-fix proofs). The code-first risk list the walk started from:
+`.gstack/design-reports/moments-s5-code-risks.md`.
+
+**The ranked walk (severity · moment · persona/viewport · what I saw · what changed).**
+
+1. **leaves · achievement burst · returning user, 390.** Consent cookie gone, one
+   unseen achievement: `GET /api/moments` resolved while the 18+ gate was open and
+   `celebrate("achievement")` fired at +0.9 s — confetti over the suicide-helpline
+   paragraph (`p2-01-consent-390.png`); the toast only after Accept. **Fixed at the
+   root:** the burst (and the seen stamp) fire from the toast's `onShow`, so every
+   hold holds the paper too. After: no canvas under the gate, toast + paper 45 ms
+   apart after Accept (`pw-G-*`).
+2. **leaves · welcome · brand-new on a phone (Playwright `hasTouch`), 390.** A tap
+   on the card body did nothing, AND the compat `mouseenter` paused the 12 s timer
+   with no `mouseleave` ever coming: still up at 15 s (`pw-A-touch-tap-15s-390.png`).
+   **Fixed:** a tap anywhere on the card dismisses it; the pause now needs pointer
+   MOVEMENT over the card (`onMouseMove` with non-zero `movementX/Y`). After: the tap
+   dismisses (`A2_touchTapDismisses: true`).
+3. **hesitates · "It begins" · brand-new, 390.** The room's Back (`router.back()`)
+   lands on the `/c/…` character page (a full load). The fetch resolved there:
+   paper over the character sheet, no message (`p1-13-after-back-now-390.png`),
+   `seen_at` already stamped, the toast held in memory — a reload on that page
+   would have lost it forever; it showed on Discover one tap later, 15 s after the
+   message. **Fixed by 1:** nothing on the focused page, `seen_at` stays null
+   through a reload, then toast + paper together on the next calm page
+   (`pw-H-discover-paper-with-toast-390.png`, 33 ms apart).
+4. **hesitates · welcome · desktop signup, 1280×900.** The "Confirm handle" button
+   (x 441–839, y 708–752) sits inside the card's rect (x 448–832, y 692–876). The
+   card appears under the parked pointer, `:hover` is true, the timer never arms:
+   still up after 16 s, and the first mouse move re-armed a FULL 12 s. **Fixed by
+   2:** `hoveredAtShow: true` and gone at 12.6 s (`F_parkedMouse`).
+5. **hesitates · welcome · `?welcome=1` landing on a character overlay, 390.**
+   Paper on the overlay, the card on `/chats` 6 s later. **Fixed by 1** (the
+   welcome's burst is in its `onShow` too): nothing on the overlay, card + paper
+   together on the next calm page (`E2_overlayWelcome`). A slow credit read (2 s)
+   now lands paper and card together at 2.5 s instead of paper first (`C2`).
+6. **notices · achievement behind the ask · any calm page where the GET takes
+   > 1.5 s.** The requester loop ran before the toast loop and `showMoment`
+   evaluates at once, so on a settled page the ask took the slot and the toast
+   (3.2 s timer) parked behind it, timerless, until the user answered. Seen under a
+   delayed grants read (`pw-C-grants5s…`). **Fixed:** toasts are queued before the
+   asks in the one mount.
+7. **hesitates · Discord ask · brand-new, 390 (and 360/430).** After the first
+   message the first calm page shows "It begins" at +0.5 s, empties at +3.7 s, the
+   ask at +4.3 s — the second unsolicited card in five seconds, with no timer, over
+   the first Discover card's name and chat pill (`p1-15-discover-ask-390.png`).
+   Copy cut to 14 words (bar c). The timing and the gate are the owner's — table.
+8. **hesitates · welcome · brand-new, 360/390/430.** For 12 s the card (184 px;
+   208 px at 360 with a 20-char handle, title on three lines) covers the first
+   Discover card's name row and chat pill — the thing the user is about to tap
+   (`p1-05`, `p1-06-under-welcome-390.png`, `p1-24-welcome-360.png`). The image
+   half stays tappable. At 360 the paper also covers the card's own text for the
+   first ~2 s. Not changed — table.
+9. **fine, measured.** Reduced motion: no canvas, `animation-name: none`, gone at
+   12 s. Resize 1280→390 with the card up: re-docks above the tab bar (bottom gap
+   80 px). More and Create sheets shelve the ask and return it unchanged
+   (`shown_count` stays 1); the account menu (non-modal) leaves it up. Contrast on
+   `bg-card`: body 6.83:1, credit note and links 4.92:1, ghost "No thanks" 14.87:1;
+   radius 16 px, border, `shadow-2xl`; Join 114×44, No thanks 99×44, ✕ zone 44,
+   link zone 44 (coarse). CLS 0 on mount and leave at every viewport. `role=status`
+   text lands once per moment (the card is keyed by `moment.key`); Tab walks the
+   page first, then Join → No thanks. Persona 3: twice ignored across two aged
+   rows → `shown_count` 2, `asks: []`, nothing on screen; "No thanks" →
+   `dismissed_at`, aged again → `asks: []`, nothing. Studio Back → `/studio`:
+   "Picture this" + paper at +0.24 s, gone at +3.4 s, beside the image rail
+   (`p1-23-studio-back-1s-390.png`). Emoji icons: the visual gate's Linux image
+   ships Noto Color Emoji (checked with `fc-list`).
+
+**Timing the 12 s claim (bar c).** With the credit note the welcome is 33 words
+(title 7 + handle, body 9, note 14, one link) — 8–9 s to read at 250 wpm plus
+one link decision; 12 s holds. Without the note it is 19 words (~5 s) and 12 s is
+long. `WELCOME_TOAST_MS` stays 12 000; see the body-line decision below. Warm
+numbers at 390: card + paper at +0.75 s after landing, gone at +12.7 s;
+achievement toast 3.2 s for 8–10 words reads in ~2.5 s; the 600 ms gap after a
+toast reads as a swap (perceptible, short) — kept.
+
+**Decisions for the owner** (not changed here — each is more than a constant or
+a line, or is copy the owner wrote on 2026-10-15):
+
+| Knob | Current | Recommended | The one observation |
+|---|---|---|---|
+| Welcome body "Be whoever you want. Talk to whoever you want." | present | drop it (the title already says it) | the card is four ideas / 33 words and 184–208 px tall; at 360 it hides the first Discover card's name and chat pill for 12 s (`p1-24-welcome-360.png`) |
+| `WELCOME_TOAST_MS` | 12 000 | keep; 9 000 if the body line goes | 33 words ≈ 8–9 s to read + a link decision; 19 words ≈ 5 s |
+| Welcome paper on a phone (`WELCOME_PER_CANNON` 90 ×2 + 0.9 s stream) | not scaled by device | 60 per cannon + 600 ms stream below `sm`, or accept | at 360 the paper covers the card's own text for the first ~2 s (`p1-24`) |
+| Discord ask value gate | 1 message sent | 1 message AND not on the same calm page as an achievement toast (hold the ask until the next pathname after a toast), or ≥ 3 messages | it is the second unsolicited card within 5 s of the first success, timerless, over the first Discover card (`p1-15`) |
+| Ask auto-dismiss | none (navigation or an answer) | 20 s, counted as unanswered (re-show policy unchanged) | on Discover it squats over the first card until a navigation |
+| In-page unlocks (`first_message` in the room, `first_publish` on the editor — `router.refresh()`, no pathname change; `first_character` on the cast page) | next navigation | re-run the moments GET after the action succeeds, so the toast lands where the thing happened | "It begins" via Back shows two pages and ~15 s later; the publish toast rides whatever navigation comes next (code-derived — not driven) |
+| `MOMENT_GAP_MS` 600 / `ASK_SETTLE_MS` 1500 / `ACHIEVEMENT_TOAST_MS` 3200 | | keep | the settle never matters after a toast (the gap decides); 3.2 s fits 8–10 words |
+
+**Changed in code, all at the root.** `moments.tsx`: both bursts fire from
+`onShow`; each achievement toast stamps its own key seen from `onShow`; toasts
+queued before asks. `moments-host.tsx`: tap-anywhere on linked toasts and on
+asks (reason `"tap"`), hover pause only on pointer movement. `discord-ask.tsx`:
+body copy to 14 words, `"tap"` tracked as a dismissal method. Tests:
+`moments-host.test.tsx` (+4). Docs: `docs/features/celebrations.md`,
+`docs/features/discord-growth.md`, the decisions bullet above.
+
+**Verified:** `typecheck`, `lint`, `test:guards` (106), `test:moments` (56/56),
+`test:achievements` (29/29), vitest for `src/components/moments` +
+`src/components/celebrations` + `src/lib/moments` + `src/lib/achievements` (59).
+`test:visual` not run: no geometry class changed (the ask body is one line
+shorter at ≤ 390), no baseline captures a moment, and the arm64/x86 baseline
+problem stands (Session 4).
+
+**Could not test.** The real device (safe-area inset, the soft keyboard vs the
+card, Reduce Motion on an iPhone/A52 — device checklist §12); the live Discord
+guild; `first_character` and `first_publish` in a browser (judged from the
+code paths — both unlock on a page the user stays on); emoji on an end-user
+Linux without Noto Color Emoji; the confetti chunk under a production build;
+whether a 0-movement synthetic `mousemove` from every browser carries
+`movementX === 0` (Chromium does; Firefox/Safari were not driven — the worst
+case is the old behaviour, a paused card until the pointer moves).
+
+**Browse gotchas for the next verifier.** The handle input has no `aria-label`
+(`#handle`); the room's and the studio's "Back" is `button[aria-label=Back]`
+(`router.back()`), a JS `.click()` is reliable where Playwright's click times out;
+the Create sheet is `nav button[aria-label=Create]`; `date +%s%3N` is not macOS —
+mint epoch-ms with `node -e`; Network throttling and touch are not on the browse
+CDP allowlist — the repo's Playwright with `hasTouch`, `reducedMotion` and
+`context.route` delays covers them; a chain's `click` on a Next `<Link>` can read
+"navigated" while the RSC fetch is still pending, so poll `location.pathname`
+before judging a navigation-dismiss.
+
+---
+
 ## Leftover triage
 
 Filled after Session 4 (2026-10-15). Everything else in Sessions 1–3 is ✅ fixed or
@@ -876,6 +1149,8 @@ accepted-by-design and annotated in place.
 | `message-row.tsx` / `memory-drawer.tsx` sheets without a `dialog-stack` layer (rule 17) | next chat-room session | Session 4 leftovers |
 | `discord_modal_shown` `trigger` prop (first_visit / re_ask) if analytics wants it | nobody until asked | Session 2 leftovers |
 | Session 1's one unexplained empty-slot run | watch on device | Session 1 leftovers |
+| Session 5's decisions table (welcome body line, phone paper density, ask gate/timer, in-page unlock delivery) | owner | Session 5 leftovers |
+| Session 5: `first_character` / `first_publish` driven in a browser; movement-pause on Firefox/Safari | next verifier | Session 5 leftovers |
 
 Open owner decision, recorded here so no session re-opens it: unanswered asks
 re-show at most once after 7 days (`ASK_MAX_SHOWS` = 2). If the owner prefers
