@@ -166,7 +166,7 @@ the screen.
 | 1 | The attention slot: queue, hold rules, Discord card, welcome link rule | Fable 5.1 | high | plan mode → /feature | ✅ |
 | 2 | Server-owned moments: `user_moment`, `/api/moments`, post-value trigger, dismissal policy | Fable 5.1 | high | plan mode → /feature | ✅ |
 | 3 | Discord membership detection: bot token, guild read, preflight, nav "Open Discord" | Opus 5.5 | high | /feature | ✅ |
-| 4 | Independent verification on phone viewports + fixes | Opus 5.5 | high | /qa | ⬜ |
+| 4 | Independent verification on phone viewports + fixes | Opus 5.5 | high | /qa | ✅ |
 
 Legend: ⬜ not started · 🔄 in progress · ✅ DONE.
 
@@ -320,41 +320,41 @@ lint, `test:guards`, `test:client-cleanup`, vitest for `src/components/moments` 
 `/browse` pass on an own server (:3031) at 1280×900 / 360×800 / 390×844 / 430×932
 for checks (a)–(h) and the fetch-reject error path. Left out or only partly provable:
 
-- **(h) "no Discord card until a message was sent" is NOT true yet — by design of
-  this session.** The device-local funnel (`discord-funnel.ts`) was kept, so a
+- ✅ **Fixed by Session 2** (verified in Session 4's storyboard: a brand-new account saw no card on Discover, the overlay or the room before its first message). ~~**(h) "no Discord card until a message was sent" is NOT true yet — by design of
+  this session.**~~ The device-local funnel (`discord-funnel.ts`) was kept, so a
   brand-new user's first calm page still queues the first-visit ask; it now shows
   AFTER the welcome (12 s + the 600 ms gap), never over it. Measured on two
   throwaway accounts: welcome at +0.6 s, gone at +12.6 s, card at +13.2 s. The
   post-value trigger is Session 2's server predicate.
-- **"No thanks" does not change the funnel** (the old modal's dismiss didn't
+- ✅ **Fixed by Session 2** (`dismissed_at`; Session 4: reload, navigation and a new session never showed it again). ~~**"No thanks" does not change the funnel**~~ (the old modal's dismiss didn't
   either); the show-time `markShown()` stamp is what stops a re-pop. Session 2's
   `dismissed_at` makes dismissal stick.
-- **Priority applies to QUEUED moments; a showing one is never preempted.** The
+- Stays (by design). Session 4 changed the neighbouring rule: a showing TOAST is now DISMISSED when the user navigates into a focused route (it used to be re-queued and the welcome came back in full after the first chat) — `fix/moments-verify`. **Priority applies to QUEUED moments; a showing one is never preempted.** The
   welcome is queued only after its ≤ 3 s credit-note read, so an achievement
   unlocked on the same page can show first (seen in the synthetic (f) run:
   achievement → welcome → card). Impossible in the real flow (a new user has no
   achievement at landing). If it matters, queue the welcome at once and patch
   the note in with an `updateMoment(key, patch)`.
-- **One unexplained run.** In the first of three welcome-landing runs the funnel
+- Stays listed (not reproduced in Session 4's twelve slot runs; the guards remain). **One unexplained run.** In the first of three welcome-landing runs the funnel
   was stamped "shown" ~13 s after landing (the card's slot) but the DOM sampler
   never saw the card and the slot read empty afterwards. Two instrumented
   replays (show/dismiss stack traces) showed the correct sequence with no
   dismiss. The store now emits BEFORE calling `onShow`/`onDismiss` and guards
   both with try/catch, so a throwing callback can no longer leave `current` set
   with nothing rendered. Session 4: watch for it on a real device.
-- **No dedicated account-deletion / checkout PAGE exists.** Deletion is a dialog
+- ✅ **Fixed by Session 4** — the by-construction rule is built: the slot holds while a MODAL layer is registered in `dialog-stack` (`subscribeModalOpen` → `setModalOpen`), and the mobile "+"/"More" sheets now register as modal layers; the two exact pathnames stay focused. **No dedicated account-deletion / checkout PAGE exists.** Deletion is a dialog
   on `/settings/account`, checkout is the in-sheet top-up on `/settings/billing`;
   both exact pathnames are focused (`ACCOUNT_SETTINGS_PATH`, `BILLING_PATH`).
   The by-construction rule — "hold while a MODAL layer is registered in
   `dialog-stack`" — would also cover Remix/Report dialogs on calm pages; not
   built (a `ponytail:` note sits in `lib/moments/routes.ts`).
-- **`npm run test:visual` was not run.** No flow captures the toast/card (a
+- Session 4 ran a scoped gate (see Session 4 leftovers); the flow spec is still not written. **`npm run test:visual` was not run.** No flow captures the toast/card (a
   moment is time-bound and triggered by a module store with no page-level handle),
   and the committed baselines are x86 — this arm64 Mac cannot produce matching
   captures (memory `visual-regression-program-done`). Session 4 can add a flow
   spec that lands with `?welcome=1` (welcome card) and one that clears the funnel
   keys and waits 2 s on `/chats` (Discord card), captured on CI.
-- **Emulation limits (Session 4 / device checklist):** `pointer: coarse`,
+- ✅ Device-checklist row added by Session 4 (`docs/testing/device-checklist.md` iPhone §12); the device pass itself is still open. **Emulation limits (Session 4 / device checklist):** `pointer: coarse`,
   `prefers-reduced-motion` and `env(safe-area-inset-bottom)` cannot be emulated
   through browse — `--tab-bar-clearance` read `calc(68px + 0px)`; the card's
   bottom sat 80 px above the viewport edge at all three phone widths with no
@@ -363,7 +363,7 @@ for checks (a)–(h) and the fetch-reject error path. Left out or only partly pr
   never over the keyboard (the ask holds while a field is focused — a focused
   field removed WITHOUT a blur, e.g. leaving the room, is re-read on the next
   pathname); Reduce Motion → no slide-in, no confetti, card still appears.
-- **The React dev warning** "Can't perform a React state update on a component
+- Stays unattributed (Session 4's `console --errors` was clean on every chain, including the fetch-reject path). **The React dev warning** "Can't perform a React state update on a component
   that hasn't mounted yet" appeared once in the console during the error-path
   run (fetch patched to reject `/api/achievements`) and did not reproduce in
   three further runs, with or without the patch. Not attributed.
@@ -496,31 +496,31 @@ fresh pending row → `clicked_at` set, `shown_count` 1, no card on two later pa
 cookie → 401; (e) `window.fetch` patched to reject `/api/moments` while the server
 said pending → slot empty, no `role=alert`, no row written. Left out or worth knowing:
 
-- **`discord_modal_shown` lost its `trigger` prop** (`first_visit` / `re_ask`): the
+- Stays (nothing reads it). **`discord_modal_shown` lost its `trigger` prop** (`first_visit` / `re_ask`): the
   server does not distinguish them. If the funnel analysis needs it, the row's
   `shown_count` is the truth — return it from `GET /api/moments` (`asks: [{ key,
   shownCount }]`, one schema edit) and send `trigger: shownCount > 1 ? "re_ask" :
   "first_visit"`. Not done: nothing reads it today.
-- **The "shown" stamp is a client report.** A patched or offline client can see the
+- Stays, accepted. **The "shown" stamp is a client report.** A patched or offline client can see the
   card without the server learning it (the request is fire-and-forget), so the
   7-day / 2-show policy is enforced on what the client told us. Acceptable: the
   stamp has no value to forge, and the server still never lists an answered ask.
-- **`/characters` at 1280 px autofocuses its search field**, so an ask holds there
+- Stays, by design (Session 4 re-confirmed the hold on a focused field at 390 and the release on blur). **`/characters` at 1280 px autofocuses its search field**, so an ask holds there
   (the soft-keyboard rule) until the field blurs — it showed on `/chats` instead.
   By design (Session 1's hold rule), noted because a verifier will trip on it.
-- **Browse-pass gotcha (for Session 4):** switching accounts in the gstack browser
+- Used by Session 4; keep. **Browse-pass gotcha (for Session 4):** switching accounts in the gstack browser
   needs `cookie char.session_data=x` BEFORE the new `char.session_token` — Better
   Auth's cookie cache otherwise keeps answering as the previous user, and the
   token must be the URL-encoded value from the `set-cookie` header (a curl jar
   decodes it and the browser then rejects it). Half of this session's first
   fresh-account pass silently ran as the QA account before this was caught; every
   check above was re-run with the identity verified on `/settings/account`.
-- **The QA account (`nav-qa-step2`) now has a `user_moment` row** with
+- Session 4 restored the same state at the end of its pass. **The QA account (`nav-qa-step2`) now has a `user_moment` row** with
   `dismissed_at` and `clicked_at` set (from this pass). Delete it before using that
   account to see the card again.
-- **`npm run test:visual` was not run** — same reason as Session 1 (no flow captures
+- Session 4: scoped gate run (see its leftovers). **`npm run test:visual` was not run** — same reason as Session 1 (no flow captures
   a slot moment; arm64 cannot regenerate the x86 baselines).
-- **Existing users see the card once more** (accepted in the decisions): no backfill
+- Stays, accepted. **Existing users see the card once more** (accepted in the decisions): no backfill
   of the old per-device "shown" state was attempted.
 
 ---
@@ -641,30 +641,30 @@ showed on `/chats` at 390 (then `shown_count` 1, so not again on the next page �
 Session 2's cap) and the label read "Join the Char Discord". Left out / worth
 knowing:
 
-- **Staging rollout is an operator task:** create the bot on the existing Discord
+- Open — operator. **Staging rollout is an operator task:** create the bot on the existing Discord
   app (Developer Portal → Bot → Reset Token), invite it to the real guild with the
   `bot` scope and NO permissions, then `npm run env:edit -- .env.staging.enc` to add
   `DISCORD_BOT_TOKEN` (and confirm `DISCORD_GUILD_ID` is set). The next staging deploy
   runs `check:discord-bot` and blocks on a 401/403/404. Until then the feature is OFF
   everywhere and nothing changed for users.
-- **The visible row text is still "Discord"** in the expanded sidebar and the More
+- Stays; Session 4 read the `aria-label` "Open Discord" with `is_member=true` in the More sheet (390) and the sidebar (1280), and "Join the Char Discord" with `is_member=false`. **The visible row text is still "Discord"** in the expanded sidebar and the More
   sheet; "Open Discord" is the link's `aria-label` (and the collapsed sidebar's
   `title`). A verifier reading the visible text will see "Discord" for everyone.
-- **Only Discord sign-ins can be detected.** An email user who IS in the guild still
+- Stays, by design. **Only Discord sign-ins can be detected.** An email user who IS in the guild still
   gets the ask (we hold no Discord id for them) — by design; the click proxy stays.
-- **Unknown is cached for 7 days too** (`is_member` NULL under a stamp): a Discord
+- Stays, accepted. **Unknown is cached for 7 days too** (`is_member` NULL under a stamp): a Discord
   outage during a member's first poll means they may be asked once before the
   re-check. Accepted: the alternative (retry every navigation, 3 s timeout) is worse.
-- **The collapsed-rail `title` was not probed** — the rail reduces to the primary
+- Still not probed (every rail route is a focused route, so the slot never shows there; the label is the same `discordTitle`). **The collapsed-rail `title` was not probed** — the rail reduces to the primary
   destinations, so the Discord icon lives in its overlay expand only; the string is
   the same `discordTitle` the desktop `aria-label` showed.
-- **`npm run test:visual` was not run** (same reason as Sessions 1–2).
-- **The QA account's row was restored** to the state Session 2 left it in
+- Session 4: scoped gate run. **`npm run test:visual` was not run** (same reason as Sessions 1–2).
+- Session 4 restored it again. **The QA account's row was restored** to the state Session 2 left it in
   (dismissed + clicked, no cache).
 
 ---
 
-## Session 4 — Independent verification on phone viewports + fixes — ⬜
+## Session 4 — Independent verification on phone viewports + fixes — ✅
 
 **Model:** Opus 5.5 · **Effort:** high · **Mode:** /qa ·
 **Skills:** `qa`, `browse`, `investigate`, `design-review`
@@ -738,13 +738,144 @@ not test — honestly.
 
 ### Session 4 leftovers
 
-_(the agent writes here)_
+Ran 2026-10-15 on Fable 5.1 (the board names Opus 5.5) on branch `fix/moments-verify`
+(merged to `main`), own server `:3035` (`NEXT_DIST_DIR=.next-s4`, fake inference +
+fake images), one `browse chain` per check at 360×800 / 390×844 / 430×932 / 1280×900.
+Nothing from Sessions 1–3 was taken on trust; every check below was re-run.
+
+**Passed, as specified.**
+
+- **Storyboard (brand-new account `s4-story-1792096601@local.dev`, `@s4story96662`,
+  390×844):** onboarding → Discover: confetti + the welcome card with only "Create
+  your own" (no "Discover characters"), nothing else; tap a character → the `/c/…`
+  overlay with an empty slot; Start chat → the room with an empty slot (composer
+  autofocused); one message; leave → "It begins" at +0.4 s, slot empty at +3.6 s,
+  the Discord card at +4.2 s (gap + settle), never two at once; "No thanks" →
+  `dismissed_at` set; reload, `/characters`, and a fresh sign-in (`GET /api/moments`
+  → `asks: []`) never showed it again. Screenshots (this machine,
+  `.gstack/` is git-ignored): `.gstack/qa-reports/screenshots/moments-s4/`
+  `01-onboarding-390.png` · `02-onboarding-handle-390.png` ·
+  `04-discover-landing-confetti-390.png` · `05-discover-welcome-card-390.png` ·
+  `06-overlay-nothing-on-top-390.png` · `07-room-nothing-390.png` ·
+  `08-room-after-send-390.png` · `09-chats-it-begins-390.png` ·
+  `10-chats-discord-card-390.png` · `11-after-no-thanks-390.png`.
+- **Holds (QA account, row deleted before each):** (a) `/chats` search field focused
+  before the settle → nothing for 4 s, card 1.5 s after blur; the room's autofocused
+  composer, then `/chats` → empty at +0.8 s, card at +3.3 s (`h-a*-390.png`);
+  (b) `char_consent` cleared + reload → consent dialog only (`data-consent-open`),
+  card 4 s after Accept (`h-b*-390.png`); (c) studio session, private image viewer,
+  `/c/<id>` hard load → empty slot and NO `user_moment` row; `router.push('/chats')`
+  → card (`h-c*-390.png`); (d) navigate away with the card up → gone, `shown_count`
+  1; `last_shown_at` aged 8 days by SQL → card again (`shown_count` 2); aged again →
+  never (the cap).
+- **Geometry (360×800 and 430×932, `pointer: coarse` rules copied out of their media
+  query first):** card bottom 12 px above the tab bar (720/732 and 852/864),
+  `--tab-bar-clearance` = `calc(68px + 0px)` (the inset reads 0 in emulation),
+  `scrollWidth === clientWidth`, both actions 44 px tall on one row (114×44 and
+  99×44), icon 44×44, radius 16 px (the welcome's `CARD` constant), title 600 /
+  body 400 muted, blurple `rgb(88,101,242)` only on the primary; a 49-char title +
+  119-char body wraps with no overflow and nothing clipped (`g-*-long-text.png`).
+  Also at 1280×900 (`m-desktop-card-1280.png`). A rail shell never shows the card
+  by construction (every rail route is a focused route) — not a geometry to check.
+- **Accessibility:** `role="status" aria-live="polite"` with the text in the DOM;
+  Tab from before the slot → "Join Discord" → "No thanks"; Escape leaves the card;
+  Enter and Space on "No thanks" both stamp `dismissed_at`; Escape closes the More
+  sheet opened on top and the card stays. Real `prefers-reduced-motion` through the
+  repo's Playwright (`reducedMotion: "reduce"`): `animation-name: none` on the card,
+  zero `<canvas>` with an unseen achievement in the queue, toast then card
+  (`a-reduced-motion-390.png`).
+- **Isolation + errors:** each account's cookie returns only its own rows; a forged
+  `userId`/`user_id` in the POST body is ignored (the caller's row was stamped, the
+  named one untouched); unknown key → 400, bad action → 400, no cookie → 401;
+  `fetch` patched to reject `/api/moments` → no toast, no card, no `role=alert`,
+  no console error, no row, the unseen achievement left unseen
+  (`e-fetch-rejected-390.png`); `is_member=true` → `asks: []`, no card, nav
+  `aria-label` "Open Discord" (More sheet at 390, sidebar at 1280);
+  `is_member=false` → card + "Join the Char Discord".
+- **Suites:** `typecheck`, `lint`, `test:guards`, `test:moments` (56/56),
+  `test:achievements` (29/29), `test:2fa` (47/47), `test:db-residue` clean, vitest for
+  `src/components/moments` + `src/lib/moments` + `dialog-stack` (60) and
+  `app-nav`/`app-shell`/`drawer`/`celebrations` (20) — all green after the fixes.
+  `test:visual` scoped to the pages the nav/slot change touches
+  (`npm run test:visual -- --grep chats --project=phone-sm --no-deps`, the gate's
+  Linux x86_64 Chromium in Colima): 7 of 7 captures differ from their baselines by
+  2–13 % — `rich chats`, `chats-drafts`, `chats-archived`, `chats-import`, `empty
+  chats`, `empty chats-import`, `admin admin-user-chats`. Triage per
+  `docs/testing/visual-triage.md`: every diff is whole-page drift that predates
+  this branch — the baselines are from 2026-10-01 (`1ba340e66`) and the centre "+"
+  tab-bar button, the `Page` shell spacing, the list toolbar and the nav bell
+  landed 2026-10-04; the diff images show the old vs new toolbar/tab bar, no card
+  and no sheet (captures land before the 1.5 s settle). Not caused here, not
+  fixable here: re-baselining is container-only on x86 (`test:visual:update`).
+
+**Failed and fixed (all three at the root, on `fix/moments-verify`):**
+
+1. **The card painted OVER the open mobile "More" sheet** (and the "+" sheet),
+   covering its rows — the audit's own "overlays never cover" principle, and the
+   `ponytail:` note in `routes.ts` come due. Root: the slot had no modal input, and
+   the two nav sheets never registered with `dialog-stack` (their own `keydown`
+   listener — a rule-17 violation). Fix: `subscribeModalOpen` in `dialog-stack.ts`
+   (modal layers only; menus/popovers never count) → `setModalOpen` in the store
+   (hold; a showing moment is shelved to the head of the queue and returns when the
+   modal closes, with NO second `onShow`, so `shown_count` stays 1); the two sheets
+   register through `useDialogChrome` (Escape via the stack, Tab trap, scroll lock,
+   focus in/restore) and the nav's own listener is gone. Verified: More and "+"
+   open → slot empty, `body.overflow: hidden`, focus inside the sheet; Escape →
+   sheet closed, focus back on the tab button, card back, `shown_count` 1
+   (`f1-*.png`). Tests: `moments-store.test.ts`, `dialog-stack.test.tsx`.
+2. **The welcome came back in full after the first chat.** Tapping a character
+   within the welcome's 12 s re-queued it, so the first calm page after the room
+   showed "your fantasy starts here" for 12 s BEFORE "It begins" and the Discord
+   card (the storyboard's sequence was wrong by a whole card). Root: `setPathname`
+   shelved a showing toast on a focused route. Fix: a showing toast is dismissed
+   (`"navigation"`) when the new route is focused — seen is seen; it still runs
+   across calm pages. Verified: welcome → tap → overlay → `/chats` showed only the
+   Discord card (+1.4 s). Trade-off accepted: a user who taps within a second never
+   reads the credit note; it lives on `/settings/billing`.
+3. **The welcome card's controls missed 44 px**: the ✕ was 32×32 and the links 20 px
+   tall (the slot's rule is TOUCH_ZONE on every control). Fix: `touch-zone` +
+   `leading-6` on the links (zone 116×44) and a spelled `before:` zone on the
+   already-absolute ✕ (44×44). Measured through `getComputedStyle(el, "::before")`
+   with the coarse rules forced on.
+
+**Could not test / left open (owner column in "Leftover triage"):**
+
+- The real device pass — safe-area inset, URL bar collapsed/expanded, the card vs
+  the soft keyboard, Reduce Motion on the device: `docs/testing/device-checklist.md`
+  iPhone §12 (added). Emulation reads the inset as `0px`.
+- The Discord API 5xx path ("unknown = ask") only through `test:moments`' fake
+  fetch: no bot token locally and no Discord-linked account in dev.
+- `test:visual`: the scoped phone-sm run fails on pre-existing 2026-10-04 drift (above); a full run and a re-baseline need the x86 CI path. A flow spec that lands with `?welcome=1` or clears
+  a `user_moment` row and waits on `/chats` is still unwritten.
+- The chat room's `message-row.tsx` and `memory-drawer.tsx` BottomSheets still own
+  no `dialog-stack` layer (rule 17 debt). Harmless for the slot — the room is a
+  focused route — but the same class of bug as (1) if a moment ever showed there.
+- The "No thanks" POST is fire-and-forget; a navigation in the same instant races
+  the next page's `GET /api/moments` (Session 2's "client report" note). Not seen.
+- The Create sheet's and More sheet's focus now lands on their first link on open
+  (`useDialogChrome`); a screen-reader pass on a device would confirm it reads well.
+- The storyboard account (`s4-story-1792096601@local.dev`, one chat with Roxana
+  Farahani) stays in the dev database, alive, so `test:db-residue` is unaffected.
+- Browse gotcha for the next verifier: a chain longer than ~25 s "times out" at the
+  CLI but the daemon keeps executing its remaining steps — a `router.push` in a
+  timed-out chain moved my page a minute later. Keep chains under ~8 steps with
+  waits. `BottomSheet` accepts `ref` through `...popupProps` (what the nav uses).
 
 ---
 
 ## Leftover triage
 
-_(filled after Session 4: what stays open, who owns it)_
+Filled after Session 4 (2026-10-15). Everything else in Sessions 1–3 is ✅ fixed or
+accepted-by-design and annotated in place.
+
+| Open item | Owner | Where |
+|---|---|---|
+| Staging rollout: bot on the real guild, `DISCORD_BOT_TOKEN` in `.env.staging.enc` | operator | Session 3 leftovers |
+| Real iPhone pass: inset, URL bar, keyboard vs card, Reduce Motion | owner (device) | `docs/testing/device-checklist.md` §12 |
+| Visual flow spec for the welcome card and the Discord card (CI capture) | next visual session | Session 1/4 leftovers |
+| `message-row.tsx` / `memory-drawer.tsx` sheets without a `dialog-stack` layer (rule 17) | next chat-room session | Session 4 leftovers |
+| `discord_modal_shown` `trigger` prop (first_visit / re_ask) if analytics wants it | nobody until asked | Session 2 leftovers |
+| Session 1's one unexplained empty-slot run | watch on device | Session 1 leftovers |
 
 Open owner decision, recorded here so no session re-opens it: unanswered asks
 re-show at most once after 7 days (`ASK_MAX_SHOWS` = 2). If the owner prefers

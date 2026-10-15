@@ -57,13 +57,21 @@ achievement toasts and a Discord modal each decided alone and stacked.
   `routes.test.ts`; an **ask** additionally holds while a text field
   (input / textarea / contenteditable) has focus — the soft keyboard is up —
   and for `ASK_SETTLE_MS` = 1500 ms after a calm pathname is reached. Toasts
-  ignore the two ask rules. The inputs come from ONE hook in the host
-  (`useMomentHolds`: the pathname, `focusin`/`focusout`), never from callers.
+  ignore the two ask rules. Nothing shows while a **modal layer** is open
+  (`subscribeModalOpen` in `lib/hooks/dialog-stack` → `setModalOpen`: a sheet
+  or a confirm box; a menu/popover is non-modal and never counts) — a moment
+  already showing is shelved back to the head of the queue and returns in full
+  when the modal closes, with no second `onShow`. The mobile "+" and "More"
+  sheets register as modal layers (`useDialogChrome` in `app-nav.tsx`) so the
+  card never paints over them. The inputs come from ONE hook in the host
+  (`useMomentHolds`: the pathname, `focusin`/`focusout`, the modal
+  subscription), never from callers.
 - **Navigation vs the current moment:** a showing ask is dismissed with reason
   `"navigation"` (walking away is its answer). A showing toast keeps running
-  across calm pages (the welcome's links are navigations) but is put back at
-  the head of the queue when the new page is focused, so it shows again, in
-  full, on the next calm page.
+  across calm pages (the welcome's links are navigations) and is dismissed, also
+  with `"navigation"`, when the new page is focused: it was seen and the user
+  acted (re-showing the welcome in full after the first chat read as a bug —
+  Session 4).
 - **`moments-host.tsx`** — `<MomentsHost>`: renders `current` and nothing else.
   A `role="status"` live region (stays mounted so each moment is announced),
   `ph-no-capture` (a moment can carry the `@handle`), `z-consent` like the
