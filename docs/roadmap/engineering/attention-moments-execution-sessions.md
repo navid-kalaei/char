@@ -165,7 +165,7 @@ the screen.
 |---|---------|-------|--------|------|--------|
 | 1 | The attention slot: queue, hold rules, Discord card, welcome link rule | Fable 5.1 | high | plan mode → /feature | ✅ |
 | 2 | Server-owned moments: `user_moment`, `/api/moments`, post-value trigger, dismissal policy | Fable 5.1 | high | plan mode → /feature | ✅ |
-| 3 | Discord membership detection: bot token, guild read, preflight, nav "Open Discord" | Opus 5.5 | high | /feature | ⬜ |
+| 3 | Discord membership detection: bot token, guild read, preflight, nav "Open Discord" | Opus 5.5 | high | /feature | ✅ |
 | 4 | Independent verification on phone viewports + fixes | Opus 5.5 | high | /qa | ⬜ |
 
 Legend: ⬜ not started · 🔄 in progress · ✅ DONE.
@@ -525,7 +525,7 @@ said pending → slot empty, no `role=alert`, no row written. Left out or worth 
 
 ---
 
-## Session 3 — Discord membership detection: bot token, guild read, preflight, nav "Open Discord" — ⬜
+## Session 3 — Discord membership detection: bot token, guild read, preflight, nav "Open Discord" — ✅
 
 **Model:** Opus 5.5 · **Effort:** high · **Mode:** /feature ·
 **Skills:** `feature`, `browse`
@@ -615,7 +615,52 @@ task; list it).
 
 ### Session 3 leftovers
 
-_(the agent writes here)_
+Shipped 2026-10-15 on `feat/discord-membership` (merged to `main`; ran on Fable 5.1,
+not the Opus 5.5 the board names). Verified: typecheck, lint, `test:guards` (incl.
+migration checksums + drizzle-kit check), `test:moments` (56/56 — 14 new over a fake
+Discord API: 404 → pending + cached false; 200 → not pending + cached true; the
+next poll served from the cache with no call; 5xx → unknown, cached null, still
+asks; a 200 naming another user is unknown; an email-only user never triggers a
+call and gets no stamp; evaluating C never reads D's Discord id; blank token = no
+call, no stamp), vitest for `src/lib/moments` (the key-literal guard passes with
+`DISCORD_ASK_KEY` exported from keys.ts for the shell). The `account` read ran once
+against dev (`"accountId"`/`"providerId"`/`"userId"` are camelCase quoted — the
+brief's `provider_id`/`account_id` spelling would have been a runtime error).
+`check:env`: `.env.local` → the blank-token warning; scratch files → `Bot …` prefix
+and a two-segment token are errors, a well-formed token without `DISCORD_GUILD_ID`
+is an error, well-formed + guild is OK. A token wrapped in quotes or with trailing
+whitespace is NOT rejected: `parseEnvFile` strips both for every variable (dotenv
+semantics, same as compose), so they are not artifacts the runtime would see.
+Preflight: `.env.local` → the `⊘` skip line, exit 0; a well-formed garbage token →
+401 → block, exit 1 (a live token was not available — the 200 path is untested
+against Discord). `/browse` on an own server (:3034) at 1280×900 and 390×844 with
+the QA row patched: `is_member=true` → no card on `/chats` and `/characters`,
+`GET /api/moments` → `asks: []`, the nav link's `aria-label` reads "Open Discord"
+(desktop sidebar and the mobile More-sheet row); `is_member=false` → the card
+showed on `/chats` at 390 (then `shown_count` 1, so not again on the next page —
+Session 2's cap) and the label read "Join the Char Discord". Left out / worth
+knowing:
+
+- **Staging rollout is an operator task:** create the bot on the existing Discord
+  app (Developer Portal → Bot → Reset Token), invite it to the real guild with the
+  `bot` scope and NO permissions, then `npm run env:edit -- .env.staging.enc` to add
+  `DISCORD_BOT_TOKEN` (and confirm `DISCORD_GUILD_ID` is set). The next staging deploy
+  runs `check:discord-bot` and blocks on a 401/403/404. Until then the feature is OFF
+  everywhere and nothing changed for users.
+- **The visible row text is still "Discord"** in the expanded sidebar and the More
+  sheet; "Open Discord" is the link's `aria-label` (and the collapsed sidebar's
+  `title`). A verifier reading the visible text will see "Discord" for everyone.
+- **Only Discord sign-ins can be detected.** An email user who IS in the guild still
+  gets the ask (we hold no Discord id for them) — by design; the click proxy stays.
+- **Unknown is cached for 7 days too** (`is_member` NULL under a stamp): a Discord
+  outage during a member's first poll means they may be asked once before the
+  re-check. Accepted: the alternative (retry every navigation, 3 s timeout) is worse.
+- **The collapsed-rail `title` was not probed** — the rail reduces to the primary
+  destinations, so the Discord icon lives in its overlay expand only; the string is
+  the same `discordTitle` the desktop `aria-label` showed.
+- **`npm run test:visual` was not run** (same reason as Sessions 1–2).
+- **The QA account's row was restored** to the state Session 2 left it in
+  (dismissed + clicked, no cache).
 
 ---
 

@@ -53,7 +53,9 @@ repo checkout on the server, with `.env.production` already filled in.
 git pull
 # One gated command — deploy.sh runs the whole ordered sequence:
 #   1/8 decrypt env (.enc via sops, transient)
-#   2/8 check:env + LIVE preflights: Stripe + Discord + PhotoDNA block only on
+#   2/8 check:env + LIVE preflights: Stripe + Discord (billing webhook ping;
+#       bot token: a read-only GET of the guild, when DISCORD_BOT_TOKEN is
+#       set — 401/403/404 blocks) + PhotoDNA block only on
 #       a PROVEN misconfig (a vendor outage warns); GlitchTip + Langfuse
 #       (self-hosted) block on ANY failure incl. unreachable — the boot gate
 #       would refuse those containers anyway. PhotoDNA runs only when
@@ -658,6 +660,7 @@ webhook URLs use your real domain in place of `char.chat`.
 | **Discord login** ("Continue with Discord") | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` (runtime) **+** `NEXT_PUBLIC_DISCORD_AUTH_ENABLED=1` (build) | both | [discord.com/developers](https://discord.com/developers/applications) → your app → OAuth2. Add redirect URI **exactly** `https://char.chat/api/auth/callback/discord`. Both server vars **and** the build flag must be set or the button won't render. |
 | **Discord community funnel** (Join buttons everywhere) | `NEXT_PUBLIC_DISCORD_INVITE_URL` (build) | build | Discord → server → **Invite People → Edit invite link → Expire: Never, Max uses: No limit → Copy**. Confirm it's live (not expired): `curl -s https://discord.com/api/v10/invites/<code>` returns the guild, not `Unknown Invite`. Blank = all Discord community surfaces self-hide. |
 | **Discord live online count** | `DISCORD_GUILD_ID` (runtime) | runtime | Discord → **Server Settings → Widget → Enable Server Widget**. Guild id is the first number in a `discord.com/channels/<guild>/<channel>` URL. Strip hides itself under 20 online. |
+| **Discord membership detection** (members are never asked to join; nav reads "Open Discord") | `DISCORD_BOT_TOKEN` (runtime, SECRET, optional) **+** `DISCORD_GUILD_ID` | runtime | [discord.com/developers](https://discord.com/developers/applications) → your app → **Bot → Reset Token**. Invite the bot to the server with **no permissions** (OAuth2 → URL Generator → scope `bot`, no permission boxes); `GET /guilds/{id}/members/{id}` needs only membership, no privileged intents. Blank = off (everyone gets the Join ask). `npm run check:env` **errors** on a malformed token (three base64url segments, no quotes/spaces/`Bot ` prefix) and on a token without a guild id; `npm run check:discord-bot` (`scripts/discord-bot-preflight.mjs`, `deploy.sh` step 2/8) GETs the guild read-only — 401 (reset token) / 403 / 404 (bot not in the server, wrong id) **block the deploy**, 429/5xx/network warn. Only users who signed in with Discord can be detected (their id is in Better Auth's `account` table); the answer is cached on `user_moment` for 7 days per user. See `docs/features/discord-growth.md` §2.4. |
 | **Payments / wallet top-ups** | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (runtime), `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` (build-time) | mixed | [dashboard.stripe.com](https://dashboard.stripe.com) → API keys (`sk_live_…` + its `pk_live_…` sibling — the publishable key is BUILD-TIME: Dockerfile ARG + compose build arg; blank = the studio top-up sheet falls back to hosted Checkout). Add a webhook → endpoint `https://char.chat/api/billing/webhook/stripe`, copy its signing secret (`whsec_…`). See `docs/architecture/payments-billing.md`. |
 | **Metered managed inference** | `OPENROUTER_MANAGED_KEY` (runtime) | runtime | An [OpenRouter](https://openrouter.ai/keys) key char uses to run turns and debit wallets. **Also** flip "Metered billing" ON in `/admin/models` — key and toggle are each inert alone. **Set a hard monthly spend limit on this key in the OpenRouter dashboard** — the wallet caps each user, nothing caps char's total bill. Branded models + their prices live in `data/char-models.yaml`; **reasoning models cost more than their visible output** — see [Managed model catalog & reasoning costs](#managed-model-catalog--reasoning-costs). |
 | **OpenRouter BYOK one-click connect** (PKCE) | none (no key/secret — PKCE) | none | **Provider-side config only, and it MOVED.** The `callback_url` char sends is `<origin>/settings/connection` — it was `<origin>/connection` until the 2026-08-21 URL cutover (`ui-url-inventory.md` §13). Update the return URL in the **OpenRouter dashboard** to match, or the one-click "Connect with OpenRouter" flow returns to a 404 and no key is exchanged. Nothing in the app or the env files needs changing: the code builds it from `CONNECTION_PATH` (`src/lib/app-urls.ts`), so the route and the outbound URL cannot drift from each other. Manual key paste is unaffected. |
@@ -815,7 +818,7 @@ aborts before deploying if any check fails):
 ./scripts/deploy.sh            # = npm run deploy ; uses .env.production + docker-compose.prod.yml
 ```
 
-It runs `check:env` + the live Stripe/Discord/GlitchTip/PhotoDNA/R2/NOWPayments preflights (step 2/8) and
+It runs `check:env` + the live Stripe/Discord (webhook + bot)/GlitchTip/PhotoDNA/R2/NOWPayments preflights (step 2/8) and
 `check:catalog` (step 3/8 — fails if a reasoning
 model is missing `reasoningReserveMultiplier`, if a `structuredOutput: true` model
 has an OpenRouter backend that doesn't actually support structured output, if a

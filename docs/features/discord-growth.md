@@ -87,7 +87,13 @@ cooldown/dismissal machinery.
   §2.2). `AppNav` renders it only when `NEXT_PUBLIC_DISCORD_INVITE_URL` is set
   (`HAS_DISCORD`).
 - Opens the invite in a new tab; fires `social_link_clicked` with
-  `location: "nav"`.
+  `location: "nav"` (and stamps the account's `discord_ask` row `clicked`).
+- **Members read "Open Discord"** (Session 3, 2026-10-15): `AppShell` passes
+  `discordMember` — the cached `user_moment.is_member` for the signed-in user,
+  a row read, never a live Discord call on the shell path — and the icon's
+  `aria-label`/collapsed `title` (desktop) and the More-sheet row label (mobile)
+  say "Open Discord" instead of "Join the Char Discord"; the online count still
+  trails it. The visible row text stays "Discord". Guests are unchanged.
 
 ### 2.2 Footer with social links (every page, every visitor)
 
@@ -171,6 +177,25 @@ not the device — the old `localStorage` funnel is gone (its two keys are
 cleared once on the next mount); an existing user may see the card once more,
 which is accepted: it is post-value and non-blocking. The queue request itself
 happens on a FULL shell only (a rail surface owns its viewport).
+
+**Members are never asked (Session 3, 2026-10-15).** A user who signed in
+with Discord has their Discord user id in Better Auth's `account` table
+(`providerId = 'discord'`, read by `discordAccountId` in
+`src/lib/discord/guild-membership.ts` — the table is Better-Auth-owned and not
+in the Drizzle schema, so it is a scoped `sql` read). With `DISCORD_BOT_TOKEN`
+(server-only, optional; blank = this whole paragraph is off) and
+`DISCORD_GUILD_ID`, `isGuildMember(id)` GETs
+`/guilds/{guild}/members/{id}` with a 3 s timeout: 200 → member, 404 → not,
+anything else → **unknown**. The predicate asks this LAST — only when the ask
+would otherwise be pending — and only `true` suppresses it: unknown means ASK
+(a Discord outage or a reset token costs nothing but the ask we would have made
+anyway; the deploy preflight `scripts/discord-bot-preflight.mjs` blocks a
+reset token / un-invited bot before it ships). The answer, unknown included,
+is cached on the row (`member_checked_at`, `is_member`; migration `0105`) and
+re-read at most once per `MEMBER_RECHECK_DAYS` = 7, so the per-navigation poll
+calls Discord at most once a week per user; an email-only user never triggers
+a call. Email-only users keep the click proxy exactly as before. The nav icon
+reads "Open Discord" for a cached member (§2.1).
 
 **When it shows.** The card is the lowest-priority moment (`welcome` >
 `achievement` > `ask`), so it always comes after a welcome or an achievement
