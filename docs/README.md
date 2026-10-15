@@ -104,8 +104,8 @@ docs/
 - [community-share-and-og.md](features/community-share-and-og.md) — share, OG cards & the sitemap: the ONE `/og/[kind]/[id]` route (7 kinds), `ShareSheet` on all five public surfaces, `/sitemap.xml` + `robots.txt`, the static URL guard
 - [analytics-dashboard.md](features/analytics-dashboard.md) — the `/admin/analytics` dashboard (dependency-free SVG over direct SQL)
 - [behavior-tracking.md](features/behavior-tracking.md) — PostHog layers: autocapture, masked session replay (18+ rules), server job-lifecycle events, the `activity` exit-state super-property
-- [discord-growth.md](features/discord-growth.md) — the live Discord community funnel (navbar, the ask card in the attention slot, nudges, showcase)
-- [celebrations.md](features/celebrations.md) — confetti + the attention slot: `celebrate(preset)` as the ONE door to canvas-confetti, `showMoment` (one slot, priorities, hold rules), the one-time signup welcome via `?welcome=1`; achievements (`user_achievement`, the `unlockAchievement` seam, `/achievements`)
+- [discord-growth.md](features/discord-growth.md) — the live Discord community funnel (navbar, the ask card in the attention slot — server-decided, post-value, dismissal sticks — nudges, showcase)
+- [celebrations.md](features/celebrations.md) — confetti + the attention slot: `celebrate(preset)` as the ONE door to canvas-confetti, `showMoment` (one slot, priorities, hold rules), the one-time signup welcome via `?welcome=1`; achievements (`user_achievement`, the `unlockAchievement` seam, `/achievements`); server-owned moments (`user_moment`, `pendingMoments` — the ONE ask predicate, `GET/POST /api/moments`)
 
 ## operations/ — running the service *(current truth)*
 

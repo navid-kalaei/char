@@ -4,7 +4,7 @@ import * as React from "react";
 import { ChevronRight } from "lucide-react";
 import { DiscordIcon } from "@/components/brand-icons";
 import { track } from "@/lib/analytics/analytics-client";
-import { recordDiscordClick } from "@/lib/discord/discord-funnel";
+import { stampMoment } from "@/lib/moments/stamp";
 
 // NEXT_PUBLIC_ vars are inlined at build time — static property access only.
 const INVITE_URL = process.env.NEXT_PUBLIC_DISCORD_INVITE_URL;
@@ -46,7 +46,7 @@ export function DiscordShowcase({ onlineCount }: { onlineCount: number | null })
       target="_blank"
       rel="noopener noreferrer"
       onClick={() => {
-        recordDiscordClick();
+        stampMoment("discord_ask", "clicked");
         track("discord_showcase_joined", { placement: "discover" });
       }}
       className="group flex items-center gap-4 rounded-xl border border-border/60 bg-card px-4 py-3.5 transition-colors hover:bg-accent/40 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
@@ -88,7 +88,7 @@ export function DiscordStartAttribution() {
         target="_blank"
         rel="noopener noreferrer"
         onClick={() => {
-          recordDiscordClick();
+          stampMoment("discord_ask", "clicked");
           track("discord_showcase_joined", { placement: "start" });
         }}
         className="font-medium text-discord underline-offset-2 hover:underline"

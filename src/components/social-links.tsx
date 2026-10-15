@@ -1,7 +1,7 @@
 "use client";
 
 import { track } from "@/lib/analytics/analytics-client";
-import { recordDiscordClick } from "@/lib/discord/discord-funnel";
+import { stampMoment } from "@/lib/moments/stamp";
 
 export type SocialPlatform = "discord" | "x" | "reddit" | "github";
 
@@ -45,7 +45,7 @@ export function SocialIconLink({
       aria-label={label}
       className={className}
       onClick={() => {
-        if (platform === "discord") recordDiscordClick();
+        if (platform === "discord") stampMoment("discord_ask", "clicked");
         track("social_link_clicked", { platform, location });
       }}
     >

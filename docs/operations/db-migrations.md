@@ -107,7 +107,8 @@ full CI sequence (both jobs) was simulated locally end-to-end.
   beside the `.sql` files, NOT in `migrations/meta/` — that directory is drizzle-kit's
   own namespace and it parses every JSON in there as a snapshot, so a stray file makes
   `drizzle-kit check` fail with "data is malformed".)
-  **When you add a migration, run it with `-- --update`.** A repo-side checksum
+  **When you add a migration, run it with `-- --update`** (last done for
+  `0104_user_moment`, the server-owned moments table). A repo-side checksum
   still can't know which databases applied what; it detects the divergence between
   the file and every database that already ran it, which is the actionable half.
 - **Money as `bigint` mode `number`.** Exact only to 2^53 (~$9B in µUSD) — fine at

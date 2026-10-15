@@ -4,36 +4,61 @@ import { useEffect } from "react";
 import { usePathname } from "next/navigation";
 import { WELCOME_PARAM } from "@/lib/auth/auth-paths";
 import { apiGet, apiSend } from "@/lib/api-client";
-import { ACHIEVEMENTS_API, ACHIEVEMENTS_SEEN_API } from "@/lib/api-urls";
+import { ACHIEVEMENTS_SEEN_API, MOMENTS_API } from "@/lib/api-urls";
 import { IDEA_NEW_PATH } from "@/lib/app-urls";
-import { ACHIEVEMENTS, AchievementsResponseSchema } from "@/lib/achievements/keys";
+import { ACHIEVEMENTS } from "@/lib/achievements/keys";
+import { MomentsResponseSchema, type MomentKey } from "@/lib/moments/keys";
+import { setMomentsSignedIn } from "@/lib/moments/stamp";
 import { ACHIEVEMENT_TOAST_MS, celebrate, resetCelebrations, WELCOME_TOAST_MS } from "@/components/celebrations/celebrate";
 import { WELCOME_GRANT_WAIT_MS, welcomeCreditNote } from "@/components/celebrations/welcome-credit";
 import { requestDiscordAsk } from "./discord-ask";
 import { MomentsHost } from "./moments-host";
 import { showMoment } from "./moments-store";
 
+/** Who queues each server-decided ask — keyed by the union, so a new key without one is a compile error. */
+const ASK_REQUESTERS: Record<MomentKey, () => void> = {
+  discord_ask: requestDiscordAsk,
+};
+
+/** The retired per-device Discord funnel (removed 2026-10-15): cleared once. */
+const LEGACY_FUNNEL_KEYS = ["char:discord-funnel:v1", "char:discord-modal:v1"];
+
 /**
  * THE moments mount — rendered once by AppShell, so every shell (full and rail)
- * has the one attention slot. It owns the three triggers; the slot owns the
- * order and the holds (moments-store.ts). `handle` comes from the session the
- * shell already read; null for guests, which fires nothing.
+ * has the one attention slot. It owns the triggers; the slot owns the order and
+ * the holds (moments-store.ts). `handle` comes from the session the shell
+ * already read; null for guests, which fires nothing.
  *
  * Welcome: the last onboarding step lands here with `?welcome=1`. Fire once,
  * then strip the flag with `history.replaceState` (not router.replace — no
  * re-render, no refetch), so a reload or a shared link never fires again. A link
  * to the page the user is already on is not offered.
  *
- * Achievements: once per pathname change (no timer, no socket) a signed-in
- * shell fetches the user's rows, celebrates each unseen one — ONE burst, one
- * queued toast per achievement — and marks them seen, so a reload never
- * re-fires. Scoped by the session on the server; aborted on unmount (rule 12).
- *
- * Discord: once per pathname on a FULL, signed-in shell the funnel is asked
- * whether the ask is due; if so it enters the queue as an ask and waits its turn.
+ * Everything else: once per pathname change (no timer, no socket) a signed-in
+ * shell makes ONE request, `GET /api/moments`, and gets back the user's
+ * achievement rows AND the asks the server says are pending
+ * (docs/features/celebrations.md §Server-owned moments). Unseen achievements
+ * are celebrated — ONE burst, one queued toast each — and marked seen, so a
+ * reload never re-fires. Each pending ask is queued through its requester on a
+ * FULL shell only (a rail surface owns its viewport); the store dedups by key,
+ * and the card reports "shown" back when it actually shows. The client never
+ * computes eligibility. Scoped by the session on the server; aborted on
+ * unmount (rule 12).
  */
 export function Moments({ handle, variant }: { handle: string | null; variant: "full" | "rail" }) {
   const pathname = usePathname();
+
+  useEffect(() => {
+    setMomentsSignedIn(handle !== null);
+  }, [handle]);
+
+  useEffect(() => {
+    try {
+      for (const key of LEGACY_FUNNEL_KEYS) window.localStorage.removeItem(key);
+    } catch {
+      /* storage denied — nothing to clear */
+    }
+  }, []);
 
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -69,9 +94,10 @@ export function Moments({ handle, variant }: { handle: string | null; variant: "
   useEffect(() => {
     if (!handle) return;
     const ctrl = new AbortController();
-    apiGet(ACHIEVEMENTS_API, AchievementsResponseSchema, { signal: ctrl.signal })
-      .then(({ achievements }) => {
+    apiGet(MOMENTS_API, MomentsResponseSchema, { signal: ctrl.signal })
+      .then(({ achievements, asks }) => {
         if (ctrl.signal.aborted) return;
+        if (variant === "full") for (const { key } of asks) ASK_REQUESTERS[key]();
         const unseen = achievements.filter((a) => a.seenAt === null);
         if (unseen.length === 0) return;
         celebrate("achievement");
@@ -88,14 +114,6 @@ export function Moments({ handle, variant }: { handle: string | null; variant: "
         /* a celebration is never an error surface; the next page retries */
       });
     return () => ctrl.abort();
-  }, [handle, pathname]);
-
-  useEffect(() => {
-    // Full chrome only: a rail surface owns its viewport. Signed-in only: the
-    // ask is a member-growth ask, never a visitor's first page. Re-asked per
-    // pathname so a due ask lands on the next calm page; the store dedups by key.
-    if (!handle || variant !== "full") return;
-    requestDiscordAsk();
   }, [handle, variant, pathname]);
 
   // Stop the stream and clear the paper if the shell unmounts mid-celebration.

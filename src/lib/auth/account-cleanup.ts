@@ -4,6 +4,7 @@ import { deleteUserTaskRuns } from "@/lib/prompts/run-lifecycle";
 import { tombstoneAllUserContent } from "@/lib/community/removal";
 import { deleteAllSecretsForUser } from "@/lib/connection/secrets";
 import { deleteAchievementsForUser } from "@/lib/achievements/unlock";
+import { deleteMomentsForUser } from "@/lib/moments/store";
 import { RefundSplitSchema, type RefundSplit } from "@/lib/billing/refund-policy";
 import { alertPaymentAnomaly, reportError } from "@/lib/report-error";
 
@@ -163,6 +164,15 @@ export async function retireDeletedUser(
   } catch (err) {
     console.error("[account] failed to purge achievements for", user.id, err);
     reportError("account.purge-achievements", err, { userId: user.id });
+  }
+
+  // Server-owned moments (the Discord ask's show/dismiss memory): same shape.
+  try {
+    const n = await deleteMomentsForUser(user.id);
+    if (n > 0) console.warn(`[account] purged ${n} user_moment row(s) for`, user.id);
+  } catch (err) {
+    console.error("[account] failed to purge moments for", user.id, err);
+    reportError("account.purge-moments", err, { userId: user.id });
   }
 
   // R15b cascade-delete: purge the user's LLM task run logs (raw intimate content).

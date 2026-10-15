@@ -42,8 +42,8 @@ tables keyed by someone else** (`notification` by recipient/actor/target,
 throws. `scripts/test-support.ts`'s `wipeUsers()` delegates to it, so the
 `.ts` DB suites share the same list.
 
-**A new user-keyed table gets added to this file's list, nowhere else.**
-Forgetting is safe: the guard below fails.
+**A new user-keyed table gets added to this file's list, nowhere else**
+(latest: `user_moment`, 2026-10-15). Forgetting is safe: the guard below fails.
 
 ## 2. The residue guard — `npm run test:db-residue`
 
