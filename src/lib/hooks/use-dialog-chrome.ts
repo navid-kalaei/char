@@ -9,7 +9,7 @@ import { useDialogLayer } from "@/lib/hooks/dialog-stack";
  * It exists because the recipe — Escape to close, body scroll lock, focus into
  * the dialog, focus trapped inside it, focus restored to the trigger on close —
  * was hand-copied into six components (`ui/modal`, `ui/confirm-dialog`,
- * `ui/image-lightbox`, `model-picker-dialog`, `discord-invite-modal`,
+ * `ui/image-lightbox`, `model-picker-dialog`,
  * `discover/character-peek`, `chat/[id]/character-sheet`). Every copy got the
  * first two right and **none of them did anything about focus**, so a keyboard
  * user could Tab straight out of an `aria-modal="true"` dialog into the page

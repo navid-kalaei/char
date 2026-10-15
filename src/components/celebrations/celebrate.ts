@@ -103,7 +103,7 @@ export function celebrate(name: CelebrationName): void {
   );
 }
 
-/** Stop the stream and clear the canvas — called on unmount of <Celebrations/>. */
+/** Stop the stream and clear the canvas — called on unmount of <Moments/>. */
 export function resetCelebrations(): void {
   if (streamFrame) cancelAnimationFrame(streamFrame);
   streamFrame = 0;

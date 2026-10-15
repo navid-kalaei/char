@@ -47,7 +47,7 @@ export const PATHNAME_HEADER = "x-char-pathname";
 
 /**
  * The query flag the LAST onboarding step appends to its `next` so the landing
- * page throws the one-time welcome (`components/celebrations/celebrations.tsx`
+ * page throws the one-time welcome (`components/moments/moments.tsx`
  * reads it, fires, then strips it). A param, not a DB column: onboarding
  * completes in exactly one request by construction.
  */
