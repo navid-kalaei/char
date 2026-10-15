@@ -22,8 +22,9 @@ All in `src/components/celebrations/`:
 - **`celebration-toast.tsx`** — `showCelebrationToast({ title, body?, icon?, ms })`
   and `dismissCelebrationToast()`, a module-level store read with
   `useSyncExternalStore`. Toasts queue (the head shows for its own `ms`; tap
-  dismisses it early). The host is a `role="status"` live region at `z-dialog`,
-  docked above the mobile tab bar through `--tab-bar-clearance` (which carries
+  dismisses it early). The host is a `role="status"` live region at
+  `z-consent` (like the paper — at `z-dialog` a dialog portaled after it hid
+  the message under its backdrop while the confetti still showed), docked above the mobile tab bar through `--tab-bar-clearance` (which carries
   `env(safe-area-inset-bottom)`), `ph-no-capture` because a toast can carry the
   user's `@handle`, and its slide-in is dropped under `prefers-reduced-motion`.
 - **`celebrations.tsx`** — `<Celebrations handle>`: the ONE mount. `AppShell`
@@ -84,9 +85,9 @@ When onboarding finishes, the landing page throws `welcome` and shows
   stripped and nothing else. A signed-in user who types `?welcome=1` by hand
   gets one harmless celebration — there is nothing to protect.
 - **The welcome owns its landing.** A brand-new user's first page is exactly
-  when the Discord invite modal's first-visit ask fires, and its `z-dialog`
-  backdrop covered the toast (caught in the Session 1 browser pass). The modal
-  now asks `isWelcomeLanding(pathname)` (`celebrations.tsx`) and waits for the
+  when the Discord invite modal's first-visit ask fires, and two asks at once
+  is one too many (its backdrop also covered the toast before the toast moved
+  to `z-consent`). The modal now asks `isWelcomeLanding(pathname)` (`celebrations.tsx`) and waits for the
   next page. Any future first-visit ask should do the same.
 - The toast deliberately does not mention the signup credit — the welcome
   grant has its own conditions and its own messaging; a celebration never

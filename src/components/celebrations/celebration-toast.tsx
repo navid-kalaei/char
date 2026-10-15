@@ -61,11 +61,13 @@ export function CelebrationToastHost() {
     // The live region stays mounted so a screen reader announces each toast.
     // ph-no-capture: a toast can carry the user's @handle. Docks above the
     // mobile tab bar via the ONE --tab-bar-clearance (which carries the
-    // safe-area inset).
+    // safe-area inset). z-consent like the paper: at z-dialog any dialog
+    // portaled after it (Discord ask, Remix) hid the message under its
+    // backdrop while the confetti still painted on top.
     <div
       role="status"
       aria-live="polite"
-      className="ph-no-capture pointer-events-none fixed inset-x-0 bottom-(--tab-bar-clearance) z-dialog flex justify-center px-4 pb-3 lg:bottom-0 lg:pb-6"
+      className="ph-no-capture pointer-events-none fixed inset-x-0 bottom-(--tab-bar-clearance) z-consent flex justify-center px-4 pb-3 lg:bottom-0 lg:pb-6"
     >
       {toast ? (
         <button

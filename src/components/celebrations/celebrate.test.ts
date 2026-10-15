@@ -67,4 +67,11 @@ describe("celebration toast queue", () => {
     expect(screen.getByRole("status").textContent).toBe("");
     vi.useRealTimers();
   });
+
+  // Regression (celebrations Session 3, 2026-10-14): at z-dialog the Discord
+  // ask / Remix dialog backdrop hid the toast while the paper painted on top.
+  it("sits on the paper's rung, above every dialog", () => {
+    const { container } = render(createElement(CelebrationToastHost));
+    expect(container.querySelector('[role="status"]')?.className).toMatch(/\bz-consent\b/);
+  });
 });
