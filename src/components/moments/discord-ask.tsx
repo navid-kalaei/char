@@ -28,13 +28,13 @@ export function requestDiscordAsk(): void {
     priority: "ask",
     icon: <DiscordIcon className="size-6 text-discord-brand" />,
     title: "Your story has company",
-    body: "Char's Discord is where people share what they're making and get help when they're stuck.",
+    body: "Char's Discord is where people share what they make and help each other out.",
     onShow: () => {
       stampMoment("discord_ask", "shown");
       track("discord_modal_shown", { surface: "card" });
     },
     onDismiss: (reason) => {
-      if (reason === "navigation") track("discord_modal_dismissed", { method: "navigation", surface: "card" });
+      if (reason === "navigation" || reason === "tap") track("discord_modal_dismissed", { method: reason, surface: "card" });
     },
     actions: {
       primary: {
