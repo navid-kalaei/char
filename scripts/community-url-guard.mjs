@@ -84,7 +84,7 @@ const LITERAL =
 const API_FAMILIES = [
   "admin", "analytics", "avatar", "avatars", "billing", "char-models", "characters",
   "chat", "chat-sessions", "chats", "community", "connection", "health", "ideas",
-  "images", "import", "lorebooks", "models", "onboarding", "personas", "promo",
+  "images", "import", "lorebooks", "models", "moments", "onboarding", "personas", "promo",
   "public-avatar", "public-avatars", "settings", "studio", "tasks", "tokens", "usage",
 ];
 // The trailing class is what keeps `/api/characters` from also matching

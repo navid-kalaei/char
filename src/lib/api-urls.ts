@@ -680,3 +680,15 @@ export function adminPromoRedemptionsApi(id: string): string {
 export const ACHIEVEMENTS_API = "/api/achievements";
 /** POST `{ keys }` once the client has celebrated them. */
 export const ACHIEVEMENTS_SEEN_API = "/api/achievements/seen";
+
+// ── moments ──────────────────────────────────────────────────────────────────
+
+/** Everything the attention slot may show on this navigation: unseen
+ *  achievements + the server-decided asks (docs/features/celebrations.md
+ *  §Server-owned moments). ONE request per pathname; replaces polling
+ *  ACHIEVEMENTS_API from the shell. */
+export const MOMENTS_API = "/api/moments";
+/** POST `{ action: "shown" | "dismissed" | "clicked" }` for the caller's own row. */
+export function momentActionApi(key: string): string {
+  return `${MOMENTS_API}/${encodeURIComponent(key)}`;
+}
