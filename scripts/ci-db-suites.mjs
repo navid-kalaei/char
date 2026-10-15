@@ -21,6 +21,10 @@ const SUITES = [
   // Achievements: unlock-once seam, cross-user isolation, seen round trip,
   // deletion purge, and the 401/400/isolation HTTP half on its own server.
   ["test:achievements", {}],
+  // Server-owned moments: the ONE ask predicate (post-value trigger, 7-day
+  // reshow, max 2 shows, answers end it), stamps, isolation, deletion purge,
+  // and the 401/400/isolation HTTP half on its own server.
+  ["test:moments", {}],
   ["test:concurrency", {}],
   ["test:chat-store", {}],
   ["test:chat-export", {}],
