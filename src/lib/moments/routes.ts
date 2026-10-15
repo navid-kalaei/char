@@ -9,9 +9,9 @@ import { isCharacterPage } from "@/lib/community/urls";
  * holds every moment while the pathname is focused and shows it on the next
  * calm page. Pure; one predicate per surface, each pinned by `routes.test.ts`.
  *
- * ponytail: route-based. A dialog that opens on a calm page (Remix, report) is
- * not covered; the by-construction version is "hold while a MODAL layer is
- * registered in lib/hooks/dialog-stack" — add it the day a card lands over one.
+ * A dialog that opens on a calm page is the OTHER hold: the slot also holds
+ * while a MODAL layer is registered in `lib/hooks/dialog-stack` (the card
+ * landed over the open "More" sheet — Session 4), fed to the store by the host.
  */
 export function isFocusedRoute(pathname: string | null | undefined): boolean {
   return (

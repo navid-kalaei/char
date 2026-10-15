@@ -6,6 +6,7 @@ import {
   MOMENT_GAP_MS,
   resetMoments,
   setInputFocused,
+  setModalOpen,
   setPathname,
   showMoment,
   useCurrentMoment,
@@ -169,20 +170,44 @@ describe("the attention slot", () => {
     expect(current()).toBe("ask");
   });
 
-  it("a current toast keeps running across calm pages but is re-held onto a focused route", () => {
+  it("a current toast keeps running across calm pages and is dismissed by a focused route (seen is seen)", () => {
     calmAndSettled();
-    showMoment(toast("welcome", "welcome", 12_000));
+    const reasons: DismissReason[] = [];
+    showMoment({ ...toast("welcome", "welcome", 12_000), onDismiss: (r) => reasons.push(r) });
     vi.advanceTimersByTime(5000);
     setPathname("/ideas/new");
     expect(current()).toBe("welcome");
+    // Session 4: tapping a character within the welcome's 12 s used to bring the
+    // welcome back, in full, on the first calm page after the first chat.
     setPathname("/c/abc123");
     expect(current()).toBeNull();
+    expect(reasons).toEqual(["navigation"]);
     setPathname("/");
-    expect(current()).toBe("welcome");
-    vi.advanceTimersByTime(11_999); // the full ms again, not the remainder
-    expect(current()).toBe("welcome");
-    vi.advanceTimersByTime(1);
+    vi.advanceTimersByTime(MOMENT_GAP_MS + ASK_SETTLE_MS);
     expect(current()).toBeNull();
+  });
+
+  it("a modal layer holds everything; a showing moment is shelved and returns in full, stamped once", () => {
+    calmAndSettled();
+    const onShow = vi.fn();
+    showMoment({ ...ask(), onShow });
+    expect(current()).toBe("ask");
+    expect(onShow).toHaveBeenCalledTimes(1);
+    setModalOpen(true);
+    expect(current()).toBeNull();
+    showMoment(toast("t"));
+    expect(current()).toBeNull();
+    setModalOpen(false);
+    // Priority still applies to the re-queued ask: the toast goes first…
+    expect(current()).toBe("t");
+    vi.advanceTimersByTime(1000 + MOMENT_GAP_MS);
+    // …then the ask returns with no second "shown" stamp.
+    expect(current()).toBe("ask");
+    expect(onShow).toHaveBeenCalledTimes(1);
+    setModalOpen(true);
+    setModalOpen(false);
+    expect(current()).toBe("ask");
+    expect(onShow).toHaveBeenCalledTimes(1);
   });
 
   it("onShow fires when the moment shows, not when it is queued", () => {
