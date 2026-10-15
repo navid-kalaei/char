@@ -446,6 +446,7 @@ export function AppNav({
   userName,
   userEmail,
   discordOnline = null,
+  discordMember = false,
   unreadNotifications = 0,
   showGallery = false,
   showStories = false,
@@ -463,6 +464,9 @@ export function AppNav({
   userEmail: string;
   /** Live member count from getDiscordOnlineCount — null hides the count. */
   discordOnline?: number | null;
+  /** Already in the guild (the cached `user_moment` answer, Session 3): the
+   *  icon reads "Open Discord" instead of "Join…". The click is unchanged. */
+  discordMember?: boolean;
   /** Unread inbox rows (slice 6b), server-derived per mount — 0 hides the badge. */
   unreadNotifications?: number;
   /** Whether the Gallery entry is offered (slice 6c) — `galleryNavVisible()`,
@@ -622,10 +626,8 @@ export function AppNav({
   };
 
   const initials = initialsFrom(userName || userEmail);
-  const discordTitle =
-    discordOnline == null
-      ? "Join the Char Discord"
-      : `Join the Char Discord — ${discordOnline.toLocaleString()} online`;
+  const discordVerb = discordMember ? "Open Discord" : "Join the Char Discord";
+  const discordTitle = discordOnline == null ? discordVerb : `${discordVerb} — ${discordOnline.toLocaleString()} online`;
 
   const tailItems = guest ? [] : isAdmin ? [ACHIEVEMENTS_ITEM, ADMIN_ITEM, SETTINGS_ITEM] : [ACHIEVEMENTS_ITEM, SETTINGS_ITEM];
   // Guests get Discover only from the primary loop — the signed-in sections

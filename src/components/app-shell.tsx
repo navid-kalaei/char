@@ -7,6 +7,8 @@ import { storiesNavVisible } from "@/lib/community/published-chats";
 import { AppNav } from "@/components/app-nav";
 import { AppThemeShell } from "@/components/app-theme-shell";
 import { Moments } from "@/components/moments/moments";
+import { isCachedMember } from "@/lib/moments/store";
+import { DISCORD_ASK_KEY } from "@/lib/moments/keys";
 
 /**
  * THE app shell — `AppThemeShell` + `AppNav` (sidebar + mobile chrome) with the
@@ -53,11 +55,14 @@ export async function AppShell({
   // isActiveAdmin (admin AND 2FA-satisfied), never a raw role check — auth.md
   // §12 rule 4. Accepts null/undefined, so the optional session needs no guard.
   const isAdmin = isActiveAdmin(session?.user);
-  const [discordOnline, unreadNotifications, showGallery, showStories] = await Promise.all([
+  const [discordOnline, unreadNotifications, showGallery, showStories, discordMember] = await Promise.all([
     getDiscordOnlineCount(),
     session?.user?.id ? countUnread(session.user.id) : Promise.resolve(0),
     galleryNavVisible(),
     storiesNavVisible(),
+    // The cached "already in the Discord" answer (Session 3) — a row read, never
+    // a live Discord call on the shell path; the poll keeps the cache fresh.
+    session?.user?.id ? isCachedMember(session.user.id, DISCORD_ASK_KEY) : Promise.resolve(false),
   ]);
 
   // Accent theme: genderThemeClass is PARKED (lib/auth/demographics.ts), so this
@@ -72,6 +77,7 @@ export async function AppShell({
         userName={session?.user?.name ?? ""}
         userEmail={session?.user?.email ?? ""}
         discordOnline={discordOnline}
+        discordMember={discordMember}
         unreadNotifications={unreadNotifications}
         showGallery={showGallery}
         showStories={showStories}
