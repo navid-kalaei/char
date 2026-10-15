@@ -49,6 +49,13 @@ export function studioUrl(characterRef?: string, sessionRef?: string): string {
   return sessionRef ? `${base}/${encodeURIComponent(sessionRef)}` : base;
 }
 
+/** A studio SESSION — `/studio/<ref>…` — as opposed to the `/studio` index (a
+ *  tab-bar destination). The session owns its viewport and composer, so the
+ *  attention slot holds there (`lib/moments/routes.ts`). */
+export function isStudioSession(pathname: string | null | undefined): boolean {
+  return !!pathname && pathname.startsWith(`${studioUrl()}/`);
+}
+
 /** `?image=<ref>` on a studio session URL: open the room with that image on the
  *  canvas (the image viewer's "Open in Studio", M-29). Read once and stripped. */
 export const STUDIO_IMAGE_PARAM = "image";
@@ -156,6 +163,9 @@ export const CONNECTION_PATH = "/settings/connection";
  *  reasoning, so it lives under `/settings`. Linked from the sidebar's Wallet
  *  row and the settings tab strip. */
 export const BILLING_PATH = "/settings/billing";
+/** Account settings — email/password, 2FA, and the delete-account dialog. The
+ *  base of `ENROLL_2FA_PATH` (`lib/auth/auth-paths.ts`), spelled once here. */
+export const ACCOUNT_SETTINGS_PATH = "/settings/account";
 /** The achievements page — every key in the closed union, locked or unlocked
  *  (docs/features/celebrations.md §Achievements). Linked from the sidebar's
  *  account cluster beside Settings. */

@@ -7,39 +7,32 @@ import { apiGet, apiSend } from "@/lib/api-client";
 import { ACHIEVEMENTS_API, ACHIEVEMENTS_SEEN_API } from "@/lib/api-urls";
 import { IDEA_NEW_PATH } from "@/lib/app-urls";
 import { ACHIEVEMENTS, AchievementsResponseSchema } from "@/lib/achievements/keys";
-import { ACHIEVEMENT_TOAST_MS, celebrate, resetCelebrations, WELCOME_TOAST_MS } from "./celebrate";
-import { CelebrationToastHost, showCelebrationToast } from "./celebration-toast";
-import { WELCOME_GRANT_WAIT_MS, welcomeCreditNote } from "./welcome-credit";
+import { ACHIEVEMENT_TOAST_MS, celebrate, resetCelebrations, WELCOME_TOAST_MS } from "@/components/celebrations/celebrate";
+import { WELCOME_GRANT_WAIT_MS, welcomeCreditNote } from "@/components/celebrations/welcome-credit";
+import { requestDiscordAsk } from "./discord-ask";
+import { MomentsHost } from "./moments-host";
+import { showMoment } from "./moments-store";
 
 /**
- * THE celebrations mount — rendered once by AppShell, so every shell (full and
- * rail) has the toast host and the welcome trigger. `handle` comes from the
- * session the shell already read; null for guests, which fires nothing.
+ * THE moments mount — rendered once by AppShell, so every shell (full and rail)
+ * has the one attention slot. It owns the three triggers; the slot owns the
+ * order and the holds (moments-store.ts). `handle` comes from the session the
+ * shell already read; null for guests, which fires nothing.
  *
  * Welcome: the last onboarding step lands here with `?welcome=1`. Fire once,
  * then strip the flag with `history.replaceState` (not router.replace — no
- * re-render, no refetch), so a reload or a shared link never fires again.
+ * re-render, no refetch), so a reload or a shared link never fires again. A link
+ * to the page the user is already on is not offered.
  *
  * Achievements: once per pathname change (no timer, no socket) a signed-in
  * shell fetches the user's rows, celebrates each unseen one — ONE burst, one
  * queued toast per achievement — and marks them seen, so a reload never
  * re-fires. Scoped by the session on the server; aborted on unmount (rule 12).
+ *
+ * Discord: once per pathname on a FULL, signed-in shell the funnel is asked
+ * whether the ask is due; if so it enters the queue as an ask and waits its turn.
  */
-// The path the welcome fired on (the param is gone by the time a sibling asks).
-let welcomePath: string | null = null;
-
-/**
- * True on the page that is throwing the signup welcome. Other first-visit asks
- * (the Discord invite modal) wait for the next page instead of covering the
- * toast — a brand-new user's landing is exactly when that ask first fires.
- */
-export function isWelcomeLanding(pathname: string): boolean {
-  return (
-    welcomePath === pathname || new URLSearchParams(window.location.search).get(WELCOME_PARAM) === "1"
-  );
-}
-
-export function Celebrations({ handle }: { handle: string | null }) {
+export function Moments({ handle, variant }: { handle: string | null; variant: "full" | "rail" }) {
   const pathname = usePathname();
 
   useEffect(() => {
@@ -48,23 +41,26 @@ export function Celebrations({ handle }: { handle: string | null }) {
     url.searchParams.delete(WELCOME_PARAM);
     window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
     if (!handle) return;
-    welcomePath = url.pathname;
     celebrate("welcome");
+    const links = [
+      { href: "/", label: "Discover characters" },
+      { href: IDEA_NEW_PATH, label: "Create your own" },
+    ].filter((link) => link.href !== url.pathname);
     // Not aborted on unmount: the param is already stripped, so a dev StrictMode
-    // remount (or a fast shell swap) would lose the welcome for good. The toast
+    // remount (or a fast shell swap) would lose the welcome for good. The slot
     // is a module store, not component state — nothing lands in a dead tree.
     welcomeCreditNote(AbortSignal.timeout(WELCOME_GRANT_WAIT_MS))
       .catch(() => undefined) // no note beats no welcome
       .then((note) => {
-        showCelebrationToast({
+        showMoment({
+          key: "welcome",
+          kind: "toast",
+          priority: "welcome",
           title: `Hey @${handle} — your fantasy starts here`,
           body: "Be whoever you want. Talk to whoever you want.",
           icon: "🎉",
           note,
-          links: [
-            { href: "/", label: "Discover characters" },
-            { href: IDEA_NEW_PATH, label: "Create your own" },
-          ],
+          links: links.length > 0 ? links : undefined,
           ms: WELCOME_TOAST_MS,
         });
       });
@@ -81,9 +77,9 @@ export function Celebrations({ handle }: { handle: string | null }) {
         celebrate("achievement");
         for (const { key } of unseen) {
           const { title, body, icon } = ACHIEVEMENTS[key];
-          showCelebrationToast({ title, body, icon, ms: ACHIEVEMENT_TOAST_MS });
+          showMoment({ key: `achievement:${key}`, kind: "toast", priority: "achievement", title, body, icon, ms: ACHIEVEMENT_TOAST_MS });
         }
-        // The toast is already showing; the stamp is what stops a re-fire on
+        // The toast is already queued; the stamp is what stops a re-fire on
         // the next page. Not aborted on unmount on purpose — a navigation
         // mid-request must not re-celebrate on arrival.
         return apiSend("POST", ACHIEVEMENTS_SEEN_API, { keys: unseen.map((a) => a.key) });
@@ -94,8 +90,16 @@ export function Celebrations({ handle }: { handle: string | null }) {
     return () => ctrl.abort();
   }, [handle, pathname]);
 
+  useEffect(() => {
+    // Full chrome only: a rail surface owns its viewport. Signed-in only: the
+    // ask is a member-growth ask, never a visitor's first page. Re-asked per
+    // pathname so a due ask lands on the next calm page; the store dedups by key.
+    if (!handle || variant !== "full") return;
+    requestDiscordAsk();
+  }, [handle, variant, pathname]);
+
   // Stop the stream and clear the paper if the shell unmounts mid-celebration.
   useEffect(() => () => resetCelebrations(), []);
 
-  return <CelebrationToastHost />;
+  return <MomentsHost />;
 }

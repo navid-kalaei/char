@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { AGE_RESTRICTED_PATH } from "@/lib/auth/auth-paths";
 import { CONSENT_COOKIE } from "@/lib/auth/consent";
+import { holdForConsent } from "@/components/moments/moments-store";
 
 // Pages a visitor must be able to read BEFORE consenting: the terms they're
 // agreeing to, and the 18+ exit page (which is itself a "you can't be here").
@@ -47,6 +48,13 @@ export function ConsentGate({ open, helplineText, helplineUrl, safeExitUrl }: Co
     return () => {
       document.body.style.overflow = prev;
     };
+  }, [show]);
+
+  // Nothing in the attention slot shows under the gate; the destructor releases
+  // the hold on accept (docs/features/celebrations.md §The attention slot).
+  React.useEffect(() => {
+    if (!show) return;
+    return holdForConsent();
   }, [show]);
 
   if (!show) return null;

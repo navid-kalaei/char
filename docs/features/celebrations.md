@@ -1,17 +1,16 @@
-# Celebrations — confetti + toasts
+# Celebrations — confetti + the attention slot
 
-*Current truth as of 2026-10-14 (Session 1 of
-`docs/roadmap/engineering/celebrations-execution-sessions.md`).*
+*Current truth as of 2026-10-15 (Session 1 of
+`docs/roadmap/engineering/attention-moments-execution-sessions.md`, on top of
+`celebrations-execution-sessions.md`).*
 
-A celebration is a burst of paper on one fixed canvas plus a toast that goes
-away by itself. The first use is the signup welcome; achievements (Session 2)
-build on the same two calls.
+A celebration is a burst of paper on one fixed canvas plus a **moment** in the
+attention slot that goes away by itself. The first use is the signup welcome;
+achievements build on the same two calls; the Discord ask is a moment too.
 
 ## The pieces
 
-All in `src/components/celebrations/`:
-
-- **`celebrate.ts`** — `celebrate(name)` and `resetCelebrations()`. **The ONE
+- **`src/components/celebrations/celebrate.ts`** — `celebrate(name)` and `resetCelebrations()`. **The ONE
   door to `canvas-confetti`**: no other file in `src/` imports the library
   (`celebrate.test.ts` fails if one does), so the look, the particle budget and
   the reduced-motion posture are one table. The library is dynamic-imported on
@@ -19,21 +18,74 @@ All in `src/components/celebrations/`:
   `<body>`: `fixed inset-0`, `pointer-events-none`, `aria-hidden`, and
   `z-consent` from the stacking ladder in `globals.css` — above `z-dialog`,
   because the paper must paint over every dialog.
-- **`celebration-toast.tsx`** — `showCelebrationToast({ title, body?, icon?, note?, links?, ms })`
-  and `dismissCelebrationToast()`, a module-level store read with
-  `useSyncExternalStore`. Toasts queue (the head shows for its own `ms`; tap
-  dismisses it early). A toast with `links` renders as a card instead of one
-  big button: a ✕ closes it, a link closes it on the way out, and its timer
-  pauses while it is hovered or focused (a link that vanishes mid-reach is no
-  link). The host is a `role="status"` live region at
-  `z-consent` (like the paper — at `z-dialog` a dialog portaled after it hid
-  the message under its backdrop while the confetti still showed), docked above the mobile tab bar through `--tab-bar-clearance` (which carries
-  `env(safe-area-inset-bottom)`), `ph-no-capture` because a toast can carry the
-  user's `@handle`, and its slide-in is dropped under `prefers-reduced-motion`.
-- **`celebrations.tsx`** — `<Celebrations handle>`: the ONE mount. `AppShell`
-  (`src/components/app-shell.tsx`) renders it once, so all nine shell mounts —
-  full and rail, signed-in and guest — get the toast host. It also owns the
-  welcome trigger. Do not mount it anywhere else.
+- **`src/components/moments/`** — the attention slot (next section): the store,
+  the host, the Discord ask and `<Moments>`, the ONE mount.
+
+## The attention slot
+
+Everything that takes the user's attention without being asked — the signup
+welcome, an achievement toast, the Discord ask, anything later (a 2FA nudge, a
+rate-the-app) — is a **moment**, queued through `showMoment()` and rendered by
+ONE host. Two moments can never be on screen together because there is only
+one slot; the guarantee is structural, not a per-caller guard. Before this
+(audit 2026-10-15 in the attention-moments sessions doc) the welcome card, the
+achievement toasts and a Discord modal each decided alone and stacked.
+
+- **`moments-store.ts`** — the slot. A module-level store read with
+  `useSyncExternalStore` (not component state: a StrictMode remount or a shell
+  swap must never lose a queued welcome). A moment is
+  `{ key, kind: "toast" | "ask", priority: "welcome" | "achievement" | "ask",
+  title, body?, icon?, note?, links?, actions?, ms?, onShow?, onDismiss? }`.
+  A **toast** carries `ms` and auto-dismisses; an **ask** carries `actions`
+  (`primary` + `secondary`, each `{ label, href?, onSelect? }`) and no timer —
+  it stays until answered or until the pathname changes. `showMoment` ignores
+  a `key` that is already queued or showing. `dismissMoment(reason)` with
+  `"timer" | "tap" | "close" | "action" | "navigation"`; `onShow` fires when
+  the moment actually SHOWS, never when it is queued.
+- **Order:** by priority (`welcome` > `achievement` > `ask`), then first in,
+  first out. Exactly one `current`; the next one arms `MOMENT_GAP_MS` = 600 ms
+  after the previous one leaves, so two never read as one.
+- **Hold rules (hold, never drop — a held moment shows on the next calm page):**
+  nothing shows while the consent gate is open (`ConsentGate` calls
+  `holdForConsent()` while it shows; the destructor releases it on accept, and
+  `data-consent-open` sits on `<html>` meanwhile); nothing shows on a
+  **focused route** — `isFocusedRoute(pathname)` in `src/lib/moments/routes.ts`:
+  the chat room (`isChatRoom`), a studio session (`isStudioSession`, not the
+  `/studio` index), the private image viewer (`isMyImagePage`), a character
+  page or overlay (`isCharacterPage`), `/settings/account` (its delete-account
+  dialog) and `/settings/billing` (its in-sheet checkout), each pinned by
+  `routes.test.ts`; an **ask** additionally holds while a text field
+  (input / textarea / contenteditable) has focus — the soft keyboard is up —
+  and for `ASK_SETTLE_MS` = 1500 ms after a calm pathname is reached. Toasts
+  ignore the two ask rules. The inputs come from ONE hook in the host
+  (`useMomentHolds`: the pathname, `focusin`/`focusout`), never from callers.
+- **Navigation vs the current moment:** a showing ask is dismissed with reason
+  `"navigation"` (walking away is its answer). A showing toast keeps running
+  across calm pages (the welcome's links are navigations) but is put back at
+  the head of the queue when the new page is focused, so it shows again, in
+  full, on the next calm page.
+- **`moments-host.tsx`** — `<MomentsHost>`: renders `current` and nothing else.
+  A `role="status"` live region (stays mounted so each moment is announced),
+  `ph-no-capture` (a moment can carry the `@handle`), `z-consent` like the
+  paper (at `z-dialog` a dialog portaled after it hid the message under its
+  backdrop), docked above the mobile tab bar through `--tab-bar-clearance`
+  (which carries `env(safe-area-inset-bottom)`), slide-in dropped under
+  `prefers-reduced-motion`. A toast with `links` is a card: a ✕ closes it, a
+  link closes it on the way out, and its timer pauses while hovered or focused.
+  An ask is a card with its two actions as a real anchor/button pair, 44 px
+  tall, on one row when they fit and wrapped otherwise — no backdrop, no
+  scroll lock, no focus trap, no Escape (it is not a dialog and never
+  registers with `dialog-stack`), no ✕ (the secondary action is the close).
+- **`moments.tsx`** — `<Moments handle variant>`: the ONE mount. `AppShell`
+  (`src/components/app-shell.tsx`) renders it once, so every shell mount —
+  full and rail, signed-in and guest — has the slot. It owns the three
+  triggers: the welcome, the achievements fetch per pathname, and the Discord
+  ask request (full shell + signed in; `discord-ask.tsx`, see
+  `docs/features/discord-growth.md` §2.4). Do not mount it anywhere else
+  (`app-shell-mounts.test.ts`).
+- **Tests:** `moments-store.test.ts` (ordering, one at a time, the gap, every
+  hold rule, navigation, the pinned constants), `moments-host.test.tsx`,
+  `routes.test.ts`.
 
 ## Presets
 
@@ -58,13 +110,14 @@ no transition.
 
 ```ts
 import { celebrate, ACHIEVEMENT_TOAST_MS } from "@/components/celebrations/celebrate";
-import { showCelebrationToast } from "@/components/celebrations/celebration-toast";
+import { showMoment } from "@/components/moments/moments-store";
 
 celebrate("achievement");
-showCelebrationToast({ title: "First message sent", body: "Achievement unlocked", icon: "🏆", ms: ACHIEVEMENT_TOAST_MS });
+showMoment({ key: "achievement:first_message", kind: "toast", priority: "achievement", title: "First message sent", body: "Achievement unlocked", icon: "🏆", ms: ACHIEVEMENT_TOAST_MS });
 ```
 
-Both are fire-and-forget; never await or block a page on them. A new preset is
+Both are fire-and-forget; never await or block a page on them — the slot
+decides when (and whether yet) the moment shows. A new preset is
 a new member of the `CelebrationName` union plus its `case` in `celebrate.ts`
 (the switch ends in `assertNever`, so a missing case is a compile error) and a
 pinned constant in the test.
@@ -84,17 +137,21 @@ note "Free credit on the house to get you started. Use it by <date>."
   handle already exists. The decision is the pure `onboardingStepNext()`
   (`lib/auth/onboarding-next.ts`, unit-tested): an intermediate hop never
   carries it, and an admin headed to 2FA enrollment is never celebrated.
-- `<Celebrations>` reads the param on mount, strips it with
+- `<Moments>` reads the param on mount, strips it with
   `history.replaceState` (not `router.replace` — no re-render, no refetch), and
   fires only if the shell has a session `handle`. A reload, a back-navigation or
   a shared link never fires again; a guest with `?welcome=1` gets the param
   stripped and nothing else. A signed-in user who types `?welcome=1` by hand
   gets one harmless celebration — there is nothing to protect.
-- **The welcome owns its landing.** A brand-new user's first page is exactly
-  when the Discord invite modal's first-visit ask fires, and two asks at once
-  is one too many (its backdrop also covered the toast before the toast moved
-  to `z-consent`). The modal now asks `isWelcomeLanding(pathname)` (`celebrations.tsx`) and waits for the
-  next page. Any future first-visit ask should do the same.
+- **The welcome goes first, by priority.** A brand-new user's first page used
+  to be exactly when the Discord modal's first-visit ask fired over it. Now
+  both are moments: the welcome has the top priority and the Discord ask the
+  lowest, so the slot shows the welcome, then (after the gap and the ask's
+  settle time, and only once the funnel says it is due) the ask. No
+  per-caller "is the welcome landing" check exists any more.
+- **No link to the page you are on.** A welcome link whose `href` equals the
+  landing pathname is dropped (Discover is the default landing, so "Discover
+  characters" is usually absent); if none remain there is no links row.
 - **The credit note states a fact, never a promise.** The signup grant
   (`lib/billing/promo/signup-grant.ts`) is minted on the server only once the
   user is email-verified AND onboarded AND the campaign is active with budget
@@ -156,15 +213,18 @@ history for a celebration.
 - `POST /api/achievements/seen` (`ACHIEVEMENTS_SEEN_API`, `withUser`) with
   `{ keys }` (zod: non-empty, known keys only → 400 otherwise) stamps `seen_at`
   once on the caller's OWN unseen rows.
-- `<Celebrations>` (the one mount in `AppShell`) fetches the rows **once per
+- `<Moments>` (the one mount in `AppShell`) fetches the rows **once per
   pathname change** when the shell has a session handle — no timer, no
   WebSocket; the request is aborted on unmount (rule 12). For the unseen rows
-  it fires ONE `celebrate("achievement")` burst, queues one toast per
-  achievement (`ACHIEVEMENT_TOAST_MS` each), then POSTs them seen so a reload
-  or the next page never re-fires. A failed fetch is silent: a celebration is
-  never an error surface, and the next navigation retries.
+  it fires ONE `celebrate("achievement")` burst, queues one `achievement`
+  moment per row (`ACHIEVEMENT_TOAST_MS` each, key `achievement:<key>`), then
+  POSTs them seen so a reload or the next page never re-fires. A failed fetch
+  is silent: a celebration is never an error surface, and the next navigation
+  retries.
 - Because the fetch rides the NEXT navigation, an achievement earned on a page
-  the user stays on (a chat message in the room) shows when they leave it.
+  the user stays on (a chat message in the room) is fetched when they leave
+  it — and the slot holds it until that page is calm (a character overlay or
+  a studio session is not).
 
 ### Storage, deletion, isolation
 

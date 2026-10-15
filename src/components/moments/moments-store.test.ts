@@ -1,0 +1,207 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  ASK_SETTLE_MS,
+  dismissMoment,
+  holdForConsent,
+  MOMENT_GAP_MS,
+  resetMoments,
+  setInputFocused,
+  setPathname,
+  showMoment,
+  useCurrentMoment,
+  type DismissReason,
+  type Moment,
+} from "./moments-store";
+import { renderHook } from "@testing-library/react";
+
+// ── Drift guard: the slot's timings are product decisions (fragility rule 3) ──
+describe("attention slot constants", () => {
+  it("keeps the approved gap and settle time", () => {
+    expect(MOMENT_GAP_MS).toBe(600);
+    expect(ASK_SETTLE_MS).toBe(1500);
+  });
+});
+
+const toast = (key: string, priority: Moment["priority"] = "achievement", ms = 1000): Moment => ({
+  key,
+  kind: "toast",
+  priority,
+  title: key,
+  ms,
+});
+const ask = (key = "ask"): Moment => ({
+  key,
+  kind: "ask",
+  priority: "ask",
+  title: key,
+  actions: { primary: { label: "Yes" }, secondary: { label: "No" } },
+});
+
+/** The current moment's key as the host would read it. */
+function current(): string | null {
+  const { result } = renderHook(() => useCurrentMoment());
+  return result.current?.key ?? null;
+}
+
+/** Arrive on a calm page and let the ask settle time pass. */
+function calmAndSettled(pathname = "/chats") {
+  setPathname(pathname);
+  vi.advanceTimersByTime(ASK_SETTLE_MS);
+}
+
+describe("the attention slot", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetMoments();
+  });
+  afterEach(() => {
+    resetMoments();
+    vi.useRealTimers();
+  });
+
+  it("orders by priority (welcome > achievement > ask), then FIFO", () => {
+    setPathname("/chats/abc123"); // held, so the order is decided by the queue
+    showMoment(ask());
+    showMoment(toast("a1"));
+    showMoment(toast("a2"));
+    showMoment(toast("welcome", "welcome"));
+    setPathname("/chats");
+    expect(current()).toBe("welcome");
+    vi.advanceTimersByTime(1000 + MOMENT_GAP_MS);
+    expect(current()).toBe("a1");
+    vi.advanceTimersByTime(1000 + MOMENT_GAP_MS);
+    expect(current()).toBe("a2");
+    vi.advanceTimersByTime(1000 + MOMENT_GAP_MS);
+    expect(current()).toBe("ask");
+  });
+
+  it("shows one at a time with the gap between them", () => {
+    calmAndSettled();
+    showMoment(toast("first"));
+    showMoment(toast("second"));
+    expect(current()).toBe("first");
+    vi.advanceTimersByTime(1000);
+    expect(current()).toBeNull(); // the gap
+    vi.advanceTimersByTime(MOMENT_GAP_MS - 1);
+    expect(current()).toBeNull();
+    vi.advanceTimersByTime(1);
+    expect(current()).toBe("second");
+  });
+
+  it("ignores a second moment with the same key while the first is queued or showing", () => {
+    calmAndSettled();
+    showMoment(toast("w", "welcome", 1000));
+    showMoment(toast("dup"));
+    showMoment(toast("dup"));
+    showMoment(toast("w", "welcome", 1000));
+    vi.advanceTimersByTime(1000 + MOMENT_GAP_MS);
+    expect(current()).toBe("dup");
+    vi.advanceTimersByTime(1000 + MOMENT_GAP_MS);
+    expect(current()).toBeNull();
+  });
+
+  it("holds everything on a focused route and shows on the next calm pathname", () => {
+    setPathname("/chats/abc123");
+    showMoment(toast("t"));
+    showMoment(ask());
+    vi.advanceTimersByTime(ASK_SETTLE_MS * 2);
+    expect(current()).toBeNull();
+    setPathname("/chats");
+    expect(current()).toBe("t");
+  });
+
+  it("holds everything under the consent gate until it is released", () => {
+    calmAndSettled();
+    const release = holdForConsent();
+    expect(document.documentElement.hasAttribute("data-consent-open")).toBe(true);
+    showMoment(toast("t"));
+    expect(current()).toBeNull();
+    release();
+    expect(document.documentElement.hasAttribute("data-consent-open")).toBe(false);
+    expect(current()).toBe("t");
+  });
+
+  it("an ask waits for the settle time on a calm pathname; a toast does not", () => {
+    setPathname("/chats");
+    showMoment(ask());
+    vi.advanceTimersByTime(ASK_SETTLE_MS - 1);
+    expect(current()).toBeNull(); // still settling
+    vi.advanceTimersByTime(1);
+    expect(current()).toBe("ask");
+    resetMoments();
+    setPathname("/chats");
+    showMoment(toast("t"));
+    expect(current()).toBe("t"); // immediately
+  });
+
+  it("an ask holds while a text field has focus; a toast does not", () => {
+    calmAndSettled();
+    setInputFocused(true);
+    showMoment(ask());
+    expect(current()).toBeNull();
+    showMoment(toast("t"));
+    expect(current()).toBe("t");
+    vi.advanceTimersByTime(1000 + MOMENT_GAP_MS);
+    expect(current()).toBeNull();
+    setInputFocused(false);
+    expect(current()).toBe("ask");
+  });
+
+  it("navigation dismisses a current ask and records 'navigation'", () => {
+    calmAndSettled();
+    const reasons: DismissReason[] = [];
+    showMoment({ ...ask(), onDismiss: (r) => reasons.push(r) });
+    expect(current()).toBe("ask");
+    setPathname("/");
+    expect(current()).toBeNull();
+    expect(reasons).toEqual(["navigation"]);
+    vi.advanceTimersByTime(MOMENT_GAP_MS + ASK_SETTLE_MS);
+    expect(current()).toBeNull(); // gone, not re-queued
+  });
+
+  it("a queued item survives a pathname change", () => {
+    setPathname("/chats/abc123");
+    showMoment(ask());
+    setPathname("/studio/xyz");
+    setPathname("/images/abc");
+    expect(current()).toBeNull();
+    calmAndSettled("/images");
+    expect(current()).toBe("ask");
+  });
+
+  it("a current toast keeps running across calm pages but is re-held onto a focused route", () => {
+    calmAndSettled();
+    showMoment(toast("welcome", "welcome", 12_000));
+    vi.advanceTimersByTime(5000);
+    setPathname("/ideas/new");
+    expect(current()).toBe("welcome");
+    setPathname("/c/abc123");
+    expect(current()).toBeNull();
+    setPathname("/");
+    expect(current()).toBe("welcome");
+    vi.advanceTimersByTime(11_999); // the full ms again, not the remainder
+    expect(current()).toBe("welcome");
+    vi.advanceTimersByTime(1);
+    expect(current()).toBeNull();
+  });
+
+  it("onShow fires when the moment shows, not when it is queued", () => {
+    setPathname("/chats/abc123");
+    const onShow = vi.fn();
+    showMoment({ ...ask(), onShow });
+    expect(onShow).not.toHaveBeenCalled();
+    calmAndSettled();
+    expect(onShow).toHaveBeenCalledTimes(1);
+  });
+
+  it("the dismiss reasons reach onDismiss and the timer reason is 'timer'", () => {
+    calmAndSettled();
+    const reasons: DismissReason[] = [];
+    showMoment({ ...toast("t"), onDismiss: (r) => reasons.push(r) });
+    vi.advanceTimersByTime(1000);
+    showMoment({ ...toast("u"), onDismiss: (r) => reasons.push(r) });
+    vi.advanceTimersByTime(MOMENT_GAP_MS);
+    dismissMoment("close");
+    expect(reasons).toEqual(["timer", "close"]);
+  });
+});

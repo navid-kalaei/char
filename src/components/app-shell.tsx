@@ -6,8 +6,7 @@ import { galleryNavVisible } from "@/lib/community/gallery";
 import { storiesNavVisible } from "@/lib/community/published-chats";
 import { AppNav } from "@/components/app-nav";
 import { AppThemeShell } from "@/components/app-theme-shell";
-import { DiscordInviteModal } from "@/components/discord-invite-modal";
-import { Celebrations } from "@/components/celebrations/celebrations";
+import { Moments } from "@/components/moments/moments";
 
 /**
  * THE app shell — `AppThemeShell` + `AppNav` (sidebar + mobile chrome) with the
@@ -15,7 +14,7 @@ import { Celebrations } from "@/components/celebrations/celebrations";
  * here. ONE definition for BOTH chrome variants:
  *
  * - `AppShell` (default, `variant="full"`): the standard sidebar + mobile
- *   chrome + the Discord invite modal. Mounted by `(app)/layout.tsx`,
+ *   chrome. Mounted by `(app)/layout.tsx`,
  *   `chats/(index)/layout.tsx`, `images/(index)/layout.tsx` and `PublicShell`'s
  *   signed-in branch.
  * - `RailShell` (`variant="rail"`): the forced icon rail for full-height
@@ -29,7 +28,7 @@ import { Celebrations } from "@/components/celebrations/celebrations";
  *
  * Before this file each mount was a hand-copy of the same 15 lines — the drift
  * the app-shell doc warns about (docs/architecture/app-shell-and-navigation.md),
- * and the rail copies HAD drifted (missing invite modal, sequential awaits).
+ * and the rail copies HAD drifted (missing the invite ask, sequential awaits).
  *
  * Carries NO gates: the calling layout owns those. `getSession()` is re-read
  * rather than threaded in — it is not React-cached on purpose (current-user.ts
@@ -40,7 +39,7 @@ import { Celebrations } from "@/components/celebrations/celebrations";
  * Sign in / Create account in the account slot — see the `guest` prop on
  * AppNav. That's how logged-out visitors get the sidebar on the public pages
  * (PublicShell mounts this), instead of the retired PublicHeader bar. The
- * signed-in-only reads (unread count) and chrome (invite modal) are skipped.
+ * signed-in-only reads (unread count) are skipped and the slot fires nothing.
  */
 export async function AppShell({
   variant = "full",
@@ -79,13 +78,10 @@ export async function AppShell({
       >
         {children}
       </AppNav>
-      {/* Full chrome only: the invite ask's own doc wants re-asks landing when
-          the user is DONE chatting — never over a room, canvas or viewer. And
-          signed-in only: the modal's funnel is a member-growth ask, and its
-          first-visit trigger would pop over a visitor's very first page. */}
-      {variant === "full" && !guest ? <DiscordInviteModal /> : null}
-      {/* Confetti + toasts, once per shell (docs/features/celebrations.md). */}
-      <Celebrations handle={session?.user?.handle ?? null} />
+      {/* THE attention slot — welcome, achievements, the Discord ask — once per
+          shell (docs/features/celebrations.md §The attention slot). `variant`
+          gates the Discord ask to the full chrome; the holds live in the store. */}
+      <Moments handle={session?.user?.handle ?? null} variant={variant} />
     </AppThemeShell>
   );
 }

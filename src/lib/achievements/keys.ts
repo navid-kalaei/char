@@ -3,7 +3,7 @@ import { z } from "zod";
 /**
  * The achievements — ONE closed set (fragility rule 5), with the copy the toast
  * and the /achievements page both show beside each key. Pure and client-safe:
- * the page, the <Celebrations/> mount and the API body schema all import it.
+ * the page, the <Moments/> mount and the API body schema all import it.
  *
  * `keys.test.ts` fails when a key literal is spelled anywhere else under src/,
  * so adding one is an edit HERE plus its unlock call site
