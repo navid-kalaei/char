@@ -19,10 +19,13 @@ All in `src/components/celebrations/`:
   `<body>`: `fixed inset-0`, `pointer-events-none`, `aria-hidden`, and
   `z-consent` from the stacking ladder in `globals.css` — above `z-dialog`,
   because the paper must paint over every dialog.
-- **`celebration-toast.tsx`** — `showCelebrationToast({ title, body?, icon?, ms })`
+- **`celebration-toast.tsx`** — `showCelebrationToast({ title, body?, icon?, note?, links?, ms })`
   and `dismissCelebrationToast()`, a module-level store read with
   `useSyncExternalStore`. Toasts queue (the head shows for its own `ms`; tap
-  dismisses it early). The host is a `role="status"` live region at
+  dismisses it early). A toast with `links` renders as a card instead of one
+  big button: a ✕ closes it, a link closes it on the way out, and its timer
+  pauses while it is hovered or focused (a link that vanishes mid-reach is no
+  link). The host is a `role="status"` live region at
   `z-consent` (like the paper — at `z-dialog` a dialog portaled after it hid
   the message under its backdrop while the confetti still showed), docked above the mobile tab bar through `--tab-bar-clearance` (which carries
   `env(safe-area-inset-bottom)`), `ph-no-capture` because a toast can carry the
@@ -40,7 +43,7 @@ All in `src/components/celebrations/`:
 | `achievement` | one burst | `ACHIEVEMENT_COUNT` = 55 at (0.5, 0.92), spread 80, startVelocity 35, ticks 180 |
 | `streak` | stars + circles | `STREAK_COUNT` = 45 at (0.5, 0.6), spread 40 |
 
-Counts are never scaled by device. Toast durations: `WELCOME_TOAST_MS` = 5000,
+Counts are never scaled by device. Toast durations: `WELCOME_TOAST_MS` = 12000 (it carries links),
 `ACHIEVEMENT_TOAST_MS` = 3200. Colours are read from the theme tokens
 (`--primary`, `--favorite`, `--remix`, `--success`, `--warning`) at fire time,
 plus white. All of these are pinned by `celebrate.test.ts`; changing one is a
@@ -68,8 +71,11 @@ pinned constant in the test.
 
 ## The signup welcome
 
-When onboarding finishes, the landing page throws `welcome` and shows
-"Welcome, @handle" / "Pick a character to start." exactly once.
+When onboarding finishes, the landing page throws `welcome` and shows, exactly
+once: "Hey @handle — your fantasy starts here" / "Be whoever you want. Talk to
+whoever you want.", with two links — **Discover characters** (`/`) and
+**Create your own** (`IDEA_NEW_PATH`) — and, only when it is true, the credit
+note "Free credit on the house to get you started. Use it by <date>."
 
 - **Trigger is a query param, not a DB column.** Onboarding completes in exactly
   one request by construction (see `src/lib/auth/welcome-email.ts`), so the
@@ -89,9 +95,15 @@ When onboarding finishes, the landing page throws `welcome` and shows
   is one too many (its backdrop also covered the toast before the toast moved
   to `z-consent`). The modal now asks `isWelcomeLanding(pathname)` (`celebrations.tsx`) and waits for the
   next page. Any future first-visit ask should do the same.
-- The toast deliberately does not mention the signup credit — the welcome
-  grant has its own conditions and its own messaging; a celebration never
-  promises money.
+- **The credit note states a fact, never a promise.** The signup grant
+  (`lib/billing/promo/signup-grant.ts`) is minted on the server only once the
+  user is email-verified AND onboarded AND the campaign is active with budget
+  left — so at the welcome it may not exist yet. `welcome-credit.ts` reads
+  `GET /api/promo/grants` (≤ 3 s) and adds the note only when a live
+  `signup_grant` is there, with the grant's REAL expiry as a date ("Use it by
+  Oct 29" — a day count read as "you can only use Char for 14 days"). No
+  grant, a failed or slow read → the welcome shows without the note. The
+  celebration code never writes money: it only reads.
 
 ## Achievements (Session 2, 2026-10-14)
 

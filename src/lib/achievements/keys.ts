@@ -24,10 +24,10 @@ export interface AchievementDisplay {
 }
 
 export const ACHIEVEMENTS: Record<AchievementKey, AchievementDisplay> = {
-  first_message: { title: "First words", body: "You sent your first message.", icon: "💬" },
-  first_character: { title: "Creator", body: "Your first character is ready.", icon: "🎭" },
-  first_image: { title: "Picture this", body: "You made your first studio image.", icon: "🖼️" },
-  first_publish: { title: "Published", body: "You shared a character with everyone.", icon: "🚀" },
+  first_message: { title: "It begins", body: "You spoke to your fantasy for the first time.", icon: "💬" },
+  first_character: { title: "Brought to life", body: "Your first character is ready and waiting.", icon: "🎭" },
+  first_image: { title: "Picture this", body: "You pictured your fantasy. Keep going.", icon: "🖼️" },
+  first_publish: { title: "Now showing", body: "Anyone can meet your character now.", icon: "🚀" },
 };
 
 /** A stored row as the API and the page see it (one declaration, rule 11). */

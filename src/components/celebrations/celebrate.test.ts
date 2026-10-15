@@ -11,7 +11,13 @@ import {
   WELCOME_STREAM_MS,
   WELCOME_TOAST_MS,
 } from "./celebrate";
-import { CelebrationToastHost, dismissCelebrationToast, showCelebrationToast } from "./celebration-toast";
+import {
+  CelebrationToastHost,
+  dismissCelebrationToast,
+  pauseCelebrationToast,
+  resumeCelebrationToast,
+  showCelebrationToast,
+} from "./celebration-toast";
 
 // ── Drift guard: the celebration numbers + the ONE door to canvas-confetti ───
 // The numbers are the owner-approved look (reference demo, celebrations doc);
@@ -23,7 +29,7 @@ describe("celebration presets", () => {
     expect(WELCOME_STREAM_MS).toBe(900);
     expect(ACHIEVEMENT_COUNT).toBe(55);
     expect(STREAK_COUNT).toBe(45);
-    expect(WELCOME_TOAST_MS).toBe(5000);
+    expect(WELCOME_TOAST_MS).toBe(12_000);
     expect(ACHIEVEMENT_TOAST_MS).toBe(3200);
   });
 });
@@ -64,6 +70,21 @@ describe("celebration toast queue", () => {
     act(() => vi.advanceTimersByTime(1999));
     expect(screen.getByRole("status").textContent).toContain("second");
     act(() => dismissCelebrationToast());
+    expect(screen.getByRole("status").textContent).toBe("");
+    vi.useRealTimers();
+  });
+
+  it("a linked toast is a card with a close button, and hover/focus holds it", () => {
+    vi.useFakeTimers();
+    render(createElement(CelebrationToastHost));
+    act(() => showCelebrationToast({ title: "hi", ms: 1000, links: [{ href: "/", label: "Discover characters" }] }));
+    expect(screen.getByRole("link", { name: "Discover characters" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeTruthy();
+    act(() => pauseCelebrationToast());
+    act(() => vi.advanceTimersByTime(5000));
+    expect(screen.getByRole("status").textContent).toContain("hi");
+    act(() => resumeCelebrationToast());
+    act(() => vi.advanceTimersByTime(1000));
     expect(screen.getByRole("status").textContent).toBe("");
     vi.useRealTimers();
   });

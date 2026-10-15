@@ -454,6 +454,11 @@ achievements, isolation and reduced motion as noted above.
 
 ## Leftover triage
 
+**Owner copy pass (2026-10-15)** — two header decisions changed on purpose: the
+welcome toast now lives 12 s (pausing under hover/focus) because it carries
+two links, and it MAY mention the signup credit — but only when a live grant
+exists (`welcome-credit.ts`). New copy: `docs/features/celebrations.md`.
+
 Still open after all three sessions:
 
 - **Streaks.** Need a product decision on the day boundary and timezone. Picks

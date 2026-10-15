@@ -5,9 +5,11 @@ import { usePathname } from "next/navigation";
 import { WELCOME_PARAM } from "@/lib/auth/auth-paths";
 import { apiGet, apiSend } from "@/lib/api-client";
 import { ACHIEVEMENTS_API, ACHIEVEMENTS_SEEN_API } from "@/lib/api-urls";
+import { IDEA_NEW_PATH } from "@/lib/app-urls";
 import { ACHIEVEMENTS, AchievementsResponseSchema } from "@/lib/achievements/keys";
 import { ACHIEVEMENT_TOAST_MS, celebrate, resetCelebrations, WELCOME_TOAST_MS } from "./celebrate";
 import { CelebrationToastHost, showCelebrationToast } from "./celebration-toast";
+import { WELCOME_GRANT_WAIT_MS, welcomeCreditNote } from "./welcome-credit";
 
 /**
  * THE celebrations mount — rendered once by AppShell, so every shell (full and
@@ -48,12 +50,24 @@ export function Celebrations({ handle }: { handle: string | null }) {
     if (!handle) return;
     welcomePath = url.pathname;
     celebrate("welcome");
-    showCelebrationToast({
-      title: `Welcome, @${handle}`,
-      body: "Pick a character to start.",
-      icon: "🎉",
-      ms: WELCOME_TOAST_MS,
-    });
+    // Not aborted on unmount: the param is already stripped, so a dev StrictMode
+    // remount (or a fast shell swap) would lose the welcome for good. The toast
+    // is a module store, not component state — nothing lands in a dead tree.
+    welcomeCreditNote(AbortSignal.timeout(WELCOME_GRANT_WAIT_MS))
+      .catch(() => undefined) // no note beats no welcome
+      .then((note) => {
+        showCelebrationToast({
+          title: `Hey @${handle} — your fantasy starts here`,
+          body: "Be whoever you want. Talk to whoever you want.",
+          icon: "🎉",
+          note,
+          links: [
+            { href: "/", label: "Discover characters" },
+            { href: IDEA_NEW_PATH, label: "Create your own" },
+          ],
+          ms: WELCOME_TOAST_MS,
+        });
+      });
   }, [handle]);
 
   useEffect(() => {
