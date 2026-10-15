@@ -56,7 +56,7 @@ Decisions already made (do not re-litigate inside a session):
 | # | Session | Model | Effort | Mode | Status |
 |---|---------|-------|--------|------|--------|
 | 1 | Celebration primitive + toast + signup welcome | Opus 5.5 | high | /feature | ✅ |
-| 2 | Achievements: table, unlock seam, delivery, page | Fable 5.1 | high | plan mode → /feature | ⬜ |
+| 2 | Achievements: table, unlock seam, delivery, page | Fable 5.1 | high | plan mode → /feature | ✅ |
 | 3 | Independent verification + fixes | Opus 5.5 | medium | /qa | ⬜ |
 
 Legend: ⬜ not started · 🔄 in progress · ✅ DONE.
@@ -190,7 +190,7 @@ Shipped 2026-10-14 on `feat/celebrations` (merged to `main`). Docs:
 
 ---
 
-## Session 2 — Achievements: table, unlock seam, delivery, page — ⬜
+## Session 2 — Achievements: table, unlock seam, delivery, page — ✅
 
 **Model:** Fable 5.1 · **Effort:** high · **Mode:** plan mode → /feature ·
 **Skills:** `feature`, `vercel-react-best-practices`, `web-design-guidelines`, `browse`
@@ -283,7 +283,51 @@ Flip the board, write leftovers (streaks, backfill, anything skipped).
 
 ### Session 2 leftovers
 
-_(the agent writes here)_
+Shipped 2026-10-14 on `feat/achievements` (merged to `main`). Docs:
+`docs/features/celebrations.md` §Achievements. Suite: `npm run test:achievements`.
+
+- **Three deviations from the brief, all stated in the plan and approved:**
+  (1) `user_achievement.user_id` has NO foreign key onto `"user"` — no app table
+  has one (the auth schema is outside drizzle-kit's diff), so the rows follow
+  the repo convention: bare `user_id` + an app-level purge. (2) That purge sits
+  in `retireDeletedUser` (`lib/auth/account-cleanup.ts`, the afterDelete
+  executor), not in `removal.ts`'s sweep, which also runs on BAN and must not
+  erase a living account's achievements; `removal.ts` is untouched. (3)
+  `first_image` counts only a STUDIO render (`ctx.sessionId` set) — creator
+  portrait batches and chat renders don't unlock it.
+- **Streaks** — out, as briefed: they need daily tracking (a `streak` preset
+  already exists in `celebrate.ts`; the data model, the "day" boundary and the
+  timezone question are all open).
+- **No backfill** — existing users unlock on their next qualifying action, not
+  their first ever. Documented; a one-off SQL backfill is possible later from
+  `chat_message` / `creator_cast_member.ready_at` / `generated_image` /
+  `published_character` if the owner wants it.
+- **Visual baselines for `/achievements` are NOT committed.** This Mac is arm64
+  and every committed baseline is x86 (memory `visual-regression-program-done`),
+  so `npm run test:visual -- --grep achievements --project=desktop --no-deps`
+  ran in the pinned Linux container, captured the page in both signed-in states
+  and failed only on "A snapshot doesn't exist"; the arm64 PNGs it wrote were
+  deleted. Generate `rich/achievements--*.png` + `empty/achievements--*.png` on
+  the x86 host with `test:visual:update`. The crawl row is in
+  `tests/visual/crawl.urls.ts`.
+- **Found by that gate run and fixed in this session:** `seed:visual`'s rich
+  fixture publishes a character, so the real seam unlocked `first_publish` with
+  the real clock and left it UNSEEN — the toast + confetti would have landed on
+  whichever page the crawl captured first, and the date would drift daily. The
+  seed's `backdate()` sweep now pins `unlocked_at` and stamps `seen_at` for the
+  fixture users (same convergence posture as `notification.read_at`).
+- **Delivery rides the NEXT navigation by design** (one GET per pathname
+  change, no timer/socket). An achievement earned on a page the user stays on
+  — the chat room — only shows when they leave it. If that feels late, the
+  chat send path could call the GET after a successful turn; not done here.
+- **Toast for several unseen achievements at once:** ONE burst, then the
+  toasts queue (Session 1's queue). Not exercised in the browser pass (only
+  `first_message` was earned); the HTTP suite covers the data half.
+- **Not run:** the full `npm test`, a real-phone pass, and the
+  `first_character` / `first_image` / `first_publish` unlocks in the browser
+  (verified only at the seam level by code reading — the gate run DID prove
+  `first_publish` fires through the real `publishCharacter` path, see above).
+  Session 3 triggers all three per its prompt.
 
 ---
 
