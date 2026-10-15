@@ -36,7 +36,9 @@ people, hurting retention, or cannibalising signup.
   not last.
 - **Make joining a single click.** Use a direct invite link that opens Discord
   (app or web). No copy-paste, no "search for our server".
-- **Respect dismissal.** If a user closes the modal, don't show it again.
+- **Respect dismissal.** "No thanks" or a Join click must end proactive asks
+  for that account, forever. Not true yet: the device-local funnel re-asks —
+  attention-moments Session 2 (server-owned `user_moment`) makes it true.
 - **Measure everything.** Every surface gets a PostHog event so we can compare
   conversion and kill what doesn't work. Our PostHog setup is
   "anonymous now, users later" (`src/lib/analytics/analytics-client.ts`): anonymous
@@ -56,7 +58,7 @@ people, hurting retention, or cannibalising signup.
 | Navbar Discord icon | ✅ always | ✅ always |
 | Footer (root layout) | ✅ always | ✅ always |
 | Community showcase (Discover, `/start`) | ✅ | ✅ (harmless) |
-| First-visit modal | ❌ never | ✅ once |
+| Discord ask card (attention slot) | ❌ never | ✅ when due (§2.4) |
 | Contextual nudges | ❌ | ✅ post-value moments |
 | Signed-in banner | ❌ | ⛔ cut — redundant with nav icon (see §2.5) |
 
@@ -134,54 +136,52 @@ Keep it quiet: this is content, not a popup. It must never compete with the
 signup CTA. Events: `discord_showcase_shown` / `discord_showcase_joined` with
 a `placement` property.
 
-### 2.4 First-visit Discord modal (primary ask — signed-in only)
+### 2.4 The Discord ask card (primary ask — signed-in only)
 
-**Behaviour**
-- Show **once**, on the first authenticated page view after login/register.
-- **Never** for anonymous visitors (see §1 — protect signup conversion).
-- Persist "seen" state so it never re-pops for that user.
-- Two actions: **"Join Discord"** (primary, opens invite in new tab) and
-  **"Maybe later"** (ghost dismiss). Closing via backdrop/Escape = dismiss.
-- Rollout caveat: with a localStorage gate, **every existing user** sees the
-  modal once on deploy, not just new signups ("first visit after login"
-  is really "first visit after rollout" for the current base). That's
-  acceptable — we want the existing base in the server — but expect a
-  one-time spike in `discord_modal_shown` and don't read it as steady-state.
+*Rewritten 2026-10-15 (attention-moments Session 1). The first-visit MODAL is
+gone; this is a non-blocking card in the attention slot
+(`docs/features/celebrations.md` §The attention slot).*
 
-**Where to store "seen"**
-We have three options, in increasing robustness:
-1. `localStorage` flag (`char:discord-modal:v1`) — simplest, per-device, resets
-   if storage is cleared. Good enough for v1.
-2. A cookie — works across SSR, survives the same way as localStorage.
-3. A `discordModalSeenAt` field on the user (DB) — survives across devices and
-   is the most correct. better-auth supports extra user fields
-   (`additionalFields`), or store it in our existing per-user data store.
+**What it is.** A bottom-docked card in the same visual family as the welcome
+card: Discord icon, title **"Your story has company"**, body **"Char's Discord
+is where people share what they're making and get help when they're stuck."**,
+and two actions — **Join Discord** (primary, `bg-discord-brand`, an anchor that
+opens the invite in a new tab) and **No thanks** (ghost). No backdrop, no
+scroll lock, no focus trap, no Escape, no ✕, no auto-dismiss: it stays until
+answered or until the pathname changes. Component:
+`src/components/moments/discord-ask.tsx` (`requestDiscordAsk()`); it renders
+through the one `<MomentsHost>`, never on its own.
 
-**Recommendation:** ship v1 with `localStorage`, move the flag to the user
-record once we confirm the funnel is worth keeping.
+**When it is requested.** `<Moments>` (the one mount in `AppShell`) asks the
+funnel once per pathname on a FULL, signed-in shell when
+`NEXT_PUBLIC_DISCORD_INVITE_URL` is set. The gate is still the per-device
+`localStorage` funnel (`src/lib/discord/discord-funnel.ts`: a first-visit ask,
+then a re-ask every 14 days once 8 messages were sent, paused 3 days after any
+Discord click) — Session 2 of the attention-moments sessions replaces it with
+server state on the user (`user_moment`, post-value trigger, dismissal that
+sticks). Until then "No thanks" does not change the funnel; the "shown" stamp
+(`markShown()`) is what prevents a re-pop, and it is written when the card
+actually SHOWS, never when it is queued.
 
-**UI consistency**
-Reuse the existing modal pattern from `src/components/ui/confirm-dialog.tsx`:
-- `createPortal` into `document.body`
-- backdrop `fixed inset-0 z-50 ... bg-black/70 backdrop-blur-sm`
-- panel `rounded-xl border bg-card p-6 shadow-2xl`
-- `animate-in fade-in` / `zoom-in-95` transitions
-- Escape + backdrop-click to dismiss, `document.body` overflow lock
-- Buttons from `src/components/ui/button.tsx` (`default` for join, `ghost` for
-  dismiss)
+**When it shows.** The card is the lowest-priority moment (`welcome` >
+`achievement` > `ask`), so it always comes after a welcome or an achievement
+toast, with the 600 ms gap between. It holds — and shows on the next calm
+page — while the consent gate is open, on a focused route (chat room, studio
+session, image viewer, character page/overlay, `/settings/account`,
+`/settings/billing`), while a text field has focus (soft keyboard up), and for
+1.5 s after a calm pathname is reached. Navigating away while it is up
+dismisses it (`"navigation"`).
 
-Add a Discord brand accent (the blurple `#5865F2`) only on the primary button
-or the header icon, so it reads as "Discord" while staying on-theme.
+**Mobile.** Both actions are 44 px tall, on one row when they fit and wrapped
+otherwise; the card docks above the tab bar through `--tab-bar-clearance`
+(safe-area inset included) and never sits over a composer, because every
+composer lives on a focused route.
 
-**Implementation**
-- Client component `src/components/discord-invite-modal.tsx` (mirrors
-  `ConfirmDialog` structure, with a Discord icon, headline, value-prop bullets,
-  and the join CTA).
-- Mounted in the authenticated shell `src/app/(app)/layout.tsx`
-  (`<DiscordInviteModal />`, which wraps every signed-in page), gated by the
-  "seen" flag.
-- Invite URL comes from `NEXT_PUBLIC_DISCORD_INVITE_URL` (not hard-coded); the
-  modal renders nothing when it's unset.
+**Events** (names kept so PostHog history stays comparable; each gains
+`surface: "card"`): `discord_modal_shown { trigger, surface }` when the card
+shows, `discord_modal_joined { source: "modal", surface }` on Join,
+`discord_modal_dismissed { method: "button" | "navigation", surface }` on No
+thanks / walking away. See §7.
 
 ### 2.5 Contextual post-value nudges (signed-in — ship early, they convert best)
 
@@ -301,7 +301,7 @@ Steps 1–6 are live; the emails in step 8 remain deferred (§4).
    gated on it.
 3. **Navbar Discord icon** (§2.1) + **footer** in the root layout (§2.2) —
    every page, every visitor.
-4. **First-visit modal** for signed-in users, localStorage-gated,
+4. **The Discord ask** for signed-in users — a modal at first, since 2026-10-15 a card in the attention slot — localStorage-gated,
    PostHog-tracked (§2.4).
 5. **Contextual nudges** — import/publish success, error walls, empty
    states (§2.5).
@@ -320,9 +320,9 @@ schema changes.
 
 | Event | Properties | Where |
 |---|---|---|
-| `discord_modal_shown` | `trigger: "first_visit"` | modal mount |
-| `discord_modal_joined` | `source: "modal"` | join click |
-| `discord_modal_dismissed` | `method: "button"\|"backdrop"\|"escape"` | dismiss |
+| `discord_modal_shown` | `trigger: "first_visit"\|"re_ask"`, `surface: "card"` | the ask card shows (§2.4; the name is kept from the modal era) |
+| `discord_modal_joined` | `source: "modal"`, `surface: "card"` | Join click |
+| `discord_modal_dismissed` | `method: "button"\|"navigation"`, `surface: "card"` (was `"backdrop"\|"escape"` for the modal) | No thanks / navigated away |
 | `discord_nudge_shown` | `context: "import"\|"publish"\|"error"\|"empty_state"` | nudge mount |
 | `discord_nudge_joined` | `context` (as above) | join click |
 | `discord_showcase_shown` | `placement: "discover"\|"start"`, `online_count` | showcase mount |
