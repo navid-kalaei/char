@@ -3,6 +3,7 @@ import { writeDoc } from "@/lib/db/doc-store";
 import { deleteUserTaskRuns } from "@/lib/prompts/run-lifecycle";
 import { tombstoneAllUserContent } from "@/lib/community/removal";
 import { deleteAllSecretsForUser } from "@/lib/connection/secrets";
+import { deleteAchievementsForUser } from "@/lib/achievements/unlock";
 import { RefundSplitSchema, type RefundSplit } from "@/lib/billing/refund-policy";
 import { alertPaymentAnomaly, reportError } from "@/lib/report-error";
 
@@ -152,6 +153,16 @@ export async function retireDeletedUser(
     // a surviving credential is a security gap that needs ops, not a log line.
     console.error("[account] failed to purge stored credentials for", user.id, err);
     reportError("account.purge-secrets", err, { userId: user.id });
+  }
+
+  // Achievements go with the account (no FK onto the auth table, so no DB
+  // cascade). This runs only past auth.ts's beforeDelete legal-hold gate.
+  try {
+    const n = await deleteAchievementsForUser(user.id);
+    if (n > 0) console.warn(`[account] purged ${n} achievement row(s) for`, user.id);
+  } catch (err) {
+    console.error("[account] failed to purge achievements for", user.id, err);
+    reportError("account.purge-achievements", err, { userId: user.id });
   }
 
   // R15b cascade-delete: purge the user's LLM task run logs (raw intimate content).

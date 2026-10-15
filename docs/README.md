@@ -105,7 +105,7 @@ docs/
 - [analytics-dashboard.md](features/analytics-dashboard.md) — the `/admin/analytics` dashboard (dependency-free SVG over direct SQL)
 - [behavior-tracking.md](features/behavior-tracking.md) — PostHog layers: autocapture, masked session replay (18+ rules), server job-lifecycle events, the `activity` exit-state super-property
 - [discord-growth.md](features/discord-growth.md) — the live Discord community funnel (navbar, modal, nudges, showcase)
-- [celebrations.md](features/celebrations.md) — confetti + toasts: `celebrate(preset)` as the ONE door to canvas-confetti, `showCelebrationToast`, the one-time signup welcome via `?welcome=1`
+- [celebrations.md](features/celebrations.md) — confetti + toasts: `celebrate(preset)` as the ONE door to canvas-confetti, `showCelebrationToast`, the one-time signup welcome via `?welcome=1`; achievements (`user_achievement`, the `unlockAchievement` seam, `/achievements`)
 
 ## operations/ — running the service *(current truth)*
 

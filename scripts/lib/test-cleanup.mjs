@@ -72,6 +72,7 @@ const USER_ID_TABLES = [
   "payment_customer",
   "llm_task_run",
   "pending_trace_erasure",
+  "user_achievement",
 ];
 
 /** Doc-store tables keyed by `id` = userId. */

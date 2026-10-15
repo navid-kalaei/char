@@ -169,6 +169,7 @@ import { readSettings } from "@/lib/settings/settings";
 import { reportError } from "@/lib/report-error";
 import { nowMs } from "@/lib/now";
 import { assertNever } from "@/lib/utils";
+import { unlockAchievement } from "@/lib/achievements/unlock";
 import type { ModelMessage } from "ai";
 
 /** The reserve's `model` string and the ledger-meta `kind` for one build's flat
@@ -2314,6 +2315,9 @@ async function flipReadyAndNotify(userId: string, memberId: string, lineageId: s
     .returning({ watchedAt: creatorCastMember.watchedAt, createdAt: creatorCastMember.createdAt });
   const flipped = rows[0];
   if (!flipped) return;
+  // Achievement: the first cast member to reach ready. Best-effort; never fails
+  // the build.
+  void unlockAchievement(userId, "first_character");
   // Lifecycle: the flip is the ONE "this build is done" moment (guarded, so it
   // fires exactly once per member).
   emitJobEvent(userId, "job_succeeded", {

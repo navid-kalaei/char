@@ -91,3 +91,85 @@ When onboarding finishes, the landing page throws `welcome` and shows
 - The toast deliberately does not mention the signup credit — the welcome
   grant has its own conditions and its own messaging; a celebration never
   promises money.
+
+## Achievements (Session 2, 2026-10-14)
+
+An achievement is a thing a user did once on Char, stored the moment it
+happened, celebrated with the `achievement` burst + a toast on their next
+page, and listed on `/achievements` (`ACHIEVEMENTS_PATH`, linked from the
+sidebar's account cluster and the mobile More sheet).
+
+### The keys — ONE closed set
+
+`src/lib/achievements/keys.ts` is the single source (fragility rule 5):
+`ACHIEVEMENT_KEYS`, the `AchievementKey` union, the zod `AchievementKeySchema`
+the API body uses, and `ACHIEVEMENTS[key] = { title, body, icon }` — the copy
+the toast AND the page show. `keys.test.ts` fails when a key literal is spelled
+anywhere else under `src/` except as the typed second argument of an
+`unlockAchievement(userId, "…")` call, and when a key has zero or two call
+sites. There is deliberately no DB `CHECK` mirroring the list: a new
+achievement is an edit to `keys.ts` plus one call site, never a migration.
+
+| Key | Unlocked by | Call site (after the write commits) |
+|---|---|---|
+| `first_message` | the user's first chat message | `lib/chat/prepare-chat-turn.ts`, after `appendMessage(role: "user")` (not a dry run) |
+| `first_character` | the first cast member to reach ready | `lib/characters/creator-build.ts` `flipReadyAndNotify`, after the guarded draft→ready flip |
+| `first_image` | the first STUDIO image stored | `lib/images/deliver.ts`, after `insertGeneratedImage`, only when `ctx.sessionId` is set (a studio render — portrait batches and chat renders don't count) and the screen verdict is not `refuse` |
+| `first_publish` | the first character published | `lib/community/published-characters.ts` `publishCharacter`, before its `ok: true` return (the ONE core both the user and admin doors use) |
+
+Streaks are NOT in this set — they need daily tracking (see the Session 2
+leftovers in `docs/roadmap/engineering/celebrations-execution-sessions.md`).
+
+### The seam
+
+`unlockAchievement(userId, key)` in `src/lib/achievements/unlock.ts` is
+`INSERT … ON CONFLICT DO NOTHING RETURNING` on `user_achievement` and returns
+whether it inserted now. It is **best-effort by contract**: a failure is
+`reportError("achievements.unlock", …)` and `false`, never a throw, so the four
+call sites `void` it after their own write committed and it can never fail the
+action that earned it. Always called on the server, never from the client.
+
+**No backfill.** An existing user has no rows; they unlock each achievement on
+their next qualifying action (the first message they send AFTER this shipped,
+not their first ever). Deliberate: a backfill would mean four audits over
+history for a celebration.
+
+### Delivery
+
+- `GET /api/achievements` (`ACHIEVEMENTS_API`, `withUser`) → `{ achievements:
+  [{ key, unlockedAt, seenAt }] }`, the user's rows oldest first. The wire
+  shape is `AchievementsResponseSchema` in `keys.ts` (rule 11; the client
+  parses with it).
+- `POST /api/achievements/seen` (`ACHIEVEMENTS_SEEN_API`, `withUser`) with
+  `{ keys }` (zod: non-empty, known keys only → 400 otherwise) stamps `seen_at`
+  once on the caller's OWN unseen rows.
+- `<Celebrations>` (the one mount in `AppShell`) fetches the rows **once per
+  pathname change** when the shell has a session handle — no timer, no
+  WebSocket; the request is aborted on unmount (rule 12). For the unseen rows
+  it fires ONE `celebrate("achievement")` burst, queues one toast per
+  achievement (`ACHIEVEMENT_TOAST_MS` each), then POSTs them seen so a reload
+  or the next page never re-fires. A failed fetch is silent: a celebration is
+  never an error surface, and the next navigation retries.
+- Because the fetch rides the NEXT navigation, an achievement earned on a page
+  the user stays on (a chat message in the room) shows when they leave it.
+
+### Storage, deletion, isolation
+
+`user_achievement(user_id, key, unlocked_at, seen_at null)`, PK
+`(user_id, key)` — migration `0103`. Every read and write is scoped by
+`userId` at the data layer (`npm run test:achievements` proves user B never
+lists or stamps A's rows, over the lib AND over HTTP). No FK onto the
+Better-Auth `user` table (no app table has one — the auth schema is outside
+drizzle-kit's diff), so the rows are purged by the account-deletion executor
+`retireDeletedUser` (`lib/auth/account-cleanup.ts`), which only runs past
+`auth.ts`'s `beforeDelete` legal-hold gate. A ban does NOT erase them (the
+account still exists). Test footprints are wiped by the one list in
+`scripts/lib/test-cleanup.mjs`.
+
+### Adding one
+
+1. Add the key + copy in `keys.ts`.
+2. Find the server moment it maps to and `void unlockAchievement(userId, "…")`
+   AFTER that write commits.
+3. `keys.test.ts` and `npm run test:achievements` are the guards; the page and
+   the toast need no change.

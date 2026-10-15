@@ -18,6 +18,9 @@ const SUITES = [
   ["test:account-sessions", {}],
   // Refund-on-delete: the wallet split, the tombstone fields, the afterDelete hook.
   ["test:account-refund", {}],
+  // Achievements: unlock-once seam, cross-user isolation, seen round trip,
+  // deletion purge, and the 401/400/isolation HTTP half on its own server.
+  ["test:achievements", {}],
   ["test:concurrency", {}],
   ["test:chat-store", {}],
   ["test:chat-export", {}],

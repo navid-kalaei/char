@@ -26,6 +26,7 @@ import { imagePath } from "@/lib/images/urls";
 import { isTimeoutError, logUpstreamError } from "@/lib/inference/upstream-error";
 import { nowMs } from "@/lib/now";
 import { reportError } from "@/lib/report-error";
+import { unlockAchievement } from "@/lib/achievements/unlock";
 import { traceGeneration } from "@/lib/prompts/platform";
 
 /** Which step of the flow failed — separates "the image model is down" from
@@ -174,6 +175,11 @@ export async function deliverRenderedImage(
     chatId: ctx.chatId ?? null,
     anchorIndex: ctx.anchorIndex ?? null,
   }, screen.verdict === "refuse" ? null : renderTaskId);
+
+  // Achievement: the first STUDIO image stored — a sessionId marks a studio
+  // render (same discriminator as the spend attribution below); creator
+  // portrait batches and chat renders don't count, nor does a refused row.
+  if (ctx.sessionId && screen.verdict !== "refuse") void unlockAchievement(userId, "first_image");
 
   const durationMs = Date.now() - ctx.startedAt;
   void recordEvent({

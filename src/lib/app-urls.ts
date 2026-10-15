@@ -156,6 +156,10 @@ export const CONNECTION_PATH = "/settings/connection";
  *  reasoning, so it lives under `/settings`. Linked from the sidebar's Wallet
  *  row and the settings tab strip. */
 export const BILLING_PATH = "/settings/billing";
+/** The achievements page — every key in the closed union, locked or unlocked
+ *  (docs/features/celebrations.md §Achievements). Linked from the sidebar's
+ *  account cluster beside Settings. */
+export const ACHIEVEMENTS_PATH = "/achievements";
 /** The two billing record pages under the overview: money-in (top-ups,
  *  refunds, promo credits + receipts) and money-out (day×category spend). */
 export const BILLING_PAYMENTS_PATH = "/settings/billing/payments";

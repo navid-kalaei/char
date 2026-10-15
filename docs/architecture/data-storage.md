@@ -121,6 +121,7 @@ PostgreSQL (structured, transactional, queryable)
   ├─ auth: user / session / account / verification / rateLimit   (Better Auth)
   ├─ analytics_event, usage_event, wallet_*, vector_memory       (already in PG)
   ├─ user_secret(user_id, secret_key, value_enc, label, updated_at)
+  ├─ user_achievement(user_id, key, unlocked_at, seen_at)          (0103; docs/features/celebrations.md)
   ├─ user_settings(user_id PK, data JSONB)                        (or columns)
   ├─ persona(id, user_id, name, description, lorebook, avatar_key, …)
   ├─ lorebook(id, user_id, name, data JSONB) + lorebook_entry…
