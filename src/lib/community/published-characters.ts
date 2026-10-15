@@ -62,6 +62,7 @@ import { attributionUsers } from "@/lib/community/profiles";
 import { publishedSearchText } from "@/lib/discover/search-text";
 import { targetOwner } from "@/lib/community/targets";
 import { newPublicId } from "@/lib/short-id";
+import { unlockAchievement } from "@/lib/achievements/unlock";
 import { characterUrl, startChatUrl } from "@/lib/community/urls";
 import type { RemovalKind } from "@/lib/community/types";
 
@@ -404,6 +405,9 @@ export async function publishCharacter(
   // didn't bust it would look like it silently failed.
   revalidateTag(PUBLIC_LIBRARY_TAG, "max");
   await notifyPublish(userId, result.publicId, result.seq, cardId, remixSource, state?.currentSeq ?? 0);
+  // Achievement: the first character published (the publication committed
+  // above). Best-effort; never fails the publish.
+  void unlockAchievement(userId, "first_publish");
   return {
     ok: true,
     publicId: result.publicId,

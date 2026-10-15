@@ -58,6 +58,7 @@ import { messageForCode } from "@/lib/inference/upstream-error";
 import { readJsonBody } from "@/lib/validation";
 import { truthyEnv } from "@/lib/env-flags";
 import { MAX_MESSAGE_CHARS } from "@/lib/text-limits";
+import { unlockAchievement } from "@/lib/achievements/unlock";
 
 // The chat is IDENTITY, so since §10 A3/A2 it rides the path
 // (`POST /api/chats/[id]/messages`) rather than the body, and the character is
@@ -350,6 +351,9 @@ export async function prepareChatTurn(
         role: "user",
         content: message.trim(),
       });
+      // Achievement: the user's first message, AFTER the append committed.
+      // Best-effort by contract — it can never fail the turn.
+      void unlockAchievement(userId, "first_message");
     }
   }
 
