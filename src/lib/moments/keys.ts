@@ -16,12 +16,16 @@ import { AchievementRowSchema } from "@/lib/achievements/keys";
  */
 export const MOMENT_KEYS = ["discord_ask"] as const;
 export type MomentKey = (typeof MOMENT_KEYS)[number];
+/** The one key a non-moment module may name (the shell's nav label reads its membership cache). */
+export const DISCORD_ASK_KEY = "discord_ask" satisfies MomentKey;
 export const MomentKeySchema = z.enum(MOMENT_KEYS);
 
 /** An unanswered ask may show again this many days after it last showed… */
 export const ASK_RESHOW_DAYS = 7;
 /** …and at most this many times in total. "No thanks" / Join end it forever. */
 export const ASK_MAX_SHOWS = 2;
+/** An ask's "already in" answer (Discord guild membership) is re-read at most this often. */
+export const MEMBER_RECHECK_DAYS = 7;
 
 /** What the client reports about an ask: it showed, was declined, or was taken. */
 export const MomentActionSchema = z.enum(["shown", "dismissed", "clicked"]);
