@@ -152,16 +152,25 @@ answered or until the pathname changes. Component:
 `src/components/moments/discord-ask.tsx` (`requestDiscordAsk()`); it renders
 through the one `<MomentsHost>`, never on its own.
 
-**When it is requested.** `<Moments>` (the one mount in `AppShell`) asks the
-funnel once per pathname on a FULL, signed-in shell when
-`NEXT_PUBLIC_DISCORD_INVITE_URL` is set. The gate is still the per-device
-`localStorage` funnel (`src/lib/discord/discord-funnel.ts`: a first-visit ask,
-then a re-ask every 14 days once 8 messages were sent, paused 3 days after any
-Discord click) — Session 2 of the attention-moments sessions replaces it with
-server state on the user (`user_moment`, post-value trigger, dismissal that
-sticks). Until then "No thanks" does not change the funnel; the "shown" stamp
-(`markShown()`) is what prevents a re-pop, and it is written when the card
-actually SHOWS, never when it is queued.
+**When it is requested — the server decides (Session 2, 2026-10-15).**
+`<Moments>` (the one mount in `AppShell`) makes ONE `GET /api/moments` per
+pathname on a signed-in shell; the server's single predicate
+(`pendingMoments`, `src/lib/moments/store.ts` — see
+`docs/features/celebrations.md` §Server-owned moments) lists `discord_ask`
+only when **all** of these hold: `NEXT_PUBLIC_DISCORD_INVITE_URL` is set; the
+user has **sent at least one chat message** (it fires after value, never
+after a page — nobody sees it in their first session before chatting); they
+have never answered it (no "No thanks", no Join, no click on any other
+signed-in Discord surface — each stamps the account's `user_moment` row and
+ends proactive asks **forever**); and, if it was shown before and left
+unanswered, at least `ASK_RESHOW_DAYS` = 7 days have passed and it has shown
+fewer than `ASK_MAX_SHOWS` = 2 times. The card reports back through
+`POST /api/moments/discord_ask`: "shown" when it actually SHOWS (never when
+queued), "dismissed" on No thanks, "clicked" on Join. State lives on the user,
+not the device — the old `localStorage` funnel is gone (its two keys are
+cleared once on the next mount); an existing user may see the card once more,
+which is accepted: it is post-value and non-blocking. The queue request itself
+happens on a FULL shell only (a rail surface owns its viewport).
 
 **When it shows.** The card is the lowest-priority moment (`welcome` >
 `achievement` > `ask`), so it always comes after a welcome or an achievement
@@ -178,8 +187,9 @@ otherwise; the card docks above the tab bar through `--tab-bar-clearance`
 composer lives on a focused route.
 
 **Events** (names kept so PostHog history stays comparable; each gains
-`surface: "card"`): `discord_modal_shown { trigger, surface }` when the card
-shows, `discord_modal_joined { source: "modal", surface }` on Join,
+`surface: "card"`): `discord_modal_shown { surface }` when the card shows
+(`trigger` was dropped with the funnel — the row's `shown_count` is the
+truth), `discord_modal_joined { source: "modal", surface }` on Join,
 `discord_modal_dismissed { method: "button" | "navigation", surface }` on No
 thanks / walking away. See §7.
 
@@ -268,8 +278,10 @@ surface below inherits the server's conversion rate, so this is step zero:
 ## 5. Best practices / pitfalls
 
 **Do**
-- Gate the modal to **after** auth and only on the **first** session.
-- Persist dismissal; treat "Maybe later" as a real signal.
+- Gate the ask to **after** auth and **after value** (≥ 1 chat message sent —
+  the server predicate, never a page count).
+- Persist dismissal on the account: "No thanks" / Join end it forever;
+  unanswered re-shows at most once, after 7 days (`user_moment`).
 - Open Discord in a new tab so users don't lose their place in char.
 - Track open / join / dismiss for every surface; compute join-rate per surface.
 - Keep copy short, benefit-led, and on-brand.
@@ -279,7 +291,9 @@ surface below inherits the server's conversion rate, so this is step zero:
 **Don't**
 - Don't show the modal to anonymous visitors — protect signup conversion; it
   feeds the whole funnel.
-- Don't show the modal on every visit, or to users who already joined.
+- Don't show the ask on every visit, or to users who already joined (a click
+  on any signed-in Discord surface counts as joined; real membership is
+  Session 3).
 - Don't stack multiple active prompts on one screen.
 - Don't block the UI or delay first render waiting on the modal (or the
   widget fetch — the showcase renders nothing on failure, never a spinner).
@@ -345,8 +359,8 @@ showcase clicks are attributable to eventual accounts.
 - **Anonymous visitors:** no interruptive asks ever; they get nav icon,
   footer, and the community showcase (live member count + community
   attribution) as their reason to care.
-- **"Seen modal" flag:** localStorage for v1; move to the user record once the
-  funnel proves out (rollout step 8).
+- **"Seen modal" flag:** ~~localStorage for v1~~ — **closed 2026-10-15**: on
+  the user record (`user_moment`, `GET/POST /api/moments`), see §2.4.
 - **Footer placement:** root layout (`src/app/layout.tsx`), so it covers
   public and authenticated pages in one mount — `(public)` has no layout file
   to extend.

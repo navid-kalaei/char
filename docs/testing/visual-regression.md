@@ -777,7 +777,7 @@ Applied to every context, in both the crawl and the assertion suite — they mus
   - `char:sidebar-collapsed` (the server renders the sidebar expanded);
   - unseen state: `char:images-seen-at`, `char:chat-images-seen-at:<lineageId>` and `char:images-new-followed` (the unseen dot and the filmstrip's NEW tags: with empty storage every image reads NEW), `char:condensed-seen:<chatRef>`;
   - session: `char:discover-feed-count`, `char:lightbox-sheet`;
-  - `char.admin.themeOverride`, `char:discord-funnel:v1` (with Discord blanked, §4.1, no modal);
+  - `char.admin.themeOverride` (the Discord ask is server-decided since 2026-10-15 — with Discord blanked, §4.1, it never pends);
   - one-shots (session): `char:start-from-idea`, `char:copied-to-edit`.
 - **Consent cookie on every context: `char_consent=1`.** `app/layout.tsx:71`
   renders `ConsentGate` open unless the cookie's value is exactly `"1"`

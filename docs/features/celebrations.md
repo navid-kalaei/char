@@ -78,14 +78,72 @@ achievement toasts and a Discord modal each decided alone and stacked.
   registers with `dialog-stack`), no ✕ (the secondary action is the close).
 - **`moments.tsx`** — `<Moments handle variant>`: the ONE mount. `AppShell`
   (`src/components/app-shell.tsx`) renders it once, so every shell mount —
-  full and rail, signed-in and guest — has the slot. It owns the three
-  triggers: the welcome, the achievements fetch per pathname, and the Discord
-  ask request (full shell + signed in; `discord-ask.tsx`, see
-  `docs/features/discord-growth.md` §2.4). Do not mount it anywhere else
-  (`app-shell-mounts.test.ts`).
+  full and rail, signed-in and guest — has the slot. It owns two triggers:
+  the welcome, and ONE `GET /api/moments` per pathname that returns the
+  achievement rows AND the server-decided asks (below). Unseen achievements
+  are celebrated and stamped seen; each pending ask is queued through
+  `ASK_REQUESTERS` (a map keyed by `MomentKey` — `discord_ask` →
+  `requestDiscordAsk()`, `discord-ask.tsx`, see
+  `docs/features/discord-growth.md` §2.4) on a FULL shell only. Do not mount
+  it anywhere else (`app-shell-mounts.test.ts`).
 - **Tests:** `moments-store.test.ts` (ordering, one at a time, the gap, every
   hold rule, navigation, the pinned constants), `moments-host.test.tsx`,
-  `routes.test.ts`.
+  `discord-ask.test.tsx` (the card stamps "shown" only when it shows),
+  `routes.test.ts`, `lib/moments/keys.test.ts`.
+
+### Server-owned moments (Session 2, 2026-10-15)
+
+WHEN an ask may show is the server's decision, kept on the user — never a
+per-device flag (the old `localStorage` Discord funnel re-asked forever and
+was deleted). The client renders and holds; it never computes eligibility.
+
+- **Keys:** `src/lib/moments/keys.ts` — `MOMENT_KEYS = ["discord_ask"]`, the
+  policy constants `ASK_RESHOW_DAYS` = 7 and `ASK_MAX_SHOWS` = 2, and the
+  wire shapes (`MomentsResponseSchema`, `MomentActionBodySchema`) — ONE
+  declaration each; `keys.test.ts` pins the constants and fails when a key
+  literal is spelled anywhere else under `src/` except inside a
+  `stampMoment(…)` call (the server's value gate and the client's requester
+  are maps keyed by the union, so a new key without them is a compile error).
+- **Table:** `user_moment(user_id, key, shown_count default 0,
+  first_shown_at, last_shown_at, dismissed_at, clicked_at)`, PK
+  `(user_id, key)`, epoch-ms bigints — migration `0104`. Absent row = never
+  shown. No FK onto the Better-Auth `user` table (house convention); purged
+  by `retireDeletedUser` (`lib/auth/account-cleanup.ts`, best-effort beside
+  the achievements purge); wiped by the one list in
+  `scripts/lib/test-cleanup.mjs`. **No backfill:** an existing user with
+  history simply meets the predicate on their next navigation.
+- **The ONE predicate:** `pendingMoments(userId, { now?, isAlreadyMember? })`
+  in `src/lib/moments/store.ts`. Per key: the row policy (no `dismissed_at`,
+  no `clicked_at`, `shown_count < ASK_MAX_SHOWS`, `last_shown_at` null or
+  older than `ASK_RESHOW_DAYS`) → the key's VALUE gate (`discord_ask`: the
+  user has sent at least one chat message — `EXISTS` over their own `chat`
+  rows into `chat_message … role = 'user'`, index scans on `chat_user_idx` +
+  `chat_message_chat_idx` at 200k rows; an opener-only chat does not count)
+  → `isAlreadyMember(key)`, Session 3's membership seam, asked LAST and only
+  when the ask would otherwise be pending. `discord_ask` is off when
+  `NEXT_PUBLIC_DISCORD_INVITE_URL` is blank. `now` is injectable (the suite
+  moves the clock, it never sleeps).
+- **Policy, in words:** it fires after value, never after a page; walking away
+  unanswered lets it show again after 7 days, at most twice in total; "No
+  thanks" or a Join click ends it for that account forever (the first answer
+  sticks — `coalesce` on the stamp). Any click on the invite from ANY
+  signed-in Discord surface (nav icon, footer, nudge, showcase) stamps
+  `clicked` too, because it answers the ask.
+- **API:** `GET /api/moments` (`withUser`) → `{ achievements, asks: [{ key }] }`
+  — ONE request per navigation; it replaced the shell's `/api/achievements`
+  poll (`/api/achievements` + `/seen` stay for the `/achievements` page and the
+  seen stamp). `POST /api/moments/[key]` (`withUser`, key validated against
+  `MOMENT_KEYS` → 400, body `{ action: "shown" | "dismissed" | "clicked" }`)
+  stamps the caller's OWN row — identity only from the session. Paths live in
+  `lib/api-urls.ts` (`MOMENTS_API`, `momentActionApi`). The client's one door
+  is `stampMoment(key, action)` (`lib/moments/stamp.ts`): fire-and-forget,
+  never awaited, a no-op for guests.
+- **Tests:** `npm run test:moments` (`scripts/moments-tests.ts`, in the CI DB
+  list): the predicate over an injected clock (before/after a message, 7-day
+  reshow, 2 shows then never, dismissed/clicked end it, the seam asked last),
+  B never reads or stamps A's row, the deletion purge, and the HTTP half on
+  its own server (401, 400 on an unknown key/action/JSON, a second user's
+  GET/POST touch only their own row, a forged `userId` in the body ignored).
 
 ## Presets
 

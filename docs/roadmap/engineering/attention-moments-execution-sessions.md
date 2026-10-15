@@ -164,7 +164,7 @@ the screen.
 | # | Session | Model | Effort | Mode | Status |
 |---|---------|-------|--------|------|--------|
 | 1 | The attention slot: queue, hold rules, Discord card, welcome link rule | Fable 5.1 | high | plan mode → /feature | ✅ |
-| 2 | Server-owned moments: `user_moment`, `/api/moments`, post-value trigger, dismissal policy | Fable 5.1 | high | plan mode → /feature | ⬜ |
+| 2 | Server-owned moments: `user_moment`, `/api/moments`, post-value trigger, dismissal policy | Fable 5.1 | high | plan mode → /feature | ✅ |
 | 3 | Discord membership detection: bot token, guild read, preflight, nav "Open Discord" | Opus 5.5 | high | /feature | ⬜ |
 | 4 | Independent verification on phone viewports + fixes | Opus 5.5 | high | /qa | ⬜ |
 
@@ -370,7 +370,7 @@ for checks (a)–(h) and the fetch-reject error path. Left out or only partly pr
 
 ---
 
-## Session 2 — Server-owned moments: `user_moment`, `/api/moments`, post-value trigger, dismissal policy — ⬜
+## Session 2 — Server-owned moments: `user_moment`, `/api/moments`, post-value trigger, dismissal policy — ✅
 
 **Model:** Fable 5.1 · **Effort:** high · **Mode:** plan mode → /feature ·
 **Skills:** `feature`, `browse`
@@ -478,7 +478,50 @@ main. Flip the board, write leftovers.
 
 ### Session 2 leftovers
 
-_(the agent writes here)_
+Shipped 2026-10-15 on `feat/moments-server` (merged to `main`). Verified: typecheck,
+lint, `test:guards` (route-guard, community-urls with the new `moments` API family,
+migration checksums, drizzle-kit check), `test:moments` (42/42: lib + HTTP on :3183),
+`test:achievements` (29/29), `test:db-residue` clean, vitest for `src/lib/moments` +
+`src/components/moments` (44 tests). `db:explain` at 200k rows: both halves of the
+EXISTS are index scans (`chat_user_idx`, `chat_message_chat_idx`); the real query
+ran once against dev (QA account → true, unknown user → false). `/browse` on an own
+server (:3032) at 1280×900 / 360×800 / 390×844: (a) card on `/chats`, reload → not
+again (`shown_count` 1), aged 8 days → again (`shown_count` 2 → never on the next
+page, which is the cap working), reset to one aged show → "No thanks" →
+`dismissed_at` set, never again; (b) a brand-new account saw no card on three calm
+pages, then one message in a room → `/chats` showed "It begins" at +0.2 s, empty at
++1.6 s, the card at +2.2 s — one at a time, in order; (c) the nav Discord icon on a
+fresh pending row → `clicked_at` set, `shown_count` 1, no card on two later pages;
+(d) a second account's cookie → `GET /api/moments` returns only its own state, no
+cookie → 401; (e) `window.fetch` patched to reject `/api/moments` while the server
+said pending → slot empty, no `role=alert`, no row written. Left out or worth knowing:
+
+- **`discord_modal_shown` lost its `trigger` prop** (`first_visit` / `re_ask`): the
+  server does not distinguish them. If the funnel analysis needs it, the row's
+  `shown_count` is the truth — return it from `GET /api/moments` (`asks: [{ key,
+  shownCount }]`, one schema edit) and send `trigger: shownCount > 1 ? "re_ask" :
+  "first_visit"`. Not done: nothing reads it today.
+- **The "shown" stamp is a client report.** A patched or offline client can see the
+  card without the server learning it (the request is fire-and-forget), so the
+  7-day / 2-show policy is enforced on what the client told us. Acceptable: the
+  stamp has no value to forge, and the server still never lists an answered ask.
+- **`/characters` at 1280 px autofocuses its search field**, so an ask holds there
+  (the soft-keyboard rule) until the field blurs — it showed on `/chats` instead.
+  By design (Session 1's hold rule), noted because a verifier will trip on it.
+- **Browse-pass gotcha (for Session 4):** switching accounts in the gstack browser
+  needs `cookie char.session_data=x` BEFORE the new `char.session_token` — Better
+  Auth's cookie cache otherwise keeps answering as the previous user, and the
+  token must be the URL-encoded value from the `set-cookie` header (a curl jar
+  decodes it and the browser then rejects it). Half of this session's first
+  fresh-account pass silently ran as the QA account before this was caught; every
+  check above was re-run with the identity verified on `/settings/account`.
+- **The QA account (`nav-qa-step2`) now has a `user_moment` row** with
+  `dismissed_at` and `clicked_at` set (from this pass). Delete it before using that
+  account to see the card again.
+- **`npm run test:visual` was not run** — same reason as Session 1 (no flow captures
+  a slot moment; arm64 cannot regenerate the x86 baselines).
+- **Existing users see the card once more** (accepted in the decisions): no backfill
+  of the old per-device "shown" state was attempted.
 
 ---
 
