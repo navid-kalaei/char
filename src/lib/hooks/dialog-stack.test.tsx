@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { dialogLayerCount } from "@/lib/hooks/dialog-stack";
+import { dialogLayerCount, pushDialogLayer, subscribeModalOpen } from "@/lib/hooks/dialog-stack";
 import { useDialogChrome } from "@/lib/hooks/use-dialog-chrome";
 import { useEscapeToClose } from "@/lib/hooks/use-escape-to-close";
 import { usePopoverDismiss } from "@/lib/hooks/use-popover-dismiss";
@@ -341,5 +341,29 @@ describe("focus lands on a VISIBLE control on open (overlay audit F13)", () => {
 
     render(<Sheet controls={false} />);
     expect(document.activeElement).toBe(screen.getByRole("dialog", { name: "sheet" }));
+  });
+});
+
+// ── The attention slot's hold (moments Session 4) ────────────────────────────
+//
+// The Discord card painted over the open "More" sheet. The slot now holds while
+// a MODAL layer is registered here; a menu/popover (non-modal) never counts.
+describe("subscribeModalOpen", () => {
+  it("reports modal layers only — at once, and on every change", () => {
+    const seen: boolean[] = [];
+    const unsubscribe = subscribeModalOpen((open) => seen.push(open));
+    expect(seen).toEqual([false]);
+    const popMenu = pushDialogLayer({ onEscape: () => {} });
+    expect(seen).toEqual([false]);
+    const popModal = pushDialogLayer({ onEscape: () => {}, onTab: () => {} });
+    expect(seen).toEqual([false, true]);
+    popMenu();
+    expect(seen).toEqual([false, true]);
+    popModal();
+    expect(seen).toEqual([false, true, false]);
+    unsubscribe();
+    pushDialogLayer({ onEscape: () => {}, onTab: () => {} })();
+    expect(seen).toEqual([false, true, false]);
+    expect(dialogLayerCount()).toBe(0);
   });
 });

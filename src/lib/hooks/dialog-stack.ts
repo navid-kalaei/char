@@ -55,6 +55,24 @@ function modalCount(): number {
   return layers.filter((l) => l.onTab).length;
 }
 
+// The attention slot (components/moments/moments-store.ts) holds while a MODAL
+// layer is open — the Discord card used to paint over the open "More" sheet.
+// Fed from here, the one owner of "what is open", so the slot never scans the
+// DOM for aria-modal. Menus and popovers are non-modal and do not count.
+const modalListeners = new Set<(open: boolean) => void>();
+function notifyModal(): void {
+  const open = modalCount() > 0;
+  for (const listener of modalListeners) listener(open);
+}
+/** Is any modal layer open? Called at once with the current value; returns the unsubscribe. */
+export function subscribeModalOpen(listener: (open: boolean) => void): () => void {
+  modalListeners.add(listener);
+  listener(modalCount() > 0);
+  return () => {
+    modalListeners.delete(listener);
+  };
+}
+
 function onKey(e: KeyboardEvent) {
   if (e.defaultPrevented) return;
   if (e.key === "Escape") {
@@ -80,6 +98,7 @@ export function pushDialogLayer(layer: DialogLayer): () => void {
     document.body.style.overflow = "hidden";
   }
   layers.push(layer);
+  if (layer.onTab) notifyModal();
   return () => {
     const i = layers.lastIndexOf(layer);
     if (i === -1) return;
@@ -88,6 +107,7 @@ export function pushDialogLayer(layer: DialogLayer): () => void {
       document.body.style.overflow = prevOverflow;
       prevOverflow = null;
     }
+    if (layer.onTab) notifyModal();
     if (layers.length === 0) document.removeEventListener("keydown", onKey);
   };
 }

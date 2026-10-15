@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import { signOut } from "@/lib/auth/client";
 import { usePendingPath } from "@/lib/hooks/nav-progress";
+import { useDialogChrome } from "@/lib/hooks/use-dialog-chrome";
 import { PageTransition } from "@/components/page-transition";
 import { withParam } from "@/lib/url-params";
 import { FAVORITES_PATH, GALLERY_PATH, INBOX_PATH, STORIES_PATH } from "@/lib/community/urls";
@@ -551,16 +552,11 @@ export function AppNav({
     };
   }, [menuOpen]);
 
-  useEffect(() => {
-    if (!moreOpen && !createOpen) return;
-    function onKey(e: KeyboardEvent) {
-      if (e.key !== "Escape") return;
-      setMoreOpen(false);
-      setCreateOpen(false);
-    }
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [moreOpen, createOpen]);
+  // The two sheets are MODAL layers in `dialog-stack` (rule 17: one Escape
+  // owner; the attention slot holds under them), not a keydown listener of
+  // their own: Escape, the Tab trap, the scroll lock and focus in/restore.
+  const createSheetRef = useDialogChrome<HTMLDivElement>(variant === "full" && createOpen, () => setCreateOpen(false));
+  const moreSheetRef = useDialogChrome<HTMLDivElement>(variant === "full" && moreOpen, () => setMoreOpen(false));
 
   // Close the rail's overlay on outside click or Escape — the account-menu
   // pattern above. The overlay covers the static rail, so its own toggle can't
@@ -1197,6 +1193,7 @@ export function AppNav({
 
       {/* ── "+" bottom sheet — same shape as More below ─────────────────── */}
       <BottomSheet
+        ref={createSheetRef}
         open={variant === "full" && createOpen}
         onClose={() => setCreateOpen(false)}
         aria-label="Create"
@@ -1217,6 +1214,7 @@ export function AppNav({
 
       {/* ── "More" bottom sheet ─────────────────────────────────────────── */}
       <BottomSheet
+        ref={moreSheetRef}
         open={variant === "full" && moreOpen}
         onClose={() => setMoreOpen(false)}
         aria-label="More"

@@ -5,12 +5,14 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { X } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
+import { subscribeModalOpen } from "@/lib/hooks/dialog-stack";
 import { assertNever, cn } from "@/lib/utils";
 import {
   dismissMoment,
   pauseMoment,
   resumeMoment,
   setInputFocused,
+  setModalOpen,
   setPathname,
   useCurrentMoment,
   type Moment,
@@ -26,11 +28,15 @@ function isTextField(el: EventTarget | Element | null): boolean {
 }
 
 /**
- * THE hook that feeds the store's hold inputs: the pathname, and whether a text
- * field has focus. Lives in the host, so a caller never reasons about holds.
+ * THE hook that feeds the store's hold inputs: the pathname, whether a text
+ * field has focus, and whether a modal layer is open. Lives in the host, so a
+ * caller never reasons about holds.
  */
 function useMomentHolds(): void {
   const pathname = usePathname();
+  // Returns the unsubscribe (rule 12). A sheet or confirm box over the page
+  // shelves the moment; a menu is non-modal and never counts.
+  useEffect(() => subscribeModalOpen(setModalOpen), []);
   useEffect(() => {
     setPathname(pathname);
     // A focused field that is REMOVED (leaving a chat room with the composer
@@ -103,7 +109,8 @@ function MomentCard({ moment }: { moment: Moment }) {
             type="button"
             onClick={() => dismissMoment("close")}
             aria-label="Dismiss"
-            className="absolute top-2 right-2 grid size-8 place-items-center rounded-full text-muted-foreground hover:text-foreground"
+            // Already absolute, so the 44px touch zone is spelled here, not `touch-zone`.
+            className="absolute top-2 right-2 grid size-8 place-items-center rounded-full text-muted-foreground hover:text-foreground pointer-coarse:before:absolute pointer-coarse:before:-inset-1.5 pointer-coarse:before:content-['']"
           >
             <X className="size-4" />
           </button>
@@ -138,7 +145,8 @@ function MomentText({ moment }: { moment: Moment }) {
                 key={link.href}
                 href={link.href}
                 onClick={() => dismissMoment("tap")}
-                className="text-sm font-medium text-primary underline-offset-4 hover:underline"
+                // leading-6 makes the link 24px, so the touch-zone halo is 44px; gap-x-4 keeps two halos apart.
+                className="touch-zone text-sm leading-6 font-medium text-primary underline-offset-4 hover:underline"
               >
                 {link.label}
               </Link>

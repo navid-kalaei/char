@@ -15,6 +15,9 @@ import { isFocusedRoute } from "@/lib/moments/routes";
  * Hold rules (hold, never drop — a held moment shows on the next calm page):
  * - nothing shows while the consent gate is open (`holdForConsent`);
  * - nothing shows on a FOCUSED route (`lib/moments/routes.ts`);
+ * - nothing shows while a MODAL layer is open (`setModalOpen`, fed by
+ *   `lib/hooks/dialog-stack`): a showing moment is shelved and returns when the
+ *   modal closes, stamped once;
  * - an ASK also waits while a text field has focus (soft keyboard up) and for
  *   `ASK_SETTLE_MS` after a calm pathname is reached; toasts ignore both.
  * The inputs are fed by ONE hook in the host (`useMomentHolds`), never by callers.
@@ -64,6 +67,8 @@ const PRIORITY_RANK: Record<MomentPriority, number> = { welcome: 0, achievement:
 interface Queued {
   moment: Moment;
   seq: number;
+  /** `onShow` fired: a moment shelved by a modal returns without a second stamp. */
+  shown?: boolean;
 }
 
 let queue: Queued[] = [];
@@ -71,6 +76,7 @@ let current: Queued | null = null;
 let seq = 0;
 let pathname: string | null = null;
 let consentOpen = false;
+let modalOpen = false;
 let inputFocused = false;
 let settled = false;
 let inGap = false;
@@ -84,7 +90,7 @@ function emit(): void {
 }
 
 function isHeld(moment: Moment): boolean {
-  if (consentOpen || isFocusedRoute(pathname)) return true;
+  if (consentOpen || modalOpen || isFocusedRoute(pathname)) return true;
   return moment.kind === "ask" && (inputFocused || !settled);
 }
 
@@ -105,12 +111,24 @@ function evaluate(): void {
   current = head;
   armTimer();
   emit();
+  if (head.shown) return;
+  head.shown = true;
   // After emit, and guarded: a throwing callback must never blank the slot.
   try {
     head.moment.onShow?.();
   } catch {
     /* a moment's side effect is never the slot's problem */
   }
+}
+
+/** Put the showing moment back at the head of the queue, timer cleared. */
+function shelveCurrent(): void {
+  if (!current) return;
+  clearTimeout(dismissTimer);
+  dismissTimer = undefined;
+  queue = [current, ...queue];
+  current = null;
+  emit();
 }
 
 export function showMoment(moment: Moment): void {
@@ -153,22 +171,16 @@ export const resumeMoment = armTimer;
 /**
  * The host reports every pathname. A current ASK is dismissed by navigation
  * (walking away is its answer). A current TOAST keeps running across calm pages
- * (the welcome's links are navigations) but is put back at the head of the queue
- * when the new page is focused, so it shows again, in full, on the next calm one.
- * A calm pathname starts the ask settle timer.
+ * (the welcome's links are navigations) and is dismissed when the new page is
+ * focused: it was seen, and the user acted — re-showing "your fantasy starts
+ * here" in full after the first chat read as a bug. A calm pathname starts the
+ * ask settle timer.
  */
 export function setPathname(next: string | null): void {
   if (next === pathname) return;
   pathname = next;
   const focused = isFocusedRoute(next);
-  if (current?.moment.kind === "ask") dismissMoment("navigation");
-  else if (current && focused) {
-    clearTimeout(dismissTimer);
-    dismissTimer = undefined;
-    queue = [current, ...queue];
-    current = null;
-    emit();
-  }
+  if (current && (current.moment.kind === "ask" || focused)) dismissMoment("navigation");
   settled = false;
   clearTimeout(settleTimer);
   settleTimer = undefined;
@@ -184,6 +196,19 @@ export function setPathname(next: string | null): void {
 export function setInputFocused(focused: boolean): void {
   if (focused === inputFocused) return;
   inputFocused = focused;
+  evaluate();
+}
+
+/**
+ * A MODAL layer (`lib/hooks/dialog-stack`: a sheet, a confirm box — never a
+ * menu) opened or closed. Nothing shows under one, and a showing moment is
+ * shelved rather than dismissed: unlike navigation, the user is coming back to
+ * the same page, so it returns in full when the modal closes.
+ */
+export function setModalOpen(open: boolean): void {
+  if (open === modalOpen) return;
+  modalOpen = open;
+  if (open) shelveCurrent();
   evaluate();
 }
 
@@ -223,6 +248,6 @@ export function resetMoments(): void {
   queue = [];
   current = null;
   pathname = null;
-  consentOpen = inputFocused = settled = inGap = false;
+  consentOpen = modalOpen = inputFocused = settled = inGap = false;
   emit();
 }

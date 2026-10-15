@@ -73,6 +73,22 @@ studio session and a published image works.
     emulated viewports — confirm whether real Safari has the same issue or if
     Safari's own viewport math hides it.
 
+12. **The attention slot (Discord ask card / welcome card) above the home
+    indicator.** With a `user_moment` row pending (delete the account's row,
+    or use a fresh account that has sent one message), open `/chats` and wait
+    ~2 s for "Your story has company". **Pass:** the card sits above the tab
+    bar and the home indicator with the URL bar both collapsed and expanded
+    (`--tab-bar-clearance` carries `env(safe-area-inset-bottom)` — emulation
+    reads it as `0px`, so only a device proves it); both actions are one row,
+    44 pt tall, and neither is clipped. Then tap the `/chats` search field so
+    the keyboard rises: **Pass:** no card appears while the field has focus,
+    and it appears after the keyboard dismisses, never over the composer or
+    the keyboard. Finally enable Settings → Accessibility → Motion → Reduce
+    Motion and reload: **Pass:** the card appears with no slide-in and no
+    confetti (an unseen achievement toast likewise). Unverified by Session 4
+    (`attention-moments-execution-sessions.md`): browse cannot emulate the
+    safe-area inset or a soft keyboard.
+
 ## Android Chrome
 
 Repeat items 1–10 above (Stripe's Element is also worth one pass, item 11, if
