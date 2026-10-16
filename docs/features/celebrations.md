@@ -56,8 +56,13 @@ achievement toasts and a Discord modal each decided alone and stacked.
   dialog) and `/settings/billing` (its in-sheet checkout), each pinned by
   `routes.test.ts`; an **ask** additionally holds while a text field
   (input / textarea / contenteditable) has focus — the soft keyboard is up —
-  and for `ASK_SETTLE_MS` = 1500 ms after a calm pathname is reached. Toasts
-  ignore the two ask rules. Nothing shows while a **modal layer** is open
+  and for `ASK_SETTLE_MS` = 1500 ms after a calm pathname is reached; and an
+  **ask holds until the NEXT pathname once a toast has shown on the current
+  one** (`toastShownHere`, set when a toast takes the slot, cleared in
+  `setPathname` — decision 3, 2026-10-15: after the first message the user
+  got "It begins" and the Discord card inside five seconds, over the Discover
+  card they were about to tap; a toast shelved by a modal and returning does
+  not set it twice). Toasts ignore the three ask rules. Nothing shows while a **modal layer** is open
   (`subscribeModalOpen` in `lib/hooks/dialog-stack` → `setModalOpen`: a sheet
   or a confirm box; a menu/popover is non-modal and never counts) — a moment
   already showing is shelved back to the head of the queue and returns in full

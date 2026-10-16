@@ -18,8 +18,11 @@ import { isFocusedRoute } from "@/lib/moments/routes";
  * - nothing shows while a MODAL layer is open (`setModalOpen`, fed by
  *   `lib/hooks/dialog-stack`): a showing moment is shelved and returns when the
  *   modal closes, stamped once;
- * - an ASK also waits while a text field has focus (soft keyboard up) and for
- *   `ASK_SETTLE_MS` after a calm pathname is reached; toasts ignore both.
+ * - an ASK also waits while a text field has focus (soft keyboard up), for
+ *   `ASK_SETTLE_MS` after a calm pathname is reached, and until the NEXT
+ *   pathname once a toast has shown on this one (`toastShownHere`: the second
+ *   unsolicited card inside five seconds was the one moment Session 5 would
+ *   not ship); toasts ignore all three.
  * The inputs are fed by ONE hook in the host (`useMomentHolds`), never by callers.
  *
  * A module store, not component state: a dev StrictMode remount or a shell
@@ -79,6 +82,8 @@ let consentOpen = false;
 let modalOpen = false;
 let inputFocused = false;
 let settled = false;
+/** A toast took the slot on the current pathname: an ask waits for the next one. */
+let toastShownHere = false;
 let inGap = false;
 let dismissTimer: ReturnType<typeof setTimeout> | undefined;
 let gapTimer: ReturnType<typeof setTimeout> | undefined;
@@ -91,7 +96,7 @@ function emit(): void {
 
 function isHeld(moment: Moment): boolean {
   if (consentOpen || modalOpen || isFocusedRoute(pathname)) return true;
-  return moment.kind === "ask" && (inputFocused || !settled);
+  return moment.kind === "ask" && (inputFocused || !settled || toastShownHere);
 }
 
 /** Arm (or re-arm) the auto-dismiss of the current toast. */
@@ -109,6 +114,7 @@ function evaluate(): void {
   if (!head || isHeld(head.moment)) return;
   queue = queue.slice(1);
   current = head;
+  if (head.moment.kind === "toast") toastShownHere = true;
   armTimer();
   emit();
   if (head.shown) return;
@@ -182,6 +188,7 @@ export function setPathname(next: string | null): void {
   const focused = isFocusedRoute(next);
   if (current && (current.moment.kind === "ask" || focused)) dismissMoment("navigation");
   settled = false;
+  toastShownHere = false;
   clearTimeout(settleTimer);
   settleTimer = undefined;
   if (!focused) {
@@ -248,6 +255,6 @@ export function resetMoments(): void {
   queue = [];
   current = null;
   pathname = null;
-  consentOpen = modalOpen = inputFocused = settled = inGap = false;
+  consentOpen = modalOpen = inputFocused = settled = toastShownHere = inGap = false;
   emit();
 }
