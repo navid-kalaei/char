@@ -148,3 +148,26 @@ the ToS-OK hosts. `prompt:ab --n 16` on a real adult turn under that routing:
 0 empties, 0 leaks, 16/16 `stop`, all served by Sail Research, TTFT median
 1040 ms, total median 2722 ms. Do not remove it again on the strength of the
 RISK verdict alone; that verdict stands for every other RISK host.
+
+## Addendum 2026-10-16: friendli reinstated on GLM-5.2 (owner decision)
+
+The owner accepted friendli's ToS RISK for `char-glm` and `char-concept` (the
+only catalog models Friendli hosts). The clause is its Authorized Use Policy
+(Exhibit 2 of friendli.ai/terms-of-service), item 2: no use, "or products or
+services enabled by the Friendli Services", that "generates … obscene,
+indecent, vulgar … or otherwise objectionable" content. Item 5 bans only
+*unlawful* pornography. Friendli is US-headquartered and was never tested and
+failed. It was dropped on terms alone.
+
+Why: dropping it doubled creator build times. Dev `usage_event`, GLM-5.2
+`creator_build_*` stages: Friendli 5.7 s average (96 tok/s, 2 377 calls),
+CoreWeave 9.1 s, Inceptron 17.4 s, Wafer 20.2 s, plus 256 stage timeouts at
+30 s on 2026-10-12 once traffic moved off it. Under `sort=latency` it takes
+the traffic back: a live probe with the new `only` list served 3/3 from
+Friendli in 1.4–3.9 s. `friendli` now heads the `only` list for both models in
+staging, production and dev. Its list rate ($1.40/$4.40 per M) fits under `char-concept`'s `max_price`
+($1.80/$6.00), so creator builds route to it. It does NOT fit under `char-glm`'s
+($1.15/$4.75, from its $2.30/$9.50 price): chat on `char-glm` keeps routing to
+Inceptron/CoreWeave until that model is repriced to at least $2.80 input.
+`check:catalog` passes. Do not remove it
+again on the strength of the RISK verdict alone.
