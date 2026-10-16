@@ -201,9 +201,10 @@ judgment).**
 | Focus pause on the ask | 1280 | same with a focused button | still up 21.5 s with "Join Discord" focused; Escape left it up; gone 19.99 s after blur | pass |
 | Tab order / announce | 1280 | primary → secondary; one insertion | Join Discord → No thanks (Shift+Tab back); exactly one `childList` mutation (one added node) for the show | pass |
 
-**Suites:** `npm run typecheck` ✓, `npm run lint` ✓ (it fails with "could not
-find plugin react-hooks" while a `.cjs` sits under `scripts/` — the temp
-Playwright scripts; deleted), `npm run test:guards` ✓ (106 + 5 + 37),
+**Suites:** `npm run typecheck` ✓, `npm run lint` ✓ (it failed with "could not
+find plugin react-hooks" while a scratch `.cjs` sat under `scripts/.s6tmp`;
+`eslint.config.mjs` now ignores `scripts/.*/**` — the dot-dir a verification
+session parks its Playwright scripts in), `npm run test:guards` ✓ (106 + 5 + 37),
 `npm run test:moments` ✓ (56), `npx vitest run src/components/moments
 src/components/celebrations src/lib/moments` ✓ (63). `npm run test:visual`
 scoped to `chats|discover` at `phone-sm` (`--no-deps`): **11 of 11 matched
@@ -227,6 +228,8 @@ returns on the next pathname, with no second "shown" stamp (asserted).
 `discord_modal_dismissed` event now also fires with `method: "timer"`.
 (4) `celebrate.test.ts` mocks `canvas-confetti` to assert the cannons'
 `particleCount` per tier, not only the pins. (5) `device-checklist.md` row 13.
+(6) `eslint.config.mjs` ignores `scripts/.*/**` (above). (7) The store test's
+"welcome" fixture says 9 s, not 12.
 
 **Could not test.** Real iPhone Safari: the safe-area inset with the URL bar
 collapsed and expanded (`env(safe-area-inset-bottom)` reads 0 in emulation),
@@ -236,6 +239,9 @@ on a phone the ask is tap-to-dismiss and 20 s, nothing pauses it — an owner
 finding, not a defect). The first ask show was timed only to a 16–22 s window
 by probe cadence; the re-show measured 20.002 s. The decision-5 refetch is
 Session 7, so "It begins" still rides the next navigation (two Backs) here.
+The two throwaway accounts were wiped afterwards through `wipeTestFootprint`
+(no failures) and the QA account's `user_moment` row deleted, so Session 8
+finds the card on first landing.
 
 **Browse traps for Session 8** (also in memory `moments-decisions-session-6`):
 `back` from a room lands on the `/c/` overlay, which reloads itself ~2 s later

@@ -31,6 +31,13 @@ export default defineConfig([
     // neither be fixed nor reproduced from here. They're already excluded from git
     // (.git/info/exclude); exclude them from lint too.
     ".claude/worktrees/**/*",
+    // Scratch Playwright scripts a verification session parks under a dot-dir
+    // inside scripts/ (scripts/.s5tmp, scripts/.s6tmp — they must live in the
+    // repo so `require("playwright")` resolves). A .cjs there lands in a config
+    // block that names react-hooks rules without the plugin and `eslint .`
+    // aborts with "could not find plugin react-hooks" — before the Stop hook
+    // can run anything else.
+    "scripts/.*/**/*",
     // Designer-authored hi-fi mock runtime (support.js etc.) — visual reference
     // artifacts, not app code; never linted.
     "docs/design_handoff_character_creator/**/*",

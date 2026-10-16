@@ -229,11 +229,11 @@ describe("the attention slot", () => {
   it("a current toast keeps running across calm pages and is dismissed by a focused route (seen is seen)", () => {
     calmAndSettled();
     const reasons: DismissReason[] = [];
-    showMoment({ ...toast("welcome", "welcome", 12_000), onDismiss: (r) => reasons.push(r) });
+    showMoment({ ...toast("welcome", "welcome", 9_000), onDismiss: (r) => reasons.push(r) });
     vi.advanceTimersByTime(5000);
     setPathname("/ideas/new");
     expect(current()).toBe("welcome");
-    // Session 4: tapping a character within the welcome's 12 s used to bring the
+    // Session 4: tapping a character within the welcome's 9 s used to bring the
     // welcome back, in full, on the first calm page after the first chat.
     setPathname("/c/abc123");
     expect(current()).toBeNull();
