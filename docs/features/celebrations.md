@@ -36,9 +36,12 @@ achievement toasts and a Discord modal each decided alone and stacked.
   swap must never lose a queued welcome). A moment is
   `{ key, kind: "toast" | "ask", priority: "welcome" | "achievement" | "ask",
   title, body?, icon?, note?, links?, actions?, ms?, onShow?, onDismiss? }`.
-  A **toast** carries `ms` and auto-dismisses; an **ask** carries `actions`
-  (`primary` + `secondary`, each `{ label, href?, onSelect? }`) and no timer —
-  it stays until answered or until the pathname changes. `showMoment` ignores
+  Any moment with `ms` auto-dismisses with reason `"timer"`. A **toast**
+  always carries one; an **ask** carries `actions` (`primary` + `secondary`,
+  each `{ label, href?, onSelect? }`) and `ASK_TOAST_MS` = 20 000 (decision 4,
+  2026-10-15 — a timerless card over content read as something stuck): it
+  leaves by itself, on answer, or when the pathname changes, and the timer
+  counts as UNANSWERED exactly like walking away. `showMoment` ignores
   a `key` that is already queued or showing. `dismissMoment(reason)` with
   `"timer" | "tap" | "close" | "action" | "navigation"`; `onShow` fires when
   the moment actually SHOWS, never when it is queued.
@@ -90,7 +93,8 @@ achievement toasts and a Discord modal each decided alone and stacked.
   bare `mouseenter`, because the welcome appears under the pointer parked on
   "Confirm handle" and a phone tap fires a compat `mouseenter` with no
   `mouseleave`; both froze it. An ask's body tap dismisses it with reason
-  `"tap"` (unanswered, like walking away).
+  `"tap"` (unanswered, like walking away), and its timer pauses under the
+  same hover/focus rule as the linked toast — it has buttons.
   An ask is a card with its two actions as a real anchor/button pair, 44 px
   tall, on one row when they fit and wrapped otherwise — no backdrop, no
   scroll lock, no focus trap, no Escape (it is not a dialog and never
@@ -102,7 +106,7 @@ achievement toasts and a Discord modal each decided alone and stacked.
   achievement rows AND the server-decided asks (below). Unseen achievements
   are queued as toasts (BEFORE the asks — `showMoment` evaluates at once and
   priority only orders the queue, so an ask queued first on a settled page
-  would take the slot and park the toast behind it, timerless) and each is
+  would take the slot and park the toast behind it for 20 s) and each is
   celebrated and stamped seen when it SHOWS; each pending ask is queued through
   `ASK_REQUESTERS` (a map keyed by `MomentKey` — `discord_ask` →
   `requestDiscordAsk()`, `discord-ask.tsx`, see
@@ -156,7 +160,9 @@ was deleted). The client renders and holds; it never computes eligibility.
   `NEXT_PUBLIC_DISCORD_INVITE_URL` is blank. `now` is injectable (the suite
   moves the clock, it never sleeps).
 - **Policy, in words:** it fires after value, never after a page; walking away
-  unanswered lets it show again after 7 days, at most twice in total; "No
+  unanswered — by navigation, a tap on the card, or the 20 s timer; the client
+  stamps nothing beyond "shown" for any of them — lets it show again after
+  7 days, at most twice in total; "No
   thanks" or a Join click ends it for that account forever (the first answer
   sticks — `coalesce` on the stamp). Any click on the invite from ANY
   signed-in Discord surface (nav icon, footer, nudge, showcase) stamps

@@ -31,6 +31,8 @@ import { isFocusedRoute } from "@/lib/moments/routes";
 
 export const MOMENT_GAP_MS = 600;
 export const ASK_SETTLE_MS = 1500;
+/** An ask leaves by itself after this long, unanswered (decision 4, 2026-10-15). */
+export const ASK_TOAST_MS = 20_000;
 
 export type MomentKind = "toast" | "ask";
 export type MomentPriority = "welcome" | "achievement" | "ask";
@@ -58,7 +60,7 @@ export interface Moment {
   links?: { href: string; label: string }[];
   /** An ask's two controls: primary → secondary in Tab order; the secondary is the close. */
   actions?: { primary: MomentAction; secondary: MomentAction };
-  /** Toasts only: auto-dismiss after this long. An ask has no timer. */
+  /** Auto-dismiss after this long; an ask's timer counts as unanswered. */
   ms?: number;
   /** Fires when the moment actually SHOWS (not when it is queued). */
   onShow?: () => void;
@@ -99,12 +101,12 @@ function isHeld(moment: Moment): boolean {
   return moment.kind === "ask" && (inputFocused || !settled || toastShownHere);
 }
 
-/** Arm (or re-arm) the auto-dismiss of the current toast. */
+/** Arm (or re-arm) the auto-dismiss of the current moment. */
 function armTimer(): void {
   clearTimeout(dismissTimer);
   dismissTimer = undefined;
-  const moment = current?.moment;
-  if (moment?.kind === "toast" && moment.ms) dismissTimer = setTimeout(() => dismissMoment("timer"), moment.ms);
+  const ms = current?.moment.ms;
+  if (ms) dismissTimer = setTimeout(() => dismissMoment("timer"), ms);
 }
 
 /** Show the head of the queue if the slot is free and nothing holds it. */
@@ -167,7 +169,7 @@ export function dismissMoment(reason: DismissReason): void {
   emit();
 }
 
-/** Hover/focus on a linked toast: hold it; leaving re-arms its full `ms`. */
+/** Hover/focus on a linked toast or an ask: hold it; leaving re-arms its full `ms`. */
 export function pauseMoment(): void {
   clearTimeout(dismissTimer);
   dismissTimer = undefined;

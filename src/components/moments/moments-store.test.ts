@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ASK_SETTLE_MS,
+  ASK_TOAST_MS,
   dismissMoment,
   holdForConsent,
   MOMENT_GAP_MS,
@@ -20,6 +21,7 @@ describe("attention slot constants", () => {
   it("keeps the approved gap and settle time", () => {
     expect(MOMENT_GAP_MS).toBe(600);
     expect(ASK_SETTLE_MS).toBe(1500);
+    expect(ASK_TOAST_MS).toBe(20_000);
   });
 });
 
@@ -184,6 +186,22 @@ describe("the attention slot", () => {
     showMoment(ask());
     vi.advanceTimersByTime(ASK_SETTLE_MS);
     expect(current()).toBe("ask");
+  });
+
+  it("an ask with `ms` leaves by itself with reason 'timer' and is not re-queued (decision 4)", () => {
+    calmAndSettled();
+    const reasons: DismissReason[] = [];
+    const onShow = vi.fn();
+    showMoment({ ...ask(), ms: ASK_TOAST_MS, onShow, onDismiss: (r) => reasons.push(r) });
+    expect(current()).toBe("ask");
+    vi.advanceTimersByTime(ASK_TOAST_MS - 1);
+    expect(current()).toBe("ask");
+    vi.advanceTimersByTime(1);
+    expect(current()).toBeNull();
+    expect(reasons).toEqual(["timer"]);
+    expect(onShow).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(MOMENT_GAP_MS + ASK_SETTLE_MS);
+    expect(current()).toBeNull();
   });
 
   it("navigation dismisses a current ask and records 'navigation'", () => {

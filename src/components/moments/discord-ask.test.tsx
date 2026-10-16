@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MomentsHost } from "./moments-host";
 import { requestDiscordAsk } from "./discord-ask";
-import { ASK_SETTLE_MS, resetMoments } from "./moments-store";
+import { ASK_SETTLE_MS, ASK_TOAST_MS, resetMoments } from "./moments-store";
 
 // The invite URL is read once at module load (NEXT_PUBLIC_ inlining), so it
 // must be in place before discord-ask.tsx is imported.
@@ -45,6 +45,17 @@ describe("the Discord ask card", () => {
     act(() => vi.advanceTimersByTime(ASK_SETTLE_MS));
     act(() => fireEvent.click(screen.getByRole("link", { name: "Join Discord" })));
     expect(stampMoment).toHaveBeenLastCalledWith("discord_ask", "clicked");
+  });
+
+  it("running out of time stamps nothing beyond 'shown': the 7-day re-show / max two is untouched (decision 4)", () => {
+    render(<MomentsHost />);
+    act(() => requestDiscordAsk());
+    act(() => vi.advanceTimersByTime(ASK_SETTLE_MS));
+    expect(screen.getByRole("status").textContent).toContain("Your story has company");
+    act(() => vi.advanceTimersByTime(ASK_TOAST_MS));
+    expect(screen.getByRole("status").textContent).toBe("");
+    expect(stampMoment).toHaveBeenCalledTimes(1);
+    expect(stampMoment).toHaveBeenCalledWith("discord_ask", "shown");
   });
 
   it("walking away stamps nothing beyond 'shown' (unanswered may re-show later)", () => {

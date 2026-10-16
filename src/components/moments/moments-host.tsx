@@ -88,10 +88,20 @@ function MomentCard({ moment }: { moment: Moment }) {
     case "ask":
       // A card, not a dialog: no backdrop, no focus trap, no Escape, no ✕ — the
       // secondary action is the answer. A tap on the card itself puts it away
-      // unanswered (like walking away: it may return after ASK_RESHOW_DAYS);
-      // otherwise it stays until answered or navigated away.
+      // unanswered (like walking away, or its `ms` running out: it may return
+      // after ASK_RESHOW_DAYS). Its timer pauses like the linked toast's below:
+      // a button that vanishes mid-reach is no button.
       return (
-        <div onClick={() => dismissMoment("tap")} className={cn(CARD, "items-start")}>
+        <div
+          onClick={() => dismissMoment("tap")}
+          onMouseMove={(e) => {
+            if (e.movementX || e.movementY) pauseMoment();
+          }}
+          onMouseLeave={resumeMoment}
+          onFocus={pauseMoment}
+          onBlur={resumeMoment}
+          className={cn(CARD, "items-start")}
+        >
           <MomentText moment={moment} />
         </div>
       );
