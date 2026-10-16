@@ -88,6 +88,22 @@ studio session and a published image works.
     confetti (an unseen achievement toast likewise). Unverified by Session 4
     (`attention-moments-execution-sessions.md`): browse cannot emulate the
     safe-area inset or a soft keyboard.
+13. **The ask's 20 s timer, the slimmer welcome and the phone paper
+    (Session 6, `attention-moments-decisions-execution.md`).** With a
+    `user_moment` row pending, open `/chats` and leave the card alone.
+    **Pass:** it leaves by itself at about 20 s, above the home indicator
+    with the URL bar collapsed AND expanded, and a thumb resting on it keeps
+    it (a real touch fires no `mousemove`, so only a device shows whether the
+    pause ever engages by touch — note what you see, it is an owner finding).
+    Then a brand-new account's first Discover (`?welcome=1` lands there):
+    **Pass:** the welcome is title + credit note + links (no body line), the
+    paper is a light rain (60 per cannon, not 90) that clears in about 3 s,
+    the card is readable through it in the first second, and it leaves at
+    about 9 s. Tap the chat composer with the ask pending: **Pass:** nothing
+    appears over the keyboard; the card comes after blur. With Reduce Motion
+    on: **Pass:** the welcome card appears with no paper and no slide-in.
+    Unverified by Session 6: browse and the repo Playwright emulate none of
+    the safe-area inset, the keyboard geometry or device Reduce Motion.
 
 ## Android Chrome
 

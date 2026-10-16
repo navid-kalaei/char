@@ -36,9 +36,12 @@ achievement toasts and a Discord modal each decided alone and stacked.
   swap must never lose a queued welcome). A moment is
   `{ key, kind: "toast" | "ask", priority: "welcome" | "achievement" | "ask",
   title, body?, icon?, note?, links?, actions?, ms?, onShow?, onDismiss? }`.
-  A **toast** carries `ms` and auto-dismisses; an **ask** carries `actions`
-  (`primary` + `secondary`, each `{ label, href?, onSelect? }`) and no timer —
-  it stays until answered or until the pathname changes. `showMoment` ignores
+  Any moment with `ms` auto-dismisses with reason `"timer"`. A **toast**
+  always carries one; an **ask** carries `actions` (`primary` + `secondary`,
+  each `{ label, href?, onSelect? }`) and `ASK_TOAST_MS` = 20 000 (decision 4,
+  2026-10-15 — a timerless card over content read as something stuck): it
+  leaves by itself, on answer, or when the pathname changes, and the timer
+  counts as UNANSWERED exactly like walking away. `showMoment` ignores
   a `key` that is already queued or showing. `dismissMoment(reason)` with
   `"timer" | "tap" | "close" | "action" | "navigation"`; `onShow` fires when
   the moment actually SHOWS, never when it is queued.
@@ -56,8 +59,13 @@ achievement toasts and a Discord modal each decided alone and stacked.
   dialog) and `/settings/billing` (its in-sheet checkout), each pinned by
   `routes.test.ts`; an **ask** additionally holds while a text field
   (input / textarea / contenteditable) has focus — the soft keyboard is up —
-  and for `ASK_SETTLE_MS` = 1500 ms after a calm pathname is reached. Toasts
-  ignore the two ask rules. Nothing shows while a **modal layer** is open
+  and for `ASK_SETTLE_MS` = 1500 ms after a calm pathname is reached; and an
+  **ask holds until the NEXT pathname once a toast has shown on the current
+  one** (`toastShownHere`, set when a toast takes the slot, cleared in
+  `setPathname` — decision 3, 2026-10-15: after the first message the user
+  got "It begins" and the Discord card inside five seconds, over the Discover
+  card they were about to tap; a toast shelved by a modal and returning does
+  not set it twice). Toasts ignore the three ask rules. Nothing shows while a **modal layer** is open
   (`subscribeModalOpen` in `lib/hooks/dialog-stack` → `setModalOpen`: a sheet
   or a confirm box; a menu/popover is non-modal and never counts) — a moment
   already showing is shelved back to the head of the queue and returns in full
@@ -85,7 +93,8 @@ achievement toasts and a Discord modal each decided alone and stacked.
   bare `mouseenter`, because the welcome appears under the pointer parked on
   "Confirm handle" and a phone tap fires a compat `mouseenter` with no
   `mouseleave`; both froze it. An ask's body tap dismisses it with reason
-  `"tap"` (unanswered, like walking away).
+  `"tap"` (unanswered, like walking away), and its timer pauses under the
+  same hover/focus rule as the linked toast — it has buttons.
   An ask is a card with its two actions as a real anchor/button pair, 44 px
   tall, on one row when they fit and wrapped otherwise — no backdrop, no
   scroll lock, no focus trap, no Escape (it is not a dialog and never
@@ -97,7 +106,7 @@ achievement toasts and a Discord modal each decided alone and stacked.
   achievement rows AND the server-decided asks (below). Unseen achievements
   are queued as toasts (BEFORE the asks — `showMoment` evaluates at once and
   priority only orders the queue, so an ask queued first on a settled page
-  would take the slot and park the toast behind it, timerless) and each is
+  would take the slot and park the toast behind it for 20 s) and each is
   celebrated and stamped seen when it SHOWS; each pending ask is queued through
   `ASK_REQUESTERS` (a map keyed by `MomentKey` — `discord_ask` →
   `requestDiscordAsk()`, `discord-ask.tsx`, see
@@ -151,7 +160,9 @@ was deleted). The client renders and holds; it never computes eligibility.
   `NEXT_PUBLIC_DISCORD_INVITE_URL` is blank. `now` is injectable (the suite
   moves the clock, it never sleeps).
 - **Policy, in words:** it fires after value, never after a page; walking away
-  unanswered lets it show again after 7 days, at most twice in total; "No
+  unanswered — by navigation, a tap on the card, or the 20 s timer; the client
+  stamps nothing beyond "shown" for any of them — lets it show again after
+  7 days, at most twice in total; "No
   thanks" or a Join click ends it for that account forever (the first answer
   sticks — `coalesce` on the stamp). Any click on the invite from ANY
   signed-in Discord surface (nav icon, footer, nudge, showcase) stamps
@@ -177,14 +188,19 @@ was deleted). The client renders and holds; it never computes eligibility.
 
 ## Presets
 
-| Preset | Shape | Numbers |
-|---|---|---|
-| `welcome` | two corner cannons + a rising stream | `WELCOME_PER_CANNON` = 90 per cannon (angles 60/120, origins x 0/1 y 0.95, spread 70, startVelocity 55, gravity 0.9, ticks 260); stream for `WELCOME_STREAM_MS` = 900 ms at 4 per animation frame from a random x on the bottom edge |
-| `achievement` | one burst | `ACHIEVEMENT_COUNT` = 55 at (0.5, 0.92), spread 80, startVelocity 35, ticks 180 |
-| `streak` | stars + circles | `STREAK_COUNT` = 45 at (0.5, 0.6), spread 40 |
+| Preset | Shape | Numbers (from `sm`, 640px) | Below `sm` (phone tier) |
+|---|---|---|---|
+| `welcome` | two corner cannons + a rising stream | `WELCOME_PER_CANNON` = 90 per cannon (angles 60/120, origins x 0/1 y 0.95, spread 70, startVelocity 55, gravity 0.9, ticks 260); stream for `WELCOME_STREAM_MS` = 900 ms at 4 per animation frame from a random x on the bottom edge | `WELCOME_PER_CANNON_PHONE` = 60 per cannon, stream for `WELCOME_STREAM_MS_PHONE` = 600 ms (same shape, two thirds of the density) |
+| `achievement` | one burst | `ACHIEVEMENT_COUNT` = 55 at (0.5, 0.92), spread 80, startVelocity 35, ticks 180 | same |
+| `streak` | stars + circles | `STREAK_COUNT` = 45 at (0.5, 0.6), spread 40 | same |
 
-Counts are never scaled by device. Toast durations: `WELCOME_TOAST_MS` = 12000 (it carries links),
-`ACHIEVEMENT_TOAST_MS` = 3200. Colours are read from the theme tokens
+Counts scale by viewport tier (the demo's visual density, not its raw count),
+never by capability sniffing: the tier is `PHONE_TIER_QUERY` =
+`(max-width: 639px)`, Tailwind's default `sm` read through `matchMedia` at fire
+time — never the UA or a touch probe (decision 2, 2026-10-15: on a 360px
+viewport the desktop storm lay over the card's own text for two seconds).
+Toast durations: `WELCOME_TOAST_MS` = 9000 (it carries links;
+12 000 until decision 1 dropped the body line, 2026-10-15), `ACHIEVEMENT_TOAST_MS` = 3200. Colours are read from the theme tokens
 (`--primary`, `--favorite`, `--remix`, `--success`, `--warning`) at fire time,
 plus white. All of these are pinned by `celebrate.test.ts`; changing one is a
 product decision.
@@ -219,10 +235,12 @@ pinned constant in the test.
 ## The signup welcome
 
 When onboarding finishes, the landing page throws `welcome` and shows, exactly
-once: "Hey @handle — your fantasy starts here" / "Be whoever you want. Talk to
-whoever you want.", with two links — **Discover characters** (`/`) and
-**Create your own** (`IDEA_NEW_PATH`) — and, only when it is true, the credit
-note "Free credit on the house to get you started. Use it by <date>."
+once: "Hey @handle — your fantasy starts here" with two links — **Discover
+characters** (`/`) and **Create your own** (`IDEA_NEW_PATH`) — and, only when
+it is true, the credit note "Free credit on the house to get you started. Use
+it by <date>." No body line (decision 1, 2026-10-15: "Be whoever you want.
+Talk to whoever you want." said what the title says, and the card docks over
+the first Discover card's name and chat pill).
 
 - **Trigger is a query param, not a DB column.** Onboarding completes in exactly
   one request by construction (see `src/lib/auth/welcome-email.ts`), so the

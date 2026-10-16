@@ -1,16 +1,41 @@
 # Attention moments — owner decisions after Session 5
 
 *Written 2026-10-15 by Session 5 (`attention-moments-execution-sessions.md`).
-Everything mechanical is fixed and merged (`2149570b4`). What is left are four
-product calls the session was not allowed to make alone. Each one below states
+Everything mechanical is fixed and merged (`2149570b4`). What was left were five
+product calls the session was not allowed to make alone — all five decided by
+the owner on 2026-10-15 (option A in every case); each section carries the
+decision above its options. Execution prompts (Sessions 6–7):
+`attention-moments-decisions-execution.md`. Each one below states
 the problem as it looked on screen, why it is the owner's call, the options, and
 the recommendation. Screenshots: `.gstack/design-reports/screenshots/moments-s5/`.*
 
 Status key: ⬜ undecided · ✅ decided (write the choice and the date beside it).
 
+## Ranked by importance
+
+Highest first, by how much each one changes what a stranger does. If only two
+get decided: 3 and 4. If only one: 3.
+
+| Rank | Decision | Why it sits here |
+|---|---|---|
+| 1 | **3 · Discord ask hold rule** | The only moment Session 5 would not ship today: the second unsolicited card within five seconds of the first success, over the thing the user wants to tap. Everything else is polish; this is a reason to leave. |
+| 2 | **4 · Ask timer** | The other half of the same card: whatever the hold rule does, a timerless ask still squats on Discover until a navigation. Decide 3 and 4 together — 3 fixes when it arrives, 4 fixes how long it stays. |
+| 3 | **1 · Welcome body line** | Every new account sees the card for 12 s over the first Discover card. One line and three seconds helps every signup, but nobody leaves over it. The cheapest change on the list. |
+| 4 | **5 · In-page unlock delivery** | Makes three of four achievements feel like the studio one does. A late toast is a missed smile, not friction. The most code of the five. |
+| 5 | **2 · Paper density on a phone** | Two seconds of noise, once per account, over a card that is readable anyway. Worth doing, last. |
+
 ---
 
-## 1. The welcome's body line — ⬜
+## 1. The welcome's body line — ✅ A (2026-10-15)
+
+**Decision.** Option A. Drop the body line ("Be whoever you want. Talk to
+whoever you want."); the card is title + credit note + links.
+`WELCOME_TOAST_MS` 12 000 → 9 000, pin updated in `celebrate.test.ts`, the
+duration line in `docs/features/celebrations.md`.
+
+**Shipped** `422350e87` (Session 6, 2026-10-16). Measured: the card is 144 px
+at 390 (was 184) and 168 px at 360 with a 20-character handle (was 208); it
+leaves at 9.00 s; the first Discover card's name and chat pill sit above it.
 
 **Problem.** The welcome card carries four ideas: the title ("Hey @handle — your
 fantasy starts here"), the body ("Be whoever you want. Talk to whoever you
@@ -44,7 +69,18 @@ shortening the card.
 
 ---
 
-## 2. Paper density on a phone — ⬜
+## 2. Paper density on a phone — ✅ A (2026-10-15)
+
+**Decision.** Option A. Below `sm`: 60 per cannon, 600 ms stream; desktop
+keeps the reference-demo numbers. The rule in `docs/features/celebrations.md`
+becomes "counts scale by viewport tier (the demo's visual density, not its raw
+count), never by capability sniffing"; pins in `celebrate.test.ts` for both
+tiers.
+
+**Shipped** `a85d1c5bc` (Session 6, 2026-10-16). `PHONE_TIER_QUERY` =
+`(max-width: 639px)` read through `matchMedia` at fire time; 1280 unchanged
+(`s6-05-welcome-paper-1.5s-1280.png` vs `p4-01-landing-1280.png`), 360 visibly
+thinner (`s6-04-welcome-paper-1.5s-360.png` vs `p1-24-welcome-360.png`).
 
 **Problem.** The welcome fires two cannons of 90 particles plus a 0.9 s stream,
 about 400 pieces, on a 360 px viewport. In the 1.5 s screenshot the paper lies
@@ -73,7 +109,17 @@ viewport branch), the pins in `celebrate.test.ts`, the presets table in
 
 ---
 
-## 3. The Discord ask: when it may fire — ⬜
+## 3. The Discord ask: when it may fire — ✅ A (2026-10-15)
+
+**Decision.** Option A. Hold the ask until the next pathname after any toast
+showed on the current one: a "toast showed here" flag set when a toast takes
+the slot, cleared in `setPathname`, one clause in `isHeld` for `kind === "ask"`.
+The one-message gate stays.
+
+**Shipped** `779205100` (Session 6, 2026-10-16). On the real sequence (one
+message → Back → Back → Discover) "It begins" showed for 3.20 s and nothing
+followed for 30 s on that pathname; the ask arrived on `/chats` 1.4 s after
+landing.
 
 **Problem.** This is the one moment Session 5 would not ship to a stranger today.
 After the first message, the first calm page shows "It begins" at +0.5 s, empties
@@ -104,7 +150,20 @@ on this pathname" flag cleared in `setPathname`), a case in
 
 ---
 
-## 4. A timer on the Discord ask — ⬜
+## 4. A timer on the Discord ask — ✅ A (2026-10-15)
+
+**Decision.** Option A. `ASK_TOAST_MS` = 20 000, dismiss reason `"timer"`,
+counted as unanswered (7-day re-show, max two — unchanged). Note for the
+implementer: `armTimer` arms only for `kind === "toast"` today, so it must
+honour `ms` on an ask too (the `Moment.ms` comment and the "no timer" prose in
+`discord-ask.tsx` change with it); the host's hover/focus pause then applies to
+the card, which is wanted for a card with a button.
+
+**Shipped** `415a48089` (Session 6, 2026-10-16). Measured: the ask leaves at
+20.00 s untouched; `shown_count` 1, `dismissed_at` NULL after a timer
+dismissal; re-shown after 8 days, silent after the second; hover and focus
+each hold it past 22 s and leaving re-arms the full 20 s (gone at 20.00 s
+after the pointer left, 19.99 s after blur).
 
 **Problem.** The ask has no auto-dismiss: it stays until answered or until the
 pathname changes. The recorded reason was that a timed card is not a real
@@ -131,7 +190,15 @@ present), `moments-store.test.ts`, `docs/features/celebrations.md`.
 
 ---
 
-## 5. In-page unlocks: deliver where they happen — ⬜
+## 5. In-page unlocks: deliver where they happen — ✅ A (2026-10-15)
+
+**Decision.** Option A. One `refetchMoments()` exposed by the `<Moments/>`
+mount; called by the three client success paths (chat send, the publish flow
+after its `router.refresh()`, the cast page's ready transition). The room stays
+focused — the toast holds there and shows on the first calm page. Implementer
+note: after a send, refetch when the reply stream COMPLETES, not on send — the
+server's `unlockAchievement` is fire-and-forget beside the turn and an early GET
+misses the row.
 
 **Problem.** Three of four achievements unlock on a page the user stays on: the
 first message in the room, publish on the editor (`router.refresh()`, no pathname
@@ -170,5 +237,5 @@ exposes; `docs/features/celebrations.md` §Delivery.
 | `MOMENT_GAP_MS` | 600 | Perceptible and short; two moments never read as one |
 | `ASK_SETTLE_MS` | 1500 | Never matters after a toast (the gap decides); on a bare page it is a free second |
 | `ACHIEVEMENT_TOAST_MS` | 3200 | 8–10 words read in ≈ 2.5 s |
-| `WELCOME_TOAST_MS` | 12 000 | Right for the 33-word card; see decision 1 if the card shrinks |
+| `WELCOME_TOAST_MS` | 12 000 → 9 000 | Was right for the 33-word card; decision 1 shrinks the card, so the timer follows |
 | `ASK_RESHOW_DAYS` / `ASK_MAX_SHOWS` | 7 / 2 | Verified silent after two ignored shows and after "No thanks" |

@@ -75,6 +75,34 @@ describe("<MomentsHost/>", () => {
     expect(screen.getByRole("status").textContent).toBe("");
   });
 
+  it("an ask's timer pauses while the pointer MOVES over it or a control has focus; leaving re-arms it in full", () => {
+    render(<MomentsHost />);
+    act(() => {
+      showMoment({
+        key: "ask",
+        kind: "ask",
+        priority: "ask",
+        title: "join?",
+        ms: 2000,
+        actions: { primary: { label: "Yes" }, secondary: { label: "No" } },
+      });
+    });
+    act(() => vi.advanceTimersByTime(ASK_SETTLE_MS));
+    const card = screen.getByRole("button", { name: "No" }).closest("div") as HTMLElement;
+    act(() => fireEvent.mouseMove(card, { movementX: 2, movementY: 0 }));
+    act(() => vi.advanceTimersByTime(5000));
+    expect(screen.getByRole("status").textContent).toContain("join?");
+    act(() => fireEvent.mouseLeave(card));
+    act(() => vi.advanceTimersByTime(1999));
+    expect(screen.getByRole("status").textContent).toContain("join?"); // the FULL ms again
+    act(() => fireEvent.focus(screen.getByRole("button", { name: "Yes" })));
+    act(() => vi.advanceTimersByTime(5000));
+    expect(screen.getByRole("status").textContent).toContain("join?");
+    act(() => fireEvent.blur(screen.getByRole("button", { name: "Yes" })));
+    act(() => vi.advanceTimersByTime(2000));
+    expect(screen.getByRole("status").textContent).toBe("");
+  });
+
   it("a tap anywhere on a linked toast dismisses it", () => {
     render(<MomentsHost />);
     act(linked);

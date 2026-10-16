@@ -18,8 +18,11 @@ import { isFocusedRoute } from "@/lib/moments/routes";
  * - nothing shows while a MODAL layer is open (`setModalOpen`, fed by
  *   `lib/hooks/dialog-stack`): a showing moment is shelved and returns when the
  *   modal closes, stamped once;
- * - an ASK also waits while a text field has focus (soft keyboard up) and for
- *   `ASK_SETTLE_MS` after a calm pathname is reached; toasts ignore both.
+ * - an ASK also waits while a text field has focus (soft keyboard up), for
+ *   `ASK_SETTLE_MS` after a calm pathname is reached, and until the NEXT
+ *   pathname once a toast has shown on this one (`toastShownHere`: the second
+ *   unsolicited card inside five seconds was the one moment Session 5 would
+ *   not ship); toasts ignore all three.
  * The inputs are fed by ONE hook in the host (`useMomentHolds`), never by callers.
  *
  * A module store, not component state: a dev StrictMode remount or a shell
@@ -28,6 +31,8 @@ import { isFocusedRoute } from "@/lib/moments/routes";
 
 export const MOMENT_GAP_MS = 600;
 export const ASK_SETTLE_MS = 1500;
+/** An ask leaves by itself after this long, unanswered (decision 4, 2026-10-15). */
+export const ASK_TOAST_MS = 20_000;
 
 export type MomentKind = "toast" | "ask";
 export type MomentPriority = "welcome" | "achievement" | "ask";
@@ -55,7 +60,7 @@ export interface Moment {
   links?: { href: string; label: string }[];
   /** An ask's two controls: primary → secondary in Tab order; the secondary is the close. */
   actions?: { primary: MomentAction; secondary: MomentAction };
-  /** Toasts only: auto-dismiss after this long. An ask has no timer. */
+  /** Auto-dismiss after this long; an ask's timer counts as unanswered. */
   ms?: number;
   /** Fires when the moment actually SHOWS (not when it is queued). */
   onShow?: () => void;
@@ -79,6 +84,8 @@ let consentOpen = false;
 let modalOpen = false;
 let inputFocused = false;
 let settled = false;
+/** A toast took the slot on the current pathname: an ask waits for the next one. */
+let toastShownHere = false;
 let inGap = false;
 let dismissTimer: ReturnType<typeof setTimeout> | undefined;
 let gapTimer: ReturnType<typeof setTimeout> | undefined;
@@ -91,15 +98,15 @@ function emit(): void {
 
 function isHeld(moment: Moment): boolean {
   if (consentOpen || modalOpen || isFocusedRoute(pathname)) return true;
-  return moment.kind === "ask" && (inputFocused || !settled);
+  return moment.kind === "ask" && (inputFocused || !settled || toastShownHere);
 }
 
-/** Arm (or re-arm) the auto-dismiss of the current toast. */
+/** Arm (or re-arm) the auto-dismiss of the current moment. */
 function armTimer(): void {
   clearTimeout(dismissTimer);
   dismissTimer = undefined;
-  const moment = current?.moment;
-  if (moment?.kind === "toast" && moment.ms) dismissTimer = setTimeout(() => dismissMoment("timer"), moment.ms);
+  const ms = current?.moment.ms;
+  if (ms) dismissTimer = setTimeout(() => dismissMoment("timer"), ms);
 }
 
 /** Show the head of the queue if the slot is free and nothing holds it. */
@@ -109,6 +116,7 @@ function evaluate(): void {
   if (!head || isHeld(head.moment)) return;
   queue = queue.slice(1);
   current = head;
+  if (head.moment.kind === "toast") toastShownHere = true;
   armTimer();
   emit();
   if (head.shown) return;
@@ -161,7 +169,7 @@ export function dismissMoment(reason: DismissReason): void {
   emit();
 }
 
-/** Hover/focus on a linked toast: hold it; leaving re-arms its full `ms`. */
+/** Hover/focus on a linked toast or an ask: hold it; leaving re-arms its full `ms`. */
 export function pauseMoment(): void {
   clearTimeout(dismissTimer);
   dismissTimer = undefined;
@@ -182,6 +190,7 @@ export function setPathname(next: string | null): void {
   const focused = isFocusedRoute(next);
   if (current && (current.moment.kind === "ask" || focused)) dismissMoment("navigation");
   settled = false;
+  toastShownHere = false;
   clearTimeout(settleTimer);
   settleTimer = undefined;
   if (!focused) {
@@ -248,6 +257,6 @@ export function resetMoments(): void {
   queue = [];
   current = null;
   pathname = null;
-  consentOpen = modalOpen = inputFocused = settled = inGap = false;
+  consentOpen = modalOpen = inputFocused = settled = toastShownHere = inGap = false;
   emit();
 }

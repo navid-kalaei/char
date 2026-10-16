@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ASK_SETTLE_MS,
+  ASK_TOAST_MS,
   dismissMoment,
   holdForConsent,
   MOMENT_GAP_MS,
@@ -20,6 +21,7 @@ describe("attention slot constants", () => {
   it("keeps the approved gap and settle time", () => {
     expect(MOMENT_GAP_MS).toBe(600);
     expect(ASK_SETTLE_MS).toBe(1500);
+    expect(ASK_TOAST_MS).toBe(20_000);
   });
 });
 
@@ -73,6 +75,8 @@ describe("the attention slot", () => {
     vi.advanceTimersByTime(1000 + MOMENT_GAP_MS);
     expect(current()).toBe("a2");
     vi.advanceTimersByTime(1000 + MOMENT_GAP_MS);
+    expect(current()).toBeNull(); // toasts showed here: the ask waits for the next pathname (decision 3)
+    calmAndSettled("/");
     expect(current()).toBe("ask");
   });
 
@@ -144,8 +148,60 @@ describe("the attention slot", () => {
     expect(current()).toBe("t");
     vi.advanceTimersByTime(1000 + MOMENT_GAP_MS);
     expect(current()).toBeNull();
+    calmAndSettled("/"); // past the toast's pathname (decision 3)…
+    expect(current()).toBeNull(); // …the field still holds it
     setInputFocused(false);
     expect(current()).toBe("ask");
+  });
+
+  it("an ask holds until the NEXT pathname once a toast showed on this one (decision 3)", () => {
+    calmAndSettled("/");
+    showMoment(toast("achievement:first_message"));
+    showMoment(ask());
+    expect(current()).toBe("achievement:first_message");
+    vi.advanceTimersByTime(1000 + MOMENT_GAP_MS);
+    expect(current()).toBeNull(); // not the ask: a toast showed here
+    vi.advanceTimersByTime(ASK_SETTLE_MS * 10);
+    expect(current()).toBeNull();
+    setPathname("/chats");
+    expect(current()).toBeNull(); // the settle time still applies
+    vi.advanceTimersByTime(ASK_SETTLE_MS);
+    expect(current()).toBe("ask");
+  });
+
+  it("a toast shelved by a modal and returning does not extend the hold past the next pathname", () => {
+    calmAndSettled("/");
+    showMoment(toast("t", "achievement", 5000));
+    setModalOpen(true);
+    setModalOpen(false);
+    expect(current()).toBe("t");
+    setPathname("/chats");
+    showMoment(ask());
+    vi.advanceTimersByTime(5000 + MOMENT_GAP_MS + ASK_SETTLE_MS);
+    expect(current()).toBe("ask"); // the toast's second take on the new page is not a "toast showed here"
+  });
+
+  it("an ask on a toast-free pathname still shows after the settle (the hold is not a never)", () => {
+    setPathname("/chats");
+    showMoment(ask());
+    vi.advanceTimersByTime(ASK_SETTLE_MS);
+    expect(current()).toBe("ask");
+  });
+
+  it("an ask with `ms` leaves by itself with reason 'timer' and is not re-queued (decision 4)", () => {
+    calmAndSettled();
+    const reasons: DismissReason[] = [];
+    const onShow = vi.fn();
+    showMoment({ ...ask(), ms: ASK_TOAST_MS, onShow, onDismiss: (r) => reasons.push(r) });
+    expect(current()).toBe("ask");
+    vi.advanceTimersByTime(ASK_TOAST_MS - 1);
+    expect(current()).toBe("ask");
+    vi.advanceTimersByTime(1);
+    expect(current()).toBeNull();
+    expect(reasons).toEqual(["timer"]);
+    expect(onShow).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(MOMENT_GAP_MS + ASK_SETTLE_MS);
+    expect(current()).toBeNull();
   });
 
   it("navigation dismisses a current ask and records 'navigation'", () => {
@@ -201,7 +257,10 @@ describe("the attention slot", () => {
     // Priority still applies to the re-queued ask: the toast goes first…
     expect(current()).toBe("t");
     vi.advanceTimersByTime(1000 + MOMENT_GAP_MS);
-    // …then the ask returns with no second "shown" stamp.
+    // …and the ask, held by that toast until the next pathname (decision 3),
+    // returns there with no second "shown" stamp.
+    expect(current()).toBeNull();
+    calmAndSettled("/");
     expect(current()).toBe("ask");
     expect(onShow).toHaveBeenCalledTimes(1);
     setModalOpen(true);
