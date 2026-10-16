@@ -188,13 +188,18 @@ was deleted). The client renders and holds; it never computes eligibility.
 
 ## Presets
 
-| Preset | Shape | Numbers |
-|---|---|---|
-| `welcome` | two corner cannons + a rising stream | `WELCOME_PER_CANNON` = 90 per cannon (angles 60/120, origins x 0/1 y 0.95, spread 70, startVelocity 55, gravity 0.9, ticks 260); stream for `WELCOME_STREAM_MS` = 900 ms at 4 per animation frame from a random x on the bottom edge |
-| `achievement` | one burst | `ACHIEVEMENT_COUNT` = 55 at (0.5, 0.92), spread 80, startVelocity 35, ticks 180 |
-| `streak` | stars + circles | `STREAK_COUNT` = 45 at (0.5, 0.6), spread 40 |
+| Preset | Shape | Numbers (from `sm`, 640px) | Below `sm` (phone tier) |
+|---|---|---|---|
+| `welcome` | two corner cannons + a rising stream | `WELCOME_PER_CANNON` = 90 per cannon (angles 60/120, origins x 0/1 y 0.95, spread 70, startVelocity 55, gravity 0.9, ticks 260); stream for `WELCOME_STREAM_MS` = 900 ms at 4 per animation frame from a random x on the bottom edge | `WELCOME_PER_CANNON_PHONE` = 60 per cannon, stream for `WELCOME_STREAM_MS_PHONE` = 600 ms (same shape, two thirds of the density) |
+| `achievement` | one burst | `ACHIEVEMENT_COUNT` = 55 at (0.5, 0.92), spread 80, startVelocity 35, ticks 180 | same |
+| `streak` | stars + circles | `STREAK_COUNT` = 45 at (0.5, 0.6), spread 40 | same |
 
-Counts are never scaled by device. Toast durations: `WELCOME_TOAST_MS` = 9000 (it carries links;
+Counts scale by viewport tier (the demo's visual density, not its raw count),
+never by capability sniffing: the tier is `PHONE_TIER_QUERY` =
+`(max-width: 639px)`, Tailwind's default `sm` read through `matchMedia` at fire
+time — never the UA or a touch probe (decision 2, 2026-10-15: on a 360px
+viewport the desktop storm lay over the card's own text for two seconds).
+Toast durations: `WELCOME_TOAST_MS` = 9000 (it carries links;
 12 000 until decision 1 dropped the body line, 2026-10-15), `ACHIEVEMENT_TOAST_MS` = 3200. Colours are read from the theme tokens
 (`--primary`, `--favorite`, `--remix`, `--success`, `--warning`) at fire time,
 plus white. All of these are pinned by `celebrate.test.ts`; changing one is a

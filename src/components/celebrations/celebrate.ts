@@ -13,10 +13,20 @@ import { assertNever } from "@/lib/utils";
 
 export type CelebrationName = "welcome" | "achievement" | "streak";
 
-/** Particle counts are fixed, never scaled by device (reference demo numbers). */
+/**
+ * Particle counts scale by VIEWPORT TIER (the demo's visual density, not its
+ * raw count), never by capability sniffing — no UA, no touch. The desktop
+ * numbers are the reference demo's; below Tailwind's `sm` (640px) the welcome
+ * fires two thirds of them, because on a 360px viewport the full storm lay
+ * over the card's own text for the first two seconds (decision 2, 2026-10-15).
+ */
 export const WELCOME_PER_CANNON = 90;
 export const WELCOME_STREAM_MS = 900;
+export const WELCOME_PER_CANNON_PHONE = 60;
+export const WELCOME_STREAM_MS_PHONE = 600;
 export const WELCOME_STREAM_PER_FRAME = 4;
+/** Tailwind's default `sm` breakpoint (640px, untouched in globals.css @theme): below it is the phone tier. */
+export const PHONE_TIER_QUERY = "(max-width: 639px)";
 export const ACHIEVEMENT_COUNT = 55;
 export const STREAK_COUNT = 45;
 
@@ -67,10 +77,11 @@ function runPreset(shoot: CreateTypes, name: CelebrationName): void {
     case "welcome": {
       // Two angled cannons from the bottom corners, then a short stream rising
       // from random points along the bottom edge.
-      const cannon: Options = { ...base, particleCount: WELCOME_PER_CANNON, spread: 70, startVelocity: 55, gravity: 0.9, ticks: 260, scalar: 1.1 };
+      const phone = window.matchMedia(PHONE_TIER_QUERY).matches;
+      const cannon: Options = { ...base, particleCount: phone ? WELCOME_PER_CANNON_PHONE : WELCOME_PER_CANNON, spread: 70, startVelocity: 55, gravity: 0.9, ticks: 260, scalar: 1.1 };
       void shoot({ ...cannon, angle: 60, origin: { x: 0, y: 0.95 } });
       void shoot({ ...cannon, angle: 120, origin: { x: 1, y: 0.95 } });
-      const end = Date.now() + WELCOME_STREAM_MS;
+      const end = Date.now() + (phone ? WELCOME_STREAM_MS_PHONE : WELCOME_STREAM_MS);
       const frame = () => {
         void shoot({ ...base, particleCount: WELCOME_STREAM_PER_FRAME, angle: 90, spread: 100, startVelocity: 40, gravity: 0.9, ticks: 260, origin: { x: Math.random(), y: 1 } });
         streamFrame = Date.now() < end ? requestAnimationFrame(frame) : 0;
