@@ -287,8 +287,9 @@ async function main() {
       settings?: import("../src/lib/settings/settings.ts").AppSettings;
       /** Concern 9 — an input-context budget so the window is chunked/sized. */
       budget?: import("../src/lib/prompts/context-budget.ts").ContextBudget;
-      /** Concern 9 — simulate a provider/network HARD ERROR (throws pre-result). */
-      throwHardError?: boolean;
+      /** Concern 9 — simulate a provider/network HARD ERROR (throws pre-result).
+       *  A string is the thrown message, so the classifier sees real provider text. */
+      throwHardError?: boolean | string;
       /** gap-3 — simulate the STRUCTURED call hard-erroring so extraction falls
        *  back to the free-text parser on the same model (structured-capable only). */
       throwStructuredError?: boolean;
@@ -303,7 +304,9 @@ async function main() {
       if (opts.escalated.finish) process.env.CHAR_FAKE_EXTRACTION_ESCALATED_FINISH = opts.escalated.finish;
     }
     // Set AFTER fakeExtraction (which clears it) so the throw takes effect this pass.
-    if (opts.throwHardError) process.env.CHAR_FAKE_EXTRACTION_THROW = "1";
+    if (opts.throwHardError) {
+      process.env.CHAR_FAKE_EXTRACTION_THROW = typeof opts.throwHardError === "string" ? opts.throwHardError : "1";
+    }
     if (opts.throwStructuredError) process.env.CHAR_FAKE_STRUCTURED_THROW = "1";
     const live = (await chats.readChatById(userA, chatId))!;
     let settled: Promise<unknown> = Promise.resolve();
@@ -1197,6 +1200,50 @@ async function main() {
     check("ESCALATE+REFUND: exactly one extraction usage row (refused call not metered)", (await countExtractionUsage(c2.id)) === 1);
     // A successful escalation still counts as a SUCCESS — the breaker streak resets.
     check("ESCALATE: a recovered escalation clears the breaker streak", (await chats.readChatById(userA, c2.id))!.extractionFailures === 0);
+
+    // ── I.3 cheap host rate-limited (429) → escalate to the turn model ───────
+    // The dedicated extractor is single-host; an upstream 429 must not hold the
+    // pointer for the whole outage when the turn model runs elsewhere.
+    const c3 = await freshEvalChat("Rain drums on the tin roof of the depot.");
+    await chats.appendMessage(userA, c3.id, { role: "user", content: "The stationmaster Odile checks her watch." });
+    await walletCredit({ userId: userA, amountMicro: 1_000_000, source: "test", refId: "mem-eval-seed-i3" });
+    const total3 = (await chats.readChatById(userA, c3.id))!.messages.length;
+    const refId3 = `${c3.id}:${total3}`;
+    const billed3 = await runExtraction(c3.id, { status: "ok", entities: [] }, {
+      charModel: TURN_MODEL,
+      extractionModel: CHEAP_MODEL,
+      throwHardError:
+        "Extraction request failed (502): [DeepInfra] mistralai/mistral-small-24b-instruct-2501 is temporarily rate-limited upstream.",
+      escalated: {
+        canned: { status: "ok", entities: [{ type: "character", name: "Odile", description: "a stationmaster" }] },
+        finish: "stop",
+      },
+    });
+    await billed3;
+    check("INFRA-ESCALATE: a 429 on the cheap host escalates → the turn model's extraction is written", (await mem.memoryView(userA, c3.id)).cast.some((e) => e.name === "Odile"));
+    check("INFRA-ESCALATE: the window is consumed (pointer advanced)", (await chats.readChatById(userA, c3.id))!.extractedThrough === total3);
+    const committed3 = await exRows(c3.id, refId3);
+    check("INFRA-ESCALATE: one debit, priced on the TURN model", committed3.length === 1 && committed3[0]?.meta?.model === TURN_MODEL.id);
+    check("INFRA-ESCALATE: the failed cheap call is not metered (no :x debit)", (await exRows(c3.id, `${refId3}:x`)).length === 0);
+    check("INFRA-ESCALATE: breaker streak stays clear", (await chats.readChatById(userA, c3.id))!.extractionFailures === 0);
+
+    // ── I.4 a NON-transient hard error (quota) does NOT escalate ─────────────
+    // Misconfiguration must surface, not silently run on the pricier turn model.
+    const c4 = await freshEvalChat("A lighthouse keeper trims the wick.");
+    await chats.appendMessage(userA, c4.id, { role: "user", content: "The keeper Bram climbs the stair." });
+    await runExtraction(c4.id, { status: "ok", entities: [] }, {
+      charModel: TURN_MODEL,
+      extractionModel: CHEAP_MODEL,
+      throwHardError: "Extraction request failed (402): insufficient credits — payment required",
+      escalated: {
+        canned: { status: "ok", entities: [{ type: "character", name: "Bram", description: "a keeper" }] },
+        finish: "stop",
+      },
+    });
+    const after4 = (await chats.readChatById(userA, c4.id))!;
+    check("INFRA-ESCALATE: a quota error does not escalate (nothing written)", !(await mem.memoryView(userA, c4.id)).cast.some((e) => e.name === "Bram"));
+    check("INFRA-ESCALATE: a quota error holds the pointer", after4.extractedThrough === 0);
+    check("INFRA-ESCALATE: a quota error counts toward the breaker", after4.extractionFailures === 1);
   }
 
   // ── J. BYOK escalation (Concern 3, BYOK path) — a cheap `memoryModel` that

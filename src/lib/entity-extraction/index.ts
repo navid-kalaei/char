@@ -253,6 +253,22 @@ function reportStructuredFallback(err: unknown, args: ExtractArgs, combined: boo
   return "free_text";
 }
 
+/** True when a THROWN extraction error is the upstream host's problem (rate-limited,
+ *  overloaded, 5xx, timed out) rather than our request or credential — the case
+ *  another model on another host can serve. auth / quota / bad_request / model /
+ *  context_overflow / routing_unavailable are misconfiguration and stay failures,
+ *  so a dead pin or a spent key surfaces instead of silently running on the turn
+ *  model. The free-text throw carries `status`; the fake seam / SDK text is sniffed. */
+function isTransientUpstreamFailure(err: unknown): boolean {
+  if (isTimeoutError(err)) return true;
+  const status =
+    typeof err === "object" && err !== null && "status" in err && typeof err.status === "number"
+      ? err.status
+      : null;
+  const { code } = classifyUpstreamError(status, err instanceof Error ? err.message : String(err));
+  return code === "rate_limit" || code === "provider_down" || code === "timeout";
+}
+
 /** Run the extraction LLM call and parse it. Mirrors summariseSlice's managed /
  *  BYOK / fake branches for the client + accounting, and forks to the STRUCTURED-
  *  output path (Concern 1) when the active model/provider is on the capability
@@ -412,7 +428,11 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
   const finishFromResponse = async (res: Response): Promise<ExtractResult> => {
     if (!res.ok) {
       const detail = await res.text().catch(() => "");
-      throw new Error(`Extraction request failed (${res.status}): ${detail.slice(0, 200)}`);
+      // `status` rides on the error so isTransientUpstreamFailure classifies by
+      // the real HTTP code, not only by sniffing the body text.
+      throw Object.assign(new Error(`Extraction request failed (${res.status}): ${detail.slice(0, 200)}`), {
+        status: res.status,
+      });
     }
     const json = await readCompletionBody(res, "memory/extraction");
     if (json.error) throw new Error(json.error.message ?? "Extraction error");
@@ -476,7 +496,10 @@ export async function extractEntities(args: ExtractArgs): Promise<ExtractResult>
     // would, so a test can drive the consecutive-hard-error circuit-breaker without
     // a real backend. Distinct from the stop-reason seam (which drives soft `failed`
     // outcomes) — this throws before any result exists, exercising the outer catch.
-    if (truthyEnv(process.env.CHAR_FAKE_EXTRACTION_THROW)) {
+    // An escalation with its own canned response doesn't inherit the primary's
+    // throw, so a test can drive "cheap host 429s → turn model succeeds".
+    const escalationCanned = args.isEscalation && process.env.CHAR_FAKE_EXTRACTION_ESCALATED !== undefined;
+    if (truthyEnv(process.env.CHAR_FAKE_EXTRACTION_THROW) && !escalationCanned) {
       // Any value beyond a bare "1"/"true" IS the thrown message, so a test can
       // drive the upstream-error CLASSIFIER (e.g. a provider quota text → the
       // terminal no-retry park) — not just "some hard error".
@@ -1227,14 +1250,34 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<Extr
       // Primary attempt. `committedTarget` tracks the target that produced the
       // result we bill (swapped on escalation); `escalation` remembers a failed
       // primary call so it's metered alongside the winner when escalation commits.
-      let result = await runExtract(primary, chunkMsgs, roster, cap);
       let committedTarget: Target = primary;
       let escalation: { target: Target; result: ExtractResult } | null = null;
+      let result: ExtractResult;
+      try {
+        result = await runExtract(primary, chunkMsgs, roster, cap);
+      } catch (err) {
+        // The primary's host is rate-limited / down / timed out (the dedicated
+        // extractor is a single-host model — 2026-10-16 DeepInfra 429s). The turn
+        // model runs elsewhere, so try it ONCE instead of holding the pointer for a
+        // whole outage. The failed call produced no tokens, so nothing to meter for
+        // it; the escalated call bills on the turn model like a refusal escalation.
+        // A non-transient error, or a second throw, reaches the outer catch as before.
+        if (!escalationTarget || !isTransientUpstreamFailure(err)) throw err;
+        logUpstreamError("memory/extraction:infra-escalation", null, err);
+        result = await runExtract(escalationTarget, chunkMsgs, roster, cap, true);
+        committedTarget = escalationTarget;
+      }
 
       // Router: a content-filter REFUSAL escalates ONCE to the (permissive) turn
-      // model. Only on a refusal (not truncation/drift), only when a target exists.
-      // At most two calls per chunk — no parallel voting / ensembles.
-      if (result.outcome === "failed" && result.reason === "refusal" && escalationTarget) {
+      // model. Only on a refusal (not truncation/drift), only when a target exists
+      // and this chunk hasn't already escalated (above). At most two calls per
+      // chunk — no parallel voting / ensembles.
+      if (
+        result.outcome === "failed" &&
+        result.reason === "refusal" &&
+        escalationTarget &&
+        committedTarget === primary
+      ) {
         const escalated = await runExtract(escalationTarget, chunkMsgs, roster, cap, true);
         if (escalated.outcome !== "failed") {
           escalation = { target: primary, result };
