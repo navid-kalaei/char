@@ -194,8 +194,8 @@ was deleted). The client renders and holds; it never computes eligibility.
 | `achievement` | one burst | `ACHIEVEMENT_COUNT` = 55 at (0.5, 0.92), spread 80, startVelocity 35, ticks 180 |
 | `streak` | stars + circles | `STREAK_COUNT` = 45 at (0.5, 0.6), spread 40 |
 
-Counts are never scaled by device. Toast durations: `WELCOME_TOAST_MS` = 12000 (it carries links),
-`ACHIEVEMENT_TOAST_MS` = 3200. Colours are read from the theme tokens
+Counts are never scaled by device. Toast durations: `WELCOME_TOAST_MS` = 9000 (it carries links;
+12 000 until decision 1 dropped the body line, 2026-10-15), `ACHIEVEMENT_TOAST_MS` = 3200. Colours are read from the theme tokens
 (`--primary`, `--favorite`, `--remix`, `--success`, `--warning`) at fire time,
 plus white. All of these are pinned by `celebrate.test.ts`; changing one is a
 product decision.
@@ -230,10 +230,12 @@ pinned constant in the test.
 ## The signup welcome
 
 When onboarding finishes, the landing page throws `welcome` and shows, exactly
-once: "Hey @handle — your fantasy starts here" / "Be whoever you want. Talk to
-whoever you want.", with two links — **Discover characters** (`/`) and
-**Create your own** (`IDEA_NEW_PATH`) — and, only when it is true, the credit
-note "Free credit on the house to get you started. Use it by <date>."
+once: "Hey @handle — your fantasy starts here" with two links — **Discover
+characters** (`/`) and **Create your own** (`IDEA_NEW_PATH`) — and, only when
+it is true, the credit note "Free credit on the house to get you started. Use
+it by <date>." No body line (decision 1, 2026-10-15: "Be whoever you want.
+Talk to whoever you want." said what the title says, and the card docks over
+the first Discover card's name and chat pill).
 
 - **Trigger is a query param, not a DB column.** Onboarding completes in exactly
   one request by construction (see `src/lib/auth/welcome-email.ts`), so the

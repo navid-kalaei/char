@@ -80,8 +80,10 @@ export function Moments({ handle, variant }: { handle: string | null; variant: "
           key: "welcome",
           kind: "toast",
           priority: "welcome",
+          // Title + credit note + links, no body (decision 1, 2026-10-15): the
+          // title already makes the promise, and the card sits on the first
+          // Discover card's name and chat pill for as long as it is up.
           title: `Hey @${handle} — your fantasy starts here`,
-          body: "Be whoever you want. Talk to whoever you want.",
           icon: "🎉",
           note,
           links: links.length > 0 ? links : undefined,

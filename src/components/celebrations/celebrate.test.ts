@@ -20,7 +20,7 @@ describe("celebration presets", () => {
     expect(WELCOME_STREAM_MS).toBe(900);
     expect(ACHIEVEMENT_COUNT).toBe(55);
     expect(STREAK_COUNT).toBe(45);
-    expect(WELCOME_TOAST_MS).toBe(12_000);
+    expect(WELCOME_TOAST_MS).toBe(9_000); // decision 1 (2026-10-15): the card lost its body line
     expect(ACHIEVEMENT_TOAST_MS).toBe(3200);
   });
 });
