@@ -27,9 +27,19 @@ async function getPipeline(): Promise<FeatureExtractor> {
       // Dynamic import keeps the heavy native dep out of any module that merely
       // imports types from here, and out of the edge/runtime graph until needed.
       const { pipeline } = await import("@huggingface/transformers");
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- the assertion looks redundant to the rule but is load-bearing: without it tsc gives up on transformers' pipeline() overload union with TS2590 ("union type too complex to represent").
+      // The assertion looks redundant but is load-bearing: without it tsc gives up
+      // on transformers' pipeline() overload union with TS2590 ("union type too
+      // complex to represent").
       return (await pipeline("feature-extraction", EMBED_MODEL)) as unknown as FeatureExtractor;
-    })();
+    })().catch((err: unknown) => {
+      // Never cache a failure: a one-off import/download error (network blip, an
+      // OOM during model load under host memory pressure) would otherwise make
+      // EVERY later embed() reject with the same stale error until restart — the
+      // same latched-state bug as the stuck `running` flag in the background
+      // ticks (2026-10-16). Same pattern as runMigrations' `ran = null`.
+      pipePromise = null;
+      throw err;
+    });
   }
   return pipePromise;
 }
