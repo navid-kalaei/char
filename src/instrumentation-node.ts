@@ -24,6 +24,47 @@ const RECONCILE_LOCK_KEY = 4915_2027;
 // from external cron instead); any positive value overrides the cadence.
 const DEFAULT_RECONCILE_INTERVAL_MS = 300_000;
 
+/** `withFleetLock` returned this: another instance holds the key this tick. */
+export const LOCK_HELD: unique symbol = Symbol("lock-held");
+
+/**
+ * Run `fn` under a fleet-wide Postgres try-advisory-lock: exactly one instance
+ * runs it per tick, the others get `LOCK_HELD`. Checks out one pool client,
+ * takes the lock, runs, unlocks, releases — the ONE copy of the block every
+ * advisory-locked sweep below used to hand-roll.
+ *
+ * It THROWS on a failed checkout (a stalled DB, a 10 s connect timeout). The
+ * caller's tick must therefore hold its `running` reset in a `finally` that
+ * encloses this call — which is the bug this helper exists to make structural:
+ * five sweeps had `pgPool.connect()` BEFORE their `try`, so one connect timeout
+ * during a Colima stall was an unhandledRejection AND left `running = true`
+ * forever, silently killing money reconcile, payment watch, host health, margin
+ * and provider snapshots until the next restart (2026-10-16). Guard:
+ * `instrumentation-node.test.ts`.
+ */
+export async function withFleetLock<T>(
+  key: number,
+  fn: (client: import("pg").PoolClient) => Promise<T>
+): Promise<T | typeof LOCK_HELD> {
+  const { pgPool } = await import("./lib/auth/db");
+  const client = await pgPool.connect();
+  try {
+    // try-lock (non-blocking): if another instance holds it, skip this tick.
+    const { rows } = await client.query<{ got: boolean }>(
+      "SELECT pg_try_advisory_lock($1) AS got",
+      [key]
+    );
+    if (!rows[0]?.got) return LOCK_HELD;
+    try {
+      return await fn(client);
+    } finally {
+      await client.query("SELECT pg_advisory_unlock($1)", [key]).catch(() => {});
+    }
+  } finally {
+    client.release();
+  }
+}
+
 /**
  * In-process wallet-settle reconciliation. ON by default; set
  * CHAR_RECONCILE_INTERVAL_MS=0 to disable (prod can instead run
@@ -53,16 +94,8 @@ export function startReconcileLoop() {
   const tick = async () => {
     if (running) return;
     running = true;
-    const { pgPool } = await import("./lib/auth/db");
-    const client = await pgPool.connect();
     try {
-      // try-lock (non-blocking): if another instance holds it, skip this tick.
-      const { rows } = await client.query<{ got: boolean }>(
-        "SELECT pg_try_advisory_lock($1) AS got",
-        [RECONCILE_LOCK_KEY]
-      );
-      if (!rows[0]?.got) return;
-      try {
+      await withFleetLock(RECONCILE_LOCK_KEY, async () => {
         const { reconcileUnsettledReserves } = await import("./lib/billing/wallet");
         const r = await reconcileUnsettledReserves({ graceMinutes, abandonMinutes, limit });
         if (r.reconciled || r.abandoned) {
@@ -89,13 +122,10 @@ export function startReconcileLoop() {
         // more (startImageTaskLoop): a `pending` row is a USER staring at a
         // skeleton tile, and up to five minutes of that is indistinguishable
         // from a broken one.
-      } finally {
-        await client.query("SELECT pg_advisory_unlock($1)", [RECONCILE_LOCK_KEY]).catch(() => {});
-      }
+      });
     } catch (err) {
       console.error("[reconcile-loop] sweep failed (will retry next tick):", err);
     } finally {
-      client.release();
       running = false;
     }
   };
@@ -142,16 +172,8 @@ const INTEGRITY_WARMUP_MS = 60_000;
 export async function runBalanceIntegrityScan(): Promise<
   { skipped: true } | { error: true } | { checked: number; drifted: number }
 > {
-  const { pgPool } = await import("./lib/auth/db");
-  const client = await pgPool.connect();
   try {
-    // try-lock (non-blocking): if another instance holds it, skip this tick.
-    const { rows } = await client.query<{ got: boolean }>(
-      "SELECT pg_try_advisory_lock($1) AS got",
-      [INTEGRITY_LOCK_KEY]
-    );
-    if (!rows[0]?.got) return { skipped: true };
-    try {
+    const r = await withFleetLock(INTEGRITY_LOCK_KEY, async () => {
       const { verifyAllBalanceInvariants } = await import("./lib/billing/wallet");
       const { checked, drifted } = await verifyAllBalanceInvariants();
       if (drifted.length > 0) {
@@ -172,14 +194,11 @@ export async function runBalanceIntegrityScan(): Promise<
         );
       }
       return { checked, drifted: drifted.length };
-    } finally {
-      await client.query("SELECT pg_advisory_unlock($1)", [INTEGRITY_LOCK_KEY]).catch(() => {});
-    }
+    });
+    return r === LOCK_HELD ? { skipped: true } : r;
   } catch (err) {
     console.error("[integrity-loop] scan failed (will retry next tick):", err);
     return { error: true };
-  } finally {
-    client.release();
   }
 }
 
@@ -436,12 +455,8 @@ export function startHostHealthLoop() {
   const tick = async () => {
     if (running) return;
     running = true;
-    const { pgPool } = await import("./lib/auth/db");
-    const client = await pgPool.connect();
     try {
-      const { rows } = await client.query<{ got: boolean }>("SELECT pg_try_advisory_lock($1) AS got", [HOST_HEALTH_LOCK_KEY]);
-      if (!rows[0]?.got) return;
-      try {
+      await withFleetLock(HOST_HEALTH_LOCK_KEY, async () => {
         // The estimate tracks the market FIRST (cost-auto.ts): a refreshed
         // ceiling is what the sweep's ≥2-eligible guardrail then judges against.
         const { autoCostEnabled, refreshAutoCosts } = await import("./lib/inference/cost-auto");
@@ -456,13 +471,10 @@ export function startHostHealthLoop() {
         console.log(
           `[host-health] ${res.ok ? "swept" : "FAILED"} ${res.hosts} host row(s) — ${res.outliers.length} outlier(s), ${res.quarantined.length} quarantined, ${res.skipped.length} skipped`
         );
-      } finally {
-        await client.query("SELECT pg_advisory_unlock($1)", [HOST_HEALTH_LOCK_KEY]).catch(() => {});
-      }
+      });
     } catch (err) {
       console.error("[host-health] tick failed (will retry next tick):", err);
     } finally {
-      client.release();
       running = false;
     }
   };
@@ -495,15 +507,8 @@ export function startRealizedMarginLoop() {
   const tick = async () => {
     if (running) return;
     running = true;
-    const { pgPool } = await import("./lib/auth/db");
-    const client = await pgPool.connect();
     try {
-      const { rows } = await client.query<{ got: boolean }>(
-        "SELECT pg_try_advisory_lock($1) AS got",
-        [REALIZED_MARGIN_LOCK_KEY]
-      );
-      if (!rows[0]?.got) return;
-      try {
+      await withFleetLock(REALIZED_MARGIN_LOCK_KEY, async () => {
         const { runRealizedMarginSweep, billingHeartbeatMessage } = await import(
           "./lib/billing/realized-margin-watch"
         );
@@ -523,15 +528,10 @@ export function startRealizedMarginLoop() {
           const { postDiscordBilling } = await import("./lib/report-error");
           postDiscordBilling(billingHeartbeatMessage(res, cogs.cogs24hMicro));
         }
-      } finally {
-        await client
-          .query("SELECT pg_advisory_unlock($1)", [REALIZED_MARGIN_LOCK_KEY])
-          .catch(() => {});
-      }
+      });
     } catch (err) {
       console.error("[realized-margin] tick failed (will retry next tick):", err);
     } finally {
-      client.release();
       running = false;
     }
   };
@@ -567,15 +567,8 @@ export function startProviderSnapshotLoop() {
   const tick = async () => {
     if (running) return;
     running = true;
-    const { pgPool } = await import("./lib/auth/db");
-    const client = await pgPool.connect();
     try {
-      const { rows } = await client.query<{ got: boolean }>(
-        "SELECT pg_try_advisory_lock($1) AS got",
-        [SNAPSHOT_LOCK_KEY]
-      );
-      if (!rows[0]?.got) return;
-      try {
+      await withFleetLock(SNAPSHOT_LOCK_KEY, async () => {
         const { runProviderSnapshotSweep } = await import("./lib/billing/provider-snapshots");
         const r = await runProviderSnapshotSweep();
         const total = r.exported.reduce((n, e) => n + e.upserted, 0);
@@ -584,13 +577,10 @@ export function startProviderSnapshotLoop() {
             `[provider-snapshots] upserted=${total} drifts=${r.drifts.length} skipped=[${r.skipped.join(",")}]`
           );
         }
-      } finally {
-        await client.query("SELECT pg_advisory_unlock($1)", [SNAPSHOT_LOCK_KEY]).catch(() => {});
-      }
+      });
     } catch (err) {
       console.error("[provider-snapshots] tick failed (will retry next tick):", err);
     } finally {
-      client.release();
       running = false;
     }
   };
@@ -626,24 +616,14 @@ export function startPaymentWatchLoop() {
   const tick = async () => {
     if (running) return;
     running = true;
-    const { pgPool } = await import("./lib/auth/db");
-    const client = await pgPool.connect();
     try {
-      const { rows } = await client.query<{ got: boolean }>(
-        "SELECT pg_try_advisory_lock($1) AS got",
-        [PAYMENT_WATCH_LOCK_KEY]
-      );
-      if (!rows[0]?.got) return;
-      try {
+      await withFleetLock(PAYMENT_WATCH_LOCK_KEY, async () => {
         const { runPaymentWatchSweep } = await import("./lib/billing/payment-watch");
         await runPaymentWatchSweep();
-      } finally {
-        await client.query("SELECT pg_advisory_unlock($1)", [PAYMENT_WATCH_LOCK_KEY]).catch(() => {});
-      }
+      });
     } catch (err) {
       console.error("[payment-watch] tick failed (will retry next tick):", err);
     } finally {
-      client.release();
       running = false;
     }
   };
@@ -690,24 +670,7 @@ export function startNowpaymentsReconcileLoop() {
         "./lib/billing/nowpayments"
       );
       if (!isNowpaymentsConfigured()) return;
-      const { pgPool } = await import("./lib/auth/db");
-      const client = await pgPool.connect();
-      try {
-        const { rows } = await client.query<{ got: boolean }>(
-          "SELECT pg_try_advisory_lock($1) AS got",
-          [NOWPAYMENTS_RECONCILE_LOCK_KEY]
-        );
-        if (!rows[0]?.got) return;
-        try {
-          await runNowpaymentsReconcileSweep();
-        } finally {
-          await client
-            .query("SELECT pg_advisory_unlock($1)", [NOWPAYMENTS_RECONCILE_LOCK_KEY])
-            .catch(() => {});
-        }
-      } finally {
-        client.release();
-      }
+      await withFleetLock(NOWPAYMENTS_RECONCILE_LOCK_KEY, () => runNowpaymentsReconcileSweep());
     } catch (err) {
       console.error("[nowpayments-reconcile] tick failed (will retry next tick):", err);
     } finally {
@@ -740,15 +703,8 @@ const RETENTION_WARMUP_MS = 120_000; // first prune ~2 min after boot
 export async function runRetentionPrune(): Promise<
   { skipped: true } | { error: true } | { scrubbed: number }
 > {
-  const { pgPool } = await import("./lib/auth/db");
-  const client = await pgPool.connect();
   try {
-    const { rows } = await client.query<{ got: boolean }>(
-      "SELECT pg_try_advisory_lock($1) AS got",
-      [RETENTION_LOCK_KEY]
-    );
-    if (!rows[0]?.got) return { skipped: true };
-    try {
+    const r = await withFleetLock(RETENTION_LOCK_KEY, async (client) => {
       const { pruneRawTaskBodies, prunePlatformTraces, drivePendingErasures } = await import(
         "./lib/prompts/run-lifecycle"
       );
@@ -803,14 +759,11 @@ export async function runRetentionPrune(): Promise<
         console.warn(`[retention] re-scrubbed ${snapRescrub.rowCount} provider_snapshot row(s) for erased accounts`);
       }
       return { scrubbed };
-    } finally {
-      await client.query("SELECT pg_advisory_unlock($1)", [RETENTION_LOCK_KEY]).catch(() => {});
-    }
+    });
+    return r === LOCK_HELD ? { skipped: true } : r;
   } catch (err) {
     console.error("[retention] prune failed (will retry next tick):", err);
     return { error: true };
-  } finally {
-    client.release();
   }
 }
 
@@ -872,29 +825,14 @@ export function startObservabilityHeartbeatLoop() {
     if (running) return;
     running = true;
     try {
-      const { pgPool } = await import("./lib/auth/db");
-      const client = await pgPool.connect();
-      try {
-        const { rows } = await client.query<{ got: boolean }>(
-          "SELECT pg_try_advisory_lock($1) AS got",
-          [OBS_HEARTBEAT_LOCK_KEY],
-        );
-        if (!rows[0]?.got) return; // another instance beats this tick
-        try {
-          const { runObservabilityHeartbeat } = await import("./lib/observability-heartbeat");
-          const r = await runObservabilityHeartbeat();
-          if (r.status === "ok") {
-            console.log(`[observability-heartbeat] ✓ canary stored (${r.eventId})`);
-          }
-          // "failed" already screamed inside the runner; "skipped"/"sent-only" are quiet.
-        } finally {
-          await client
-            .query("SELECT pg_advisory_unlock($1)", [OBS_HEARTBEAT_LOCK_KEY])
-            .catch(() => {});
+      await withFleetLock(OBS_HEARTBEAT_LOCK_KEY, async () => {
+        const { runObservabilityHeartbeat } = await import("./lib/observability-heartbeat");
+        const r = await runObservabilityHeartbeat();
+        if (r.status === "ok") {
+          console.log(`[observability-heartbeat] ✓ canary stored (${r.eventId})`);
         }
-      } finally {
-        client.release();
-      }
+        // "failed" already screamed inside the runner; "skipped"/"sent-only" are quiet.
+      });
     } catch (err) {
       console.error("[observability-heartbeat] tick failed (will retry next tick):", err);
     } finally {
