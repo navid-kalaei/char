@@ -314,6 +314,7 @@ catalog:
           # Evidence + per-host numbers: docs/archive/benchmarks/nsfw-host-audit-2026-10-08.md
           providerPrefs:
             only:
+                - friendli # re-admitted 2026-10-16 by owner decision (ToS RISK accepted) — nsfw-host-audit-2026-10-08.md
                 - inceptron
                 - mistral
                 - wafer
@@ -879,6 +880,7 @@ catalog:
           # Evidence + per-host numbers: docs/archive/benchmarks/nsfw-host-audit-2026-10-08.md
           providerPrefs:
             only:
+                - friendli # re-admitted 2026-10-16 by owner decision (ToS RISK accepted) — nsfw-host-audit-2026-10-08.md
                 - coreweave
                 - inceptron
                 - parasail
@@ -898,6 +900,6 @@ sops:
             -----END AGE ENCRYPTED FILE-----
           recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
     encrypted_regex: ^credentials$
-    lastmodified: "2026-10-13T05:33:03Z"
-    mac: ENC[AES256_GCM,data:OinpRHPLKKVz3SqnD5duIA4U5QNVWtiGeJbxyDqC9DiqxjMBNm7TbEQIRvmecA/3uO4iNpyCwwTLNi9gVu/h7PXNNgUvYv/ckqYdHpAX7ryLYV1tzaHlH+Bl0pSVT9BshOsUfWEd630NyJ2k2WWROR9mv66fpwUQx4jSotk2ZgE=,iv:dK4G59WEJu3TtbNGLuPpRNm5Z0h+xdE1BdY463jhh7E=,tag:LbPItDbrcDtDEo1MHcrfXw==,type:str]
+    lastmodified: "2026-10-16T07:12:23Z"
+    mac: ENC[AES256_GCM,data:1B/ENjTkatR/uxu6NCBf4oj9ROiQ6F8sUidASqRqrpvVH70V9JYVQSfC8t0d/s9FGwzQ0FxSzQVlJG1bvqR6sDXFs1Nht7MSK83nQlyy2Qc0+i5WrAWnwdunDjvAZxetA856Z4cNuMojf/9lxdQZeBqtAkXuqrPy+rOe/tB/vpY=,iv:AOEEanFEdXWdwHevioVxWgxqOm5qzbfmyH1/hR6NGe8=,tag:5NStaWXW0UF9UQ8af5ITig==,type:str]
     version: 3.13.3
