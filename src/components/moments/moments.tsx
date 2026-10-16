@@ -8,6 +8,7 @@ import { ACHIEVEMENTS_SEEN_API, MOMENTS_API } from "@/lib/api-urls";
 import { IDEA_NEW_PATH } from "@/lib/app-urls";
 import { ACHIEVEMENTS } from "@/lib/achievements/keys";
 import { MomentsResponseSchema, type MomentKey } from "@/lib/moments/keys";
+import { useMomentsRefetchTick } from "@/lib/moments/refetch";
 import { setMomentsSignedIn } from "@/lib/moments/stamp";
 import { ACHIEVEMENT_TOAST_MS, celebrate, resetCelebrations, WELCOME_TOAST_MS } from "@/components/celebrations/celebrate";
 import { WELCOME_GRANT_WAIT_MS, welcomeCreditNote } from "@/components/celebrations/welcome-credit";
@@ -34,7 +35,10 @@ const LEGACY_FUNNEL_KEYS = ["char:discord-funnel:v1", "char:discord-modal:v1"];
  * re-render, no refetch), so a reload or a shared link never fires again. A link
  * to the page the user is already on is not offered.
  *
- * Everything else: once per pathname change (no timer, no socket) a signed-in
+ * Everything else: once per pathname change (no timer, no socket) — and once
+ * more whenever a client success path calls `refetchMoments()`
+ * (`lib/moments/refetch.ts`: an achievement earned on a page the user stays on
+ * would otherwise ride the next navigation; decision 5) — a signed-in
  * shell makes ONE request, `GET /api/moments`, and gets back the user's
  * achievement rows AND the asks the server says are pending
  * (docs/features/celebrations.md §Server-owned moments). Unseen achievements
@@ -47,6 +51,9 @@ const LEGACY_FUNNEL_KEYS = ["char:discord-funnel:v1", "char:discord-modal:v1"];
  */
 export function Moments({ handle, variant }: { handle: string | null; variant: "full" | "rail" }) {
   const pathname = usePathname();
+  // Bumped by `refetchMoments()`: a dependency of the GET effect below, so the
+  // SAME effect (abort, parse, queueing) runs again — never a second fetch path.
+  const refetchTick = useMomentsRefetchTick();
 
   useEffect(() => {
     setMomentsSignedIn(handle !== null);
@@ -138,7 +145,7 @@ export function Moments({ handle, variant }: { handle: string | null; variant: "
         /* a celebration is never an error surface; the next page retries */
       });
     return () => ctrl.abort();
-  }, [handle, variant, pathname]);
+  }, [handle, variant, pathname, refetchTick]);
 
   // Stop the stream and clear the paper if the shell unmounts mid-celebration.
   useEffect(() => () => resetCelebrations(), []);
