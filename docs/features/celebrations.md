@@ -338,10 +338,33 @@ history for a celebration.
   and a reload on that page lost it for good. A failed fetch
   is silent: a celebration is never an error surface, and the next navigation
   retries.
-- Because the fetch rides the NEXT navigation, an achievement earned on a page
-  the user stays on (a chat message in the room) is fetched when they leave
-  it — and the slot holds it until that page is calm (a character overlay or
-  a studio session is not).
+- **In-page delivery** (decision 5, Session 7, 2026-10-16): three of the four
+  achievements unlock on a page the user STAYS on, so the pathname GET alone
+  would deliver them a page late (two via the room's Back). `refetchMoments()`
+  (`lib/moments/refetch.ts`) is a module-level tick the mount subscribes to
+  with `useSyncExternalStore`; it is a dependency of the SAME GET effect, so
+  the same abort, zod parse and queueing run again — never a second fetch
+  path. Three callers, one line each, all after the server row is committed:
+  - chat — `use-message-streaming.ts`, in the success branch AFTER the reply
+    stream closed, only for a fresh send (a swipe or continue can unlock
+    nothing; the `finally` also runs on a rolled-back send). The server's
+    unlock is fire-and-forget beside the user turn, issued before composing
+    starts: measured 11/11 post-stream GETs carrying the row on the fake
+    provider, the tightest 0.59 s after send, so there is no settle delay. The
+    room stays a focused route — the toast is READY, and shows the moment the
+    first calm page commits (Discover after two Backs: 2 ms after commit).
+  - publish — `character-publish-flow.tsx`, beside the success
+    `router.refresh()`, FIRST publish only (`nextSeq === 1`; an update spends
+    no GET; a refused publish fires nothing). The confirm modal closes in the
+    caller's `onPublished` ≈ 200 ms later, so the toast lands on the library /
+    cast page as soon as the GET returns (1.7 s on the dev server).
+  - cast — `creator-cast.tsx` `CastMemberCard`, once per writing → ready flip
+    the ONE poller observes (a `useRef` of the previous `ready`): never per
+    poll tick, never for a card that mounted ready. Measured 28 ms from the
+    flip to the toast; later polls add nothing.
+  The studio's "Picture this" needs no caller: session → index IS a
+  navigation. A failed refetch is silent and the next pathname GET still
+  runs; a guest mount ignores the tick.
 
 ### Storage, deletion, isolation
 
@@ -360,6 +383,8 @@ account still exists). Test footprints are wiped by the one list in
 
 1. Add the key + copy in `keys.ts`.
 2. Find the server moment it maps to and `void unlockAchievement(userId, "…")`
-   AFTER that write commits.
+   AFTER that write commits. If it unlocks on a page the user stays on, call
+   `refetchMoments()` (`lib/moments/refetch.ts`) from the client success path,
+   after the server's response — one line, best-effort.
 3. `keys.test.ts` and `npm run test:achievements` are the guards; the page and
    the toast need no change.
