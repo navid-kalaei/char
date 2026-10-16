@@ -8,6 +8,9 @@ import { useMessageStreaming } from "@/lib/hooks/use-message-streaming";
 // track() would reach for PostHog; stub it so we can assert the balance event.
 vi.mock("@/lib/analytics/analytics-client", () => ({ track: vi.fn(), setActivity: vi.fn() }));
 import { track } from "@/lib/analytics/analytics-client";
+// The moments mount is not in this tree; assert the trigger, not the toast.
+vi.mock("@/lib/moments/refetch", () => ({ refetchMoments: vi.fn() }));
+import { refetchMoments } from "@/lib/moments/refetch";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -146,5 +149,57 @@ describe("useMessageStreaming", () => {
     expect(result.current.error?.message).toMatch(/connection was interrupted/i);
     // settleSwipe rolled back to the existing alternative
     expect(last()).toMatchObject({ content: "A", swipeId: 0, swipes: ["A"] });
+  });
+});
+
+describe("useMessageStreaming — in-page achievement delivery (decision 5)", () => {
+  it("asks the moments mount to refetch exactly once, AFTER a fresh reply completes", async () => {
+    const { result } = setup(placeholder());
+    const fetchMock = vi.fn().mockResolvedValue(streamResponse(["Hel", "lo", finalChunk("Hello!")]));
+    vi.stubGlobal("fetch", fetchMock);
+    const send = act(async () => {
+      await result.current.streamReply("hi");
+    });
+    // Never on send: the server's unlock is fire-and-forget beside the turn.
+    expect(refetchMoments).not.toHaveBeenCalled();
+    await send;
+    expect(refetchMoments).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("does not refetch on a rolled-back send (HTTP error), a dropped connection, or an empty mid-stream error", async () => {
+    const { result } = setup(placeholder());
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: "no credit", code: "insufficient_credit" }), { status: 402 })),
+    );
+    await act(async () => {
+      await result.current.streamReply("hi");
+    });
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Failed to fetch")));
+    await act(async () => {
+      await result.current.streamReply("hi");
+    });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(streamResponse([errorChunk("upstream", "boom")])));
+    await act(async () => {
+      await result.current.streamReply("hi");
+    });
+    expect(refetchMoments).not.toHaveBeenCalled();
+  });
+
+  it("does not refetch on a swipe or a continue — only a fresh send can unlock anything", async () => {
+    const initial: Message[] = [
+      { role: "user", content: "hi" },
+      { role: "character", content: "A", swipes: ["A"], swipeId: 0 },
+    ];
+    const { result } = setup(initial);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(streamResponse([finalChunk("B")])));
+    await act(async () => {
+      await result.current.streamReply(undefined, { swipe: true });
+    });
+    await act(async () => {
+      await result.current.streamReply(undefined, { continueBase: "A" });
+    });
+    expect(refetchMoments).not.toHaveBeenCalled();
   });
 });
