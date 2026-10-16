@@ -8,9 +8,8 @@ import { Pool } from "pg";
  */
 const globalForPg = globalThis as unknown as { __charPgPool?: Pool };
 
-export const pgPool: Pool =
-  globalForPg.__charPgPool ??
-  new Pool({
+function createPool(): Pool {
+  const pool = new Pool({
     connectionString: process.env.DATABASE_URL,
     // Keep the pool small — this is a single-instance app, not a fleet.
     max: 10,
@@ -24,5 +23,21 @@ export const pgPool: Pool =
     // runaway-query protection at the query layer or via the role's connection
     // string instead.
   });
+  // An IDLE client whose socket dies (DB restart, a Colima port-forward stall)
+  // makes pg-pool EMIT 'error'. With no listener Node throws it as an uncaught
+  // exception, and Sentry's fatal handler then process.exit()s — which is how a
+  // 10 s connect timeout in a background tick took the whole dev server down
+  // (the "mutex lock failed" abort is just native threads dying mid-exit).
+  // pg-pool has already evicted the client; the next checkout reconnects. So:
+  // log, report, never throw. Attached HERE, not at module level, so a hot
+  // reload reusing the global pool doesn't stack a listener per edit.
+  pool.on("error", (err) => {
+    console.error("[pg] idle client error (pool recovers on next checkout):", err);
+    void import("@/lib/report-error").then(({ reportError }) => reportError("pg-pool", err));
+  });
+  return pool;
+}
+
+export const pgPool: Pool = globalForPg.__charPgPool ?? createPool();
 
 if (process.env.NODE_ENV !== "production") globalForPg.__charPgPool = pgPool;
