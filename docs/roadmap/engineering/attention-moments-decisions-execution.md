@@ -32,7 +32,7 @@ into `main`, push `main` (gh account `navid-kalaei`); `typecheck`, `lint`,
 | # | Session | Decisions | Model | Effort | Mode | Status |
 |---|---------|-----------|-------|--------|------|--------|
 | 6 | Slot rules + welcome knobs: ask hold-after-toast, ask timer, welcome body/9 s, phone paper | 3, 4, 1, 2 | Fable 5.1 | high | /feature | ✅ |
-| 7 | In-page unlock delivery: `refetchMoments()` after send, publish, cast-ready | 5 | Fable 5.1 | high | plan mode → /feature | ⬜ |
+| 7 | In-page unlock delivery: `refetchMoments()` after send, publish, cast-ready | 5 | Fable 5.1 | high | plan mode → /feature | ✅ |
 | 8 | Independent visual verification of 6 + 7 on phone viewports + fixes | all | Opus 5.5 | high | /qa | ⬜ |
 
 Legend: ⬜ not started · 🔄 in progress · ✅ DONE.
@@ -251,7 +251,7 @@ landing consumes the toast there — reset while in the room.
 
 ---
 
-## Session 7 — In-page unlock delivery — ⬜
+## Session 7 — In-page unlock delivery — ✅
 
 **Model:** Fable 5.1 · **Effort:** high · **Mode:** plan mode → /feature ·
 **Skills:** `feature`, `browse`, `vercel-react-best-practices`
@@ -371,7 +371,84 @@ anything you changed beyond decision 5. Report honestly. No "perfect".
 
 ### Session 7 leftovers
 
-*(the agent writes here)*
+**Branch** `feat/moments-in-page-delivery` → main, 2026-10-16. **Commits:** seam
+`4c678674e` (`lib/moments/refetch.ts` + the mount's dep + `moments.test.tsx`),
+chat `6bc1cc471`, publish `6e3079da8`, cast `b1afce594`, then docs (this file,
+the owner decisions, `celebrations.md` §Delivery). **Server:** own `next dev` on
+:3030 (`NEXT_DIST_DIR=.next-s7`, `CHAR_FAKE_INFERENCE=1`, `CHAR_FAKE_IMAGE=1`,
+`CHAR_IMAGE_SCREEN=off`), removed after. **Driver:** gstack's headless browser
+(Aside is not installed); three brand-new accounts through the real sign-up →
+minted verify link → onboarding → handle path (`s7chat`, `s7pub`, `s7cast`,
+each with the $1 welcome credit), wiped afterwards through `wipeTestFootprint`
+(+ the two publications' ids), `test:db-residue` clean. Screenshots:
+`.gstack/design-reports/screenshots/moments-s7/` (`p1-*` chat, `p2-*` publish,
+`p3-*` cast, `p4-*` studio, `p5-*` geometry).
+
+**Seam placement, argued in the plan and kept.** `refetchMoments()` lives in
+`src/lib/moments/refetch.ts`, not in `moments.tsx`: one caller is a `lib/hooks`
+module and `lib → components` value imports are unprecedented here, and the
+three caller tests mock a 10-line module instead of the mount (canvas-confetti
+behind it). The mount subscribes with `useMomentsRefetchTick()` and lists the
+tick in its GET effect's deps — same abort, same parse, same queueing.
+
+**The race finding.** The chat unlock is issued in `prepareChatTurn` right after
+the USER turn is appended, i.e. before composing starts; the stream closes after
+the reply persists. 11 of 11 fresh sends on the fake provider (the fastest case)
+had the row in the post-stream GET's body, the tightest 0.59 s after send. No
+delay constant was added. The refetch is gated on a fresh send and sits in the
+success branch, not the `finally` (which also runs on a rolled-back send).
+
+**Measured (pointer-coarse rules forced on for every phone judgment).**
+
+| Check | Viewport | Before (Session 5) | After | Result |
+|---|---|---|---|---|
+| Chat: send → stay in the room | 390 | — | slot empty; exactly ONE `/api/moments` after the stream closed (none on send), body `first_message:unseen` (`p1-01`) | pass |
+| Chat: Back → overlay | 390 | nothing | nothing (`p1-02`); the overlay reloads itself ~2 s after Back (Session 6 trap), which wipes the module store — its own GET re-fetched the row | pass |
+| Chat: Back → Discover | 390 | a page LATER, ≈ +0.5 s after that landing | "It begins" 2 ms after the Discover commit (1.94 s after the Back tap; the commit itself is the dev RSC round trip), gone at +3.19 s; nothing else for 14.5 s on that pathname (decision 3) (`p1-04`) | pass |
+| Publish: library ⋯ → Publish… → confirm | 390 | rode the next navigation | GET starts at the POST's resolve; modal gone 177 ms later; toast when the GET returned — 6.2 s on a dev server mid-compile (`p2-03`) | pass (latency = dev GET) |
+| Publish, warm server | 1280 | — | modal gone +8 ms after the GET started; "Now showing" +1.73 s after the modal closed (= the GET's own 1.74 s); card 448–832 × 808–878 covers no ⋯ menu or link (two tag chips sit under it) (`p2-04`) | pass |
+| Publish an UPDATE | 1280 | — | refused 409 ("already public at v1 — edit the character first"); no `/api/moments` fired. A SUCCESSFUL update's no-GET path is covered by the unit test only | pass (partial, see below) |
+| Cast: writing → ready | 390 | next navigation | fake builds land in ~1 s, before the cast page mounts, so the flip was reproduced client-side (`?watch=1` patched to writing, released on a forced poll): flip → GET 0 ms → "Brought to life" +28 ms, gone +3.2 s; two further polls added nothing (`p3-01`, `p3-02`) | pass |
+| Cast: card vs Ready actions | 390 | — | card 16–374 × 694–764; Start chat (876–928) and Edit/Publish (936–972) are below the fold, not covered; it does sit on the bottom of the first card's portrait tile | pass; owner note |
+| Studio: session → render → Back | 390 | +0.24 s | "Picture this" +0.164 s after Back (`p4-03`) | unchanged |
+| Geometry: card bottom vs tab bar | 360 / 390 / 430 | 12 px (S6) | 720 vs 732 · 764 vs 776 · 852 vs 864 — 12 px each, read ≥ 1 s after the show (mid-slide it reads 3 px INTO the bar); `scrollWidth === clientWidth` | pass |
+| Tap target, touch on | 360 / 430 | ≥ 44 | the whole card is the control: 328×90 / 384×70 | pass |
+| a11y | 360 / 430 | one announcement | `aria-live="polite"`, exactly one childList insertion per show | pass |
+| Soft keyboard: editor name field focused as the toast arrives | 360 | — | toast still shows (toasts ignore the input hold); card 630–720 vs the field 380–420 (scrolled to centre) — no overlap (`p5-05`). A real keyboard's viewport shrink is untested | pass (emulated) |
+
+**Suites:** `npm run typecheck` ✓, `npm run lint` ✓, `npm run test:guards` ✓
+(client-cleanup inside), `npm run test:moments` ✓ (56), `npm run
+test:achievements` ✓ (29), vitest over `src/components/moments src/lib/moments
+src/lib/hooks` + the publish-flow and cast suites ✓ (149; 13 new cases),
+`npm run test:db-residue` ✓.
+
+**Changed beyond decision 5.** (1) The seam's home (`lib/moments/refetch.ts`,
+above). (2) `isRepublish` joined the publish callback's deps. (3) The cast test
+file never cleared mocks between tests; the new describe clears
+`refetchMoments`. (4) `celebrations.md` §Adding one gained the client half.
+(5) The four code commits carry a `Co-Authored-By: Claude Sonnet 5.5` trailer
+(the committer agent's own attribution), not Fable 5.1.
+
+**Observed, not changed (owner / Session 8).** (a) A creator build on the fake
+ALSO unlocks `first_image` (the portrait batch delivers through
+`images/deliver.ts` with a session id), so a brand-new user's cast page shows
+"Picture this" and then "Brought to life" 4 s apart — is a portrait a
+"picture"? (b) The editor page (`/characters/[id]`) has no character-publish
+door of its own: the portrait strip's image publish nests the flow when the
+character is not public yet, and the library ⋯ menu is the door. The prompt's
+"editor → publish" was verified from the library. (c) At 390 the cast toast
+sits on the first Ready card's portrait tile (a tappable lightbox opener) for
+3.2 s; at 1280 the library toast sits on two cards' tag chips.
+
+**Could not test.** A real managed-model build (every build ran on the fake,
+~1 s to ready, so the natural writing → ready flip on the cast page was
+reproduced client-side, not observed). A SUCCESSFUL update publish in the
+browser (the H2 gate refuses an unchanged body; the unit test pins no GET on
+`nextSeq > 1`). The room's refetch queueing the toast in the STORE across the
+Back: on dev the `/c/` overlay reloads itself and the overlay's own GET
+re-fetched the row — the room GET's body (11/11) is the evidence that the store
+would have had it. Real iPhone Safari: the keyboard's real viewport over the
+toast and the editor field, `env(safe-area-inset-bottom)`, Reduce Motion.
 
 ---
 

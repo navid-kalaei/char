@@ -43,6 +43,9 @@ vi.mock("@/lib/api-client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api-client")>();
   return { ...actual, apiSend: (...args: unknown[]) => apiSend(...args) };
 });
+// The moments mount is not in this tree; assert the trigger, not the toast.
+vi.mock("@/lib/moments/refetch", () => ({ refetchMoments: vi.fn() }));
+import { refetchMoments } from "@/lib/moments/refetch";
 
 /** Every key the page subscribed to, and the config it passed — the polling
  *  contract (audit §3.11 / B11) is the config, so the mock keeps it. */
@@ -623,6 +626,36 @@ describe("navigation + ONE poller (audit §3.6, §3.11, B11)", () => {
     render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
     expect(screen.getByText(/couldn’t load maren voss/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /retry/i })).toBeInTheDocument();
+  });
+});
+
+describe("in-page achievement delivery (decision 5)", () => {
+  beforeEach(() => vi.mocked(refetchMoments).mockClear());
+  const cast = () => <CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />;
+  /** Edda's row once the poll says she landed — same memberRef, so the same card flips. */
+  const readyEdda = () => {
+    wireIdea([member({ memberRef: "mbr-edda", characterRef: "chr-edda", name: "Old Edda" })]);
+    wireMember("mbr-edda", detail("mbr-edda", { characterRef: "chr-edda", character: { ...detail("mbr-edda").character, name: "Old Edda" } }));
+  };
+
+  it("asks the moments mount to refetch ONCE when a card flips writing → ready — not on the next poll tick", () => {
+    wireWritingEdda();
+    const view = render(cast());
+    expect(refetchMoments).not.toHaveBeenCalled();
+    readyEdda();
+    view.rerender(cast());
+    expect(refetchMoments).toHaveBeenCalledOnce();
+    readyEdda(); // the poller's next read: still ready, nothing new
+    view.rerender(cast());
+    view.rerender(cast());
+    expect(refetchMoments).toHaveBeenCalledOnce();
+  });
+
+  it("never refetches for a card that mounted ready — a page load is not a flip", () => {
+    wireReadyMaren();
+    const view = render(cast());
+    view.rerender(cast());
+    expect(refetchMoments).not.toHaveBeenCalled();
   });
 });
 

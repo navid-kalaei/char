@@ -7,6 +7,7 @@ import { parseApiErrorBody } from "@/lib/api-client";
 import { recordEvent } from "@/lib/analytics/analytics-events-client";
 import { decodeLiveText, decodeError, decodeNotice, type TruncationNotice } from "@/lib/inference/protocol";
 import { chatMessagesApi } from "@/lib/api-urls";
+import { refetchMoments } from "@/lib/moments/refetch";
 import {
   type ChatError,
   type Message,
@@ -210,6 +211,14 @@ export function useMessageStreaming({
       setNotice(decodeNotice(acc));
       // Fold a freshly generated swipe into its message's alternatives.
       setMessages(settleSwipe);
+      // The first message's achievement (decision 5): ask the moments mount to
+      // re-read NOW — after the stream closed, never on send (the server's
+      // unlock is fire-and-forget beside the turn; it has had the whole
+      // generation to land). Not in the `finally`: a rolled-back send earned
+      // nothing. Only a fresh send can unlock anything — a swipe or continue
+      // would only spend a GET. The room is a focused route, so the toast is
+      // READY for the first calm page rather than shown here.
+      if (isFreshSend) refetchMoments();
       return true;
     } catch {
       // The raw error here is browser plumbing ("Failed to fetch") — say

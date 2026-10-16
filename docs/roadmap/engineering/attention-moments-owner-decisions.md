@@ -200,6 +200,14 @@ note: after a send, refetch when the reply stream COMPLETES, not on send — the
 server's `unlockAchievement` is fire-and-forget beside the turn and an early GET
 misses the row.
 
+**Shipped** `4c678674e` (Session 7, 2026-10-16) — the seam lives in
+`lib/moments/refetch.ts` (a `useSyncExternalStore` tick the mount's GET effect
+depends on); callers `6bc1cc471` (chat, after the stream closes, fresh sends
+only), `6e3079da8` (first publish only), `b1afce594` (cast, once per
+writing → ready flip). Measured: the room's post-stream GET carried the row
+11/11 on the fake provider (tightest 0.59 s after send), so no settle delay;
+Discover shows "It begins" 2 ms after it commits; cast flip → toast 28 ms.
+
 **Problem.** Three of four achievements unlock on a page the user stays on: the
 first message in the room, publish on the editor (`router.refresh()`, no pathname
 change), the first character on the cast page. Delivery rides the next

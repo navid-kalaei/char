@@ -42,6 +42,7 @@ import {
 } from "@/lib/app-urls";
 import { SETTINGS_API, ideaWatchApi } from "@/lib/api-urls";
 import { setActivity } from "@/lib/analytics/analytics-client";
+import { refetchMoments } from "@/lib/moments/refetch";
 import { cn, TOUCH_ZONE } from "@/lib/utils";
 import {
   CREATOR_BUILD_SECTIONS,
@@ -419,6 +420,15 @@ function CastMemberCard({
   // sheet was open mid-build) is "not landed yet" — the idea read stays truth.
   const detail = sheet.detail?.status === "ready" ? sheet.detail : undefined;
   const sheetHref = castMemberUrl(ideaRef, member.memberRef);
+
+  // "Brought to life" lands on THIS page (decision 5): once per writing → ready
+  // flip the ONE poller observes — never per poll tick, never for a card that
+  // mounted ready. The server's unlock rode the flip's own UPDATE, a poll ago.
+  const wasReady = useRef(ready);
+  useEffect(() => {
+    if (ready && !wasReady.current) refetchMoments();
+    wasReady.current = ready;
+  }, [ready]);
 
   // The idea read is the newness signal for a ready card's detail: a portrait
   // landing, a retry moving, an avatar pick made on the sheet in another tab.
