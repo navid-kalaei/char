@@ -37,6 +37,7 @@ import {
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { characterEditorUrl } from "@/lib/app-urls";
+import { refetchMoments } from "@/lib/moments/refetch";
 import { IrreversibilityModal } from "@/components/community/irreversibility-modal";
 import { AvatarGenerationModal } from "@/components/images/avatar-generation-modal";
 import { FadeInImage, InitialsArt } from "@/components/fade-in-image";
@@ -229,6 +230,11 @@ function Flow({
         }
       }
       router.refresh();
+      // "Now showing" lands on THIS page (decision 5): the first publish's
+      // achievement row is committed before the POST returned. An update can
+      // unlock nothing, so it spends no GET. The modal hold shelves the toast
+      // until the caller closes the flow in `onPublished`.
+      if (!isRepublish) refetchMoments();
       onPublished(res, image);
       return true;
     } catch (err) {
@@ -245,7 +251,7 @@ function Flow({
       }
       throw err;
     }
-  }, [character.ref, character.name, allowGen, router, onPublished, alsoPublishImage]);
+  }, [character.ref, character.name, allowGen, router, onPublished, alsoPublishImage, isRepublish]);
 
   /**
    * The admin curation waiver: publish through the admin door, which runs the

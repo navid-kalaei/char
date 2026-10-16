@@ -4,7 +4,7 @@
 // current catalog choice. The pinned behavior is the `nextSeq` branch in
 // `Flow`'s allowGen state — a regression here silently flips consent defaults.
 
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CharacterPublishFlow,
@@ -32,6 +32,8 @@ vi.mock("@/components/images/avatar-generation-modal", () => ({
     ) : null;
   },
 }));
+vi.mock("@/lib/moments/refetch", () => ({ refetchMoments: vi.fn() }));
+import { refetchMoments } from "@/lib/moments/refetch";
 const apiSend = vi.fn();
 vi.mock("@/lib/api-client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api-client")>();
@@ -156,5 +158,47 @@ describe("CharacterPublishFlow — a character with no portrait", () => {
     const { container } = flow({ character: bare });
     expect(container.ownerDocument.querySelector('img[src="null"], img:not([src])')).toBeNull();
     expect(screen.getByText("MI")).toBeInTheDocument();
+  });
+});
+
+// Decision 5 (in-page delivery): a FIRST publish asks the moments mount to
+// refetch so "Now showing" lands on this page; an update spends no GET and a
+// failed publish fires nothing.
+describe("CharacterPublishFlow — in-page achievement delivery", () => {
+  const PUBLISHED = { publicId: "pub1", url: "/c/pub1", seq: 1, name: "Mirelle" };
+
+  async function confirmPublish(label: RegExp) {
+    fireEvent.click(screen.getByRole("checkbox", { name: /i understand publishing is permanent/i }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: label }));
+    });
+  }
+
+  it("refetches exactly once after a successful FIRST publish, before the caller is told", async () => {
+    apiSend.mockResolvedValueOnce(PUBLISHED);
+    const onPublished = vi.fn();
+    flow({ nextSeq: 1, onPublished });
+    await confirmPublish(/^publish character$/i);
+    expect(apiSend).toHaveBeenCalledOnce();
+    expect(refetchMoments).toHaveBeenCalledOnce();
+    expect(onPublished).toHaveBeenCalledWith(PUBLISHED, undefined);
+  });
+
+  it("an update (version N) publishes without a refetch", async () => {
+    apiSend.mockResolvedValueOnce({ ...PUBLISHED, seq: 2 });
+    const onPublished = vi.fn();
+    flow({ nextSeq: 2, onPublished });
+    await confirmPublish(/^publish v2$/i);
+    expect(onPublished).toHaveBeenCalledOnce();
+    expect(refetchMoments).not.toHaveBeenCalled();
+  });
+
+  it("a refused publish fires nothing", async () => {
+    apiSend.mockRejectedValueOnce(new Error("nope"));
+    const onPublished = vi.fn();
+    flow({ nextSeq: 1, onPublished });
+    await confirmPublish(/^publish character$/i);
+    expect(onPublished).not.toHaveBeenCalled();
+    expect(refetchMoments).not.toHaveBeenCalled();
   });
 });
