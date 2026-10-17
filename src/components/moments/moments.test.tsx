@@ -9,7 +9,7 @@ vi.mock("next/navigation", () => ({ usePathname: () => "/chats" }));
 // The paper reaches for canvas-confetti; the mount only needs the constants.
 vi.mock("@/components/celebrations/celebrate", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/components/celebrations/celebrate")>();
-  return { ...actual, celebrate: vi.fn(), resetCelebrations: vi.fn() };
+  return { ...actual, celebrate: vi.fn(), preloadCelebrations: vi.fn(), resetCelebrations: vi.fn() };
 });
 const apiGet = vi.fn();
 const apiSend = vi.fn().mockResolvedValue({});

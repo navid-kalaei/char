@@ -100,11 +100,27 @@ function runPreset(shoot: CreateTypes, name: CelebrationName): void {
   }
 }
 
+/** Don't even download the library for a viewer who asked for less motion. */
+function paperAllowed(): boolean {
+  return typeof window !== "undefined" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/**
+ * Start the library download ahead of a celebration that is known to be
+ * coming (the welcome waits on its credit read before the card shows), so the
+ * paper falls WITH the card instead of a chunk load later — 1.3–2.6 s later on
+ * a cold dev server (Session 8). Idempotent; a failure just means no paper.
+ */
+export function preloadCelebrations(): void {
+  if (!paperAllowed()) return;
+  loadFire().catch(() => {
+    firePromise = null;
+  });
+}
+
 /** Throw a preset. Fire-and-forget: a failed chunk load just means no paper. */
 export function celebrate(name: CelebrationName): void {
-  if (typeof window === "undefined") return;
-  // Don't even download the library for a viewer who asked for less motion.
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (!paperAllowed()) return;
   // Always async, even once loaded: a dev StrictMode unmount/remount runs
   // resetCelebrations() between the trigger and the shot without cancelling it.
   loadFire().then(
