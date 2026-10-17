@@ -10,7 +10,7 @@ import { ACHIEVEMENTS } from "@/lib/achievements/keys";
 import { MomentsResponseSchema, type MomentKey } from "@/lib/moments/keys";
 import { useMomentsRefetchTick } from "@/lib/moments/refetch";
 import { setMomentsSignedIn } from "@/lib/moments/stamp";
-import { ACHIEVEMENT_TOAST_MS, celebrate, resetCelebrations, WELCOME_TOAST_MS } from "@/components/celebrations/celebrate";
+import { ACHIEVEMENT_TOAST_MS, celebrate, preloadCelebrations, resetCelebrations, WELCOME_TOAST_MS } from "@/components/celebrations/celebrate";
 import { WELCOME_GRANT_WAIT_MS, welcomeCreditNote } from "@/components/celebrations/welcome-credit";
 import { requestDiscordAsk } from "./discord-ask";
 import { MomentsHost } from "./moments-host";
@@ -73,6 +73,7 @@ export function Moments({ handle, variant }: { handle: string | null; variant: "
     url.searchParams.delete(WELCOME_PARAM);
     window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
     if (!handle) return;
+    preloadCelebrations(); // the card waits on the credit read; the paper's chunk loads meanwhile
     const links = [
       { href: "/", label: "Discover characters" },
       { href: IDEA_NEW_PATH, label: "Create your own" },

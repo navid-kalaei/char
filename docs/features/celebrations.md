@@ -61,8 +61,10 @@ achievement toasts and a Discord modal each decided alone and stacked.
   (input / textarea / contenteditable) has focus — the soft keyboard is up —
   and for `ASK_SETTLE_MS` = 1500 ms after a calm pathname is reached; and an
   **ask holds until the NEXT pathname once a toast has shown on the current
-  one** (`toastShownHere`, set when a toast takes the slot, cleared in
-  `setPathname` — decision 3, 2026-10-15: after the first message the user
+  one** (`toastShownHere`, set when a toast takes the slot, reset in `setPathname`
+  — and set again there when a toast is still on screen, since it is now
+  showing on the new pathname too: tapping a tab during "It begins" let the
+  ask follow it 0.6 s later, Session 8 — decision 3, 2026-10-15: after the first message the user
   got "It begins" and the Discord card inside five seconds, over the Discover
   card they were about to tap; a toast shelved by a modal and returning does
   not set it twice). Toasts ignore the three ask rules. Nothing shows while a **modal layer** is open

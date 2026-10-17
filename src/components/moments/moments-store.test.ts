@@ -175,10 +175,27 @@ describe("the attention slot", () => {
     setModalOpen(true);
     setModalOpen(false);
     expect(current()).toBe("t");
+    vi.advanceTimersByTime(5000 + MOMENT_GAP_MS);
     setPathname("/chats");
     showMoment(ask());
-    vi.advanceTimersByTime(5000 + MOMENT_GAP_MS + ASK_SETTLE_MS);
-    expect(current()).toBe("ask"); // the toast's second take on the new page is not a "toast showed here"
+    vi.advanceTimersByTime(ASK_SETTLE_MS);
+    expect(current()).toBe("ask"); // the toast's second take was on "/", not here
+  });
+
+  // Regression: ISSUE-002 — a toast carried onto the next page left the ask free to follow it there
+  // Found by /qa on 2026-10-16 (Session 8): "It begins" → tap Chats → the ask 0.6 s after it left
+  it("a toast still showing when the pathname changes holds the ask on the NEW pathname too (decision 3)", () => {
+    calmAndSettled("/");
+    showMoment(toast("achievement:first_message", "achievement", 3200));
+    vi.advanceTimersByTime(800);
+    setPathname("/chats"); // a calm page: the toast keeps running here
+    showMoment(ask());
+    expect(current()).toBe("achievement:first_message");
+    vi.advanceTimersByTime(2400 + MOMENT_GAP_MS + ASK_SETTLE_MS * 10);
+    expect(current()).toBeNull(); // the toast showed on /chats as well
+    setPathname("/characters");
+    vi.advanceTimersByTime(ASK_SETTLE_MS);
+    expect(current()).toBe("ask");
   });
 
   it("an ask on a toast-free pathname still shows after the settle (the hold is not a never)", () => {

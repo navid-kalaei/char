@@ -19,7 +19,8 @@ const shoot = Object.assign(
   vi.fn((_opts: { particleCount?: number }) => Promise.resolve(null)),
   { reset: () => undefined },
 );
-vi.mock("canvas-confetti", () => ({ default: { create: () => shoot } }));
+const create = vi.fn(() => shoot);
+vi.mock("canvas-confetti", () => ({ default: { create } }));
 
 // ── Drift guard: the celebration numbers + the ONE door to canvas-confetti ───
 // The numbers are the owner-approved look (reference demo, celebrations doc);
@@ -67,6 +68,39 @@ describe("the welcome picks its tier by viewport", () => {
   it("fires the phone pair below `sm`", async () => {
     stubMatchMedia(true);
     expect(await welcomeCannons()).toEqual([WELCOME_PER_CANNON_PHONE, WELCOME_PER_CANNON_PHONE]);
+  });
+});
+
+// Regression: ISSUE-001 — the welcome's paper waited for the chunk to download AFTER the card showed
+// Found by /qa on 2026-10-16 (Session 8): 1.3–2.6 s behind the card on a cold dev server
+describe("preloadCelebrations", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+    create.mockClear();
+  });
+
+  it("downloads the library before the celebration fires, once", async () => {
+    vi.resetModules();
+    stubMatchMedia(false);
+    const fresh = await import("./celebrate");
+    fresh.preloadCelebrations();
+    await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    fresh.preloadCelebrations();
+    fresh.celebrate("achievement");
+    await vi.waitFor(() => expect(shoot).toHaveBeenCalled());
+    expect(create).toHaveBeenCalledTimes(1);
+    fresh.resetCelebrations();
+  });
+
+  it("downloads nothing for a viewer who asked for less motion", async () => {
+    vi.resetModules();
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduce") }) as MediaQueryList);
+    const fresh = await import("./celebrate");
+    const before = create.mock.calls.length;
+    fresh.preloadCelebrations();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(create.mock.calls.length).toBe(before);
   });
 });
 

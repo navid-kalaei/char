@@ -84,7 +84,7 @@ let consentOpen = false;
 let modalOpen = false;
 let inputFocused = false;
 let settled = false;
-/** A toast took the slot on the current pathname: an ask waits for the next one. */
+/** A toast took the slot on, or was carried onto, the current pathname: an ask waits for the next one. */
 let toastShownHere = false;
 let inGap = false;
 let dismissTimer: ReturnType<typeof setTimeout> | undefined;
@@ -190,7 +190,9 @@ export function setPathname(next: string | null): void {
   const focused = isFocusedRoute(next);
   if (current && (current.moment.kind === "ask" || focused)) dismissMoment("navigation");
   settled = false;
-  toastShownHere = false;
+  // A toast still on screen is showing on THIS pathname too: tapping a tab
+  // during "It begins" let the ask take the slot 0.6 s after it left (Session 8).
+  toastShownHere = current?.moment.kind === "toast";
   clearTimeout(settleTimer);
   settleTimer = undefined;
   if (!focused) {

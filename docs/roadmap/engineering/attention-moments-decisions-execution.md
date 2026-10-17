@@ -33,7 +33,7 @@ into `main`, push `main` (gh account `navid-kalaei`); `typecheck`, `lint`,
 |---|---------|-----------|-------|--------|------|--------|
 | 6 | Slot rules + welcome knobs: ask hold-after-toast, ask timer, welcome body/9 s, phone paper | 3, 4, 1, 2 | Fable 5.1 | high | /feature | ✅ |
 | 7 | In-page unlock delivery: `refetchMoments()` after send, publish, cast-ready | 5 | Fable 5.1 | high | plan mode → /feature | ✅ |
-| 8 | Independent visual verification of 6 + 7 on phone viewports + fixes | all | Opus 5.5 | high | /qa | ⬜ |
+| 8 | Independent visual verification of 6 + 7 on phone viewports + fixes | all | Opus 5.5 | high | /qa | ✅ |
 
 Legend: ⬜ not started · 🔄 in progress · ✅ DONE.
 
@@ -452,7 +452,7 @@ toast and the editor field, `env(safe-area-inset-bottom)`, Reduce Motion.
 
 ---
 
-## Session 8 — Independent visual verification of 6 + 7 — ⬜
+## Session 8 — Independent visual verification of 6 + 7 — ✅
 
 **Model:** Opus 5.5 (a different model from the one that built it) ·
 **Effort:** high · **Mode:** /qa ·
@@ -585,4 +585,132 @@ Motion; a managed-model build; the live Discord guild). No "perfect".
 
 ### Session 8 leftovers
 
-*(the agent writes here)*
+**Branch** `fix/moments-decisions-verify` → main, 2026-10-16. **Commits:** ISSUE-002
+`5ba0f2a87` (store), ISSUE-001 `7398939d7` (paper preload), docs (this file; `celebrations.md` rides with
+`5ba0f2a87`). **Server:** own `next dev` on :3031 (`NEXT_DIST_DIR=.next-s8`,
+`CHAR_FAKE_INFERENCE=1`, `CHAR_FAKE_IMAGE=1`, `CHAR_IMAGE_SCREEN=off`, Turnstile
+blank), removed after. **Driver:** Aside is not installed; gstack's headless
+browser for exploration, the repo Playwright (`scripts/.s8tmp/*.cjs`, deleted
+after) for every timed, touch, reduced-motion and network check. Pre-browser
+expectations were written from the code first
+(`.gstack/qa-reports/run-*/expectations.md`). 22 brand-new accounts (`s8*@local.dev`)
+through the real sign-up → minted verify link → onboarding path; the welcome
+runs also went through the real handle step. Wiped afterwards through
+`wipeTestFootprint` (+ the two publications), `test:db-residue` clean.
+Screenshots: `.gstack/design-reports/screenshots/moments-s8/` (same
+`p<persona>-<nn>-<scene>-<width>` names as Session 5). Every phone judgment was
+made with the `pointer: coarse` rules copied out of their media query (49 rules).
+
+**Results.** Expected values are the pre-browser notes.
+
+| Decision | Viewport | Expected | Measured | Result | Changed / recommend |
+|---|---|---|---|---|---|
+| 1 · welcome = title + note + links | 390 | no body line, ≈ 144 px | no body span; 144 px (`p1-05-landing-card-390`) vs 184 in S5 | pass | — |
+| 1 | 360, 20-char handle | ≈ 168 px, wraps | 168 px, three-line title, nothing clipped (`p1-24-welcome-card-360`) | pass | owner: "Hey" sits alone on line 1 |
+| 1 | 430 / 1280 | 144 px | 144 / 144 | pass | — |
+| 1 · 9 s | 390 / 360 / 430 / 1280 / reduced | 9 s ± 0.5 | 9.003 / 9.005 / 9.002 / 9.003 / 9.009 s; frames 0 / 1.5 / 8.5 present, 9.5 gone | pass | — |
+| 1 · first Discover card | 390 | name + pill visible | pill 577–605, name 579–603, card top 620 | pass | — |
+| 1 · first Discover card | 360 | name + pill visible | card top 576 (short handle) / 552 (20 chars) vs pill 555–583: bottom 7 px of the name row and pill under the card; the whole row with a long handle | **owner** | see Owner findings 1 |
+| 2 · phone paper | 360 vs `p1-24` | thinner, title legible | visibly thinner, every line legible (`p1-24-welcome-1s5-360`) | pass | — |
+| 2 · paper falls WITH the card | 360 / 390 / 430 / 1280 | canvas at show | **canvas 1.3–2.6 s AFTER the card** — the library chunk only started downloading in `onShow` (`p1-25-welcome-1s5-430`: card, no paper) | **fail → fixed** | ISSUE-001: `preloadCelebrations()` from the welcome trigger; after: chunk starts 68–272 ms before the show, canvas up −41 / −30 ms at 430 / 1280 (`p4-01-landing-after-1s5-1280`, `p1-25-welcome-after-1s5-430`); 360 still 0.9 s late on the cold dev chunk server |
+| 2 · desktop | 1280 vs `p4-01` | unchanged | same density by eye; 90 / 900 ms pinned | pass | — |
+| 2 · resize 1280 → 390 | — | no break, no re-fire | card re-docks 658–764 above the bar at 776, no h-scroll, phone-tier query read once in total (`pw-D-resized-1280-to-390`) | pass | — |
+| 2 · reduced motion | 390 | no paper, no slide, card | no canvas ever, `animationName: none`, 9.009 s (`pw-B-reduced-motion-390`) | pass | — |
+| 5 · send in the room | 390 / 1280 | 1 GET after stream close, none on send | 1 GET 6 ms / 0 ms after the POST finished; none on send; slot empty | pass | — |
+| 5 · Back → overlay | 390 / 1280 | nothing | nothing (`p1-11-after-back-overlay-390`) — but the overlay does a FULL document reload ~0.3 s after landing | pass | engineering finding E1 |
+| 5 · Back → Discover | 390 / 1280 | "It begins" ≤ 1 s, 3.2 s ± 0.3 | 385–495 ms / 364 ms after landing; 3.195–3.197 s (`p1-14-discover-itbegins-*`) | pass | delivered by Discover's own GET, not the refetch (E1 wiped the store) |
+| 3 · nothing after on this pathname | 390 / 1280 | 15 s silent | silent 15.5 s (`p1-15-discover-noask-10s-*`) | pass | — |
+| 3 · toast carried onto the next page | 390 | ask waits for the next pathname | **ask took the slot on `/chats` 0.6 s after "It begins" left** (tap Chats 0.8 s into the toast) | **fail → fixed** | ISSUE-002: a toast still showing at `setPathname` sets `toastShownHere` for the new pathname; after: slot silent on `/chats` (`p8-toast-carry-noask-390-after`) |
+| 3 · ask on the next pathname | 390 / 1280 | 1.5 s ± 0.5 | 1.529 / 1.518 s (`p1-15-chats-ask-*`) | pass | — |
+| 4 · 20 s untouched | 390 / 1280 | 20 ± 1 s | 20.006 / 20.004 s | pass | — |
+| 4 · SQL after a timer | — | 1 / NULL / NULL | `shown_count 1, dismissed_at NULL, clicked_at NULL` | pass | — |
+| 4 · hover pause | 1280 | no fire while moving; full 20 s after leave | still up 24.1 s under a moving pointer; gone 20.011 s after leaving | pass | — |
+| 4 · focus pause | 1280 | same | up 22 s with Join focused; gone 20.026 s after blur | pass | — |
+| 4 · keyboard | 1280 | Tab primary → secondary; Enter No thanks; Escape no-op | Join → No thanks (Shift+Tab back); Escape left it up; Enter on No thanks → gone, `dismissed_at` set | pass | — |
+| 4 · Escape vs a real dialog | 390 | sheet closes, ask returns once | More sheet shelved the ask; Escape closed the sheet; ask back; `shown_count` 1 (`p1-16-more-sheet-ask-shelved-390`) | pass | — |
+| 4 · re-show + max two | 390 | aged 8 d → once more → silence | re-shown (`shown_count` 2); aged again → nothing on `/characters` | pass | — |
+| 4 · No thanks is final | 390 | silent across reload, navigation, new session | 0 asks after reload + nav; 0 in a freshly signed-in session | pass | — |
+| 5 · publish | 390 | toast ≤ 1 s on the page, not over publish controls | GET 14 ms after the POST; "Now showing" 225 ms after the sheet closed; covers two library cards' lower halves, no publish control (`p5-publish-nowshowing-390`) | pass | — |
+| 5 · publish | 1280 | same | 104 ms after close; over three cards' captions (`p5-publish-nowshowing-1280`) | pass | — |
+| 5 · update | 390 | no GET | refused 409 (unchanged body, `p5-update-refused-409-390`); no GET after the POST | pass (refused path) | successful update: unit test only |
+| 5 · cast | 390 | toast within a poll, once in 30 s, clear of Ready actions | natural flip on the fake (no patching): the 9.26 s poll saw 4 ready → ONE GET (4 flips batch into one tick) → "Picture this" +0.4 s, "Brought to life" +4.2 s; nothing in the next 30 s; **card 694–764 covered "Start chat with Ilya" 720–772** (`p6-cast-brought-390`) | pass / **owner** | see Owner findings 4 |
+| 7 · studio | 390 | ≤ 0.5 s | 74 / 75 ms warm (518 ms once while the dev server was loaded) (`p1-23-studio-back-picture-390`) | pass | — |
+| 8 · ask + focused field | 360, touch | nothing until blur | 9 s held with the `/chats` search focused (GET delayed 4 s); shown 7 ms after blur | pass | — |
+| 8 · toast + focused editor name | 360, touch | toast shows; does it cover the field? | shows; card 630–720 vs field 380–420 — no overlap in emulation (`p8-editor-name-focused-toast-360`) | pass (emulated) | real keyboard untested |
+| Geometry | 360 / 390 / 430 | clears bar + inset, no h-scroll | every card bottom 12 px above the bar (720/732, 764/776, 852/864), `--tab-bar-clearance` = `calc(68px + 0px)`; `scrollWidth === clientWidth` everywhere | pass | safe-area reads 0 in emulation |
+| Targets | 360 / 430 | ≥ 44 × 44 | ask 114×44 + 99×44 on one row; welcome link 108×24 + halo = 116×44; ✕ 32 + halo = 44×44; toast = whole card 358×70–90 | pass | — |
+| CLS | 390 / 360 / 430 / 1280 | 0 from the card | no layout-shift entry after the card mounted or left (one 0.009–0.031 shift is the onboarding form BEFORE landing) | pass | — |
+| Contrast | all cards | ≥ 4.5 | title 14.87, body 6.83, No thanks 14.87, Join (white on blurple) 4.61, welcome link 4.92, ✕ 6.83 | pass | Join is 0.11 over the line |
+| Consistency | three cards | one radius/shadow/weight, blurple only on primary, icon size | one `CARD` class (16 px radius, same shadow), titles 16 px / 600, icon tile 44 px with a 24 px glyph, blurple only on "Join Discord" | pass | — |
+| a11y | 390 | one announcement; Tab only while up | one node insertion, zero text mutations over 9 s; controls reachable only while mounted, 0 left after | pass | — |
+
+**One honest line per decision.**
+1 — Yes on a phone: one line shorter and gone at 9 s; at 360 it still clips the bottom of the first card's name row and pill.
+2 — Yes, and now the paper actually arrives with the card instead of a chunk-load later (the fix); 360 is visibly calmer than Session 5.
+3 — Yes after ISSUE-002: before it, a tab tap during "It begins" brought the ask 0.6 s after the toast on the next page.
+4 — Yes: 20.0 s, unanswered, paused by hover/focus at 1280; on a phone nothing pauses it (no hover), which is fine at 20 s.
+5 — Yes for chat, publish, cast, studio; in the chat path the toast reaches Discover through Discover's own GET because the overlay reloads (E1), still within 0.5 s.
+
+**Fixed (both re-verified in the browser and pinned by a red→green test).**
+- ISSUE-001 (decision 2) — `celebrate.ts` `preloadCelebrations()` + one call in the
+  welcome trigger (`moments.tsx`); `celebrate.test.ts` "preloadCelebrations".
+- ISSUE-002 (decision 3) — `moments-store.ts` `setPathname`:
+  `toastShownHere = current?.moment.kind === "toast"`; `moments-store.test.ts`
+  "a toast still showing when the pathname changes…". The Session 6 test that
+  asserted the opposite was reworded to its real intent (a modal re-show on the
+  OLD pathname does not extend the hold). `celebrations.md` §Hold rules.
+
+**Owner findings (current value → what I saw → recommendation).**
+
+| # | Where | Current | Seen | Recommend |
+|---|---|---|---|---|
+| 1 | Welcome over the first Discover card, 360 | card docks above the bar, 144 px (168 with a long handle), 9 s | covers the bottom 7 px of the name and chat pill (short handle) or the whole row (20 chars) for 9 s; the image half stays tappable | Accept. Removing it needs a top dock or a shorter card, both bigger than the gain. |
+| 2 | Welcome hierarchy without the body line | note `text-xs text-primary`, link `text-sm text-primary` | title → note → link still reads as one idea, but the note is the same blue as the link right under it and reads as a second link (`p1-05-landing-card-390`) | Make the note `text-muted-foreground` (or the success tone) so blue means "tap me". Copy unchanged. |
+| 3 | Welcome title with a 20-char handle, 360 | `Hey @handle — your fantasy starts here` | "Hey" alone on line 1 (`p1-24-welcome-card-360`) | Copy call: e.g. "Your fantasy starts here, @handle". Low priority. |
+| 4 | Cast page on a first build | `first_image` unlocks from the portrait batch, then `first_character` | "Picture this" then "Brought to life" 4 s apart (≈ 7 s of toasts), and at the scroll the page landed on the card sat on "Start chat with Ilya" — a tap there dismisses the toast, not the chat | Decide whether a build portrait is a "picture" (Session 7's question). Dropping `first_image` for portraits halves the time; the overlap itself is scroll-dependent (Session 7 saw it below the fold). |
+| 5 | Ask on a phone | hover/focus pause | a touch never pauses it; 20 s, tap-to-dismiss | Accept (Session 6's finding stands). |
+
+**Engineering findings (not moments code, not fixed).**
+- **E1 — Back from a room to the `/c/` overlay is a full page load after a send.** Repro
+  (390 and 1280, dev): Discover → card → Start chat → send one message → Back. Two
+  `?_rsc` fetches go out, then a document request for `/c/<id>/<slug>` 0.3 s later.
+  Without a send it soft-navigates. The room's post-stream `router.refresh()` is the
+  difference. Cost: a full page load on Back after any chat, client state wiped
+  (the moment store: the refetched "It begins" is redelivered by the next GET, so
+  moments still pass). Needs its own investigation (Next 16.2.9 intercepting route +
+  `router.refresh()` + popstate); untested on a production build.
+- **E2 — the dev Postgres restarts itself under load.** The healthcheck's `pg_isready`
+  becomes an orphan of PID 1 (postgres); when it times out and exits 2, the
+  postmaster treats it as a crashed backend and restarts everything ("untracked
+  child process … exited with exit code 2"). Twice in this session (≈ 2.5 min
+  recovery) while another `next dev` sat at ~370 % CPU. Recommend `init: true` on
+  the `postgres` service in the dev compose file so tini reaps it.
+- **E3 — `CHAR_FAKE_EMAIL_LOG` is a file path**, not a flag: `=1` wrote a file named
+  `1` into the repo root (removed). The memory note says the same.
+
+**Session 6 / 7 leftovers, re-checked.**
+- S6 owner finding (360 welcome over the first card) — still listed (Owner finding 1).
+- S6 `test:visual` drift — still listed. Re-run here on a Mac: 691 failed, 46 passed, 8 skipped (1.3 h). The diffs are renderer drift (median ratio 0.02, page heights a few px off from font metrics) plus fixture-state drift on `rich characters`/`characters-az` (list 1847 → 1669 px on laptop), `rich idea-cast` and `admin-moderation-item`. None touches the slot (neither fix changes layout). Baselines are x86, so nothing was regenerated. Also: the `achievements` (empty + rich) and `start-images-guest` rows have NO committed baseline, so Playwright wrote 15 Mac PNGs; they were deleted, not committed. They need an x86 `--update-snapshots` run.
+- S6 could-not-test (real iPhone) — still listed (below).
+- S6 hover pause on touch — still listed (Owner finding 5).
+- S7 (a) portrait unlocks `first_image` — still listed (Owner finding 4).
+- S7 (b) no publish door on the editor — still listed: verified from the library ⋯ menu again; a product call.
+- S7 (c) toasts over tappable things — cast now measured over the Ready card's Start chat (Owner finding 4); library publish over captions only.
+- S7 could-not-test "the room's refetch queueing the toast across the Back" — explained, not fixed: E1 (the overlay reload) wipes the store.
+- S7 could-not-test managed-model build / successful update publish — still listed (below).
+
+**Suites.** `npm run typecheck` ✓, `npm run lint` ✓, `npm run test:guards` ✓
+(19 + 194 + 59 + 4 + 5 + 106), `npm run test:moments` ✓ (56), `npm run
+test:achievements` ✓ (29), `npm run test:2fa` ✓ (47), `npx vitest run
+src/components/moments src/components/celebrations src/lib/moments src/lib/hooks`
+✓ (164), `npm run test:db-residue` ✓, `npm run test:visual` ✗ on a Mac (691 diffs, triaged above; not regenerated)
+
+**Could not test.** Real iPhone Safari: `env(safe-area-inset-bottom)` with the URL
+bar collapsed and expanded (emulation reads 0), the soft keyboard's real geometry
+over the card and the editor field, device Reduce Motion. The paper chunk under a
+production build (the fix makes it load during the credit read; how far ahead on
+a phone network is unmeasured). A managed-model build (the fake builds in ~10 s;
+the natural flip was observed, not a real model's timing). A successful update
+publish (unchanged body → 409; unit test pins no GET). The live Discord guild
+(membership lookup off; the ask's join path was not clicked — it opens the
+invite). E1 on a production build.
