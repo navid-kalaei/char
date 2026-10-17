@@ -30,7 +30,10 @@ async function getPipeline(): Promise<FeatureExtractor> {
       // The assertion looks redundant but is load-bearing: without it tsc gives up
       // on transformers' pipeline() overload union with TS2590 ("union type too
       // complex to represent").
-      return (await pipeline("feature-extraction", EMBED_MODEL)) as unknown as FeatureExtractor;
+      // fp32 is what the stored vectors were computed with; a quantized dtype would
+      // silently shift every new embedding away from them. Explicit also silences
+      // transformers' "dtype not specified" boot log.
+      return (await pipeline("feature-extraction", EMBED_MODEL, { dtype: "fp32" })) as unknown as FeatureExtractor;
     })().catch((err: unknown) => {
       // Never cache a failure: a one-off import/download error (network blip, an
       // OOM during model load under host memory pressure) would otherwise make
