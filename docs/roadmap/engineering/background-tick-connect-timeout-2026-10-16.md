@@ -124,6 +124,29 @@ skips, re-acquire after release).
 
 ---
 
+## Root cause 3 — a CHECKED-OUT client's dead socket is an uncaught exception (code bug, found 10:49)
+
+The dev server died again at 10:49 PDT (`node-2026-10-16-104930.ips`, the same
+`process.exit → abort` chain) with the pool-level `pool.on("error")` already
+committed and live. The tick errors preceded it by ~40 s; Postgres logged only
+`unexpected EOF on client connection with an open transaction` — the app
+leaving, not the DB failing. No crash-restart, no advisory lock held.
+
+Mechanism, reproduced against the dev DB (`pg_terminate_backend` on a held
+client): pg-pool's idle listener covers a client only while it sits in the
+pool — `_acquireClient` removes it and attaches nothing. pg's `Client` emits
+`'error'` on every socket death (`_handleErrorEvent`, even with an active
+query, which is rejected first). A client held across a sweep (`withFleetLock`
+holds one for the whole `fn`; `db.transaction` holds one per tx) therefore has
+`listenerCount('error') === 0`, the emit is an `uncaughtException`, and
+Sentry's fatal handler exits the process. **The lock is involved only in that
+it is the longest-held client.**
+
+**Fix:** `pool.on("connect", client => client.on("error", log))` in
+`createPool()` — `'connect'` fires once per new physical client, so the
+listener lives for the client's life. Guard: `db.test.ts` (emits `'connect'`
+with a bare `EventEmitter`, asserts one listener and no throw).
+
 ## Same-class sweep (latched one-shot failures)
 
 Checked every busy flag, memoised in-flight promise, pool checkout and slot
@@ -145,7 +168,8 @@ latches a failed chunk load for the page session (client-only, cosmetic).
 
 ## Checklist
 
-- [ ] Commit `pool.on("error")` in `src/lib/auth/db.ts` (+ `db.test.ts`), restart dev server
+- [x] Commit `pool.on("error")` in `src/lib/auth/db.ts` (+ `db.test.ts`), restart dev server
+- [ ] Commit `pool.on("connect")` client listener (root cause 3), restart dev server
 - [x] Move `connect()` inside `try` in the five loops above (→ `withFleetLock`)
 - [x] Guard test: a tick whose `connect()` rejects must log and leave `running === false`
 - [ ] `npm run langfuse:down` when not testing Langfuse

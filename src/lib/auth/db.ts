@@ -35,6 +35,20 @@ function createPool(): Pool {
     console.error("[pg] idle client error (pool recovers on next checkout):", err);
     void import("@/lib/report-error").then(({ reportError }) => reportError("pg-pool", err));
   });
+  // A CHECKED-OUT client has NO error listener at all: pg-pool removes its idle
+  // listener on acquire and attaches nothing in its place, and pg's Client
+  // `emit('error')`s on every socket death — even mid-query (the query rejects
+  // AND the client emits). So a long-held client (withFleetLock, db.transaction)
+  // whose socket dies during a port-forward stall is an uncaughtException →
+  // Sentry's fatal handler → process.exit. That is the 2026-10-16 10:49 crash,
+  // with the pool-level listener above already in place. 'connect' fires once
+  // per NEW physical client, so this listener lives for the client's life and
+  // covers both states; pg-pool still evicts the client on release.
+  pool.on("connect", (client) => {
+    client.on("error", (err) => {
+      console.error("[pg] client error (query already rejected; client evicted on release):", err);
+    });
+  });
   return pool;
 }
 
