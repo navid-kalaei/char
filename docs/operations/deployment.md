@@ -77,8 +77,9 @@ git pull
 #   6/8 build (image tagged char-app:<env>-<git-sha>) + migrate (one-shot service; failure
 #       stops the app from ever starting — the OLD container keeps serving, see
 #       "Migration safety" below) + start; then the decrypted catalogs are synced
-#       into char-data and the char catalog is FORCE-re-imported into Postgres
-#       (git is its source of truth — /admin/models edits are overwritten)
+#       into char-data and BOTH catalogs (char + image) are FORCE-re-imported
+#       into Postgres (git is their source of truth — /admin/models edits are
+#       overwritten)
 #   7/8 health gate
 #   8/8 RELEASE SMOKE (scripts/smoke-release.mjs against the origin: deployed SHA
 #       on /api/health, pages render, referenced static assets serve, unauth API → 401)
@@ -1446,8 +1447,10 @@ Setup:
      roster reaches a fresh host.
    - Put the **Novita API key** into the YAML's `credentials.novita` and push it
      with `npm run image-catalog:seed -- --force` (the doc encrypts it at rest;
-     after the first seed the DB is authoritative and YAML edits do nothing
-     without `--force`).
+     after the first seed the DB is authoritative and a local YAML edit does
+     nothing without `--force`). On staging/prod `deploy.sh` runs that `--force`
+     re-import from `data/image-models.<env>.enc.yaml` on every deploy (since
+     2026-10-17, same as the char catalog), so the enc file in git is the roster.
    - **Runpod rows (since 2026-09-01 — the live roster).** The seven
      `provider: runpod` rows render on our ComfyUI serverless endpoint
      (`docs/roadmap/engineering/runpod-image-generation.md`). They need

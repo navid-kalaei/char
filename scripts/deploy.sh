@@ -266,6 +266,16 @@ if [ -n "$CATALOG_PLAIN" ]; then
     -e CHAR_MODELS_CONFIG=/tmp/char-models.yaml -e CHAR_ENV="$ENV_NAME" \
     migrate npm run -s catalog:seed -- --force
 fi
+# Same rule for the IMAGE catalog (2026-10-17): before this, the image_catalog
+# doc was seeded once at boot and never again, so a roster edit in the enc file
+# silently never reached a running environment.
+if [ -n "$IMAGE_CATALOG_PLAIN" ]; then
+  echo "==> Re-importing image catalog into Postgres (git is the source of truth)"
+  $DC run --rm --no-deps -T --name "${PREFIX}-image-catalog-seed" \
+    -v "$IMAGE_CATALOG_PLAIN:/tmp/image-models.yaml:ro" \
+    -e CHAR_IMAGE_MODELS_CONFIG=/tmp/image-models.yaml -e CHAR_ENV="$ENV_NAME" \
+    migrate npm run -s image-catalog:seed -- --force
+fi
 
 echo "==> 7/8 Waiting for the app to report healthy"
 for i in $(seq 1 60); do
