@@ -147,7 +147,7 @@ JSON per render. Page it or select only what the caller needs.
 ## Recommended order
 
 1. Commit `pool.on("error")` (`src/lib/auth/db.ts`).
-2. `init: true` on the `postgres` service in `docker-compose.yml` and
+2. ✅ (2026-10-17) `init: true` on the `postgres` service in `docker-compose.yml` and
    `docker-compose.prod.yml`.
 3. Free host RAM: `npm run langfuse:down` when not needed; cap the dev heap.
 4. Avatar cap + backfill + immutable hash-addressed serving.

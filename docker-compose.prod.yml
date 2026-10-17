@@ -34,6 +34,10 @@ services:
     # pgvector image (Postgres 18 + the `vector` extension) for vector memory.
     # The app runs `CREATE EXTENSION IF NOT EXISTS vector` on first use.
     image: pgvector/pgvector:pg18
+    # tini as PID 1: an exec'd psql/pg_isready that exits 2 reparents to tini,
+    # not the postmaster, which would treat it as a crashed backend and restart.
+    # docs/roadmap/engineering/db-out-of-memory-root-causes-2026-10-15.md
+    init: true
     container_name: ${CHAR_CONTAINER_PREFIX:-char}-postgres
     restart: unless-stopped
     environment:
