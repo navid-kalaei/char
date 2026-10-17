@@ -157,7 +157,8 @@ function MomentText({ moment }: { moment: Moment }) {
       <span className="min-w-0 flex-1">
         <span className="block font-semibold">{moment.title}</span>
         {moment.body ? <span className="block text-sm text-muted-foreground">{moment.body}</span> : null}
-        {moment.note ? <span className="mt-1.5 block text-xs font-medium text-primary">{moment.note}</span> : null}
+        {/* Muted, not primary: blue on the welcome card means "tap me", and the note read as a second link (Session 8). */}
+        {moment.note ? <span className="mt-1.5 block text-xs font-medium text-muted-foreground">{moment.note}</span> : null}
         {moment.links ? (
           <span className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
             {moment.links.map((link) => (

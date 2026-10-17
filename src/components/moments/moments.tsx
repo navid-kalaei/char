@@ -91,7 +91,9 @@ export function Moments({ handle, variant }: { handle: string | null; variant: "
           // Title + credit note + links, no body (decision 1, 2026-10-15): the
           // title already makes the promise, and the card sits on the first
           // Discover card's name and chat pill for as long as it is up.
-          title: `Hey @${handle} — your fantasy starts here`,
+          // The handle trails: leading with "Hey @handle" left "Hey" alone on line 1
+          // at 360 with a long handle (Session 8).
+          title: `Your fantasy starts here, @${handle}`,
           icon: "🎉",
           note,
           links: links.length > 0 ? links : undefined,
