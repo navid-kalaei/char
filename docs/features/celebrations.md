@@ -237,9 +237,9 @@ pinned constant in the test.
 ## The signup welcome
 
 When onboarding finishes, the landing page throws `welcome` and shows, exactly
-once: "Hey @handle — your fantasy starts here" with two links — **Discover
+once: "Your fantasy starts here, @handle" with two links — **Discover
 characters** (`/`) and **Create your own** (`IDEA_NEW_PATH`) — and, only when
-it is true, the credit note "Free credit on the house to get you started. Use
+it is true, the credit note (muted, so blue stays the colour of the links) "Free credit on the house to get you started. Use
 it by <date>." No body line (decision 1, 2026-10-15: "Be whoever you want.
 Talk to whoever you want." said what the title says, and the card docks over
 the first Discover card's name and chat pill).
