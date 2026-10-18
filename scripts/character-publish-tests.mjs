@@ -34,6 +34,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { seedAvatarBlob } from "./lib/test-avatars.mjs";
 import { seedLineage, shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
 
 // 3190: below chat-fork's 3191 (3192 chat-publish, 3193 social, 3194 persona,
@@ -171,7 +172,7 @@ async function cleanup() {
       emailLike: `charpub-${RUN}%@local.dev`,
       cardIdLike: `charpub${RUN}%`,
       lineageIdLike: `charpub-${RUN}%`,
-      avatarHashLike: `${AVATAR_PREFIX}%`,
+      avatarHashPrefix: AVATAR_PREFIX,
     });
   } finally {
     await pool.end().catch(() => {});
@@ -231,11 +232,7 @@ async function seedCharacter(pool, uid, { tag, name, card = {}, avatar = null })
   const cardId = `charpub${RUN}${tag}`;
   const now = Date.now();
   if (avatar) {
-    await pool.query(
-      `INSERT INTO character_avatar (hash, bytes, created_at) VALUES ($1, $2, $3)
-         ON CONFLICT (hash) DO NOTHING`,
-      [avatar, Buffer.from(`fake-png-${tag}`), now],
-    );
+    seedAvatarBlob(avatar, Buffer.from(`fake-png-${tag}`));
   }
   await pool.query(
     `INSERT INTO character_card (card_id, card, avatar_hash, created_at) VALUES ($1, $2, $3, $4)
@@ -265,11 +262,7 @@ async function editCharacter(pool, lineageId, { tag, name, card = {}, avatar = n
   const cardId = `charpub${RUN}${tag}`;
   const now = Date.now();
   if (avatar) {
-    await pool.query(
-      `INSERT INTO character_avatar (hash, bytes, created_at) VALUES ($1, $2, $3)
-         ON CONFLICT (hash) DO NOTHING`,
-      [avatar, Buffer.from(`fake-png-${tag}`), now],
-    );
+    seedAvatarBlob(avatar, Buffer.from(`fake-png-${tag}`));
   }
   await pool.query(
     `INSERT INTO character_card (card_id, card, avatar_hash, created_at) VALUES ($1, $2, $3, $4)

@@ -2500,10 +2500,10 @@ async function main() {
     `SELECT DISTINCT hash FROM generated_image WHERE user_id IN ($1, $2, $3, $4, $5, $6)`,
     [USER_A, USER_B, USER_D, USER_E, USER_F, USER_G],
   );
-  const { deleteBlob } = await import("../src/lib/images/blobs.ts");
+  const { avatarKey, deleteBlob } = await import("../src/lib/images/blobs.ts");
   for (const row of hashes.rows) {
     await deleteBlob(row.hash).catch(() => {});
-    await pgPool.query(`DELETE FROM character_avatar WHERE hash = $1`, [row.hash]).catch(() => {});
+    await deleteBlob(avatarKey(row.hash)).catch(() => {});
   }
   await pgPool.query(`DELETE FROM generated_image WHERE user_id IN ($1, $2, $3, $4, $5, $6)`, [USER_A, USER_B, USER_D, USER_E, USER_F, USER_G]);
   } finally {

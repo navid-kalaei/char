@@ -33,6 +33,7 @@ import crypto from "node:crypto";
 import zlib from "node:zlib";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { removeAvatarBlobs, seedAvatarBlob } from "./lib/test-avatars.mjs";
 import { seedLineage, shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
 
 // 3182: below moderation-queue's 3183 (3184 removal, 3185 browse, 3186
@@ -269,11 +270,9 @@ async function cleanup() {
       publicIds: SEEDED_PUBLIC_IDS,
       cardIdLike: `charshare${RUN}%`,
     });
-    // Avatars here are content-addressed EXACT hashes, not a run prefix — the
-    // helper only supports a LIKE prefix, so sweep them explicitly.
-    await pool
-      .query(`DELETE FROM character_avatar WHERE hash = ANY($1::text[])`, [ART_HASHES])
-      .catch((err) => console.error("[cleanup] character_avatar failed:", err?.message ?? err));
+    // Avatars here are content-addressed EXACT hashes, not a run prefix, so
+    // sweep them explicitly.
+    removeAvatarBlobs(ART_HASHES);
     if (existsSync(BLOB_DIR)) {
       for (const h of WRITTEN_BLOBS) rmSync(path.join(BLOB_DIR, h), { force: true });
     }
@@ -304,11 +303,7 @@ async function userId(pool, email) {
 async function seedCharacter(pool, uid, { tag, name, avatar }) {
   const cardId = `charshare${RUN}${tag}`;
   const now = Date.now();
-  await pool.query(
-    `INSERT INTO character_avatar (hash, bytes, created_at) VALUES ($1, $2, $3)
-       ON CONFLICT (hash) DO NOTHING`,
-    [avatar.hash, avatar.bytes, now],
-  );
+  seedAvatarBlob(avatar.hash, avatar.bytes);
   await pool.query(
     `INSERT INTO character_card (card_id, card, avatar_hash, created_at) VALUES ($1, $2, $3, $4)
        ON CONFLICT (card_id) DO NOTHING`,

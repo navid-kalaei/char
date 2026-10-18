@@ -274,7 +274,7 @@ async function runSmoke() {
   // An 11 MB body trips the platform's multipart parse limit first (formData()
   // throws → 400) before our 10 MB cap (413). Either way the upload is REFUSED
   // and never stored — the security property. The exact 413 boundary is unit-
-  // covered by readValidatedImage in test:avatar:migrate.
+  // covered by src/lib/image-validation.test.ts.
   const bigStatus = (await f("/api/characters", { method: "POST", body: bigForm })).status;
   check("POST create with an oversized avatar → refused (413/400, never stored)", bigStatus === 413 || bigStatus === 400, `status ${bigStatus}`);
 

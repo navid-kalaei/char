@@ -128,14 +128,13 @@ async function main(): Promise<void> {
       reason: string;
     }>;
   // Every store an image could be served from: the avatar blob (character
-  // avatars live there since avatars-to-r2), the legacy bytea table, personas.
+  // avatars, avatars-to-r2) and the persona bytea column.
   const servedCount = async (hash: string) =>
     ((await blobSize(avatarKey(hash))) !== null ? 1 : 0) +
     Number(
       (
         await pgPool.query(
-          `SELECT (SELECT count(*) FROM character_avatar WHERE hash = $1)
-                + (SELECT count(*) FROM persona WHERE avatar_blob IS NOT NULL AND encode(sha256(avatar_blob), 'hex') = $1) AS n`,
+          `SELECT count(*) AS n FROM persona WHERE avatar_blob IS NOT NULL AND encode(sha256(avatar_blob), 'hex') = $1`,
           [hash],
         )
       ).rows[0].n,

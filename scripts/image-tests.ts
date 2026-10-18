@@ -145,8 +145,7 @@ const M_PROVIDER_FAIL = "FAKE_IMAGE_FAIL";
 /** Content hashes delivered during the run — their blobs are removed in cleanup. */
 const deliveredHashes: string[] = [];
 /** Every hash this suite seeded, so cleanup can also drop the COPIES the
- *  set-as-avatar crossover leaves in the avatar store (avatarKey blobs, plus
- *  any legacy `character_avatar` row). */
+ *  set-as-avatar crossover leaves in the avatar store (avatarKey blobs). */
 const seededHashes: string[] = [];
 let creditSeq = 0;
 async function fund(userId: string, micro: number): Promise<void> {
@@ -357,14 +356,9 @@ async function restoreImageCatalog(): Promise<void> {
 
 async function cleanup(): Promise<void> {
   // Suite-specific stores the shared sweep can't know about: blobs on disk,
-  // exact-hash avatar rows, fixture-lineage images, the catalog doc.
+  // exact-hash avatar blobs, fixture-lineage images, the catalog doc.
   for (const h of [...deliveredHashes, ...seededHashes]) await deleteBlob(h).catch(() => {});
   for (const h of seededHashes) await deleteBlob(avatarKey(h)).catch(() => {});
-  if (seededHashes.length) {
-    await pgPool
-      .query(`DELETE FROM character_avatar WHERE hash = ANY($1)`, [seededHashes])
-      .catch(() => {});
-  }
   await pgPool
     .query(`DELETE FROM generated_image WHERE character_lineage_id = $1`, [LINEAGE])
     .catch(() => {});

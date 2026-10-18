@@ -18,6 +18,8 @@
 //  3. A new user-keyed table gets added HERE, nowhere else. The residue guard
 //     (scripts/db-residue-tests.mjs) fails when this list falls behind.
 
+import { removeAvatarBlobsWithPrefix } from "./test-avatars.mjs";
+
 /** Tables keyed by `user_id`, deleted in this order (children with an FK or a
  *  subquery dependency are handled explicitly before this loop runs). */
 const USER_ID_TABLES = [
@@ -90,7 +92,7 @@ const ID_TABLES = ["user_settings"];
  *   cardIdLike?: string,       // character_card.card_id prefix, e.g. `charnotif${RUN}%`
  *   lineageIdLike?: string,    // character_lineage.id prefix for fixture rows
  *                              // owned by fake user ids (e.g. 'chatfork-admin')
- *   avatarHashLike?: string,   // character_avatar.hash prefix
+ *   avatarHashPrefix?: string, // fixture avatar blobs `<prefix>*.avatar`
  *   keepUsers?: boolean,       // leave the `user` rows (reusable accounts)
  * }} opts
  * @returns {Promise<{failures: string[]}>}
@@ -102,7 +104,7 @@ export async function wipeTestFootprint(pool, opts) {
     publicIds = [],
     cardIdLike,
     lineageIdLike,
-    avatarHashLike,
+    avatarHashPrefix,
     keepUsers = false,
   } = opts;
 
@@ -329,10 +331,14 @@ export async function wipeTestFootprint(pool, opts) {
     ]);
     await del("character_card", `DELETE FROM character_card WHERE card_id LIKE $1`, [cardIdLike]);
   }
-  if (avatarHashLike) {
-    await del("character_avatar", `DELETE FROM character_avatar WHERE hash LIKE $1`, [
-      avatarHashLike,
-    ]);
+  // Fixture avatars are blob-store files, not rows (test-avatars.mjs).
+  if (avatarHashPrefix) {
+    try {
+      removeAvatarBlobsWithPrefix(avatarHashPrefix);
+    } catch (err) {
+      failures.push("avatar blobs");
+      console.error("[test-cleanup] avatar blobs failed:", err?.message ?? err);
+    }
   }
 
   // ── Last: the accounts themselves. account/session/twoFactor cascade off
