@@ -36,6 +36,7 @@ import {
   stripeListenSecret,
   warnOtherStripeListeners,
 } from "./stripe-testmode.mjs";
+import { AVATAR_SUFFIX } from "./test-avatars.mjs";
 import { VISUAL_BLOB_DIR, VISUAL_PORT, envLocal, visualDatabaseUrl } from "./visual-server.ts";
 
 /** Every flow user's password. Throwaway accounts on the program's own DB. */
@@ -185,7 +186,7 @@ export async function deleteFlowUser(tag: string): Promise<void> {
       [hashes],
     );
     const live = new Set(kept.rows.map((r) => r.avatar_hash));
-    for (const h of hashes) if (!live.has(h)) rmSync(path.join(VISUAL_BLOB_DIR, `${h}.avatar`), { force: true });
+    for (const h of hashes) if (!live.has(h)) rmSync(path.join(VISUAL_BLOB_DIR, `${h}${AVATAR_SUFFIX}`), { force: true });
   });
 }
 
