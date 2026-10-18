@@ -40,9 +40,13 @@ without zeroing those wallets funds that much real inference.
 1. On the prod host: `docker exec char-app printenv OPENROUTER_MANAGED_KEY | wc -c`
    (`prod-server-ssh-access` memory for access). If 0–1 → still unset.
 2. Before setting it, zero the 7 positive test-funded wallets (list and method in
-   `billing-audit-2026-10-11.md` §"Prod wallets"); confirm the webhook now
-   rejects non-`livemode` events (check `src/app/api/stripe/webhook` for a
-   `livemode` guard — add one if absent, with a test).
+   `billing-audit-2026-10-11.md` §"The phantom credit"); then add a `livemode`
+   guard to the webhook, with a test. Verified 2026-10-17: the handler is
+   `src/app/api/billing/webhook/stripe/route.ts` and NO app code checks
+   `event.livemode` today — the only `livemode` check in the repo is
+   `scripts/stripe-preflight.mjs:73`, which inspects the API KEY's mode at deploy
+   time, not each event. A test-mode event posted to the prod URL still mints
+   credit.
 3. Set the key via `npm run env:edit -- .env.production.enc`, deploy, then
    `check:catalog` + a real managed turn on a throwaway account; confirm the
    debit row has `meta.promoFundedMicro` set.
@@ -52,20 +56,19 @@ without zeroing those wallets funds that much real inference.
 
 ### A2. ✅ Resolved 2026-10-17 — `init: true` on the Postgres service
 
-Commit `2711458a3` on branch **`fix/postgres-init-reaper`** (unmerged at the time
-of writing) adds `init: true` to the `postgres` service in `docker-compose.yml`
+Commit `2711458a3` (merged to `main` 2026-10-17) adds `init: true` to the `postgres` service in `docker-compose.yml`
 and `docker-compose.prod.yml`. Root cause: a `docker exec … psql`/`pg_isready`
 that exits 2 reparents to the postmaster, which treats it as a crashed backend
 and crash-restarts the whole DB (PG 18 `postmaster.c`, "untracked child
 process"). Session 8's E2 saw this twice.
 
-**Still to do.** Merge the branch; the fix applies only when the container is
+**Still to do.** The fix applies only when the container is
 recreated — `docker compose up -d postgres` on dev (data volume kept), next
 `deploy.sh` on prod. `docker-compose.glitchtip.yml` runs its own `postgres:16`
 without `init` — not covered by the investigation; harmless unless something
 `exec`s into it.
 
-### A3. ✅ Resolved — every enabled image model declares a cost
+### A3. ✅ DONE 2026-10-17 — every enabled image model declares a cost, and the deployed roster now follows git
 
 The Prompt 1/2 leftover ("unpriced image debits hide the welcome credit's
 spend") no longer applies. Checked 2026-10-17: every `enabled: true` image model
@@ -74,7 +77,7 @@ has `costMicroPerImage` (prod/staging: `lustify-v8`, `wai-illustrious` at cost
 $0.01 / price $0.03). The only cost-less models are the disabled Novita
 failovers. The dev DB's 30 `image_generation` debits without `baseCostMicro` are
 all from ≤ 2026-08-03. A boot warning already exists
-(`src/lib/images/image-catalog.ts:268`, `[image-catalog] enabled model(s) …
+(`src/lib/images/image-catalog.ts:266`, `[image-catalog] enabled model(s) …
 declare no costMicroPerImage`).
 
 The write path already REJECTS (not warns): `assertLiveCostsMeasured` in
@@ -86,9 +89,13 @@ only checks credentials.
 running environment serves the `image_catalog` Postgres doc, which was seeded once
 at boot and never again — `deploy.sh` force-re-imported only the CHAR catalog. A
 roster edit in the enc file (e.g. `cc166a6dc`, disabling the runpod rows) never
-reached a deployed DB without a manual `image-catalog:seed -- --force`. Fixed:
-`deploy.sh` now force-re-imports the image catalog right after the char one, so
-the enc file is the roster for both.
+reached a deployed DB without a manual `image-catalog:seed -- --force`. Fixed in
+`cdd4a319d` (on `main`): `deploy.sh` now force-re-imports the image catalog right
+after the char one, so the enc file is the roster for both. The seed command was
+run once against the dev DB to prove it executes; the first real `deploy.sh` run
+(next `staging` push) is the remaining proof — it fails closed on an uncosted or
+under-margin enabled model, which is the intended behaviour. Nothing further to
+do here while the platform has no real users.
 
 ---
 
@@ -103,9 +110,11 @@ state is wiped (the moments store among it; moments still pass only because
 Discover's own GET redelivers the toast).
 
 **Suspect.** The room's post-stream `router.refresh()`. Candidates in
-`src/app/chats/[id]/`: `chat-panel.tsx` (the stream owner — start here),
-`persona-picker.tsx`, `publish-chat.tsx`, `chat-menu.tsx`. Interaction with Next
-16.2.9 intercepting route + `router.refresh()` + popstate.
+`src/app/chats/[id]/`: `chat-panel.tsx` (the stream owner — start here; its
+`router.refresh()` calls are at `:379` and `:419`), `persona-picker.tsx`,
+`publish-chat.tsx`, `chat-menu.tsx` (all four call `router.refresh()`).
+Interaction with Next 16.2.9 (installed version confirmed) intercepting route +
+`router.refresh()` + popstate.
 
 **Do.**
 1. Reproduce on a **production build** first (`next build` with its own
@@ -119,8 +128,9 @@ Discover's own GET redelivers the toast).
 
 ### B2. Avatars are 11 GB of 2048 px PNGs in Postgres
 
-**Why.** `character_avatar` holds 3 069 rows, 10 GB of blobs, avg 3.3 MB, max
-5.9 MB, because `putAvatar` (`src/lib/characters/character-store.ts:64`) stores
+**Why.** `character_avatar` holds 3 189 rows, 11 GB total, avg 3.5 MB, max
+5.9 MB (dev DB, re-measured 2026-10-17; the 10-15 investigation saw 3 069 rows /
+10 GB — it grows with every creator build), because `putAvatar` (`src/lib/characters/character-store.ts:64`) stores
 what the general image seam produces (`MAX_OUTPUT_EDGE = 2048` in
 `src/lib/image-validation.ts:55`, PNG level 9). Shown at a few hundred px (Discover
 tile) or 32×40 (peek). 96.7 % of all disk reads; 30 avatars evict the entire
@@ -154,13 +164,21 @@ Discover reload serves avatars from browser cache.
 ### C1. Image-origin Sessions 1–3 — not started
 
 `image-origin-execution-sessions.md` holds three paste-able prompts, status board
-all ⬜. Nothing has been built (`ImageOrigin` does not exist under `src/lib`).
+all ⬜. Nothing has been built: no flow-origin union exists at the `generateImage`
+seam. **Naming trap (found 2026-10-17):** a type called `ImageOrigin` ALREADY
+exists in `src/lib/community/types.ts:485` — it is the public image page's
+`?from=` filmstrip-navigation vocabulary (`parseImageOrigin` in `validators.ts`),
+unrelated to which flow rendered the image. Session 1 must pick another name
+(e.g. `ImageFlowOrigin`) or the two will be confused in every import.
 
-**Why.** Five callers of `generateImage` (studio, chat, creator portrait,
-portrait batch, card portrait, composer) are only distinguishable today by trace
-labels (`sessionId`/`flowName`), which two product features read as facts:
-`first_image` unlocks on `ctx.sessionId` (`src/lib/images/deliver.ts:182`) and
-the spend category becomes `studio_images` the same way. Result: a creator build
+**Why.** The audit's five callers of `generateImage` — the Studio turn
+(`lib/studio/turns.ts`), chat image mode + the composer (`POST /api/images`),
+the creator first portrait and the creator portrait batch (both
+`creator-build.ts`), and the card portrait (`lib/images/card-portrait.ts`) — are
+only distinguishable today by trace labels (`sessionId`/`flowName`), which two
+product features read as facts: `first_image` unlocks on `ctx.sessionId`
+(`src/lib/images/deliver.ts:182`) and the spend category becomes `studio_images`
+the same way (`src/lib/billing/spend-categories.ts:94`). Result: a creator build
 portrait fires the "Picture this" achievement (Session 8 owner finding 4) and
 no dashboard can say which flow spends what.
 
@@ -237,9 +255,12 @@ when the ledger grows; re-EXPLAIN with `npm run db:explain`.
   `pool.on("connect")`" is still unticked but shipped in `05f8a797f`. Tick it.
 - `npm run langfuse:down` when not running `test:langfuse` (host RAM; root cause 1
   of both DB investigations).
-- `message-row.tsx` (`src/app/chats/[id]/`) and `src/components/memory-drawer.tsx`
-  open sheets without a `dialog-stack` layer (hygiene rule 17) — next chat-room
-  session.
+- `message-row.tsx` (`src/app/chats/[id]/`, the `ActionSheet` at `:202`) and
+  `src/components/memory-drawer.tsx` mount `BottomSheet` from `ui/drawer` with
+  no `dialog-stack` import at all (confirmed 2026-10-17). `ui/drawer` is
+  deliberately non-modal with Escape cancelled so the CALLER's layer owns
+  Escape — with no layer registered, Escape on these two sheets falls through to
+  whatever is beneath (hygiene rule 17) — next chat-room session.
 - `discord_modal_shown` `trigger` prop (`first_visit` / `re_ask`) — only if
   analytics asks.
 
@@ -252,7 +273,7 @@ when the ledger grows; re-EXPLAIN with `npm run db:explain`.
 | E1 | Does a **build portrait** count as a "picture"? If no, `first_image` stops unlocking from portrait batches — halves the two-toast pile-up on the cast page (Session 8 finding 4: toast covered "Start chat") | falls out of C1 Session 1 (`origin === "studio"`) | C1 implements "no" |
 | E2 | Discord ask re-show: `ASK_MAX_SHOWS` (`src/lib/moments/keys.ts:26`) is **2** (one re-show after 7 days). Prefer never? → set 1 | one constant | keep 2 |
 | E3 | A **publish door on the character editor** (today only the library ⋯ menu) | new UI | none |
-| E4 | **Streaks**: day boundary + timezone; the `streak` preset exists | own feature session | not built |
+| E4 | **Streaks**: day boundary + timezone; the `streak` confetti preset exists (`src/components/celebrations/celebrate.ts`), nothing else does | own feature session | not built |
 | E5 | **Backfill achievements** for existing users (one-off SQL from the source tables listed in `celebrations-execution-sessions.md` Session 2) | one-off script | no backfill |
 | E6 | Welcome card over the first Discover card at 360 px for 9 s (covers the name row/pill) | — | accept (Session 8 rec.) |
 
@@ -276,4 +297,8 @@ when the ledger grows; re-EXPLAIN with `npm run db:explain`.
 ---
 
 *Written 2026-10-17. Every "resolved" mark and file:line above was verified against
-`main` @ `e453823c7` (+ `2711458a3` on `fix/postgres-init-reaper`) on that date.*
+`main` @ `e453823c7` (+ `2711458a3` on `fix/postgres-init-reaper`) on that date,
+and re-verified claim by claim against `main` @ `d4cfd8c8d` later the same day
+(corrections: the webhook path and the missing `livemode` guard in A1, the
+`ImageOrigin` name collision and the five-caller list in C1, refreshed avatar
+figures in B2).*
