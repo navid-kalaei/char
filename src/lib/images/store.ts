@@ -98,8 +98,10 @@ export async function insertGeneratedImage(row: NewGeneratedImage, renderTaskId:
  *    tombstoned publication doesn't count: nothing serves its bytes any more.
  *
  * Avatars are deliberately absent from this list: the §10.3 crossover COPIES a
- * picked image's bytes into the `bytea` avatar store, so no avatar has ever
- * depended on this object (that asymmetry is the point — don't "fix" it).
+ * picked image's bytes into the avatar store (its own `avatarKey(hash)` object),
+ * so no avatar has ever depended on this object, and this function never
+ * deletes an avatar key (that asymmetry is the point — don't "fix" it;
+ * pinned by `test:images` › "Avatar key survives the byte deleter").
  *
  * The two tables are queried separately rather than UNION'd: each is one index
  * probe on `hash`, and the first non-zero short-circuits the second.

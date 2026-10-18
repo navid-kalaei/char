@@ -23,7 +23,7 @@
 // suite asserts it, since running against a real bucket would leave objects behind.
 
 import { spawn } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -100,7 +100,9 @@ process.env.CHAR_IMAGE_MODELS_CONFIG = IMG_YAML;
 process.env.CHAR_IMAGE_MODELS_RELOAD_TTL_MS = "0";
 
 const { pgPool } = await import("@/lib/auth/db");
-const { putBlob, getBlob, deleteBlob, blobExists, usingR2, tileKey, TILE_CONTENT_TYPE } = await import("@/lib/images/blobs");
+const { putBlob, getBlob, deleteBlob, blobExists, blobSize, usingR2, tileKey, avatarKey, TILE_CONTENT_TYPE, AVATAR_CONTENT_TYPE } =
+  await import("@/lib/images/blobs");
+const { deleteBlobIfUnreferenced } = await import("@/lib/images/store");
 const { putTile } = await import("@/lib/images/tiles");
 const { ownsGeneratedHash, findOwnedImage } = await import("@/lib/images/provenance");
 const { purgeImageCache } = await import("@/lib/images/purge");
@@ -410,6 +412,68 @@ async function testBlobStore(): Promise<void> {
   check("isImageHash accepts a real sha256 hex", isImageHash(hash));
   check("imagePath is /img/<hash>", imagePath(hash) === `/img/${hash}`);
   check("imageUrl is absolute", imageUrl(hash).endsWith(`/img/${hash}`) && imageUrl(hash).includes("://"));
+}
+
+// ── A. Avatar key survives the byte deleter (design §1.3 / §5.1) ─────────────
+// The avatar store is a COPY: purging a gallery image's bytes must never take a
+// character avatar keyed by the same source hash with it.
+async function testAvatarKeyGuard(): Promise<void> {
+  console.log("\nAvatar key survives the byte deleter (§10.3 copy semantics)\n");
+  // Random bytes → a hash no existing data/blobs object (and no row) can have.
+  const bytes = Buffer.concat([png(0), randomBytes(32)]);
+  const hash = sha256(bytes);
+  const tile = randomBytes(64);
+  const keys = [hash, tileKey(hash), avatarKey(hash)];
+  try {
+    check("avatarKey is <hash>.avatar", avatarKey(hash) === `${hash}.avatar`);
+    await putBlob(hash, bytes);
+    await putBlob(tileKey(hash), tile, TILE_CONTENT_TYPE);
+    await putBlob(avatarKey(hash), bytes, AVATAR_CONTENT_TYPE);
+    check("blobSize reports the written length", (await blobSize(avatarKey(hash))) === bytes.length);
+    check("blobSize is null for an absent object", (await blobSize(avatarKey(sha256(randomBytes(32))))) === null);
+    const rows = await pgPool.query(
+      `SELECT (SELECT count(*) FROM generated_image WHERE hash = $1)
+            + (SELECT count(*) FROM published_image WHERE hash = $1) AS n`,
+      [hash]
+    );
+    check("…precondition: no generated_image / published_image row for the hash", Number(rows.rows[0]?.n) === 0);
+
+    await deleteBlobIfUnreferenced(hash);
+    check("🔒 deleteBlobIfUnreferenced removed the unreferenced PNG", !(await blobExists(hash)));
+    check("🔒 …and its tile", !(await blobExists(tileKey(hash))));
+    check(
+      "🔒 …but NEVER the avatar key — it still holds the written length",
+      (await blobSize(avatarKey(hash))) === bytes.length
+    );
+  } finally {
+    for (const k of keys) await deleteBlob(k).catch(() => {});
+  }
+  check("test objects cleaned up", !(await blobExists(avatarKey(hash))));
+
+  let threw = false;
+  try {
+    avatarKey("not-a-hash");
+  } catch {
+    threw = true;
+  }
+  check("avatarKey rejects a non-hash", threw);
+  let rejected = false;
+  try {
+    await putBlob(`avatars/${hash}`, bytes);
+  } catch {
+    rejected = true;
+  }
+  check("putBlob rejects a PREFIXED avatar key (avatars/<hash>)", rejected);
+  for (const bad of [`${hash}.avatar1`, `${hash}.avatar12345`, `${hash}.avatarx`, `${hash}.tile160`]) {
+    let t = false;
+    try {
+      await blobSize(bad);
+    } catch {
+      t = true;
+    }
+    check(`store rejects ${bad.slice(64)}`, t);
+  }
+  check("store accepts a reserved derivative key (.avatar160)", (await blobSize(`${hash}.avatar160`)) === null);
 }
 
 // ── A. Data-layer invariants ─────────────────────────────────────────────────
@@ -2098,6 +2162,7 @@ async function main(): Promise<void> {
     const plain = await seedImage(ownerId, png(5)); // bytes, no tile (pre-tile image)
 
     await testBlobStore();
+    await testAvatarKeyGuard();
     await testSchemaInvariants(ownerId);
     await testScreenDisabled(ownerId);
     await testProvenance(ownerId, otherId, owned, refused);
