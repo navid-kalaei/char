@@ -24,7 +24,7 @@ NOT in this file.
 | # | prompt | model | effort | slash command | status |
 | --- | --- | --- | --- | --- | --- |
 | 1 | Shared `sharp` config | Sonnet 5.5 | medium | `/feature` | ✅ 2026-10-18 |
-| 2 | Avatar blob key + purge guard | Sonnet 5.5 | medium | `/feature` | ☐ |
+| 2 | Avatar blob key + purge guard | Sonnet 5.5 | medium | `/feature` | ✅ 2026-10-18 |
 | 3 | Dual-read store + verified backfill (states 1–2) | Fable 5.1 | high | `/feature` | ☐ |
 | 4 | Prune, guarded drop, retire the fallback, docs (states 3–4) | Fable 5.1 | high | `/feature` | ☐ |
 | 5 | Final review against the design | Fable 5.1 | high | `/code-review high` | ☐ |
@@ -787,7 +787,25 @@ Ran: `typecheck`, `lint`, `test:guards` (106/106), `npm test`
   values, unbenchmarked; Session 3 (saturation telemetry) is where that lands.
 
 ### Prompt 2
-_(not run yet)_
+Done 2026-10-18 (ran on Opus 5.5, not the table's Sonnet 5.5).
+`src/lib/images/blobs.ts`: `AVATAR_SUFFIX`, `AVATAR_CONTENT_TYPE`,
+`avatarKey()`, `BLOB_KEY_RE` widened to
+`^[a-f0-9]{64}(\.tile|\.avatar(\d{2,4})?)?$`, `blobSize()` (HEAD
+`ContentLength` / `stat().size`, null when absent); `blobExists` is now
+`blobSize() !== null`. Module comment + the `deleteBlobIfUnreferenced`
+comment (`store.ts`) updated. Nothing writes an avatar key yet (Prompt 3).
+
+Guard: `testAvatarKeyGuard` in `scripts/image-tests.ts` (random-bytes hash,
+no rows; PNG + tile gone, avatar key intact at the written length; prefixed
+key, bad suffixes rejected, `.avatar160` accepted). Proven with teeth: a
+temporary `deleteBlob(hash + ".avatar")` added to `deleteBlobIfUnreferenced`
+made the probe report the avatar gone (size null); reverted.
+
+Ran: `typecheck`, `lint`, `test:guards` (106/106), `test:images` alone
+(354/354), `test:db-residue` (clean). Not run: `npm test` (no `src` test
+touches blobs.ts); no R2 run — the `ContentLength` HEAD branch is untested
+locally (a HEAD that succeeds with no length returns 0, so a size compare
+fails safe as a mismatch, never as "absent").
 
 ### Prompt 3
 _(not run yet)_
