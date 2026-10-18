@@ -1093,7 +1093,12 @@ export async function fetchAvatar(id: string): Promise<Response | null> {
   const rec = await cstore.getCard(id);
   if (!rec?.avatarHash) return null;
   const avatar = await cstore.getAvatarStream(rec.avatarHash);
-  if (!avatar) return null;
+  if (!avatar) {
+    // A card naming an avatar with no stored object is a real inconsistency
+    // (a failed put, a lost object) — surface it; the viewer just gets a 404.
+    reportError("avatars.serve", new Error("character_card avatar_hash has no stored object"), { cardId: id });
+    return null;
+  }
   return new Response(avatar.stream, {
     headers: {
       "content-type": "image/png",

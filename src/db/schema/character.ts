@@ -109,7 +109,7 @@ export const characterLineage = pgTable(
      * `object-position` y). Crops that show a short band of tall card art (the
      * mobile chat art header) anchor on it. Null = `DEFAULT_AVATAR_FOCAL_Y`.
      * On the LINEAGE, not the card: moving the crop is not a new version, and
-     * not on `character_avatar`, whose hash-keyed blobs are shared across users.
+     * not on the avatar blob, which is hash-keyed and shared across users.
      */
     avatarFocalY: real("avatar_focal_y"),
   },

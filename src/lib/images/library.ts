@@ -1,6 +1,7 @@
 // The viewer's OWN generated images: listing, deletion, and the §10.3 crossover
-// (an image picked as an avatar is COPIED into the avatar `bytea` store, so
-// deleting the image can never break a card version's avatar).
+// (an image picked as an avatar is COPIED into the avatar store — its own
+// `avatarKey(hash)` blob-store object, never the gallery master — so deleting
+// the image can never break a card version's avatar).
 //
 // Every function here takes `userId` first and scopes on it — this is the whole
 // isolation surface for slice 2c (fragility rule 6). A foreign or absent id is

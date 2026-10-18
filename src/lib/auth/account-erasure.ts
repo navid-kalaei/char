@@ -160,7 +160,7 @@ export interface AccountErasureResult {
  *  - `analytics_event` — behavioral metadata, no content, and deleting it would
  *    punch holes in historical funnels;
  *  - characters / personas / lorebooks / avatars — library assets, not conversation.
- *    `character_card` and `character_avatar` are content-addressed and SHARED across
+ *    `character_card` and the avatar blobs are content-addressed and SHARED across
  *    users, so deleting them would corrupt other users' libraries and Discover.
  *    Whether user-authored cards, personas and lorebooks should also expire is a
  *    separate policy question (see docs/archive/reviews/open-gaps-2026-07-19.md).
