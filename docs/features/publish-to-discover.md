@@ -65,10 +65,10 @@ Publishing operates over the **lineage** identity (see
   `{ lineageId, ref }`: the uuid for the store calls that follow, the humane ref
   for the URL the caller redirects to — so nothing re-reads the row to find it.
 
-## Avatars: content-addressed bytes in Postgres
+## Avatars: content-addressed bytes in the blob store
 
-Avatars are content-addressed and deduped in `character_avatar` (`bytea`), keyed by
-`cardId` — publishing copies nothing. `buildPublicCharacters` rewrites each entry's
+Avatars are content-addressed and deduped in the blob store (`<hash>.avatar`, R2 /
+`data/blobs`), reached by `cardId` — publishing copies nothing. `buildPublicCharacters` rewrites each entry's
 `avatarPath` to the auth-free `/api/public-avatars/<cardId>` route so logged-out
 visitors can load it; `fetchPublicAvatar(cardId)` streams the bytes via
 `fetchAvatar(cardId)` **only when the card is live in the catalog**

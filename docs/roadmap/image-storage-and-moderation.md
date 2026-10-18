@@ -1,9 +1,9 @@
 # Image Storage & Moderation — Feature Reference
 
 > **Status:** Image **storage** shipped; **moderation** is the remaining forward-looking half.
-> Avatars now live in Postgres `bytea` (`character_avatar.bytes` deduped by hash +
-> `persona.avatar_blob`, per-user) for cross-replica correctness — fragility audit #16, see the
-> §1 update note and `docs/architecture/data-storage.md` §3. What's still open is the moderation
+> Character avatars live in the blob store (R2, `<hash>.avatar`, deduped by hash — moved out of
+> Postgres `bytea` 2026-10, `image-storage-format-and-avatar-store-2026-10-18.md`); persona avatars
+> stay in `persona.avatar_blob` (fragility audit #16, `docs/architecture/data-storage.md` §3). What's still open is the moderation
 > pipeline (P0 — hash-match half SHIPPED 2026-10-08, see §P0; the classifier half and the
 > owner's PhotoDNA credential remain) and the P3 hardening list. This doc keeps the
 > full storage assessment as design record.
@@ -112,7 +112,7 @@ multipart field and the §10.2 provenance gate is hash membership — re-encodin
 them would lock every creator-made portrait out of publishing. Blobs uploaded
 BEFORE this date are still the raw bytes (same-user only: an uploaded persona
 avatar can never pass the publish gate). Suites: `image-validation.test.ts`,
-`test:avatar:migrate` (was `test:avatar:replica`), `test:e2e:smoke` (polyglot round-trip), `test:images`
+`test:character-store` (was `test:avatar:migrate` / `test:avatar:replica`), `test:e2e:smoke` (polyglot round-trip), `test:images`
 (the own-generated-bytes verbatim case).
 
 Original finding — `saveAvatar` wrote user bytes **verbatim**:

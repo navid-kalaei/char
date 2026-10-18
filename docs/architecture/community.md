@@ -298,10 +298,11 @@ metering on the billing spine, the at-generation `explicit` flag + screen):
 - **Storage (decided 2026-07-25): generated/published image bytes live in
   Cloudflare R2, NOT Postgres.** Key = content hash (dedup free); bucket
   private; Postgres rows are the source of truth/recovery index, R2 is dumb
-  blobs. **Avatars stay in the existing `bytea` store** (kilobyte-scale,
-  chat-critical — don't migrate what works); generated images invert every
-  property the `bytea` decision was made for (MB-scale, unbounded count,
-  public high-read). Serving: one app route (`/img/[hash]`) behind the
+  blobs. **Character avatars live in the same blob store** under their own key
+  (`<hash>.avatar`, moved out of the old `character_avatar` `bytea` table
+  2026-10 — the creator made every avatar a MB-scale render, ~12 GB of
+  Postgres; design: `docs/roadmap/engineering/image-storage-format-and-avatar-store-2026-10-18.md`).
+  Persona avatars stay in Postgres `bytea` (bytes, not megabytes). Serving: one app route (`/img/[hash]`) behind the
   Cloudflare CDN — the route is the authorization choke point (owner-only for
   private, public for published, 404 on `removed_at`/hidden) with long cache
   headers but a bounded TTL (~24 h). `?tile=1` (2026-09-03) serves the ~40 KB
@@ -752,8 +753,12 @@ is unforgeable server-side. Provenance proves *origin*, not *content* — the
 | avatars in published versions | **never** | referenced by version history + other users' pinned chats |
 
 Crossover rule: a gallery image picked as an avatar (H2 picker) is **copied
-into the avatar `bytea` store at selection time** (trivial at avatar sizes) —
-so deleting the gallery publication (and purging its R2 object) can never
+into the avatar store at selection time** — its own blob-store object,
+`avatarKey(hash)` = `<hash>.avatar`, beside (never instead of) the gallery
+master. The bytes are MB-scale renders, which is why the avatar store is the
+blob store and not Postgres; the copy semantics are unchanged. The ONE byte
+deleter (`deleteBlobIfUnreferenced`) removes only `<hash>` and its tile, so
+deleting the gallery publication (and purging its R2 object) can never
 break a card version's avatar. The two stores' guarantees stay independent.
 This asymmetry is intentional; don't "fix" it.
 
@@ -928,7 +933,8 @@ paid-only, promo system deferred); cold start (2026-07-25 — manual admin
 imports, no seed tooling); image storage (§3.3, 2026-07-25 — generated/
 published image bytes in Cloudflare R2 keyed by content hash, served via the
 authorizing `/img/[hash]` route behind the CDN with purge-on-removal;
-avatars stay in Postgres `bytea`). Cross-validation pass (2026-07-26):
+avatars stayed in Postgres `bytea` — character avatars moved to the blob
+store 2026-10, §3.3). Cross-validation pass (2026-07-26):
 provenance gate covers ALL public imagery incl. persona + profile avatars
 (§10.2); the persona page is a fifth share surface (ShareSheet + OG card);
 per-message reports confirmed (reports accept all seven target kinds); bio

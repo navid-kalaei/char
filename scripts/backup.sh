@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Back up Char into a single timestamped archive. Postgres now holds ALL app
-# state INCLUDING avatar blobs (fragility audit #16 — bytea), so pg_dump is the
-# backup; the on-disk `data/` archive is reduced to the small config/seed files
-# (e.g. data/char-models.yaml) — the large avatar trees are excluded because
-# they're already inside the dump. See docs/operations/backups.md.
+# Back up Char into a single timestamped archive: a pg_dump of Postgres (all app
+# state, persona avatars included) plus a tar of `data/`. Character avatars are
+# NOT in the dump: they live in the blob store beside generated images
+# (avatars-to-r2, 2026-10). On a dev checkout that store is `data/blobs`, which
+# this archive DOES carry (it is not excluded — tens of GB on a machine with a
+# real image history; pass DATA_DIR=<empty dir> for a dump-only archive). In
+# prod the blob store is R2, which no backup covers. See docs/operations/backups.md.
 #
 #   scripts/backup.sh
 #   scripts/backup.sh --tag pre-deploy-production-abc123   # stamped archive name
@@ -33,11 +35,10 @@ trap 'rm -rf "$work"' EXIT
 # 1. Postgres — custom-format dump (binary-safe over docker exec stdout).
 docker exec "$PG_CONTAINER" pg_dump -Fc -U "$PG_USER" "$PG_DB" > "$work/db.dump"
 
-# 2. Config/seed files still on disk. The avatar blob trees now live in Postgres
-#    (in db.dump), so char-store/avatars and users/*/persona-avatars are EXCLUDED
-#    — copying them here would just bloat the archive with what the dump already
-#    holds. During a rollout those dirs may still exist on disk; they're harmless
-#    to drop from the archive because the dump is authoritative.
+# 2. data/ — config/seed files and, on dev, data/blobs (generated images +
+#    character avatars). The pre-cutover avatar trees (char-store/avatars,
+#    users/*/persona-avatars) are EXCLUDED: nothing reads the character tree
+#    any more and persona avatars are in db.dump.
 mkdir -p "$work/data"
 if [ -d "$DATA_DIR" ]; then
   tar -C "$DATA_DIR" \
@@ -55,7 +56,7 @@ cat > "$work/manifest.json" <<EOF
   "git_rev": "$git_rev",
   "db_name": "$PG_DB",
   "data_files": $data_files,
-  "note": "avatars are in db.dump (Postgres bytea); data/ holds config/seed only"
+  "note": "persona avatars are in db.dump; character avatars + generated images are blobs (data/blobs on dev, R2 in prod)"
 }
 EOF
 
