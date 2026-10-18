@@ -116,7 +116,7 @@ visual-consistency section). No generation at all: `novita-mock.mjs`,
   byte copies / picks of an already-generated image (§10.3 crossover).
 - `GET /api/avatars/*`, `/api/public-avatars/*`, `/img/[hash]`, `/images/[ref]` — serving.
 - Community remix / clone / fork, `POST /api/community/images` — publish or copy existing rows.
-- `scripts/avatars-backfill.ts`, `avatar-replica-worker.ts` — blob storage migration.
+- `scripts/avatars-backfill.ts` (disk → Postgres, item #16), `scripts/avatars-migrate.ts` (Postgres → blob store, avatars-to-r2) — avatar storage migrations.
 - `image_screen` / `publish_screen` / `card_screen` — vision-LLM moderation of
   bytes that already exist (`src/lib/images/screen.ts`), platform-paid.
 - `/characters/[id]/images` — the retired form studio; 404s.
