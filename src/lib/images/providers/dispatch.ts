@@ -28,7 +28,7 @@
 // would burn real money in every test run.
 
 import { createHash, randomUUID } from "crypto";
-import sharp from "sharp";
+import sharp from "@/lib/images/sharp";
 import { numEnv, truthyEnv } from "@/lib/env-flags";
 import type { ImageBackend } from "@/lib/images/image-catalog";
 import {

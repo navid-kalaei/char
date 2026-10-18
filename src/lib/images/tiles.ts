@@ -1,4 +1,4 @@
-import sharp from "sharp";
+import sharp from "@/lib/images/sharp";
 import { putBlob, TILE_CONTENT_TYPE, tileKey } from "@/lib/images/blobs";
 import { reportError } from "@/lib/report-error";
 

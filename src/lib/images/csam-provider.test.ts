@@ -2,7 +2,7 @@
 // a STUBBED fetch — the wire shape it asserts is the one the module header
 // cites; the live credential proves it (scripts/photodna-preflight.mjs). The
 // fake half proves the magic marker survives sharp.
-import sharp from "sharp";
+import sharp from "@/lib/images/sharp";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {

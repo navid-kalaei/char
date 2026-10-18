@@ -23,7 +23,7 @@ NOT in this file.
 
 | # | prompt | model | effort | slash command | status |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Shared `sharp` config | Sonnet 5.5 | medium | `/feature` | ☐ |
+| 1 | Shared `sharp` config | Sonnet 5.5 | medium | `/feature` | ✅ 2026-10-18 |
 | 2 | Avatar blob key + purge guard | Sonnet 5.5 | medium | `/feature` | ☐ |
 | 3 | Dual-read store + verified backfill (states 1–2) | Fable 5.1 | high | `/feature` | ☐ |
 | 4 | Prune, guarded drop, retire the fallback, docs (states 3–4) | Fable 5.1 | high | `/feature` | ☐ |
@@ -769,7 +769,22 @@ relative dates to absolute. Prompt 3 records the baseline numbers (incl.
 which form of the backup was taken.
 
 ### Prompt 1
-_(not run yet)_
+Done 2026-10-18 (ran on Opus 5.5, not the table's Sonnet 5.5).
+`src/lib/images/sharp.ts` sets `concurrency(2)` + `cache(false)` at load;
+all five encoders AND their four `*.test.ts` files import it (the guard
+covers `src/**` tests too, so tests run on the same libvips settings). Guard:
+`no-restricted-imports` in `eslint.config.mjs` (`src/**` block, off only for
+`sharp.ts`); proven by reverting `tiles.ts` → eslint exit 1, restored → 0.
+
+Ran: `typecheck`, `lint`, `test:guards` (106/106), `npm test`
+(2069/2070), `test:images` alone (339/339), `test:db-residue` (clean).
+
+- **Pre-existing failure, not this prompt:** `src/lib/env-contract.test.ts`
+  fails on clean `main` too — `DISCORD_BOT_TOKEN` is documented and read but
+  not forwarded by `docker-compose.prod.yml` (or listed in `NOT_FORWARDED`).
+  Left for its owner.
+- Not measured: RSS / CPU under a real delivery burst. The knobs are the §6.4
+  values, unbenchmarked; Session 3 (saturation telemetry) is where that lands.
 
 ### Prompt 2
 _(not run yet)_

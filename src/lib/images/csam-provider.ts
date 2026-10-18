@@ -36,7 +36,7 @@
 // expects Status.Code 3000 + IsMatch=false. Until that has run, this adapter
 // is built from the above and NOT live-fired (see operator-backlog.md).
 
-import sharp from "sharp";
+import sharp from "@/lib/images/sharp";
 import { z } from "zod";
 
 export type CsamVerdict =
