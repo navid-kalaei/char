@@ -25,7 +25,7 @@ NOT in this file.
 | --- | --- | --- | --- | --- | --- |
 | 1 | Shared `sharp` config | Sonnet 5.5 | medium | `/feature` | ✅ 2026-10-18 |
 | 2 | Avatar blob key + purge guard | Sonnet 5.5 | medium | `/feature` | ✅ 2026-10-18 |
-| 3 | Dual-read store + verified backfill (states 1–2) | Fable 5.1 | high | `/feature` | ☐ |
+| 3 | Dual-read store + verified backfill (states 1–2) | Fable 5.1 | high | `/feature` | ✅ 2026-10-18 |
 | 4 | Prune, guarded drop, retire the fallback, docs (states 3–4) | Fable 5.1 | high | `/feature` | ☐ |
 | 5 | Final review against the design | Fable 5.1 | high | `/code-review high` | ☐ |
 | 6 | Final test + verification of everything | Opus 5.5 | high | `/qa-only` (browser/API half) | ☐ |
@@ -808,7 +808,99 @@ locally (a HEAD that succeeds with no length returns 0, so a size compare
 fails safe as a mismatch, never as "absent").
 
 ### Prompt 3
-_(not run yet)_
+Done 2026-10-18 (ran on Opus 5.5, not the table's Fable 5.1). State 1+2 on
+dev: dual-read live, every row copied and verified, nothing pruned or deleted.
+
+**Baseline (dev DB, before any change):** `pg_database_size` 13 GB
+(13 604 898 495 B) · `character_avatar` 12 GB · **3 494 rows** (not the 3 460
+the design measured) totalling 12 831 316 930 B · 9 549 cards with an
+avatar_hash · persona avatar_blob rows: 1 · **`dangling_before` = 3 983**
+(3 070 distinct hashes), NOT the expected 0 — every one is an orphan card
+record referenced by NO lineage, lineage history, pointer, published version
+or usage event (content-addressed test residue whose avatar rows were wiped);
+**reachable dangling = 0**. Prompt 6's card check must allow these 3 983.
+
+**Files** (gitignored `data/avatars-migration/`): `baseline-2026-10-18.csv`
+(hash,length — 3 494 rows), `ledger-2026-10-18.csv` (hash,length,ok — 3 494
+ok; `hash,length` identical to the baseline, diffed), `copy-1-2026-10-18.log`.
+
+**Copy:** `--copy` → `{copied: 3494, skipped: 0, mismatched: 0, failed: 0}`
+in 87 s; second run → copied 0, skipped 3 494; `--verify` → 3 494/3 494, 0
+misses. Beyond the size check, every `data/blobs/*.avatar` was sha256'd:
+3 494/3 494 hash to their key. `data/blobs` 13 398 388 KB → 25 936 228 KB
+(+12.0 GiB): the bytea rows are untouched, so avatar bytes exist TWICE on dev
+until Prompt 4 prunes. After all suites + the browser pass: `character_avatar`
+still 3 494 rows, identical hash/length to the baseline, every row's bytes
+still sha256 to its key (checked in SQL); DB 13 605 045 951 B (+147 KB noise).
+
+**Browser pass characters** (QA account `nav-qa-step2@local.dev`, all
+pre-existing, all bytea-era, all copied — Prompt 4 and 6 re-check these):
+| ref | name | current cardId | chat |
+| --- | --- | --- | --- |
+| `828yyvxpqt6z` | Amara Sterling | `581089a647276bed61367a8a59476fae` | `66h6hens5uc5` (pins card `ebdb1bec…`) |
+| `mwts8xezcvaw` | Astrid Halversen | `d34eeab13ebcd693a38885063e080080` | `9w9cgwyybam7` (pins card `63688512…`) |
+| `5zkwnvvfzswy` | Wren Ollivander | `17d338bc8be151d81fc42cdd89d804b4` | — |
+| `xj72y9p8xpw3` | Elara Voss | `3bf207c9d0faf53a505c6cfcef740600` | — |
+| `a8v2438n4zty` | Idris Falcón | `e4acaf7c8dc6af071dc59ab829ac13ec` | — |
+Published, logged-out: `/c/nf5n5xj37m85` (Astrid, card `63688512…`),
+`/c/za7eyux3ac4r` (Amara, card `ebdb1bec…`). Library (47 avatar imgs), the
+five editors, both chat headers, guest Discover (15) and both `/c/` pages: 0
+broken images; the five served bodies sha256 == avatar_hash; signed-in route
+`public, max-age=31536000, immutable` + Content-Length, public route
+`public, max-age=86400`, logged-out `/api/avatars` 401. Created this session
+(kept, Prompt 6 counts it): `pbqfpppf5hfv` "AvR2 Upload Probe" — upload →
+blob-only (170 B blob = served length, no new row), then a QA-owned
+generation applied (card `9adbeca66e7032c63d342227bfa13815`, `.avatar`
+byte-identical to the master); a non-image upload → 415 + inline "Avatar must
+be a PNG, JPEG, or WebP image". Screenshots were scratchpad-only.
+
+**Beyond the prompt:** `putBlob`'s local branch now writes tmp + rename (the
+copy runs while routes serve `immutable`; a half-written file could otherwise
+be cached for a year). `avatars:migrate` refuses blobs.ts's local fallback
+when `CHAR_ENV` ≠ dev — the ops wrapper has no NODE_ENV, so a missing
+`CHAR_R2_*` would otherwise "copy" into the container and let `--prune`
+delete the only copy; its first line names the target bucket. Suite asserts
+both.
+
+**Ran:** typecheck, lint, test:guards (106/106); test:avatar:migrate 59/59
+(teeth: disabling the bytea tier → 4 failures); test:character-store 48,
+test:characters-native 42, test:creator-store 99, test:short-ids 34,
+test:character-publish 123, test:character-remix 72, test:chat-publish 161,
+test:csam-screen 44, then test:images alone 354 — all 0 failed;
+legal-hold.test.ts 15/15; test:db-residue clean.
+
+**Leftovers / not done:**
+- `test:e2e:smoke` 54 passed / 2 failed — both "POST /memory/extract → 200"
+  (gets 402 `insufficient_credit`): pre-existing since 27e81021d
+  (2026-10-13, memory gated on wallet balance; the smoke's fresh user has $0).
+  Its avatar checks pass. Not this session's to fix.
+- `test:visual` (desktop, discover + characters): the seam is RIGHT — the
+  seed's `putAvatar` writes `.visual/blobs` (5 `.avatar` objects) and every
+  fixture avatar renders — but the baselines are stale vs main (Characters/
+  Ideas tabs, no "Continue your story" row, Achievements nav, guest sidebar
+  order): 4 diffs, none avatar-related. Not re-baselined (not this prompt's).
+- **Dev Colima VM disk filled (59 GB, 100%) mid-session** → char-postgres
+  checkpoint PANIC → crash recovery (clean; data verified above). Cause:
+  Langfuse ClickHouse looping disk-full errors into its Docker stdout log
+  (4.0 GB) + GlitchTip worker log (2.2 GB). With the owner's OK: pruned build
+  cache, truncated those two logs, stopped `char-langfuse-clickhouse-1` (STILL
+  STOPPED — `npm run langfuse:up` to restore). 3.2 GB free after; the VM needs
+  `colima start --disk 100` or a cleanup before the next heavy session.
+- Suites with fixed avatar bytes (`character-store`, `creator-store`,
+  `short-ids`, `characters-native`) now leave tiny `.avatar` files in
+  data/blobs instead of bytea rows (same key every run, no growth).
+- UX (pre-existing): the avatar-upload error renders above Save, far from the
+  avatar control at the top of the editor; the bad file still previews as "AV".
+- For Prompt 4 (still say bytea / small / backfill pending):
+  `src/db/schema/avatar.ts` comment, `src/lib/images/library.ts:1-3`,
+  `docs/architecture/community.md` §3.3 + §10.3,
+  `docs/architecture/data-storage.md` §3, `scripts/backup.sh` header,
+  `docs/operations/backups.md`, deployment.md §10 + the R2 §8 note (Prompt 3
+  made both say "mid-move"), `src/lib/auth/account-erasure.ts:163`, the 9
+  suites that INSERT bytea rows directly (`grep -l 'INSERT INTO
+  character_avatar' scripts/`) (fine until the drop, then they must
+  `putBlob(avatarKey(...))` instead), `wipeTestFootprint`'s
+  `character_avatar` delete, and `scripts/lib/visual-flow.ts:181`.
 
 ### Prompt 4
 _(not run yet)_
