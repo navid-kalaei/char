@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { fetchPublicAvatar } from "@/lib/characters/public-library";
+import { lengthHeader } from "@/lib/characters/characters";
 
 // Public character avatars: served for cards that are LIVE in the Discover catalog,
 // with NO auth — logged-out visitors must see the public grid's portraits. The id
@@ -15,7 +16,14 @@ export async function GET(_req: Request, props: { params: Promise<{ cardId: stri
       "Content-Type": "image/png",
       "X-Content-Type-Options": "nosniff",
       "Content-Disposition": "inline",
-      "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
+      ...lengthHeader(upstream),
+      // BOUNDED, never immutable (unlike /api/avatars): fetchPublicAvatar
+      // re-checks isCardPublished on every request, and this day TTL (the same
+      // as /img's public branch, community §3.3) is what makes an un-publish or
+      // moderation removal fall out of browser + edge caches. The removal
+      // cascade purges only /img/ URLs (published-images.ts), never this route,
+      // so an `immutable` here would pin a removed avatar at the edge.
+      "Cache-Control": "public, max-age=86400",
     },
   });
 }

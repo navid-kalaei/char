@@ -1079,12 +1079,25 @@ export async function getVersionInfo(
   return v ? { version: v.version, label: v.label } : null;
 }
 
+/** The avatar routes' Content-Length, forwarded from fetchAvatar's Response
+ *  (a streamed body loses the automatic one). Empty when the store didn't know. */
+export function lengthHeader(res: Response): Record<string, string> {
+  const n = res.headers.get("content-length");
+  return n ? { "Content-Length": n } : {};
+}
+
 /** Stream a character's avatar PNG from the content-addressed store, or null.
  *  (Avatars are images, not per-user-private like chats, so this isn't user-scoped.) */
 export async function fetchAvatar(id: string): Promise<Response | null> {
   if (id.includes("/") || id.includes("\\") || id.includes("..")) return null;
   const rec = await cstore.getCard(id);
   if (!rec?.avatarHash) return null;
-  const buf = await cstore.getAvatar(rec.avatarHash);
-  return buf ? new Response(new Uint8Array(buf), { headers: { "content-type": "image/png" } }) : null;
+  const avatar = await cstore.getAvatarStream(rec.avatarHash);
+  if (!avatar) return null;
+  return new Response(avatar.stream, {
+    headers: {
+      "content-type": "image/png",
+      ...(avatar.size != null ? { "content-length": String(avatar.size) } : {}),
+    },
+  });
 }

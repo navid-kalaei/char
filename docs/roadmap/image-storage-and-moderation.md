@@ -112,7 +112,7 @@ multipart field and the §10.2 provenance gate is hash membership — re-encodin
 them would lock every creator-made portrait out of publishing. Blobs uploaded
 BEFORE this date are still the raw bytes (same-user only: an uploaded persona
 avatar can never pass the publish gate). Suites: `image-validation.test.ts`,
-`test:avatar:replica`, `test:e2e:smoke` (polyglot round-trip), `test:images`
+`test:avatar:migrate` (was `test:avatar:replica`), `test:e2e:smoke` (polyglot round-trip), `test:images`
 (the own-generated-bytes verbatim case).
 
 Original finding — `saveAvatar` wrote user bytes **verbatim**:

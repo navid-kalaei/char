@@ -155,22 +155,35 @@ export async function register() {
         }
       }
     }
-    // Item #16 — backfill on-disk avatar blobs into Postgres bytea. Fire-and-
-    // forget + best-effort: the read path falls back to disk until the row exists
-    // (character-store.getAvatar / personas.readAvatar), so a slow/failed backfill
-    // must NOT delay readiness or crash boot. Instant no-op once the on-disk avatar
-    // trees are empty/removed (the documented post-cutover cleanup). The controlled
-    // path is `npm run avatars:backfill` as a one-off before/during a deploy.
+    // Avatar backfills, fire-and-forget + best-effort: every read falls back to
+    // the older store until the newer one has the bytes, so a slow/failed copy
+    // must NOT delay readiness or crash boot.
+    //  1. Item #16 — on-disk avatars → Postgres (character_avatar / persona).
+    //     Instant no-op once the on-disk trees are empty.
+    //  2. Then character_avatar → the blob store (avatars-to-r2 §5.1 state 2),
+    //     whenever the table still has rows — so staging/prod self-heal on first
+    //     boot. Idempotent: an already-copied row costs one stat/HEAD. The
+    //     controlled path is `npm run avatars:migrate` (deployment.md §Avatars).
     void import("./lib/characters/avatar-backfill")
-      .then(({ backfillAvatarsIfNeeded }) => backfillAvatarsIfNeeded())
-      .then((r) => {
-        if (r && !("skipped" in r)) {
+      .then(async ({ backfillAvatarsIfNeeded, copyAvatarsToBlobStoreIfNeeded }) => {
+        const r = await backfillAvatarsIfNeeded();
+        if (!("skipped" in r)) {
           console.log(
             `[instrumentation] avatar backfill — character: ${r.characterInserted} inserted, persona: ${r.personaUpdated} updated.`,
           );
         }
+        const c = await copyAvatarsToBlobStoreIfNeeded();
+        if ("copied" in c && (c.copied || c.mismatched.length || c.failed.length)) {
+          console.log(
+            `[instrumentation] avatar copy → blob store — copied ${c.copied}, skipped ${c.skipped}, mismatched ${c.mismatched.length}, failed ${c.failed.length}.`,
+          );
+        }
       })
-      .catch((err) => console.warn("[instrumentation] avatar backfill skipped:", err));
+      .catch(async (err) => {
+        console.warn("[instrumentation] avatar backfill/copy skipped:", err);
+        const { reportError } = await import("./lib/report-error");
+        reportError("avatars.boot-copy", err);
+      });
 
     // 0089 — `character_card.body_hash` for rows written before the column
     // existed. Same posture as the avatar backfill: best-effort, idempotent
