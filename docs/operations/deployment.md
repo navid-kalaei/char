@@ -21,10 +21,9 @@ The stack runs two containers on a private network:
 > anything about proxying, rate limiting, or client IPs.
 
 Persistent data lives in named Docker volumes: `char-pgdata` (Postgres — persona
-avatars, and character avatars until the §0 "Avatars → the blob store" prune; new
-character avatars go to R2) and `char-data` (encrypted BYOK secrets, instance admin
-settings, the `char-models.yaml` catalog seed; avatars no longer live here except
-as a pre-cutover rollout fallback).
+avatars included; character avatars live in R2 with the generated images, §0
+"Avatars → the blob store") and `char-data` (encrypted BYOK secrets, instance admin
+settings, the `char-models.yaml` catalog seed).
 
 **Deploy order at a glance** (each step is a section below):
 
@@ -216,73 +215,32 @@ postgres-healthy → migrate-succeeded → app-start.
   encrypted catalog, so the YAML in git wins and admin edits last until the
   next deploy.)*
   Requires `CHAR_SECRETS_KEY`/`BETTER_AUTH_SECRET` (already set for BYOK).
-- **Avatars → the blob store (2026-10; design:
+- **Avatars → the blob store (history, 2026-10; design:
   `docs/roadmap/engineering/image-storage-format-and-avatar-store-2026-10-18.md`
-  §5.1).** Character avatars move out of the `character_avatar` `bytea` table
-  (item #16 put them there; ~12 GB of MB-scale creator renders) into R2 under
-  `<sha256>.avatar` — the same bucket, posture and durability as generated
-  images. Persona avatars are NOT part of this and stay `bytea`. The cutover is
-  four states; **every one of them serves every avatar**:
+  §5.1).** Character avatars moved out of the `character_avatar` `bytea` table
+  (~12 GB of MB-scale creator renders) into R2 as `<sha256>.avatar` — the same
+  bucket, posture and durability as generated images; persona avatars stay
+  `bytea`. The table is dropped by migration
+  **`0106_drop_character_avatar`**, which **RAISES while any row remains**: an
+  environment must have been copied, verified and pruned by the dual-read
+  release FIRST, or this deploy fails at the guard (no data lost, but a broken
+  deploy). The order, and the `avatars:migrate` runbook for an environment that
+  has not been pruned yet (it lives in this file at the dual-read merge
+  `1939ab459`, the last commit that has the script): §Rollout order of
+  `docs/roadmap/engineering/avatars-to-r2-prompts-2026-10-18.md`.
 
-  | state | what is live | how you get there |
-  | --- | --- | --- |
-  | 1 dual-read | `putAvatar` writes ONLY R2; reads try R2 → the `character_avatar` row → the old on-disk tree | deploy the release that carries it |
-  | 2 copy | every row also exists in R2 (`--verify` exits 0) | automatic: the boot hook copies in the background whenever the table has rows; or run `--copy` by hand (below) |
-  | 3 pruned | `character_avatar` is empty; R2 alone serves | **operator only**: backup, then `--prune --i-have-a-backup` |
-  | 4 dropped | the table is gone; the fallback code is deleted | deploy the release with the guarded-drop migration |
-
-  The app container is the Next standalone bundle and cannot run a `scripts/`
-  file, so these run in **the ops wrapper** (the other one-offs below reuse it).
-  It needs the `CHAR_R2_*` vars from `.env.production`: the script REFUSES its
-  local-disk fallback when `CHAR_ENV` isn't `dev`, and its first line names the
-  bucket it targets — check it.
+- **The ops wrapper (one-off `scripts/` runs in prod).** The app container is
+  the Next standalone bundle and cannot run a `scripts/` file, so one-offs run
+  in a throwaway container with the repo checkout, `.env.production`, the
+  internal network and the `char-data` volume:
 
   ```bash
   PGPW="$(grep '^POSTGRES_PASSWORD=' .env.production | cut -d= -f2-)"
   docker run --rm --network char_internal --env-file .env.production \
     -e DATABASE_URL="postgres://char:${PGPW}@postgres:5432/char" \
     -v "$PWD":/repo -v char_char-data:/repo/data -w /repo node:20-alpine \
-    sh -c "npm ci --no-audit --no-fund && npm run avatars:migrate -- --copy"
-  # → {"copied":N,"skipped":M,"mismatched":0,"failed":0}; non-zero exit if
-  #   anything mismatched (bytes ≠ key — reported, never copied) or failed.
-  #   A second run must print copied 0.
-  # same wrapper, then:
-  npm run avatars:migrate -- --verify --out /repo/avatars-ledger.csv
-  # → {"rows":N,"ok":N,"misses":0}; exit 0 ONLY with zero misses (HEAD, no download)
+    sh -c "npm ci --no-audit --no-fund && npm run <script>"
   ```
-
-  **Prune — backup first, always.** `--prune` deletes a row only after
-  re-checking ITS blob (size = row length); a row whose blob is missing or
-  wrong-sized is kept and listed, and the run exits non-zero. It refuses to
-  start without `--i-have-a-backup`. The `pg_dump` taken just before it (with
-  the bytea rows) is the undo:
-
-  ```bash
-  ./scripts/backup.sh          # or the §10 pg_dump on prod — keep the file
-  # same wrapper, then:
-  npm run avatars:migrate -- --verify                        # must exit 0
-  npm run avatars:migrate -- --prune --i-have-a-backup       # "pruned N, kept 0"
-  # then: select count(*) from character_avatar;             → 0
-  ```
-
-  **Order, per environment (dev → staging → prod, never skipping a state):**
-  deploy state 1+2 → `--verify` exits 0 → backup → `--prune` → count 0 →
-  only THEN deploy the release with the guarded drop. That migration RAISES
-  while any row remains, so a forgotten prune fails the deploy loudly (no data
-  lost — but a broken deploy). If the drop release is already on `main`, deploy
-  the dual-read merge commit first (staging: `git push origin <sha>:staging`;
-  prod: dispatch `deploy-prod.yml` from a branch at that commit, or `deploy.sh`
-  from that checkout) — the migrate script no longer exists after the drop.
-  Never push `staging` between the drop's merge and staging's prune. Full
-  sequence: `docs/roadmap/engineering/avatars-to-r2-prompts-2026-10-18.md`
-  §Rollout order.
-
-  **Disk and rollback.** Between states 2 and 3 the avatars exist twice (R2 +
-  `bytea`); the Postgres side shrinks only after prune + ordinary autovacuum
-  (no `VACUUM FULL`). Rolling the APP back past state 1 loses nothing, but an
-  avatar created after state 1 lives only in R2, which the old image cannot
-  read — it 404s until you roll forward again. The old item-#16 disk trees
-  (`char-store/avatars`) are still read as a last fallback until state 4.
 
 - **Card body hashes (migration `0089`, 2026-09-15):** `character_card.body_hash`
   is the publish duplicate gate's "same character, any name" predicate, computed
@@ -294,7 +252,7 @@ postgres-healthy → migrate-succeeded → app-start.
   run hashes `0`:
 
   ```bash
-  # same docker run … ops wrapper as the Avatars note above, then:
+  # the ops wrapper above, then:
   npm run cards:backfill-body-hash
   # → "N hashed, M unparseable (left NULL)"; second run → "0 hashed"
   ```
@@ -305,12 +263,11 @@ postgres-healthy → migrate-succeeded → app-start.
   review the table, then repair:
 
   The app container (`char-app`) is the Next standalone bundle — it cannot run
-  a `scripts/` file — so use the same `docker run … node:20-alpine` ops
-  wrapper as the Avatars note above (repo checkout + `.env.production`, same
-  `char-data` mount):
+  a `scripts/` file — so use the ops wrapper above (repo checkout +
+  `.env.production`, the `char-data` mount):
 
   ```bash
-  # same docker run … ops wrapper as the Avatars note above, then:
+  # the ops wrapper above, then:
   npm run ops:cast-sweep                 # report only
   npm run ops:cast-sweep -- --apply      # repair
   # flags: --user <email|id>  --wait <seconds>  --all (also list rows needing no action)
@@ -1419,7 +1376,7 @@ always present, so a fresh deploy has a valid policy out of the box.
 Generated image bytes live in **Cloudflare R2**, not Postgres (community
 architecture §3.3). Postgres (`generated_image`, migration 0025) stays the source
 of truth and the recovery index; R2 holds dumb blobs keyed by content hash.
-Character avatars are moving into this bucket too (`<sha256>.avatar`, §0
+Character avatars live in this bucket too (`<sha256>.avatar`, §0
 "Avatars → the blob store"); persona avatars stay in Postgres `bytea`.
 
 Setup:
@@ -1885,22 +1842,22 @@ migration, `npm run db:rollback -- --yes`. Full reference + rollback details:
 
 Almost all state is in **Postgres** now: auth, billing/usage, chats, personas,
 lorebooks, vector memory, the character store, and persona avatars
-(`persona.avatar_blob`). Character avatars are mid-move to R2 (§0 "Avatars → the
-blob store"): rows not yet pruned are in the `pg_dump`; new and copied ones are
-in R2 with the generated images (`docs/operations/backups.md` §3). The char data volume now holds only encrypted BYOK
-secrets, admin settings, and the `char-models.yaml` seed (plus pre-cutover avatar
-files kept as a rollout read-fallback, redundant with the dump).
+(`persona.avatar_blob`). **Character avatars are NOT in the `pg_dump`**: they are
+R2 objects beside the generated images, covered only by R2's durability — the
+bucket is in no backup (`docs/operations/backups.md` §3). The char data volume
+holds only encrypted BYOK secrets, admin settings, and the `char-models.yaml` seed.
 (`docs/operations/backups.md` + `scripts/backup.sh`/`restore.sh` cover the dev/local
 flow; in prod the data dirs live in named volumes, so back them up like this:)
 
 ```bash
 mkdir -p ~/char-backups && cd ~/char-backups
 
-# 1. Postgres (custom format — restorable with pg_restore). Includes avatars.
+# 1. Postgres (custom format — restorable with pg_restore). Includes persona
+#    avatars; character avatars + generated images are in R2, not here.
 docker exec char-postgres pg_dump -U char -d char -Fc > char-db-$(date +%F).dump
 
-# 2. char data volume (BYOK secrets + admin settings + catalog seed). Avatars are
-#    already in the dump above, so this is small — you can exclude the avatar trees.
+# 2. char data volume (BYOK secrets + admin settings + catalog seed). Small; any
+#    old avatar tree left on it is unread, so exclude it.
 docker run --rm -v char_char-data:/data -v "$PWD":/out alpine \
   tar czf /out/char-data-$(date +%F).tar.gz \
     --exclude='./char-store/avatars' --exclude='./users' -C /data .
@@ -1908,7 +1865,7 @@ docker run --rm -v char_char-data:/data -v "$PWD":/out alpine \
 
 Run it from cron and ship the archives off-box. To restore: stop the stack,
 restore the volume with the inverse `tar xzf`, `pg_restore` the dump into a fresh
-DB (which brings the avatars back with it), then `up -d`.
+DB (persona avatars come back with it; character avatars were never off R2), then `up -d`.
 
 > **If the Langfuse trace platform (§8) is enabled, back up THREE more stores.** Its
 > trace bodies are a **second intimate-content corpus** (18+), so treat these exactly

@@ -26,7 +26,7 @@ NOT in this file.
 | 1 | Shared `sharp` config | Sonnet 5.5 | medium | `/feature` | ✅ 2026-10-18 |
 | 2 | Avatar blob key + purge guard | Sonnet 5.5 | medium | `/feature` | ✅ 2026-10-18 |
 | 3 | Dual-read store + verified backfill (states 1–2) | Fable 5.1 | high | `/feature` | ✅ 2026-10-18 |
-| 4 | Prune, guarded drop, retire the fallback, docs (states 3–4) | Fable 5.1 | high | `/feature` | ☐ |
+| 4 | Prune, guarded drop, retire the fallback, docs (states 3–4) | Fable 5.1 | high | `/feature` | ✅ 2026-10-18 |
 | 5 | Final review against the design | Fable 5.1 | high | `/code-review high` | ☐ |
 | 6 | Final test + verification of everything | Opus 5.5 | high | `/qa-only` (browser/API half) | ☐ |
 
@@ -903,7 +903,119 @@ legal-hold.test.ts 15/15; test:db-residue clean.
   `character_avatar` delete, and `scripts/lib/visual-flow.ts:181`.
 
 ### Prompt 4
-_(not run yet)_
+Done 2026-10-18 (ran on Opus 5.5, not the table's Fable 5.1). **Dev is in
+state 4.** Staging and prod are NOT migrated — see the R2 blocker below.
+
+**Before (dev, start of session):** 3 494 rows, `character_avatar`
+13 335 363 584 B (12 GB), `pg_database_size` 13 605 045 951 B,
+`persona.avatar_blob` rows 1, `published_persona_version.avatar_blob` rows 1.
+
+**A1 verify:** `--verify --out data/avatars-migration/ledger-pre-prune.csv` →
+exit 0, `{rows 3494, ok 3494, misses 0}`; `hash,length` diffed IDENTICAL to
+`baseline-2026-10-18.csv`.
+
+**A2 backup — pg_dump-only form** (the full form peaks at ~74 GB: backup.sh
+copies `data/` into a temp dir THEN tars it, both on the host disk; 79 GB was
+free): `DATA_DIR=<empty scratch dir> scripts/backup.sh --tag pre-avatar-prune`
+→ **`backups/char-backup-20261018-051952-pre-avatar-prune.tar.gz`** (14.4 GB,
+34 min; `db.dump` 14 406 213 560 B, git_rev 1939ab459). Its TOC was read back
+with `pg_restore -l`: `TABLE DATA public character_avatar` present (91 table
+data entries). This dump is the ONLY copy of the old bytea rows — keep it until
+the owner decides otherwise. The blobs (the kept copy) are in `data/blobs`.
+
+**A3 prune:** `--prune --i-have-a-backup` → `pruned 3494, kept 0`, exit 0,
+3 min 27 s (log: `data/avatars-migration/prune-2026-10-18.log`). Run under a
+VM-disk watchdog that turned out INERT (its `colima ssh df` read returned
+nothing in the background shell) — the VM went 3.2 GB → 2.3 GB free, no
+Postgres error in its log. A future heavy delete on this VM should verify its
+watchdog actually reads.
+
+**A4:** `count(*)` = 0; size right after prune 13 335 388 160 B (autovacuum
+ran, TOAST pages not returned). Moot after the drop — Prompt 6 compares
+`pg_database_size` instead.
+
+**A5 (current dual-read code, table empty, own server :3044):** the five
+characters + the two chat-pinned cards served by `/api/avatars` — 7/7 sha256 ==
+avatar_hash; both `/api/public-avatars` logged-out — MATCH. Browser (`$B`):
+library 48/48 avatar imgs loaded after scrolling, the five editors 2/2 each,
+chats `66h6hens5uc5` + `9w9cgwyybam7` 3/3 each after six scroll passes, guest
+Discover 15/15, `/c/nf5n5xj37m85` + `/c/za7eyux3ac4r` 2/2 — 0 broken, 0
+console errors (guest proven logged-out: `/api/avatars` → 401). Every
+`character_card.avatar_hash` checked against `data/blobs`: 6 519 distinct, 3 445
+have a blob, 3 074 do not — NONE in the baseline, and **reachable missing = 0**
+(Prompt 3's 3 070 orphan hashes + 4 more of its own suite residue).
+
+**B migration `0106_drop_character_avatar`** (+ `down/`); the drizzle-kit
+diff was only the drop. **Guard proof** on scratch DB `char_avr4_guard`
+(dropped after): db:setup applied all 107 → table NULL; down → table back;
+one 2-byte row; up via psql → RAISES, table + row kept:
+`ERROR: character_avatar still has rows — run \`npm run avatars:migrate -- --verify\`
+then \`-- --prune --i-have-a-backup\` on this environment first (deployment.md §Avatars)`;
+delete → up → DROP, table NULL. ALSO through the Drizzle migrator (the deploy
+path): `db:rollback --yes` → insert → `db:migrate` exit 1 with the same RAISE,
+table kept → delete → `db:migrate` applies. **Dev DB after applying 0106:**
+table NULL, `pg_database_size` **269 715 135 B (257 MB)**, persona blob rows 1
+(unchanged), VM disk 15 GB free.
+
+**C:** `getAvatar`/`getAvatarStream` blob-only (the bytea AND the item-#16
+disk tiers are gone); `fetchAvatar` reports `avatars.serve` on a card whose
+avatar has no object (both routes already 404 on null). `avatar-backfill.ts`
+is persona-only (boot hook unchanged for personas; its error tag is now
+`avatars.boot-backfill`); `avatars:backfill` kept (persona half);
+`avatars-migrate.ts`, `avatar-migrate-tests.ts`, `avatars:migrate`,
+`test:avatar:migrate` + its CI entry deleted. The nine suites that INSERTed
+bytea rows now write fixture blobs via **`scripts/lib/test-avatars.mjs`**;
+`wipeTestFootprint`'s `avatarHashLike` became **`avatarHashPrefix`** (sweeps
+`<prefix>*.avatar` files — still used by 8 suites, so renamed, not deleted).
+csam-screen / image-tests / creator-build / visual-flow cleanups moved to
+avatar blobs. Moved into `test:character-store` (48 → 70): table gone,
+putAvatar blob-only + stream, crossover keeps the generation hash,
+avatarIsGenerated owner/other, isExplicitGeneratedHash follows the row, §1.3
+through the real `deleteUserImage` (master purged, avatar copy intact), and
+persona round-trip/isolation + the no-revert disk backfill (covered nowhere
+else). Upload-validation checks were dropped from the move: `image-validation.test.ts`
+covers them.
+
+**D:** all listed docs rewritten; deployment.md's runbook is a history note
+naming 0106 and the Prompt 3 merge `1939ab459` as where the runbook still
+lives, and the ops `docker run` wrapper (which three other runbooks pointed at)
+is now its own bullet. Dated history (archive, dated audits, dated changelog
+entries in visual-regression.md, the "UPDATE 2026-07-08" note) left as written.
+
+**Ran:** typecheck, lint, test:guards (all 0), `drizzle-kit check` clean;
+character-store 70, characters-native 42, creator-store 99, short-ids 34,
+character-publish 123, character-remix 72, chat-publish 161, community-images
+112, community-browse 79, community-notifications 60, community-removal 119,
+csam-screen 44 — all 0 failed; then alone: test:images 354, test:creator-build
+331 — 0 failed; test:db-residue clean. `check:env` on the decrypted staging env
+exit 0. Final code, own server: the 7 cards 7/7 sha256 MATCH with
+`immutable`, both public avatars MATCH with `max-age=86400`, an orphan card's
+missing avatar → 404, `/api/avatars` logged-out → 401 (the `avatars.serve`
+report itself was not looked up in GlitchTip).
+
+**Leftovers / not done:**
+- 🔴 **Prod has NO `CHAR_R2_*`** (decrypted `.env.production.enc` → check-env:
+  "R2 image storage not configured"). Since Prompt 3, `putAvatar` writes only
+  the blob store, which refuses its disk fallback in production — so deploying
+  Prompt 3 (or later) to prod would make every character-avatar write throw,
+  and `avatars:migrate` refuses there. **The prod rollout is blocked on an R2
+  bucket + its four vars.** Staging's env passes check-env.
+- 🔴 **R2 is in no backup.** The restic push to B2 sends `backups/` only, so
+  staging/prod character avatars (and generated images) are covered only by
+  R2's own durability. Owner's call: an R2 → B2 sync, or accept it.
+- Pre-existing, proven on main (worktree + scratch DB, identical results):
+  `test:community-favorites` 49/1 ("favoriter's public profile shows no
+  favorites tab or count") and `test:community-share` 83/3 (studio rail
+  Favorites + inbox bell; logged-out Discover signed-in entries) — shell/nav
+  drift, not avatars. Not fixed here.
+- `check:env` (default file) fails on the stale plaintext `.env.production`
+  (Sep 12, missing the mandatory moderation vars) — pre-existing; the
+  decrypted envs are the real check (staging 0; prod: R2 above + the
+  PhotoDNA key).
+- The `0106` RAISE text names `npm run avatars:migrate`, which only exists at
+  `1939ab459` — deployment.md §"Avatars → the blob store" says so.
+- Not run: `test:visual` (baselines stale vs main, Prompt 3), `test:e2e:smoke`.
+  The 0-request Discover reload (design "done when") is Prompt 6's.
 
 ### Prompt 5
 _(not run yet)_

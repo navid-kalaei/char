@@ -48,6 +48,7 @@ import { readFileSync } from "node:fs";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { seedAvatarBlob } from "./lib/test-avatars.mjs";
 import { seedLineage, shortIdSql } from "./lib/test-ids.mjs";
 
 // 3192: the first port NOT claimed by another suite (3193 social, 3194 persona,
@@ -276,7 +277,7 @@ async function cleanup() {
       publicIds: createdPublicIds,
       cardIdLike: `chatpub${RUN}%`,
       lineageIdLike: `chatpub-${RUN}%`,
-      avatarHashLike: `cab${RUN}%`,
+      avatarHashPrefix: `cab${RUN}`,
     });
   } finally {
     await pool.end().catch(() => {});
@@ -371,10 +372,7 @@ async function seedGeneratedAvatar(pool, uid, lineageId, cardId, tag) {
   // fixture hash is hex with a recognisable prefix — `tag` must be hex too.
   const hash = `cab${RUN}${tag}`.padEnd(64, "0");
   const now = Date.now();
-  await pool.query(
-    `INSERT INTO character_avatar (hash, bytes, created_at) VALUES ($1, $2, $3) ON CONFLICT (hash) DO NOTHING`,
-    [hash, Buffer.from(`fake-png-${tag}`), now],
-  );
+  seedAvatarBlob(hash, Buffer.from(`fake-png-${tag}`));
   await pool.query(`UPDATE character_card SET avatar_hash = $2 WHERE card_id = $1`, [cardId, hash]);
   await pool.query(
     `INSERT INTO generated_image

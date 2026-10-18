@@ -32,6 +32,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { seedAvatarBlob } from "./lib/test-avatars.mjs";
 import { shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
 
 // 3187: below community-images' 3188 (3189 character-remix, 3190 character-publish,
@@ -192,7 +193,7 @@ async function cleanup() {
       emailLike: `charfav-${RUN}%@local.dev`,
       publicIds: SEEDED_PUBLIC_IDS,
       cardIdLike: `charfav${RUN}%`,
-      avatarHashLike: `${HASH_PREFIX}%`,
+      avatarHashPrefix: HASH_PREFIX,
     });
     if (existsSync(BLOB_DIR)) {
       for (const tag of BLOB_TAGS) rmSync(path.join(BLOB_DIR, hashFor(tag)), { force: true });
@@ -226,11 +227,7 @@ async function userId(pool, email) {
 async function seedCharacter(pool, uid, { tag, name, avatar }) {
   const cardId = `charfav${RUN}${tag}`;
   const now = Date.now();
-  await pool.query(
-    `INSERT INTO character_avatar (hash, bytes, created_at) VALUES ($1, $2, $3)
-       ON CONFLICT (hash) DO NOTHING`,
-    [avatar, Buffer.from(`fake-png-${tag}`), now],
-  );
+  seedAvatarBlob(avatar, Buffer.from(`fake-png-${tag}`));
   await pool.query(
     `INSERT INTO character_card (card_id, card, avatar_hash, created_at) VALUES ($1, $2, $3, $4)
        ON CONFLICT (card_id) DO NOTHING`,

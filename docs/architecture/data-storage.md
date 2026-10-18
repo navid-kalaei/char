@@ -41,7 +41,7 @@
 | Catalog health snapshot | `data/char-health.json` | ephemeral cache | ✅ `char_health` (singleton doc) |
 | Account-deletion tombstone | `data/users/<id>/deleted-account.json` | audit record | ✅ `deleted_account_audit` |
 | Managed catalog + keys | `data/char-models.yaml` (now **seed-only**) | operator config, **secret-bearing** | ✅ `char_catalog` (singleton doc; keys **encrypted at rest**). Item #17 — Postgres is the source of truth so admin edits propagate to every replica; the YAML seeds an empty catalog once + is a runtime fallback. Since 2026-10-12 every `deploy.sh` run force-re-imports the env's encrypted YAML, so git wins over admin edits; dev uses `npm run catalog:local`. |
-| **Avatar images** | was `char-store/avatars/<sha256>.png`, `persona-avatars/<id>.png` | **binary blobs** | ✅ Postgres `bytea` — `character_avatar` (deduped, hash-keyed) + `persona.avatar_blob`. Item #16 — cross-replica; folds into `pg_dump`. Disk kept only as a rollout read-fallback (§3). |
+| **Avatar images** | was `char-store/avatars/<sha256>.png`, `persona-avatars/<id>.png` | **binary blobs** | ✅ character avatars: blob store (R2 / `data/blobs`, `<hash>.avatar`, deduped by hash — 2026-10); persona avatars: Postgres `bytea` `persona.avatar_blob` (item #16). See §3. |
 
 ## 2. Why files-for-structured-data is the smell (and the fix)
 
@@ -65,6 +65,11 @@ genuinely free-form (e.g. a chat's message array), real columns where we query/s
 (owner, createdAt, source, tags).
 
 ## 3. Avatar blobs — now in Postgres `bytea` (was: on-disk files)
+
+> **Character avatars moved again, 2026-10: into the blob store (R2 /
+> `data/blobs`) as `<hash>.avatar`; the `character_avatar` table is dropped.**
+> Persona avatars are still `bytea` as described below. See
+> `docs/roadmap/engineering/image-storage-format-and-avatar-store-2026-10-18.md`.
 
 > **DECISION REVERSED 2026-07-08 (fragility audit #16).** Avatars are now stored in
 > Postgres `bytea`, not on local disk. The multi-replica correctness win outweighed
@@ -135,9 +140,9 @@ PostgreSQL (structured, transactional, queryable)
   ├─ char_catalog(id='global', data JSONB — catalog plaintext + credentials_enc)
   └─ ON DELETE CASCADE from user(id) everywhere
 
-Avatar blobs → Postgres bytea (item #16; was on-disk files)
-  ├─ character_avatar(hash PK, bytes bytea, created_at)   (content-addressed, deduped, shared)
-  └─ persona.avatar_blob bytea                            (per-user, on the persona row)
+Avatar blobs
+  ├─ character avatars → blob store `<hash>.avatar`       (content-addressed, deduped, shared; 2026-10)
+  └─ persona.avatar_blob bytea                            (per-user, on the persona row; item #16)
 
 Config seed (operator, read-only)
   └─ char-models.yaml (SEED for char_catalog — gitignored; keys DB-encrypted after seed)
@@ -189,7 +194,9 @@ decoupling), so no per-user file→row backfill was needed.
    hash-keyed `character_avatar` (deduped, shared) + `persona.avatar_blob`
    (per-user). Migration `0014`; idempotent disk→PG backfill
    (`npm run avatars:backfill`) + read-fallback for a zero-downtime rollout. The
-   `BlobStore`/S3 seam remains the future option if avatars ever grow.
+   `BlobStore`/S3 seam remains the future option if avatars ever grow. They did:
+   character avatars moved to the blob store in 2026-10 (migration `0106`
+   dropped `character_avatar`; persona avatars stay here).
 
 ### Implementation notes (how it actually shipped)
 

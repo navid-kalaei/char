@@ -1,15 +1,27 @@
 // Integration tests for the content-addressed character store. Card records +
-// ownership pointers live in Postgres (needs DATABASE_URL); avatar blobs are
-// content-addressed files. Covers:
+// ownership pointers live in Postgres (needs DATABASE_URL); avatar images live
+// in the blob store under avatarKey(sha256). Covers:
 //   - avatar dedup by sha256 (the ~200MB→~200KB win)
 //   - immutable content-addressed card records
 //   - per-user ownership pointers (add/list/remove/tag-override) + isolation
+//   - the avatar blob store: putAvatar writes only avatarKey(hash); the §10.3
+//     crossover keeps the generation hash (provenance) and survives the
+//     generated image's deletion (design §1.3)
+//   - persona avatars (bytea, out of the blob-store move): round-trip, isolation,
+//     the disk backfill never reverts a newer upload
 //
 //   npm run test:character-store
 
-import { ensureDatabaseUrl, wipeUsers } from "./test-support.ts";
+import { promises as fs } from "fs";
+import path from "path";
+import { createHash, randomBytes, randomUUID } from "crypto";
+import sharp from "sharp";
+import { ensureDatabaseUrl, setTestModerationConfig, wipeUsers } from "./test-support.ts";
 import { emptyCharacterCard } from "../src/lib/characters/character-card.ts";
 ensureDatabaseUrl();
+// The crossover path loads the moderation config; an in-process suite states
+// its own posture.
+setTestModerationConfig();
 
 let pass = 0;
 let fail = 0;
@@ -204,6 +216,87 @@ async function main() {
     (await store.listLineageHistory(lineageA)).length === 0
   );
   check("idor: owner delete clears labels", (await store.listCardLabels(lineageA)).size === 0);
+
+  // --- avatar blob store (avatars-to-r2 §5.1; moved from test:avatar:migrate) --
+  const { avatarKey, blobSize, deleteBlob, getBlob, putBlob } = await import("../src/lib/images/blobs.ts");
+  const regclass = await pgPool.query<{ t: string | null }>(`SELECT to_regclass('character_avatar')::text AS t`);
+  check("blob store: the character_avatar bytea table is gone", regclass.rows[0]?.t === null);
+  const bNew = Buffer.concat([Buffer.from("PNG-new-upload-"), randomBytes(16)]);
+  const hNew = await store.putAvatar(bNew);
+  check("blob store: putAvatar returns sha256 of exactly the bytes", hNew === createHash("sha256").update(bNew).digest("hex"));
+  check("blob store: …writes avatarKey(hash) at the bytes' length", (await blobSize(avatarKey(hNew))) === bNew.length);
+  const streamed = await store.getAvatarStream(hNew);
+  check(
+    "blob store: getAvatarStream serves the bytes with their size",
+    !!streamed && streamed.size === bNew.length && Buffer.from(await new Response(streamed.stream).arrayBuffer()).equals(bNew),
+  );
+  check("blob store: unknown hash → null (stream too)", (await store.getAvatarStream("0".repeat(64))) === null);
+  check("blob store: a non-hash → null, never a path", (await store.getAvatar("../../etc/passwd")) === null);
+  await deleteBlob(avatarKey(hNew));
+
+  // §10.3 crossover: the exact generation bytes are COPIED under
+  // avatarKey(generation hash); provenance (§1.4) keys on that same hash.
+  const characters = await import("../src/lib/characters/characters.ts");
+  const { applyImageAsAvatar, deleteUserImage } = await import("../src/lib/images/library.ts");
+  const { avatarIsGenerated } = await import("../src/lib/community/published-characters.ts");
+  const { isExplicitGeneratedHash } = await import("../src/lib/images/provenance.ts");
+  const { newPublicId } = await import("../src/lib/short-id.ts");
+  const made = await characters.createCharacterCard(USER_A, { ...emptyCharacterCard(), name: "Crossover" }, null);
+  const gen = await sharp({ create: { width: 8, height: 12, channels: 3, background: "#a05030" } })
+    .composite([{ input: randomBytes(8 * 12 * 3), raw: { width: 8, height: 12, channels: 3 } }])
+    .png()
+    .toBuffer();
+  const hGen = createHash("sha256").update(gen).digest("hex");
+  await putBlob(hGen, gen); // the generation master, as delivery stores it
+  const imgRef = newPublicId();
+  await pgPool.query(
+    `INSERT INTO generated_image
+       (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, user_prompt,
+        negative, params, explicit, screen_verdict, screen_reason, created_at)
+     VALUES ($1, $2, $3, $4, NULL, $5, 'realistic', 'a test portrait', 'a test portrait', NULL, '{}', false, 'allow', NULL, $6)`,
+    [randomUUID(), imgRef, USER_A, made.lineageId, hGen, Date.now()],
+  );
+  const applied = await applyImageAsAvatar(USER_A, imgRef, { kind: "character", characterLineageId: made.lineageId });
+  check("crossover: applyImageAsAvatar succeeds", applied.ok, JSON.stringify(applied));
+  check("crossover: the card's avatarHash IS the generation hash", (await characters.getCharacterById(USER_A, made.lineageId))?.avatarHash === hGen);
+  check("crossover: avatarKey(generation hash) holds the exact generation bytes", Buffer.from((await getBlob(avatarKey(hGen))) ?? []).equals(gen));
+  check("crossover: avatarIsGenerated — owner true", await avatarIsGenerated(USER_A, hGen, null));
+  check("crossover: avatarIsGenerated — another user false", !(await avatarIsGenerated(USER_B, hGen, null)));
+  check("crossover: isExplicitGeneratedHash false while the row is not explicit", !(await isExplicitGeneratedHash(hGen)));
+  await pgPool.query(`UPDATE generated_image SET explicit = true WHERE short_id = $1`, [imgRef]);
+  check("crossover: isExplicitGeneratedHash follows the row (explicit → true)", await isExplicitGeneratedHash(hGen));
+  // §1.3: deleting the generated image purges its master, never the avatar copy.
+  check("§1.3: the owner deletes the generated image", await deleteUserImage(USER_A, imgRef));
+  check("§1.3: …its master object is purged", (await blobSize(hGen)) === null);
+  check("§1.3: …the avatar copy keeps its size", (await blobSize(avatarKey(hGen))) === gen.length);
+  check("§1.3: …and still serves", (await store.getAvatar(hGen))?.equals(gen) === true);
+  await deleteBlob(avatarKey(hGen));
+
+  // --- persona avatars (bytea column, unchanged by avatars-to-r2) -------------
+  const personas = await import("../src/lib/personas/personas.ts");
+  const { backfillPersonaAvatars } = await import("../src/lib/characters/avatar-backfill.ts");
+  const pA = await personas.createPersona(USER_A, { name: "Aria" });
+  const personaBytes = Buffer.from("PNG-persona-round-trip");
+  await personas.saveAvatar(USER_A, pA.id, personaBytes);
+  check("persona: saveAvatar → readAvatar round-trips bytes", (await personas.readAvatar(USER_A, pA.id))?.equals(personaBytes) === true);
+  check("persona: user B cannot READ user A's avatar", (await personas.readAvatar(USER_B, pA.id)) === null);
+  let overwriteBlocked = false;
+  try {
+    await personas.saveAvatar(USER_B, pA.id, Buffer.from("evil"));
+  } catch (err) {
+    overwriteBlocked = err instanceof personas.PersonaError && err.status === 404;
+  }
+  check("persona: user B cannot OVERWRITE user A's avatar (404)", overwriteBlocked);
+  check("persona: A's avatar unchanged after B's attempt", (await personas.readAvatar(USER_A, pA.id))?.equals(personaBytes) === true);
+  // The item-#16 disk backfill only fills a NULL column: a stale disk file must
+  // never revert an avatar uploaded since.
+  const personaUuid = (await pgPool.query<{ id: string }>(`SELECT id FROM persona WHERE short_id = $1`, [pA.id])).rows[0]?.id ?? "";
+  const personaDir = path.join(process.cwd(), "data", "users", USER_A, "persona-avatars");
+  await fs.mkdir(personaDir, { recursive: true });
+  await fs.writeFile(path.join(personaDir, `${personaUuid}.png`), Buffer.from("PNG-stale-disk"));
+  await backfillPersonaAvatars();
+  await fs.rm(path.join(process.cwd(), "data", "users", USER_A), { recursive: true, force: true });
+  check("persona: backfill did NOT revert an uploaded avatar to a stale disk copy", (await personas.readAvatar(USER_A, pA.id))?.equals(personaBytes) === true);
 
   await wipeUsers(pgPool, [USER_A, USER_B]);
   await pgPool.end().catch(() => {});

@@ -4,7 +4,7 @@ export interface WipeFootprintOpts {
   publicIds?: string[];
   cardIdLike?: string;
   lineageIdLike?: string;
-  avatarHashLike?: string;
+  avatarHashPrefix?: string;
   keepUsers?: boolean;
 }
 

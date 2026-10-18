@@ -743,6 +743,13 @@
       "when": 1792095051243,
       "tag": "0105_user_moment_membership",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1792328619049,
+      "tag": "0106_drop_character_avatar",
+      "breakpoints": true
     }
   ]
 }

@@ -126,7 +126,7 @@ Interaction with Next 16.2.9 (installed version confirmed) intercepting route +
 
 **Done when.** Back after a send shows no document request, only RSC fetches.
 
-### B2. Avatars are 11 GB of 2048 px PNGs in Postgres
+### B2. ✅ DONE 2026-10-18 — Avatars were 11 GB of 2048 px PNGs in Postgres
 
 **Why.** `character_avatar` holds 3 189 rows, 11 GB total, avg 3.5 MB, max
 5.9 MB (dev DB, re-measured 2026-10-17; the 10-15 investigation saw 3 069 rows /
@@ -140,22 +140,22 @@ tile) or 32×40 (peek). 96.7 % of all disk reads; 30 avatars evict the entire
 bytes are off-heap.) Detail: `db-out-of-memory-root-causes-2026-10-15.md` §Root
 cause 3.
 
-**Do** (one seam, in this order):
-1. In `putAvatar`, resize to a **512 px** edge (and WebP/JPEG or PNG at a sane
-   level) before hashing/storing — avatars get their own cap, separate from the
-   2048 general seam.
-2. One-shot backfill script: re-encode each row, rewrite `avatar_hash` on the
-   cards, drop the old blobs, `VACUUM FULL character_avatar` (needs a backup
-   first; prod has ~3k rows too).
-3. Serve by content hash instead of card id so the route can send
-   `Cache-Control: public, max-age=31536000, immutable`. (Alternative: move avatar
-   bytes to R2 like generated images — bigger change, same result.)
-4. Follow `docs/feature-playbook.md`: a test that a >512 px upload is stored at
-   ≤512, the existing avatar/provenance suites green (`test:character-store`,
-   the §10.3 crossover copies avatar bytes — check it still hashes right).
+**Done (2026-10-18)** — see
+[`image-storage-format-and-avatar-store-2026-10-18.md`](./image-storage-format-and-avatar-store-2026-10-18.md)
+§5.1 and [`avatars-to-r2-prompts-2026-10-18.md`](./avatars-to-r2-prompts-2026-10-18.md).
+Not the "Do" list that was here: re-encoding to 512 px and re-keying the cards
+would have broken the §10.2 provenance gate for every creator avatar (design
+§1.4). Instead the bytes moved, unchanged and keyed by the same SOURCE hash, to
+the blob store (`<hash>.avatar` in R2 / `data/blobs`) through a verified copy →
+prune → guarded drop (migration `0106_drop_character_avatar`). The signed-in
+route is `immutable`; the public one keeps a bounded day TTL (moderation).
 
-**Done when.** `select pg_total_relation_size('character_avatar')` is < 1 GB and a
-Discover reload serves avatars from browser cache.
+Dev DB, measured: before — `character_avatar` 3 494 rows, 12 GB
+(13 335 363 584 B); `pg_database_size` 13 605 045 951 B. After the prune and
+the drop — table gone, `pg_database_size` **269 715 135 B (257 MB)**. Staging
+and prod still have to be copied, verified and pruned before the drop deploys
+there (§Rollout order of the prompts file). Smaller derivatives are Session 2
+of the design doc, not this item.
 
 ---
 

@@ -37,6 +37,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import pg from "pg";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
+import { avatarBlobExists, seedAvatarBlob } from "./lib/test-avatars.mjs";
 import { shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
 
 // 3188: below character-remix's 3189 (3190 character-publish, 3191 chat-fork,
@@ -198,7 +199,7 @@ async function cleanup() {
     await wipeTestFootprint(pool, {
       emailLike: `charimg-${RUN}%@local.dev`,
       cardIdLike: `charimg${RUN}%`,
-      avatarHashLike: `${HASH_PREFIX}%`,
+      avatarHashPrefix: HASH_PREFIX,
     });
     // Blobs this run wrote to the dev store.
     if (existsSync(BLOB_DIR)) {
@@ -249,11 +250,7 @@ async function seedCharacter(pool, uid, { tag, name, avatar = null, source = "cr
   const cardId = `charimg${RUN}${tag}`;
   const now = Date.now();
   if (avatar) {
-    await pool.query(
-      `INSERT INTO character_avatar (hash, bytes, created_at) VALUES ($1, $2, $3)
-         ON CONFLICT (hash) DO NOTHING`,
-      [avatar, Buffer.from(`fake-png-${tag}`), now],
-    );
+    seedAvatarBlob(avatar, Buffer.from(`fake-png-${tag}`));
   }
   await pool.query(
     `INSERT INTO character_card (card_id, card, avatar_hash, created_at) VALUES ($1, $2, $3, $4)
@@ -881,10 +878,7 @@ async function run(pool) {
   {
     // The §10.3 crossover: avatar bytes were COPIED into the avatar store, so a
     // gallery deletion can never break a published version's portrait.
-    const avatarRow = (
-      await pool.query(`SELECT hash FROM character_avatar WHERE hash = $1`, [avatarHash])
-    ).rows[0];
-    check("🖼 the avatar blob is untouched by any gallery deletion", avatarRow?.hash === avatarHash);
+    check("🖼 the avatar blob is untouched by any gallery deletion", avatarBlobExists(avatarHash));
     const res = await fetch(`${BASE}/api/public-avatars/${encodeURIComponent(hero.cardId)}`, {
       redirect: "manual",
     });

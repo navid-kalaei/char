@@ -692,12 +692,12 @@ impact: §6.2. Depends on nothing. Characters only — personas are out (§5.1).
 [`avatars-to-r2-prompts-2026-10-18.md`](./avatars-to-r2-prompts-2026-10-18.md)
 (model, effort and slash command per prompt; status + leftovers live there).
 
-- [ ] State 1 — `putAvatar` writes `<hash>.avatar` via `putBlob` (widen
+- [x] State 1 — `putAvatar` writes `<hash>.avatar` via `putBlob` (widen
       `BLOB_KEY_RE` to accept the suffix); `getAvatar` reads the blob store,
       then falls back to the `character_avatar` row. `fetchAvatar` /
       `fetchPublicAvatar` stream the blob-store hit; the fallback hit may stay
       buffered (it is temporary).
-- [ ] State 2 — `scripts/avatars-migrate.ts --copy | --verify | --prune`
+- [x] State 2 — `scripts/avatars-migrate.ts --copy | --verify | --prune`
       (idempotent, keyset, one row in memory, hash-verified, per-row delete
       only after its blob is confirmed); the `instrumentation.ts` boot hook
       repurposed to run `--copy` while rows exist; `deployment.md` §"Avatars
@@ -705,28 +705,31 @@ impact: §6.2. Depends on nothing. Characters only — personas are out (§5.1).
       states: bytea-only row serves → `--copy` → serves from blob → `--prune`
       → row gone, still serves; and that `--prune` refuses a row whose blob
       is missing.
-- [ ] State 3 — on dev: `--copy`, `--verify` (exit 0, every hash listed),
+- [x] State 3 — on dev: `--copy`, `--verify` (exit 0, every hash listed),
       `scripts/backup.sh`, `--prune`, `count(*) = 0`, a browser pass over
       pre-migration characters and their chats.
-- [ ] State 4 — the guarded `DROP TABLE` migration + `down/` inverse; proven on
+- [x] State 4 — the guarded `DROP TABLE` migration + `down/` inverse; proven on
       a scratch DB that it RAISES with one row present and passes when empty.
       Remove `characterAvatar` from the schema (keep the `bytea` custom type —
       `persona` and `published_persona_version` still use it); delete the
       fallback read, the boot hook, `avatar-backfill.ts`, `avatars-migrate.ts`,
       `test:avatar:replica` + worker, the `character_avatar` line in
-      `wipeTestFootprint`.
-- [ ] Avatar identity key = source generation hash; `test:character-store` plus
+      `wipeTestFootprint`. *(2026-10-18: migration `0106_drop_character_avatar`;
+      guard proven on a scratch DB via psql AND the Drizzle migrator.
+      `avatar-backfill.ts` keeps its persona half — persona avatars are out of
+      scope and their boot backfill is unchanged.)*
+- [x] Avatar identity key = source generation hash; `test:character-store` plus
       a new test that a crossover avatar still passes `avatarIsGenerated` /
       `isExplicitGeneratedHash` after storage.
-- [ ] Guard test: `deleteBlobIfUnreferenced` (`store.ts`) deletes `hash` +
+- [x] Guard test: `deleteBlobIfUnreferenced` (`store.ts`) deletes `hash` +
       `tileKey(hash)` and nothing else — an `<hash>.avatar` object survives its
       source image's purge (this is what preserves §1.3's copy semantics).
-- [ ] `api/avatars/[cardId]`: `Cache-Control: public, max-age=31536000,
+- [x] `api/avatars/[cardId]`: `Cache-Control: public, max-age=31536000,
       immutable`. `api/public-avatars/[cardId]`: `public, max-age=86400`
       (bounded — moderation backstop, §5.1).
-- [ ] `sharp.concurrency` + `sharp.cache` set in one shared
+- [x] `sharp.concurrency` + `sharp.cache` set in one shared
       `lib/images/sharp.ts` imported by every encoder (§6.4).
-- [ ] Fix the stale comments (`schema/avatar.ts` → whatever file keeps the
+- [x] Fix the stale comments (`schema/avatar.ts` → whatever file keeps the
       `bytea` type, `blobs.ts:26` "avatars stay in bytea", `library.ts:2`,
       `community.md` §3.3 + §10.3, `backup.sh:3`) and point
       `open-items-2026-10-17.md` §B2 at this doc.
@@ -735,6 +738,9 @@ impact: §6.2. Depends on nothing. Characters only — personas are out (§5.1).
 (`--verify` ledger + browser pass), `character_avatar` no longer exists,
 `pg_database_size` has dropped by ~12 GB, and a Discover reload serves every
 avatar from browser cache (0 requests).
+*Dev, 2026-10-18: the first three hold (3 494/3 494 verified, browser pass
+clean, 13.6 GB → 257 MB). The 0-request Discover reload is Prompt 6's to
+measure; staging and prod are not migrated yet (prompts file §Rollout order).*
 
 ### Session 2 — Derivatives (the served-bytes problem)
 

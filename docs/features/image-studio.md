@@ -127,7 +127,7 @@ Applying a generated image as an avatar **copies the bytes into the avatar
 store**; it does not point the avatar at the image.
 
 ```
-generated_image (R2 blob, hash-keyed)  ──copy──▶  character_avatar / persona.avatar_blob
+generated_image (R2 blob, hash-keyed)  ──copy──▶  <hash>.avatar blob / persona.avatar_blob
         │                                                    │
         └── deletable any time, bytes purged                 └── survives that deletion
 ```

@@ -30,7 +30,7 @@ await wipeTestFootprint(pool, {
                                 // (reactions/views/notifications BY TARGET)
   cardIdLike: `myprefix${RUN}%`,
   lineageIdLike: `myprefix-${RUN}%`, // fixtures owned by fake user ids
-  avatarHashLike: `${HASH_PREFIX}%`,
+  avatarHashPrefix: HASH_PREFIX,   // fixture avatar blobs (scripts/lib/test-avatars.mjs)
   // keepUsers: true            // only for reusable accounts
 });
 ```
@@ -72,7 +72,7 @@ the residue predicate, then re-checks.
 - **`webhook_event`** — no user column; billing e2e appends rows per run.
 - **`verification`** `trust-device-*` rows — token-keyed, unreachable per
   user; Better Auth expires them.
-- **App-minted `character_card`/`character_avatar` bytes** — content-addressed,
+- **App-minted `character_card` rows and avatar blobs** — content-addressed,
   shared, user-free; renames/edits during a run leave deduped card rows.
 - **Shared billing accounts** (`billing-e2e-audit`, `billing-realchat-verify`,
   `billing-nightly-seed`) — operate on a persistent admin account by design;

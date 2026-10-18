@@ -12,7 +12,8 @@ import { UPLOAD_ROUTES } from "../../lib/images/upload-routes";
 // REPORT Act) requires the provider to report apparent CSAM to NCMEC and to
 // PRESERVE the material — plus related, reasonably accessible context — for
 // one year, in a secure location with limited access. The serving stores
-// (character_avatar, persona.avatar_blob, R2) never see these bytes.
+// (the R2 blob store — generated images and character avatars — and
+// persona.avatar_blob) never see these bytes.
 //
 // Both image columns hold CIPHERTEXT (lib/crypto/evidence-box.ts, dedicated
 // key CHAR_QUARANTINE_KEY) so database dumps and backups never carry the

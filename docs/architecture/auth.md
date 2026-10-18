@@ -183,7 +183,7 @@ the next tick retries it. Proven by an injected mid-erase failure in
 - **`vector_memory` has no FK to `chat`.** Its `collection_id` is a chatId by
   convention only, so the chat cascade does not reach it, and it holds raw message
   text. A cascade-only erasure leaves the conversation readable in the embedding store.
-- **`character_card` and `character_avatar` are content-addressed and SHARED** across
+- **`character_card` and the character avatar blobs are content-addressed and SHARED** across
   users. Deleting them on account deletion corrupts other users' libraries and
   Discover. Delete the per-user *pointers*, never the cards. Likewise
   `published_character` is deliberately FK-free so the catalog survives a publisher's

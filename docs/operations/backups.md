@@ -4,13 +4,17 @@ Char's state now lives almost entirely in **Postgres**:
 
 1. **Postgres** (`char-postgres` container, db `char`) — auth (Better Auth) AND
    all app data: chats, personas, lorebooks, settings, archive/trash registries,
-   the managed catalog, and — since fragility audit #16 (2026-07-08) — **avatar
-   image blobs** (`character_avatar` + `persona.avatar_blob`, Postgres `bytea`).
-   So `pg_dump` alone captures nearly everything, avatars included.
-2. **`data/`** — now just the operator config/seed file `char-models.yaml` (plus,
-   during a rollout, pre-cutover avatar files kept only as a read-fallback until
-   backfilled — those are redundant with the dump and are **excluded** from the
-   archive).
+   the managed catalog, and **persona avatars** (`persona.avatar_blob`,
+   Postgres `bytea`). **Character avatars are NOT in Postgres any more**
+   (avatars-to-r2, 2026-10): they live in the blob store beside generated
+   images, so `pg_dump` holds every `character_card.avatar_hash` but not the
+   bytes.
+2. **`data/`** — the operator config/seed file `char-models.yaml` and, on a dev
+   checkout, **`data/blobs/`**: the local blob store (generated images, tiles
+   and character avatars, `<hash>.avatar`). `data/blobs` is **not** excluded,
+   so on dev the archive carries the avatar bytes — tens of GB once a dev
+   machine has a real image history (2026-10-18: ~25 GB). A pre-cutover avatar
+   tree (`char-store/avatars`, `users`) is excluded — nothing reads it any more.
 
 3. **Cloudflare R2** — generated image blobs (community architecture §3.3), keyed
    by content hash. **Deliberately NOT in the backup archive**: there is no
@@ -19,7 +23,12 @@ Char's state now lives almost entirely in **Postgres**:
    recovery story; a restore rebuilds the index and the objects are still in the
    bucket. Losing the bucket is the one case backups don't cover — the DB rows
    then tell you exactly which images are gone, which is why the index matters
-   more than the bytes. Avatars are unaffected (they're in Postgres `bytea`).
+   more than the bytes. **Character avatars have exactly this posture too**
+   (`<hash>.avatar` objects in the same bucket): in staging/prod they are
+   covered only by R2's own durability plus the offsite policy, and the nightly
+   `pg_dump` no longer carries them. The R2 bucket is in no backup (the restic
+   push to B2 sends `backups/` only) — losing it loses every character avatar
+   and every generated image; the DB says exactly which.
 
 `scripts/backup.sh` captures the first two into a single timestamped archive;
 `scripts/restore.sh` restores an archive into a **scratch** target (it refuses
@@ -40,8 +49,8 @@ Writes `backups/char-backup-<YYYYMMDD-HHMMSS>.tar.gz` containing:
 
 | entry           | contents                                                          |
 | --------------- | ----------------------------------------------------------------- |
-| `db.dump`       | `pg_dump -Fc` of the `char` database (**avatars included**)        |
-| `data/`         | config/seed only — avatar trees (`char-store/avatars`, `users`) excluded |
+| `db.dump`       | `pg_dump -Fc` of the `char` database (persona avatars included; character avatars are blobs) |
+| `data/`         | config/seed + `data/blobs` (dev: generated images AND character avatars); the old avatar trees (`char-store/avatars`, `users`) excluded |
 | `manifest.json` | timestamp, git rev, db name, data file count                      |
 
 Requirements: the `char-postgres` container must be running
@@ -84,20 +93,19 @@ rm -rf /tmp/char-restore-check
 ### Verifying a backup is good
 
 ```sh
-# config files: should print nothing (identical). NOTE: the live data/ still has
-# the pre-cutover avatar trees (a rollout read-fallback) which are intentionally
-# NOT in the archive, so exclude them — they're in the dump, verified below.
+# files: should print nothing (identical) — data/blobs (generated images +
+# character avatars, dev) is compared here. Exclude any old avatar tree, which
+# is intentionally not archived.
 diff -r --exclude=avatars --exclude=users data /tmp/char-restore-check/data
 
-# db: compare row counts per table — avatars now live here (character_avatar +
-# persona.avatar_blob), so this is what proves the images survived the backup.
-for t in account session user character_avatar persona chat; do
+# db: compare row counts per table.
+for t in account session user character_card persona chat; do
   echo "$t: $(docker exec char-postgres psql -U char -d char -tAc "SELECT count(*) FROM \"$t\"") vs \
 $(docker exec char-postgres psql -U char -d char_restore_check -tAc "SELECT count(*) FROM \"$t\"")"
 done
-# avatar blobs specifically:
+# persona avatar bytes (the only image bytes left in Postgres):
 docker exec char-postgres psql -U char -d char_restore_check -tAc \
-  "SELECT count(*) FROM character_avatar; SELECT count(*) FROM persona WHERE avatar_blob IS NOT NULL;"
+  "SELECT count(*) FROM persona WHERE avatar_blob IS NOT NULL;"
 ```
 
 ### Promoting a restore to production (deliberate, manual)
@@ -108,8 +116,8 @@ Only after verifying on a scratch target, and only with the app stopped:
    reversible).
 2. Stop `next dev` / the app container.
 3. Files: `mv data data.pre-restore && cp -R /tmp/char-restore-check/data data`
-   (this restores only config/seed — **avatars come back with the database**, step 4,
-   since they now live in Postgres).
+   (on dev this also restores `data/blobs` — generated images and character
+   avatars; persona avatars come back with the database, step 4).
 4. Database: restore into a new db and swap names, or
    `pg_restore --clean --if-exists -d char` — understand that this drops and
    recreates objects in the live db before running it.
@@ -150,8 +158,8 @@ is 65 lines of glue that make the dump application-consistent.)*
 | **Borg/borgmatic** | no | restic-equivalent; switching resets a verified chain to hypothesis for zero gain. |
 
 What keeps `backup.sh` the right answer today: the dump runs **inside** the
-container (client/server versions always match), one artifact holds everything
-including avatar bytea, and the whole chain is **execution-verified** (2026-08-08:
+container (client/server versions always match), one artifact holds the
+database plus `data/`, and the whole chain is **execution-verified** (2026-08-08:
 dump → scratch-restore 66/66 tables; dump → B2 → restore byte-identical). Any
 tool swap starts that proof over.
 
