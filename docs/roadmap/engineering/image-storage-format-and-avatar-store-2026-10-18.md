@@ -274,8 +274,12 @@ for what changed and why.)*
   `getBlob` of the avatar key, ~6 MB once per publish) — which is why the master
   stays full-resolution in the avatar namespace.
 - `api/avatars/[cardId]` (signed-in) streams from R2 with `Cache-Control:
-  public, max-age=31536000, immutable` — the key is content-addressed and a
-  re-pick changes the card hash and therefore the URL.
+  private, max-age=31536000, immutable` + `Vary: Cookie` — the key is
+  content-addressed and a re-pick changes the card hash and therefore the URL,
+  so the browser may keep it for a year; `private` (not `public`, as the first
+  draft said — Prompt 5 review, 2026-10-18) because the route is `withUser`-gated
+  and a shared cache must never serve it to a request with no session — the same
+  rule as `/img/[hash]`'s owner branch.
   **`api/public-avatars/[cardId]` keeps a BOUNDED TTL: `public, max-age=86400`**,
   the same as `/img/[hash]`'s public branch. That route re-checks
   `isCardPublished` per request precisely so an un-publish or moderation
@@ -724,9 +728,10 @@ impact: §6.2. Depends on nothing. Characters only — personas are out (§5.1).
 - [x] Guard test: `deleteBlobIfUnreferenced` (`store.ts`) deletes `hash` +
       `tileKey(hash)` and nothing else — an `<hash>.avatar` object survives its
       source image's purge (this is what preserves §1.3's copy semantics).
-- [x] `api/avatars/[cardId]`: `Cache-Control: public, max-age=31536000,
-      immutable`. `api/public-avatars/[cardId]`: `public, max-age=86400`
-      (bounded — moderation backstop, §5.1).
+- [x] `api/avatars/[cardId]`: `Cache-Control: private, max-age=31536000,
+      immutable` (+ `Vary: Cookie`; `private` since the Prompt 5 review —
+      withUser-gated, so no shared cache). `api/public-avatars/[cardId]`:
+      `public, max-age=86400` (bounded — moderation backstop, §5.1).
 - [x] `sharp.concurrency` + `sharp.cache` set in one shared
       `lib/images/sharp.ts` imported by every encoder (§6.4).
 - [x] Fix the stale comments (`schema/avatar.ts` → whatever file keeps the
