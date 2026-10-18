@@ -12,25 +12,26 @@ and [`db-out-of-memory-root-causes-2026-10-15.md`](./db-out-of-memory-root-cause
 
 ---
 
-## 0. Assumptions (2026-10-18)
+## 0. Assumptions (2026-10-18, revised the same day)
 
-The plan below is sized for the platform's actual state, not a live one:
-
-- **No users.** Dev runs on the owner's machine; staging is the owner's own
-  test bed; prod holds only test data. Every row in `character_avatar`,
-  `generated_image` and R2 is disposable.
-- **Data loss is acceptable.** Therefore: **no backfill, no dual-read
-  fallback, no `VACUUM FULL`, no off-peak window.** A migration that drops the
-  `bytes` column and empties the table is the whole cutover; a 404 on a
-  pre-cutover avatar is fine. Re-pick or re-upload if it matters.
+- **No external users yet**, but **the data is NOT disposable.** The owner's
+  dev machine holds months of real work — chats, characters, generated images,
+  avatars — and staging/prod hold the owner's test beds. **Owner decision
+  (2026-10-18): zero data loss and zero breakage, on every environment and
+  especially the local machine.** Nothing may 404, render empty, or error in
+  any intermediate state of the migration.
+- **Therefore the cutover is a backfill, not a wipe:** new writes go to the
+  new store; reads fall back to the old store; a one-shot, idempotent,
+  verifying copy moves every existing row; a row is deleted only after its
+  copy is verified; the table is dropped only by a migration that refuses to
+  run while rows remain. A `scripts/backup.sh` snapshot precedes every
+  destructive step. Full sequence: §5.1.
 - **No throughput problem exists yet.** §7's caps are a plan for the first
   real users, not current work. The only §7 item worth doing now is the
   telemetry, because it has to exist *before* users show up for it to say
   anything.
-- **Revisit this section at the first real signup.** Every rollout caveat
-  that was removed (fallback read order, idempotent backfill, pre-deploy
-  backup discipline) comes back the moment someone else's data is in the
-  table.
+- **Persona avatars are out of scope** (198 bytes across two tables, §1.2) and
+  therefore cannot break: they stay exactly where they are.
 
 ---
 
@@ -43,7 +44,7 @@ second one.
 
 | what | where | format / size |
 | --- | --- | --- |
-| master | R2, key = sha256 of bytes (`src/lib/images/blobs.ts`; dev/test fall back to `data/blobs/<hash>` on disk, refused under `NODE_ENV=production`) | PNG exactly as the provider returned it — **832×1216** portrait, 1216×832 landscape, or 1024×1024 square (`src/lib/images/generate.ts:242`), ~1.3 MB |
+| master | R2, key = sha256 of bytes (`src/lib/images/blobs.ts`; dev/test fall back to `data/blobs/<hash>` on disk, refused under `NODE_ENV=production`) | PNG exactly as the provider returned it. The catalog ASKS for **832×1216** (`generate.ts` `renderDims`), but the default model `lustify-v8` returns **1.5× — 1248×1824, ~6 MB** — and delivery records what arrived (`deliver.ts:70` `withDecodedDims`). Dev DB 2026-10-18: 3 170 of 3 599 images are 1248×1824; 421 are 832×1216 (~1.3 MB). |
 | tile | R2, key = `<hash>` + tile suffix (`tileKey`, `blobs.ts:81`) | **400 px wide WebP, q78**, ~40 KB (`src/lib/images/tiles.ts`) |
 
 The tile is written at delivery (`src/lib/images/deliver.ts` → `putTile`),
@@ -63,7 +64,12 @@ public branches (profile avatar, live gallery publication).
 `character_avatar(hash, bytes)` with `hash = sha256(bytes)`, `ON CONFLICT DO
 NOTHING` (content-addressed dedup). Three callers: `characters.ts:851,912`
 (create/update with an upload) and `characters/import.ts` (card import).
-Personas have the parallel `personas.ts` `saveAvatar`/`readAvatar`.
+Personas have the parallel `personas.ts` `saveAvatar`/`readAvatar` — a
+`bytea` COLUMN on the user-scoped `persona` row, not a hash-keyed table — and
+there is a **third** `bytea` site: `published_persona_version.avatar_blob`
+(`schema/community.ts:90`), the byte copy `published-personas.ts` takes at
+publish and `persona-copies.ts` copies again. Measured 2026-10-18: both persona
+stores together hold **2 rows, 198 bytes**. The 12 GB is 100 % `character_avatar`.
 
 The bytes are **whatever arrived**:
 
@@ -81,16 +87,17 @@ Served by `src/app/api/avatars/[cardId]/route.ts` (signed-in) and
 `Cache-Control: public, max-age=3600, stale-while-revalidate=86400` — i.e.
 re-fetched roughly hourly — and a forced `Content-Type: image/png`.
 
-**Measured (dev DB, 2026-10-17; prod has a similar row count — all of it the
-owner's test data, §0):**
+**Measured (dev DB, re-measured 2026-10-18; prod has a similar row count — all
+of it the owner's test data, §0):**
 
 | | |
 | --- | --- |
-| `character_avatar` rows | 3 189 |
-| total size incl. TOAST | **11 GB** |
-| avg / max blob | 3.5 MB / 5.9 MB |
-| share of all Postgres disk reads | 96.7 % |
-| `shared_buffers` (160 MB) evicted by | ~30 avatar fetches |
+| `character_avatar` rows | 3 460 (51 referenced by no card — test residue) |
+| total size incl. TOAST | **12 GB** |
+| avg / max blob | 3.5 MB / 5.9 MB; **2 859 rows > 3 MB** (the 1248×1824 crossover copies, §1.1) |
+| rows whose hash matches a `generated_image` row | 3 266 (94 % — crossover copies, §1.4) |
+| share of all Postgres disk reads | 85.8 % (cumulative `pg_statio` counters; the 10-17 read saw 96.7 %) |
+| `shared_buffers` (128 MB) evicted by | ~25 avatar fetches |
 | display size of an avatar | a few hundred px (Discover tile), 32×40 (peek rows) |
 
 Two source comments are now false and should be fixed with the code:
@@ -113,9 +120,12 @@ independence; it can change *where* the copy lives.
 `community.md` §10.2: every public image — gallery images **and avatars** —
 must hash-match `generated_image.hash`. Because the crossover copies bytes
 verbatim, an avatar's sha256 **is** its generation's hash, and one indexed
-lookup answers "is this public avatar platform-generated" (`isPublicProfileAvatar`)
-and "is it classified explicit" (`isExplicitGeneratedHash`, `provenance.ts:92`),
-with no extra column.
+lookup answers "may this character go public with this avatar"
+(`avatarIsGenerated` → `ownsGeneratedHash`, `published-characters.ts:160`) and
+"is it classified explicit" (`isExplicitGeneratedHash`, `provenance.ts:92`),
+with no extra column. (`isPublicProfileAvatar` is the PROFILE avatar's gate —
+`user.avatar_image_hash`, served via `/img/[hash]` — and is not touched by any
+of this.)
 
 **Consequence:** any plan that re-encodes avatar bytes (resize, WebP, a
 different PNG level) and keys the row by the *new* bytes' hash **breaks the
@@ -131,7 +141,7 @@ it. See §5.
 ### 2.1 "Store all images, avatars included, on R2 — with several sizes"
 
 **Valid, and it is the right fix rather than a workaround.** It removes the
-Postgres duplicate (11 GB out of every `pg_dump` and pre-deploy backup), stops
+Postgres duplicate (12 GB out of every `pg_dump` and pre-deploy backup), stops
 avatar views evicting `shared_buffers`, and reuses the existing R2 + derivative
 machinery (`blobs.ts`, `tiles.ts`). §B2 already lists it as the alternative
 "with the same result".
@@ -155,12 +165,17 @@ Refinements:
 **The instinct is right; the target is slightly off.** `MAX_OUTPUT_EDGE =
 2048` is only the *ceiling for uploads*; `sharp` never enlarges, so nothing is
 stored at 2048 unless a user uploaded something that big. Generated images are
-832×1216 / 1024². What makes a 1.3–3.5 MB file is the **format** — lossless
-PNG — not the pixel count. The same pixels as WebP q85 are ~150–250 KB.
+832×1216 / 1024² as requested — but the default model returns 1248×1824 (§1.1),
+2.25× the pixels, and that is the file that lands in the avatar table. Both
+halves matter: the **format** (lossless PNG) is why a 2.3 MP render is 6 MB
+instead of ~300 KB as WebP q85, and the **unrequested 1.5× upscale** is why it
+is 6 MB rather than 1.3 MB.
 
 So: leave the 2048 cap (it protects against 8K uploads and costs nothing when
-unused), leave provider dimensions alone (lowering them cuts generation cost
-but costs quality on the one surface that zooms), and **fix the served format**.
+unused), leave the catalog's requested dimensions alone (the default model
+ignores them anyway, and lowering them costs quality on the one surface that
+zooms), and **fix the served format**. The derivatives in §5 are what make the
+1.5× output harmless: the master is cold once they exist.
 
 ---
 
@@ -228,32 +243,116 @@ readers), with a test that parses the chunk back out of the output.
 
 Ranked; each step stands alone.
 
-### 5.1 Avatars → R2, keyed by SOURCE hash, served `immutable`
+### 5.1 Avatars → R2, keyed by SOURCE hash
 
-- `character_avatar` becomes a row of **metadata**: `hash` (unchanged meaning:
-  for a crossover avatar it is the `generated_image.hash`, for an upload it is
-  sha256 of the clean upload bytes), `created_at`, plus the derivative
-  dimensions/content-type. The `bytes` column is dropped after backfill.
-- Bytes live in R2 under an **avatar namespace**, e.g. `avatars/<hash>` (the
-  copied master, PNG) and `avatars/<hash>/<w>.webp` for derivatives — owned by
-  the avatar store, never touched by `lib/images/purge.ts`, which preserves
-  §1.3. Reuse `putBlob`/`getBlobStream`/`deleteBlob` with the prefixed key.
+*(Verified against source + the dev DB 2026-10-18; the bullets below are the
+corrected design — see the "verification notes" at the end of this section
+for what changed and why.)*
+
+- **The avatar's identity is `character_card.avatar_hash`, and nothing else is
+  needed.** For a crossover avatar it is the `generated_image.hash`; for an
+  upload it is sha256 of the clean upload bytes (`putAvatar` keeps computing it).
+  After the bytes leave Postgres, no code reads a `character_avatar` row for
+  anything — the derivative sizes and content types are constants — so the
+  table is **dropped**, not slimmed. (Keeping it as an existence index is the
+  one defensible alternative; do not add dims/content-type columns either way.)
+- Bytes live in R2 under an **avatar key**: `<hash>.avatar` (the copied master,
+  PNG) and `<hash>.avatar<w>` for WebP derivatives — a SUFFIX like `.tile`, not
+  a prefix: `blobs.ts` `BLOB_KEY_RE` (`:89`) rejects anything but
+  `<hex64>(.tile)?`, and the dev fallback is a flat `data/blobs/` dir, so a
+  `avatars/<hash>` key would throw today and need a nested dir tomorrow.
+  Widening the regex is one line; `putBlob`/`getBlobStream`/`deleteBlob` then
+  work unchanged. The avatar keys are owned by the avatar store: the ONE byte
+  deleter, `deleteBlobIfUnreferenced` (`lib/images/store.ts:107`), deletes
+  exactly `hash` and `tileKey(hash)`, so an avatar object can never be purged
+  with its source image — that is what preserves §1.3. (`lib/images/purge.ts`
+  is the Cloudflare cache purge, not a byte deleter.)
 - Provenance (§1.4) is intact because the identity key is still the generation
-  hash; `isPublicProfileAvatar` / `isExplicitGeneratedHash` need no change.
-- `api/avatars/[cardId]` and `api/public-avatars/…` stream from R2 and, because
-  the key is content-addressed, send `Cache-Control: public, max-age=31536000,
-  immutable` (a re-pick changes the card hash and therefore the URL). Today's
-  hourly re-fetch disappears; Cloudflare caches the public ones at the edge.
-- Cutover (§0: no users, loss acceptable): ONE Drizzle migration —
-  `DELETE FROM character_avatar` (and the persona avatar rows), then
-  `ALTER TABLE … DROP COLUMN bytes`. No backfill script, no `VACUUM FULL`
-  (an empty table has nothing to compact), no dual-read. `getAvatar` reads R2
-  only; a miss is a 404. Personas' `saveAvatar`/`readAvatar` go the same way.
-  Existing cards that point at a wiped hash show no avatar until re-picked —
-  acceptable for test data.
+  hash; `avatarIsGenerated` → `ownsGeneratedHash`, and
+  `isExplicitGeneratedHash` need no change. The character publish screen keeps
+  reading the full master (`published-characters.ts:322`, now a buffered
+  `getBlob` of the avatar key, ~6 MB once per publish) — which is why the master
+  stays full-resolution in the avatar namespace.
+- `api/avatars/[cardId]` (signed-in) streams from R2 with `Cache-Control:
+  public, max-age=31536000, immutable` — the key is content-addressed and a
+  re-pick changes the card hash and therefore the URL.
+  **`api/public-avatars/[cardId]` keeps a BOUNDED TTL: `public, max-age=86400`**,
+  the same as `/img/[hash]`'s public branch. That route re-checks
+  `isCardPublished` per request precisely so an un-publish or moderation
+  removal falls out of caches within the §3.3 day; a one-year `immutable`
+  would pin a removed avatar at the Cloudflare edge, and the removal cascade
+  purges only `/img/` URLs (`published-images.ts:445`), never
+  `/api/public-avatars/`. Today's hourly re-fetch still disappears — a day
+  TTL serves a Discover reload from cache with 0 requests.
+- **Cutover = the audit #16 pattern, pointed the other way** (§0: zero loss,
+  zero breakage). Four states, each of which serves every avatar:
+  1. **Dual-read.** `putAvatar` writes ONLY the blob store
+     (`putBlob(avatarKey(hash))`). `getAvatar` reads the blob store first and
+     **falls back to the `character_avatar` row** — exactly the shape the
+     current disk fallback has (`character-store.ts:85`). No dual-write: a new
+     avatar never needs to exist in Postgres, and an old one is served from
+     Postgres until copied. Nothing is broken in this state even if the copy
+     never runs.
+  2. **Copy.** `scripts/avatars-migrate.ts --copy`: keyset over
+     `character_avatar` by `hash`, ONE row's bytes in memory at a time
+     (never `select *` the table — it is 12 GB), concurrency 2–3; for each
+     row: skip if `blobExists(avatarKey(hash))` with matching size, else
+     verify `sha256(bytes) === hash` (a mismatch is REPORTED and skipped, never
+     copied under a wrong key) and `putBlob`. Idempotent; re-running is a
+     no-op. The boot hook in `instrumentation.ts` (today: disk→Postgres) is
+     repurposed to run `--copy` best-effort in the background whenever the
+     table has rows, so staging/prod self-heal on first boot without an
+     operator step; the operator can also run it by hand (same script as the
+     #16 runbook in `deployment.md` §"Avatars in Postgres").
+  3. **Verify, then prune.** `--verify`: every row has a blob of the same
+     byte length (HEAD, no download) — any miss is a non-zero exit and a
+     listed hash. `--prune`: **per row**, re-check the blob, then
+     `DELETE … WHERE hash = $1`. A row whose blob is missing is never deleted.
+     A `scripts/backup.sh` snapshot is taken before `--prune` on every
+     environment. After prune the fallback read has nothing to find and the
+     12 GB is free (ordinary autovacuum reclaims an emptied table's pages; no
+     `VACUUM FULL`).
+  4. **Guarded drop.** ONE Drizzle migration that first runs
+     `DO $$ BEGIN IF EXISTS (SELECT 1 FROM character_avatar) THEN RAISE
+     EXCEPTION 'character_avatar still has rows — run avatars:migrate
+     --verify --prune first'; END IF; END $$;` and only then
+     `DROP TABLE character_avatar`, with the `down/` inverse re-creating it.
+     A migration cannot read R2, so the row count is the only proof it can
+     check — and `deploy.sh` migrates before boot with an unconditional
+     backup, so a forgotten prune fails the deploy loudly instead of losing a
+     byte. The fallback read, the boot hook, the migrate script and the
+     schema entry are deleted in the same change as the drop. The orphan
+     rows (51 referenced by no card, §1.2) are copied and pruned like any
+     other — cheaper than deciding about them.
+- **Rollout order per environment** (dev → staging → prod, never skipping a
+  state): deploy state 1+2 → confirm `--verify` passes → backup → `--prune`
+  → only THEN deploy the merge that carries the state-4 migration. Pushing
+  the drop before pruning an environment makes that deploy fail at the
+  guard; it cannot lose data, but it is still a broken deploy.
+- **Personas are OUT of this session.** Their two stores hold 198 bytes (§1.2),
+  they are per-row columns rather than a hash-keyed table, and moving one
+  without `published_persona_version.avatar_blob` breaks persona publishing
+  (`versionAvatar = source.avatarBlob`). Follow-up when a persona avatar is
+  ever measured as a cost; same shape then (hash column + `<hash>.avatar`).
 
-**Done when** `pg_total_relation_size('character_avatar')` < 1 MB and a
-Discover reload serves every avatar from browser cache (0 requests).
+**Done when** every `character_card.avatar_hash` that resolved to bytes
+before the migration still resolves to the same bytes after it (the
+`--verify` ledger, plus a browser pass over pre-migration characters and
+their chats), `character_avatar` no longer exists, `pg_database_size` has
+dropped by ~12 GB, and a Discover reload serves every avatar from browser
+cache (0 requests).
+
+**Verification notes (2026-10-18).** What the source read changed from the
+first draft: (a) masters are 1248×1824 / ~6 MB, not 832×1216 / 1.3 MB (§1.1) —
+the plan is unchanged but §6.1 is re-sized; (b) three `bytea` stores, not two,
+and the persona pair is 198 bytes → personas cut from the session; (c)
+`immutable` on the PUBLIC route contradicted the moderation TTL backstop →
+bounded day TTL there; (d) `putBlob` rejects a prefixed key → suffix key;
+(e) the purge guard must pin `deleteBlobIfUnreferenced`, not `purge.ts`;
+(f) the first draft's "truncate, no backfill, loss acceptable" was withdrawn
+by the owner the same day — the cutover is the four-state backfill above,
+and the #16 fallback/hook machinery is REPURPOSED (Postgres → blob store)
+rather than deleted, until the guarded drop retires it.
 
 ### 5.2 A WebP "view" derivative for generated images
 
@@ -267,10 +366,11 @@ pre-cutover test images for free. Served bytes drop ~85–90 %. The PNG master s
 
 ### 5.3 An avatar-sized derivative
 
-`avatars/<hash>/160.webp` (covers 32–80 css px at 2× DPR) for peek rows,
+`<hash>.avatar160` (covers 32–80 css px at 2× DPR) for peek rows,
 sidebars, chat headers — the surfaces that show more avatars per page than any
 other imagery. Discover tiles use a ~400 px avatar derivative (or keep the tile
-convention). The master stays only for card export (§4) and the §10.3 copy.
+convention). The master stays only for card export (§4), the publish screen's
+multimodal read, and the §10.3 copy.
 
 ### 5.4 Leave alone
 
@@ -306,16 +406,17 @@ at generation time that already exists in a smaller form.
 
 `deliver.ts` already decodes the PNG and encodes the 400 px tile. The plan adds
 two encodes from the same decoded raster. Rough per-image cost on one modern
-core, 832×1216 source:
+core, **1248×1824 source** (the default model's real output, §1.1 — 2.25× the
+pixels of the requested 832×1216):
 
 | step | CPU | transient memory |
 | --- | --- | --- |
-| decode PNG | ~60–100 ms | 4 MB raster (832×1216×4) + libvips buffers |
-| WebP 1200 px q85 (new) | ~80–150 ms | ~10 MB |
-| WebP 400 px tile (exists) | ~30 ms | ~3 MB |
+| decode PNG | ~150–250 ms | 9 MB raster (1248×1824×4) + libvips buffers |
+| WebP 1200 px q85 (new) | ~100–180 ms | ~10 MB |
+| WebP 400 px tile (exists) | ~40 ms | ~3 MB |
 | WebP 160 px avatar (new) | ~10 ms | ~1 MB |
 
-≈ **300 ms CPU, 30–50 MB transient, released immediately.** It runs in the
+≈ **500–600 ms CPU, 40–60 MB transient, released immediately.** It runs in the
 delivery step after the provider returns, not on a user-facing request. The
 rate is bounded by §7's cap (16 in flight) and in practice by provider latency
 (7 s+ per render) — a couple of images per second at the absolute peak, a
@@ -327,14 +428,17 @@ Each avatar view currently moves ~3.5 MB Postgres → Node Buffer → HTTP, roug
 hourly per client. Afterwards it is a ~15 KB WebP streamed from R2 with
 `immutable` caching, public ones served from Cloudflare's edge. **~200× fewer
 bytes through the process per avatar view**; Postgres loses 96.7 % of its disk
-reads; `shared_buffers` stays warm for data; backups shrink by 11 GB.
+reads; `shared_buffers` stays warm for data; backups shrink by 12 GB.
 
-### 6.3 No backfill spike
+### 6.3 The backfill is a copy, not an encode
 
-§0: the table is emptied, not migrated, so there is no one-shot encode pass.
-(For the record, had there been users: ~3 k avatars at ~0.3 s ≈ 15–30 min
-single-core at concurrency 2–3, ~150 MB — a 2 vCPU box does it while
-serving.)
+§5.1 state 2 moves bytes; it decodes nothing. Per row: one Postgres read
+(~3.5 MB, one TOAST fetch), one sha256 (~10 ms), one `putBlob` (local disk in
+dev; one R2 PUT in prod). 3.5 k rows ≈ 12 GB read once, at concurrency 2–3:
+minutes on the dev machine, 10–20 min on prod bounded by R2 upload bandwidth,
+~20 MB resident. It runs in the background behind the boot hook or by hand;
+the fallback read keeps serving throughout. The derivative encodes (Session 2)
+are a separate pass over R2, not over Postgres.
 
 ### 6.4 Two guardrails (one line each, in a shared `lib/images/sharp.ts`)
 
@@ -571,7 +675,8 @@ the first two problems and the telemetry are current.
 
 **Cross-cutting trap (sessions 1 and 2):** the avatar's identity key stays the
 **source generation hash** (§1.4). Keying a row by a derivative's bytes breaks
-`isPublicProfileAvatar` / `isExplicitGeneratedHash` for every creator avatar.
+`avatarIsGenerated` / `isExplicitGeneratedHash` for every creator avatar —
+94 % of the table (§1.2).
 
 **Not problems — leave alone (§5.4, §5.5):** `MAX_OUTPUT_EDGE = 2048`,
 provider output dimensions, existing R2 PNG masters, on-the-fly CDN resizing,
@@ -580,31 +685,56 @@ exist yet, not a session.
 
 ### Session 1 — Avatars → R2 (the storage problem)
 
-The 11 GB Postgres duplicate (§1.2) and the hourly re-fetch (§1.2 cache
-headers). Design: §5.1. Resource impact: §6.2. Depends on nothing.
+The 12 GB Postgres duplicate (§1.2) and the hourly re-fetch (§1.2 cache
+headers). Design: §5.1 (as corrected by its verification notes). Resource
+impact: §6.2. Depends on nothing. Characters only — personas are out (§5.1).
+**Execution:** cut into six fresh-session prompts in
+[`avatars-to-r2-prompts-2026-10-18.md`](./avatars-to-r2-prompts-2026-10-18.md)
+(model, effort and slash command per prompt; status + leftovers live there).
 
-- [ ] `character_avatar` becomes metadata (`hash`, `created_at`, derivative
-      dims/content-type); bytes under `avatars/<hash>` (+ `/<w>.webp`) via
-      `putBlob`/`getBlobStream`/`deleteBlob` with the prefixed key.
-- [ ] ONE migration: delete avatar rows (characters AND personas) + drop
-      `bytes` (§0 — no backfill, no fallback read, no `VACUUM FULL`).
-      `getAvatar` / persona `readAvatar` read R2 only; a miss is a 404.
+- [ ] State 1 — `putAvatar` writes `<hash>.avatar` via `putBlob` (widen
+      `BLOB_KEY_RE` to accept the suffix); `getAvatar` reads the blob store,
+      then falls back to the `character_avatar` row. `fetchAvatar` /
+      `fetchPublicAvatar` stream the blob-store hit; the fallback hit may stay
+      buffered (it is temporary).
+- [ ] State 2 — `scripts/avatars-migrate.ts --copy | --verify | --prune`
+      (idempotent, keyset, one row in memory, hash-verified, per-row delete
+      only after its blob is confirmed); the `instrumentation.ts` boot hook
+      repurposed to run `--copy` while rows exist; `deployment.md` §"Avatars
+      in Postgres" rewritten as the new runbook. A DB suite proves the four
+      states: bytea-only row serves → `--copy` → serves from blob → `--prune`
+      → row gone, still serves; and that `--prune` refuses a row whose blob
+      is missing.
+- [ ] State 3 — on dev: `--copy`, `--verify` (exit 0, every hash listed),
+      `scripts/backup.sh`, `--prune`, `count(*) = 0`, a browser pass over
+      pre-migration characters and their chats.
+- [ ] State 4 — the guarded `DROP TABLE` migration + `down/` inverse; proven on
+      a scratch DB that it RAISES with one row present and passes when empty.
+      Remove `characterAvatar` from the schema (keep the `bytea` custom type —
+      `persona` and `published_persona_version` still use it); delete the
+      fallback read, the boot hook, `avatar-backfill.ts`, `avatars-migrate.ts`,
+      `test:avatar:replica` + worker, the `character_avatar` line in
+      `wipeTestFootprint`.
 - [ ] Avatar identity key = source generation hash; `test:character-store` plus
-      a new test that a crossover avatar still passes `isPublicProfileAvatar` /
+      a new test that a crossover avatar still passes `avatarIsGenerated` /
       `isExplicitGeneratedHash` after storage.
-- [ ] A >512 px *upload* avatar stores derivatives ≤ the chosen sizes; master
-      preserved under the avatar namespace.
-- [ ] Gallery purge (`purge.ts`) provably never deletes an `avatars/` key —
-      guard test (this is what preserves §1.3's copy semantics).
-- [ ] `api/avatars/[cardId]` + `api/public-avatars/…` stream from R2 with
-      `Cache-Control: public, max-age=31536000, immutable`.
+- [ ] Guard test: `deleteBlobIfUnreferenced` (`store.ts`) deletes `hash` +
+      `tileKey(hash)` and nothing else — an `<hash>.avatar` object survives its
+      source image's purge (this is what preserves §1.3's copy semantics).
+- [ ] `api/avatars/[cardId]`: `Cache-Control: public, max-age=31536000,
+      immutable`. `api/public-avatars/[cardId]`: `public, max-age=86400`
+      (bounded — moderation backstop, §5.1).
 - [ ] `sharp.concurrency` + `sharp.cache` set in one shared
       `lib/images/sharp.ts` imported by every encoder (§6.4).
-- [ ] Fix the two stale comments (`schema/avatar.ts`, `community.md` §10.3) and
-      point `open-items-2026-10-17.md` §B2 at this doc.
+- [ ] Fix the stale comments (`schema/avatar.ts` → whatever file keeps the
+      `bytea` type, `blobs.ts:26` "avatars stay in bytea", `library.ts:2`,
+      `community.md` §3.3 + §10.3, `backup.sh:3`) and point
+      `open-items-2026-10-17.md` §B2 at this doc.
 
-**Done when** `pg_total_relation_size('character_avatar')` < 1 MB and a
-Discover reload serves every avatar from browser cache (0 requests).
+**Done when** every pre-migration avatar still resolves to the same bytes
+(`--verify` ledger + browser pass), `character_avatar` no longer exists,
+`pg_database_size` has dropped by ~12 GB, and a Discover reload serves every
+avatar from browser cache (0 requests).
 
 ### Session 2 — Derivatives (the served-bytes problem)
 
@@ -622,7 +752,7 @@ written.
       SAME authorization branches as `?tile=1`; PNG fallback when missing.
 - [ ] Open-view surfaces (lightbox, `/i/[id]`, chat filmstrip tap, studio
       thread) request the view.
-- [ ] `avatars/<hash>/160.webp` for peek rows, sidebars, chat headers; Discover
+- [ ] `<hash>.avatar160` for peek rows, sidebars, chat headers; Discover
       tiles use a ~400 px avatar derivative.
 - [ ] `npm run test:visual` for the open-view surfaces (a format change is
       visible only if it is wrong).
@@ -664,4 +794,5 @@ the prod app host's RAM/vCPU, and whether the app and Postgres share a box.
 
 ---
 
-*Last updated 2026-10-18.*
+*Last updated 2026-10-18 (verified against source + dev DB; §1.1, §1.2, §2.2,
+§5.1, §6.1, §6.3 and Session 1 corrected the same day).*
