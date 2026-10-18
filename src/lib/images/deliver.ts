@@ -11,7 +11,7 @@
 // settled), which is what lets a late delivery bill without a re-reserve.
 
 import { createHash, randomUUID } from "crypto";
-import sharp from "sharp";
+import sharp from "@/lib/images/sharp";
 import { recordEvent } from "@/lib/analytics/analytics-events";
 import { emitJobEvent } from "@/lib/analytics/job-lifecycle";
 import { recordSettleInputs, releaseReserve, settleTurn, type DebitCogs } from "@/lib/billing/wallet";

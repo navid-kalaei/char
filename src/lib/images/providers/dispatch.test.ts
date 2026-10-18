@@ -4,7 +4,7 @@
 // unique hash, the prompt-derived colour, and that the markers + knobs survive.
 
 import { createHash } from "crypto";
-import sharp from "sharp";
+import sharp from "@/lib/images/sharp";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { withDecodedDims } from "@/lib/images/deliver";
 import type { ImageBackend } from "@/lib/images/image-catalog";

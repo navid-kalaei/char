@@ -25,7 +25,7 @@
 // THIS function so a route cannot store a File without it.
 
 import { createHash } from "node:crypto";
-import sharp from "sharp";
+import sharp from "@/lib/images/sharp";
 import { screenUploadForCsam } from "@/lib/images/csam-screen";
 import type { UploadContext } from "@/lib/images/upload-context";
 import { ownsGeneratedHash } from "@/lib/images/provenance";

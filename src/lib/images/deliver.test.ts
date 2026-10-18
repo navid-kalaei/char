@@ -7,7 +7,7 @@
 // screen is what rejects garbage, not this.
 
 import { describe, expect, it } from "vitest";
-import sharp from "sharp";
+import sharp from "@/lib/images/sharp";
 import { withDecodedDims } from "@/lib/images/deliver";
 import type { GeneratedImageParams } from "@/lib/images/store";
 

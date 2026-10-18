@@ -182,6 +182,21 @@ export default defineConfig([
       // address on a phone. Ask with ui/confirm-dialog; show a failure inline
       // next to the control that failed, which stays the retry (rule 13).
       "no-alert": "error",
+      // libvips' thread pool and operation cache are process-global; the ONE
+      // module that imports sharp sets both (concurrency, cache) at load, so a
+      // direct import would run an encoder on the defaults before it loads.
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "sharp",
+              message:
+                'Import sharp from "@/lib/images/sharp" — it sets libvips concurrency + cache once for the process (design §6.4).',
+            },
+          ],
+        },
+      ],
       "no-restricted-properties": [
         "error",
         {
@@ -243,5 +258,10 @@ export default defineConfig([
   {
     files: ["src/lib/auth/**", "src/lib/db/**", "src/db/**", "src/instrumentation-node.ts"],
     rules: { "no-restricted-properties": "off" },
+  },
+  // The shared sharp module is the one place allowed to import it.
+  {
+    files: ["src/lib/images/sharp.ts"],
+    rules: { "no-restricted-imports": "off" },
   },
 ]);

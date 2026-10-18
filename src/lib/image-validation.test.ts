@@ -2,7 +2,7 @@
 // the uploaded pixels — never the uploaded bytes. Pure sharp; provenance mocked.
 import { crc32 } from "node:zlib";
 import { describe, expect, it, vi } from "vitest";
-import sharp from "sharp";
+import sharp from "@/lib/images/sharp";
 
 const owns = vi.fn<(userId: string, hash: string) => Promise<boolean>>(async () => false);
 vi.mock("@/lib/images/provenance", () => ({
