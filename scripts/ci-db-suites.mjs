@@ -52,6 +52,9 @@ const SUITES = [
   ["test:lorebook-store", {}],
   ["test:short-ids", {}],
   ["test:character-store", {}],
+  // Avatars → blob store (avatars-to-r2 §5.1): dual-read fallback, the
+  // avatars:migrate CLI (--copy/--verify/--prune exit codes), the §10.3 crossover.
+  ["test:avatar:migrate", {}],
   ["test:creator-store", {}],
   ["test:creator-suggest", {}],
   ["test:creator-build", {}],

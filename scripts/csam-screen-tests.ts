@@ -83,6 +83,7 @@ async function main(): Promise<void> {
   const { fakeCsamFixturePng } = await import("../src/lib/images/csam-provider.ts");
   const { CSAM_REJECTION, CSAM_UNAVAILABLE } = await import("../src/lib/images/csam-screen.ts");
   const { importCardFile } = await import("../src/lib/characters/import.ts");
+  const { avatarKey, blobSize } = await import("../src/lib/images/blobs.ts");
   const { evidenceKeyId, openEvidence } = await import("../src/lib/crypto/evidence-box.ts");
 
   const users = [USER_A, USER_B, ADMIN];
@@ -126,7 +127,10 @@ async function main(): Promise<void> {
       target_id: string;
       reason: string;
     }>;
+  // Every store an image could be served from: the avatar blob (character
+  // avatars live there since avatars-to-r2), the legacy bytea table, personas.
   const servedCount = async (hash: string) =>
+    ((await blobSize(avatarKey(hash))) !== null ? 1 : 0) +
     Number(
       (
         await pgPool.query(

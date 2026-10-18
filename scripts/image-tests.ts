@@ -145,7 +145,8 @@ const M_PROVIDER_FAIL = "FAKE_IMAGE_FAIL";
 /** Content hashes delivered during the run — their blobs are removed in cleanup. */
 const deliveredHashes: string[] = [];
 /** Every hash this suite seeded, so cleanup can also drop the COPIES the
- *  set-as-avatar crossover leaves in the shared `character_avatar` store. */
+ *  set-as-avatar crossover leaves in the avatar store (avatarKey blobs, plus
+ *  any legacy `character_avatar` row). */
 const seededHashes: string[] = [];
 let creditSeq = 0;
 async function fund(userId: string, micro: number): Promise<void> {
@@ -358,6 +359,7 @@ async function cleanup(): Promise<void> {
   // Suite-specific stores the shared sweep can't know about: blobs on disk,
   // exact-hash avatar rows, fixture-lineage images, the catalog doc.
   for (const h of [...deliveredHashes, ...seededHashes]) await deleteBlob(h).catch(() => {});
+  for (const h of seededHashes) await deleteBlob(avatarKey(h)).catch(() => {});
   if (seededHashes.length) {
     await pgPool
       .query(`DELETE FROM character_avatar WHERE hash = ANY($1)`, [seededHashes])
@@ -1566,11 +1568,9 @@ async function testStudioRoutes(
         [lineageId]
       )
     ).rows[0]?.current_card_id ?? "";
-  const avatarBlobExists = async (hash: string) =>
-    Number(
-      (await pgPool.query<{ n: string }>(`SELECT count(*) AS n FROM character_avatar WHERE hash = $1`, [hash]))
-        .rows[0]?.n ?? 0
-    ) > 0;
+  // The avatar store is the blob store now (avatars-to-r2 §5.1): the copy sits
+  // under avatarKey(hash), beside — never instead of — the generation's object.
+  const avatarBlobExists = async (hash: string) => (await blobSize(avatarKey(hash))) !== null;
 
   const source = await seedImage(ownerId, png(72));
   const beforeCard = await cardIdOf(avatarLineage);
@@ -1593,7 +1593,7 @@ async function testStudioRoutes(
   check("…a NEW card snapshot is current (avatars are part of the card hash)", afterCard !== beforeCard);
   check("…the response points at the new snapshot", appliedBody.avatarUrl === `/api/avatars/${afterCard}`);
   check(
-    "§10.3 CROSSOVER: the bytes were COPIED into the avatar bytea store",
+    "§10.3 CROSSOVER: the bytes were COPIED into the avatar store (avatarKey)",
     await avatarBlobExists(source.hash)
   );
 
@@ -1635,7 +1635,7 @@ async function testStudioRoutes(
   const tamperedCard = await cardIdOf(avatarLineage);
   const tamperedHash = await avatarHashOfCard(tamperedCard);
   const storedTampered = tamperedHash
-    ? (await pgPool.query<{ bytes: Buffer }>(`SELECT bytes FROM character_avatar WHERE hash = $1`, [tamperedHash])).rows[0]?.bytes ?? null
+    ? await getBlob(avatarKey(tamperedHash)).then((b) => (b ? Buffer.from(b) : null))
     : null;
   check(
     "…the same pixels with a payload appended are NOT owned → re-encoded: new hash, payload absent from storage",
