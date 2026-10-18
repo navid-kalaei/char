@@ -168,9 +168,11 @@ Config seed (operator, read-only)
   once at startup, plus numbered migrations for changes.
 - **At-rest encryption** for secrets stays (AES-256-GCM) — store ciphertext in the
   column; DB access control is defense-in-depth on top.
-- **Blobs:** avatars now live in Postgres `bytea` for cross-replica correctness
-  (§3, item #16). This is a deliberate exception to the general "keep large blobs
-  out of the DB" guidance — justified because avatars are small and there is no
+- **Blobs:** character avatars live in the blob store (R2 / `data/blobs`,
+  `<hash>.avatar` — 2026-10, §3); persona avatars stay in Postgres `bytea` for
+  cross-replica correctness (item #16). The `bytea` choice is a deliberate exception
+  to the general "keep large blobs out of the DB" guidance — justified only while
+  the blobs are small (persona avatars are bytes), and there is no
   object store; revisit if they ever grow or need CDN edge-caching.
 
 ## 7. Phased migration — COMPLETE
@@ -190,7 +192,9 @@ decoupling), so no per-user file→row backfill was needed.
 6. ✅ **Chats + messages** → `chat` (row + messages JSONB) + `user_chat_active`.
 7. ✅ **Admin settings + char-health + deletion tombstone** → `app_settings`,
    `char_health`, `deleted_account_audit`.
-8. ✅ **Avatars** → Postgres `bytea` (2026-07-08, fragility audit #16 — §3). A
+8. ✅ **Avatars** → Postgres `bytea` (2026-07-08, fragility audit #16 — §3;
+   character avatars moved on to the blob store 2026-10 and `character_avatar`
+   was dropped by migration 0106 — see the §3 note). A
    hash-keyed `character_avatar` (deduped, shared) + `persona.avatar_blob`
    (per-user). Migration `0014`; idempotent disk→PG backfill
    (`npm run avatars:backfill`) + read-fallback for a zero-downtime rollout. The

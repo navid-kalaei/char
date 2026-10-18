@@ -21,26 +21,30 @@
 
 > **UPDATE 2026-07-08 — avatars moved to Postgres `bytea` (fragility audit #16).**
 > The "bytes on the filesystem" premise below is **superseded** for avatars: they
-> now live in Postgres (`character_avatar.bytes` deduped by hash + `persona.avatar_blob`,
-> per-user) for cross-replica correctness, folding into `pg_dump`. Disk is kept only
-> as a rollout read-fallback until backfilled. See `docs/architecture/data-storage.md`
-> §3 and `docs/archive/code-quality/code-fragility-audit.md` #16. The table below is the historical
+> moved into Postgres (`character_avatar.bytes` deduped by hash + `persona.avatar_blob`,
+> per-user) for cross-replica correctness, folding into `pg_dump`. See
+> `docs/architecture/data-storage.md` §3 and `docs/archive/code-quality/code-fragility-audit.md` #16.
+> **UPDATE 2026-10 — character avatars moved again, to the R2 blob store**
+> (`<sha256>.avatar`, beside generated images; `character_avatar` dropped by
+> migration 0106 — `docs/roadmap/engineering/image-storage-format-and-avatar-store-2026-10-18.md`
+> §5.1). Persona avatars stay `bytea`. The table below is the historical
 > pre-#16 layout; only the moderation half of this doc is still forward-looking.
 
 All image **bytes historically lived on the filesystem under `data/`**; Postgres
-stored only references (hashes or URL paths). Avatars have since moved into `bytea`
-(see the note above); the rest of this section describes the pre-#16 state.
+stored only references (hashes or URL paths). Avatars have since moved (see the
+notes above); the rest of this section describes the pre-#16 state.
 
-| Image type | On disk (pre-#16) | DB (now) | Code |
+| Image type | On disk (pre-#16) | Now | Code |
 | --- | --- | --- | --- |
-| Character avatars (PNG cards) | was `data/char-store/avatars/<sha256>.png` (content-addressed, deduped) | **`character_avatar.bytes` (bytea)** + `character_card.avatarHash` | `src/lib/characters/character-store.ts` (`putAvatar`/`getAvatar`), served by `src/app/api/avatars/[cardId]/route.ts` |
+| Character avatars (PNG cards) | was `data/char-store/avatars/<sha256>.png` (content-addressed, deduped) | **R2 blob store, `<sha256>.avatar`** (2026-10; was `character_avatar.bytes` bytea 2026-07 → 2026-10) + `character_card.avatarHash` | `src/lib/characters/character-store.ts` (`putAvatar`/`getAvatar`), served by `src/app/api/avatars/[cardId]/route.ts` |
 | Persona avatars (user uploads) | was `data/users/<userId>/persona-avatars/<personaId>.png` | **`persona.avatar_blob` (bytea)** + `persona.avatarPath` URL | `src/lib/personas/personas.ts` (`saveAvatar`/`readAvatar`), upload `src/app/api/personas/[id]/avatar/route.ts`, serve `src/app/api/personas/[id]/avatar/route.ts` |
 | OAuth / profile image | — (not stored locally) | `user.image` (external URL string) | `src/db/schema/auth.ts:25` (Better Auth) |
 | Generated images (novita / image-director) | Not wired into the app | — | standalone `scripts/` tools only |
 
 **(Pre-#16:) No image data was stored in Postgres BYTEA columns.** As of item #16
-avatar blobs ARE stored as `bytea` (see the update note above); only the
-`char-models.yaml` **seed** stays on disk. Everything structured is in Postgres.
+persona avatar blobs are stored as `bytea`; character avatars and generated images
+are R2 objects (see the update notes above); only the `char-models.yaml` **seed**
+stays on disk. Everything structured is in Postgres.
 
 ## 2. Honest security assessment
 

@@ -65,8 +65,9 @@ console.
   **Better Auth**.
 - **Product data** lives in Postgres — relational tables for chats, messages,
   personas, lorebooks and their bindings, plus a JSONB document store for settings
-  and health. Avatar image blobs also live in Postgres (`bytea`, fragility audit
-  #16 — cross-replica); only the managed-model catalog **seed** file stays on disk.
+  and health. Image bytes — generated images and character avatars — live in the
+  R2 blob store, keyed by content hash (persona avatars stay in Postgres `bytea`,
+  fragility audit #16); only the managed-model catalog **seed** file stays on disk.
 - **Inference is pluggable.** Historically each user ran their own SillyTavern
   engine; the platform has been progressively decoupled so character storage,
   prompt composition, memory, and the model catalog are now first-class Char
