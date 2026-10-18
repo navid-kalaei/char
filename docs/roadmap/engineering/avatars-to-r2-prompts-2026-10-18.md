@@ -1,0 +1,792 @@
+# Avatars → R2: the session prompts (2026-10-18)
+
+Executes **Session 1** of
+[`image-storage-format-and-avatar-store-2026-10-18.md`](./image-storage-format-and-avatar-store-2026-10-18.md)
+(§0 revised, §5.1 four-state cutover, §8 Session 1). Six prompts, run in
+order, each in a **fresh** Claude Code session. Every prompt is
+self-contained: paste it as the first message. Each one leaves `main` green,
+ticks its own box below, writes its leftovers in §Leftovers, commits, and
+merges into `main`.
+
+**The owner's rule for this work (2026-10-18): zero data loss, zero breakage,
+on every environment and especially the local machine.** Chats, characters,
+generated images and avatars must keep working in every intermediate state.
+The cutover is therefore a verified backfill: new writes go to the blob store,
+reads fall back to Postgres, a copy script moves every row, a row is deleted
+only after its copy is confirmed, and the table is dropped only by a migration
+that refuses to run while rows remain.
+
+Sessions 2 and 3 of the design doc (derivatives, saturation telemetry) are
+NOT in this file.
+
+## Status
+
+| # | prompt | model | effort | slash command | status |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Shared `sharp` config | Sonnet 5.5 | medium | `/feature` | ☐ |
+| 2 | Avatar blob key + purge guard | Sonnet 5.5 | medium | `/feature` | ☐ |
+| 3 | Dual-read store + verified backfill (states 1–2) | Fable 5.1 | high | `/feature` | ☐ |
+| 4 | Prune, guarded drop, retire the fallback, docs (states 3–4) | Fable 5.1 | high | `/feature` | ☐ |
+| 5 | Final review against the design | Fable 5.1 | high | `/code-review high` | ☐ |
+| 6 | Final test + verification of everything | Opus 5.5 | high | `/qa-only` (browser/API half) | ☐ |
+
+Model ids: Fable 5.1 = `claude-fable-5-1`, Opus 5.5 = `claude-opus-5-5`,
+Sonnet 5.5 = `claude-sonnet-5-5`. Set the model with `/model` before pasting
+the prompt; set the effort level in `/config` to the value in the table.
+
+## Rollout order across environments
+
+`main` is merged locally by each prompt. Deploying is the owner's step and
+must follow the four states **per environment** (design §5.1):
+
+1. Deploy the `main` that contains Prompt 3 (dual-read + copy). The boot hook
+   starts copying; reads keep serving from Postgres meanwhile. If Prompt 4 is
+   already merged, deploy the Prompt 3 MERGE COMMIT instead (staging:
+   `git push origin <sha>:staging`; prod: `deploy-prod.yml` has no SHA input,
+   so dispatch it from a branch pointed at that commit, or run `deploy.sh`
+   on the host from that checkout) — the migrate script no longer exists on
+   `main` after Prompt 4.
+2. On that environment, in the app container the way `deployment.md`
+   §"Avatars" documents: `npm run avatars:migrate -- --verify` exits 0.
+3. `scripts/backup.sh` (prod/staging: `deploy.sh` also backs up, but take one
+   explicitly — the pg_dump is the undo), then
+   `npm run avatars:migrate -- --prune --i-have-a-backup`, then
+   `select count(*) from character_avatar` = 0.
+4. Only now deploy the `main` that contains Prompt 4 (the guarded drop). If
+   step 3 was skipped the migration RAISES and the deploy fails — no data is
+   lost, but it is a broken deploy, so do not skip it.
+
+Never push `staging` between Prompt 4's merge and that environment's prune.
+After Prompt 4, production character avatars live only in R2, the same
+posture generated images have had since 2026-07 (`docs/operations/backups.md`
+§3) — the nightly pg_dump no longer carries them.
+
+## Contract (every prompt obeys this; it is repeated inside each prompt)
+
+1. **Branch first.** `git switch -c feat/avatars-r2-<n>` from an up-to-date
+   `main`. Never commit on `main` directly.
+2. **Zero data loss, zero breakage.** No step may delete, truncate, overwrite
+   or orphan any avatar, chat, character, persona or generated image on the
+   dev machine or anywhere else. A destructive statement (`DELETE`, `DROP`,
+   `TRUNCATE`, `rm` under `data/`) is allowed ONLY where a prompt names it,
+   only after the prompt's verification step for that exact data, and only
+   after `scripts/backup.sh` has run. A verification server shares the dev
+   database and `data/blobs`; it must never mutate them destructively — use
+   a scratch database and a scratch `CHAR_BLOB_DIR` for anything destructive.
+   Durable session artefacts (the ledger, the baseline) go under
+   `data/avatars-migration/` (gitignored by Prompt 3), never the scratchpad —
+   a later session has a different scratchpad.
+3. **The avatar identity key is the SOURCE hash**: `character_card.avatar_hash`
+   = sha256 of the bytes `putAvatar` received, which for a crossover avatar is
+   the `generated_image.hash` verbatim. Never re-encode before hashing;
+   never key anything by a derivative's bytes. Breaking this breaks
+   `avatarIsGenerated` / `isExplicitGeneratedHash` for 94 % of avatars.
+4. **Verify by running, not by reading.** `npm run typecheck` (never bare
+   `npx tsc`), `npm run lint`, `npm run test:guards`, the named suites, and
+   `npm run test:db-residue` last. Booted suites (`test:images`, `test:studio`,
+   `test:creator-build`) never run in parallel with each other. Leave the
+   running `next dev` alone; a verification server gets its own port and its
+   own `NEXT_DIST_DIR`; never `next build` against the live `.next`.
+5. **Dev DB access**: `docker exec -i char-postgres psql "<DATABASE_URL from
+   .env.local with 127.0.0.1:55432 replaced by localhost:5432>"`. Postgres runs
+   under Colima (`colima start` if the container is down). A scratch database
+   is `createdb`'d on the same container (`docker exec char-postgres createdb
+   -U char <name>`), set up with `DATABASE_URL=<scratch url> npm run db:setup`
+   (Better Auth tables first, then Drizzle — plain `db:migrate` fails on an
+   empty database), and dropped at the end of the session.
+6. **Report honestly**: what ran, what passed, what was not tested. Never
+   "perfect".
+7. **Close out, in this order:**
+   1. Edit THIS file: tick the prompt's row in §Status (`☐` → `✅ <date>`), and
+      add a `### Prompt <n>` entry under §Leftovers — anything skipped,
+      deferred, flaky, or discovered. Write "none" if none.
+   2. Commit with the `git-committer` agent (Agent tool,
+      `subagent_type: "git-committer"`), small Conventional Commits; the doc
+      edit goes in the last commit.
+   3. `git switch main && git merge --no-ff feat/avatars-r2-<n>` then
+      `npm run typecheck && npm run lint && npm run test:guards` ON `main`.
+      Do NOT push to `staging` (it auto-deploys; see §Rollout order). Pushing
+      `main` is allowed.
+   4. Delete the branch.
+
+---
+
+## Prompt 1 — Shared `sharp` config
+
+> **Model:** Sonnet 5.5 · **effort:** medium · **start with:** `/feature`
+
+```
+Read docs/roadmap/engineering/avatars-to-r2-prompts-2026-10-18.md §Contract and
+docs/roadmap/engineering/image-storage-format-and-avatar-store-2026-10-18.md §6.4,
+then do Prompt 1 from the first file. Summary of the task:
+
+GOAL. Every `sharp` user in src/ imports it through ONE module,
+`src/lib/images/sharp.ts`, which sets `sharp.concurrency(2)` and
+`sharp.cache(false)` once at import and re-exports the default `sharp`. libvips
+defaults its thread pool to the CPU count and pins decoded buffers in an
+operation cache; on the small app host a burst of 16 deliveries would saturate
+every core and grow RSS for no hit rate. Nothing in src/ sets either today.
+
+WHERE. The direct importers (`grep -rn 'from "sharp"' src`):
+src/lib/image-validation.ts, src/lib/images/deliver.ts, src/lib/images/tiles.ts,
+src/lib/images/csam-provider.ts, src/lib/images/providers/dispatch.ts — change
+each to `import sharp from "@/lib/images/sharp"`. Scripts under scripts/ may
+keep importing sharp directly (they are one-shot CLIs).
+
+GUARD. Make it unskippable: an eslint `no-restricted-imports` entry in
+eslint.config.mjs scoped to src/** that forbids `"sharp"` outside
+src/lib/images/sharp.ts (the repo treats lint hits as fragility guards, see
+CLAUDE.md). The guard must FAIL if you temporarily revert one import (prove
+it, then restore).
+
+KNOBS. concurrency and cache are constants with a one-line rationale each. No
+env flags (nobody tunes libvips per environment yet; add `numEnv` from
+src/lib/env-flags.ts only when someone does).
+
+This prompt touches no data. Nothing is deleted anywhere.
+
+VERIFY. npm run typecheck && npm run lint && npm run test:guards; then
+`npm test` (vitest — deliver.test.ts and image-validation.test.ts cover the
+encode paths) and `npm run test:images` (a DB suite — run it alone). Record
+which ran.
+
+CLOSE OUT per the Contract: tick Prompt 1 in §Status of the prompts file, write
+§Leftovers › Prompt 1, commit via the git-committer agent on branch
+feat/avatars-r2-1, merge --no-ff into main, re-run typecheck+lint+guards on
+main, delete the branch.
+```
+
+---
+
+## Prompt 2 — Avatar blob key + purge guard
+
+> **Model:** Sonnet 5.5 · **effort:** medium · **start with:** `/feature`
+
+```
+Read docs/roadmap/engineering/avatars-to-r2-prompts-2026-10-18.md §Contract and
+docs/roadmap/engineering/image-storage-format-and-avatar-store-2026-10-18.md
+§1.3, §5.1, then do Prompt 2 from the first file. Summary of the task:
+
+GOAL. Give the blob store (src/lib/images/blobs.ts) a second derived key beside
+the tile, for character-avatar bytes, a size probe the backfill will need, and
+prove that the ONE byte deleter can never remove an avatar object. Store-level
+only — nothing in this prompt changes where putAvatar writes (Prompt 3) and
+nothing touches existing data.
+
+KEY SHAPE. A SUFFIX like `.tile`, never a prefix: `BLOB_KEY_RE` (blobs.ts:89)
+accepts only `<hex64>(.tile)?`, and the dev fallback is a flat data/blobs/ dir,
+so `avatars/<hash>` would throw today. Add:
+  - `AVATAR_SUFFIX = ".avatar"`, `AVATAR_CONTENT_TYPE = "image/png"`,
+    `avatarKey(hash)` (validates with isImageHash like tileKey).
+  - Widen BLOB_KEY_RE to `/^[a-f0-9]{64}(\.tile|\.avatar(\d{2,4})?)?$/` — the
+    optional digits reserve `<hash>.avatar160` / `.avatar400` for Session 2's
+    WebP derivatives without a second regex change. Keep the traversal note
+    accurate: the regex is what keeps the local path join inside data/blobs.
+  - `blobSize(key): Promise<number | null>` — HEAD (R2 `ContentLength`) or
+    `stat().size` locally; null when absent. Prompt 3's `--verify` compares
+    it to `length(bytes)` without downloading 12 GB. `blobExists` may become
+    `blobSize(key) !== null`.
+  - Update the module comment at blobs.ts:26 ("Avatars stay in the Postgres
+    bytea store") to say the avatar MASTER lives here under `avatarKey`, owned
+    by the character store, and that the two stores' guarantees stay
+    independent because nothing in lib/images deletes an avatar key.
+
+THE GUARD (this is what preserves design §1.3's copy semantics). The byte
+deleter is `deleteBlobIfUnreferenced` in src/lib/images/store.ts:107 — it
+deletes exactly `hash` and `tileKey(hash)`. (src/lib/images/purge.ts is the
+Cloudflare CACHE purge, not a byte deleter — do not touch it.) Add a test in
+scripts/image-tests.ts (deleteBlobIfUnreferenced queries the DB; vitest here
+is jsdom and src-only, so it cannot host this) that, using TEST hashes only (random bytes, never an existing data/blobs
+object): writes `putBlob(hash, png)`, `putBlob(tileKey(hash), webp)`,
+`putBlob(avatarKey(hash), png)` with NO generated_image / published_image row
+for that hash, calls deleteBlobIfUnreferenced(hash), and asserts the PNG and
+tile are gone while `blobSize(avatarKey(hash))` is still the written length.
+Also assert `avatarKey("not-a-hash")` throws and that
+`putBlob("avatars/" + hash, …)` is rejected. Clean up the test's own objects.
+
+VERIFY. npm run typecheck && npm run lint && npm run test:guards; the new test;
+`npm run test:images` alone (it exercises blobs.ts end to end); npm run
+test:db-residue if any DB suite ran.
+
+CLOSE OUT per the Contract: tick Prompt 2, write §Leftovers › Prompt 2, commit
+via git-committer on feat/avatars-r2-2, merge --no-ff into main, re-run
+typecheck+lint+guards on main, delete the branch.
+```
+
+---
+
+## Prompt 3 — Dual-read store + verified backfill (states 1–2)
+
+> **Model:** Fable 5.1 · **effort:** high · **start with:** `/feature`
+
+```
+Read docs/roadmap/engineering/avatars-to-r2-prompts-2026-10-18.md §Contract,
+§Rollout order, and
+docs/roadmap/engineering/image-storage-format-and-avatar-store-2026-10-18.md
+§0, §1.2–§1.4, §5.1 (all four states and the verification notes), §6.3 — then
+do Prompt 3 from the first file. Prompts 1 and 2 are merged: `avatarKey()`,
+`AVATAR_CONTENT_TYPE`, `blobSize()` exist in src/lib/images/blobs.ts.
+
+THE RULE. Zero data loss, zero breakage. This prompt DELETES NOTHING: no row,
+no column, no file under data/, no code path that still serves bytes. The dev
+database holds 3 460 avatars (12 GB) that must all still render when you are
+done, whether or not the copy has run. Every pre-existing character, its
+chats, its Discover tile and its published page must look exactly as before.
+
+GOAL (design §5.1 states 1 and 2). New avatars go to the blob store; old ones
+are served from Postgres until an idempotent, verifying copy has moved them;
+nothing is pruned (that is Prompt 4, after verification and a backup).
+
+BEFORE YOU START: `df -h .` — the copy adds ~12 GB under data/blobs; stop and
+tell the owner if less than 20 GB is free. Then record the baseline on the
+dev DB (Contract §5):
+  select pg_size_pretty(pg_database_size(current_database())),
+         pg_size_pretty(pg_total_relation_size('character_avatar')),
+         (select count(*) from character_avatar),
+         (select count(*) from character_card where avatar_hash is not null),
+         (select count(*) from character_card c where c.avatar_hash is not null
+            and not exists (select 1 from character_avatar a where a.hash = c.avatar_hash))
+           as dangling_before;   -- cards already pointing at no bytes (expected 0)
+Put the numbers in your final report and in §Leftovers. Create
+`data/avatars-migration/` (add the dir to .gitignore in this prompt) and save
+`select hash, length(bytes) from character_avatar order by hash` as
+`data/avatars-migration/baseline-2026-10-18.csv` — Prompt 4 and 6 compare
+against it. Nothing under the scratchpad survives this session.
+
+CHANGES.
+1. src/lib/characters/character-store.ts
+   - `putAvatar(bytes)`: hash = sha256(bytes) exactly as today (Contract §3);
+     `await putBlob(avatarKey(hash), bytes, AVATAR_CONTENT_TYPE)`; return hash.
+     No Postgres write any more (a new avatar never needs a bytea row).
+   - `getAvatar(hash)`: THREE tiers — blob store first
+     (`getBlob(avatarKey(hash))`), then the `character_avatar` row (the read
+     that exists today, line 79), then the existing on-disk fallback
+     (data/char-store/avatars — empty on dev, verified 2026-10-18, but zero
+     breakage means it stays until Prompt 4 removes everything at once).
+     Comment the middle tier as the ROLLOUT FALLBACK Prompt 4 retires after
+     `--prune`.
+   - Add `getAvatarStream(hash)`: `getBlobStream(avatarKey(hash))`, and on a
+     miss fall back to the buffered Postgres read wrapped as a stream (or
+     return the Buffer and let the route wrap it — pick the smaller diff; the
+     fallback is temporary and need not be O(1) memory).
+   - Fix the module header comment (it says avatars live in bytea).
+2. src/lib/characters/characters.ts `fetchAvatar`: use getAvatarStream;
+   forward Content-Length when known (as src/app/img/[hash]/route.ts does).
+   Keep the "/", "\\", ".." guard. `fetchPublicAvatar` needs no logic change.
+3. Routes.
+   - src/app/api/avatars/[cardId]/route.ts: stream; headers stay forced
+     `Content-Type: image/png`, nosniff, inline; Cache-Control becomes
+     `public, max-age=31536000, immutable` (cardId = sha256(card JSON +
+     avatarHash).slice(32), so a re-pick is a new URL).
+   - src/app/api/public-avatars/[cardId]/route.ts: stream; Cache-Control
+     becomes `public, max-age=86400` — BOUNDED, NOT immutable. The route
+     re-checks isCardPublished per request so an un-publish / moderation
+     removal falls out of caches within the §3.3 day, and the removal cascade
+     purges only /img/ URLs (published-images.ts:445). Say so in the comment.
+4. THE MIGRATE SCRIPT — scripts/avatars-migrate.ts, npm script
+   `avatars:migrate` (same loader line as `avatars:backfill` in package.json).
+   Three modes, default `--copy`; `--dry-run` prints what it would do:
+   - `--copy`: keyset-paginate `character_avatar` by `hash` selecting
+     `hash, length(bytes)` only; for each row, if `blobSize(avatarKey(hash))`
+     equals the length → skip; else `select bytes where hash = $1` (ONE row's
+     bytes in memory), check `sha256(bytes) === hash` — a mismatch is
+     reported via reportError + listed and NEVER written (a wrong key would
+     break provenance) — then `putBlob(avatarKey(hash), bytes,
+     AVATAR_CONTENT_TYPE)`, then re-check `blobSize` equals length.
+     Concurrency 2–3 (a tiny pool, no new dependency). Progress every 100
+     rows; final summary {copied, skipped, mismatched, failed}; non-zero exit
+     if mismatched+failed > 0. Idempotent: a second run copies 0.
+   - `--verify`: every row's `blobSize(avatarKey(hash)) === length(bytes)`;
+     lists every miss; exit 0 only when there are none. Also writes the
+     ledger `hash,length,ok` to a file path given by `--out` (Prompt 4 and 6
+     use it).
+   - `--prune`: IMPLEMENT but it is NOT RUN in this prompt. Per row:
+     re-check `blobSize === length`, then `DELETE FROM character_avatar WHERE
+     hash = $1`; a row whose blob is missing or wrong-sized is skipped and
+     listed; summary {pruned, kept}; non-zero exit if kept > 0. Refuses to run
+     unless `--i-have-a-backup` is passed (the flag name is the reminder).
+     The prune code lives ONLY in scripts/avatars-migrate.ts, never in src/
+     (nothing in the app may ever delete an avatar row); the legal hold does
+     not apply to it — the bytes are not erased, they persist in the blob
+     store, and the table is not user-keyed.
+   Never `select *`; never load more than a few rows' bytes at once; never
+   touch persona tables. The copy + verify functions are shared with the boot
+   hook (item 5) from src/lib/characters/avatar-backfill.ts; the CLI parsing
+   and prune stay in the script.
+5. BOOT HOOK. Repurpose the audit-#16 hook in src/instrumentation.ts
+   (~lines 158–173): after the existing disk→Postgres backfill (keep calling
+   it — it is a no-op when the trees are empty), if `select exists(select 1
+   from character_avatar)` run the `--copy` logic in the background,
+   best-effort, never blocking readiness, errors to reportError + console.
+   Export the copy function from a src/ module (extend
+   src/lib/characters/avatar-backfill.ts with `copyAvatarsToBlobStore`) so
+   the script and the hook share ONE implementation. Every server boot —
+   `next dev`, and every server a DB suite boots — runs this hook, so RUN THE
+   MANUAL COPY (below) BEFORE booting any server or suite in this session;
+   after it, each boot only stats 3 460 local files and copies 0. Two
+   concurrent copies of the same row are harmless (same bytes, same key).
+6. THE SUITE. Replace scripts/avatar-replica-tests.ts with
+   scripts/avatar-migrate-tests.ts (delete avatar-replica-worker.ts — the new
+   suite has no second process), replace the `test:avatar:replica` entry in
+   package.json with `test:avatar:migrate`, add it to
+   scripts/ci-db-suites.mjs. With TEST users and TEST hashes only
+   (scripts/test-support.ts, wipeTestFootprint teardown), prove:
+     a. a row inserted directly into character_avatar (bytea only, no blob)
+        still serves through getAvatar / fetchAvatar (state 1 fallback);
+     b. `--copy` moves it; blobSize equals length; a second `--copy` copies 0;
+     c. a row whose bytes do not hash to its key is reported and NOT copied;
+     d. `--verify` exits non-zero when one blob is removed, zero otherwise;
+     e. `--prune` deletes a verified row and refuses an unverified one; after
+        prune the avatar still serves (from the blob);
+     f. a new putAvatar writes ONLY the blob (no bytea row) and serves;
+     g. the §10.3 crossover (`applyImageAsAvatar`) stores the exact
+        generation bytes under avatarKey(generation hash) and
+        `avatarIsGenerated` is true for the owner, false for another user.
+   The test may run the script's functions in-process; it never runs
+   `--prune` against anything but its own test rows.
+7. Existing suites that touch avatars must still pass unchanged or with
+   store-level assertions: scripts/character-store-tests.ts,
+   characters-native-tests.ts, creator-store-tests.ts, image-tests.ts,
+   short-id-url-tests.ts (`test:short-ids`), chat-publish-tests.mjs,
+   e2e-smoke.mjs, character-publish-tests.mjs, character-remix-tests.mjs.
+   `wipeTestFootprint` keeps its character_avatar delete (rows still exist
+   until Prompt 4).
+8. Visual-regression seam: scripts/seed-visual-fixtures.ts calls putAvatar and
+   scripts/lib/visual-server.ts re-roots the blob dir with CHAR_BLOB_DIR
+   (.visual/blobs). The seed must write into the SAME dir the visual server
+   reads, or fixture avatars 404. Check it (`npm run seed:visual` then
+   `npm run test:visual` for Discover + /characters) and fix the env plumbing
+   if they disagree.
+9. docs/operations/deployment.md: rewrite the "Avatars in Postgres (item
+   #16)" block (~line 218) as the new runbook — the four states, the
+   `avatars:migrate` commands, the backup-before-prune rule, and the
+   per-environment order from §Rollout order of the prompts file. Keep §0's
+   agent runbook accurate.
+
+INVARIANTS TO KEEP (CLAUDE.md): routes stay withUser / public as they are;
+`putAvatar` callers still pass only `readValidatedImage(...).bytes` (upload)
+or the §10.3 crossover bytes; no `any`, no `!`; `@/lib/...` imports; a failed
+putBlob throws (never swallowed into "no avatar"); the script uses the `db`
+client, never raw pgPool; character-store.ts keeps its existing
+`assertNotHeld` import and calls (legal-hold.test.ts pins that file as a
+door) — nothing new here is a deletion.
+
+RUN THE COPY ON DEV (this is the backfill the owner asked for), BEFORE any
+server or DB suite boots in this session (item 5):
+  npm run avatars:migrate -- --copy      (expect ~3 460 copied, 0 mismatched)
+  npm run avatars:migrate -- --copy      (expect 0 copied — idempotent)
+  npm run avatars:migrate -- --verify --out data/avatars-migration/ledger-2026-10-18.csv
+  du -sh data/blobs before and after (expect +12 GB — the bytea rows are
+  UNTOUCHED; disk is doubled until Prompt 4 prunes; say so in the report).
+Do NOT run --prune. Do NOT delete any row.
+
+VERIFY (all of it; report each):
+  - npm run typecheck && npm run lint && npm run test:guards
+  - test:avatar:migrate, test:character-store, test:characters-native,
+    test:creator-store, test:short-ids, test:character-publish,
+    test:character-remix, test:chat-publish; then test:images ALONE; then
+    npm run test:db-residue.
+  - The dev DB after everything: `select count(*) from character_avatar`
+    is STILL the baseline count; pg_database_size unchanged (±noise).
+  - Boot a verification server on its own port + NEXT_DIST_DIR and, with
+    /browse: (1) five pre-existing characters created BEFORE this prompt,
+    picked from /characters and from the oldest chats, render their avatars
+    in the library, the chat header, the editor and (if published) Discover
+    and /c/…; (2) /api/avatars/<cardId> for one of them is 200 with the
+    immutable header, and the public route of a published one is 200 with
+    max-age=86400; (3) create a character with an uploaded avatar → renders,
+    `blobSize(avatarKey(hash))` is the upload's length, and there is NO new
+    character_avatar row; (4) pick a generated image as an avatar → renders;
+    (5) an upload of a non-image is refused inline (error path). Screenshots
+    of (1) for the report.
+
+CLOSE OUT per the Contract: tick Prompt 3, write §Leftovers › Prompt 3 with
+the baseline numbers (incl. dangling_before), the baseline + ledger paths,
+the copy summary, the refs/cardIds of the five characters you screenshotted
+(Prompt 4 and 6 re-check the same ones) and every doc you left for Prompt 4;
+commit via git-committer on feat/avatars-r2-3 (store,
+routes, script+hook, suite, docs as separate commits), merge --no-ff into
+main, re-run typecheck+lint+guards on main, delete the branch.
+```
+
+---
+
+## Prompt 4 — Prune, guarded drop, retire the fallback, docs (states 3–4)
+
+> **Model:** Fable 5.1 · **effort:** high · **start with:** `/feature`
+
+```
+Read docs/roadmap/engineering/avatars-to-r2-prompts-2026-10-18.md §Contract,
+§Rollout order, §Leftovers › Prompt 3, and
+docs/roadmap/engineering/image-storage-format-and-avatar-store-2026-10-18.md
+§0, §1.3, §1.4, §5.1 states 3–4, §8 Session 1 — then do Prompt 4 from the
+first file. Prompts 1–3 are merged: avatars are dual-read, the dev DB's
+rows have been copied and `--verify` passed (check the Leftovers entry; if it
+did not pass, STOP and report).
+
+THE RULE. This prompt contains the ONLY destructive steps of Session 1, and
+each is gated: a row is deleted only after its blob is re-verified, the
+table is dropped only by a migration that refuses while rows remain, and
+nothing runs before a fresh backup. Persona tables are never touched.
+
+PART A — PRUNE THE DEV DATABASE (state 3).
+  1. `npm run avatars:migrate -- --verify --out data/avatars-migration/ledger-pre-prune.csv`
+     must exit 0 with the same row count as Prompt 3's baseline (and the same
+     hashes as baseline-2026-10-18.csv — diff them). If not, STOP: run
+     `--copy` again, re-verify, and only continue at 0 misses.
+  2. BACKUP. `scripts/backup.sh` writes `pg_dump` PLUS a tar of `data/`, and
+     `data/blobs` is now ~25 GB (generated images + the copied avatars), so
+     the archive would be ~37 GB. Check `df -h .` first. If there is not
+     ~40 GB free, run it as `DATA_DIR=<empty scratch dir> scripts/backup.sh
+     --tag pre-avatar-prune` so the archive is the pg_dump only (that dump,
+     with the bytea rows, IS the undo for the prune; the blobs are what is
+     being kept). Record the archive path and which form you used in the
+     report and in §Leftovers.
+  3. `npm run avatars:migrate -- --prune --i-have-a-backup`; expect
+     pruned = baseline count, kept = 0.
+  4. `select count(*) from character_avatar` → 0;
+     pg_size_pretty(pg_total_relation_size('character_avatar')) will shrink
+     only after autovacuum — do not VACUUM FULL; note the size now and in
+     Prompt 6.
+  5. Browser pass on a verification server (own port + NEXT_DIST_DIR): the
+     same five pre-existing characters Prompt 3 screenshotted still render
+     their avatars everywhere (library, chat header, editor, Discover,
+     /c/…); open two of their chats and scroll — nothing errors. This is the
+     "nothing broke" proof after the fallback has nothing left to find.
+
+PART B — THE GUARDED DROP (state 4). Procedure: docs/operations/db-migrations.md.
+  - New Drizzle migration, in this order and nothing else (the Drizzle
+    migrator splits on `--> statement-breakpoint`; put ONE between the DO
+    block and the DROP and none inside the block):
+      DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM character_avatar) THEN
+          RAISE EXCEPTION 'character_avatar still has rows — run `npm run
+          avatars:migrate -- --verify` then `-- --prune --i-have-a-backup`
+          on this environment first (deployment.md §Avatars)';
+        END IF;
+      END $$;
+      --> statement-breakpoint
+      DROP TABLE character_avatar;
+    plus `migrations/down/<tag>.sql` re-creating the table as in
+    migrations/0014_furry_dark_phoenix.sql. `npm run test:migration-checksums`
+    and `npx drizzle-kit check` must pass.
+  - PROVE THE GUARD on a scratch database (Contract §5; never the dev DB):
+    createdb → `DATABASE_URL=<scratch> npm run db:setup` (all migrations incl.
+    the new one apply; the table is empty on a fresh DB so the guard passes
+    and the table is gone) → apply the down file with psql → table back →
+    insert one 2-byte row → apply the up file with psql → it RAISES → delete
+    that row → apply the up file again → table gone. dropdb. Record the
+    RAISE text in the report.
+  - Schema: remove `characterAvatar` from src/db/schema/avatar.ts and the
+    src/db/index exports; KEEP the `bytea` custom type (persona.ts and
+    community.ts import it) and rewrite the file's comment (the "avatars are
+    small … keeps deploy + backups simple" claim is the stale one).
+
+PART C — RETIRE THE FALLBACK AND THE MACHINERY (only now is it dead):
+  - `getAvatar` / `getAvatarStream`: blob store only; a miss returns null
+    (route 404 + reportError("avatars.serve", …) like /img does). Remove the
+    Postgres fallback.
+  - Delete the CHARACTER halves only: in src/lib/characters/avatar-backfill.ts
+    remove `backfillCharacterAvatars` (it inserts into a table that no longer
+    exists) and `copyAvatarsToBlobStore`; KEEP `backfillPersonaAvatars` and
+    its boot call untouched (persona avatars are out of scope and must not
+    change behaviour). In instrumentation.ts remove only the character copy
+    branch. Delete scripts/avatars-migrate.ts and the `avatars:migrate`
+    entry; keep `avatars:backfill` if it still drives the persona half,
+    otherwise delete it too. Delete the `test:avatar:migrate` suite and its
+    ci-db-suites.mjs entry (its assertions move, next bullet). Delete the
+    `character_avatar` delete in scripts/lib/test-cleanup.mjs and the
+    `avatarHashLike` option if nothing else uses it. Do NOT touch
+    src/lib/personas/personas.ts.
+  - Move the still-valuable assertions of the deleted suite (new putAvatar
+    writes only the blob; crossover bytes land under avatarKey(generation
+    hash); `avatarIsGenerated` owner true / other user false;
+    `isExplicitGeneratedHash` follows the row; deleting the generated image
+    leaves `blobSize(avatarKey(hash))` intact — design §1.3) into
+    scripts/character-store-tests.ts so they outlive the migration.
+  - grep src/ scripts/ docs/ for `character_avatar`, `characterAvatar`,
+    `avatars:backfill`, `avatars:migrate`, `char-store/avatars` and resolve
+    every hit (code: remove; docs: rewrite to the new state, except the
+    runbook history line below).
+
+PART D — DOCS (every one of these still says avatars live in bytea / are
+small / have a backfill pending):
+  - src/lib/images/library.ts:1-3 module comment
+  - docs/architecture/community.md §3.3 ("Avatars stay in the existing bytea
+    store") and §10.3 ("trivial at avatar sizes") — rewrite to: the crossover
+    COPIES bytes into the avatar store under its own blob key; copy semantics
+    unchanged; sizes are MB-scale and that is why it is the blob store
+  - docs/architecture/data-storage.md §3 — one line pointing at the design doc
+  - scripts/backup.sh header (lines 2–6, 36) and docs/operations/backups.md
+    (§1 lines 7–9, line 22, the table rows 43–44, the restore check at 88–92):
+    character avatars are no longer in pg_dump; on dev they are inside the
+    `data/` tar (data/blobs is NOT excluded — say so), in prod they are in R2
+    with the same posture as generated images (§3). State plainly that prod
+    avatars are now covered only by R2's durability + the offsite policy; if
+    the R2 bucket is not in any backup, write that in §Leftovers as the open
+    risk for the owner
+  - docs/operations/deployment.md: the runbook Prompt 3 wrote becomes a
+    short history note ("avatars moved to the blob store 2026-10; the
+    guarded drop migration <tag> requires the environment to have been
+    pruned first — see §Rollout order of the prompts file") and the
+    `avatars:migrate` commands are removed from §0 if they were added there
+  - docs/roadmap/engineering/open-items-2026-10-17.md §B2: replace the "Do"
+    list with "Done — see image-storage-format-and-avatar-store-2026-10-18.md
+    §5.1 / the prompts file" and the dev before/after sizes
+  - design doc §8 Session 1: tick the boxes now true; anything still open goes
+    to this file's Leftovers.
+
+VERIFY. typecheck, lint, test:guards (includes migration checksums +
+drizzle-kit check); test:character-store, test:characters-native,
+test:creator-store, test:short-ids, test:character-publish,
+test:character-remix, test:chat-publish; test:images ALONE; test:db-residue;
+`npm run check:env`. The dev DB: `select to_regclass('character_avatar')` is
+NULL and `select count(*) from persona where avatar_blob is not null` is
+unchanged from before the session.
+
+CLOSE OUT per the Contract: tick Prompt 4, write §Leftovers › Prompt 4 with
+the backup archive path, the prune summary, the scratch-DB guard proof and
+any open doc item; commit via git-committer on feat/avatars-r2-4 (prune is
+not a commit; migration / store / deletions / suites / docs as separate
+commits), merge --no-ff into main, re-run typecheck+lint+guards on main,
+delete the branch. Remind the owner in your final message: staging and prod
+must each be copied, verified and pruned BEFORE this main is deployed there
+(§Rollout order).
+```
+
+---
+
+## Prompt 5 — Final review against the design
+
+> **Model:** Fable 5.1 · **effort:** high · **start with:** `/code-review high` on the range below
+
+```
+Read docs/roadmap/engineering/avatars-to-r2-prompts-2026-10-18.md (all of it,
+including §Leftovers) and
+docs/roadmap/engineering/image-storage-format-and-avatar-store-2026-10-18.md
+§0–§1.4, §5.1, §8 Session 1 — then do Prompt 5 from the first file. This is a
+review session: it deletes nothing and runs no migration against the dev DB.
+
+SCOPE. Prompts 1–4 are merged into main as four --no-ff merge commits whose
+branch names start with feat/avatars-r2-. Find the first of them
+(`git log --merges --oneline --grep='avatars-r2' | tail -1`) and review the
+range from its first parent to HEAD: run `/code-review high` on that range.
+
+REVIEW FOR, in this order:
+  1. Data safety — walk every destructive statement the range added or
+     touched (`git log -p <range> | grep -n 'DELETE\|DROP\|TRUNCATE\|unlink\|rm '`):
+     the only live ones must be the guarded migration (RAISE before DROP) and
+     test teardown on test rows. The prune code is deleted by Prompt 4; if
+     any copy of it survived, it must still re-verify per row before DELETE.
+  2. Contract §3 — is there ANY path where an avatar's stored hash is not the
+     sha256 of the bytes handed to putAvatar, or where a derivative's bytes
+     become a key? (grep every putBlob with avatarKey, every sha256 in
+     src/lib/characters and src/lib/images.)
+  3. Isolation — routes' authorization unchanged (withUser on /api/avatars,
+     isCardPublished on /api/public-avatars); fetchAvatar still rejects path
+     separators; nothing trusts a client-supplied hash (CLAUDE.md security
+     rules 1, 2, 6).
+  4. §1.3 copy semantics — read store.ts deleteBlobIfUnreferenced and grep
+     deleteBlob( callers: no code path deletes an avatarKey. Confirm the
+     Prompt 2 guard test fails when you make deleteBlobIfUnreferenced also
+     delete avatarKey(hash) (revert after).
+  5. The migration pair (up = guard + drop, down = re-create), checksum
+     guard, and no src/ or scripts/ reference to character_avatar remains.
+  6. Cache headers: immutable ONLY on the signed-in route; the public route
+     bounded at a day. Streaming in both routes; Content-Length forwarded; a
+     missing blob is a reported 404, not a 500 and not a silent empty image.
+  7. The deleted machinery left no dangling package.json script, CI suite
+     entry, doc reference or env var; deployment.md's history note matches
+     what the migration actually requires.
+  8. Fragility guards from CLAUDE.md on the new code: no `any`, no `!`, no
+     named HTML entities, exhaustive switches, `@/lib` imports, errors
+     reported via report-error not swallowed.
+
+FIX what you find in the range if it is small and clearly within Session 1;
+otherwise write it in §Leftovers › Prompt 5 with file:line. Re-run typecheck,
+lint, test:guards, test:character-store, test:images (alone), test:db-residue
+after any fix.
+
+REPORT: a short table — finding, severity, fixed/left — and the dev DB size
+line from §Leftovers › Prompt 4 next to a fresh measurement.
+
+CLOSE OUT per the Contract: tick Prompt 5, write §Leftovers › Prompt 5, commit
+via git-committer on feat/avatars-r2-5 (only if you changed anything), merge
+--no-ff into main, re-run typecheck+lint+guards on main, delete the branch.
+```
+
+---
+
+## Prompt 6 — Final test + verification of everything
+
+> **Model:** Opus 5.5 · **effort:** high · **start with:** `/qa-only` for the browser/API half (report, then fix only what is listed under FIX below)
+
+```
+Read docs/roadmap/engineering/avatars-to-r2-prompts-2026-10-18.md (all of it,
+including every §Leftovers entry) and
+docs/roadmap/engineering/image-storage-format-and-avatar-store-2026-10-18.md
+§0, §1.2–§1.4, §5.1, §8 Session 1 — then do Prompt 6 from the first file.
+Prompts 1–5 are merged into main. This prompt proves the whole of Session 1
+works as one thing, from a clean checkout, the way CI and a real user would
+see it — and above all that NOTHING WAS LOST. It is a verification session:
+measure, exercise, report. Do not refactor. It deletes nothing on the dev
+machine; anything destructive happens on a scratch database and a scratch
+CHAR_BLOB_DIR only.
+
+PRECONDITIONS. `git switch main && git pull --ff-only`, working tree clean,
+Colima + char-postgres up, `.env.local` present. If any Leftovers entry says
+"blocked", "kept > 0", or "verify failed", STOP and report that first.
+
+PART 1 — THE STATIC + SUITE GATE, as CI runs it.
+  - `npm run ci:local` (predicts CI: typecheck, lint, guards, the DB suite list
+    in scripts/ci-db-suites.mjs). Everything green or the exact failing
+    command + output goes in the report.
+  - The booted suites ONE AT A TIME, never in parallel: test:images,
+    test:studio, test:creator-build. Then test:2fa and test:route-guard (the
+    two avatar routes changed), then test:db-residue LAST.
+  - `npm run check:env` on the example env file; nothing avatar-related may
+    have appeared or been dropped.
+
+PART 2 — NOTHING LOST: the ledger check. Prompt 3 saved
+  `data/avatars-migration/baseline-2026-10-18.csv` (hash,length for every
+  pre-migration avatar row) and the `--verify` ledger. For EVERY hash in the
+  baseline, `blobSize(avatarKey(hash))` must equal its length (a small node
+  script in the scratchpad, run against the real data/blobs; read-only).
+  Report: baseline rows, matched, missing. Missing must be 0. Also, for every
+  distinct `character_card.avatar_hash`, a blob must exist; the only allowed
+  misses are the `dangling_before` count Prompt 3 recorded (cards that
+  already pointed at no bytes before anything ran) — report both numbers.
+    select count(*) from character_card where avatar_hash is not null;
+  must equal Prompt 3's baseline plus the characters created by Prompts 3–6.
+  Then the database itself (Contract §5):
+    select to_regclass('character_avatar');                      -- NULL
+    select pg_size_pretty(pg_database_size(current_database()));  -- vs Prompt 3 baseline
+    select count(*) from persona where avatar_blob is not null;   -- unchanged
+    select count(*) from published_persona_version where avatar_blob is not null;
+
+PART 3 — THE MIGRATION PATH, replayed on a SCRATCH database + scratch blob dir
+  (createdb on the char-postgres container; CHAR_BLOB_DIR=<scratchpad>/blobs;
+  never the dev DB or data/blobs). Every command below runs with
+  `DATABASE_URL=<scratch url> CHAR_BLOB_DIR=<scratch dir>` in its env:
+  1. `git worktree add <scratchpad>/pre-drop <sha of the commit just BEFORE
+     Prompt 4's merge>`; symlink the main checkout's node_modules into it
+     (same lockfile for these scripts; `npm ci` if the symlink fails); run
+     `npm run db:setup` there; INSERT three synthetic character_avatar rows
+     directly (at that commit putAvatar already writes blobs, so a bytea-only
+     row needs a direct insert — the Prompt 3 suite does the same) plus
+     matching character_card rows via the store; confirm they serve through
+     getAvatar (the fallback tier).
+  2. Run that worktree's `npm run avatars:migrate -- --copy`, `-- --verify`,
+     then `-- --prune --i-have-a-backup`; confirm count 0 and the three still
+     serve from the scratch blob dir.
+  3. From the main checkout (HEAD), `npm run db:migrate` against the scratch
+     DB: the guarded drop passes (table empty) and the table is gone.
+  4. Apply the down file with psql, insert one row, apply the up file with
+     psql: it RAISES. Clean up: dropdb, `git worktree remove`, delete the
+     scratch blob dir.
+  This is the proof that an environment which follows §Rollout order loses
+  nothing and one that skips the prune is refused.
+
+PART 4 — THE STORE, end to end on the real dev data (read-only).
+  Boot a verification server on its own port with its own NEXT_DIST_DIR
+  (leave the running next dev alone). Pick the TEN oldest characters with an
+  avatar (`order by created_at` on character_lineage joined to its card) and
+  the five most recent; for each, GET /api/avatars/<cardId> is 200,
+  Content-Type image/png, body sha256 == avatar_hash, Cache-Control
+  immutable. For every PUBLISHED character, /api/public-avatars/<cardId>
+  logged-out is 200 with max-age=86400 and the same bytes. Zero 404s.
+
+PART 5 — THE BROWSER, every user state the gates care about, with /qa-only.
+  Against the verification server, as: logged-out, the dev browser-pass
+  account (onboarded), and the admin account.
+  1. The PRE-MIGRATION characters from Part 4 render their avatars in
+     /characters, the editor, the chat header, the sidebar and Discover; open
+     three of their chats, scroll to the top, send nothing — no errors, every
+     message and image renders. This is the owner's "nothing broke" check.
+  2. Create a character with an uploaded avatar; it renders everywhere. Edit
+     it WITHOUT a new upload: the avatar is kept (characters.ts carries
+     avatarHash forward — the historical "silently dropped the image" bug).
+  3. Generate a NEW image for that character (studio or chat image — a few
+     cents on the configured provider) and apply it as the avatar (§10.3).
+     New card version, new URL, renders. Delete THAT generated image from My
+     images (created this session, so it is not pre-existing data): the
+     character's avatar still renders (§1.3 copy semantics). If no image
+     provider is configured locally, apply an existing image instead and SKIP
+     the delete sub-step — never delete a pre-existing image — and say so.
+  4. Publish that character: the §10.2 gate passes on the crossover avatar.
+     Then try to publish a character whose avatar is an UPLOAD: refused with
+     avatar_not_generated, inline message, no 500.
+  5. Discover logged-out: public avatars from /api/public-avatars/<cardId>
+     with max-age=86400; a reload makes 0 avatar requests (Network panel;
+     screenshot). Signed-in /api/avatars/<cardId> is immutable. Logged-out
+     GET /api/avatars/<cardId> is NOT 200.
+  6. Unpublish the character; the public URL now 404s (the per-request
+     isCardPublished check — the reason that route is not immutable).
+  7. Error paths WITHOUT touching real data: on the SCRATCH server from Part
+     3 (or a unit test), a card whose avatar object is missing → the avatar
+     slot shows the no-avatar state, the page renders, ONE reported error,
+     no stack to the client. On the dev verification server: an avatar
+     upload of a non-image / oversized file is refused inline; a character
+     card PNG import stores its avatar under avatarKey and renders.
+  8. Persona avatar upload still works (untouched bytea path) and renders —
+     proves the shared `bytea` type survived the schema edit.
+  9. Mobile viewport (390 px, coarse pointer) for steps 1 and 5.
+  Record each step as pass / fail with the URL; screenshots for 1, 5 and 7.
+
+PART 6 — VISUAL REGRESSION. `npm run seed:visual` then `npm run test:visual`.
+  Any diff on a page that shows avatars is either a genuine regression (fix in
+  FIX below) or an expected change that must be accepted deliberately per
+  docs/testing/visual-regression.md — never bulk-accepted.
+
+FIX — only these, in this session, each as its own commit: a failing suite
+whose cause is in the Session 1 range; a stale comment or doc line that still
+claims bytea / pending backfill / small avatars; a missing error report on a
+missing-object path. Anything larger — and ANY missing ledger hash — goes to
+§Leftovers › Prompt 6 with file:line and the exact reproduction, and the
+status box becomes "✅ verified — N leftovers" rather than a silent tick. A
+missing ledger hash is also reported to the owner as the first line of the
+final message, with the backup archive path from §Leftovers › Prompt 4.
+
+REPORT. One table per PART (check, result, evidence); the ledger line
+(rows / matched / missing); the DB before/after line; the list of screenshots
+(absolute scratchpad paths); what was NOT tested and why. No "everything
+works" without the table behind it.
+
+CLOSE OUT per the Contract: tick Prompt 6, write §Leftovers › Prompt 6, commit
+via git-committer on feat/avatars-r2-6 (the doc edit, plus any FIX commits),
+merge --no-ff into main, re-run typecheck+lint+guards on main, delete the
+branch.
+```
+
+---
+
+## Leftovers
+
+Each session appends its own entry. Keep file:line references; convert
+relative dates to absolute. Prompt 3 records the baseline numbers (incl.
+`dangling_before`), the five screenshot characters, and the paths under
+`data/avatars-migration/`; Prompt 4 records the backup archive path and
+which form of the backup was taken.
+
+### Prompt 1
+_(not run yet)_
+
+### Prompt 2
+_(not run yet)_
+
+### Prompt 3
+_(not run yet)_
+
+### Prompt 4
+_(not run yet)_
+
+### Prompt 5
+_(not run yet)_
+
+### Prompt 6
+_(not run yet)_
+
+---
+
+*Written 2026-10-18. Revised the same day: the owner withdrew "no backfill,
+loss acceptable" — the cutover is now the verified four-state backfill.*
