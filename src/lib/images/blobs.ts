@@ -23,8 +23,11 @@ import { isImageHash } from "@/lib/images/urls";
  * bucket. The fallback REFUSES to run under NODE_ENV=production (and `check:env`
  * fails a prod env file missing the R2 vars), so it can never become the prod path.
  *
- * Avatars stay in the Postgres `bytea` store — see §3.3; the two stores'
- * guarantees are deliberately independent.
+ * Character-avatar MASTERS live here too, under `avatarKey(hash)` — a COPY of
+ * the picked bytes (community §10.3), owned by the character store, not by
+ * lib/images. The two stores' guarantees stay independent because nothing in
+ * lib/images deletes an avatar key: the one byte deleter,
+ * `deleteBlobIfUnreferenced` (store.ts), removes exactly `hash` + `tileKey(hash)`.
  */
 
 // CHAR_BLOB_DIR re-roots the dev fallback — the visual-regression server
@@ -72,10 +75,13 @@ function clientFor(cfg: R2Config): S3Client {
   return client;
 }
 
-/** The one derived object this store knows: the ~40 KB WebP tile beside a
- *  hash's PNG (`lib/images/tiles.ts` writes it, `/img/[hash]?tile=1` reads it).
- *  A suffix, not a prefix, so the dev fallback's flat `data/blobs/` dir and an
- *  R2 listing keep an image's objects adjacent. */
+/** The derived objects this store knows sit beside a hash's PNG as a SUFFIX,
+ *  not a prefix, so the dev fallback's flat `data/blobs/` dir and an R2 listing
+ *  keep an image's objects adjacent.
+ *  - tile: the ~40 KB WebP (`lib/images/tiles.ts` writes it,
+ *    `/img/[hash]?tile=1` reads it); shares the PNG's lifecycle.
+ *  - avatar: a character avatar's master copy, keyed by its SOURCE hash
+ *    (= `character_card.avatar_hash`); never deleted by lib/images. */
 const TILE_SUFFIX = ".tile";
 export const TILE_CONTENT_TYPE = "image/webp";
 export function tileKey(hash: string): string {
@@ -83,10 +89,19 @@ export function tileKey(hash: string): string {
   return `${hash}${TILE_SUFFIX}`;
 }
 
+export const AVATAR_SUFFIX = ".avatar";
+export const AVATAR_CONTENT_TYPE = "image/png";
+export function avatarKey(hash: string): string {
+  if (!isImageHash(hash)) throw new Error("Invalid blob hash");
+  return `${hash}${AVATAR_SUFFIX}`;
+}
+
 // Validated on every call — it is also what keeps the local fallback's path join
 // inside data/blobs (no traversal is reachable from a well-formed key: 64 hex
-// chars, optionally followed by the tile suffix — nothing else).
-const BLOB_KEY_RE = /^[a-f0-9]{64}(\.tile)?$/;
+// chars, optionally followed by `.tile` or `.avatar` + 2–4 digits — nothing else).
+// The digits reserve `<hash>.avatar160`-style WebP derivatives (design doc
+// image-storage-format-and-avatar-store §5.3) without another regex change.
+const BLOB_KEY_RE = /^[a-f0-9]{64}(\.tile|\.avatar(\d{2,4})?)?$/;
 function assertHash(key: string): string {
   if (!BLOB_KEY_RE.test(key)) throw new Error("Invalid blob hash");
   return key;
@@ -199,21 +214,29 @@ export async function deleteBlob(hash: string): Promise<void> {
   await clientFor(cfg).send(new DeleteObjectCommand({ Bucket: cfg.bucket, Key: hash }));
 }
 
-/** Whether the object exists — used by tests and the future orphan sweep. */
-export async function blobExists(hash: string): Promise<boolean> {
+/** The object's byte length without downloading it (HEAD / stat), or null when
+ *  absent — the avatar backfill's `--verify` compares it to the source row. */
+export async function blobSize(hash: string): Promise<number | null> {
   assertHash(hash);
   const cfg = r2Config();
   if (!cfg) {
     requireLocalAllowed();
-    return await readFile(localPath(hash)).then(
-      () => true,
-      () => false
+    return await stat(localPath(hash)).then(
+      (s) => s.size,
+      () => null
     );
   }
   try {
-    await clientFor(cfg).send(new HeadObjectCommand({ Bucket: cfg.bucket, Key: hash }));
-    return true;
+    const out = await clientFor(cfg).send(new HeadObjectCommand({ Bucket: cfg.bucket, Key: hash }));
+    // A HEAD that succeeds means the object EXISTS; a missing length reads as 0
+    // so a size comparison fails safe (mismatch) rather than "absent".
+    return out.ContentLength ?? 0;
   } catch {
-    return false;
+    return null;
   }
+}
+
+/** Whether the object exists — used by tests and the future orphan sweep. */
+export async function blobExists(hash: string): Promise<boolean> {
+  return (await blobSize(hash)) !== null;
 }
