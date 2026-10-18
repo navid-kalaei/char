@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
-import { fetchAvatar } from "@/lib/characters/characters";
+import { fetchAvatar, lengthHeader } from "@/lib/characters/characters";
 
 // The segment is the CARD hash, not a lineage ref — an avatar is part of the
 // card, so each version has its own (§10.9: content-addressed byte tier, exempt
@@ -20,9 +20,12 @@ export const GET = withUser(async (
       "Content-Type": "image/png",
       "X-Content-Type-Options": "nosniff",
       "Content-Disposition": "inline",
-      // Cache for an hour; for the following day serve the stale copy instantly
-      // while revalidating in the background, so a re-fetch never blocks paint.
-      "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
+      // Streamed body: announce the length when the store knows it.
+      ...lengthHeader(upstream),
+      // Immutable: cardId = sha256(card JSON + avatarHash), so a card's avatar
+      // bytes can never change under this URL — a re-pick is a new card, a new
+      // URL. (The PUBLIC route is deliberately bounded instead; see there.)
+      "Cache-Control": "public, max-age=31536000, immutable",
     },
   });
 });
