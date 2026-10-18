@@ -1,5 +1,6 @@
-import { mkdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { createReadStream } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import path from "node:path";
 import {
@@ -128,7 +129,14 @@ export async function putBlob(hash: string, bytes: Uint8Array, contentType = "im
   if (!cfg) {
     requireLocalAllowed();
     await mkdir(LOCAL_DIR, { recursive: true });
-    await writeFile(localPath(hash), bytes);
+    // Write-then-rename so a concurrent reader never streams a half-written
+    // file (the avatar backfill copies while the routes serve, and those routes
+    // are cached `immutable`). R2 PUTs are atomic already. A crash leaves only a
+    // `.tmp-*` file, which no valid key can name.
+    const dest = localPath(hash);
+    const tmp = `${dest}.tmp-${randomUUID()}`;
+    await writeFile(tmp, bytes);
+    await rename(tmp, dest);
     return;
   }
   await clientFor(cfg).send(

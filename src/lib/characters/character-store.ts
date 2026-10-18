@@ -1,11 +1,12 @@
 // Content-addressed character store. Structured data (card records + per-user
-// ownership pointers) AND the avatar IMAGES now live in Postgres. Avatars are
-// content-addressed, deduped blobs (bytea, keyed by sha256) so distinct cards
-// still share one blob; moving them off local disk fixes the multi-replica 404
-// (fragility audit #16 — reverses the "no bytea" note in
-// docs/architecture/data-storage.md §3). Realizes the ~200MB→~200KB win: one
-// shared, immutable card record + one avatar blob, with ownership as a pointer
-// row per user.
+// ownership pointers) lives in Postgres; avatar IMAGES live in the blob store
+// (R2 in prod, data/blobs in dev — lib/images/blobs.ts) under
+// `avatarKey(sha256(bytes))`, so distinct cards still share one object.
+// Cutover in progress (image-storage-format-and-avatar-store-2026-10-18.md
+// §5.1 states 1–2): avatars written before it are still in the
+// `character_avatar` bytea table until `npm run avatars:migrate` copies them,
+// and getAvatar falls back to that table meanwhile. One shared, immutable card
+// record + one avatar object, with ownership as a pointer row per user.
 //
 // Consumed by characters.ts (CRUD), public-library.ts (publish/clone), import.ts.
 
@@ -30,6 +31,14 @@ import {
 import { parseOrThrow } from "@/lib/validation";
 import { AvatarFocalYSchema } from "@/lib/characters/avatar-focal";
 import { assertNotHeld } from "@/lib/community/legal-hold";
+import {
+  AVATAR_CONTENT_TYPE,
+  avatarKey,
+  getBlob,
+  getBlobStream,
+  putBlob,
+  type BlobStream,
+} from "@/lib/images/blobs";
 
 // Card validation backstop. The card is an EXTERNAL V2/V3 interchange document
 // (already metadata-allowlisted at import by card-sanitizer); this only enforces
@@ -51,45 +60,62 @@ const CardSchema = z.looseObject({
 
 const TagsOverrideSchema = z.array(z.string());
 
-// ── Avatar blobs (content-addressed; Postgres bytea, deduped by hash) ─────────
-// AVATAR_DIR is kept ONLY as the rollout disk-fallback + backfill source (item
-// #16): blobs written before the cutover still live here until backfilled.
+// ── Avatar blobs (content-addressed; blob store, keyed by SOURCE sha256) ──────
+// AVATAR_DIR is kept ONLY as the oldest rollout fallback (item #16): blobs
+// written to disk before the Postgres cutover. Empty everywhere we have looked;
+// Prompt 4 removes it together with the bytea tier.
 const AVATAR_DIR = path.join(process.cwd(), "data", "char-store", "avatars");
+const HEX64 = /^[a-f0-9]{64}$/;
 
 function sha256(bytes: Buffer | string): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-/** Store a PNG once, keyed by content hash. Returns the sha256. Idempotent. */
+/** Store a PNG once, keyed by the sha256 of EXACTLY these bytes (never a
+ *  re-encode: for a §10.3 crossover it must equal the generation's hash, which
+ *  is what the provenance gate looks up). Idempotent — same bytes, same key. A
+ *  failed write throws; it is never swallowed into "no avatar". */
 export async function putAvatar(bytes: Buffer): Promise<string> {
   const hash = sha256(bytes);
-  // ON CONFLICT DO NOTHING preserves the content-addressed dedup: an identical
-  // blob (same hash) is written once, and a concurrent/cross-user re-upload of
-  // the same image is a harmless no-op.
-  await db
-    .insert(characterAvatar)
-    .values({ hash, bytes, createdAt: Date.now() })
-    .onConflictDoNothing({ target: characterAvatar.hash });
+  await putBlob(avatarKey(hash), bytes, AVATAR_CONTENT_TYPE);
   return hash;
 }
 
-/** Read an avatar blob by hash, or null if absent. */
-export async function getAvatar(hash: string): Promise<Buffer | null> {
-  if (!/^[a-f0-9]{64}$/.test(hash)) return null; // hash is path-safe by construction
+/** Tiers 2–3: the stores avatars lived in before the blob store. */
+async function getLegacyAvatar(hash: string): Promise<Buffer | null> {
+  // ROLLOUT FALLBACK — the `character_avatar` bytea row, for an avatar written
+  // before the blob-store cutover and not yet copied by `avatars:migrate`.
+  // Prompt 4 retires this tier after `--prune` empties the table.
   const rows = await db
     .select({ bytes: characterAvatar.bytes })
     .from(characterAvatar)
     .where(eq(characterAvatar.hash, hash))
     .limit(1);
   if (rows[0]) return rows[0].bytes;
-  // ROLLOUT FALLBACK — remove once the backfill is confirmed on all envs. A blob
-  // written to disk before the cutover (and not yet backfilled) is served from
-  // disk so a mid-deploy GET never 404s. The regex guard above keeps this path-safe.
+  // Item #16's disk fallback (pre-Postgres). The HEX64 guard keeps it path-safe.
   try {
     return await fs.readFile(path.join(AVATAR_DIR, `${hash}.png`));
   } catch {
     return null;
   }
+}
+
+/** Read an avatar by hash, buffered, or null if absent. Blob store first. */
+export async function getAvatar(hash: string): Promise<Buffer | null> {
+  if (!HEX64.test(hash)) return null;
+  const blob = await getBlob(avatarKey(hash));
+  if (blob) return Buffer.from(blob.buffer, blob.byteOffset, blob.byteLength);
+  return getLegacyAvatar(hash);
+}
+
+/** Streamed read for the serving routes (O(1) memory on the blob tier). The
+ *  rollout fallback is buffered — it is temporary and the table empties. */
+export async function getAvatarStream(hash: string): Promise<BlobStream | null> {
+  if (!HEX64.test(hash)) return null;
+  const blob = await getBlobStream(avatarKey(hash));
+  if (blob) return blob;
+  const buf = await getLegacyAvatar(hash);
+  return buf ? { stream: new Blob([new Uint8Array(buf)]).stream(), size: buf.length } : null;
 }
 
 // ── Schema ───────────────────────────────────────────────────────────────────
