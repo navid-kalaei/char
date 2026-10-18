@@ -22,6 +22,9 @@ data/char-store/
 #   - generated-image bytes, dev/test only (prod puts these in Cloudflare R2;
 #     the on-disk fallback throws under NODE_ENV=production)
 data/blobs/
+#   - the avatars → blob-store migration's baseline + verify ledgers (durable
+#     across sessions, never committed — they list content hashes)
+data/avatars-migration/
 # Char managed-inference catalog — holds provider API keys, private.
 # (the tracked template is data/char-models.example.yaml)
 data/char-models.yaml

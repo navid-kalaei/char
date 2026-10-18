@@ -107,6 +107,7 @@
     "cards:backfill-body-hash": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/cards-body-hash-backfill.ts",
     "ops:cast-sweep": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/creator-cast-sweep.ts",
     "avatars:backfill": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/avatars-backfill.ts",
+    "avatars:migrate": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/avatars-migrate.ts",
     "deploy": "bash scripts/deploy.sh",
     "langfuse:up": "docker compose -p char-langfuse --env-file .env.langfuse.local -f docker-compose.langfuse.yml up -d",
     "langfuse:down": "docker compose -p char-langfuse -f docker-compose.langfuse.yml down",
