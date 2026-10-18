@@ -14,7 +14,7 @@ import path from "node:path";
 const BLOB_DIR = process.env.CHAR_BLOB_DIR?.trim()
   ? path.resolve(process.env.CHAR_BLOB_DIR.trim())
   : path.join(process.cwd(), "data", "blobs");
-const AVATAR_SUFFIX = ".avatar";
+export const AVATAR_SUFFIX = ".avatar";
 
 const avatarPath = (hash) => path.join(BLOB_DIR, `${hash}${AVATAR_SUFFIX}`);
 

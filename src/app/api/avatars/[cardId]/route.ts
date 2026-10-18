@@ -24,8 +24,13 @@ export const GET = withUser(async (
       ...lengthHeader(upstream),
       // Immutable: cardId = sha256(card JSON + avatarHash), so a card's avatar
       // bytes can never change under this URL — a re-pick is a new card, a new
-      // URL. (The PUBLIC route is deliberately bounded instead; see there.)
-      "Cache-Control": "public, max-age=31536000, immutable",
+      // URL. PRIVATE, like /img's owner branch: this route is gated by withUser,
+      // so only the signed-in browser may cache it — a shared cache (Cloudflare
+      // included) must never hand a year-old copy to a request with no session.
+      // `Vary: Cookie` is belt-and-braces for an intermediary that ignores
+      // `private`. (The PUBLIC route is `public` and bounded instead; see there.)
+      "Cache-Control": "private, max-age=31536000, immutable",
+      Vary: "Cookie",
     },
   });
 });

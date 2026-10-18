@@ -27,7 +27,7 @@ NOT in this file.
 | 2 | Avatar blob key + purge guard | Sonnet 5.5 | medium | `/feature` | ✅ 2026-10-18 |
 | 3 | Dual-read store + verified backfill (states 1–2) | Fable 5.1 | high | `/feature` | ✅ 2026-10-18 |
 | 4 | Prune, guarded drop, retire the fallback, docs (states 3–4) | Fable 5.1 | high | `/feature` | ✅ 2026-10-18 |
-| 5 | Final review against the design | Fable 5.1 | high | `/code-review high` | ☐ |
+| 5 | Final review against the design | Fable 5.1 | high | `/code-review high` | ✅ 2026-10-18 |
 | 6 | Final test + verification of everything | Opus 5.5 | high | `/qa-only` (browser/API half) | ☐ |
 
 Model ids: Fable 5.1 = `claude-fable-5-1`, Opus 5.5 = `claude-opus-5-5`,
@@ -1018,7 +1018,93 @@ report itself was not looked up in GlitchTip).
   The 0-request Discover reload (design "done when") is Prompt 6's.
 
 ### Prompt 5
-_(not run yet)_
+Done 2026-10-18 (Fable 5.1). Review only: nothing deleted, no migration run.
+Range `e14f2541..d890813d4` — the prompt's `--grep='avatars-r2'` also matches
+the docs-plan merge `def72da1f`, so the range starts one (docs-only) merge before
+`feat/avatars-r2-1`. `/code-review high` on the range (9 findings) plus the
+eight ordered walks.
+
+**Fixed (this branch):**
+- `src/app/api/avatars/[cardId]/route.ts:31` — `Cache-Control` was
+  `public, max-age=31536000, immutable` on a `withUser`-gated route, so a shared
+  cache could serve a signed-in response to a sessionless request for a year
+  (the pre-cutover header was already `public`, for an hour). Now
+  `private, max-age=31536000, immutable` + `Vary: Cookie`, the `/img/[hash]`
+  owner-branch rule; the browser keeps the year. Design §5.1 bullet + §8 box
+  updated. **Not live-probed here** (typecheck/lint only) — Prompt 6 Part 4/5.5
+  should assert `private` as well as `immutable`.
+- Six stale "character avatars are Postgres `bytea`" claims Prompt 4's
+  `character_avatar` grep could not see: `.env.production.example` (the R2
+  section the prod rollout is blocked on), `docs/README.md:184`,
+  `docs/roadmap/image-storage-and-moderation.md` §1 (note, table row, line 42),
+  `docs/features/character-gallery.md:107`, `docs/architecture/data-storage.md`
+  (§7 Blobs bullet + ✅ item 8), `docs/product/platform-overview.md:68`.
+- `scripts/lib/visual-flow.ts:189` hand-spelled `.avatar`; now imports
+  `AVATAR_SUFFIX` from `scripts/lib/test-avatars.mjs` (exported). Two copies
+  remain by design (blobs.ts + the bare-node mirror, ponytail-noted).
+
+**Verified, unchanged:**
+1. Data safety — no `DELETE FROM character_avatar`, prune code or `TRUNCATE`
+   survives in `src/` or `scripts/`; the only DROP is 0106 behind its RAISE;
+   teardown deletes `<16-hex run prefix>*.avatar` files
+   (`removeAvatarBlobsWithPrefix` refuses an empty prefix), the visual flow's
+   own unreferenced fixtures under `.visual/blobs`, and suites' own test hashes.
+2. §3 — ONE `putBlob(avatarKey(…))` in `src/` (`putAvatar`, hash = sha256 of
+   the exact bytes). Callers hand it `readValidatedImage(...).bytes`
+   (`characters.ts:851,912`), the sanitized card PNG (`import.ts:210`) or the
+   generation's `getBlob(image.hash)` verbatim (`library.ts:486` →
+   `updateCharacterCard`). No derivative is ever keyed.
+3. Isolation — `withUser` on `/api/avatars`, `isCardPublished` per request on
+   `/api/public-avatars` (proxy allowlist + route-guard allowlist unchanged),
+   `fetchAvatar` still rejects `/`, `\`, `..`; the hash comes from the card row
+   only (`HEX64` + `isImageHash` re-validate it).
+4. §1.3 — `deleteBlobIfUnreferenced` deletes `hash` + `tileKey(hash)` only; the
+   only `deleteBlob(` caller in `src/` is that function. Teeth: the guard body
+   run standalone against a scratch `CHAR_BLOB_DIR` (never `data/blobs`) with
+   `deleteBlob(hash + ".avatar")` added → the avatar check FAILS (exit 1);
+   reverted → passes. The full `test:images` was not run sabotaged (it would
+   purge test-residue `.avatar` files in the real `data/blobs`).
+5. Migration pair (up = DO-RAISE + breakpoint + DROP; down re-creates the 0014
+   table), `test:migration-checksums` 107/107, `drizzle-kit check` clean. The
+   only `character_avatar` mentions left in `src/`/`scripts/` are comments and
+   the suite asserting `to_regclass` is NULL.
+6. Headers — `immutable` only on the signed-in route (now `private`), public
+   route `public, max-age=86400`; both stream; `Content-Length` forwarded via
+   `lengthHeader`; a missing object → `reportError("avatars.serve")` + 404.
+7. No `test:avatar:*` script, CI entry, env var or compose line survives;
+   `avatars:backfill` is persona-only; deployment.md's history note matches
+   0106 (RAISE while rows remain; runbook at `1939ab459`).
+8. Added lines: no `any`, no `!`, no named HTML entities, `@/lib` imports,
+   boot-hook failure → `reportError("avatars.boot-backfill")`.
+
+**Left (file:line):**
+- `src/lib/images/blobs.ts:159,195,206` — `getBlob`/`getBlobStream` swallow
+  EVERY read failure into null, so `fetchAvatar` (`characters.ts:1099`) and
+  `/img` report an R2 outage as "has no stored object" and 404 it (rule 7:
+  "couldn't load" ≠ "empty"). A NoSuchKey-vs-failure split is a cross-domain
+  seam with its own test — not Session 1's.
+- `src/app/api/personas/[id]/avatar/route.ts:36` — a per-user persona avatar
+  is served `public, max-age=31536000, immutable` (pre-existing; personas are
+  out of scope). Same `private` fix as above when personas are touched.
+- `migrations/0106_drop_character_avatar.sql:3` — RAISE names the deleted
+  `avatars:migrate` (known from Prompt 4; checksum-pinned, so not edited).
+- `src/lib/images/blobs.ts:137` — a crash mid-`putBlob` leaves a `.tmp-<uuid>`
+  file nobody sweeps (dev/test fallback only; R2 PUTs are atomic).
+- Code-review findings dismissed: `getAvatar` "dead" (live caller
+  `published-characters.ts:322`, the publish screen); the reserved
+  `.avatar\d{2,4}` suffix and the `src/**`-only sharp lint are Prompt 2 / 1
+  decisions; `fetchAvatar`'s Response wrapper is the pre-existing shape.
+- `check:env` on `.env.production.example` is 22 ok · 10 warnings · 9 errors
+  before AND after the comment edit (blank template secrets) — pre-existing.
+
+**DB:** Prompt 4 recorded `pg_database_size` 269 715 135 B (257 MB); fresh
+measurement 2026-10-18: **270 902 975 B (258 MB)**, `to_regclass` NULL,
+persona / published-persona `avatar_blob` rows 1 / 1 (unchanged).
+
+**Ran:** typecheck, lint, test:guards (19 / 194 / 59 / 4 / 5 / 107, 0 failed),
+test:character-store 70/70, test:images alone 354/354, test:db-residue clean,
+test:migration-checksums 107/107, `drizzle-kit check`. Not run: `test:visual`,
+`test:e2e:smoke`, any browser pass (Prompt 6's).
 
 ### Prompt 6
 _(not run yet)_

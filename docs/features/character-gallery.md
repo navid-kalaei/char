@@ -104,7 +104,8 @@ anchor and the direct URL renders a stub; republishing is refused forever. Then:
   live `published_image` rows.
 
 **Avatars are deliberately absent from that check.** The §10.3 crossover COPIES a
-picked image's bytes into the `bytea` avatar store at selection time, so no card
+picked image's bytes into the avatar store (its own `<hash>.avatar` blob-store
+object) at selection time, so no card
 version's avatar has ever depended on this object. That asymmetry is the point —
 the test asserts it (`the avatar blob is untouched by any gallery deletion`).
 
