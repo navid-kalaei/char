@@ -40,7 +40,7 @@ ever become a key, a hash, or a provenance lookup.
 | 3 | Avatar derivatives: store, routes, URL helpers, test sweeps | Fable 5.1 | high | `/feature` | ✅ 2026-10-18 |
 | 4 | Switch the avatar surfaces (split single-`src` components first) | Opus 5.5 | medium | `/feature` | ✅ 2026-10-19 |
 | 5 | Review against the requirement, Cloudflare + docs, visual gate | Fable 5.1 | high | `/code-review high` | ✅ 2026-10-18 |
-| 6 | Backfill on dev + final end-to-end verification | Opus 5.5 | high | `/qa-only` | ☐ |
+| 6 | Backfill on dev + final end-to-end verification | Opus 5.5 | high | `/qa-only` | ✅ verified — 4 leftovers, 2026-10-19 |
 
 Model ids: Fable 5.1 = `claude-fable-5-1`, Opus 5.5 = `claude-opus-5-5`.
 
@@ -1493,7 +1493,140 @@ not tested: R2 (`usingR2()`), as in every prompt.
 
 
 ### Prompt 6
-*(not started)*
+
+Done 2026-10-19 on `feat/image-derivatives-6` (merged `--no-ff` into `main`; run on
+Fable 5.1, not the Opus 5.5 the run box named). The owner's `next dev` was NOT
+running when the session started (nothing listened on :3000), so the backfill ran
+against an idle dev; the verification servers were :3036 (dev DB + `data/blobs`,
+`.next-verify-d6`) and a scratch :3037 (`char_p6_scratch` + a scratch
+`CHAR_BLOB_DIR`, both dropped/removed after). Colima was down at the start and was
+started (`colima start`, `docker compose up -d postgres`). The Cloudflare key
+INCLUDES the query string (Prompt 5), so nothing here blocks staging.
+
+**Part 1 — the backfill script.** `scripts/image-derivatives-backfill.ts`, npm
+`images:derivatives:backfill` (`--dry-run` default, `--write`, `--only
+images|avatars`). Reachable = every FK onto `character_card` in `src/db/schema`:
+`character_lineage.current_card_id`, `character_lineage_history.card_id`,
+`published_character.card_id`, `published_character_version.card_id`,
+`character_pointer.card_id`, `character_card_label.card_id`, `chat.character_id`,
+`published_chat.character_card_id` (`usage.card_id` is a nullable analytics pin with
+no FK and no rendering surface — excluded). Images also get a missing TILE (Prompt
+2's leftover: 174 of them). One master per worker, concurrency 2, `sharp` via
+`@/lib/images/derivatives` → `@/lib/images/sharp`; a dry run only `blobSize`s the
+master. Guards: `CHAR_ENV≠dev` without `CHAR_R2_*` refuses; `statfs` < 10 GB free
+refuses. Dev run (`df -h .` 55 GiB avail, `statfs` 70.6 GB free; `du -sh data/blobs`
+25G before and after):
+
+| run | written | skipped | missingMaster | failed | objects | wall |
+| --- | --- | --- | --- | --- | --- | --- |
+| `--dry-run` | images 3 538 · avatars 3 325 | 66 · 61 | 0 · 0 | 0 · 0 | 3 669 · 6 650 | 1.5 s |
+| `--only avatars --write` | 3 324 | 61 | 0 | **1** | 6 648 | 94.8 s |
+| `--only images --write` | 3 538 | 66 | 0 | 0 | 3 669 | 126.7 s |
+| `--write` (second) | 0 · 0 | 3 604 · 3 385 | 0 · 0 | 0 · 1 | 0 | 1.4 s |
+
+Far below the "tens of minutes": a real master decodes in ~15 ms here. The ONE
+failure is `10203ae4…`, a 2-byte `AV` master (seven suite-fixture cards: Dyne / Aria /
+Cira / Bram / Char A / Char B / M1 Greeting Probe, reachable through a pointer or
+label row) that sharp cannot decode — correct behaviour (`Input buffer contains
+unsupported image format`, exit 1, the route keeps serving the 2-byte master), but
+it means a second `--write` on dev exits 1 forever; see 🟡 below.
+`ls data/blobs | grep -vc '\.'` 5 514 → 5 514; `.avatar` 3 516 → 3 516; the full
+name+size listing before vs after: **0 entries in before-not-after, 10 317 in
+after-not-before** (3 495 `.view`, 174 `.tile`, 3 324 `.avatar160`, 3 324
+`.avatar400`); bytes 26 546 400 688 → 26 874 580 428 = **+313.0 MB**, not the
+predicted +1.2 GB (a view is 50–135 KB, Prompt 1's number, not §3.5's 300 KB).
+
+**Part 2 — the master ledger** (read-only node script in the scratchpad, sha256 of
+every master vs its key, 23.8 s): **images rows 3 604 / withMaster 3 604 / matched
+3 604 / mismatched 0 · avatars rows 3 386 / withMaster 3 386 / matched 3 386 /
+mismatched 0.** Session 1 baseline `baseline-2026-10-18.csv`: 3 494 rows, 3 493
+same length, 0 different, **1 missing** — `a29f5f5f…` (91 B, a suite fixture
+referenced by 44 orphan `character_card` rows, none reachable). It was ALREADY
+absent in the listing taken before this session's first write (`blobs-before.txt`)
+and was present in Session 1's post-prune ledger, so it vanished between
+2026-10-18 05:57 and 2026-10-19 12:52 — a suite's prefix sweep, not Session 2's
+code (nothing in the Session 2 range deletes an avatar key; Prompt 5 proved the
+deleter's teeth). Not a master mismatch.
+
+**Part 3 — the gate as CI runs it.** `npm run ci:local --no-db`: actionlint ✓,
+drizzle-kit check ✓, typecheck ✓, lint ✓, route-guard 194/0 ✓, **✗ catalog
+template** (pre-existing LLM-catalog errors: `char-flash` contextWindow 1 000 000 >
+384 000, `char-prime`/`char-rp`/`char-screen` single ineligible host — nothing
+image-related). By hand past it: `check:nextpublic` ✗
+`NEXT_PUBLIC_DISCORD_CLICK_COOLDOWN_DAYS` missing from `.env.production.example`
+(pre-existing), `npm test` 2 104 pass / 1 fail (`env-contract`, `DISCORD_BOT_TOKEN`,
+Prompt 1's), `test:evals` 98/0. Booted suites ONE AT A TIME: **`test:images` 395/6
+with the :3036 verification server up** — all six are the queue collision (the
+server's own image worker delivered the suite's job first: `sweep delivers the
+completed job — polled 0`), **401/0 with no server on the dev DB**; `test:studio`
+211/4 on the dev DB (the same four Session 1 recorded), **215/0 on
+`char_p6_scratch`** with a scratch `CHAR_BLOB_DIR`; `test:creator-build` 331/0;
+`test:route-guard` 194/0; `test:character-store` 103/0; `test:db-residue` clean
+(last); `test:guards` exit 0. `npm run check:env .env.production.example`: 22 ok ·
+10 warnings · 9 errors, every error a blank secret of the EXAMPLE file (incl. the
+known `CHAR_R2_*` prod blocker) — no image-related var appeared or was dropped.
+
+**Part 4 — the store end to end** (own server :3036, QA cookie; the node probe is in
+the scratchpad): 10 oldest + 5 newest current cards with an avatar — `/api/avatars/
+<cardId>` 200 `image/png`, sha256 == `avatar_hash`, `private, max-age=31536000,
+immutable` ×15; `?s=160` 200 `image/webp` decoding to width 160, immutable ×15;
+`?s=400` width 400 ×15. Every LIVE published card (15; `archived_at IS NULL AND
+removed_at IS NULL` — a first list that forgot `archived_at` produced the archived
+Prompt-3 probe card's correct 404) `/api/public-avatars/<cardId>?s=400` logged out →
+200 `image/webp`, `public, max-age=86400`; one of them (`Pip`, a `seed:visual`
+fixture) is a 1×1 PNG master and therefore a 96 B 1×1 WebP (`withoutEnlargement`,
+correct). QA's 10 oldest + 5 newest images: `/img/<hash>` 200 `image/png` sha256 ==
+hash; `?view=1` `image/webp` 821×1200; `?tile=1` 400×585 — ×15 each. **0 404s.**
+One creator portrait (generation `4b9e37ae…`, the Prompt 3 crossover): master
+4 311 409 B / view 134 300 / tile 31 376 / `.avatar` 4 311 409 / `.avatar160` 5 336
+/ `.avatar400` 33 876.
+
+**Part 5 — the browser** (`$B` headless + the repo's Playwright for the 390 px
+coarse-pointer pass; screenshots in the session scratchpad
+`/private/tmp/claude-501/-Users-navid-typescript-loob/d4582f41-7e5e-42c3-9b26-96867b8ebb5c/scratchpad/p5-*.png`).
+
+| step | result | evidence |
+| --- | --- | --- |
+| 5.1 nothing broke | ✅ | `/characters` (22 distinct `?s=400` WebP, 443 KB, max 33.9 KB), the five editors `/characters/{828yyvxpqt6z,mwts8xezcvaw,5zkwnvvfzswy,xj72y9p8xpw3,a8v2438n4zty}` (editor preview = master, gallery = tiles), chats `/chats/828yyvxpqt6z/66h6hens5uc5` + `/chats/mwts8xezcvaw/9w9cgwyybam7` scrolled to top with the gallery panel open (reply avatar `?s=160`, art header master, panel = tiles), Discover (guest/QA/admin), `/c/za7eyux3ac4r` + `/c/nf5n5xj37m85` (hero master, gallery tile); 1280 and 390 coarse; **0 console errors, 0 broken `<img>` on every page**; admin `/admin/moderation` + `/characters` render. Wren / Elara / Idris are not on the library's first page (the editors prove they render). |
+| 5.2 network | ✅ with the known spotlight | logged-out Discover cold: **15 avatar requests, 14 tiles = 347 KB (max 46.9 KB) + the spotlight master 3.32 MB → 3.67 MB avatars, 5.26 MB page** (requirement §0 baseline 30.9 MB; Prompt 4 6.64 MB; the pre-Session-2 card's 1.4 MB PNG fallback is gone); **reload → 0 network image requests, 15 from cache**; one open view (`/images/dsx6ku3krg82`) stage `?view=1` **134 300 B** (< 300 KB), 1280 and 390; the 71-message room: 34 `?s=160` `<img>` → **ONE** request; `/images` grid 48 tiles 1.24 MB. |
+| 5.3 create / edit / generate / crossover / delete / publish | ✅ (publish needed a second generation) | upload → card `28b6b5b4…`, `avatar_hash` = sha256(`.avatar`) `327dad64…`, `.avatar160` 160×234 / `.avatar400` 400×585; renders tile (`/characters` 400 natural), master (editor 832), peek + ghost (studio room `?s=160` / `?s=400`); PUT without upload → new card, avatar kept. Real generation (studio, `lustify-v8`, 17 s, ~6.5 ¢): tile 14 918 B + view 56 738 B beside a 4 269 335 B master; Set avatar → new card, `avatar_hash` = the generation hash, three avatar objects; Delete image → master + tile + view gone, row gone, **all three avatar objects intact**, `/api/avatars/<card>` bare/160/400 all 200. Publish then → **`avatar_not_generated` — by design** (a crossover whose generation was deleted is no longer provenance-eligible; Prompt 3's suite pins it), so a second generation (`wai-illustrious`) → Set avatar → `POST /api/community/characters` 200, version `screen_verdict=allow`, logged-out `?s=400` 200 WebP 26 498 B. Cleaned up after: images deleted (bytes gone), character deleted (the publication tombstoned `removed_kind=author`); the content-addressed avatar objects of the throwaway cards stay, as in Prompt 3. |
+| 5.4 downloads | ✅ | studio `Download image` → `/img/<hash>` `download="p6-qa-avatar-aa25a944.png"`, bytes sha256 == hash; `/i/fziyr4yfincf` ⋯ → Download `senna-voss-adeb3d12.png`, sha256 == hash. |
+| 5.5 error paths (scratch :3037) | ✅ | `.view` removed → `?view=1` 200 `image/png` `private, max-age=3600`, viewer renders 832×1216, 0 console errors, 0 reports; `.avatar160` removed → `?s=160` 200 `image/png` `private, max-age=3600`, 0 reports; masters removed → `/img` bare + `?view=1` 404 `not found` (9 B, no stack), `/api/avatars` bare 404, `?s=400` still 200 WebP (the derivative exists); GlitchTip issue 36 `images.serve` **5 events for 5 requests**, issue 953 `avatars.serve` **3 for 3**, none for the derivative hit; the viewer shows the broken-image alt and the library tile still shows the `.avatar400`. |
+| 5.6 email | ✅ | `emailCharacter()` for the live Amara card → `welcomeEmail` / `lowBalanceNoticeEmail` `<img src>` = `…/api/public-avatars/ebdb1bec…` with **no `?s=`** (`templates.ts:61`); that URL serves `image/png` 1.7 MB logged out. (`npm run email:preview` uses a data-URI stand-in, so it cannot show this.) |
+
+**Part 6 — visual.** `npm run seed:visual` then the narrow gate `npm run test:visual -- --grep "discover|character|chat|images|image-|studio|gallery" --project=desktop --no-deps` (8.0 min): **50 failed / 9 passed; all 50 are on Prompt 5's pre-existing failing list (the stale 2026-10-01 baselines — Terms copy, the `/characters` redesign, Discover labels), 0 failures that Prompt 5 did not already record**, and the 9 that PASS against the committed baselines are exactly the open-view surfaces this session switched to `?view=1` (guest + rich `image-landscape` / `image-portrait`, rich `my-image-landscape` / `-portrait` / `-square`, both studio sessions). Nothing was accepted; the gate again wrote one baseline for a row that had none (`start-images-guest`), removed with `git clean`. This branch changes no file under `src/` (`git diff main --stat` = the script, `package.json`, docs), so the rendering code the gate sees is Prompt 5's to the byte; the `.visual/blobs` fixtures are masters only and were NOT backfilled, so the gate still renders PNG fallbacks on every tier.
+
+**Leftovers / discovered.**
+- 🟡 **The dev backfill exits 1 on every run because of one undecodable 2-byte
+  fixture master** (`10203ae4…`, above). Either drop the seven fixture cards'
+  pointer/label rows (suite residue, not product data — not done under the
+  zero-data-loss rule) or teach the script to count `unsupported image format` as a
+  fourth bucket. `scripts/image-derivatives-backfill.ts` `one()`; a real
+  undecodable master on staging/prod SHOULD fail the run, so the exit code stays.
+- 🟡 **A running dev server on the dev DB steals the booted suites' render jobs**
+  (`test:images` 395/6, `test:studio` 211/4 with :3036 up; 401/0 and 215/0 without).
+  Not a Session 2 regression (Session 1 Prompt 6 saw the studio half) but the owner's
+  "leave `next dev` running" and "run `test:images`" cannot both hold; the suites
+  should boot with the server's worker disabled by env, or the sweeper should skip
+  rows whose task was enqueued by a different process. `scripts/image-tests.ts:255`,
+  `src/lib/images/render-tasks.ts`.
+- 🟡 **Suite blob residue grew by 41 masters (+tile +view) this session** — one
+  `test:images` run leaves ~15 orphan masters with no `generated_image` row (Prompt
+  1's class, 16 per run then); `test:db-residue` is DB-only. A blob orphan sweep
+  (master with no row AND no card) is still the missing guard.
+- 🟡 Discover's spotlight master (3.3 MB of the 3.67 MB of avatars on a cold guest
+  load) is now **90 % of the page's image bytes** — requirement §4.4 (2) is the
+  owner's call (Prompt 4/5's leftover, unchanged).
+- The Session 1 baseline hash `a29f5f5f…` (91 B fixture) is gone — see Part 2;
+  recorded, not restored (nothing to restore it from).
+- `usage.card_id` is not treated as reachability (no FK, analytics only).
+- The own servers appended `.next-verify-d6{,s}/types` lines to `tsconfig.json`;
+  restored with `git checkout` before committing.
+- Not tested: R2 (`usingR2()` — the script's R2 branch is `blobSize`/`getBlob`/
+  `putBlob`, the same calls every suite exercises on disk only); the hover-cycle
+  frames (Prompt 4's driver limitation); `test:ci:db` in full on a throwaway
+  container (the named suites ran instead); the `/qa-only` report scaffolding
+  (charters/REPORT_DIR) was not produced — the table above is the report.
 
 ---
 
