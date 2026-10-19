@@ -56,6 +56,7 @@ import { LightboxMenu } from "@/components/community/lightbox-menu";
 import { LightboxRail } from "@/components/community/lightbox-rail";
 import { LightboxArt } from "@/components/community/lightbox-touch";
 import { publicAvatarApi } from "@/lib/api-urls";
+import { AVATAR_PEEK_WIDTH } from "@/lib/images/avatar-sizes";
 import { imageDownloadName } from "@/lib/images/urls";
 
 /**
@@ -446,7 +447,7 @@ export default async function PublishedImagePage(props: PageProps) {
                   that re-runs auth/18+/onboarding and reuses an existing clone
                   rather than a second copy. Shared with the private viewer. */}
               <LightboxFunnelHeader
-                avatarUrl={publicAvatarApi(character.cardId)}
+                avatarUrl={publicAvatarApi(character.cardId, AVATAR_PEEK_WIDTH)}
                 name={character.name}
                 href={canonicalPath}
                 tags={character.tags}

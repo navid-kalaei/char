@@ -13,7 +13,8 @@ import { TagChip } from "@/components/community/tag-chip";
 import { apiSend } from "@/lib/api-client";
 import { Modal } from "@/components/ui/modal";
 import { cn } from "@/lib/utils";
-import { characterCloneApi } from "@/lib/api-urls";
+import { avatarSized, characterCloneApi } from "@/lib/api-urls";
+import { AVATAR_PEEK_WIDTH } from "@/lib/images/avatar-sizes";
 import { CharacterCloneResponseSchema } from "@/lib/validators";
 import { OriginIdeaBlock } from "@/components/creator/origin-idea";
 import type { OriginIdea } from "@/lib/characters/creator-store";
@@ -145,7 +146,7 @@ export function CharacterPeekButton({ peek, label, className }: Props) {
         title={
           <span className="flex min-w-0 items-center gap-3">
             <span className="relative block h-10 w-8 shrink-0 overflow-hidden rounded-md ring-1 ring-border">
-              <FadeInImage src={peek.avatarPath} alt="" className="h-full w-full object-cover object-top" />
+              <FadeInImage src={avatarSized(peek.avatarPath, AVATAR_PEEK_WIDTH)} alt="" className="h-full w-full object-cover object-top" />
             </span>
             <span className="truncate">{peek.name}</span>
           </span>

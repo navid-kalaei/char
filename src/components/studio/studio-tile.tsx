@@ -9,6 +9,8 @@
 
 import Link from "next/link";
 import { cn } from "@/lib/utils";
+import { avatarSized } from "@/lib/api-urls";
+import { AVATAR_PEEK_WIDTH } from "@/lib/images/avatar-sizes";
 
 const TILE =
   "flex flex-col items-center gap-1.5 rounded-xl border bg-card px-2 pb-3 pt-4 text-center transition-colors hover:bg-accent/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring";
@@ -38,7 +40,7 @@ export function StudioTile({
     <>
       {/* eslint-disable-next-line @next/next/no-img-element -- authorizing/public avatar routes */}
       <img
-        src={avatarPath}
+        src={avatarSized(avatarPath, AVATAR_PEEK_WIDTH)}
         alt=""
         loading="lazy"
         className="h-13 w-13 flex-none rounded-full border object-cover"

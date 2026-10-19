@@ -42,7 +42,7 @@ import {
 import { chatUrl } from "@/lib/app-urls";
 import { characterAvatarUrl } from "@/lib/api-urls";
 import { publishedCardColumns, toPublishedCards } from "@/lib/characters/published-cards";
-import { imagePath } from "@/lib/images/urls";
+import { imageTilePath } from "@/lib/images/urls";
 import { attributionUsers } from "@/lib/community/profiles";
 import { targetOwner } from "@/lib/community/targets";
 import {
@@ -65,6 +65,7 @@ import { nowMs } from "@/lib/now";
 import { reportError } from "@/lib/report-error";
 import { assertNever } from "@/lib/utils";
 import { publicAvatarApi } from "@/lib/api-urls";
+import { AVATAR_PEEK_WIDTH } from "@/lib/images/avatar-sizes";
 
 // ── Write ────────────────────────────────────────────────────────────────────
 
@@ -374,7 +375,10 @@ export async function resolveTargets(
       out.set(key("character", card.publicId), {
         label: card.name,
         href: card.url,
-        imageUrl: publicAvatarApi(card.cardId),
+        // `imageUrl` is polymorphic (an avatar OR a generated image), so the
+        // inbox row cannot size it; its 40 px lead / 36×48 trail box is fixed
+        // by the row type, so the tier is chosen here: the peek.
+        imageUrl: publicAvatarApi(card.cardId, AVATAR_PEEK_WIDTH),
       });
     }
   }
@@ -417,7 +421,8 @@ export async function resolveTargets(
         // `imageUrl()` builds on the configured app origin, which breaks the
         // thumbnail on any host/port that differs from it (found by the 7a
         // browser pass on an odd-port dev server).
-        imageUrl: imagePath(i.hash),
+        // A 40 px inbox thumb: the tile, never the master (derivatives §3.3).
+        imageUrl: imageTilePath(i.hash),
       });
     }
   }
@@ -572,7 +577,7 @@ async function resolvePrivateBuilds(
       href: chatUrl(r.shortId),
       // Null while the portrait is still rendering (the card is chattable
       // before it lands).
-      imageUrl: r.avatarHash ? characterAvatarUrl(r.cardId) : null,
+      imageUrl: r.avatarHash ? characterAvatarUrl(r.cardId, AVATAR_PEEK_WIDTH) : null,
     });
   }
   return out;

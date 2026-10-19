@@ -21,7 +21,8 @@ import { Modal } from "@/components/ui/modal";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { ChatForkedSchema } from "@/lib/community/validators";
 import { cn } from "@/lib/utils";
-import { communityChatForkApi } from "@/lib/api-urls";
+import { avatarSized, communityChatForkApi } from "@/lib/api-urls";
+import { AVATAR_PEEK_WIDTH } from "@/lib/images/avatar-sizes";
 
 export interface ForkButtonProps {
   /** The source publication's public id. */
@@ -283,7 +284,7 @@ function ForkModal({
               {characterAvatarUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={characterAvatarUrl}
+                  src={avatarSized(characterAvatarUrl, AVATAR_PEEK_WIDTH)}
                   alt=""
                   className="absolute inset-0 h-full w-full object-cover object-top"
                 />

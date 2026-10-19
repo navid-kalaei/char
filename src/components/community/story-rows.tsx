@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Eye, GitBranch, Heart, MessageSquare } from "lucide-react";
 import { publicAvatarApi } from "@/lib/api-urls";
+import { AVATAR_PEEK_WIDTH } from "@/lib/images/avatar-sizes";
 import { publishedChatUrl } from "@/lib/community/urls";
 import { cn } from "@/lib/utils";
 
@@ -118,7 +119,7 @@ export function StoryRows({ rows }: { rows: StoryRowItem[] }) {
             {/* §01: every story row leads with the character art. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={publicAvatarApi(c.artCardId)}
+              src={publicAvatarApi(c.artCardId, AVATAR_PEEK_WIDTH)}
               alt=""
               width={40}
               height={50}

@@ -7,6 +7,8 @@ import type { ChatSort } from "@/lib/chat/chat-list-arrange";
 import type { ChatRow } from "@/lib/chat/chat-list-row";
 import { cn } from "@/lib/utils";
 import { chatUrl } from "@/lib/app-urls";
+import { avatarSized } from "@/lib/api-urls";
+import { AVATAR_PEEK_WIDTH } from "@/lib/images/avatar-sizes";
 
 /**
  * One row of the chat list — presentation only. `ChatsView` owns which rows
@@ -29,7 +31,7 @@ export function ChatListRow({ row, sort }: { row: ChatRow; sort: ChatSort }) {
       >
         <Avatar className="h-12 w-12 shrink-0">
           {row.characterAvatar ? (
-            <AvatarImage src={row.characterAvatar} alt={row.characterName} />
+            <AvatarImage src={avatarSized(row.characterAvatar, AVATAR_PEEK_WIDTH)} alt={row.characterName} />
           ) : null}
           <AvatarFallback>
             {row.characterName.slice(0, 2).toUpperCase()}

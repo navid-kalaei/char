@@ -40,6 +40,8 @@ import { ShareSheet } from "@/components/community/share-sheet";
 import { Comments } from "@/components/community/comments";
 import { PublishImageButton } from "@/components/community/publish-image";
 import { MarkImagesSeen } from "@/components/images/mark-images-seen";
+import { avatarSized } from "@/lib/api-urls";
+import { AVATAR_PEEK_WIDTH } from "@/lib/images/avatar-sizes";
 
 /**
  * The private image viewer — `/images/<ref>` (UI URL scheme §11 R1: identity in
@@ -129,7 +131,8 @@ async function resolveSubject(
       const studioHref = madeIn ? studioUrl(ref, madeIn.shortId) : studioUrl(ref);
       return {
         name,
-        avatarUrl: character?.avatarPath ?? null,
+        // The funnel header's 36×44 box (lightbox-stage.tsx): the peek tier.
+        avatarUrl: character ? avatarSized(character.avatarPath, AVATAR_PEEK_WIDTH) : null,
         href: characterEditorUrl(ref),
         primary: {
           href: madeIn ? withParam(studioHref, STUDIO_IMAGE_PARAM, imageRef) : studioHref,

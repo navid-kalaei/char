@@ -17,6 +17,7 @@ import { FadeInImage } from "@/components/fade-in-image";
 import { StudioComposer } from "@/components/studio/studio-composer";
 import { track } from "@/lib/analytics/analytics-client";
 import { publicAvatarApi } from "@/lib/api-urls";
+import { AVATAR_PEEK_WIDTH } from "@/lib/images/avatar-sizes";
 import { publishedImageUrl, startUrl } from "@/lib/community/urls";
 import { STUDIO_TURN_TEXT_MAX } from "@/lib/studio/studio-schema";
 import type { Character } from "@/lib/characters/characters";
@@ -72,7 +73,7 @@ export function GuestStudio({
         <div className="flex flex-col items-center gap-3 px-4 pt-6 pb-5 text-center">
           {/* eslint-disable-next-line @next/next/no-img-element -- public avatar route */}
           <img
-            src={publicAvatarApi(character.cardId)}
+            src={publicAvatarApi(character.cardId, AVATAR_PEEK_WIDTH)}
             alt=""
             className="h-20 w-20 rounded-full border object-cover"
           />
