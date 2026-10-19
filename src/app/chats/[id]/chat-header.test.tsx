@@ -86,7 +86,7 @@ describe("filmstrip ✨ tile (audit I3)", () => {
   // This strip shipped the rejected version until 2026-09-17.
   it("closes the row with an empty dashed +N card, not a scrimmed thumb", () => {
     const img = (n: number) =>
-      ({ id: `img-${n}`, url: `/img/hash-${n}` }) as React.ComponentProps<
+      ({ id: `img-${n}`, url: `/img/hash-${n}`, tileUrl: `/img/hash-${n}?tile=1` }) as React.ComponentProps<
         typeof GalleryFilmstrip
       >["images"][number];
     render(
@@ -103,6 +103,10 @@ describe("filmstrip ✨ tile (audit I3)", () => {
     expect(all).toHaveTextContent("+3");
     expect(all.querySelector("img")).toBeNull();
     expect(all.className).toContain("border-dashed");
+    // Strip cells are thumbs: the tile tier, never the master.
+    const srcs = [...document.querySelectorAll("img")].map((i) => i.getAttribute("src"));
+    expect(srcs.length).toBeGreaterThan(0);
+    expect(srcs.every((s) => s?.endsWith("?tile=1"))).toBe(true);
   });
 });
 

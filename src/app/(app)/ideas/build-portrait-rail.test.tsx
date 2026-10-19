@@ -91,7 +91,8 @@ describe("the portrait rail caps its visible candidates (B9)", () => {
     const shown = candidates();
     expect(shown).toHaveLength(6);
     expect(shown[0]).toHaveAccessibleName("Current avatar");
-    expect(shown[0]?.querySelector("img")).toHaveAttribute("src", "/img/hash-40");
+    // A rail cell is a thumb: the tile tier, never the master.
+    expect(shown[0]?.querySelector("img")).toHaveAttribute("src", "/img/hash-40?tile=1");
     const all = screen.getByRole("link", { name: /all 40 in the Studio/ });
     expect(all).toHaveAttribute("href", studioUrl(CHAR_REF));
   });

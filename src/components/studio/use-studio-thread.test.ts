@@ -4,6 +4,9 @@ import { describe, expect, it } from "vitest";
 import { isStrandedTurn, STRANDED_AFTER_MS } from "./use-studio-thread";
 import type { StudioTurnWire } from "@/lib/studio/studio-schema";
 
+/** A studio wire image with its three tiers (`imageTierUrls` shape). */
+const wireImage = (id: string, url: string) => ({ id, url, tileUrl: `${url}?tile=1`, viewUrl: `${url}?view=1` });
+
 const NOW = 10_000_000;
 function turn(over: Partial<StudioTurnWire> = {}): StudioTurnWire {
   return {
@@ -36,7 +39,7 @@ describe("isStrandedTurn", () => {
     expect(isStrandedTurn(turn({ failures: [{ code: "insufficient_balance", at: 1 }] }), NOW)).toBe(false);
   });
   it("complete / not ready", () => {
-    expect(isStrandedTurn(turn({ images: [{ id: "a", url: "/a" }, { id: "b", url: "/b" }] }), NOW)).toBe(false);
+    expect(isStrandedTurn(turn({ images: [wireImage("a", "/a"), wireImage("b", "/b")] }), NOW)).toBe(false);
     expect(isStrandedTurn(turn({ status: "queued" }), NOW)).toBe(false);
   });
 });

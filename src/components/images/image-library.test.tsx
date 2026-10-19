@@ -105,7 +105,13 @@ describe("CharacterImageLibrary — the viewer", () => {
   it("shows the source prompt, the provenance line, and a reuse link carrying the prompt", () => {
     responses[LIST_KEY] = { data: { images: [IMG] } };
     library();
+    // The grid cell draws the tile; the viewer it opens draws the view.
+    expect(screen.getByRole("button", { name: /red hair, freckles/i }).querySelector("img")).toHaveAttribute(
+      "src",
+      IMG.tileUrl,
+    );
     fireEvent.click(screen.getByRole("button", { name: /red hair, freckles/i }));
+    expect(screen.getByAltText("Generated image")).toHaveAttribute("src", IMG.viewUrl);
     expect(screen.getByText(PROMPT)).toBeInTheDocument();
     // The provenance card: label, prompt, then model · price · date — the price
     // in its own (money-green) span, which is why this reads the card's text.

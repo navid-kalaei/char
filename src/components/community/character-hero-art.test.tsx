@@ -27,7 +27,7 @@ const DOOR: GenerateDoor = { href: "/studio/abc123", label: "Generate an image" 
 
 const image = (n: number): HeroImage => ({
   publicId: `img${n}`,
-  url: `/img/hash-${n}`,
+  viewUrl: `/img/hash-${n}?view=1`,
   tileUrl: `/img/hash-${n}?tile=1`,
 });
 const images = (count: number) => Array.from({ length: count }, (_, i) => image(i + 1));
@@ -88,13 +88,15 @@ describe("CharacterHeroArt", () => {
     art(5);
     // The second tile is gallery image 2 — lightbox index 2, past the portrait.
     fireEvent.click(screen.getByRole("button", { name: "Gallery image 2 of 5" }));
-    expect(shown()).toBe("/img/hash-2");
+    // The open view is the 1200 px WebP tier, never the master.
+    expect(shown()).toBe("/img/hash-2?view=1");
   });
 
   it("opens +N on the first image it was hiding", () => {
     art(9);
     fireEvent.click(screen.getByRole("button", { name: "View all 9 gallery images" }));
-    expect(shown()).toBe("/img/hash-4");
+    // The open view is the 1200 px WebP tier, never the master.
+    expect(shown()).toBe("/img/hash-4?view=1");
   });
 
   it("shows the same action row on the portrait and on a published image", () => {
@@ -105,7 +107,7 @@ describe("CharacterHeroArt", () => {
     expect(dialog().queryByRole("link", { name: /Open image page/ })).toBeNull();
     // Page to gallery image 1: the door stays, the image's own page joins it.
     fireEvent.click(dialog().getByRole("button", { name: "Next image" }));
-    expect(shown()).toBe("/img/hash-1");
+    expect(shown()).toBe("/img/hash-1?view=1");
     expect(dialog().getByRole("link", { name: /Generate an image/ })).toHaveAttribute("href", DOOR.href);
     expect(dialog().getByRole("link", { name: /Open image page/ })).toHaveAttribute("href", "/i/img1");
   });
@@ -119,7 +121,7 @@ describe("CharacterHeroBanner", () => {
     expect(dialog().getByRole("link", { name: /Generate an image/ })).toHaveAttribute("href", DOOR.href);
     expect(dialog().queryByRole("link", { name: /Open image page/ })).toBeNull();
     fireEvent.click(dialog().getByRole("button", { name: "Next image" }));
-    expect(shown()).toBe("/img/hash-1");
+    expect(shown()).toBe("/img/hash-1?view=1");
     expect(dialog().getByRole("link", { name: /Open image page/ })).toHaveAttribute("href", "/i/img1");
   });
 

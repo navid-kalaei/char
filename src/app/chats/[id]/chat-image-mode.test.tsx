@@ -222,7 +222,15 @@ function bumpCount(n: number) {
 
 const delivered = (n: number) => {
   const hash = String(n % 10).repeat(64);
-  return { id: `ref${n}`, hash, url: `/img/${hash}`, explicit: false, verdict: "allow" as const };
+  return {
+    id: `ref${n}`,
+    hash,
+    url: `/img/${hash}`,
+    tileUrl: `/img/${hash}?tile=1`,
+    viewUrl: `/img/${hash}?view=1`,
+    explicit: false,
+    verdict: "allow" as const,
+  };
 };
 
 /** Open image mode with a prompt in the field (the deriving wand is mocked out). */
@@ -334,7 +342,16 @@ describe("result-card batches", () => {
     );
     const { cards, srcs } = thread();
     expect(cards).toBe(2);
-    expect(srcs).toEqual([delivered(1).url, delivered(2).url, delivered(3).url]);
+    // The result grid renders the tile tier, never the master.
+    expect(srcs).toEqual([delivered(1).tileUrl, delivered(2).tileUrl, delivered(3).tileUrl]);
+  });
+
+  it("the result lightbox opens the view tier; its Download stays the master", () => {
+    render(<Harness gallery={[galleryRow(2), galleryRow(1)]} />);
+    fireEvent.click(screen.getByRole("button", { name: /view image 1 of 2/i }));
+    const stage = screen.getAllByAltText(/generated image of/i)[0];
+    expect(stage).toHaveAttribute("src", delivered(1).viewUrl);
+    expect(screen.getByRole("link", { name: /download/i })).toHaveAttribute("href", delivered(1).url);
   });
 
   it("a row this session delivered is not rendered a second time once it lands in the gallery", async () => {
