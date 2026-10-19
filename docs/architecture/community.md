@@ -330,14 +330,16 @@ metering on the billing spine, the at-generation `explicit` flag + screen):
   | route | flag → object | fallback | Cache-Control |
   | --- | --- | --- | --- |
   | `/img/<hash>` (proxy-public; authorizes per image) | bare → `<hash>` PNG; `?tile=1` → `.tile`; `?view=1` → `.view`; both → tile | PNG master, labelled `image/png` | owner branch `private, max-age=3600` + `Vary: Cookie`; public branches (profile avatar, live publication) `public, max-age=86400` — unchanged by the flag, so a fallback is bounded under the tier URL |
-  | `/api/avatars/<cardId>` (`withUser`) | bare → `<hash>.avatar`; `?s=160` → `.avatar160`; `?s=400` → `.avatar400`; any other `s` → master | master, `image/png` | `private, max-age=31536000, immutable` + `Vary: Cookie` when the object REQUESTED was served (cardId = sha256(card + avatarHash), so the bytes can never change under the URL); **`private, max-age=3600`** when a size was requested but the master was served, so the backfill can reach that browser (§4.7 pitfall 1) |
+  | `/api/avatars/<cardId>` (`withUser`) | bare → `<hash>.avatar`; `?s=160` → `.avatar160`; `?s=400` → `.avatar400`; `?s=1200` → `.avatar1200`; any other `s` → master | master, `image/png` | `private, max-age=31536000, immutable` + `Vary: Cookie` when the object REQUESTED was served (cardId = sha256(card + avatarHash), so the bytes can never change under the URL); **`private, max-age=3600`** when a size was requested but the master was served, so the backfill can reach that browser (§4.7 pitfall 1) |
   | `/api/public-avatars/<cardId>` (proxy-public; `isCardPublished` per request) | same `?s=` contract | master, `image/png` | `public, max-age=86400` for EVERY case — bounded so an un-publish falls out of browser + edge caches; never immutable |
 
   Which tier a surface requests is the consumer's job, by its CSS box: open
   views → `viewUrl`; grids/strips → `tileUrl`; avatar peeks (≤ 80 css px) →
   `avatarSized(path, 160)`; card/tile avatars (≤ ~300 css px) → `…400`; the
-  `/c/` hero, lightboxes, downloads, email (mail clients cannot take WebP),
-  OG and the publish screen → the master. The per-surface table is the
+  Discover spotlight, the `/c/` hero + phone banner and the chat art headers
+  (400–600 css px) → `…1200` (the avatar VIEW tier, 2026-10-19); lightboxes
+  of an avatar, downloads, email (mail clients cannot take WebP), OG and the
+  publish screen → the master. The per-surface table is the
   prompts file's §Leftovers › Prompts 2 and 4. The edge cache key includes
   the query string and the two routes are not edge-cached today — both
   measured and recorded in `docs/operations/cloudflare.md` § Cache.

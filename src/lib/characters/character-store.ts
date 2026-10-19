@@ -71,7 +71,7 @@ function sha256(bytes: Buffer | string): string {
  *  failed write throws; it is never swallowed into "no avatar".
  *
  *  The master write comes first and is the ONLY thing that can fail the save;
- *  the WebP derivatives (`<hash>.avatar160` / `.avatar400`, derivatives.ts) are
+ *  the WebP derivatives (`<hash>.avatar160` / `.avatar400` / `.avatar1200`, derivatives.ts) are
  *  written after it best-effort — a failed derivative is reported and the
  *  routes fall back to the master. The returned hash is sha256(master) either
  *  way: nothing here is keyed by a derivative's bytes (requirement §4.1). */

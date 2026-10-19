@@ -12,6 +12,7 @@ import {
   AVATAR_PEEK_WIDTH,
   AVATAR_SIZES,
   AVATAR_TILE_WIDTH,
+  AVATAR_VIEW_WIDTH,
   AvatarSizeSchema,
   avatarKey,
   blobSize,
@@ -70,17 +71,17 @@ describe("encodeView", () => {
 });
 
 describe("encodeAvatarDerivative", () => {
-  it("832×1216 → WebP exactly 160 / 400 wide, aspect kept, smaller than the PNG", async () => {
-    const input = await noisyPng(832, 1216);
+  it("1248×1824 (the default render) → WebP exactly 160 / 400 / 1200 wide, aspect kept, smaller than the PNG", async () => {
+    const input = await noisyPng(1248, 1824);
     for (const width of AVATAR_SIZES) {
       const out = await encodeAvatarDerivative(input, width);
       expect(WEBP_MAGIC(out)).toBe(true);
-      expect(await dims(out)).toEqual({ width, height: Math.round((1216 * width) / 832) });
+      expect(await dims(out)).toEqual({ width, height: Math.round((1824 * width) / 1248) });
       expect(out.length).toBeLessThan(input.length);
     }
   });
 
-  it("a 100-wide source stays 100 wide at both sizes (withoutEnlargement)", async () => {
+  it("a 100-wide source stays 100 wide at every size (withoutEnlargement)", async () => {
     const input = await noisyPng(100, 140);
     for (const width of AVATAR_SIZES) {
       expect(await dims(await encodeAvatarDerivative(input, width))).toEqual({ width: 100, height: 140 });
@@ -94,9 +95,9 @@ describe("encodeAvatarDerivative", () => {
 });
 
 describe("avatar sizes — ONE closed set drives the key builder, the ?s= parser and the store", () => {
-  it("AVATAR_SIZES is exactly the two named widths", () => {
-    expect(AVATAR_SIZES).toEqual([AVATAR_PEEK_WIDTH, AVATAR_TILE_WIDTH]);
-    expect(AVATAR_SIZES).toEqual([160, 400]);
+  it("AVATAR_SIZES is exactly the three named widths (peek, tile, view)", () => {
+    expect(AVATAR_SIZES).toEqual([AVATAR_PEEK_WIDTH, AVATAR_TILE_WIDTH, AVATAR_VIEW_WIDTH]);
+    expect(AVATAR_SIZES).toEqual([160, 400, 1200]);
   });
 
   it("every size produces `<hash>.avatar<size>`, which the store accepts; no size = the master", async () => {

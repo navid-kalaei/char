@@ -82,7 +82,7 @@ import { displayTags } from "@/lib/community/tags";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { applyTemplating } from "@/lib/prompts/templating";
 import { publicAvatarApi } from "@/lib/api-urls";
-import { AVATAR_PEEK_WIDTH, AVATAR_TILE_WIDTH } from "@/lib/images/avatar-sizes";
+import { AVATAR_PEEK_WIDTH, AVATAR_TILE_WIDTH, AVATAR_VIEW_WIDTH } from "@/lib/images/avatar-sizes";
 import { RouteModalClose } from "@/components/community/route-modal";
 
 /**
@@ -395,7 +395,7 @@ export async function CharacterProfile({
           <div className="relative -mx-4 h-[21rem] overflow-hidden sm:hidden">
             {/* A tap opens the viewer the wider hero opens (M-14). */}
             <CharacterHeroBanner
-              avatarUrl={publicAvatarApi(row.cardId)}
+              avatarUrl={publicAvatarApi(row.cardId, AVATAR_VIEW_WIDTH)}
               name={character.name}
               images={heroImages}
               door={generateDoor}
@@ -482,7 +482,7 @@ export async function CharacterProfile({
               published version. The art EXPANDS and pages through the gallery
               below it — see character-hero-art.tsx. */}
           <CharacterHeroArt
-            avatarUrl={publicAvatarApi(row.cardId)}
+            avatarUrl={publicAvatarApi(row.cardId, AVATAR_VIEW_WIDTH)}
             name={character.name}
             images={heroImages}
             door={generateDoor}

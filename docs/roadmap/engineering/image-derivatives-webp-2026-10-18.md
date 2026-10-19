@@ -478,6 +478,13 @@ normal state of every pre-cutover object); a missing master still is
    master.** A third avatar tier (~1200) is possible with the same machinery
    but is not in this requirement; add it if the hero's transfer size is
    measured as a problem.
+   **Decided 2026-10-19, after Prompt 6 measured it:** the spotlight master
+   was 3.3 MB of a 3.7 MB logged-out Discover load, so `AVATAR_VIEW_WIDTH =
+   1200` joined `AVATAR_SIZES` (`<hash>.avatar1200`, `?s=1200`, width-based
+   like the other two) and the Discover spotlight, the `/c/` hero + phone
+   banner and the chat art headers request it; avatar lightboxes, downloads,
+   email, OG and the publish screen stay on the master. Branch
+   `feat/avatar-view-tier`.
 3. **Backfill now or later** (§3.5). Assumed: ship the derivatives first,
    run the backfill as a separate step per environment.
 4. **Tile quality.** The tile stays q78; new derivatives default to q85

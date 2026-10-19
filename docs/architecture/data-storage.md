@@ -68,8 +68,8 @@ genuinely free-form (e.g. a chat's message array), real columns where we query/s
 
 > **Character avatars moved again, 2026-10: into the blob store (R2 /
 > `data/blobs`) as `<hash>.avatar`; the `character_avatar` table is dropped.**
-> Beside each master, `putAvatar` writes two best-effort WebP derivatives
-> (`<hash>.avatar160`, `<hash>.avatar400`, served via `?s=` with a master
+> Beside each master, `putAvatar` writes three best-effort WebP derivatives
+> (`<hash>.avatar160`, `.avatar400`, `.avatar1200`, served via `?s=` with a master
 > fallback — `docs/roadmap/engineering/image-derivatives-webp-2026-10-18.md`).
 > Persona avatars are still `bytea` as described below. See
 > `docs/roadmap/engineering/image-storage-format-and-avatar-store-2026-10-18.md`.
@@ -149,7 +149,8 @@ Blob store (R2 in prod, `data/blobs/` in dev — `src/lib/images/blobs.ts`; ever
   │                   <hash>.view       1200 px WebP  — `/img/<hash>?view=1`  (open views)   ← ONE lifecycle: `imageObjectKeys`
   ├─ character avatar <hash>.avatar     PNG master, a COPY keyed by SOURCE hash (= character_card.avatar_hash; 2026-10)
   │                   <hash>.avatar160  WebP — `/api/avatars|public-avatars/<cardId>?s=160` (peek boxes)
-  │                   <hash>.avatar400  WebP — `…?s=400` (card / tile boxes)                  ← never deleted by lib/images
+  │                   <hash>.avatar400  WebP — `…?s=400` (card / tile boxes)
+  │                   <hash>.avatar1200 WebP — `…?s=1200` (spotlight, /c/ hero, chat art headers) ← never deleted by lib/images
   └─ persona.avatar_blob bytea                            (per-user, on the persona row; item #16)
 
 Config seed (operator, read-only)
@@ -177,7 +178,7 @@ Config seed (operator, read-only)
 - **At-rest encryption** for secrets stays (AES-256-GCM) — store ciphertext in the
   column; DB access control is defense-in-depth on top.
 - **Blobs:** character avatars live in the blob store (R2 / `data/blobs`,
-  `<hash>.avatar` + the `.avatar160` / `.avatar400` WebP derivatives — 2026-10,
+  `<hash>.avatar` + the `.avatar160` / `.avatar400` / `.avatar1200` WebP derivatives — 2026-10,
   §3; generated images are `<hash>` + `.tile` + `.view` — the object kinds per
   hash are drawn in §5); persona avatars stay in Postgres `bytea` for
   cross-replica correctness (item #16). The `bytea` choice is a deliberate exception
