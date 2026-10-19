@@ -100,14 +100,16 @@ process.env.CHAR_IMAGE_MODELS_CONFIG = IMG_YAML;
 process.env.CHAR_IMAGE_MODELS_RELOAD_TTL_MS = "0";
 
 const { pgPool } = await import("@/lib/auth/db");
-const { putBlob, getBlob, deleteBlob, blobExists, blobSize, usingR2, tileKey, avatarKey, TILE_CONTENT_TYPE, AVATAR_CONTENT_TYPE } =
-  await import("@/lib/images/blobs");
+const {
+  putBlob, getBlob, deleteBlob, blobExists, blobSize, usingR2, tileKey, viewKey, avatarKey, imageObjectKeys,
+  TILE_CONTENT_TYPE, VIEW_CONTENT_TYPE, AVATAR_CONTENT_TYPE,
+} = await import("@/lib/images/blobs");
 const { deleteBlobIfUnreferenced } = await import("@/lib/images/store");
-const { putTile } = await import("@/lib/images/tiles");
+const { putTile, putView } = await import("@/lib/images/derivatives");
 const { ownsGeneratedHash, findOwnedImage } = await import("@/lib/images/provenance");
 const { purgeImageCache } = await import("@/lib/images/purge");
 const { imageScreenEnabled, screenGeneratedImage } = await import("@/lib/images/screen");
-const { imagePath, imageUrl, imageTilePath, imageTileUrl, isImageHash } = await import("@/lib/images/urls");
+const { imagePath, imageUrl, imageTilePath, imageTileUrl, imageViewPath, imageViewUrl, isImageHash } = await import("@/lib/images/urls");
 const { listUserImages } = await import("@/lib/images/library");
 const { reimportImageCatalogFromFile, getPublicImageCatalog, resolveImageModel } = await import(
   "@/lib/images/image-catalog"
@@ -299,15 +301,16 @@ type Seeded = { id: string; ref: string; hash: string; bytes: Uint8Array };
 async function seedImage(
   userId: string,
   bytes: Uint8Array,
-  opts: { verdict?: string; store?: boolean; tile?: boolean } = {}
+  opts: { verdict?: string; store?: boolean; tile?: boolean; view?: boolean } = {}
 ): Promise<Seeded> {
   const hash = sha256(bytes);
   const id = randomUUID();
   seededHashes.push(hash);
   if (opts.store !== false) await putBlob(hash, bytes);
-  // The WebP derivative beside it — what delivery writes (best-effort there;
-  // here a missing tile fails the serving checks loudly).
+  // The WebP derivatives beside it — what delivery writes (best-effort there;
+  // here a missing derivative fails the serving checks loudly).
   if (opts.tile) await putTile(hash, bytes);
+  if (opts.view) await putView(hash, bytes);
   await pgPool.query(
     `INSERT INTO generated_image
        (id, short_id, user_id, character_lineage_id, persona_id, hash, model_id, prompt, user_prompt,
@@ -357,7 +360,9 @@ async function restoreImageCatalog(): Promise<void> {
 async function cleanup(): Promise<void> {
   // Suite-specific stores the shared sweep can't know about: blobs on disk,
   // exact-hash avatar blobs, fixture-lineage images, the catalog doc.
-  for (const h of [...deliveredHashes, ...seededHashes]) await deleteBlob(h).catch(() => {});
+  for (const h of [...deliveredHashes, ...seededHashes]) {
+    for (const k of imageObjectKeys(h)) await deleteBlob(k).catch(() => {});
+  }
   for (const h of seededHashes) await deleteBlob(avatarKey(h)).catch(() => {});
   await pgPool
     .query(`DELETE FROM generated_image WHERE character_lineage_id = $1`, [LINEAGE])
@@ -412,19 +417,34 @@ async function testBlobStore(): Promise<void> {
 
 // ── A. Avatar key survives the byte deleter (design §1.3 / §5.1) ─────────────
 // The avatar store is a COPY: purging a gallery image's bytes must never take a
-// character avatar keyed by the same source hash with it.
+// character avatar keyed by the same source hash with it — not the master and
+// not a sized derivative (`.avatar160` / `.avatar400`, image-derivatives §4.2).
 async function testAvatarKeyGuard(): Promise<void> {
   console.log("\nAvatar key survives the byte deleter (§10.3 copy semantics)\n");
   // Random bytes → a hash no existing data/blobs object (and no row) can have.
   const bytes = Buffer.concat([png(0), randomBytes(32)]);
   const hash = sha256(bytes);
   const tile = randomBytes(64);
-  const keys = [hash, tileKey(hash), avatarKey(hash)];
+  const view = randomBytes(96);
+  // Every avatar object a card could own, each with a DISTINCT length so a
+  // wrong-key delete can't hide behind an equal size.
+  const avatarObjects = [
+    { key: avatarKey(hash), bytes },
+    { key: `${hash}.avatar160`, bytes: randomBytes(160) },
+    { key: `${hash}.avatar400`, bytes: randomBytes(400) },
+  ];
+  const keys = [...imageObjectKeys(hash), ...avatarObjects.map((a) => a.key)];
   try {
     check("avatarKey is <hash>.avatar", avatarKey(hash) === `${hash}.avatar`);
+    check("viewKey is <hash>.view", viewKey(hash) === `${hash}.view`);
+    check(
+      "imageObjectKeys is exactly [PNG, tile, view] — no avatar key",
+      JSON.stringify(imageObjectKeys(hash)) === JSON.stringify([hash, tileKey(hash), viewKey(hash)]),
+    );
     await putBlob(hash, bytes);
     await putBlob(tileKey(hash), tile, TILE_CONTENT_TYPE);
-    await putBlob(avatarKey(hash), bytes, AVATAR_CONTENT_TYPE);
+    await putBlob(viewKey(hash), view, VIEW_CONTENT_TYPE);
+    for (const a of avatarObjects) await putBlob(a.key, a.bytes, AVATAR_CONTENT_TYPE);
     check("blobSize reports the written length", (await blobSize(avatarKey(hash))) === bytes.length);
     check("blobSize is null for an absent object", (await blobSize(avatarKey(sha256(randomBytes(32))))) === null);
     const rows = await pgPool.query(
@@ -437,10 +457,13 @@ async function testAvatarKeyGuard(): Promise<void> {
     await deleteBlobIfUnreferenced(hash);
     check("🔒 deleteBlobIfUnreferenced removed the unreferenced PNG", !(await blobExists(hash)));
     check("🔒 …and its tile", !(await blobExists(tileKey(hash))));
-    check(
-      "🔒 …but NEVER the avatar key — it still holds the written length",
-      (await blobSize(avatarKey(hash))) === bytes.length
-    );
+    check("🔒 …and its view (same lifecycle, same ONE list)", !(await blobExists(viewKey(hash))));
+    for (const a of avatarObjects) {
+      check(
+        `🔒 …but NEVER ${a.key.slice(64)} — it still holds its written length`,
+        (await blobSize(a.key)) === a.bytes.length,
+      );
+    }
   } finally {
     for (const k of keys) await deleteBlob(k).catch(() => {});
   }
@@ -460,7 +483,7 @@ async function testAvatarKeyGuard(): Promise<void> {
     rejected = true;
   }
   check("putBlob rejects a PREFIXED avatar key (avatars/<hash>)", rejected);
-  for (const bad of [`${hash}.avatar1`, `${hash}.avatar12345`, `${hash}.avatarx`, `${hash}.tile160`]) {
+  for (const bad of [`${hash}.avatar1`, `${hash}.avatar12345`, `${hash}.avatarx`, `${hash}.tile160`, `${hash}.view1`, `${hash}.viewx`]) {
     let t = false;
     try {
       await blobSize(bad);
@@ -470,6 +493,7 @@ async function testAvatarKeyGuard(): Promise<void> {
     check(`store rejects ${bad.slice(64)}`, t);
   }
   check("store accepts a reserved derivative key (.avatar160)", (await blobSize(`${hash}.avatar160`)) === null);
+  check("store accepts the view key (.view)", (await blobSize(`${hash}.view`)) === null);
 }
 
 // ── A. Data-layer invariants ─────────────────────────────────────────────────
@@ -583,10 +607,11 @@ async function testPurge(hash: string): Promise<void> {
   // even with no CDN credentials — and must still report which URLs it covered.
   const urls = await purgeImageCache([hash, hash]);
   check("unconfigured purge does not throw", true);
-  // The edge caches by full URL, so one hash is two entries: the PNG and its tile.
+  // The edge caches by full URL, so one hash is THREE entries: the PNG, its
+  // tile and its view — the URL twin of `imageObjectKeys` (store.ts).
   check(
-    "purge dedupes and returns the absolute /img/<hash> URL AND its ?tile=1 twin",
-    urls.length === 2 && urls[0] === imageUrl(hash) && urls[1] === imageTileUrl(hash),
+    "purge dedupes and returns the absolute /img/<hash> URL AND its ?tile=1 AND ?view=1 twins, in that order",
+    urls.length === 3 && urls[0] === imageUrl(hash) && urls[1] === imageTileUrl(hash) && urls[2] === imageViewUrl(hash),
     urls.join(" ")
   );
   check("empty input is a no-op", (await purgeImageCache([])).length === 0);
@@ -654,6 +679,39 @@ async function testServing(
     "no tile stored → falls back to the PNG (200, image/png, exact bytes)",
     fallback.status === 200 && fallback.headers.get("content-type") === "image/png" && fallbackBody.equals(Buffer.from(plain.bytes)),
     `status ${fallback.status} type ${fallback.headers.get("content-type") ?? "-"}`
+  );
+
+  // ── ?view=1 — the 1200 px WebP rides the SAME authorization ──────────────
+  console.log("\n/img/[hash]?view=1 (view derivative)\n");
+  const viewOk = await owner.fetch(imageViewPath(owned.hash));
+  check("owner gets the view (200)", viewOk.status === 200, `status ${viewOk.status}`);
+  const viewBody = Buffer.from(await viewOk.arrayBuffer());
+  check("view is served as image/webp", viewOk.headers.get("content-type") === VIEW_CONTENT_TYPE, viewOk.headers.get("content-type") ?? "-");
+  check("view is a distinct non-empty object, not the PNG", viewBody.length > 0 && !viewBody.equals(Buffer.from(owned.bytes)));
+  check("view is not the tile either (a different object)", !viewBody.equals(tileBody));
+  check("view: nosniff is set", viewOk.headers.get("x-content-type-options") === "nosniff");
+  const vcc = viewOk.headers.get("cache-control") ?? "";
+  check("view: Cache-Control is PRIVATE and bounded", /private/.test(vcc) && /max-age=\d+/.test(vcc), vcc);
+  check("🔒 view: another user gets 404 (isolation)", (await other.fetch(imageViewPath(owned.hash))).status === 404);
+  check("🔒 view: stored minor gets 404", (await minor.fetch(imageViewPath(owned.hash))).status === 404);
+  check("🔒 view: owner's REFUSED image gets 404", (await owner.fetch(imageViewPath(refused.hash))).status === 404);
+  check("🔒 view: cookie-less request gets 404, not a redirect", (await client().fetch(imageViewPath(owned.hash))).status === 404);
+  check("view: row without bytes → 404", (await owner.fetch(imageViewPath(ghost.hash))).status === 404);
+  const viewFallback = await owner.fetch(imageViewPath(plain.hash));
+  const viewFallbackBody = Buffer.from(await viewFallback.arrayBuffer());
+  check(
+    "no view stored → falls back to the PNG (200, image/png, exact bytes)",
+    viewFallback.status === 200 && viewFallback.headers.get("content-type") === "image/png" && viewFallbackBody.equals(Buffer.from(plain.bytes)),
+    `status ${viewFallback.status} type ${viewFallback.headers.get("content-type") ?? "-"}`
+  );
+  // Both flags: the tile wins (no caller sends both; the rule is stated so it
+  // can never be ambiguous — route.ts `Variant`).
+  const both = await owner.fetch(withParam(imageTilePath(owned.hash), "view", "1"));
+  const bothBody = Buffer.from(await both.arrayBuffer());
+  check(
+    "?tile=1&view=1 → the tile (200, image/webp, tile bytes)",
+    both.status === 200 && both.headers.get("content-type") === TILE_CONTENT_TYPE && bothBody.equals(tileBody),
+    `status ${both.status} type ${both.headers.get("content-type") ?? "-"} tile? ${bothBody.equals(tileBody)}`
   );
 
   // ── The PUBLIC_PATHS proof ────────────────────────────────────────────────
@@ -1035,6 +1093,27 @@ async function testGeneration(
   const okRow = await rowById(okBody.id);
   deliveredHashes.push(okBody.hash);
   check("provenance row written, owner-scoped", okRow?.user_id === ownerId && okRow?.hash === okBody.hash);
+  // Delivery writes the derivatives beside the master (deliver.ts step 7b):
+  // both exist, both are smaller than the PNG, and the master is untouched —
+  // its key IS its sha256 (image-derivatives §4.1).
+  {
+    const masterSize = await blobSize(okBody.hash);
+    const tileSize = await blobSize(tileKey(okBody.hash));
+    const viewSize = await blobSize(viewKey(okBody.hash));
+    check("delivery stored the master under its own sha256", masterSize != null && masterSize > 0);
+    check(
+      "…and a tile derivative smaller than it",
+      masterSize != null && tileSize != null && tileSize > 0 && tileSize < masterSize,
+      `master ${masterSize} tile ${tileSize}`,
+    );
+    check(
+      "…and a view derivative smaller than it (best-effort, but present on a clean run)",
+      masterSize != null && viewSize != null && viewSize > 0 && viewSize < masterSize,
+      `master ${masterSize} view ${viewSize}`,
+    );
+    const master = await getBlob(okBody.hash);
+    check("the master's bytes still hash to the key (no re-encode)", master != null && sha256(master) === okBody.hash);
+  }
   // The stored prompt is the anchored one (CH-A1: the fixture card has no
   // pronouns → the adult floor), still without the catalog quality prefix.
   check("row stores the user's FINAL prompt (anchored, no quality prefix)", okRow?.prompt === "adult, red hair, freckles, portrait", okRow?.prompt);
@@ -1490,7 +1569,7 @@ async function testStudioRoutes(
   check("🔒 anonymous listing is not 200", (await client().fetch("/api/images")).status !== 200);
 
   // ── Delete (DELETE /api/images/[id]) ──
-  const doomed = await seedImage(ownerId, png(70), { tile: true });
+  const doomed = await seedImage(ownerId, png(70), { tile: true, view: true });
   const rowExists = async (id: string) =>
     Number(
       (await pgPool.query<{ n: string }>(`SELECT count(*) AS n FROM generated_image WHERE id = $1`, [id]))
@@ -1517,6 +1596,7 @@ async function testStudioRoutes(
   check("…the row is gone", !(await rowExists(doomed.id)));
   check("…the unreferenced blob is purged", !(await blobExists(doomed.hash)));
   check("…and its tile derivative with it (same lifecycle)", !(await blobExists(tileKey(doomed.hash))));
+  check("…and its view derivative too (imageObjectKeys is the ONE list)", !(await blobExists(viewKey(doomed.hash))));
   check(
     "deleting it twice is a 404 (idempotent, not a 500)",
     (await owner.fetch(`/api/images/${doomed.ref}`, { method: "DELETE" })).status === 404
@@ -2150,10 +2230,10 @@ async function main(): Promise<void> {
     check("💰 the served price carries the screen's share (screen ON → price > render price)", SERVED_PRICE > PRICE, `served ${SERVED_PRICE} render ${PRICE}`);
     check("💰 …and the share is exactly screen-price.ts's derivation from the active pin", SERVED_PRICE - PRICE === screenShare, `delta ${SERVED_PRICE - PRICE} want ${screenShare}`);
 
-    const owned = await seedImage(ownerId, png(2), { tile: true });
+    const owned = await seedImage(ownerId, png(2), { tile: true, view: true });
     const refused = await seedImage(ownerId, png(3), { verdict: "refuse", store: false });
     const ghost = await seedImage(ownerId, png(4), { store: false }); // row, no bytes
-    const plain = await seedImage(ownerId, png(5)); // bytes, no tile (pre-tile image)
+    const plain = await seedImage(ownerId, png(5)); // bytes, no tile/view (pre-derivative image)
 
     await testBlobStore();
     await testAvatarKeyGuard();
