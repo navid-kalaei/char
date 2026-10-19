@@ -1838,7 +1838,7 @@ async function testAvatarSizes(
     check("…and once the derivative exists the same URL is image/webp + immutable", now160.headers.get("content-type") === "image/webp" && now160.headers.get("cache-control") === IMMUTABLE, headersOf(now160));
 
     // The PUBLIC route: the isCardPublished gate at every size.
-    for (const s of [160, 400] as const) {
+    for (const s of AVATAR_SIZES) {
       const r = await client().fetch(publicAvatarApi(legacyCard, s));
       check(`🔒 public-avatars ?s=${s} on an UNPUBLISHED card → 404`, r.status === 404, headersOf(r));
     }
