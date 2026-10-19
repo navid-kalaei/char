@@ -50,8 +50,9 @@ const SWIPE_PX = 40;
 
 /** A character's newest published shots, as far as the card's carousel needs. */
 export interface CardGallery {
-  /** Newest first, already capped for the wire. */
-  images: { publicId: string; url: string }[];
+  /** Newest first, already capped for the wire. A frame renders the 400 px
+   *  tile; the 2×2 spotlight outgrows it and takes the 1200 px view. */
+  images: { publicId: string; tileUrl: string; viewUrl: string }[];
   /** The TRUE live total — what the pill says. */
   total: number;
 }
@@ -118,8 +119,8 @@ export function DiscoverCard({
   // The carousel: the character's own art leads, then the newest gallery shots.
   // One list, so "no gallery yet" is simply a one-frame carousel with no pill.
   const frames = React.useMemo(
-    () => [avatarPath, ...gallery.images.map((i) => i.url)],
-    [avatarPath, gallery.images],
+    () => [avatarPath, ...gallery.images.map((i) => (spotlight ? i.viewUrl : i.tileUrl))],
+    [avatarPath, gallery.images, spotlight],
   );
   const [frame, setFrame] = React.useState(0);
   const shown = frames[Math.min(frame, frames.length - 1)] ?? avatarPath;

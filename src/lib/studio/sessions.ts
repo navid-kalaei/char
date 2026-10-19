@@ -18,7 +18,7 @@ import { withChatTx, lockKey, type Tx } from "@/lib/chat/chat-locks";
 import { newPublicId } from "@/lib/short-id";
 import { nowMs } from "@/lib/now";
 import { emitJobEvent } from "@/lib/analytics/job-lifecycle";
-import { imagePath } from "@/lib/images/urls";
+import { imageTierUrls } from "@/lib/images/urls";
 import { findUserImage } from "@/lib/images/library";
 import { hasLiveRenderTask } from "@/lib/images/render-tasks";
 import {
@@ -29,6 +29,7 @@ import {
   type StudioTurnFailure,
   type StudioAssistantBlob,
   type StudioOrientation,
+  type StudioImageWire,
   type StudioSessionListItem,
   type StudioSessionWire,
   type StudioTurnStatus,
@@ -174,10 +175,10 @@ export function turnToWire(
   /** A live durable render task owns a missing image (`fillingTurnIds`). */
   liveTask = false,
 ): StudioTurnWire {
-  const images: { id: string; url: string }[] = [];
+  const images: StudioImageWire[] = [];
   for (const id of t.imageIds) {
     const row = byId.get(id);
-    if (row) images.push({ id: row.ref, url: imagePath(row.hash) });
+    if (row) images.push({ id: row.ref, ...imageTierUrls(row.hash) });
   }
   // Same resolution rule as images: not in the map (deleted / refused / not
   // included by the caller) → the wire simply carries no reference.
@@ -191,7 +192,7 @@ export function turnToWire(
     imagesRequested: t.imagesRequested,
     images,
     failures: t.failures,
-    reference: refRow ? { id: refRow.ref, url: imagePath(refRow.hash) } : null,
+    reference: refRow ? { id: refRow.ref, ...imageTierUrls(refRow.hash) } : null,
     filling: t.status === "ready" && ((t.leasedUntil ?? 0) > nowMs() || liveTask),
     createdAt: t.createdAt,
   };

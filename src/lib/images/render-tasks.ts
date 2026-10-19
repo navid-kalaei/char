@@ -36,7 +36,7 @@ import { deliverRenderedImage, recordRenderFailure, type DeliveryContext, type R
 import { imageCredentialKey, loadImageCatalog, type ImageModel } from "@/lib/images/image-catalog";
 import { cancelRenderTask, pollRenderTask } from "@/lib/images/render";
 import { generatedImageParamsSchema, type GeneratedImageParams } from "@/lib/images/store";
-import { imagePath } from "@/lib/images/urls";
+import { imageTierUrls } from "@/lib/images/urls";
 import { nowMs } from "@/lib/now";
 import { newPublicId } from "@/lib/short-id";
 import { attachDeliveredStudioImage } from "@/lib/studio/turns";
@@ -184,7 +184,7 @@ export async function countLiveRenderTasks(
 
 export type RenderTaskView =
   | { status: "pending" }
-  | { status: "delivered"; image: { id: string; url: string } }
+  | { status: "delivered"; image: { id: string; url: string; tileUrl: string; viewUrl: string } }
   | { status: "failed" | "expired"; message: string };
 
 /** The client's poll — userId-scoped, so a foreign ref is the same null as an
@@ -212,7 +212,7 @@ export async function findUserRenderTask(userId: string, ref: string): Promise<R
         .limit(1);
       const img = imgs[0];
       if (!img) return { status: "failed", message: "Something went wrong on our side." };
-      return { status: "delivered", image: { id: img.shortId, url: imagePath(img.hash) } };
+      return { status: "delivered", image: { id: img.shortId, ...imageTierUrls(img.hash) } };
     }
     case "failed":
       return { status: "failed", message: row.error ?? "Something went wrong on our side." };

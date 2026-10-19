@@ -34,7 +34,7 @@ export const DiscoverCardDataSchema: z.ZodType<DiscoverCardData> = z.object({
   href: z.string(),
   characterHref: z.string(),
   gallery: z.object({
-    images: z.array(z.object({ publicId: z.string(), url: z.string() })),
+    images: z.array(z.object({ publicId: z.string(), tileUrl: z.string(), viewUrl: z.string() })),
     total: z.number().int().nonnegative(),
   }),
   stories: z.number().int().nonnegative().optional(),

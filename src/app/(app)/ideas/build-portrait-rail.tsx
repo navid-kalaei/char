@@ -277,7 +277,7 @@ export function PortraitCandidateGrid({
             >
               {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is an authorizing route */}
               <img
-                src={img.url}
+                src={img.tileUrl}
                 alt=""
                 width={THUMB_W}
                 height={THUMB_H}

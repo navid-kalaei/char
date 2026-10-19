@@ -59,8 +59,11 @@ export const TAG_IMAGE_CAP = 60;
  *  page: who to link to, and what to draw. */
 export interface Neighbour {
   publicId: string;
-  /** `/img/<hash>` — content-addressed, so the thumb needs no cache-buster. */
-  url: string;
+  /** `/img/<hash>?tile=1` — the filmstrip cell. Content-addressed, so the
+   *  thumb needs no cache-buster. */
+  tileUrl: string;
+  /** `/img/<hash>?view=1` — the ‹ › preload (the stage's own tier). */
+  viewUrl: string;
 }
 
 export interface Neighbourhood {
@@ -212,8 +215,8 @@ async function rankProfileImages<T extends { publicId: string }>(
   return [...images].sort((a, b) => total(b.publicId) - total(a.publicId));
 }
 
-function toNeighbour(row: { publicId: string; url: string }): Neighbour {
-  return { publicId: row.publicId, url: row.url };
+function toNeighbour(row: { publicId: string; tileUrl: string; viewUrl: string }): Neighbour {
+  return { publicId: row.publicId, tileUrl: row.tileUrl, viewUrl: row.viewUrl };
 }
 
 /** The filmstrip's / arrows' link for one neighbour — the origin rides along so

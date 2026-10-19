@@ -7,6 +7,9 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { StudioComposer } from "./studio-composer";
 
+/** A studio wire image with its three tiers (`imageTierUrls` shape). */
+const wireImage = (id: string, url: string) => ({ id, url, tileUrl: `${url}?tile=1`, viewUrl: `${url}?view=1` });
+
 const onSend = vi.fn<() => Promise<{ ok: boolean; message?: string }>>(async () => ({ ok: true }));
 const onTopUp = vi.fn();
 const onClearReference = vi.fn();
@@ -55,14 +58,14 @@ describe("StudioComposer reference chip", () => {
   });
 
   it("with a reference: ONE chip, and the placeholder invites a change or a bare send", () => {
-    composer({ reference: { id: "img-1", url: "/img/aaa" } });
+    composer({ reference: wireImage("img-1", "/img/aaa") });
     expect(screen.getAllByRole("button", { name: /remove reference/i })).toHaveLength(1);
     const field = screen.getByLabelText(/describe the image/i);
     expect(field).toHaveAttribute("placeholder", "What should change? Or just send");
   });
 
   it("reference + empty draft: the (unchanged) send button enables and sends the canonical text", () => {
-    composer({ reference: { id: "img-1", url: "/img/aaa" } });
+    composer({ reference: wireImage("img-1", "/img/aaa") });
     const send = screen.getByRole("button", { name: /another take/i });
     expect(send).toBeEnabled();
     fireEvent.click(send);
@@ -70,7 +73,7 @@ describe("StudioComposer reference chip", () => {
   });
 
   it("…but Enter on the empty field never fires a paid take (button-only)", () => {
-    composer({ reference: { id: "img-1", url: "/img/aaa" } });
+    composer({ reference: wireImage("img-1", "/img/aaa") });
     fireEvent.keyDown(screen.getByLabelText(/describe the image/i), { key: "Enter" });
     expect(onSend).not.toHaveBeenCalled();
   });
@@ -82,7 +85,7 @@ describe("StudioComposer reference chip", () => {
   });
 
   it("a new reference REPLACES the chip — swap, never stack", () => {
-    const { rerender } = composer({ reference: { id: "img-1", url: "/img/aaa" } });
+    const { rerender } = composer({ reference: wireImage("img-1", "/img/aaa") });
     rerender(
       <StudioComposer
         onSend={onSend}
@@ -93,16 +96,17 @@ describe("StudioComposer reference chip", () => {
         zeroBalance={false}
         onTopUp={onTopUp}
         onClearReference={onClearReference}
-        reference={{ id: "img-2", url: "/img/bbb" }}
+        reference={wireImage("img-2", "/img/bbb")}
       />,
     );
     expect(screen.getAllByRole("button", { name: /remove reference/i })).toHaveLength(1);
-    expect(document.querySelector('img[src="/img/bbb"]')).toBeInTheDocument();
-    expect(document.querySelector('img[src="/img/aaa"]')).not.toBeInTheDocument();
+    // The 32 px chip renders the tile tier.
+    expect(document.querySelector('img[src="/img/bbb?tile=1"]')).toBeInTheDocument();
+    expect(document.querySelector('img[src="/img/aaa?tile=1"]')).not.toBeInTheDocument();
   });
 
   it("✕ clears the reference", () => {
-    composer({ reference: { id: "img-1", url: "/img/aaa" } });
+    composer({ reference: wireImage("img-1", "/img/aaa") });
     fireEvent.click(screen.getByRole("button", { name: /remove reference/i }));
     expect(onClearReference).toHaveBeenCalledTimes(1);
   });

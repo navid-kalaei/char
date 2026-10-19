@@ -56,7 +56,7 @@ function ReferenceBadge({ reference }: { reference: StudioReference }) {
       <CornerUpLeft className="h-3 w-3" aria-hidden />
       Reference
       {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is an authorizing route */}
-      <img src={reference.url} alt="Reference image" className="h-8 w-8 rounded-5 object-cover" />
+      <img src={reference.tileUrl} alt="Reference image" className="h-8 w-8 rounded-5 object-cover" />
     </span>
   );
 }
@@ -288,7 +288,7 @@ export function StudioThread({
                       className="w-full overflow-hidden rounded-9 border transition-shadow hover:shadow-md"
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is an authorizing route */}
-                      <img src={img.url} alt="" className="aspect-[3/4] w-full object-cover" />
+                      <img src={img.tileUrl} alt="" className="aspect-[3/4] w-full object-cover" />
                     </button>
                     {onReference ? (
                       <button

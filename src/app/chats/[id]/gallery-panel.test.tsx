@@ -122,4 +122,23 @@ describe("gallery generation doors (audit I1/I2)", () => {
     expect(onGenerate).toHaveBeenCalledTimes(1);
     expect(onRegenerate).not.toHaveBeenCalled();
   });
+
+  it("each surface requests its tier: grid = tile, lightbox = view, Download = the master", () => {
+    renderPanel();
+    const cell = screen.getByRole("button", { name: /view your image 1/i });
+    expect(cell.querySelector("img")).toHaveAttribute("src", image.tileUrl);
+    fireEvent.click(cell);
+    expect(screen.getByAltText("Your generated image")).toHaveAttribute("src", image.viewUrl);
+    fireEvent.click(screen.getByRole("button", { name: "Image actions" }));
+    const download = screen.getByRole("link", { name: /download/i });
+    expect(download).toHaveAttribute("href", image.url);
+    expect(download).toHaveAttribute("download", "mirelle-aaaaaaaa.png");
+  });
+
+  it("card art has no view tier — its lightbox falls back to the card art itself", () => {
+    renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: /card art/i }));
+    fireEvent.click(screen.getByRole("button", { name: /view mirelle's image/i }));
+    expect(screen.getByAltText("Mirelle")).toHaveAttribute("src", "/api/avatars/mirelle.png");
+  });
 });

@@ -157,8 +157,8 @@ export function StudioRoom(props: StudioRoomData) {
     persistLastSelected(id);
   }
 
-  function pickReference(image: { id: string; url: string }) {
-    setRefImage({ id: image.id, url: image.url });
+  function pickReference(image: StudioReference) {
+    setRefImage({ id: image.id, url: image.url, tileUrl: image.tileUrl, viewUrl: image.viewUrl });
     setMobileViewerId(null); // a lightbox pick returns to the composer
   }
 
@@ -371,13 +371,13 @@ export function StudioRoom(props: StudioRoomData) {
       {/* Mobile fullscreen viewer — the canvas actions live here on touch. */}
       {shownMobile ? (
         <ImageLightbox
-          src={shownMobile.url}
+          src={shownMobile.viewUrl}
           alt={`Image of ${character.name}`}
           open
           onClose={() => setMobileViewerId(null)}
           nav={{
             index: images.findIndex((i) => i.id === shownMobile.id),
-            urls: images.map((i) => i.url),
+            urls: images.map((i) => i.viewUrl),
             onSelect: (i) => {
               const picked = images[i];
               if (picked) setMobileViewerId(picked.id);

@@ -56,6 +56,7 @@ import { LightboxMenu } from "@/components/community/lightbox-menu";
 import { LightboxRail } from "@/components/community/lightbox-rail";
 import { LightboxArt } from "@/components/community/lightbox-touch";
 import { publicAvatarApi } from "@/lib/api-urls";
+import { imageDownloadName } from "@/lib/images/urls";
 
 /**
  * The published-image page — `/i/[id]` (UI URL scheme §11.6, §14; community
@@ -320,10 +321,10 @@ export default async function PublishedImagePage(props: PageProps) {
               the touch layer owns swipe-page / swipe-down / tap-to-peek. */}
           <div className="relative flex min-h-0 flex-1 items-center justify-center lg:px-16 lg:py-6">
             <LightboxArt
-              src={image.url}
+              src={image.viewUrl}
               alt={`Published image of ${character.name}`}
-              prev={prev && prevHref ? { href: prevHref, url: prev.url } : null}
-              next={next && nextHref ? { href: nextHref, url: next.url } : null}
+              prev={prev && prevHref ? { href: prevHref, url: prev.viewUrl } : null}
+              next={next && nextHref ? { href: nextHref, url: next.viewUrl } : null}
               closeHref={closeHref}
             />
             {/* 2a top scrim: ✕ · counter pill · ☆ ↗ ⋯. The ↗ rides along — the
@@ -351,6 +352,7 @@ export default async function PublishedImagePage(props: PageProps) {
                 />
                 <LightboxMenu
                   imageUrl={image.url}
+                  downloadName={imageDownloadName(character.name, image.hash)}
                   publicId={image.publicId}
                   hidden={image.hidden}
                   isPublisher={isPublisher}
@@ -387,6 +389,7 @@ export default async function PublishedImagePage(props: PageProps) {
               />
               <LightboxMenu
                 imageUrl={image.url}
+                downloadName={imageDownloadName(character.name, image.hash)}
                 publicId={image.publicId}
                 hidden={image.hidden}
                 isPublisher={isPublisher}
@@ -421,7 +424,7 @@ export default async function PublishedImagePage(props: PageProps) {
             items={siblings.map((s) => ({
               key: s.publicId,
               href: hrefFor(s.publicId),
-              url: s.url,
+              url: s.tileUrl,
               current: s.publicId === image.publicId,
             }))}
             alt={`Image of ${character.name}`}

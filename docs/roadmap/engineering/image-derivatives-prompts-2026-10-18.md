@@ -36,7 +36,7 @@ ever become a key, a hash, or a provenance lookup.
 | # | prompt | model | effort | slash command | status |
 | --- | --- | --- | --- | --- | --- |
 | 1 | Store keys, encoders, the generated-image view end to end | Fable 5.1 | high | `/feature` | ✅ 2026-10-18 |
-| 2 | Switch the generated-image surfaces (open views → view, master-fetching thumbs → tile) | Opus 5.5 | medium | `/feature` | ☐ |
+| 2 | Switch the generated-image surfaces (open views → view, master-fetching thumbs → tile) | Opus 5.5 | medium | `/feature` | ✅ 2026-10-18 |
 | 3 | Avatar derivatives: store, routes, URL helpers, test sweeps | Fable 5.1 | high | `/feature` | ☐ |
 | 4 | Switch the avatar surfaces (split single-`src` components first) | Opus 5.5 | medium | `/feature` | ☐ |
 | 5 | Review against the requirement, Cloudflare + docs, visual gate | Fable 5.1 | high | `/code-review high` | ☐ |
@@ -995,7 +995,144 @@ checks, reverted), `test:db-residue` clean, browser pass on a port-3030 server
   fallback, as for the tile.
 
 ### Prompt 2
-*(not started)*
+
+Done 2026-10-18 on `feat/image-derivatives-2` (merged `--no-ff` into `main`).
+
+**Wire shapes (one declaration each, filled server-side by ONE builder,
+`imageTierUrls(hash)` in `src/lib/images/urls.ts`).** `tileUrl` + `viewUrl`
+added to `GeneratedImageDeliveredSchema` (`validators.ts` — the POST
+`/api/images` body and the render-task poll, `render-tasks.ts`); a new
+`studioImageWireSchema` (`studio-schema.ts`) replaces the three inline
+`{ id, url }` shapes (turn images, turn reference, the turn-image POST),
+built in `sessions.ts` `turnToWire` and `turns.ts`; the client's
+`StudioReference` is now that type. `Neighbour` (`image-neighbourhood.ts`)
+carries `tileUrl` + `viewUrl` instead of `url` (no consumer needed the
+master). Discover's `CardGallery.images` and its zod twin
+(`discover-search-row.ts`) carry `{ publicId, tileUrl, viewUrl }`.
+`HeroImage.url` → `viewUrl`. Nothing on the client builds a tier URL —
+`session-pill.tsx` calls `imageTilePath()` on a hash the server sent, as
+the prompt specified.
+
+**Per-surface tier table (after).**
+
+| surface | file | tier |
+| --- | --- | --- |
+| private viewer stage + ‹ › preload | `images/[ref]/page.tsx` | view |
+| private viewer filmstrip | same, `lightbox-stage.tsx` | tile |
+| `/i` stage + ‹ › preload | `(public)/i/[id]/page.tsx` | view |
+| `/i` filmstrip | same | tile |
+| `/i` ⋯ Download | `lightbox-menu.tsx` | master, now named `imageDownloadName(character, hash)` |
+| chat gallery panel grid / lightbox / ⋯ Download | `gallery-panel.tsx` | tile / view / master |
+| chat image-mode result grid / lightbox / Download | `chat-image-mode.tsx` | tile / view / master |
+| chat header strip | `chat-header.tsx` | tile |
+| **mobile gallery door thumb (44 px)** — not on the list | `chat-panel.tsx:1139` → `MobileGalleryPill` | tile |
+| studio canvas stage + lightbox / Download / ↪ | `studio-canvas.tsx` | view / master / the wire image |
+| **studio mobile fullscreen viewer** — not on the list | `studio-room.tsx:374,380` | view |
+| studio thread grid, thread + composer reference chips | `studio-thread.tsx`, `studio-composer.tsx` | tile |
+| studio session pill thumb | `session-pill.tsx` | tile |
+| image-library viewer modal | `image-library.tsx` | view |
+| image studio result + lightbox | `image-studio.tsx` | view |
+| publish confirm preview (72×96) | `publish-image.tsx` via its 3 callers | view — the tier the stage already shows, so a cache hit |
+| `/c/` hero lightbox | `character-hero-art.tsx` | view |
+| **`/c/` Gallery section grid (300×400)** — not on the list | `character-profile.tsx:796` | tile |
+| **sidebar "YOUR LATEST"** — not on the list | `nav-images.tsx:190` | tile |
+| creator portrait rail cell | `build-portrait-rail.tsx:280` | tile |
+| **cast Ready card cells + its lightbox** — not on the list | `build-ready-portrait.tsx:295,91` | tile / view |
+| Discover card carousel frames | `discover-card.tsx` | tile; the 2×2 **spotlight** takes view (its box outgrows 400 px — §3.3 "ambiguous → larger") |
+
+Deviations from the prompt text, each deliberate: (1) the chat gallery
+panel keeps `src` = the master and gains a `view` field instead of
+`src: img.viewUrl` — `src` is the image's IDENTITY there (`img.src ===
+currentPortrait`, `onUsePortrait(viewing.src)`), so swapping it would have
+broken "Use as chat portrait". Card art has no view and falls back to `src`.
+(2) `build-portrait-rail.tsx:48` is the card AVATAR (`detail.character.
+avatarUrl`), Prompt 4's tier — untouched; the rail CELL was :280 and there
+is no lightbox in that file. (3) `image-library.tsx:386` is the publish
+preview, not a lightbox — it takes `viewUrl` (cache hit on the open view).
+
+**Not touched, on purpose:** downloads (`gallery-panel.tsx`,
+`studio-canvas.tsx`, `chat-image-mode.tsx`, `studio-library-modal.tsx`),
+OG, the publish screen, `applyImageAsAvatar`, the profile-avatar picker; the
+creator avatar rail and avatar-generation modal (avatars — Prompt 4).
+
+**Verified.** `typecheck`, `lint`, `test:guards` (exit 0, incl.
+`test:image-strips` 7 picker rows + `test:community-urls`) clean; `npm test`
+2086 pass + the pre-existing `env-contract` red (Prompt 1's). Tier
+assertions added: `gallery-panel.test.tsx` (grid = tile, lightbox = view,
+Download = master + `mirelle-aaaaaaaa.png`; card art falls back),
+`chat-image-mode.test.tsx` (result grid = tile; lightbox = view, Download =
+master), `image-library.test.tsx` (cell = tile, viewer = view),
+`image-studio.test.tsx` (result = view), `character-hero-art.test.tsx`
+(viewer = view), `build-portrait-rail.test.tsx` (cell = tile),
+`studio-thread.test.tsx` (grid + reference chip = tile),
+`studio-composer.reference.test.tsx` (chip = tile), `chat-header.test.tsx`
+(strip = tile), new `lightbox-menu.test.tsx` (Download = master,
+`kayla-brandt-cccccccc.png`). `test:studio` **211/4 on the dev DB** — the
+same four queue/wallet checks Session 1 recorded as the dev-DB collision —
+and **215/0 on scratch DB `char_imgd2_scratch`**; `test:db-residue` clean
+on both.
+
+**Browser pass** (`$B` headless — Aside is not installed; own server
+:3031 + `.next-verify-d2`, dev DB + `data/blobs`; QA account). Every
+surface above was read off the DOM + Resource Timing: stages/preloads
+`?view=1` `image/webp`, cells `?tile=1` `image/webp`, zero bare `/img/` on
+any page except Download hrefs; 0 app console errors (only the HMR socket
+of a restarted server). Desktop 1280 and 390 px (`/i` and the private
+viewer, screenshots render the view). Download bytes = master: sha256 of
+the served Download href equals the hash for the studio canvas, the chat
+gallery ⋯ (`image/png`, 832×1216) and `/i` ⋯ (`amara-sterling-3f95a0b5.png`).
+Live delivery through the new wire shape exercised in chat image mode with
+`CHAR_FAKE_IMAGE=1` (2 rows; deleted after with `deleteUserImage`, blobs gone).
+**The private viewer has no Download control** — the prompt's check 1
+Download was proven on the other three instead.
+
+**Error path** (scratch server :3032, scratch DB + scratch `CHAR_BLOB_DIR`,
+two real masters copied in and seeded like `seedImage`): with one image's
+`.view` + `.tile` removed, the viewer stage, ‹ › preload, filmstrip and the
+`/images` grid all render it from the PNG (200, 4 792 591 B, naturalWidth
+1248), 0 console errors from `/img/`. With the master removed too: the stage
+is the broken-image state, 404 with a 9-byte body, no stack; GlitchTip got
+**exactly one `images.serve` event per request** (1 for the browser's stage
+request, 3 for three curls bare/`?view=1`/`?tile=1` — the derivative miss is
+never reported). The only other 404 was the seed character's avatar (fixture
+had none). Scratch DB dropped, scratch blobs removed.
+
+**Numbers** (transferred, Resource Timing `encodedBodySize`; "before" = the
+master of every image the same page requested — the old code fetched the
+bare path for each — de-duplicated by hash):
+
+- **One lightbox open** (`/images/fa7gp4axkx5q`, a 1248×1824 render, 3 views
+  + 57 lazy filmstrip cells): **138.9 MB → 1.76 MB** (1.3 %). Stage alone
+  4 792 591 B PNG → 86 614 B WebP.
+- **One Discover first load** (logged out, 15 cards): **unchanged by this
+  prompt — 39.5 MB total, 32.4 MB of it avatar masters** (Prompt 4's
+  surface). Gallery frames load only on hover; a hover-cycle frame was a
+  1.69 MB / 2.08 MB PNG and is now a 17.0 KB / 14.2 KB tile.
+
+**Leftovers / discovered.**
+- 🟡 **Most dev images have no view yet**, so on dev a `?view=1` request
+  falls back to the PNG until Prompt 6's backfill. To measure the real tier
+  this pass WROTE views (additive, `putView`, masters only read) for the QA
+  account's 107 images, plus tile + view for the two live published images
+  (`3f95a0b5…`, `adeb3d12…`), which had **no `.tile` at all** (published
+  2026-08-09/24) — so **Prompt 6's backfill should write missing tiles too**,
+  not only views; it will find these 111 objects already present and skip
+  them.
+- 🟡 **A pre-backfill fallback is cached under the tier URL**: `/img/<h>?tile=1`
+  served as the PNG fallback carries the route's normal `public,
+  max-age=86400` (owner: `private, max-age=3600`), so a browser/edge keeps the
+  PNG under the tile URL for up to a day after the derivative appears (seen
+  live: the `/i` filmstrip kept the cached PNG). Bounded and self-healing — the
+  generated-image analogue of requirement §4.7 pitfall 1; Prompt 5 may want a
+  shorter max-age on fallback responses.
+- `chat-image-mode.tsx:951`'s Download is a bare `<a download>` (saves as the
+  64-char hash) — the same bug fixed in `lightbox-menu.tsx`, left because the
+  prompt said not to touch it. One-line fix: `download={imageDownloadName(characterName, viewing.hash)}`
+  (the batch image would need `hash`).
+- The thread-bubble reference chip (`studio-thread.tsx:59`) renders only
+  after sending a turn; its tier is proven by `studio-thread.test.tsx`, not
+  the browser pass.
+- No surface left unclassified.
 
 ### Prompt 3
 *(not started)*

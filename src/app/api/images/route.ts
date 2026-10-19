@@ -13,6 +13,7 @@ import { resolvePersonaRef } from "@/lib/personas/personas";
 import { resolveChatRef } from "@/lib/chat/chats";
 import { readJsonBody } from "@/lib/validation";
 import { getPublicImageCatalog } from "@/lib/images/image-catalog";
+import { imageTierUrls } from "@/lib/images/urls";
 import {
   generateImage,
   type GenerateImageErrorCode, GENERATE_ERROR_STATUS } from "@/lib/images/generate";
@@ -115,7 +116,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
       // The humane ref (§10 A2) — what every later call about this image takes.
       id: result.ref,
       hash: result.hash,
-      url: result.url,
+      ...imageTierUrls(result.hash),
       explicit: result.explicit,
       verdict: result.verdict,
     });

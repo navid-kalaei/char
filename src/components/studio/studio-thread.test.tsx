@@ -7,6 +7,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { StudioThread } from "./studio-thread";
 import type { StudioTurnWire } from "@/lib/studio/studio-schema";
 
+/** A studio wire image with its three tiers (`imageTierUrls` shape). */
+const wireImage = (id: string, url: string) => ({ id, url, tileUrl: `${url}?tile=1`, viewUrl: `${url}?view=1` });
+
 const onSelectImage = vi.fn();
 const onRetryImages = vi.fn();
 const onResend = vi.fn();
@@ -63,9 +66,11 @@ describe("StudioThread", () => {
   });
 
   it("pending tiles spin per in-flight image; a delivered thumb selects on tap", () => {
-    const t = turn({ images: [{ id: "img-1", url: "/img/x" }] });
+    const t = turn({ images: [wireImage("img-1", "/img/x")] });
     thread([t], { t1: 1 });
     expect(screen.getAllByRole("status", { name: /generating image/i })).toHaveLength(1);
+    // The thread grid cell renders the tile tier.
+    expect(screen.getByRole("button", { name: /open image/i }).querySelector("img")).toHaveAttribute("src", "/img/x?tile=1");
     fireEvent.click(screen.getByRole("button", { name: /open image/i }));
     expect(onSelectImage).toHaveBeenCalledWith("img-1");
   });
@@ -132,7 +137,7 @@ describe("StudioThread", () => {
   it("the dashed low-balance aside renders exactly once, with no numbers", () => {
     const t = turn({
       assistant: { reply: "Done!", chips: [], decline: null, lowBalanceAside: true },
-      images: [{ id: "i", url: "/img/x" }],
+      images: [wireImage("i", "/img/x")],
       imagesRequested: 1,
     });
     thread([t]);
@@ -141,17 +146,17 @@ describe("StudioThread", () => {
   });
 
   it("a turn's reference renders inline in the user bubble", () => {
-    const t = turn({ reference: { id: "ref-1", url: "/img/ref" } });
+    const t = turn({ reference: wireImage("ref-1", "/img/ref") });
     thread([t]);
     const badge = screen.getByAltText(/reference image/i);
-    expect(badge).toHaveAttribute("src", "/img/ref");
+    expect(badge).toHaveAttribute("src", "/img/ref?tile=1");
   });
 
   it("↪ on a delivered thumb picks it as the reference (id + url)", () => {
-    const t = turn({ images: [{ id: "img-1", url: "/img/x" }] });
+    const t = turn({ images: [wireImage("img-1", "/img/x")] });
     thread([t]);
     fireEvent.click(screen.getByRole("button", { name: /more like this/i }));
-    expect(onReference).toHaveBeenCalledWith({ id: "img-1", url: "/img/x" });
+    expect(onReference).toHaveBeenCalledWith(wireImage("img-1", "/img/x"));
     expect(onSelectImage).not.toHaveBeenCalled();
   });
 
@@ -177,7 +182,7 @@ describe("StudioThread", () => {
   });
 
   it("a mid-loop balance failure says so and offers Top up + Retry", () => {
-    const t = turn({ images: [{ id: "i1", url: "/img/1" }], failures: [{ code: "insufficient_balance", at: 1 }] });
+    const t = turn({ images: [wireImage("i1", "/img/1")], failures: [{ code: "insufficient_balance", at: 1 }] });
     thread([t]);
     expect(screen.getByText(/balance ran out before/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /top up/i }));
@@ -191,10 +196,10 @@ describe("StudioThread", () => {
       status: "failed",
       assistant: null,
       failures: [{ code: "assistant_failed", at: 1 }],
-      reference: { id: "ref-1", url: "/img/ref" },
+      reference: wireImage("ref-1", "/img/ref"),
     });
     thread([t]);
     fireEvent.click(screen.getByRole("button", { name: /retry/i }));
-    expect(onResend).toHaveBeenCalledWith("make one", { id: "ref-1", url: "/img/ref" });
+    expect(onResend).toHaveBeenCalledWith("make one", wireImage("ref-1", "/img/ref"));
   });
 });

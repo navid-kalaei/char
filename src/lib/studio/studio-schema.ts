@@ -62,6 +62,17 @@ export const studioAssistantBlobSchema = z.object({
 });
 export type StudioAssistantBlob = z.infer<typeof studioAssistantBlobSchema>;
 
+/** One studio image on the wire: the humane ref + its three tiers
+ *  (`imageTierUrls`) — `url` (the master) for download and ↪ Reference,
+ *  `tileUrl` for the thread grid and chips, `viewUrl` for the canvas. */
+export const studioImageWireSchema = z.object({
+  id: z.string(),
+  url: z.string(),
+  tileUrl: z.string(),
+  viewUrl: z.string(),
+});
+export type StudioImageWire = z.infer<typeof studioImageWireSchema>;
+
 /** One turn as the client sees it. */
 export const studioTurnWireSchema = z.object({
   /** The turn's humane short ref (§10 A2) — what `/api/studio/turns/[ref]/images`
@@ -72,12 +83,12 @@ export const studioTurnWireSchema = z.object({
   status: z.enum(STUDIO_TURN_STATUSES),
   assistant: studioAssistantBlobSchema.nullable(),
   imagesRequested: z.number(),
-  images: z.array(z.object({ id: z.string(), url: z.string() })),
+  images: z.array(studioImageWireSchema),
   failures: z.array(studioTurnFailureSchema),
   /** ↪ Reference (img2img): the user-picked init image, id + url ONLY — both
    *  already client-known. Resolved like `images` (a deleted reference silently
    *  drops to null). Defaulted so pre-slice-3 payloads/fixtures keep parsing. */
-  reference: z.object({ id: z.string(), url: z.string() }).nullable().default(null),
+  reference: studioImageWireSchema.nullable().default(null),
   /** The SERVER is still producing this turn's images — the queue runner owns
    *  the row (lease), or a durable render task is live (audit ST-F2/F5). The
    *  client polls, shows spinner tiles, and must NOT offer Retry. */
@@ -131,7 +142,7 @@ export const StudioTurnResponseSchema = z.object({
 export const StudioTurnImageResponseSchema = z.union([
   z.object({ pending: z.literal(true), taskId: z.string() }),
   z.object({
-    image: z.object({ id: z.string(), url: z.string() }),
+    image: studioImageWireSchema,
     imageCount: z.number(),
   }),
 ]);

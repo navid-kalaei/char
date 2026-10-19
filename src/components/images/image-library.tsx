@@ -308,7 +308,7 @@ export function ImageViewer({
       <div className="flex flex-col gap-3">
         {/* eslint-disable-next-line @next/next/no-img-element -- authorizing route. */}
         <img
-          src={image.url}
+          src={image.viewUrl}
           alt="Generated image"
           className="mx-auto block max-h-[60vh] w-auto max-w-full rounded-xl border"
         />
@@ -383,7 +383,7 @@ export function ImageViewer({
             ) : (
               <PublishImageButton
                 imageId={image.id}
-                url={image.url}
+                url={image.viewUrl}
                 characterName={characterName}
                 explicit={image.explicit}
                 characterPublic={publish.characterPublic}

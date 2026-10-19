@@ -13,7 +13,7 @@ import { studioUrl } from "@/lib/app-urls";
 import { apiSend } from "@/lib/api-client";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { PillMenu } from "@/components/studio/pill-menu";
-import { imagePath } from "@/lib/images/urls";
+import { imageTilePath } from "@/lib/images/urls";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
@@ -153,7 +153,7 @@ export function SessionPill({
                         {s.thumbHash ? (
                           // eslint-disable-next-line @next/next/no-img-element -- authorizing route
                           <img
-                            src={imagePath(s.thumbHash)}
+                            src={imageTilePath(s.thumbHash)}
                             alt=""
                             className="h-9 w-7 flex-none rounded-md border object-cover"
                           />

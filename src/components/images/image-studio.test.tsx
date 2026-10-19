@@ -86,7 +86,13 @@ const SUBJECT: StudioSubject = {
   tags: "fantasy",
 };
 
-const IMAGE = { id: "img-1", hash: "a".repeat(64), url: `/img/${"a".repeat(64)}` };
+const IMAGE = {
+  id: "img-1",
+  hash: "a".repeat(64),
+  url: `/img/${"a".repeat(64)}`,
+  tileUrl: `/img/${"a".repeat(64)}?tile=1`,
+  viewUrl: `/img/${"a".repeat(64)}?view=1`,
+};
 
 function setup(over: Partial<React.ComponentProps<typeof ImageStudio>> = {}) {
   return render(
@@ -293,6 +299,10 @@ describe("ImageStudio — the result", () => {
     generate();
     fireEvent.click(await screen.findByRole("button", { name: /use as avatar/i }));
     await waitFor(() => expect(onUse).toHaveBeenCalledWith(expect.objectContaining({ id: IMAGE.id })));
+    // The result is an open view: the 1200 px WebP tier, never the master.
+    for (const img of screen.getAllByAltText("Generated image")) {
+      expect(img).toHaveAttribute("src", IMAGE.viewUrl);
+    }
     expect(screen.queryByRole("button", { name: /generate another/i })).not.toBeInTheDocument();
   });
 

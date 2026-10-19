@@ -165,7 +165,7 @@ interface Batch {
   prompt: string;
   /** What the card renders — a live delivery or a stored gallery row, both
    *  reduced to the two fields a tile needs. */
-  images: Pick<GenerateImageResponse, "id" | "url">[];
+  images: Pick<GenerateImageResponse, "id" | "url" | "tileUrl" | "viewUrl">[];
   /**
    * How many of this press's generations are never arriving, and why. The
    * card owns this because the BAR does not: `notice` renders inside
@@ -512,7 +512,7 @@ export function useChatImageMode({
       storedByKey.set(key, b);
       stored.push(b);
     }
-    b.images.push({ id: img.id, url: img.url });
+    b.images.push({ id: img.id, url: img.url, tileUrl: img.tileUrl, viewUrl: img.viewUrl });
   }
   // A stored card's "Another" delivers into a key no live card owns — fine:
   // the delivery refetches the gallery, and the new row joins this card.
@@ -892,7 +892,7 @@ function ImageResultCard({
           >
             {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash>
                 is an authorizing route, not an optimizable static asset. */}
-            <img src={img.url} alt="" loading="lazy" className="h-full w-full object-cover" />
+            <img src={img.tileUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
           </button>
         ))}
         {Array.from({ length: pending }, (_, i) => (
@@ -933,7 +933,7 @@ function ImageResultCard({
 
       {viewing ? (
         <ImageLightbox
-          src={viewing.url}
+          src={viewing.viewUrl}
           alt={`Generated image of ${characterName}`}
           open
           onClose={() => setViewIdx(null)}
@@ -941,7 +941,7 @@ function ImageResultCard({
             batch.images.length > 1 && viewIdx !== null
               ? {
                   index: viewIdx,
-                  urls: batch.images.map((img) => img.url),
+                  urls: batch.images.map((img) => img.viewUrl),
                   onSelect: setViewIdx,
                 }
               : undefined

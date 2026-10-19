@@ -151,7 +151,7 @@ export function StudioComposer({
             <span className="inline-flex items-center gap-1.5 rounded-full border border-remix/40 bg-remix/10 py-0.5 pl-0.5 pr-1 text-xs font-medium text-remix">
               {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is an authorizing route */}
               <img
-                src={reference.url}
+                src={reference.tileUrl}
                 alt=""
                 className="h-6 w-6 rounded-full object-cover"
               />

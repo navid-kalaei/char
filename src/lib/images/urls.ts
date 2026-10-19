@@ -51,6 +51,12 @@ export function imageViewPath(hash: string): string {
   return withParam(imagePath(hash), IMAGE_VIEW_PARAM, "1");
 }
 
+/** One generated image's three tiers — what a wire shape carries so a client
+ *  never builds a tier URL itself (`test:community-urls`). */
+export function imageTierUrls(hash: string): { url: string; tileUrl: string; viewUrl: string } {
+  return { url: imagePath(hash), tileUrl: imageTilePath(hash), viewUrl: imageViewPath(hash) };
+}
+
 /** The derivatives' absolute URLs — the edge caches by full URL, so a purge
  *  names every tier (`purge.ts`). */
 export function imageTileUrl(hash: string): string {
