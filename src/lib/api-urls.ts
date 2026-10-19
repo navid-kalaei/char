@@ -26,8 +26,8 @@
  * is a change to the resolvers behind these paths, not to the paths themselves.
  */
 
-// Both client-safe: `url-params` is pure, and a type import is fully erased.
-import type { AvatarSize } from "@/lib/images/blobs";
+// Both client-safe: `url-params` and `avatar-sizes` are pure modules.
+import type { AvatarSize } from "@/lib/images/avatar-sizes";
 import { withParam } from "@/lib/url-params";
 
 // ── billing / usage / promo / tokens ─────────────────────────────────────────
@@ -131,9 +131,20 @@ export function publicAvatarApi(cardId: string, size?: AvatarSize): string {
  *  derivative (image-derivatives-webp-2026-10-18.md §3.2); absent = the master. */
 export const AVATAR_SIZE_PARAM = "s";
 
-/** A sized variant of an avatar URL a consumer already holds — `Character.
- *  avatarPath` stays the master URL, so a peek row or a card derives its tier
- *  from it here rather than rebuilding the path from a cardId it may not have. */
+/** A sized variant of an avatar URL a consumer already holds.
+ *
+ *  THE tier convention (image-derivatives-prompts-2026-10-18.md Prompt 4): every
+ *  wire shape — `Character.avatarPath`, `ChatRow.characterAvatar`, the Discover /
+ *  library / studio-picker rows, `imageUrl` on an inbox or favorites row —
+ *  carries the MASTER URL, and the component that renders the box applies the
+ *  tier (`avatarSized(path, AVATAR_PEEK_WIDTH)` for a 16–80 css px peek,
+ *  `AVATAR_TILE_WIDTH` for a card/tile ≤ ~300 css px; an open view, a hero,
+ *  the editor preview, downloads, email, OG and the publish screen stay on the
+ *  bare master). The server never ships a sized field, so a shape is never
+ *  wrong for the second box it ends up in, and a component that feeds one URL
+ *  to a thumb AND a lightbox takes two props (`CharacterPortrait.lightboxSrc`).
+ *  A builder with a `size` argument (`characterAvatarUrl`, `publicAvatarApi`)
+ *  is the same rule for a render site that builds the URL from a cardId. */
 export function avatarSized(path: string, size: AvatarSize): string {
   return withParam(path, AVATAR_SIZE_PARAM, String(size));
 }
