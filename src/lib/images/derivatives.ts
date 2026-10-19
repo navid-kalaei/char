@@ -18,7 +18,8 @@ import { reportError } from "@/lib/report-error";
  *
  *  - tile (`tileKey`, 400 px wide, ~40 KB) — what every tile-sized consumer
  *    (My images grid, picker grids, the /i masonry) fetches via `?tile=1`;
- *  - view (`viewKey`, 1200 px long edge, ~300 KB) — what open views (the
+ *  - view (`viewKey`, 1200 px long edge, 55–109 KB measured for a 1248×1824
+ *    master) — what open views (the
  *    lightbox, /i, the private viewer, the chat gallery, the studio canvas)
  *    fetch via `?view=1` instead of the ~6 MB master.
  *

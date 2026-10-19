@@ -397,7 +397,7 @@ export const GeneratedImageViewSchema = z.object({
   /** `/img/<hash>?tile=1` — the ~40 KB WebP for tile-sized renders (grids,
    *  pickers). Same builder module. */
   tileUrl: z.string(),
-  /** `/img/<hash>?view=1` — the ~300 KB 1200 px WebP for open views (the
+  /** `/img/<hash>?view=1` — the ~100 KB 1200 px WebP for open views (the
    *  lightbox, the viewer). Downloads keep `url`, the PNG master. Same builder. */
   viewUrl: z.string(),
   modelId: z.string(),

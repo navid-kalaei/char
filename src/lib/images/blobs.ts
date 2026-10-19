@@ -84,7 +84,8 @@ function clientFor(cfg: R2Config): S3Client {
  *  keep an image's objects adjacent.
  *  - tile: the ~40 KB 400 px WebP (`lib/images/derivatives.ts` writes it,
  *    `/img/[hash]?tile=1` reads it); shares the PNG's lifecycle.
- *  - view: the ~300 KB 1200 px WebP for open views (same module writes it,
+ *  - view: the 1200 px-long-edge WebP for open views — 55–109 KB measured
+ *    for a 1248×1824 master, ≈ 1–2 % of its PNG (same module writes it,
  *    `/img/[hash]?view=1` reads it); shares the PNG's lifecycle.
  *  - avatar: a character avatar's master copy, keyed by its SOURCE hash
  *    (= `character_card.avatar_hash`); never deleted by lib/images. */
