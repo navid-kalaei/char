@@ -28,7 +28,7 @@ NOT in this file.
 | 3 | Dual-read store + verified backfill (states 1–2) | Fable 5.1 | high | `/feature` | ✅ 2026-10-18 |
 | 4 | Prune, guarded drop, retire the fallback, docs (states 3–4) | Fable 5.1 | high | `/feature` | ✅ 2026-10-18 |
 | 5 | Final review against the design | Fable 5.1 | high | `/code-review high` | ✅ 2026-10-18 |
-| 6 | Final test + verification of everything | Opus 5.5 | high | `/qa-only` (browser/API half) | ☐ |
+| 6 | Final test + verification of everything | Opus 5.5 | high | `/qa-only` (browser/API half) | ✅ 2026-10-18 verified — 6 leftovers |
 
 Model ids: Fable 5.1 = `claude-fable-5-1`, Opus 5.5 = `claude-opus-5-5`,
 Sonnet 5.5 = `claude-sonnet-5-5`. Set the model with `/model` before pasting
@@ -1107,7 +1107,116 @@ test:migration-checksums 107/107, `drizzle-kit check`. Not run: `test:visual`,
 `test:e2e:smoke`, any browser pass (Prompt 6's).
 
 ### Prompt 6
-_(not run yet)_
+Done 2026-10-18 (Opus 5.5). Verification only: nothing on the dev machine was
+deleted except this session's own probe image (below); everything destructive
+ran on scratch DBs `char_avr6_scratch` / `char_avr6_studio` and a scratchpad
+`CHAR_BLOB_DIR`, all removed after. The owner chose to continue past Prompt 4's
+"prod rollout blocked" note (a prod deploy blocker, not a dev failure) — **it is
+still open: prod has no `CHAR_R2_*`, and R2 is in no backup.**
+
+**Nothing lost (Part 2, read-only against `data/blobs`).** Ledger: baseline
+**3 494 rows / 3 494 matched / 0 missing / 0 wrong-size**
+(`blobSize(avatarKey(hash))` = baseline length). Cards: 6 559 distinct hex
+`avatar_hash`, 3 447 with a blob, 3 112 without — **0 of them in the baseline,
+0 reachable** (no lineage, history, pointer, chat, published version or usage
+event; 3 988 orphan card rows, Prompt 3's residue plus later suite runs) — plus
+one `deadbeef` hash (leftover 4). `character_card` with an avatar: 9 549 →
+9 613; not an exact "baseline + created" sum because DB suites create and wipe
+their own cards on dev between measurements (72 of today's are the owner's
+`admin@char.chat` casts, 4 are this session's probes). DB: `to_regclass` NULL,
+`pg_database_size` **271 754 943 B (259 MB)** (Prompt 3 baseline 13 604 898 495 B,
+Prompt 5 270 902 975 B), `persona.avatar_blob` 1 → 2 (this session's persona,
+5.8), `published_persona_version.avatar_blob` 1.
+
+**Gate (Part 1).** `ci:local` stops at its first failure, so the rest was run
+past failures on the same throwaway pgvector container: actionlint,
+drizzle-kit check, typecheck, lint, route-guard ✓; **catalog template ✗**
+(live OpenRouter host drift on char-flash/prime/rp/screen), **NEXT_PUBLIC
+wiring ✗** (`NEXT_PUBLIC_DISCORD_CLICK_COOLDOWN_DAYS`, dropped from the example
+by `ed0f7bd88` 2026-10-15), **vitest 2069/1** (`env-contract`
+`DISCORD_BOT_TOKEN`, Prompt 1's), evals ✓; DB phase 55/56 suites ✓ —
+**`test:langfuse` ✗** (untraced `images/generate.ts` + `providers/dispatch.ts`
+call sites, identical at `e14f2541`, plus local Langfuse trace writes);
+`test:admin-chat-list` 43/5 on the first pass, 48/0 on the rerun (flaky).
+None is in the Session 1 range. Booted, one at a time on dev: `test:images`
+354/0, `test:creator-build` 331/0, `test:2fa` 47/0, `test:route-guard` 194/0,
+`test:db-residue` clean; `test:studio` 211/4 on dev (the verification server's
+queue sweeper leasing its turns — the documented collision) and **215/0 three
+runs out of three** on its own scratch DB. `check:env .env.production.example`
+22 ok · 10 warnings · 9 errors (blank template secrets), identical to
+`e14f2541`'s example with the same variable set.
+
+**Migration path (Part 3, scratch DB + scratch blob dir).** Worktree at
+`1939ab459` (= `d890813d4^1`), `db:setup` → 106 migrations; three bytea-only
+rows served via `getAvatar`/`fetchAvatar` (sha match, no blob); `--copy` 3 →
+second `--copy` 0 → `--verify` 3/3 → flagless `--prune` refused (exit 1) →
+`--prune --i-have-a-backup` pruned 3 / kept 0 → count 0, all three still
+served from the scratch blob dir. HEAD `db:migrate` applied `0106` (table
+NULL, 107 migrations). Down file → insert one row → up file RAISES (exit 3,
+table + row kept), the Prompt 4 text verbatim.
+
+**Store (Part 4, own server :3062).** 10 oldest + 5 newest lineages:
+15/15 `/api/avatars` 200, `image/png`, sha256 = `avatar_hash`,
+`private, max-age=31536000, immutable`, `Vary` incl. `Cookie`, Content-Length =
+body. All 15 live published version cards: `/api/public-avatars` logged-out
+200, `public, max-age=86400`, sha match. Logged-out `/api/avatars` 401. 0 404s.
+
+**Browser (Part 5; repo Playwright, QA account / admin / logged-out).**
+1 pass — library 48/48, the five Prompt 3 editors 2/2, chats `66h6hens5uc5`,
+`9w9cgwyybam7`, `k8u8tjrpe38j/prs9iv3eiu35` scrolled to the top 3/3, 3/3, 36/36,
+guest Discover 15/15, 0 console errors, at 1280 and 390 px touch (the oldest
+characters are the owner's, so they were covered logged-out on Discover and by
+Part 4). 2 pass — `bh5eyy4tj4tc` "P6 Upload Probe" created with an upload
+(blob 884 384 B, sha = key); edit without upload → v2 card keeps `226e01ca…`.
+3 pass — real Venice generation `kt3y6iij7s5k` ($0.03) → "Use as avatar" → v3
+card `31e3803e…`, `avatar_hash` = generation hash, `.avatar` byte-identical
+to the master; that image deleted from the studio → master + tile purged,
+`.avatar` kept, route 200 same sha (§1.3). 4 pass — with the source gone the
+gate refused (leftover 2); "Create a portrait" (second $0.03 render
+`dsx6ku3krg82`) → published `/c/xkck9vuxegdv`; upload-only `mkwihn4qwd27` →
+client gate inline, server **422 `avatar_not_generated`**. 5 pass — logged-out
+Discover first load 16 × `public, max-age=86400`; **reload: 16/16 from browser
+cache, 0 network requests, 0 server hits** (desktop + 390 px) — design §5.1's
+last "done when". 6 pass — admin `DELETE` → public avatar 404, `/c/` 404, owner
+route still 200; plain user on the admin route 403. 7 pass — scratch server: a
+card whose object was removed renders the initials fallback, page intact, a
+bare `404 not found` with no stack, one `avatars.serve` event (with `cardId`)
+per failing request, all in ONE GlitchTip issue (#953); dev: non-image → 415,
+11.7 MB PNG → 413, both inline, nothing stored; card PNG import
+`d7paiw2c4g3n` → `<hash>.avatar`, renders. 8 pass — persona `k6hb5ji5uxau` with
+an uploaded avatar renders. Admin state: Discover 15/15. Screenshots were
+scratchpad-only.
+
+**Visual (Part 6).** The full `test:visual` was stopped at the owner's request
+(slow; baselines stale vs main since Prompt 3). Narrow crawl of the avatar
+pages — discover, `/c/` character, characters, five editors, chat-latest ×
+phone + desktop — 24/24 passed. The owner checks the rest by hand. The aborted
+full run wrote 4 untracked baseline PNGs; they were deleted, nothing accepted.
+
+**Fixed here:** three stale "avatars are Postgres bytea" claims the earlier
+greps missed — `src/db/schema/images.ts:25`, `scripts/e2e-smoke.mjs:235`,
+`scripts/restore.sh:3`.
+
+**Leftovers:**
+1. `src/components/images/avatar-generation-modal.tsx:379` passes
+   `roster?.models ?? []`, so while the roster loads the modal says "Image
+   generation isn’t available on this instance yet" (rule 13). Seen once on a
+   cold compile; not replayed warm. Pre-existing.
+2. Owner decision: deleting the generated image that a character's avatar was
+   copied from makes the character unpublishable (no `generated_image` row →
+   §10.2 fails), and the gate then labels the avatar "UPLOADED". Repro:
+   pick a generation as avatar, delete it in the studio, ⋯ → Publish….
+   Pre-existing (same logic in the bytea era).
+3. `ci:local` is red for non-avatar reasons (catalog template, NEXT_PUBLIC
+   wiring, env-contract, `test:langfuse`) and `scripts/ci-local.mjs` is
+   fail-fast, so the first failure hides every later phase.
+4. `scripts/studio-tests.ts:1965` leaves a `character_card` with
+   `avatar_hash = 'deadbeef'` in the dev DB.
+5. Full `test:visual` not run (above); re-baselining is its own task.
+6. Dev QA account (`nav-qa-step2`) now holds this session's probes: "P6 Upload
+   Probe" (published then admin-archived; image-generation opt-in ticked by
+   the script), "P6 Upload Only", "P6 Card Import", "P6 Persona" (the app made
+   it the ACTIVE persona). Two Venice renders ≈ $0.06 from its wallet.
 
 ---
 
