@@ -64,9 +64,10 @@ export interface AvatarGenerationModalProps {
   reason?: string;
   /**
    * The character's CURRENT portrait, for the why-card: `uploaded` is the
-   * §10.2 GATE variant — the portrait is an upload or an import, so it can't
-   * go public — and renders what the rule is and what it protects with that
-   * portrait beside it.
+   * §10.2 GATE variant — the portrait's provenance can't be proven (an upload,
+   * an import, OR a copy of a generation since deleted from the library, whose
+   * row the gate needed), so it can't go public — and renders what the rule
+   * is and what it protects with that portrait beside it.
    */
   portrait?: { url: string; uploaded: boolean };
   /**
@@ -265,18 +266,20 @@ export function AvatarGenerationModal({
                 className="h-[60px] w-11 rounded-md border border-border object-cover"
               />
               <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 rounded border border-border bg-background px-1 font-mono text-[9px] uppercase tracking-wide text-muted-foreground">
-                uploaded
+                unverified
               </span>
             </span>
             <div className="min-w-0 flex-1 space-y-1">
               <p className="text-[12.5px] font-semibold leading-snug">
-                {subject.name}’s portrait was uploaded, so it can’t go public yet.
+                Char can’t confirm {subject.name}’s portrait was made here, so it can’t go public
+                yet.
               </p>
               <p className="text-[11px] leading-relaxed text-muted-foreground">
                 Char only publishes art made here. That keeps other people’s photos and other
                 artists’ work off public pages, and every image made here is checked before
-                anyone sees it. Pick one of {subject.name}’s generated images, or create one
-                from the card.
+                anyone sees it. An uploaded or imported portrait can’t be confirmed, and neither
+                can one whose original image was deleted from your library. Pick one of{" "}
+                {subject.name}’s generated images, or create one from the card.
               </p>
             </div>
           </div>
@@ -378,6 +381,7 @@ export function AvatarGenerationModal({
             subject={subject}
             models={roster?.models ?? []}
             rosterError={rosterError != null}
+            rosterLoading={roster === undefined && rosterError == null}
             initialPrompt={initialPrompt}
             onGenerated={() => void refreshList()}
             // In-modal result: ONE action, which applies and returns.

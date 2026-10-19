@@ -334,7 +334,7 @@ export async function publishCharacter(
         ok: false,
         code: "avatar_not_generated",
         message:
-          "Public avatars must be generated on Char — uploaded or imported images can't be published. Generate one for this character first.",
+          "Public avatars must be generated on Char — an uploaded or imported image, or one whose original was deleted from your library, can't be published. Generate one for this character first.",
       };
     }
   }
