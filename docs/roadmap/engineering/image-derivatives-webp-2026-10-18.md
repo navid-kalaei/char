@@ -724,20 +724,41 @@ blocked on it regardless.
   every peek-row avatar **< 20 KB**, measured in the browser against a
   verification server on real dev data, with the PNG fallback proven on a
   removed derivative.
+  **Measured 2026-10-19 (Prompt 6, post-backfill):** open view 134 300 B
+  (`image/webp`, 821×1200); the 71-message room's reply avatar 3 350–9 370 B
+  (one `?s=160` request for 34 `<img>`); Discover tiles max 46 854 B; fallbacks
+  proven on a scratch server (removed `.view` → PNG `max-age=3600`, removed
+  `.avatar160` → PNG `max-age=3600`, 0 reports).
 - Every pre-existing image and avatar renders exactly as before whether or
   not the backfill has run (zero 404s on the Session 1 characters and chats:
   refs `828yyvxpqt6z`, `mwts8xezcvaw`, `5zkwnvvfzswy`, `xj72y9p8xpw3`,
   `a8v2438n4zty`; chats `66h6hens5uc5`, `9w9cgwyybam7`).
+  **Measured:** 0 404s and 0 console errors on all five editors, both chats
+  (scrolled to top, gallery open), `/characters`, Discover and both `/c/` pages,
+  at 1280 and 390 px coarse, before and after the backfill; 6 990 masters
+  re-hash to their keys (0 mismatches).
 - `putAvatar`'s returned hash and the master bytes are byte-identical to
   today's for upload, import and crossover; `avatarIsGenerated` and
   `isExplicitGeneratedHash` behave identically (suite-proven).
+  **Measured:** upload → `avatar_hash` = sha256(`.avatar`); crossover →
+  `avatar_hash` = the generation hash; `test:character-store` 103/0.
 - The byte deleter removes PNG + tile + view and no avatar object; the edge
   purge names three URLs per hash.
+  **Measured:** studio delete → master + tile + view gone, all three avatar
+  objects intact and serving; `test:images` 401/0.
 - No surface listed in §3.3 fetches a master it does not display at open
   size; downloads, OG and the publish screen still read the master.
+  **Measured:** studio and `/i` downloads are the PNG master (sha256 == hash,
+  named by `imageDownloadName`); the email `<img src>` is the bare public URL.
 - `typecheck`, `lint`, `test:guards`, `test:images` (alone),
   `test:character-store`, `test:route-guard`, `test:db-residue` green;
   `test:visual` diffs on image pixels accepted deliberately, none on layout.
+  **Measured:** all green on 2026-10-19 with no dev server sharing the DB
+  (`test:studio` 215/0 on a scratch DB); the narrow visual gate shows only
+  Prompt 5's pre-existing stale-baseline failures (0 new) and the open-view
+  surfaces pass. Logged-out Discover cold load: 5.26 MB page, 3.67 MB avatars
+  of which 3.32 MB is the spotlight master (14 tiles = 347 KB) — vs the §0
+  30.9 MB; `data/blobs` +313 MB after the backfill.
 
 ---
 
@@ -763,14 +784,14 @@ Its six prompts map onto the steps below as 1 = A+B, 2 = C, 3 = D, 4 = E,
 
 ### 11.1 Suggested cut (each step leaves `main` green and every surface working)
 
-- [ ] **A. Store + encoders.** `viewKey`, `VIEW_*`, `avatarKey(hash, width)`,
+- [x] **A. Store + encoders.** `viewKey`, `VIEW_*`, `avatarKey(hash, width)`,
       the regex, `imageObjectKeys(hash)`; the encoders in the one derivative
       module; vitest for encoders and key builders. No caller yet.
-- [ ] **B. Generated-image view.** `putView` in delivery; `?view=1` in
+- [x] **B. Generated-image view.** `putView` in delivery; `?view=1` in
       `/img/[hash]`; `imageViewPath/Url`; `viewUrl` on `GeneratedImageView`
       and its three builders; deleter + purge grow (pitfall 3);
       `test:images` additions (view block, purge = 3, deleter guard).
-- [ ] **C. Open views switch** to `viewUrl`; the seven master-fetching thumbs
+- [x] **C. Open views switch** to `viewUrl`; the seven master-fetching thumbs
       switch to `tileUrl` (§3.3 second table); the `lightbox-menu` download
       gets its filename. Browser pass on each surface.
 - [x] **D. Avatar derivatives.** `putAvatar` writes `.avatar160`/`.avatar400`;
@@ -780,9 +801,9 @@ Its six prompts map onto the steps below as 1 = A+B, 2 = C, 3 = D, 4 = E,
 - [x] **E. Avatar surfaces switch** per the §3.3 tier lists, splitting any
       single-`src` component first (pitfall 2). Browser pass incl. a chat
       room, Discover, `/characters`, the studio.
-- [ ] **F. Cloudflare check + docs** (pitfall 8; §8). Visual gate with
+- [x] **F. Cloudflare check + docs** (pitfall 8; §8). Visual gate with
       deliberate acceptance.
-- [ ] **G. Optional backfill script**, run on dev, numbers recorded.
+- [x] **G. Optional backfill script**, run on dev, numbers recorded.
 
 A and B+C can be one session; D+E another; F closes. Cutting it finer than
 that buys nothing — every step above is independently deployable.
@@ -828,7 +849,7 @@ that buys nothing — every step above is independently deployable.
 | D — avatar derivatives + routes | ✅ 2026-10-18 (Prompt 3) |
 | E — avatar surfaces | ✅ 2026-10-19 (Prompt 4) |
 | F — Cloudflare check + docs + visual | ✅ 2026-10-18 (Prompt 5) |
-| G — backfill (optional) | ☐ |
+| G — backfill (optional) | ✅ 2026-10-19 (Prompt 6) |
 
 ### 11.4 Leftovers
 
@@ -893,6 +914,24 @@ fixes (the three builders spread `imageTierUrls`, the character sheet's two
 avatar requests became one, the chat image-mode Download got its filename);
 six pre-existing `scripts/` files still import `sharp` directly (🟡, outside
 the range); the pre-backfill double-GET on `?s=` stays by §2 (2) until step G.
+
+### Step G (Prompt 6, 2026-10-19)
+
+See `image-derivatives-prompts-2026-10-18.md` §Leftovers › Prompt 6 for the
+full record (the per-part tables). Headlines: `scripts/image-derivatives-backfill.ts`
+(`npm run images:derivatives:backfill -- --write`) ran on dev — avatars 3 324
+written / 61 skipped / 0 missing masters / 1 failed (a 2-byte suite-fixture master
+sharp cannot decode), images 3 538 / 66 / 0 / 0 (incl. 174 missing tiles), 95 s +
+127 s, a second `--write` writes 0; `data/blobs` **+313 MB** (not +1.2 GB — a view
+is 50–135 KB); **every one of the 6 990 masters re-hashes to its key (0
+mismatches)**, 0 masters appeared, moved or vanished. Logged-out Discover cold:
+14 tiles = 347 KB + the 3.3 MB spotlight master (§4.4 (2), still the owner's
+call); reload → 0 image requests; one open view 134 KB; a 71-message room's 34
+reply avatars → ONE 160 px request; zero 404s on the Session 1 refs; every error
+path reports exactly once per request. Dev suites all green when no dev server
+shares the DB (a running `next dev`'s worker steals `test:images`/`test:studio`
+jobs — the one new 🟡). Staging/prod: run the backfill in the app container after
+the deploy; prod still blocked on `CHAR_R2_*`.
 
 ---
 
