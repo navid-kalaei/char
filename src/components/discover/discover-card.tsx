@@ -38,7 +38,7 @@ import { RemixGlyph, type RemixBadgeSource } from "@/components/community/remix-
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { ScrollRow } from "@/components/ui/scroll-row";
 import { avatarSized } from "@/lib/api-urls";
-import { AVATAR_TILE_WIDTH } from "@/lib/images/avatar-sizes";
+import { AVATAR_TILE_WIDTH, AVATAR_VIEW_WIDTH } from "@/lib/images/avatar-sizes";
 import { useDiscoverFilter } from "./discover-filter-context";
 
 /** Dots cap at four; past that the count carries the rest (3a's pill). */
@@ -122,9 +122,9 @@ export function DiscoverCard({
   // One list, so "no gallery yet" is simply a one-frame carousel with no pill.
   // Every frame is a TILE — the card only cycles, it never opens a viewer (the
   // /c/ page it links to owns the open view). The 2×2 spotlight outgrows the
-  // 400 px band, so it takes the view / the avatar master (§3.3 "ambiguous →
-  // larger"; an avatar has no view tier).
-  const portrait = spotlight ? avatarPath : avatarSized(avatarPath, AVATAR_TILE_WIDTH);
+  // 400 px band, so it takes the VIEW tier — the image view for gallery frames,
+  // the 1200 px avatar derivative for the portrait (§3.3 "ambiguous → larger").
+  const portrait = avatarSized(avatarPath, spotlight ? AVATAR_VIEW_WIDTH : AVATAR_TILE_WIDTH);
   const frames = React.useMemo(
     () => [portrait, ...gallery.images.map((i) => (spotlight ? i.viewUrl : i.tileUrl))],
     [portrait, gallery.images, spotlight],

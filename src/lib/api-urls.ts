@@ -127,7 +127,7 @@ export function publicAvatarApi(cardId: string, size?: AvatarSize): string {
   return sized(`/api/public-avatars/${encodeURIComponent(cardId)}`, size);
 }
 
-/** The ONE name of the avatar routes' size param: `?s=160|400` selects a WebP
+/** The ONE name of the avatar routes' size param: `?s=160|400|1200` selects a WebP
  *  derivative (image-derivatives-webp-2026-10-18.md §3.2); absent = the master. */
 export const AVATAR_SIZE_PARAM = "s";
 

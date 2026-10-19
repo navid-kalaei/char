@@ -8,6 +8,8 @@ import { FadeInImage, InitialsArt } from "@/components/fade-in-image";
 import { OverflowTile, PendingImageTile } from "@/components/images/image-states";
 import { IconButton } from "@/components/ui/icon-button";
 import { avatarObjectPosition } from "@/lib/characters/avatar-focal";
+import { avatarSized } from "@/lib/api-urls";
+import { AVATAR_VIEW_WIDTH } from "@/lib/images/avatar-sizes";
 
 /** How many tags the portrait shows — the sheet lists them all. */
 const PORTRAIT_TAG_LIMIT = 4;
@@ -54,7 +56,7 @@ export function PortraitPanel({
         className="group absolute inset-0 h-full w-full text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <FadeInImage
-          src={avatarPath}
+          src={avatarPath ? avatarSized(avatarPath, AVATAR_VIEW_WIDTH) : avatarPath}
           alt=""
           fetchPriority="high"
           fallback={<InitialsArt name={name} className="text-6xl" />}
@@ -280,7 +282,7 @@ export function MobileArtHeader({
       )}
     >
       <FadeInImage
-        src={avatarPath}
+        src={avatarPath ? avatarSized(avatarPath, AVATAR_VIEW_WIDTH) : avatarPath}
         alt=""
         fetchPriority="high"
         fallback={<InitialsArt name={name} className="text-5xl" />}

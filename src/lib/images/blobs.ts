@@ -119,6 +119,7 @@ export const AVATAR_CONTENT_TYPE = "image/png";
 export {
   AVATAR_PEEK_WIDTH,
   AVATAR_TILE_WIDTH,
+  AVATAR_VIEW_WIDTH,
   AVATAR_SIZES,
   AvatarSizeSchema,
   parseAvatarSize,

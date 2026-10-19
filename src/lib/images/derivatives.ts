@@ -24,7 +24,7 @@ import { reportError } from "@/lib/report-error";
  *    fetch via `?view=1` instead of the ~6 MB master.
  *
  * …and of a character avatar, written by `putAvatar` beside its PNG master
- * (§3.2): `<hash>.avatar160` / `.avatar400`, served by the avatar routes via
+ * (§3.2): `<hash>.avatar160` / `.avatar400` / `.avatar1200`, served by the avatar routes via
  * `?s=<width>` with the same master fallback.
  *
  * `/img/[hash]` serves both through the SAME authorization branches as the PNG
