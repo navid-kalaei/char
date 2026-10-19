@@ -31,6 +31,7 @@ import { Button } from "@/components/ui/button";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
 import { Modal } from "@/components/ui/modal";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
+import { imageDownloadName } from "@/lib/images/urls";
 import {
   ImageRosterResponseSchema,
   type GenerateImageResponse,
@@ -165,7 +166,7 @@ interface Batch {
   prompt: string;
   /** What the card renders — a live delivery or a stored gallery row, both
    *  reduced to the two fields a tile needs. */
-  images: Pick<GenerateImageResponse, "id" | "url" | "tileUrl" | "viewUrl">[];
+  images: Pick<GenerateImageResponse, "id" | "hash" | "url" | "tileUrl" | "viewUrl">[];
   /**
    * How many of this press's generations are never arriving, and why. The
    * card owns this because the BAR does not: `notice` renders inside
@@ -512,7 +513,7 @@ export function useChatImageMode({
       storedByKey.set(key, b);
       stored.push(b);
     }
-    b.images.push({ id: img.id, url: img.url, tileUrl: img.tileUrl, viewUrl: img.viewUrl });
+    b.images.push({ id: img.id, hash: img.hash, url: img.url, tileUrl: img.tileUrl, viewUrl: img.viewUrl });
   }
   // A stored card's "Another" delivers into a key no live card owns — fine:
   // the delivery refetches the gallery, and the new row joins this card.
@@ -949,7 +950,7 @@ function ImageResultCard({
           action={
             <a
               href={viewing.url}
-              download
+              download={imageDownloadName(characterName, viewing.hash)}
               className="inline-flex min-h-11 items-center gap-2 rounded-full border border-border/80 bg-background/85 px-4 text-xs font-medium text-foreground transition-colors hover:bg-background"
             >
               <Download className="size-3.5" aria-hidden />
