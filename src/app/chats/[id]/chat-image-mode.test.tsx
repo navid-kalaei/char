@@ -158,6 +158,7 @@ function galleryRow(n: number, over: Partial<GeneratedImageView> = {}): Generate
     createdAt: 1000 + n,
     anchor: { chatRef: CHAT_REF, afterIndex: THREAD.length - 1 },
     published: null,
+    avatarFor: [],
     ...over,
   };
 }

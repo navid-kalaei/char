@@ -11,7 +11,7 @@
 // (image-generator.md §5·11), their bytes are already purged, and they are not
 // part of the provenance registry.
 
-import { and, asc, count, desc, eq, exists, getTableColumns, inArray, ne, not, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, getTableColumns, inArray, isNull, ne, not, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db/index";
 import type { PgSelect } from "drizzle-orm/pg-core";
 import { generatedImage } from "@/db/schema/images";
@@ -273,6 +273,33 @@ async function toImageViews(
     : [];
   const shortByChat = new Map(chatRows.map((r) => [r.id, r.shortId]));
 
+  // Whose CURRENT portrait is a copy of each image (§10.3) — the delete confirms
+  // warn with these names, because deleting the row drops the §10.2 provenance
+  // the publish gate reads. Driven from the user's lineages (user index), the
+  // card by PK; live lineages only.
+  const hashes = [...new Set(rows.map((r) => r.hash))];
+  const avatarRows = hashes.length
+    ? await db
+        .select({
+          hash: characterCard.avatarHash,
+          name: sql<string | null>`${characterCard.card}->>'name'`,
+        })
+        .from(characterLineage)
+        .innerJoin(characterCard, eq(characterCard.cardId, characterLineage.currentCardId))
+        .where(
+          and(
+            eq(characterLineage.userId, userId),
+            isNull(characterLineage.deletedAt),
+            inArray(characterCard.avatarHash, hashes),
+          ),
+        )
+    : [];
+  const avatarForByHash = new Map<string, string[]>();
+  for (const a of avatarRows) {
+    if (!a.hash) continue;
+    avatarForByHash.set(a.hash, [...(avatarForByHash.get(a.hash) ?? []), a.name ?? "a character"]);
+  }
+
   return rows.map((r) => {
     const model = byId.get(r.modelId);
     const publication = published.get(r.id);
@@ -320,6 +347,7 @@ async function toImageViews(
             comments: commentsByTarget.get(publication.publicId) ?? 0,
           }
         : null,
+      avatarFor: avatarForByHash.get(r.hash) ?? [],
     };
   });
 }

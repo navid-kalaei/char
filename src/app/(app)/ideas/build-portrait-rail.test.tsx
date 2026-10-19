@@ -32,6 +32,7 @@ function image(n: number): GeneratedImageView {
     subjectName: "Sander Yeo",
     createdAt: n,
     published: null,
+    avatarFor: [],
     anchor: null,
   };
 }

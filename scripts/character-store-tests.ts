@@ -265,6 +265,21 @@ async function main() {
   check("crossover: isExplicitGeneratedHash false while the row is not explicit", !(await isExplicitGeneratedHash(hGen)));
   await pgPool.query(`UPDATE generated_image SET explicit = true WHERE short_id = $1`, [imgRef]);
   check("crossover: isExplicitGeneratedHash follows the row (explicit → true)", await isExplicitGeneratedHash(hGen));
+  // `avatarFor` — whose CURRENT portrait each listed image is (the delete
+  // confirms warn with it). Owner-scoped: user B's card carrying the SAME
+  // content-addressed hash must never leak B's character name into A's list.
+  const { listUserImages } = await import("../src/lib/images/library.ts");
+  const avatarForOf = async (userId: string) =>
+    (await listUserImages(userId, { kind: "all" })).find((v) => v.id === imgRef)?.avatarFor;
+  check("avatarFor: the owner's view names the character whose portrait it is", JSON.stringify(await avatarForOf(USER_A)) === '["Crossover"]');
+  const copycat = await characters.createCharacterCard(USER_B, { ...emptyCharacterCard(), name: "Copycat" }, gen);
+  check("avatarFor: (B's card really shares the hash)", (await characters.getCharacterById(USER_B, copycat.lineageId))?.avatarHash === hGen);
+  check("avatarFor: isolation — B's same-hash character never appears in A's view", JSON.stringify(await avatarForOf(USER_A)) === '["Crossover"]');
+  check("avatarFor: isolation — B's own list does not see A's image at all", (await avatarForOf(USER_B)) === undefined);
+  const twin = await characters.createCharacterCard(USER_A, { ...emptyCharacterCard(), name: "Twin" }, gen);
+  check("avatarFor: two live characters of the owner → both named", JSON.stringify((await avatarForOf(USER_A))?.slice().sort()) === '["Crossover","Twin"]');
+  await store.tombstoneLineage(USER_A, twin.lineageId, Date.now());
+  check("avatarFor: a deleted (tombstoned) character stops counting", JSON.stringify(await avatarForOf(USER_A)) === '["Crossover"]');
   // §1.3: deleting the generated image purges its master, never the avatar copy.
   check("§1.3: the owner deletes the generated image", await deleteUserImage(USER_A, imgRef));
   check("§1.3: …its master object is purged", (await blobSize(hGen)) === null);

@@ -13,6 +13,7 @@ import { ImageGridView } from "@/components/images/image-library";
 import { PublishImagesModal } from "@/components/community/publish-image";
 import { apiSend } from "@/lib/api-client";
 import { imageDownloadName } from "@/lib/images/urls";
+import { avatarDeleteWarning } from "@/components/images/avatar-delete-warning";
 import type { GeneratedImageView } from "@/lib/validators";
 import { imageApi } from "@/lib/api-urls";
 
@@ -154,11 +155,14 @@ export function StudioLibraryModal({
       <ConfirmDialog
         open={confirmDelete}
         title={picked.length === 1 ? "Delete this image?" : `Delete ${picked.length} images?`}
-        description={
+        description={[
           picked.some((i) => i.published)
             ? "This can't be undone — published ones also come down from the public gallery, permanently."
-            : "This can't be undone — they leave your library permanently."
-        }
+            : "This can't be undone — they leave your library permanently.",
+          avatarDeleteWarning(picked),
+        ]
+          .filter(Boolean)
+          .join(" ")}
         confirmLabel={picked.length === 1 ? "Delete" : `Delete ${picked.length}`}
         destructive
         busy={busy}

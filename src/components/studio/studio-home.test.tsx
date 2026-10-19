@@ -118,6 +118,7 @@ function image(id: string, subjectName: string | null = "Mirelle"): GeneratedIma
     subjectName,
     createdAt: 0,
     published: null,
+    avatarFor: [],
     anchor: null,
   };
 }
