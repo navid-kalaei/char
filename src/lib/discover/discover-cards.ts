@@ -22,6 +22,7 @@ import { applyTemplating } from "@/lib/prompts/templating";
 import { resolveUserName } from "@/lib/prompts/speaker-names";
 import { chatUrl } from "@/lib/app-urls";
 import type { Attribution } from "@/components/community/attribution-chip";
+import type { CardGallery } from "@/components/discover/discover-card";
 
 /** How much of the gallery feed one card build reads. The grid shows the
  *  live catalog, and every card wants a handful of shots — one capped feed
@@ -83,7 +84,7 @@ export async function buildDiscoverCards(
     listGalleryForCharacters(ids, "new", GALLERY_FEED_FOR_CARDS),
     getCharacterStoryCountMap(),
   ]);
-  const galleryByCharacter = new Map<string, { publicId: string; url: string }[]>();
+  const galleryByCharacter = new Map<string, CardGallery["images"]>();
   const galleryTotals = new Map<string, number>();
   for (const t of galleryTiles) {
     galleryTotals.set(t.characterPublicId, (galleryTotals.get(t.characterPublicId) ?? 0) + 1);
@@ -91,7 +92,7 @@ export async function buildDiscoverCards(
     // Only the first few travel to the client — the carousel cycles them; the
     // rest live on the /c/ page.
     if (bucket.length < CARD_GALLERY_WIRE_CAP) {
-      bucket.push({ publicId: t.publicId, url: t.url });
+      bucket.push({ publicId: t.publicId, tileUrl: t.tileUrl, viewUrl: t.viewUrl });
       galleryByCharacter.set(t.characterPublicId, bucket);
     }
   }

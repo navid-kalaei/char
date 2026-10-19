@@ -48,6 +48,7 @@ import {
   type StudioTurnWire,
 } from "@/lib/studio/studio-schema";
 import { nowMs } from "@/lib/now";
+import { imageTierUrls } from "@/lib/images/urls";
 import { emitJobEvent } from "@/lib/analytics/job-lifecycle";
 import { reportError } from "@/lib/report-error";
 
@@ -747,7 +748,7 @@ export async function generateStudioTurnImage(
   const imageCount = await appendTurnImage(userId, turn.id, turn.sessionId, result.id);
 
   // The wire carries the humane ref; `image_ids` above stored the internal id.
-  return { ok: true, image: { id: result.ref, url: result.url }, imageCount };
+  return { ok: true, image: { id: result.ref, ...imageTierUrls(result.hash) }, imageCount };
 }
 
 /** Append a delivered image to the turn under the session lock; returns the

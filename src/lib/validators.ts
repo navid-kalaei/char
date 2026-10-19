@@ -476,7 +476,11 @@ export const ImageListResponseSchema = z.object({
 export const GeneratedImageDeliveredSchema = z.object({
   id: z.string(),
   hash: z.string(),
+  /** The PNG master — downloads. The two tiers below are what renders
+   *  (`imageTierUrls`, `lib/images/urls.ts`). */
   url: z.string(),
+  tileUrl: z.string(),
+  viewUrl: z.string(),
   explicit: z.boolean(),
   verdict: z.enum(["allow", "flag"]),
 });

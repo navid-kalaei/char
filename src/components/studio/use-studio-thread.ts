@@ -20,6 +20,7 @@ import {
   StudioSessionDetailResponseSchema,
   StudioTurnImageResponseSchema,
   StudioTurnResponseSchema,
+  type StudioImageWire,
   type StudioSessionWire,
   type StudioTurnWire,
 } from "@/lib/studio/studio-schema";
@@ -35,7 +36,7 @@ const QUEUE_POLL_MS = 3_000;
 
 /** Poll a 202 render task (images/render-tasks.ts) until it resolves —
  *  delivered → the image pair, failed/expired/aborted → null. */
-async function awaitImageTask(taskId: string, signal: AbortSignal): Promise<{ id: string; url: string } | null> {
+async function awaitImageTask(taskId: string, signal: AbortSignal): Promise<StudioImageWire | null> {
   for (;;) {
     await new Promise<void>((res) => {
       const t = setTimeout(res, QUEUE_POLL_MS);
@@ -66,9 +67,9 @@ export function isStrandedTurn(t: StudioTurnWire, now: number): boolean {
 
 export type SendResult = { ok: true; queued: boolean } | { ok: false; message: string };
 
-/** ↪ Reference chip payload — the minimal client-known pair (id for the wire,
- *  url for the optimistic thumb). */
-export type StudioReference = { id: string; url: string };
+/** ↪ Reference chip payload — the wire image (id for the wire, `tileUrl` for
+ *  the optimistic thumb). */
+export type StudioReference = StudioImageWire;
 
 const DetailSchema = StudioSessionDetailResponseSchema;
 type Detail = z.infer<typeof DetailSchema>;
@@ -105,7 +106,7 @@ export function useStudioThread(args: {
   lineageRef: string;
   fallback: { session: StudioSessionWire; turns: StudioTurnWire[] };
   /** Fired per delivered image (canvas auto-follow). */
-  onImageDelivered?: (image: { id: string; url: string }) => void;
+  onImageDelivered?: (image: StudioImageWire) => void;
 }): StudioThread {
   const { sessionRef, lineageId, lineageRef } = args;
   const [sendingText, setSendingText] = useState<string | null>(null);
@@ -224,7 +225,7 @@ export function useStudioThread(args: {
 
   /** Append one delivered image to its turn in the cached detail (no refetch). */
   const attachImage = useCallback(
-    (turnId: string, image: { id: string; url: string }) => {
+    (turnId: string, image: StudioImageWire) => {
       patchDetail((cur) => ({
         ...cur,
         turns: cur.turns.map((t) => (t.id === turnId ? { ...t, images: [...t.images, image] } : t)),
