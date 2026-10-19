@@ -773,7 +773,7 @@ Its six prompts map onto the steps below as 1 = A+B, 2 = C, 3 = D, 4 = E,
 - [ ] **C. Open views switch** to `viewUrl`; the seven master-fetching thumbs
       switch to `tileUrl` (§3.3 second table); the `lightbox-menu` download
       gets its filename. Browser pass on each surface.
-- [ ] **D. Avatar derivatives.** `putAvatar` writes `.avatar160`/`.avatar400`;
+- [x] **D. Avatar derivatives.** `putAvatar` writes `.avatar160`/`.avatar400`;
       `fetchAvatar(cardId, size)` + both routes (content type per object, the
       bounded fallback header); `?s=` URL helpers; test-sweep globs (§4.6);
       `test:character-store` + route checks.
@@ -825,7 +825,7 @@ that buys nothing — every step above is independently deployable.
 | A — store + encoders | ✅ 2026-10-18 (Prompt 1) |
 | B — generated-image view | ✅ 2026-10-18 (Prompt 1) |
 | C — open views + master-fetching thumbs | ✅ 2026-10-18 (Prompt 2) |
-| D — avatar derivatives + routes | ☐ |
+| D — avatar derivatives + routes | ✅ 2026-10-18 (Prompt 3) |
 | E — avatar surfaces | ☐ |
 | F — Cloudflare check + docs + visual | ☐ |
 | G — backfill (optional) | ☐ |
@@ -853,6 +853,19 @@ five master-fetching surfaces beyond §3.3's table also switched (mobile
 gallery door, studio mobile viewer, `/c/` Gallery grid, sidebar "YOUR
 LATEST", cast Ready card); the two live published images on dev had no tile,
 so step G's backfill should cover tiles as well as views.
+
+### Step D (Prompt 3, 2026-10-18)
+
+See `image-derivatives-prompts-2026-10-18.md` §Leftovers › Prompt 3 for the
+full record. Headlines: a real creator avatar's derivatives are 5.3 KB (160)
+and 33.9 KB (400) against a 4.3 MB master; `fetchAvatar` / `fetchPublicAvatar`
+return an `AvatarStream` object (content type + `derived`) rather than a
+`Response`, and `og.ts` was the fourth reader that had to follow; the
+pre-backfill fallback on `/api/avatars?s=` is `private, max-age=3600`;
+`test:creator-build` timing unchanged (12.5 s); two suites with hand-rolled
+avatar deletes (`creator-build-tests`, `image-tests`' `/portrait` render) were
+leaving derivatives and now sweep all objects; `test:studio` still does not
+(§4.6 follow-up).
 
 ---
 

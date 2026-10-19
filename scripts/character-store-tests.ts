@@ -218,7 +218,7 @@ async function main() {
   check("idor: owner delete clears labels", (await store.listCardLabels(lineageA)).size === 0);
 
   // --- avatar blob store (avatars-to-r2 §5.1; moved from test:avatar:migrate) --
-  const { avatarKey, blobSize, deleteBlob, getBlob, putBlob } = await import("../src/lib/images/blobs.ts");
+  const { AVATAR_SIZES, avatarKey, blobSize, deleteBlob, getBlob, putBlob } = await import("../src/lib/images/blobs.ts");
   const regclass = await pgPool.query<{ t: string | null }>(`SELECT to_regclass('character_avatar')::text AS t`);
   check("blob store: the character_avatar bytea table is gone", regclass.rows[0]?.t === null);
   const bNew = Buffer.concat([Buffer.from("PNG-new-upload-"), randomBytes(16)]);
@@ -232,7 +232,38 @@ async function main() {
   );
   check("blob store: unknown hash → null (stream too)", (await store.getAvatarStream("0".repeat(64))) === null);
   check("blob store: a non-hash → null, never a path", (await store.getAvatar("../../etc/passwd")) === null);
+  // Failure path of the derivatives (image-derivatives-webp §3.2): bNew is not
+  // an image, so both encodes throw — reported, and the master still saved.
+  for (const w of AVATAR_SIZES) {
+    check(`derivatives: an unencodable master saves WITHOUT .avatar${w} (reported, never a failed save)`, (await blobSize(avatarKey(hNew, w))) === null);
+  }
+  check("derivatives: …and a size request falls back to the master, labelled PNG", (await store.getAvatarStream(hNew, 160))?.contentType === "image/png");
+  check("derivatives: …and says it is NOT the derivative", (await store.getAvatarStream(hNew, 160))?.derived === false);
   await deleteBlob(avatarKey(hNew));
+
+  // Happy path: a real PNG master gets both WebP derivatives at their widths; a
+  // master narrower than a size is NOT enlarged. The returned hash is still
+  // sha256(master) — the derivatives never touch the identity key (§4.1).
+  const isWebp = (b: Uint8Array) => Buffer.from(b.subarray(0, 4)).toString("ascii") === "RIFF" && Buffer.from(b.subarray(8, 12)).toString("ascii") === "WEBP";
+  const widthOf = async (b: Uint8Array) => (await sharp(b).metadata()).width;
+  const noisePng = async (w: number, h: number) =>
+    sharp(randomBytes(w * h * 3), { raw: { width: w, height: h, channels: 3 } }).png().toBuffer();
+  for (const [w, h] of [[832, 1216], [100, 140]] as const) {
+    const master = await noisePng(w, h);
+    const hM = await store.putAvatar(master);
+    check(`derivatives(${w}w): putAvatar still returns sha256(master)`, hM === createHash("sha256").update(master).digest("hex"));
+    check(`derivatives(${w}w): the .avatar master is the exact bytes`, Buffer.from((await getBlob(avatarKey(hM))) ?? []).equals(master));
+    for (const size of AVATAR_SIZES) {
+      const d = await getBlob(avatarKey(hM, size));
+      check(`derivatives(${w}w): .avatar${size} exists and is WebP (RIFF/WEBP)`, !!d && isWebp(d));
+      check(`derivatives(${w}w): .avatar${size} is ${Math.min(w, size)} px wide`, !!d && (await widthOf(d)) === Math.min(w, size));
+    }
+    const sized = await store.getAvatarStream(hM, 400);
+    check(`derivatives(${w}w): getAvatarStream(hash, 400) serves the WebP derivative`, sized?.contentType === "image/webp" && sized.derived === true);
+    const plain = await store.getAvatarStream(hM);
+    check(`derivatives(${w}w): getAvatarStream(hash) serves the PNG master`, plain?.contentType === "image/png" && plain.derived === false && plain.size === master.length);
+    for (const k of [avatarKey(hM), ...AVATAR_SIZES.map((s) => avatarKey(hM, s))]) await deleteBlob(k);
+  }
 
   // §10.3 crossover: the exact generation bytes are COPIED under
   // avatarKey(generation hash); provenance (§1.4) keys on that same hash.
@@ -280,12 +311,40 @@ async function main() {
   check("avatarFor: two live characters of the owner → both named", JSON.stringify((await avatarForOf(USER_A))?.slice().sort()) === '["Crossover","Twin"]');
   await store.tombstoneLineage(USER_A, twin.lineageId, Date.now());
   check("avatarFor: a deleted (tombstoned) character stops counting", JSON.stringify(await avatarForOf(USER_A)) === '["Crossover"]');
+  // The crossover wrote the derivatives too (putAvatar is the one door), and
+  // fetchAvatar serves the requested size — labelled by the object served.
+  const crossCard = (await characters.getCharacterById(USER_A, made.lineageId))?.cardId ?? "";
+  const derivedSizes = new Map<number, number | null>();
+  for (const s of AVATAR_SIZES) derivedSizes.set(s, await blobSize(avatarKey(hGen, s)));
+  check("crossover: both WebP derivatives exist beside the avatar copy", [...derivedSizes.values()].every((n) => n !== null && n > 0), JSON.stringify([...derivedSizes]));
+  const f160 = await characters.fetchAvatar(crossCard, 160);
+  check("fetchAvatar(cardId, 160) → image/webp, derived", f160?.contentType === "image/webp" && f160.derived === true && f160.size === derivedSizes.get(160));
+  const fMaster = await characters.fetchAvatar(crossCard);
+  check("fetchAvatar(cardId) → the PNG master, not derived", fMaster?.contentType === "image/png" && fMaster.derived === false && fMaster.size === gen.length);
+  check("fetchAvatar refuses a traversal id", (await characters.fetchAvatar("../x", 160)) === null);
+  // A card whose derivative was never written (every pre-backfill avatar): the
+  // master is written straight into the store, no putAvatar.
+  const legacy = await noisePng(64, 64);
+  const hLegacy = createHash("sha256").update(legacy).digest("hex");
+  await putBlob(avatarKey(hLegacy), legacy);
+  const legacyCard = await store.putCard({ name: "Legacy", description: "" }, hLegacy, Date.now(), null);
+  const fLegacy = await characters.fetchAvatar(legacyCard, 160);
+  check(
+    "fetchAvatar(cardId, 160) with no derivative → image/png, the master bytes, NOT derived",
+    fLegacy?.contentType === "image/png" && fLegacy.derived === false &&
+      Buffer.from(await new Response(fLegacy.stream).arrayBuffer()).equals(legacy),
+  );
+  await pgPool.query(`DELETE FROM character_card WHERE card_id = $1`, [legacyCard]);
+  await deleteBlob(avatarKey(hLegacy));
   // §1.3: deleting the generated image purges its master, never the avatar copy.
   check("§1.3: the owner deletes the generated image", await deleteUserImage(USER_A, imgRef));
   check("§1.3: …its master object is purged", (await blobSize(hGen)) === null);
   check("§1.3: …the avatar copy keeps its size", (await blobSize(avatarKey(hGen))) === gen.length);
+  for (const s of AVATAR_SIZES) {
+    check(`§1.3: …and so does .avatar${s}`, (await blobSize(avatarKey(hGen, s))) === derivedSizes.get(s));
+  }
   check("§1.3: …and still serves", (await store.getAvatar(hGen))?.equals(gen) === true);
-  await deleteBlob(avatarKey(hGen));
+  for (const k of [avatarKey(hGen), ...AVATAR_SIZES.map((s) => avatarKey(hGen, s))]) await deleteBlob(k);
 
   // --- persona avatars (bytea column, unchanged by avatars-to-r2) -------------
   const personas = await import("../src/lib/personas/personas.ts");

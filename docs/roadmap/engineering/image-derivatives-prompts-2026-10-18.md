@@ -37,7 +37,7 @@ ever become a key, a hash, or a provenance lookup.
 | --- | --- | --- | --- | --- | --- |
 | 1 | Store keys, encoders, the generated-image view end to end | Fable 5.1 | high | `/feature` | ✅ 2026-10-18 |
 | 2 | Switch the generated-image surfaces (open views → view, master-fetching thumbs → tile) | Opus 5.5 | medium | `/feature` | ✅ 2026-10-18 |
-| 3 | Avatar derivatives: store, routes, URL helpers, test sweeps | Fable 5.1 | high | `/feature` | ☐ |
+| 3 | Avatar derivatives: store, routes, URL helpers, test sweeps | Fable 5.1 | high | `/feature` | ✅ 2026-10-18 |
 | 4 | Switch the avatar surfaces (split single-`src` components first) | Opus 5.5 | medium | `/feature` | ☐ |
 | 5 | Review against the requirement, Cloudflare + docs, visual gate | Fable 5.1 | high | `/code-review high` | ☐ |
 | 6 | Backfill on dev + final end-to-end verification | Opus 5.5 | high | `/qa-only` | ☐ |
@@ -1135,7 +1135,98 @@ bare path for each — de-duplicated by hash):
 - No surface left unclassified.
 
 ### Prompt 3
-*(not started)*
+
+Done 2026-10-18 on `feat/image-derivatives-3` (merged `--no-ff` into `main`).
+
+**What shipped.** `AVATAR_SIZES = [160, 400]` / `AvatarSize` /
+`AVATAR_PEEK_WIDTH` / `AVATAR_TILE_WIDTH` / `AVATAR_DERIVATIVE_CONTENT_TYPE`,
+`avatarKey(hash, width?)` and the `?s=` parser (`AvatarSizeSchema` =
+`z.coerce.number().pipe(z.literal(AVATAR_SIZES))`, `parseAvatarSize`) all in
+`src/lib/images/blobs.ts` — ONE list; `BLOB_KEY_RE` was not widened (it already
+took `.avatar\d{2,4}`). `encodeAvatarDerivative` (q80) + `putAvatarDerivatives`
+(per-width best-effort, `reportError("avatars.derivative", …, { hash, width })`)
+in `derivatives.ts`; `putAvatar` calls it AFTER the master `putBlob` and still
+returns `sha256(master)`. `getAvatarStream(hash, size?)` returns
+`AvatarStream = BlobStream & { contentType, derived }`; `fetchAvatar(id, size?)`
+and `fetchPublicAvatar(cardId, size?)` now return that object instead of a
+`Response` (`lengthHeader` takes `{ size }`), so both routes set `Content-Type`
+from the object served. `/api/avatars` answers `private, max-age=3600` (+
+`Vary: Cookie`) when a size was requested but the master was served, else the
+year-long immutable; `/api/public-avatars` stays `public, max-age=86400` for
+every case. `characterAvatarUrl(cardId, size?)`, `publicAvatarApi(cardId,
+size?)`, `AVATAR_SIZE_PARAM = "s"` and `avatarSized(path, size)` in
+`api-urls.ts` (which gained its first imports: `withParam` and a type import —
+both client-safe). No surface passes a size yet; `Character.avatarPath` is the
+master URL.
+
+- **A fourth reader of `fetchAvatar` exists**: `src/lib/community/og.ts:152`
+  `characterArt` buffered `fetchPublicAvatar`'s Response. It now buffers the
+  returned stream — still the MASTER (no size), per §4.1. (`grep fetchAvatar`
+  misses it because the call is `fetchPublicAvatar`.)
+- **Derivative sizes, one real creator avatar** (the §10.3 crossover of
+  generation `4b9e37ae…`, a 4 311 409 B PNG master): `.avatar160` **5 336 B**,
+  `.avatar400` **33 876 B** — 0.12 % / 0.79 % of the master. The uploaded
+  832×1216 noise PNG of the browser pass (3 041 801 B) gave 9 914 / 108 374 B
+  (noise is the worst case for WebP; a real portrait is the first pair).
+- **`test:creator-build` wall time**: 12.55 s before → 12.51 s / 10.95 s after
+  (two runs; 331/0 both). No change worth noting — the suite's portraits are the
+  fake provider's small PNGs, so both derivative encodes are milliseconds.
+- **Sweeps**: `removeAvatarBlobsWithPrefix` / `removeAvatarBlobs`
+  (`scripts/lib/test-avatars.mjs`, `isAvatarObjectName` = `.avatar` or
+  `.avatar\d+`), `wipeTestFootprint`'s `avatarHashPrefix` (through it) and
+  `visual-flow.ts` `deleteFlowUser` now take master + derivatives. Two suites
+  had their OWN hand-rolled avatar deletes that the prompt did not list and that
+  left derivatives on the first run: `scripts/creator-build-tests.ts:2503` (70
+  `.avatar<width>` objects per run — it deleted exactly `<hash>` and
+  `<hash>.avatar`, so its tiles/views were ALSO residue; now `imageObjectKeys` +
+  the three avatar keys, and a run leaves 0 objects, measured 17 336 → 17 336)
+  and `scripts/image-tests.ts` `testCardPortrait`, whose `/portrait` render was
+  one of the Prompt 1 "deliveries no suite pushes into `deliveredHashes`" (now
+  pushed into both lists). `test:images` 401/0 twice; the dev blob dir's
+  `.avatar` / `.avatar\d+` counts are unchanged across a run (3 515 / 6).
+  The 70 orphans from the one pre-fix run were removed by hand after a per-hash
+  check that the master was already gone (the suite had deleted it) — nothing
+  with a live master was touched. `test:db-residue` is DB-only, so it cannot
+  prove a blob sweep; the counts above are the proof.
+- 🟡 **`test:studio` writes avatar derivatives it never sweeps**
+  (`scripts/studio-tests.ts:1834` `applyImageAsAvatar` on a fake-provider
+  render; its cleanup is `wipeTestFootprint` with no `avatarHashPrefix` and no
+  blob loop). Pre-existing for the master and the render's PNG/tile/view; now
+  two more objects per run. Not run in this prompt (not on its list; Session 1
+  recorded it flaky on the dev DB). Fix when it is next touched: push the
+  applied hash into a swept list, as image-tests does.
+- 🟡 **Orphan `character_card` rows keep orphan avatar objects "referenced".**
+  creator-build (and `image-tests`' crossover/import cards) leave content-
+  addressed card rows with no lineage behind; a "does any card reference this
+  hash" orphan check therefore says yes for objects whose master the suite
+  already deleted. Prompt 6's ledger / a future orphan sweep should count a
+  master-less derivative as an orphan regardless of card rows.
+- The six `.avatar\d+` objects that remain on dev belong to two cards with live
+  masters (`Marker`, a 2026-10-08 orphan card re-put by some suite each run, and
+  one `Imported Portrait <RUN>` from the pre-fix `test:images` run) — left under
+  the zero-data-loss rule; Prompt 6 can count them.
+- Browser pass (own server :3033 + `.next-verify-d3`, QA account via the cookie
+  trick): create with an uploaded avatar → `select avatar_hash` =
+  `sha256(<hash>.avatar)` exactly, three objects, `.avatar160`/`.avatar400`
+  RIFF/WEBP at 160/400 px; `?s=160` → `image/webp`, `private, max-age=31536000,
+  immutable`; bare → `image/png` immutable; Session-1 character `828yyvxpqt6z`
+  (card `581089a6…`, no derivative) `?s=160` → `image/png` 1 788 785 B,
+  `private, max-age=3600`; logged-out → 401; `?s=999` → master; applying
+  generated image `dsx6ku3krg82` → `avatar_hash` = its hash and three objects
+  beside it; a live published card `?s=400` logged-out → `image/png` fallback,
+  `public, max-age=86400`; the unpublished new card → 404. The throwaway
+  character was soft-deleted through `DELETE /api/characters/<ref>` after (its
+  avatar objects stay — content-addressed, no deleter, by design). The server
+  appended `.next-verify-d3/types` to `tsconfig.json` again; restored.
+- `npm test`: 2 092 pass + the pre-existing `env-contract` red (Prompt 1's).
+  `Vary` on the signed-in route is `Cookie` plus Next's RSC members, so the
+  suite asserts `includes("cookie")` like the `/img` block does.
+- Not tested: R2 (`usingR2()`) — dev is the on-disk fallback; `test:studio`
+  (above). Prompt 4 note: `AVATAR_PEEK_WIDTH` / `AVATAR_TILE_WIDTH` live in
+  `blobs.ts` (server-only — it imports the S3 client), so a `"use client"`
+  surface passes the literal `160` / `400` typed as `AvatarSize` (type import,
+  erased) or the constants move to a pure module; `avatarSized` itself is
+  client-safe.
 
 ### Prompt 4
 *(not started)*

@@ -10,6 +10,7 @@ import {
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
+import { z } from "zod";
 import { isImageHash } from "@/lib/images/urls";
 
 /**
@@ -26,7 +27,8 @@ import { isImageHash } from "@/lib/images/urls";
  *
  * Character-avatar MASTERS live here too, under `avatarKey(hash)` — a COPY of
  * the picked bytes (community §10.3), owned by the character store, not by
- * lib/images. The two stores' guarantees stay independent because nothing in
+ * lib/images — with their WebP derivatives under `avatarKey(hash, width)`.
+ * The two stores' guarantees stay independent because nothing in
  * lib/images deletes an avatar key: the one byte deleter,
  * `deleteBlobIfUnreferenced` (store.ts), removes exactly `imageObjectKeys(hash)`
  * — the PNG, its tile and its view.
@@ -109,9 +111,31 @@ export function imageObjectKeys(hash: string): string[] {
 
 export const AVATAR_SUFFIX = ".avatar";
 export const AVATAR_CONTENT_TYPE = "image/png";
-export function avatarKey(hash: string): string {
+
+/** The avatar's WebP derivatives sit beside the master as `<hash>.avatar<width>`
+ *  (image-derivatives-webp-2026-10-18.md §3.2). Two widths, a CLOSED set: 160
+ *  covers every peek box (16–80 css px at 2× DPR), 400 is the tile convention
+ *  (Discover / library cards). `AVATAR_SIZES` is the ONE list — the key
+ *  builder, the routes' `?s=` parser and the URL helpers all derive from it
+ *  (fragility rule 5). Written best-effort by `putAvatarDerivatives`
+ *  (`lib/images/derivatives.ts`); never deleted by lib/images, like the master. */
+export const AVATAR_PEEK_WIDTH = 160;
+export const AVATAR_TILE_WIDTH = 400;
+export const AVATAR_SIZES = [AVATAR_PEEK_WIDTH, AVATAR_TILE_WIDTH] as const;
+export type AvatarSize = (typeof AVATAR_SIZES)[number];
+export const AVATAR_DERIVATIVE_CONTENT_TYPE = "image/webp";
+/** The `?s=` value: one of AVATAR_SIZES, or nothing (= the master). Anything
+ *  else — `999`, `abc`, blank — is "no size", never an error. */
+export const AvatarSizeSchema = z.coerce.number().pipe(z.literal(AVATAR_SIZES));
+export function parseAvatarSize(raw: string | null | undefined): AvatarSize | undefined {
+  const parsed = AvatarSizeSchema.safeParse(raw);
+  return parsed.success ? parsed.data : undefined;
+}
+
+/** `<hash>.avatar` (the master) or, with a width, `<hash>.avatar<width>`. */
+export function avatarKey(hash: string, width?: AvatarSize): string {
   if (!isImageHash(hash)) throw new Error("Invalid blob hash");
-  return `${hash}${AVATAR_SUFFIX}`;
+  return `${hash}${AVATAR_SUFFIX}${width ?? ""}`;
 }
 
 // Validated on every call — it is also what keeps the local fallback's path join

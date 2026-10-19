@@ -148,11 +148,13 @@ async function displayCharacter(row: {
   });
 }
 
-/** The character's current published avatar, as bytes. */
+/** The character's current published avatar, as bytes — the MASTER (no size):
+ *  `artFrom` sha256s what it is handed, and only the master's hash is the
+ *  provenance key (image-derivatives-webp §4.1). */
 async function characterArt(cardId: string): Promise<Uint8Array | null> {
-  const res = await fetchPublicAvatar(cardId);
-  if (!res) return null;
-  return new Uint8Array(await res.arrayBuffer());
+  const avatar = await fetchPublicAvatar(cardId);
+  if (!avatar) return null;
+  return new Uint8Array(await new Response(avatar.stream).arrayBuffer());
 }
 
 async function characterCard(publicId: string): Promise<OgCard | null> {

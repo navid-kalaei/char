@@ -2500,10 +2500,13 @@ async function main() {
     `SELECT DISTINCT hash FROM generated_image WHERE user_id IN ($1, $2, $3, $4, $5, $6)`,
     [USER_A, USER_B, USER_D, USER_E, USER_F, USER_G],
   );
-  const { avatarKey, deleteBlob } = await import("../src/lib/images/blobs.ts");
+  // Every object a render + its avatar copy own: PNG, tile, view (ONE list,
+  // imageObjectKeys) and the avatar master + both WebP derivatives.
+  const { AVATAR_SIZES, avatarKey, deleteBlob, imageObjectKeys } = await import("../src/lib/images/blobs.ts");
   for (const row of hashes.rows) {
-    await deleteBlob(row.hash).catch(() => {});
-    await deleteBlob(avatarKey(row.hash)).catch(() => {});
+    for (const k of [...imageObjectKeys(row.hash), avatarKey(row.hash), ...AVATAR_SIZES.map((s) => avatarKey(row.hash, s))]) {
+      await deleteBlob(k).catch(() => {});
+    }
   }
   await pgPool.query(`DELETE FROM generated_image WHERE user_id IN ($1, $2, $3, $4, $5, $6)`, [USER_A, USER_B, USER_D, USER_E, USER_F, USER_G]);
   } finally {

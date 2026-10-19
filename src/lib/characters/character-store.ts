@@ -28,12 +28,15 @@ import { AvatarFocalYSchema } from "@/lib/characters/avatar-focal";
 import { assertNotHeld } from "@/lib/community/legal-hold";
 import {
   AVATAR_CONTENT_TYPE,
+  AVATAR_DERIVATIVE_CONTENT_TYPE,
   avatarKey,
   getBlob,
   getBlobStream,
   putBlob,
+  type AvatarSize,
   type BlobStream,
 } from "@/lib/images/blobs";
+import { putAvatarDerivatives } from "@/lib/images/derivatives";
 
 // Card validation backstop. The card is an EXTERNAL V2/V3 interchange document
 // (already metadata-allowlisted at import by card-sanitizer); this only enforces
@@ -65,10 +68,17 @@ function sha256(bytes: Buffer | string): string {
 /** Store a PNG once, keyed by the sha256 of EXACTLY these bytes (never a
  *  re-encode: for a §10.3 crossover it must equal the generation's hash, which
  *  is what the provenance gate looks up). Idempotent — same bytes, same key. A
- *  failed write throws; it is never swallowed into "no avatar". */
+ *  failed write throws; it is never swallowed into "no avatar".
+ *
+ *  The master write comes first and is the ONLY thing that can fail the save;
+ *  the WebP derivatives (`<hash>.avatar160` / `.avatar400`, derivatives.ts) are
+ *  written after it best-effort — a failed derivative is reported and the
+ *  routes fall back to the master. The returned hash is sha256(master) either
+ *  way: nothing here is keyed by a derivative's bytes (requirement §4.1). */
 export async function putAvatar(bytes: Buffer): Promise<string> {
   const hash = sha256(bytes);
   await putBlob(avatarKey(hash), bytes, AVATAR_CONTENT_TYPE);
+  await putAvatarDerivatives(hash, bytes);
   return hash;
 }
 
@@ -79,10 +89,25 @@ export async function getAvatar(hash: string): Promise<Buffer | null> {
   return blob ? Buffer.from(blob.buffer, blob.byteOffset, blob.byteLength) : null;
 }
 
-/** Streamed read for the serving routes (O(1) memory), or null if absent. */
-export async function getAvatarStream(hash: string): Promise<BlobStream | null> {
+/** What the avatar routes stream: the object plus the content type it really
+ *  has, and whether it is the requested derivative (`derived`) or the master
+ *  the request fell back to — the signed-in route's cache policy keys on that. */
+export interface AvatarStream extends BlobStream {
+  contentType: string;
+  derived: boolean;
+}
+
+/** Streamed read for the serving routes (O(1) memory), or null if absent. With
+ *  a `size`, the WebP derivative when it exists, else the master — a missing
+ *  derivative is the normal state of every pre-backfill avatar, not an error. */
+export async function getAvatarStream(hash: string, size?: AvatarSize): Promise<AvatarStream | null> {
   if (!HEX64.test(hash)) return null;
-  return getBlobStream(avatarKey(hash));
+  if (size !== undefined) {
+    const derivative = await getBlobStream(avatarKey(hash, size));
+    if (derivative) return { ...derivative, contentType: AVATAR_DERIVATIVE_CONTENT_TYPE, derived: true };
+  }
+  const master = await getBlobStream(avatarKey(hash));
+  return master ? { ...master, contentType: AVATAR_CONTENT_TYPE, derived: false } : null;
 }
 
 // ── Schema ───────────────────────────────────────────────────────────────────

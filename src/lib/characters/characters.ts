@@ -20,6 +20,7 @@ import {
   type CatalogEntry,
 } from "@/lib/characters/published-catalog";
 import { characterAvatarUrl } from "@/lib/api-urls";
+import type { AvatarSize } from "@/lib/images/blobs";
 import { tagKey as normTagKey } from "@/lib/community/types";
 import { readArchivedIds, removeFromArchive } from "@/lib/characters/character-archive";
 import { unbornLineageIds } from "@/lib/characters/creator-store";
@@ -1079,30 +1080,29 @@ export async function getVersionInfo(
   return v ? { version: v.version, label: v.label } : null;
 }
 
-/** The avatar routes' Content-Length, forwarded from fetchAvatar's Response
- *  (a streamed body loses the automatic one). Empty when the store didn't know. */
-export function lengthHeader(res: Response): Record<string, string> {
-  const n = res.headers.get("content-length");
-  return n ? { "Content-Length": n } : {};
+/** The avatar routes' Content-Length (a streamed body loses the automatic
+ *  one). Empty when the store didn't know. */
+export function lengthHeader(avatar: Pick<cstore.AvatarStream, "size">): Record<string, string> {
+  return avatar.size != null ? { "Content-Length": String(avatar.size) } : {};
 }
 
-/** Stream a character's avatar PNG from the content-addressed store, or null.
- *  (Avatars are images, not per-user-private like chats, so this isn't user-scoped.) */
-export async function fetchAvatar(id: string): Promise<Response | null> {
+/** Stream a character's avatar from the content-addressed store, or null:
+ *  the `size` derivative (WebP) when it exists, else the PNG master — the
+ *  stream says which (`contentType`, `derived`), so the routes label and cache
+ *  the object they actually served. (Avatars are images, not per-user-private
+ *  like chats, so this isn't user-scoped.) */
+export async function fetchAvatar(id: string, size?: AvatarSize): Promise<cstore.AvatarStream | null> {
   if (id.includes("/") || id.includes("\\") || id.includes("..")) return null;
   const rec = await cstore.getCard(id);
   if (!rec?.avatarHash) return null;
-  const avatar = await cstore.getAvatarStream(rec.avatarHash);
+  const avatar = await cstore.getAvatarStream(rec.avatarHash, size);
   if (!avatar) {
     // A card naming an avatar with no stored object is a real inconsistency
     // (a failed put, a lost object) — surface it; the viewer just gets a 404.
+    // Once per request, whatever size was asked for; a missing DERIVATIVE is
+    // never reported (it is the normal pre-backfill state).
     reportError("avatars.serve", new Error("character_card avatar_hash has no stored object"), { cardId: id });
     return null;
   }
-  return new Response(avatar.stream, {
-    headers: {
-      "content-type": "image/png",
-      ...(avatar.size != null ? { "content-length": String(avatar.size) } : {}),
-    },
-  });
+  return avatar;
 }

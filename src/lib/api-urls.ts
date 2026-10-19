@@ -26,6 +26,10 @@
  * is a change to the resolvers behind these paths, not to the paths themselves.
  */
 
+// Both client-safe: `url-params` is pure, and a type import is fully erased.
+import type { AvatarSize } from "@/lib/images/blobs";
+import { withParam } from "@/lib/url-params";
+
 // ── billing / usage / promo / tokens ─────────────────────────────────────────
 
 export const BILLING_BALANCE_API = "/api/billing/balance";
@@ -113,14 +117,29 @@ export function characterChatsApi(lineageRef: string): string {
  * so every uploaded, imported, or since-deleted avatar 404s into a broken
  * thumbnail. Anything rendering a character's avatar uses this.
  */
-export function characterAvatarUrl(cardId: string): string {
-  return `/api/avatars/${encodeURIComponent(cardId)}`;
+export function characterAvatarUrl(cardId: string, size?: AvatarSize): string {
+  return sized(`/api/avatars/${encodeURIComponent(cardId)}`, size);
 }
 
 /** The same bytes on the PUBLIC pages — its own proxy-public prefix, which is
  *  what lets `proxy.ts` allowlist it without allowlisting the signed-in one. */
-export function publicAvatarApi(cardId: string): string {
-  return `/api/public-avatars/${encodeURIComponent(cardId)}`;
+export function publicAvatarApi(cardId: string, size?: AvatarSize): string {
+  return sized(`/api/public-avatars/${encodeURIComponent(cardId)}`, size);
+}
+
+/** The ONE name of the avatar routes' size param: `?s=160|400` selects a WebP
+ *  derivative (image-derivatives-webp-2026-10-18.md §3.2); absent = the master. */
+export const AVATAR_SIZE_PARAM = "s";
+
+/** A sized variant of an avatar URL a consumer already holds — `Character.
+ *  avatarPath` stays the master URL, so a peek row or a card derives its tier
+ *  from it here rather than rebuilding the path from a cardId it may not have. */
+export function avatarSized(path: string, size: AvatarSize): string {
+  return withParam(path, AVATAR_SIZE_PARAM, String(size));
+}
+
+function sized(path: string, size: AvatarSize | undefined): string {
+  return size === undefined ? path : avatarSized(path, size);
 }
 
 /** A published persona version's avatar (public): persona short id + version seq. */
