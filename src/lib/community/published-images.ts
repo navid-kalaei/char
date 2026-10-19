@@ -29,7 +29,7 @@ import { getLineage } from "@/lib/characters/character-store";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { deleteBlobIfUnreferenced } from "@/lib/images/store";
 import { purgeImageCache } from "@/lib/images/purge";
-import { imagePath, imageTilePath } from "@/lib/images/urls";
+import { imagePath, imageTilePath, imageViewPath } from "@/lib/images/urls";
 import { newPublicId } from "@/lib/short-id";
 import { publishedImageUrl } from "@/lib/community/urls";
 import type { RemovalKind, ImageScreenVerdict } from "@/lib/community/types";
@@ -214,8 +214,10 @@ export interface GalleryImage {
   characterPublicId: string;
   /** `/img/<hash>` — served by the route's published branch (public, cacheable). */
   url: string;
-  /** `/img/<hash>?tile=1` — the WebP tile for grid renders (`lib/images/tiles.ts`). */
+  /** `/img/<hash>?tile=1` — the WebP tile for grid renders (`lib/images/derivatives.ts`). */
   tileUrl: string;
+  /** `/img/<hash>?view=1` — the 1200 px WebP the lightbox opens (same module). */
+  viewUrl: string;
   hash: string;
   publisherUserId: string;
   explicit: boolean;
@@ -255,6 +257,7 @@ function toGalleryImage(r: typeof publishedImage.$inferSelect): GalleryImage {
     characterPublicId: r.characterPublicId,
     url: imagePath(r.hash),
     tileUrl: imageTilePath(r.hash),
+    viewUrl: imageViewPath(r.hash),
     hash: r.hash,
     publisherUserId: r.publisherUserId,
     explicit: r.explicit,

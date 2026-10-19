@@ -107,6 +107,7 @@ function image(id: string, subjectName: string | null = "Mirelle"): GeneratedIma
     hash: "h".repeat(64),
     url: `/img/${id}`,
     tileUrl: `/img/${id}?tile=1`,
+    viewUrl: `/img/${id}?view=1`,
     modelId: "m",
     modelName: null,
     priceMicroPerImage: null,

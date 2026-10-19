@@ -21,6 +21,7 @@ function image(n: number): GeneratedImageView {
     hash: `hash-${n}`,
     url: `/img/hash-${n}`,
     tileUrl: `/img/hash-${n}?tile=1`,
+    viewUrl: `/img/hash-${n}?view=1`,
     modelId: "m",
     modelName: null,
     priceMicroPerImage: 10_000,

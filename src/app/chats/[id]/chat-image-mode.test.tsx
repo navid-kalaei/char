@@ -146,6 +146,7 @@ function galleryRow(n: number, over: Partial<GeneratedImageView> = {}): Generate
     hash: d.hash,
     url: d.url,
     tileUrl: `${d.url}?tile=1`,
+    viewUrl: `${d.url}?view=1`,
     modelId: MODEL.id,
     modelName: MODEL.name,
     priceMicroPerImage: MODEL.priceMicroPerImage,

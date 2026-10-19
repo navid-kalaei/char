@@ -34,6 +34,7 @@ const image: GeneratedImageView = {
   hash: "a".repeat(64),
   url: `/img/${"a".repeat(64)}`,
   tileUrl: `/img/${"a".repeat(64)}?tile=1`,
+  viewUrl: `/img/${"a".repeat(64)}?view=1`,
   modelId: "realistic",
   modelName: "Realistic",
   priceMicroPerImage: 20_000,
