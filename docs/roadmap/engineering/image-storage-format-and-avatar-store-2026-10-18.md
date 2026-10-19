@@ -754,22 +754,36 @@ Open views ship the ~1.3 MB PNG master; peek surfaces have no small derivative.
 Design: §5.2, §5.3. Quality argument: §3. Encode cost: §6.1. Depends on
 session 1 for the avatar namespace.
 
-**Owner decision needed first (§5.6):** is the full PNG master ever a regular
-view? If only an explicit download or never, this session is complete as
-written.
+**Executed 2026-10-18/19 as six prompts** — requirement
+[`image-derivatives-webp-2026-10-18.md`](./image-derivatives-webp-2026-10-18.md)
+(§11.3 Status, §11.4 Leftovers), prompts + per-prompt record
+[`image-derivatives-prompts-2026-10-18.md`](./image-derivatives-prompts-2026-10-18.md).
 
-- [ ] `deliver.ts` writes the view derivative beside `putTile`: ~1200 px long
-      edge, WebP q85, best-effort like the tile.
-- [ ] `/img/[hash]` gains a view flag beside `IMAGE_TILE_PARAM`, through the
-      SAME authorization branches as `?tile=1`; PNG fallback when missing.
-- [ ] Open-view surfaces (lightbox, `/i/[id]`, chat filmstrip tap, studio
-      thread) request the view.
-- [ ] `<hash>.avatar160` for peek rows, sidebars, chat headers; Discover
-      tiles use a ~400 px avatar derivative.
-- [ ] `npm run test:visual` for the open-view surfaces (a format change is
-      visible only if it is wrong).
+**Owner decision (§5.6), resolved by the requirement's §3.4:** the full PNG
+master is served only as an explicit download, never as a regular view.
 
-**Done when** an open view transfers < 300 KB and a peek-row avatar < 20 KB.
+- [x] `deliver.ts` writes the view derivative beside `putTile`: 1200 px long
+      edge, WebP q85, best-effort like the tile (`lib/images/derivatives.ts`,
+      Prompt 1).
+- [x] `/img/[hash]` gains `?view=1` beside `IMAGE_TILE_PARAM`, through the
+      SAME authorization branches as `?tile=1`; PNG fallback when missing
+      (Prompt 1).
+- [x] Open-view surfaces (lightbox, `/i/[id]`, the private viewer, chat
+      gallery, studio canvas…) request the view; seven master-fetching thumbs
+      moved to the tile (Prompt 2).
+- [x] `<hash>.avatar160` for peek rows, sidebars, pickers; Discover / library
+      tiles use the 400 px avatar derivative (`?s=160|400` on both avatar
+      routes, Prompts 3–4).
+- [x] `npm run test:visual` for the switched surfaces (Prompt 5 — see its
+      §Leftovers entry for the per-page acceptances).
+- [ ] Backfill of pre-existing masters on each environment (Prompt 6).
+
+**Done when** an open view transfers < 300 KB and a peek-row avatar < 20 KB —
+**measured** (prompts file §Leftovers): a 1248×1824 master's view is 55–109 KB
+(1.2–2.1 % of the PNG); a real creator avatar's `.avatar160` is 5.3 KB and its
+`.avatar400` 33.9 KB; one lightbox open 138.9 MB → 1.76 MB; logged-out Discover
+first load 39.5 MB → 6.64 MB (3.3 MB of it the spotlight master, §4.4 (2) of the
+requirement).
 
 ### Session 3 — Saturation telemetry (the gap that blinds §7)
 
