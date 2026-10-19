@@ -16,7 +16,7 @@ import type { CharacterDesire } from "@/lib/characters/character-card";
 import type { OriginIdea } from "@/lib/characters/creator-store";
 import { OriginIdeaBlock } from "@/components/creator/origin-idea";
 import { avatarSized } from "@/lib/api-urls";
-import { AVATAR_PEEK_WIDTH, AVATAR_TILE_WIDTH } from "@/lib/images/avatar-sizes";
+import { AVATAR_TILE_WIDTH } from "@/lib/images/avatar-sizes";
 
 /** The curated character sheet payload — deliberately a WHITELIST. Prompt-side
  * fields (first message, greetings, example dialogs, system prompt, post-history
@@ -96,10 +96,11 @@ export function CharacterSheet({
               aria-label={`View ${data.name}'s full image`}
               className="absolute inset-0 h-full w-full focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             >
-              {/* The blur-fill is a smear: the peek tier is more than it needs. */}
+              {/* The blur-fill is a smear of the SAME object the contained art
+                  below shows — one URL, one request, one cache entry. */}
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={avatarSized(data.avatarPath, AVATAR_PEEK_WIDTH)}
+                src={avatarSized(data.avatarPath, AVATAR_TILE_WIDTH)}
                 alt=""
                 aria-hidden
                 className="absolute inset-0 h-full w-full scale-110 object-cover opacity-50 blur-lg"

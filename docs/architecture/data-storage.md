@@ -68,6 +68,9 @@ genuinely free-form (e.g. a chat's message array), real columns where we query/s
 
 > **Character avatars moved again, 2026-10: into the blob store (R2 /
 > `data/blobs`) as `<hash>.avatar`; the `character_avatar` table is dropped.**
+> Beside each master, `putAvatar` writes two best-effort WebP derivatives
+> (`<hash>.avatar160`, `<hash>.avatar400`, served via `?s=` with a master
+> fallback — `docs/roadmap/engineering/image-derivatives-webp-2026-10-18.md`).
 > Persona avatars are still `bytea` as described below. See
 > `docs/roadmap/engineering/image-storage-format-and-avatar-store-2026-10-18.md`.
 
@@ -140,8 +143,13 @@ PostgreSQL (structured, transactional, queryable)
   ├─ char_catalog(id='global', data JSONB — catalog plaintext + credentials_enc)
   └─ ON DELETE CASCADE from user(id) everywhere
 
-Avatar blobs
-  ├─ character avatars → blob store `<hash>.avatar`       (content-addressed, deduped, shared; 2026-10)
+Blob store (R2 in prod, `data/blobs/` in dev — `src/lib/images/blobs.ts`; every key is sha256(MASTER bytes) + a suffix)
+  ├─ generated image  <hash>            PNG master (identity; downloads, OG, the avatar crossover)
+  │                   <hash>.tile       400 px WebP   — `/img/<hash>?tile=1`  (grids, strips)
+  │                   <hash>.view       1200 px WebP  — `/img/<hash>?view=1`  (open views)   ← ONE lifecycle: `imageObjectKeys`
+  ├─ character avatar <hash>.avatar     PNG master, a COPY keyed by SOURCE hash (= character_card.avatar_hash; 2026-10)
+  │                   <hash>.avatar160  WebP — `/api/avatars|public-avatars/<cardId>?s=160` (peek boxes)
+  │                   <hash>.avatar400  WebP — `…?s=400` (card / tile boxes)                  ← never deleted by lib/images
   └─ persona.avatar_blob bytea                            (per-user, on the persona row; item #16)
 
 Config seed (operator, read-only)
@@ -169,7 +177,9 @@ Config seed (operator, read-only)
 - **At-rest encryption** for secrets stays (AES-256-GCM) — store ciphertext in the
   column; DB access control is defense-in-depth on top.
 - **Blobs:** character avatars live in the blob store (R2 / `data/blobs`,
-  `<hash>.avatar` — 2026-10, §3); persona avatars stay in Postgres `bytea` for
+  `<hash>.avatar` + the `.avatar160` / `.avatar400` WebP derivatives — 2026-10,
+  §3; generated images are `<hash>` + `.tile` + `.view` — the object kinds per
+  hash are drawn in §5); persona avatars stay in Postgres `bytea` for
   cross-replica correctness (item #16). The `bytea` choice is a deliberate exception
   to the general "keep large blobs out of the DB" guidance — justified only while
   the blobs are small (persona avatars are bytes), and there is no

@@ -29,7 +29,7 @@ import { isNull, sql, type SQL } from "drizzle-orm";
 import { db, publishedImage } from "@/db/index";
 import { numEnv, truthyEnv } from "@/lib/env-flags";
 import { liveOnly as imageLive } from "@/lib/community/published-images";
-import { imagePath, imageTilePath, imageViewPath } from "@/lib/images/urls";
+import { imageTierUrls } from "@/lib/images/urls";
 import { MS_PER_DAY, displayNowMs } from "@/lib/now";
 import type { GallerySort } from "@/lib/community/types";
 
@@ -267,9 +267,7 @@ async function queryGallery(
   return rows.map((r) => ({
     publicId: String(r.public_id),
     characterPublicId: String(r.character_public_id),
-    url: imagePath(String(r.hash)),
-    tileUrl: imageTilePath(String(r.hash)),
-    viewUrl: imageViewPath(String(r.hash)),
+    ...imageTierUrls(String(r.hash)),
     explicit: Boolean(r.explicit),
     publishedAt: Number(r.published_at),
     reactionCount: Number(r.reactions),

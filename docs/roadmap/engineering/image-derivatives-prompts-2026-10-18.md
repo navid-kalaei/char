@@ -39,7 +39,7 @@ ever become a key, a hash, or a provenance lookup.
 | 2 | Switch the generated-image surfaces (open views → view, master-fetching thumbs → tile) | Opus 5.5 | medium | `/feature` | ✅ 2026-10-18 |
 | 3 | Avatar derivatives: store, routes, URL helpers, test sweeps | Fable 5.1 | high | `/feature` | ✅ 2026-10-18 |
 | 4 | Switch the avatar surfaces (split single-`src` components first) | Opus 5.5 | medium | `/feature` | ✅ 2026-10-19 |
-| 5 | Review against the requirement, Cloudflare + docs, visual gate | Fable 5.1 | high | `/code-review high` | ☐ |
+| 5 | Review against the requirement, Cloudflare + docs, visual gate | Fable 5.1 | high | `/code-review high` | ✅ 2026-10-18 |
 | 6 | Backfill on dev + final end-to-end verification | Opus 5.5 | high | `/qa-only` | ☐ |
 
 Model ids: Fable 5.1 = `claude-fable-5-1`, Opus 5.5 = `claude-opus-5-5`.
@@ -1394,7 +1394,103 @@ refs were deliberately left without derivatives.
   pixels change on every avatar surface, so expect deliberate acceptances).
 
 ### Prompt 5
-*(not started)*
+
+Done 2026-10-18 on `feat/image-derivatives-5` (merged `--no-ff` into `main`). A
+review session: nothing deleted, nothing destructive against the dev DB or
+`data/blobs` (the one sabotage proof ran on a scratch `CHAR_BLOB_DIR` and was
+reverted inside the same command).
+
+**Cloudflare verdict (requirement §4.7 pitfall 8): ✅ the edge cache key
+includes the query string — and the two derivative routes are not edge-cached
+at all today.** The owner's blank was empty ("you investigate that yourself"),
+and no token with `Zone Settings:Read` exists in the repo (the purge token has
+`Cache Purge` only; both `.enc` env files carry it blank), so it was measured
+from outside: a `_next/static` chunk on `char.chat` with `?cfprobe=a` went
+`MISS` → `HIT`, then `?cfprobe=b` → `MISS` (caching level "Standard", full URL);
+`/img/<hash>?tile=1`, `?view=1`, `/api/public-avatars/<cardId>` and `?s=160`
+answered `cf-cache-status: DYNAMIC` on BOTH `char.chat` and
+`staging.char.chat` (extension-less paths with no cache rule are never
+eligible). Written into `docs/operations/cloudflare.md` § "Cache — the query
+string is LOAD-BEARING" with the re-verify commands. Two consequences recorded
+there: never "Ignore Query String" / never a cache rule on those paths that
+drops the query; and `purgeImageCache` is a no-op in effect until a cache rule
+exists (nothing at the edge to purge — safe, just not load-bearing yet).
+**`main` may be pushed to staging.**
+
+**Review: `/code-review high` on `e368809b9..HEAD` (28 commits, 105 files,
++3 672 / −337) plus the §4 checklist, in order.**
+
+| # | finding | severity | fixed / left |
+| --- | --- | --- | --- |
+| 1 | Identity key (§4.1): every `putBlob(` in `src/` is either a master keyed by its own sha256 (`deliver.ts:150` ← `:98`, `character-store.ts:80` ← `:65`) or a derivative key fed MASTER bytes (`derivatives.ts:51,75,98`); every `createHash("sha256")` in the image path hashes master bytes — `og.ts:129` hashes what `fetchPublicAvatar(cardId)` (no size → master) streams; `applyImageAsAvatar` copies `getBlob(image.hash)` (`library.ts:515`); `image-validation.ts` and `proxy.ts` are not in the range | — | ✓ holds |
+| 2 | Copy semantics + legal hold (§4.2): the only `deleteBlob(` caller in `src/` is `store.ts:125`, after the `activeHoldForHash` probe, over exactly `imageObjectKeys(hash)`. Teeth proven on a scratch blob dir: 6/6 (PNG+tile+view gone, `.avatar`/`.avatar160`/`.avatar400` kept) → with `deleteBlob(hash + ".avatar")` added, 5/6 FAILED → reverted (`git status` clean on `store.ts`) | — | ✓ holds |
+| 3 | Authorization (§4.3): `/img` — one `serve()` behind the three unchanged branches; `/api/avatars` `withUser`; `fetchPublicAvatar` gates `isCardPublished` BEFORE the size; `fetchAvatar` keeps the `/ \ ..` guard and the once-per-request `avatars.serve` report with a derivative miss never reported; `proxy.ts` untouched | — | ✓ holds |
+| 4 | The two lists (§4.7 pitfall 3): `store.ts` deletes `imageObjectKeys(hash)`; `purge.ts` emits `imageUrl/imageTileUrl/imageViewUrl`; `image-tests.ts:446` pins the key list and `:612–618` the three purge URLs in order | — | ✓ holds |
+| 5 | Cache headers (pitfall 1/7): `/api/avatars` `immutable` only when `!fallback` (`size !== undefined && !derived` → `private, max-age=3600`); `/api/public-avatars` `public, max-age=86400` always; `/img` private hour / public day unchanged by the flag; `Content-Type` from the object in all three routes | — | ✓ holds |
+| 6 | Tiers (§3.3): 12 consumers spot-checked against the Prompt 4 table — `message-row:444`, `chat-list-row:34`, `studio-tile:43`, `character-peek:149`, `notifications.ts:381,580` (peek); `discover-card:127` (tile; spotlight master), `library-grid:138` (tile + `lightboxSrc` master), `story-card:93`, `favorites.ts:175` (tile); `chat-header`, `character-hero-art` (no `avatarSized` → master); downloads on `url` (`gallery-panel:504`, `studio-canvas:190`, `lightbox-menu:94`); `email/templates.ts:61` bare `publicAvatarApi` | — | ✓ holds |
+| 7 | Fragility guards: `typecheck`, `lint`, `test:guards` green before and after the fixes; no named entity in any changed `.tsx`; no hand-built tier URL outside `urls.ts`/`api-urls.ts` (comments only); `?s=` is `z.literal(AVATAR_SIZES)`; `viewUrl` is declared once per WIRE SHAPE (`GeneratedImageView`, `GeneratedImageDelivered`, `studioImageWire`, `discover-search-row`), every one filled by `imageTierUrls`; `sharp` in `src/` only via `@/lib/images/sharp` | 🟡 | **left:** six `scripts/` files import `sharp` directly, all pre-existing and outside the range — `character-store-tests.ts:18`, `legal-hold-tests.ts:27`, `card-sanitizer-tests.ts:32`, `e2e-smoke.mjs:22`, `photodna-preflight.mjs:21`, `evals/images.ts:45`; the Contract's "scripts too, by choice" is a one-line import swap each, best done as one sweep |
+| 8 | Sweeps (§4.6): `test-cleanup.mjs` → `removeAvatarBlobsWithPrefix` → `isAvatarObjectName` (`.avatar` or `.avatar\d+`), `test-avatars.mjs:22–24`, `visual-flow.ts:193` all three match the digits; `test:character-store` 103/0 → `test:db-residue` clean; `data/blobs` `.avatar160` count 64 → 64 across the run | — | ✓ holds |
+| 9 | `chat-image-mode.tsx:952` Download was a bare `<a download>` (saves as the 64-char hash — Prompt 2's leftover) | 🟡 | **fixed:** `Batch.images` carries `hash`, `download={imageDownloadName(characterName, viewing.hash)}`; test asserts `mirelle-11111111.png` |
+| 10 | Stale "~300 KB" view estimate in `blobs.ts`, `derivatives.ts`, `validators.ts`, `community.md` (measured 55–109 KB) | 🟢 | **fixed** (comments/docs) |
+| 11 | Review: `library.ts:314`, `gallery.ts:270`, `published-images.ts:258` hand-spelled `url/tileUrl/viewUrl` beside the `imageTierUrls` helper built for them | 🟢 | **fixed:** `...imageTierUrls(hash)` in all three; `render-tasks.ts:187` `RenderTaskView.image` now `{ id } & ReturnType<typeof imageTierUrls>` (rule 11) |
+| 12 | Review: `character-sheet.tsx:102` fetched `?s=160` for the blur-fill AND `?s=400` for the contained art — two requests (four R2 reads pre-backfill) for one 176 px box | 🟢 | **fixed:** both layers request the tile → one URL, one request; `character-sheet.test.tsx` updated; the Prompt 4 table's "character sheet blur-fill = peek" row is now "tile" |
+| 13 | Review: a `?s=` request on a pre-backfill avatar costs two sequential store GETs and streams the master, permanently until the backfill; proposal: encode-on-miss in `getAvatarStream` | 🟡 | **left by requirement §2 (2)** ("never on the serving path, no per-request sharp" — a decision not to reopen); the window closes with Prompt 6's backfill, which is why it exists |
+| 14 | Review: `putTile`/`putView` and the two avatar widths encode sequentially, each decoding the PNG again | 🟢 | **left:** requirement §3.1 calls the shared raster "an optimisation, not a requirement"; libvips is capped at 2 threads so `Promise.all` buys little; revisit if delivery latency is measured as a problem |
+| 15 | Review: `TILE_WIDTH` (derivatives) and `AVATAR_TILE_WIDTH` (avatar-sizes) are two `400`s; `TILE_/VIEW_/AVATAR_DERIVATIVE_CONTENT_TYPE` are three `"image/webp"`s | 🟢 | **left:** they are per-object names on purpose — the generated-image tile and the avatar tile may diverge (§4.4 (4) keeps the tile's width out of scope), and a tier that moves to AVIF changes one constant and the route's ternary stays correct |
+| 16 | Review: `putAvatar` re-encodes both derivatives on an idempotent re-put of bytes that already exist; a fake (non-image) avatar in a suite sends two `avatars.derivative` reports per put | 🟡 | **left:** prod bytes always decode (`readValidatedImage` / crossover / import re-encode), so the reports are suite-only noise; skipping the encode needs `putBlob` to say whether it created (a HEAD per put) — do it with Prompt 6 if GlitchTip noise from suites matters |
+| 17 | Review: `session-pill.tsx:156` calls `imageTilePath(s.thumbHash)` on the client instead of the server shipping a `thumbTileUrl` | 🟢 | **left:** it imports the ONE builder (no hand-built string; `test:community-urls` green), so the param cannot drift — the reviewer's failure scenario does not apply; done exactly as Prompt 2 specified |
+| 18 | Prompt 2/4's 🟡 "a PNG fallback is cached under the tier URL for the route's full TTL" | 🟡 | **left:** `/img` private is already an hour; public is a day, which requirement §4.7 pitfall 1 accepts as bounded, and §3.1 says the cache-control branches are unchanged by the flag; the avatar route's bounded fallback is the one place the requirement asked for it, and it is there |
+| 19 | Prompt 4's 🟡 Discover spotlight / `/c/` hero / chat art headers on 1.4–4 MB masters | 🟡 | **left:** requirement §4.4 (2) — a ~1200 px avatar tier is the owner's call after Prompt 6's numbers |
+
+**Docs (requirement §8):** `blobs.ts` / `derivatives.ts` / `urls.ts` / `store.ts`
+comments re-read and true (the view size corrected); `docs/architecture/community.md`
+§3.3 gained the serving-tiers + cache-policies table per route and flag;
+`docs/architecture/data-storage.md` §3/§5/§6 list the object kinds per hash;
+`image-storage-format-and-avatar-store-2026-10-18.md` §8 Session 2 ticked and
+pointed at the requirement with the measured numbers; `cloudflare.md` above.
+
+**Visual (`npm run seed:visual` → `npm run test:visual`, the pinned Linux
+browser, 1.4 h): 691 failed / 46 passed / 8 skipped / 330 did not run (the
+flow + inbox-last projects depend on the crawl projects and were skipped).
+Nothing was accepted.** The committed baselines date from 2026-10-01
+(`1ba340e66`) and 262 `src` commits landed between them and this range's base
+`e368809b9`, so 140 of the crawl's page-states fail in every viewport for
+pre-existing reasons — the three inspected diffs are the Terms copy rewritten
+(October 2026 update + a "Prepaid credit" section), the `/characters` page
+redesigned (13 560 → 4 722 px tall) and Discover's sort/tab labels changed;
+none is an image-pixel diff, and every touched surface carries that chrome
+drift too, so no page qualifies for the "image pixels only" acceptance rule.
+**What this range changed on screen was proven directly instead:** the
+prompt's minimum set — Discover (guest + rich), `/c/`, `/i`, the `/i` lightbox,
+`/characters`, chat-latest, `/images`, the private viewer, the studio home and
+a studio session — rendered by a `next dev` of the base commit (`e368809b9`,
+a nested worktree) and of HEAD against the SAME `char_visual` fixtures,
+`.visual/blobs` and local Chromium, at phone 430×932 and desktop 1440×900,
+captured back to back: **22 of 22 pairs pixel-identical** (same dimensions,
+0 differing pixels — script and PNGs in the session scratchpad,
+`base-vs-head.mjs` + `bvh/`). The fixture avatars/images are masters only,
+so both sides render the PNG fallback; a WebP-vs-PNG pixel diff therefore
+cannot appear on the gate until Prompt 6's backfill runs on `.visual/blobs`
+(expected and deliberate, as this prompt's text says).
+
+Captures that PASS against the stale baselines (the full-viewport open
+views — exactly the surfaces this session switched to `?view=1`): **guest** (5): eighteen-plus, forgot-password, login, reset-password, signup; **rich** (1): eighteen-plus.
+
+Failing page-states, by auth state (pre-existing drift; re-baseline is an
+owner decision, a session of its own): **admin** (27): admin-analytics, admin-analytics-character, admin-analytics-characters, admin-analytics-engagement, admin-analytics-model, admin-analytics-models, admin-analytics-models-cost, admin-billing, admin-billing-user, admin-models, admin-moderation, admin-moderation-audit, admin-moderation-audit-30d, admin-moderation-item, admin-moderation-resolved, admin-promo, admin-promo-campaign, admin-prompt, admin-prompt-flows, admin-prompts, admin-usage, admin-usage-7d, admin-user, admin-user-chat, admin-user-chats, admin-users, admin-users-name; **empty** (22): achievements, billing, billing-payments, billing-usage, characters, characters-new, chats, chats-import, connection, favorites, ideas, ideas-new, images, inbox, lorebooks, lorebooks-new, personas, personas-new, settings, settings-account, studio, usage; **guest** (19): character, character-comments-new, discover, discover-sort, gallery, gallery-junk-sort, gallery-trending, image-landscape, image-portrait, persona, profile, profile-images, start-images-guest, stories, stories-week, story, tag, tag-images, terms; **rich** (72): achievements, billing, billing-payments, billing-usage, billing-usage-90d, cast-member-viscastaazzz, cast-member-viscastabzzz, cast-member-viscastaczzz, character, character-comments-new, character-editor-vischaraazzz, character-editor-vischarabzzz, character-editor-vischaraczzz, character-editor-vischaradzzz, character-editor-vischaraezzz, character-lore, characters, characters-az, characters-new, chat-latest, chat-vischataazzz, chat-vischatabzzz, chat-vischataczzz, chats, chats-archived, chats-drafts, chats-import, connection, discover, discover-sort, favorites, favorites-images, gallery, gallery-junk-sort, gallery-trending, idea, idea-cast, idea-spark, ideas, ideas-cast, ideas-new, image-landscape, image-portrait, images, images-az, lorebook-editor-visbkaazzzzz, lorebooks, lorebooks-new, my-image-landscape, my-image-portrait, my-image-square, persona, persona-editor-vispersaazzz, persona-editor-vispersabzzz, persona-editor-vispersaczzz, personas, personas-new, profile, profile-images, settings, settings-account, stories, stories-week, story, studio, studio-visstudaazzz, studio-visstudabzzz, tag, tag-images, terms, usage, usage-7d.
+
+The gate also WROTE 15 new baselines for rows that had none (`achievements`,
+`start-images-guest`, …) — untouched pages, so they were not committed
+(`git clean`); the next gate run will write them again.
+
+**Verified:** `typecheck`, `lint`, `test:guards` exit 0 (before and after the
+fixes); vitest on the touched files (`character-sheet`, `chat-image-mode`,
+`src/lib/community`, `src/lib/images`: 25 files / 260 pass);
+`test:character-store` 103/0; `test:db-residue` clean. Not run: `test:images`,
+`test:studio`, `test:creator-build` (no change to anything they boot — the
+builder spread is type-identical and the delivered shapes are pinned by vitest);
+not tested: R2 (`usingR2()`), as in every prompt.
+
 
 ### Prompt 6
 *(not started)*

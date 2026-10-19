@@ -827,7 +827,7 @@ that buys nothing — every step above is independently deployable.
 | C — open views + master-fetching thumbs | ✅ 2026-10-18 (Prompt 2) |
 | D — avatar derivatives + routes | ✅ 2026-10-18 (Prompt 3) |
 | E — avatar surfaces | ✅ 2026-10-19 (Prompt 4) |
-| F — Cloudflare check + docs + visual | ☐ |
+| F — Cloudflare check + docs + visual | ✅ 2026-10-18 (Prompt 5) |
 | G — backfill (optional) | ☐ |
 
 ### 11.4 Leftovers
@@ -879,6 +879,20 @@ WebP; logged-out Discover first load 39.5 MB → 6.64 MB (3.3 MB of it the
 spotlight's master, the next candidate for a view-sized avatar tier — §4.4
 (2)); every pre-backfill surface falls back to the PNG with `max-age=3600`
 and a missing master still reports exactly once per request.
+
+### Step F (Prompt 5, 2026-10-18)
+
+See `image-derivatives-prompts-2026-10-18.md` §Leftovers › Prompt 5 for the
+full record (the 19-row finding table). Headlines: **the Cloudflare cache key
+includes the query string (caching level "Standard", measured on a static
+chunk) and `/img/*` + `/api/public-avatars/*` are not edge-cached at all today
+(`cf-cache-status: DYNAMIC` on prod and staging)** — recorded as load-bearing
+in `docs/operations/cloudflare.md`, so `main` may go to staging; every §4
+invariant held under the greps and the sabotage proof; three small review
+fixes (the three builders spread `imageTierUrls`, the character sheet's two
+avatar requests became one, the chat image-mode Download got its filename);
+six pre-existing `scripts/` files still import `sharp` directly (🟡, outside
+the range); the pre-backfill double-GET on `?s=` stays by §2 (2) until step G.
 
 ---
 

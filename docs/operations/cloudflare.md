@@ -292,6 +292,54 @@ Record the date you verified in the rule description.
 
 ---
 
+## Cache — the query string is LOAD-BEARING (verified 2026-10-18)
+
+Three derivative flags select which object an image URL serves — `/img/<hash>?tile=1`
+(400 px WebP), `/img/<hash>?view=1` (1200 px WebP) and
+`/api/public-avatars/<cardId>?s=160|400` (avatar WebP) — all on the SAME path as the
+PNG master (`docs/roadmap/engineering/image-derivatives-webp-2026-10-18.md` §4.7
+pitfall 8). If the edge ever keyed its cache on the path alone, a tile request could
+poison the master's entry for a day (a 400 px WebP served as the full image, with
+the wrong `Content-Type`) and a purge-by-URL would miss the other tiers.
+
+**What the zone does today — measured from outside, not read off a dashboard
+(no API token with `Zone Settings:Read` exists in the repo; the purge token has
+`Cache Purge` only):**
+
+| probe (2026-10-18, edge `YVR`) | result | meaning |
+| --- | --- | --- |
+| `GET https://char.chat/_next/static/chunks/<x>.js?cfprobe=a` twice | `MISS` then `HIT` | the edge caches static assets |
+| …then `?cfprobe=b` | `MISS` | **the query string is part of the cache key** — caching level "Standard" |
+| `/img/<hash>?tile=1`, `?view=1` on `char.chat` and `staging.char.chat` | `cf-cache-status: DYNAMIC` | **not edge-cached at all**: an extension-less path with no cache rule is never eligible |
+| `/api/public-avatars/<cardId>`, `?s=160` on both hosts | `DYNAMIC` | same — the route's `public, max-age=86400` is honoured by browsers only |
+
+So: the derivative flags are safe on every environment today for two independent
+reasons (the key includes the query string, AND the two routes are not cached at
+the edge). Two consequences the repo depends on:
+
+- **Never set the caching level to "Ignore Query String", and never add a cache
+  rule on `/img/*` or `/api/public-avatars/*` whose cache key drops the query
+  string.** If a rule is added to cache those routes (it would cut origin load
+  on Discover — see below), its *Cache Key → Query string* setting must be
+  "All" / the default. Re-run the four probes above after any caching change
+  and record the date here.
+- **`CLOUDFLARE_PURGE_TOKEN` / `purgeImageCache` (`src/lib/images/purge.ts`)
+  is a no-op in effect** until such a rule exists — there is nothing at the
+  edge to purge, and the removal cascade's "purged" audit field records URLs
+  that were never cached. That is safe (a removal takes effect at the origin
+  immediately); it only means the purge is not yet load-bearing either.
+
+Re-verify with:
+
+```bash
+JS=$(curl -s https://char.chat/ | grep -o '/_next/static/chunks/[^"]*\.js' | head -1)
+for q in a a b; do curl -sI "https://char.chat$JS?cfprobe=$q" | grep -i cf-cache-status; done   # MISS HIT MISS
+H=$(printf 'ab%.0s' $(seq 1 32))
+curl -sI "https://char.chat/img/$H?tile=1" | grep -i cf-cache-status                              # DYNAMIC (or MISS/HIT once a rule exists)
+```
+
+---
+
 ## What the repo needs from you when you do this
 
 - `CHAR_TRUST_PROXY_HOPS=2` in the server's `.env.production` (task 0). The repo's

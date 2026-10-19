@@ -351,7 +351,10 @@ describe("result-card batches", () => {
     fireEvent.click(screen.getByRole("button", { name: /view image 1 of 2/i }));
     const stage = screen.getAllByAltText(/generated image of/i)[0];
     expect(stage).toHaveAttribute("src", delivered(1).viewUrl);
-    expect(screen.getByRole("link", { name: /download/i })).toHaveAttribute("href", delivered(1).url);
+    const download = screen.getByRole("link", { name: /download/i });
+    expect(download).toHaveAttribute("href", delivered(1).url);
+    // Never the browser's default (the bare 64-char hash): `imageDownloadName`.
+    expect(download).toHaveAttribute("download", "mirelle-11111111.png");
   });
 
   it("a row this session delivered is not rendered a second time once it lands in the gallery", async () => {
