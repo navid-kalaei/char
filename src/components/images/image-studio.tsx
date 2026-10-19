@@ -86,6 +86,11 @@ export interface ImageStudioProps {
   /** Set when the roster couldn't be loaded, so the studio says "couldn't load"
    *  instead of "nothing available". */
   rosterError?: boolean;
+  /** The roster request hasn't answered yet. REQUIRED (unlike `rosterError`):
+   *  an empty `models` while loading must read as "loading", never as "not
+   *  available on this instance" (rule 13) — the avatar modal used to pass
+   *  `roster?.models ?? []` and say exactly that for the length of the fetch. */
+  rosterLoading: boolean;
   /** Pre-load the field (skips the wand's derive-on-open). */
   initialPrompt?: string;
   /** Fired after every delivered image, so the caller (the avatar modal's pick
@@ -100,6 +105,7 @@ export function ImageStudio({
   subject,
   models,
   rosterError = false,
+  rosterLoading,
   initialPrompt,
   onGenerated,
   onUse,
@@ -257,6 +263,13 @@ export function ImageStudio({
         className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive"
       >
         Couldn’t load the image models. Reload to try again.
+      </div>
+    );
+  }
+  if (rosterLoading) {
+    return (
+      <div role="status" className="rounded-xl border bg-muted/30 p-4 text-sm text-muted-foreground">
+        Loading image models…
       </div>
     );
   }
