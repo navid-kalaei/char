@@ -294,6 +294,11 @@ describe("the cast page — cards grow in place", () => {
     expect(screen.getByRole("button", { name: "Publish…" })).toBeInTheDocument();
     // Landing changed what the card SHOWS — the page never pushed anywhere.
     expect(push).not.toHaveBeenCalled();
+    // The portrait seat is a 300 px column / a full-width square on a phone:
+    // past the tile band, so the Ready card keeps the MASTER (no `?s=`).
+    const srcs = [...document.querySelectorAll("img")].map((i) => i.getAttribute("src") ?? "");
+    expect(srcs.some((s) => s.startsWith("/img/hash-1"))).toBe(true);
+    expect(srcs.filter((s) => s.includes("?s="))).toEqual([]);
   });
 
   it("shows the first message the way chat shows it — {{user}} substituted", () => {

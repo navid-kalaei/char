@@ -90,6 +90,15 @@ describe("reply row actions (audit T1)", () => {
   });
 });
 
+describe("reply avatar tier", () => {
+  it("the 24 px reply avatar asks for the 160 px derivative of the master path it was given", () => {
+    renderReply({ avatarPath: "/api/avatars/card-1" });
+    const img = screen.getByTestId("row-avatar").querySelector("img");
+    expect(img).not.toBeNull();
+    expect(img?.getAttribute("src")).toBe("/api/avatars/card-1?s=160");
+  });
+});
+
 describe("swipe pill (audit T2)", () => {
   it("one version: no counter, no ‹ — only the › that generates", () => {
     const onNext = vi.fn();
