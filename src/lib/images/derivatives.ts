@@ -1,5 +1,15 @@
 import sharp from "@/lib/images/sharp";
-import { putBlob, TILE_CONTENT_TYPE, tileKey, VIEW_CONTENT_TYPE, viewKey } from "@/lib/images/blobs";
+import {
+  AVATAR_DERIVATIVE_CONTENT_TYPE,
+  AVATAR_SIZES,
+  avatarKey,
+  putBlob,
+  TILE_CONTENT_TYPE,
+  tileKey,
+  VIEW_CONTENT_TYPE,
+  viewKey,
+  type AvatarSize,
+} from "@/lib/images/blobs";
 import { reportError } from "@/lib/report-error";
 
 /**
@@ -11,6 +21,10 @@ import { reportError } from "@/lib/report-error";
  *  - view (`viewKey`, 1200 px long edge, ~300 KB) — what open views (the
  *    lightbox, /i, the private viewer, the chat gallery, the studio canvas)
  *    fetch via `?view=1` instead of the ~6 MB master.
+ *
+ * …and of a character avatar, written by `putAvatar` beside its PNG master
+ * (§3.2): `<hash>.avatar160` / `.avatar400`, served by the avatar routes via
+ * `?s=<width>` with the same master fallback.
  *
  * `/img/[hash]` serves both through the SAME authorization branches as the PNG
  * and falls back to the PNG when a derivative is missing — every image delivered
@@ -61,5 +75,29 @@ export async function putView(hash: string, bytes: Uint8Array): Promise<void> {
     await putBlob(viewKey(hash), await encodeView(bytes), VIEW_CONTENT_TYPE);
   } catch (err) {
     reportError("images.view", err, { hash });
+  }
+}
+
+/** In the tile's q78–85 band, not below it: an uploaded JPEG avatar has already
+ *  been through one lossy generation before the PNG re-encode, so this WebP is
+ *  its second (requirement §4.7 pitfall 4). */
+export const AVATAR_DERIVATIVE_QUALITY = 80;
+
+export async function encodeAvatarDerivative(bytes: Uint8Array, width: AvatarSize): Promise<Uint8Array> {
+  const out = await sharp(bytes).resize({ width, withoutEnlargement: true }).webp({ quality: AVATAR_DERIVATIVE_QUALITY }).toBuffer();
+  return new Uint8Array(out);
+}
+
+/** Encode + store every AVATAR_SIZES derivative of the avatar master `hash`.
+ *  Per-width best-effort: one failure is reported and the others still land;
+ *  never throws, so the master write that precedes it stays the only thing
+ *  that can fail an avatar save. */
+export async function putAvatarDerivatives(hash: string, bytes: Uint8Array): Promise<void> {
+  for (const width of AVATAR_SIZES) {
+    try {
+      await putBlob(avatarKey(hash, width), await encodeAvatarDerivative(bytes, width), AVATAR_DERIVATIVE_CONTENT_TYPE);
+    } catch (err) {
+      reportError("avatars.derivative", err, { hash, width });
+    }
   }
 }
