@@ -149,11 +149,11 @@ describe("CharacterSheet", () => {
     expect(screen.queryByText(/SECRET_/)).not.toBeInTheDocument();
   });
 
-  it("avatar tiers: blur-fill = peek, the contained header art = tile, the lightbox = master", () => {
+  it("avatar tiers: blur-fill and the contained header art share the tile (one request), the lightbox = master", () => {
     viewport(true);
     render(<CharacterSheet data={{ ...data, avatarPath: "/api/avatars/card-1" }} open onClose={vi.fn()} />);
     const srcs = [...sheet().querySelectorAll("img")].map((i) => i.getAttribute("src"));
-    expect(srcs).toEqual(["/api/avatars/card-1?s=160", "/api/avatars/card-1?s=400"]);
+    expect(srcs).toEqual(["/api/avatars/card-1?s=400", "/api/avatars/card-1?s=400"]);
     fireEvent.click(screen.getByRole("button", { name: "View Sander Yeo's full image" }));
     const viewer = document.querySelector('[data-slot="carousel-item"][aria-current="true"] img');
     expect(viewer?.getAttribute("src")).toBe("/api/avatars/card-1");
