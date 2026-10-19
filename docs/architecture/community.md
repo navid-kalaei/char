@@ -309,14 +309,39 @@ metering on the billing spine, the at-generation `explicit` flag + screen):
   WebP derivative written beside the PNG at delivery (`lib/images/derivatives.ts`,
   key `<hash>.tile`) through the SAME branches, PNG fallback when absent —
   what every grid/picker tile fetches. `?view=1` (2026-10-18) is the same
-  contract for the ~300 KB 1200 px-long-edge WebP (`<hash>.view`) that open
-  views (lightbox, viewer, `/i`) fetch; both flags set → the tile. Downloads,
-  OG and the avatar crossover stay on the PNG master (its sha256 is the
-  identity). Removal purges and deletes all three objects — ONE list,
-  `imageObjectKeys` in `blobs.ts`, mirrored as URLs by `purge.ts` (the edge
-  caches by full URL). Note a fallback is cached UNDER the derivative URL
-  (private 1 h / public 24 h), so a later backfill for old images shows up
-  only after that TTL or a purge. Ops: R2 creds in the env contract
+  contract for the 1200 px-long-edge WebP (`<hash>.view`, 55–109 KB measured
+  for a 1248×1824 master) that open views (lightbox, viewer, `/i`) fetch; both
+  flags set → the tile. Downloads, OG and the avatar crossover stay on the PNG
+  master (its sha256 is the identity). Removal purges and deletes all three
+  objects — ONE list, `imageObjectKeys` in `blobs.ts`, mirrored as URLs by
+  `purge.ts` (the edge caches by full URL). Note a fallback is cached UNDER
+  the derivative URL (private 1 h / public 24 h), so a later backfill for old
+  images shows up only after that TTL or a purge.
+
+  **Serving tiers and cache policies, per route and flag** (requirement
+  `docs/roadmap/engineering/image-derivatives-webp-2026-10-18.md` §3; the
+  avatar routes gained `?s=` the same week). Every flag changes only WHICH
+  object streams — the authorization branch, the 404 family and `nosniff` are
+  identical per route; `Content-Type` always follows the object actually
+  served (WebP derivative or PNG fallback); a missing derivative is the normal
+  pre-backfill state and is never reported, a missing master is
+  (`images.serve` / `avatars.serve`, once per request).
+
+  | route | flag → object | fallback | Cache-Control |
+  | --- | --- | --- | --- |
+  | `/img/<hash>` (proxy-public; authorizes per image) | bare → `<hash>` PNG; `?tile=1` → `.tile`; `?view=1` → `.view`; both → tile | PNG master, labelled `image/png` | owner branch `private, max-age=3600` + `Vary: Cookie`; public branches (profile avatar, live publication) `public, max-age=86400` — unchanged by the flag, so a fallback is bounded under the tier URL |
+  | `/api/avatars/<cardId>` (`withUser`) | bare → `<hash>.avatar`; `?s=160` → `.avatar160`; `?s=400` → `.avatar400`; any other `s` → master | master, `image/png` | `private, max-age=31536000, immutable` + `Vary: Cookie` when the object REQUESTED was served (cardId = sha256(card + avatarHash), so the bytes can never change under the URL); **`private, max-age=3600`** when a size was requested but the master was served, so the backfill can reach that browser (§4.7 pitfall 1) |
+  | `/api/public-avatars/<cardId>` (proxy-public; `isCardPublished` per request) | same `?s=` contract | master, `image/png` | `public, max-age=86400` for EVERY case — bounded so an un-publish falls out of browser + edge caches; never immutable |
+
+  Which tier a surface requests is the consumer's job, by its CSS box: open
+  views → `viewUrl`; grids/strips → `tileUrl`; avatar peeks (≤ 80 css px) →
+  `avatarSized(path, 160)`; card/tile avatars (≤ ~300 css px) → `…400`; the
+  `/c/` hero, lightboxes, downloads, email (mail clients cannot take WebP),
+  OG and the publish screen → the master. The per-surface table is the
+  prompts file's §Leftovers › Prompts 2 and 4. The edge cache key includes
+  the query string and the two routes are not edge-cached today — both
+  measured and recorded in `docs/operations/cloudflare.md` § Cache.
+  Ops: R2 creds in the env contract
   (`check:env`), local dev via MinIO or a dev bucket, no nightly blob dump
   (R2 durability + DB index is the recovery story — note in backups doc).
 - **`published_image`**: `id`, `source_image_id`, `publisher_user_id`
