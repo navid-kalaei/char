@@ -232,10 +232,11 @@ async function runSmoke() {
   }
 
   // ── Avatar upload → serve round-trip + rejection (real HTTP, item #16) ──────
-  // Avatars now live in Postgres bytea (off local disk). This proves the full
-  // upload → PG → serve path through the real routes AND that the content-type +
-  // size gates reject bad uploads (the character routes had NO check before).
-  console.log("\nAvatar upload/serve round-trip (Postgres bytea)");
+  // Character avatars live in the blob store (`<hash>.avatar`), persona avatars
+  // in Postgres bytea. This proves the full upload → store → serve path for both
+  // through the real routes AND that the content-type + size gates reject bad
+  // uploads (the character routes had NO check before).
+  console.log("\nAvatar upload/serve round-trip (character: blob store · persona: bytea)");
   // A POLYGLOT upload: a real 6×4 PNG with a script payload appended after IEND.
   // The route must accept it (it IS an image) but what gets stored and served is
   // OUR re-encode — the payload never reaches the origin (backlog #5).
