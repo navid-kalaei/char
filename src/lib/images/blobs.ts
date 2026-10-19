@@ -28,7 +28,8 @@ import { isImageHash } from "@/lib/images/urls";
  * the picked bytes (community §10.3), owned by the character store, not by
  * lib/images. The two stores' guarantees stay independent because nothing in
  * lib/images deletes an avatar key: the one byte deleter,
- * `deleteBlobIfUnreferenced` (store.ts), removes exactly `hash` + `tileKey(hash)`.
+ * `deleteBlobIfUnreferenced` (store.ts), removes exactly `imageObjectKeys(hash)`
+ * — the PNG, its tile and its view.
  */
 
 // CHAR_BLOB_DIR re-roots the dev fallback — the visual-regression server
@@ -79,8 +80,10 @@ function clientFor(cfg: R2Config): S3Client {
 /** The derived objects this store knows sit beside a hash's PNG as a SUFFIX,
  *  not a prefix, so the dev fallback's flat `data/blobs/` dir and an R2 listing
  *  keep an image's objects adjacent.
- *  - tile: the ~40 KB WebP (`lib/images/tiles.ts` writes it,
+ *  - tile: the ~40 KB 400 px WebP (`lib/images/derivatives.ts` writes it,
  *    `/img/[hash]?tile=1` reads it); shares the PNG's lifecycle.
+ *  - view: the ~300 KB 1200 px WebP for open views (same module writes it,
+ *    `/img/[hash]?view=1` reads it); shares the PNG's lifecycle.
  *  - avatar: a character avatar's master copy, keyed by its SOURCE hash
  *    (= `character_card.avatar_hash`); never deleted by lib/images. */
 const TILE_SUFFIX = ".tile";
@@ -88,6 +91,20 @@ export const TILE_CONTENT_TYPE = "image/webp";
 export function tileKey(hash: string): string {
   if (!isImageHash(hash)) throw new Error("Invalid blob hash");
   return `${hash}${TILE_SUFFIX}`;
+}
+
+const VIEW_SUFFIX = ".view";
+export const VIEW_CONTENT_TYPE = "image/webp";
+export function viewKey(hash: string): string {
+  if (!isImageHash(hash)) throw new Error("Invalid blob hash");
+  return `${hash}${VIEW_SUFFIX}`;
+}
+
+/** The ONE list of a generated image's objects — what the byte deleter removes
+ *  and what the edge purge mirrors as URLs (`purge.ts`). Avatar keys are
+ *  deliberately absent: an avatar is a COPY with its own lifecycle (§10.3). */
+export function imageObjectKeys(hash: string): string[] {
+  return [hash, tileKey(hash), viewKey(hash)];
 }
 
 export const AVATAR_SUFFIX = ".avatar";
@@ -99,10 +116,10 @@ export function avatarKey(hash: string): string {
 
 // Validated on every call — it is also what keeps the local fallback's path join
 // inside data/blobs (no traversal is reachable from a well-formed key: 64 hex
-// chars, optionally followed by `.tile` or `.avatar` + 2–4 digits — nothing else).
-// The digits reserve `<hash>.avatar160`-style WebP derivatives (design doc
-// image-storage-format-and-avatar-store §5.3) without another regex change.
-const BLOB_KEY_RE = /^[a-f0-9]{64}(\.tile|\.avatar(\d{2,4})?)?$/;
+// chars, optionally followed by `.tile`, `.view` or `.avatar` + 2–4 digits —
+// nothing else). The digits reserve `<hash>.avatar160`-style WebP derivatives
+// (design doc image-storage-format-and-avatar-store §5.3) without another regex change.
+const BLOB_KEY_RE = /^[a-f0-9]{64}(\.tile|\.view|\.avatar(\d{2,4})?)?$/;
 function assertHash(key: string): string {
   if (!BLOB_KEY_RE.test(key)) throw new Error("Invalid blob hash");
   return key;
