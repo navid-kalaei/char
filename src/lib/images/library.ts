@@ -33,7 +33,7 @@ import { readReactionsForTargets } from "@/lib/community/reactions";
 import { lovedTotal } from "@/lib/community/types";
 import { countCommentsForTargets } from "@/lib/community/comments";
 import { publishedImageUrl } from "@/lib/community/urls";
-import { imagePath, imageTilePath, imageViewPath } from "@/lib/images/urls";
+import { imageTierUrls } from "@/lib/images/urls";
 import { getPublicImageCatalog } from "@/lib/images/image-catalog";
 import { getCharacterById, characterToCardInput, updateCharacterCard } from "@/lib/characters/characters";
 import { setMemberReferenceImage } from "@/lib/characters/creator-store";
@@ -312,9 +312,7 @@ async function toImageViews(
       // The uuid PK stays internal (publication joins, `studio_turn.image_ids`).
       id: r.shortId,
       hash: r.hash,
-      url: imagePath(r.hash),
-      tileUrl: imageTilePath(r.hash),
-      viewUrl: imageViewPath(r.hash),
+      ...imageTierUrls(r.hash),
       modelId: r.modelId,
       modelName: model?.name ?? null,
       priceMicroPerImage: model?.priceMicroPerImage ?? null,

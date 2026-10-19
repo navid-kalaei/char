@@ -184,7 +184,7 @@ export async function countLiveRenderTasks(
 
 export type RenderTaskView =
   | { status: "pending" }
-  | { status: "delivered"; image: { id: string; url: string; tileUrl: string; viewUrl: string } }
+  | { status: "delivered"; image: { id: string } & ReturnType<typeof imageTierUrls> }
   | { status: "failed" | "expired"; message: string };
 
 /** The client's poll — userId-scoped, so a foreign ref is the same null as an

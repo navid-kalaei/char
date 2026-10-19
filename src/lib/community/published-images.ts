@@ -29,7 +29,7 @@ import { getLineage } from "@/lib/characters/character-store";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { deleteBlobIfUnreferenced } from "@/lib/images/store";
 import { purgeImageCache } from "@/lib/images/purge";
-import { imagePath, imageTilePath, imageViewPath } from "@/lib/images/urls";
+import { imageTierUrls } from "@/lib/images/urls";
 import { newPublicId } from "@/lib/short-id";
 import { publishedImageUrl } from "@/lib/community/urls";
 import type { RemovalKind, ImageScreenVerdict } from "@/lib/community/types";
@@ -255,9 +255,7 @@ function toGalleryImage(r: typeof publishedImage.$inferSelect): GalleryImage {
   return {
     publicId: r.publicId,
     characterPublicId: r.characterPublicId,
-    url: imagePath(r.hash),
-    tileUrl: imageTilePath(r.hash),
-    viewUrl: imageViewPath(r.hash),
+    ...imageTierUrls(r.hash),
     hash: r.hash,
     publisherUserId: r.publisherUserId,
     explicit: r.explicit,
