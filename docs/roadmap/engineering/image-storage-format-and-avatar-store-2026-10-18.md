@@ -744,8 +744,9 @@ impact: §6.2. Depends on nothing. Characters only — personas are out (§5.1).
 `pg_database_size` has dropped by ~12 GB, and a Discover reload serves every
 avatar from browser cache (0 requests).
 *Dev, 2026-10-18: the first three hold (3 494/3 494 verified, browser pass
-clean, 13.6 GB → 257 MB). The 0-request Discover reload is Prompt 6's to
-measure; staging and prod are not migrated yet (prompts file §Rollout order).*
+clean, 13.6 GB → 257 MB). The 0-request Discover reload: measured by Prompt 6
+— 16/16 avatars from browser cache, 0 server hits. Staging and prod are not
+migrated yet (prompts file §Rollout order).*
 
 ### Session 2 — Derivatives (the served-bytes problem)
 

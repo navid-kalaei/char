@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Restore a Char backup into a SCRATCH target — never the live db or data/.
-# Avatars are inside db.dump now (Postgres bytea), so restoring the dump restores
-# the avatars too. See docs/operations/backups.md.
+# Persona avatars are inside db.dump (Postgres bytea). Character avatars are NOT:
+# they are `<hash>.avatar` blobs — on dev inside the archive's data/blobs, in
+# staging/prod in R2 only. See docs/operations/backups.md.
 #
 #   scripts/restore.sh <archive.tar.gz> <fresh-extract-dir> <scratch-db-name>
 #   scripts/restore.sh backups/char-backup-20260603-103306.tar.gz \

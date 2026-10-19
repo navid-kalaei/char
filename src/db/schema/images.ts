@@ -22,8 +22,9 @@ import { IMAGE_SCREEN_VERDICTS } from "../../lib/community/types";
 // The BYTES live in Cloudflare R2 keyed by `hash` (src/lib/images/blobs.ts);
 // this table is the source of truth, the recovery index, AND the §10.2
 // provenance registry: an image may only go public if its hash is a row here.
-// Avatars deliberately stay in the `bytea` store (§3.3) — kilobyte-scale and
-// chat-critical; generated images invert every property that decision was made for.
+// A character avatar picked from here is a COPY under its own blob key
+// (`<hash>.avatar`, §10.3), never a pointer to this row's object — so purging a
+// generated image can never 404 a card's avatar.
 
 const VERDICTS = IMAGE_SCREEN_VERDICTS.map((v) => `'${v}'`).join(", ");
 
