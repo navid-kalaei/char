@@ -6,7 +6,13 @@ import { ImageLightbox, ZoomButton } from "@/components/ui/image-lightbox";
 import { cn } from "@/lib/utils";
 
 interface CharacterPortraitProps {
+  /** The grid art — a card/tile box, so the caller passes the TILE tier. */
   src: string;
+  /** What the lightbox opens when no `gallery` is paged: an open view, so the
+   *  MASTER (image-derivatives-webp-2026-10-18.md §4.7 pitfall 2 — one `src`
+   *  feeding both boxes put a 400 px upscale in the full-screen viewer).
+   *  Defaults to `src` for a caller that already passes the master. */
+  lightboxSrc?: string;
   name: string;
   /** Initials shown if the artwork is missing or fails to load. */
   fallback: string;
@@ -51,6 +57,7 @@ interface CharacterPortraitProps {
  */
 export function CharacterPortrait({
   src,
+  lightboxSrc = src,
   name,
   fallback,
   className,
@@ -137,7 +144,7 @@ export function CharacterPortrait({
         </>
       )}
       <ImageLightbox
-        src={gallery?.urls[galleryIdx] ?? src}
+        src={gallery?.urls[galleryIdx] ?? lightboxSrc}
         alt={name}
         caption={action ? undefined : name}
         action={action}
