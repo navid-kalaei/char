@@ -824,7 +824,7 @@ that buys nothing — every step above is independently deployable.
 | --- | --- |
 | A — store + encoders | ✅ 2026-10-18 (Prompt 1) |
 | B — generated-image view | ✅ 2026-10-18 (Prompt 1) |
-| C — open views + master-fetching thumbs | ☐ |
+| C — open views + master-fetching thumbs | ✅ 2026-10-18 (Prompt 2) |
 | D — avatar derivatives + routes | ☐ |
 | E — avatar surfaces | ☐ |
 | F — Cloudflare check + docs + visual | ☐ |
@@ -843,6 +843,16 @@ full record. Headlines: the view of a real 1248×1824 master is 55–109 KB
 (1.2–2.1 % of the PNG), far under this document's ~300 KB estimate; a fourth
 `GalleryTile` builder lives at `src/app/(public)/u/[handle]/profile-tabs.tsx:235`;
 `derivatives.ts` is the one derivative module (renamed from `tiles.ts`).
+
+### Step C (Prompt 2, 2026-10-18)
+
+See `image-derivatives-prompts-2026-10-18.md` §Leftovers › Prompt 2 for the
+full record and the per-surface tier table. Headlines: one lightbox open
+138.9 MB → 1.76 MB; Discover first load unchanged here (avatars are step E);
+five master-fetching surfaces beyond §3.3's table also switched (mobile
+gallery door, studio mobile viewer, `/c/` Gallery grid, sidebar "YOUR
+LATEST", cast Ready card); the two live published images on dev had no tile,
+so step G's backfill should cover tiles as well as views.
 
 ---
 
