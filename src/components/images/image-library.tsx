@@ -19,6 +19,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { apiSend } from "@/lib/api-client";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
+import { avatarDeleteWarning } from "@/components/images/avatar-delete-warning";
 import { ImageListResponseSchema, type GeneratedImageView } from "@/lib/validators";
 import { usdFromMicro } from "@/components/images/price";
 import { OverflowTile, PendingImageTile } from "@/components/images/image-states";
@@ -415,6 +416,7 @@ export function ImageViewer({
         description={
           <>
             It’s removed from your library. This can’t be undone.
+            {image ? ` ${avatarDeleteWarning([image]) ?? ""}` : null}
             {del.error ? (
               <span role="alert" className="mt-2 block text-destructive">
                 {del.error}

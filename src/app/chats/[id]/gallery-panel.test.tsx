@@ -45,6 +45,7 @@ const image: GeneratedImageView = {
   subjectName: "Mirelle",
   createdAt: 1,
   published: null,
+  avatarFor: [],
   anchor: null,
 };
 

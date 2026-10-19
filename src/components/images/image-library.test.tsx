@@ -51,6 +51,7 @@ const IMG: GeneratedImageView = {
   negative: null,
   explicit: false,
   published: null,
+  avatarFor: [],
   anchor: null,
   characterRef: "lin1short2345",
   subjectRef: "lin1short2345",
@@ -158,6 +159,24 @@ describe("CharacterImageLibrary — the viewer", () => {
     native.mockRestore();
   });
 
+  it("deleting a character's portrait source warns that the character can't be published with it", () => {
+    responses[LIST_KEY] = { data: { images: [{ ...IMG, avatarFor: ["Vossin"] }] } };
+    library();
+    fireEvent.click(screen.getByRole("button", { name: /red hair, freckles/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^delete$/i }));
+    const dialog = screen.getByRole("dialog", { name: "Delete this image?" });
+    expect(dialog).toHaveTextContent(/this image is vossin’s portrait/i);
+    expect(dialog).toHaveTextContent(/vossin can’t be published with it once the original is deleted/i);
+  });
+
+  it("an image that is nobody's portrait gets no portrait warning", () => {
+    responses[LIST_KEY] = { data: { images: [IMG] } };
+    library();
+    fireEvent.click(screen.getByRole("button", { name: /red hair, freckles/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^delete$/i }));
+    expect(screen.getByRole("dialog", { name: "Delete this image?" })).not.toHaveTextContent(/portrait/i);
+  });
+
   it("a failed delete stays in the dialog with the reason, and Delete image retries", async () => {
     responses[LIST_KEY] = { data: { images: [IMG] } };
     apiSend.mockRejectedValueOnce(new Error("Image is still rendering"));
@@ -234,7 +253,9 @@ describe("AvatarGenerationModal", () => {
         onApply={vi.fn()}
       />,
     );
-    expect(screen.getByText(/mirelle’s portrait was uploaded, so it can’t go public yet/i)).toBeInTheDocument();
+    expect(screen.getByText(/can’t confirm mirelle’s portrait was made here, so it can’t go public/i)).toBeInTheDocument();
+    expect(screen.getByText(/one whose original image was deleted from your library/i)).toBeInTheDocument();
+    expect(screen.queryByText(/was uploaded/i)).not.toBeInTheDocument();
     expect(screen.getByText(/keeps other people’s photos and other artists’ work off public pages/i)).toBeInTheDocument();
   });
 

@@ -443,6 +443,11 @@ export const GeneratedImageViewSchema = z.object({
       comments: z.number(),
     })
     .nullable(),
+  /** Names of the viewer's live characters whose CURRENT portrait is a copy of
+   *  this image (§10.3). Deleting the image keeps those portraits rendering, but
+   *  drops the provenance row the §10.2 publish gate needs — so every delete
+   *  confirm warns with these names. Empty when it is nobody's portrait. */
+  avatarFor: z.array(z.string()),
 });
 export type GeneratedImageView = z.infer<typeof GeneratedImageViewSchema>;
 

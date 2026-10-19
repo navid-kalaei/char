@@ -96,6 +96,7 @@ function setup(over: Partial<React.ComponentProps<typeof ImageStudio>> = {}) {
       initialPrompt="red hair, freckles"
       onUse={vi.fn()}
       {...over}
+      rosterLoading={over.rosterLoading ?? false}
     />,
   );
 }
@@ -310,6 +311,12 @@ describe("ImageStudio — a failed roster load is not an empty one (rule 13)", (
   it("roster error says 'couldn't load', not 'not available'", () => {
     setup({ models: [], rosterError: true });
     expect(screen.getByRole("alert")).toHaveTextContent(/couldn’t load the image models/i);
+    expect(screen.queryByText(/isn’t available on this instance/i)).not.toBeInTheDocument();
+  });
+
+  it("a roster still loading says loading, not 'not available'", () => {
+    setup({ models: [], rosterLoading: true });
+    expect(screen.getByRole("status")).toHaveTextContent(/loading image models/i);
     expect(screen.queryByText(/isn’t available on this instance/i)).not.toBeInTheDocument();
   });
 

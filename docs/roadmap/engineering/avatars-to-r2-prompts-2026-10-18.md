@@ -28,7 +28,7 @@ NOT in this file.
 | 3 | Dual-read store + verified backfill (states 1–2) | Fable 5.1 | high | `/feature` | ✅ 2026-10-18 |
 | 4 | Prune, guarded drop, retire the fallback, docs (states 3–4) | Fable 5.1 | high | `/feature` | ✅ 2026-10-18 |
 | 5 | Final review against the design | Fable 5.1 | high | `/code-review high` | ✅ 2026-10-18 |
-| 6 | Final test + verification of everything | Opus 5.5 | high | `/qa-only` (browser/API half) | ✅ 2026-10-18 verified — 6 leftovers |
+| 6 | Final test + verification of everything | Opus 5.5 | high | `/qa-only` (browser/API half) | ✅ 2026-10-18 verified — 4 leftovers (2 fixed after close-out) |
 
 Model ids: Fable 5.1 = `claude-fable-5-1`, Opus 5.5 = `claude-opus-5-5`,
 Sonnet 5.5 = `claude-sonnet-5-5`. Set the model with `/model` before pasting
@@ -1140,9 +1140,12 @@ call sites, identical at `e14f2541`, plus local Langfuse trace writes);
 `test:admin-chat-list` 43/5 on the first pass, 48/0 on the rerun (flaky).
 None is in the Session 1 range. Booted, one at a time on dev: `test:images`
 354/0, `test:creator-build` 331/0, `test:2fa` 47/0, `test:route-guard` 194/0,
-`test:db-residue` clean; `test:studio` 211/4 on dev (the verification server's
-queue sweeper leasing its turns — the documented collision) and **215/0 three
-runs out of three** on its own scratch DB. `check:env .env.production.example`
+`test:db-residue` clean; `test:studio` 211/4 on dev and **215/0 three runs out
+of three** on its own scratch DB — the dev failures come from a `next dev`
+sharing the dev DB (its queue loops lease the suite's turns; the documented
+collision). It was first blamed on this session's :3062 alone; a later dev-DB
+run failed identically with only the owner's own :3000 up, so it is whichever
+dev server is running, not one in particular. `check:env .env.production.example`
 22 ok · 10 warnings · 9 errors (blank template secrets), identical to
 `e14f2541`'s example with the same variable set.
 
@@ -1201,12 +1204,23 @@ greps missed — `src/db/schema/images.ts:25`, `scripts/e2e-smoke.mjs:235`,
 1. `src/components/images/avatar-generation-modal.tsx:379` passes
    `roster?.models ?? []`, so while the roster loads the modal says "Image
    generation isn’t available on this instance yet" (rule 13). Seen once on a
-   cold compile; not replayed warm. Pre-existing.
+   cold compile; not replayed warm. Pre-existing. **FIXED 2026-10-18** (same
+   session, after close-out): `ImageStudio` takes a REQUIRED `rosterLoading`
+   ("Loading image models…"); proven in the browser with the roster delayed 4 s
+   and with it aborted ("Couldn’t load"), plus a vitest case.
 2. Owner decision: deleting the generated image that a character's avatar was
    copied from makes the character unpublishable (no `generated_image` row →
    §10.2 fails), and the gate then labels the avatar "UPLOADED". Repro:
    pick a generation as avatar, delete it in the studio, ⋯ → Publish….
-   Pre-existing (same logic in the bytea era).
+   Pre-existing (same logic in the bytea era). **Owner chose B + C; FIXED
+   2026-10-18**: every hard-delete confirm (studio canvas, studio library
+   batch, image-library viewer, chat gallery) warns with the character names
+   from the new owner-scoped `GeneratedImageView.avatarFor`; the gate card
+   reads "unverified — can’t confirm it was made here" and names the
+   deleted-original case, as does the 422 message. Not done: A (keeping the
+   row on delete). Browser-checked: viewer (1 / 2 / 0 names) and studio canvas,
+   every dialog cancelled; the batch modal and chat gallery are covered by the
+   shared helper's tests only.
 3. `ci:local` is red for non-avatar reasons (catalog template, NEXT_PUBLIC
    wiring, env-contract, `test:langfuse`) and `scripts/ci-local.mjs` is
    fail-fast, so the first failure hides every later phase.

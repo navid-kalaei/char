@@ -17,6 +17,7 @@ import { PublishImageButton } from "@/components/community/publish-image";
 import { apiSend } from "@/lib/api-client";
 import { imageDownloadName } from "@/lib/images/urls";
 import { cn } from "@/lib/utils";
+import { avatarDeleteWarning } from "@/components/images/avatar-delete-warning";
 import type { GeneratedImageView } from "@/lib/validators";
 import { imageApi, imageAvatarApi } from "@/lib/api-urls";
 
@@ -212,11 +213,20 @@ export function StudioCanvas({
           <ConfirmDialog
             open={confirmDelete}
             title="Delete this image?"
-            description={
+            description={[
               shown.published
                 ? "This image is published — deleting it also takes it down from the public gallery, permanently (it can never be republished)."
-                : "This can't be undone — the image leaves your library permanently."
-            }
+                : "This can't be undone — the image leaves your library permanently.",
+              // `isAvatar` covers a portrait set in THIS session, before the
+              // list has refetched `avatarFor`.
+              avatarDeleteWarning([
+                isAvatar && !shown.avatarFor.includes(characterName)
+                  ? { avatarFor: [...shown.avatarFor, characterName] }
+                  : shown,
+              ]),
+            ]
+              .filter(Boolean)
+              .join(" ")}
             confirmLabel="Delete"
             destructive
             busy={busy}

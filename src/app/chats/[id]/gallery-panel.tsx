@@ -37,6 +37,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { apiSend } from "@/lib/api-client";
 import { imageDownloadName } from "@/lib/images/urls";
 import { cardArtImages } from "./gallery-segments";
+import { avatarDeleteWarning } from "@/components/images/avatar-delete-warning";
 import type { GeneratedImageView } from "@/lib/validators";
 import { cn } from "@/lib/utils";
 import { imageApi } from "@/lib/api-urls";
@@ -421,6 +422,7 @@ export function GalleryPanel({
         description={
           <>
             {"It disappears from your private gallery for good. "}
+            {confirmDelete ? avatarDeleteWarning([confirmDelete]) : null}
             {deleteError ? <span className="text-destructive">{deleteError}</span> : null}
           </>
         }
