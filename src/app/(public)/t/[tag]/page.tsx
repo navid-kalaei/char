@@ -24,6 +24,8 @@ import { TrackEntityView } from "@/components/community/track-entity-view";
 import { TagChip } from "@/components/community/tag-chip";
 import { ImageTile } from "@/components/community/image-tile";
 import { FilterChip } from "@/components/community/filter-chip";
+import { avatarSized } from "@/lib/api-urls";
+import { AVATAR_TILE_WIDTH } from "@/lib/images/avatar-sizes";
 
 /**
  * `/t/[tag]` — tag browse (community §7, retention wireframe §4).
@@ -297,7 +299,7 @@ function CharacterCell({ character, chats }: { character: Character; chats: numb
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src={character.avatarPath}
+        src={avatarSized(character.avatarPath, AVATAR_TILE_WIDTH)}
         alt={character.name}
         loading="lazy"
         className="aspect-3/4 w-full object-cover object-top"

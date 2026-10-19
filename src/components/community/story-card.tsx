@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { MessageSquarePlus } from "lucide-react";
 import { publicAvatarApi } from "@/lib/api-urls";
+import { AVATAR_TILE_WIDTH } from "@/lib/images/avatar-sizes";
 import { characterUrl, publishedChatUrl, startChatUrl } from "@/lib/community/urls";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
@@ -86,9 +87,10 @@ export function StoryCards({
             {/* §01: the character art leads. Part of the story's hit area (the
                 stretched title link covers it); the character's own doors are
                 the name and Chat, below. */}
+            {/* 72×96 css px — past the peek band on its tall side, so the tile. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={publicAvatarApi(c.artCardId)}
+              src={publicAvatarApi(c.artCardId, AVATAR_TILE_WIDTH)}
               alt=""
               width={64}
               height={84}

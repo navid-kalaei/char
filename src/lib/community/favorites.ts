@@ -22,12 +22,13 @@
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, favorite, publishedChat, publishedImage, publishedCharacter } from "@/db/index";
 import { publishedCardColumns, toPublishedCards } from "@/lib/characters/published-cards";
-import { imageUrl } from "@/lib/images/urls";
+import { imageTilePath } from "@/lib/images/urls";
 import { publishedChatUrl, publishedImageUrl } from "@/lib/community/urls";
 import { type FavoriteTargetKind } from "@/lib/community/types";
 import { assertNever } from "@/lib/utils";
 import { nowMs } from "@/lib/now";
 import { publicAvatarApi } from "@/lib/api-urls";
+import { AVATAR_TILE_WIDTH } from "@/lib/images/avatar-sizes";
 
 export interface FavoriteTarget {
   kind: FavoriteTargetKind;
@@ -168,7 +169,10 @@ export async function listFavorites(
         title: c.name,
         subtitle: c.chatStartedCount > 0 ? `${c.chatStartedCount} chats` : "",
         href: c.url,
-        imageUrl: publicAvatarApi(c.cardId),
+        // Polymorphic `imageUrl` (the cell can't tell an avatar from an image);
+        // the favorites cell is a fixed 200×150 box, so the tier is chosen
+        // here: the tile.
+        imageUrl: publicAvatarApi(c.cardId, AVATAR_TILE_WIDTH),
         savedAt: savedAt.get(c.publicId) ?? c.publishedAt,
       }));
     }
@@ -226,7 +230,10 @@ export async function listFavorites(
         subtitle: "",
         // The lightbox is a VIEW of the character page (§3.3), not its own route.
         href: publishedImageUrl(r.targetId),
-        imageUrl: imageUrl(r.hash),
+        // RELATIVE tile path (the 200×150 favorites cell): the absolute master
+        // `imageUrl()` broke on any host that differs from the configured
+        // origin (the inbox had the same bug) and shipped a ~6 MB PNG per cell.
+        imageUrl: imageTilePath(r.hash),
         savedAt: r.savedAt,
       }));
     }

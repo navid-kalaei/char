@@ -37,6 +37,8 @@ import { type Attribution } from "@/components/community/attribution-chip";
 import { RemixGlyph, type RemixBadgeSource } from "@/components/community/remix-badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { ScrollRow } from "@/components/ui/scroll-row";
+import { avatarSized } from "@/lib/api-urls";
+import { AVATAR_TILE_WIDTH } from "@/lib/images/avatar-sizes";
 import { useDiscoverFilter } from "./discover-filter-context";
 
 /** Dots cap at four; past that the count carries the rest (3a's pill). */
@@ -118,12 +120,17 @@ export function DiscoverCard({
 }) {
   // The carousel: the character's own art leads, then the newest gallery shots.
   // One list, so "no gallery yet" is simply a one-frame carousel with no pill.
+  // Every frame is a TILE — the card only cycles, it never opens a viewer (the
+  // /c/ page it links to owns the open view). The 2×2 spotlight outgrows the
+  // 400 px band, so it takes the view / the avatar master (§3.3 "ambiguous →
+  // larger"; an avatar has no view tier).
+  const portrait = spotlight ? avatarPath : avatarSized(avatarPath, AVATAR_TILE_WIDTH);
   const frames = React.useMemo(
-    () => [avatarPath, ...gallery.images.map((i) => (spotlight ? i.viewUrl : i.tileUrl))],
-    [avatarPath, gallery.images, spotlight],
+    () => [portrait, ...gallery.images.map((i) => (spotlight ? i.viewUrl : i.tileUrl))],
+    [portrait, gallery.images, spotlight],
   );
   const [frame, setFrame] = React.useState(0);
-  const shown = frames[Math.min(frame, frames.length - 1)] ?? avatarPath;
+  const shown = frames[Math.min(frame, frames.length - 1)] ?? portrait;
 
   // Desktop hover-cycle: entering the card advances through the shots and stops
   // at the end (it is a preview, not a slideshow); leaving resets to the card's

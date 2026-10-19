@@ -23,6 +23,8 @@ import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { DiscordNudge } from "@/components/discord-nudge";
 import { LibraryGrid } from "./library-grid";
+import { avatarSized } from "@/lib/api-urls";
+import { AVATAR_TILE_WIDTH } from "@/lib/images/avatar-sizes";
 
 export const dynamic = "force-dynamic";
 
@@ -170,7 +172,8 @@ async function ArchivedGrid({ userId }: { userId: string }) {
               <li key={c.id}>
                 <Card className="flex h-full flex-col overflow-hidden">
                   <CharacterPortrait
-                    src={c.avatarPath}
+                    src={avatarSized(c.avatarPath, AVATAR_TILE_WIDTH)}
+                    lightboxSrc={c.avatarPath}
                     name={c.name}
                     fallback={c.name.slice(0, 2).toUpperCase()}
                     className="aspect-3/4 w-full opacity-70"

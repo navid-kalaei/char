@@ -82,6 +82,7 @@ import { displayTags } from "@/lib/community/tags";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { applyTemplating } from "@/lib/prompts/templating";
 import { publicAvatarApi } from "@/lib/api-urls";
+import { AVATAR_PEEK_WIDTH, AVATAR_TILE_WIDTH } from "@/lib/images/avatar-sizes";
 import { RouteModalClose } from "@/components/community/route-modal";
 
 /**
@@ -1183,7 +1184,7 @@ export async function CharacterProfile({
                           <span className="relative block overflow-hidden rounded-lg">
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
-                              src={publicAvatarApi(r.cardId)}
+                              src={publicAvatarApi(r.cardId, AVATAR_TILE_WIDTH)}
                               alt=""
                               width={144}
                               height={96}
@@ -1268,7 +1269,7 @@ function ChainNode({
       {cardId ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          src={publicAvatarApi(cardId)}
+          src={publicAvatarApi(cardId, AVATAR_PEEK_WIDTH)}
           alt=""
           width={22}
           height={28}
