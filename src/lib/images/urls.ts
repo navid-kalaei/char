@@ -32,19 +32,33 @@ export function imageUrl(hash: string): string {
   return `${resolveAppUrl()}${imagePath(hash)}`;
 }
 
-/** `?tile=1` selects the ~40 KB WebP derivative (`lib/images/tiles.ts`) — same
- *  route, same authorization, PNG fallback when the tile is missing. Tile-sized
- *  consumers use this; full-size views, the lightbox, OG and the avatar
- *  crossover stay on `imagePath`. */
+/** The derivative flags select a WebP object (`lib/images/derivatives.ts`) on
+ *  the same route, through the same authorization, with a PNG fallback when the
+ *  derivative is missing. Three tiers, one per display size:
+ *   - `?tile=1` (400 px) — grids, strips, pickers, the /i masonry;
+ *   - `?view=1` (1200 px long edge) — open views: the lightbox, /i, the private
+ *     viewer, the chat gallery, the studio canvas;
+ *   - the bare path — the PNG master: downloads, OG and the avatar crossover,
+ *     which hash or copy the exact bytes. */
 export const IMAGE_TILE_PARAM = "tile";
+export const IMAGE_VIEW_PARAM = "view";
 
 export function imageTilePath(hash: string): string {
   return withParam(imagePath(hash), IMAGE_TILE_PARAM, "1");
 }
 
-/** The tile's absolute URL — the edge caches by full URL, so a purge names both. */
+export function imageViewPath(hash: string): string {
+  return withParam(imagePath(hash), IMAGE_VIEW_PARAM, "1");
+}
+
+/** The derivatives' absolute URLs — the edge caches by full URL, so a purge
+ *  names every tier (`purge.ts`). */
 export function imageTileUrl(hash: string): string {
   return `${resolveAppUrl()}${imageTilePath(hash)}`;
+}
+
+export function imageViewUrl(hash: string): string {
+  return `${resolveAppUrl()}${imageViewPath(hash)}`;
 }
 
 /**

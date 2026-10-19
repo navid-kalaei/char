@@ -1,5 +1,5 @@
 import { reportError, reportUpstream } from "@/lib/report-error";
-import { imageTileUrl, imageUrl } from "@/lib/images/urls";
+import { imageTileUrl, imageUrl, imageViewUrl } from "@/lib/images/urls";
 
 /**
  * Cloudflare cache purge for `/img/[hash]` URLs (community architecture §5).
@@ -23,8 +23,9 @@ const TIMEOUT_MS = 10_000;
  * the caller can record exactly what was purged (or claimed to be).
  */
 export async function purgeImageCache(hashes: string[]): Promise<string[]> {
-  // The edge caches by full URL: the PNG and its `?tile=1` derivative are two entries.
-  const urls = [...new Set(hashes)].flatMap((h) => [imageUrl(h), imageTileUrl(h)]);
+  // The edge caches by full URL: the PNG, its `?tile=1` and its `?view=1`
+  // derivative are three entries — the URL twin of `imageObjectKeys` (store.ts).
+  const urls = [...new Set(hashes)].flatMap((h) => [imageUrl(h), imageTileUrl(h), imageViewUrl(h)]);
   if (urls.length === 0) return [];
 
   const zone = process.env.CLOUDFLARE_ZONE_ID;

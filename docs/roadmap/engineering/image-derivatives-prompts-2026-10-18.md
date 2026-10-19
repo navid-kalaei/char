@@ -1,0 +1,1018 @@
+# Image derivatives (WebP): the session prompts (2026-10-18)
+
+Executes [`image-derivatives-webp-2026-10-18.md`](./image-derivatives-webp-2026-10-18.md)
+(the requirement — read its §0 for the intent, §3 for the design, §4 for the
+traps). Six prompts, run in order, each in a **fresh** Claude Code session.
+Every prompt is self-contained: paste it as the first message. Each one
+leaves `main` green, ticks its own row in §Status, writes its leftovers in
+§Leftovers, commits, and merges into `main`.
+
+**The owner's rule (carried over from Session 1, 2026-10-18): zero data loss,
+zero breakage, on every environment and especially the local machine.** This
+session is additive — new derived objects beside untouched masters, every
+read falling back to what exists today — so no prompt contains a destructive
+step against real data. The design decision every prompt protects: **the
+identity of an image or avatar is the sha256 of its MASTER bytes**
+(`generated_image.hash`, `character_card.avatar_hash`); no derivative's bytes
+ever become a key, a hash, or a provenance lookup.
+
+## Before Prompt 1 — the owner's two inputs
+
+1. **Three defaults to confirm or override** (requirement §4.4): downloads
+   stay the PNG master; the `/c/` hero and other ≥ 400 css px avatar surfaces
+   stay on the master; the backfill is a separate later step (Prompt 6). The
+   prompts below assume the defaults. If you change one, edit the affected
+   prompt before pasting it.
+2. **Cloudflare's cache key.** Every derivative is selected by a query flag
+   (`?tile=1`, `?view=1`, `?s=160`). Read the zone's caching level
+   (dashboard → Caching → Configuration, or
+   `GET /zones/<id>/settings/cache_level`) and note whether it is "standard"
+   (full URL incl. query string) or a cache rule keeps the query string.
+   Write the answer into the blank in Prompt 5 before pasting it. Nothing
+   pushes to `staging` before this is known (requirement §4.7 pitfall 8).
+
+## Status
+
+| # | prompt | model | effort | slash command | status |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Store keys, encoders, the generated-image view end to end | Fable 5.1 | high | `/feature` | ✅ 2026-10-18 |
+| 2 | Switch the generated-image surfaces (open views → view, master-fetching thumbs → tile) | Opus 5.5 | medium | `/feature` | ☐ |
+| 3 | Avatar derivatives: store, routes, URL helpers, test sweeps | Fable 5.1 | high | `/feature` | ☐ |
+| 4 | Switch the avatar surfaces (split single-`src` components first) | Opus 5.5 | medium | `/feature` | ☐ |
+| 5 | Review against the requirement, Cloudflare + docs, visual gate | Fable 5.1 | high | `/code-review high` | ☐ |
+| 6 | Backfill on dev + final end-to-end verification | Opus 5.5 | high | `/qa-only` | ☐ |
+
+Model ids: Fable 5.1 = `claude-fable-5-1`, Opus 5.5 = `claude-opus-5-5`.
+
+## How to run a prompt (the same four steps every time)
+
+1. **Fresh session.** Open a new Claude Code session in the repo (or `/clear`
+   in the current one). Never run two prompts in one session.
+2. **Model.** Type `/model` and pick the model named in the prompt's RUN box.
+3. **Effort.** Type `/config`, set the reasoning effort to the value in the
+   RUN box, close the panel.
+4. **First message.** Type the slash command from the RUN box, then a space,
+   then paste **everything between the `▼ COPY FROM HERE` and `▲ COPY TO
+   HERE` markers** (the whole grey box), then send. For Prompts 5 and 6 the
+   RUN box says to paste the box alone as the first message — the pasted
+   text tells the agent which review/QA command to run and on what.
+
+The agent reads this file itself and will tick its own row in §Status and
+write §Leftovers when it is done. You read §Leftovers afterwards; if an
+entry says "blocked", "STOP" or "🔴", resolve it before pasting the next
+prompt.
+
+## The environment that matters is the owner's machine
+
+Staging and prod have no customers; **the dev machine holds months of real
+work** — 3 599 generated images, 3 447 character avatars, their chats and
+characters, all under `data/blobs` (25 GB on 2026-10-18) and the dev
+Postgres under Colima. Every prompt treats it as production data:
+
+- **Nothing is deleted, moved, renamed or re-encoded under `data/blobs`.**
+  The only files any prompt creates there are NEW derivative objects
+  (`<hash>.view`, `<hash>.avatar160`, `<hash>.avatar400`) written by
+  `putBlob`'s tmp-then-rename beside their untouched masters. A master's
+  bytes and name never change; Prompt 6 proves it by re-hashing every one.
+- **Disk.** Derivatives add ≈ +1.2 GB to `data/blobs` (host disk, NOT the
+  Colima VM — the VM filled to 100 % in Session 1 and PANICked Postgres;
+  this session writes nothing into the VM). Every prompt that writes
+  derivatives in bulk (Prompt 6, and the first `test:images` run after
+  Prompt 1) checks `df -h .` first and STOPS below 10 GB free.
+- **The running `next dev` stays up** throughout (CLAUDE.md: never kill it).
+  Derivative files appear beside masters while it serves; the atomic rename
+  means it never streams a half-written object. Verification servers get
+  their own port and `NEXT_DIST_DIR`. The only server that may see a removed
+  object is a scratch one on a scratch `CHAR_BLOB_DIR` (error-path tests).
+- **Postgres is read-only for this session.** No migration, no new table or
+  column, no row written by any prompt except the suites' own test rows
+  (swept by `wipeTestFootprint`) and the characters/images the browser
+  passes create on purpose.
+- **Backfill order on dev:** `--only avatars` first (the visible win —
+  Discover, the chat transcript), then `--only images`; each is `--dry-run`
+  before `--write`, and a second `--write` must write 0.
+
+Staging/prod: no migration, no env var, no boot hook; any `main` after any
+prompt deploys in any order (an old server ignores new objects, a new one
+falls back). Session 1's blocker still gates **prod** (`CHAR_R2_*`, R2 in no
+backup — `avatars-to-r2-prompts-2026-10-18.md` §Leftovers › Prompt 4). The
+backfill is run by hand per environment, when and if anyone cares.
+
+## Contract (every prompt obeys this; it is repeated inside each prompt)
+
+1. **Branch first.** `git switch -c feat/image-derivatives-<n>` from an
+   up-to-date `main`. Never commit on `main` directly.
+2. **Zero data loss, zero breakage.** Nothing deletes, truncates, overwrites
+   or re-encodes a stored master, a row, or anything under `data/`. The ONE
+   `deleteBlob` site that may change is inside `deleteBlobIfUnreferenced`
+   (`src/lib/images/store.ts`), and only to add the view key. A verification
+   server shares the dev database and `data/blobs` and must never mutate
+   them destructively; an error-path test that removes a derivative runs on
+   a scratch `CHAR_BLOB_DIR` (and, if it needs rows, a scratch database).
+3. **The identity key is the source hash.** `putAvatar` returns
+   `sha256(master bytes)`; `deliverRenderedImage` keys the PNG by its own
+   sha256; a derivative is written under `<hash>.<suffix>` from those bytes
+   and nothing is ever hashed, keyed or looked up by a derivative's bytes.
+4. **Verify by running, not by reading.** `npm run typecheck` (never bare
+   `npx tsc`), `npm run lint`, `npm run test:guards`, the named suites, then
+   `npm run test:db-residue` last. Booted suites (`test:images`,
+   `test:studio`, `test:creator-build`) never run in parallel with each
+   other. Leave the running `next dev` alone; a verification server gets its
+   own port and its own `NEXT_DIST_DIR`; never `next build` against the
+   live `.next`. Every `sharp` import under `src/` goes through
+   `@/lib/images/sharp` (lint-enforced) — and under `scripts/` too, by
+   choice, so the 2-thread cap holds.
+5. **Dev DB access**: `docker exec -i char-postgres psql "<DATABASE_URL from
+   .env.local with 127.0.0.1:55432 replaced by localhost:5432>"`. Postgres
+   runs under Colima (`colima start` if the container is down).
+6. **Report honestly**: what ran, what passed, what was not tested. Never
+   "perfect".
+7. **Close out, in this order:**
+   1. Edit THIS file: tick the prompt's row in §Status (`☐` → `✅ <date>`)
+      and add a `### Prompt <n>` entry under §Leftovers — anything skipped,
+      deferred, flaky or discovered, with file:line and absolute dates;
+      "none" if none. Tick the matching step in the requirement's §11.3.
+   2. Commit with the `git-committer` agent (Agent tool,
+      `subagent_type: "git-committer"`), small Conventional Commits; the doc
+      edit goes in the last commit.
+   3. `git switch main && git merge --no-ff feat/image-derivatives-<n>` then
+      `npm run typecheck && npm run lint && npm run test:guards` ON `main`.
+      Do NOT push `staging` (it auto-deploys) before Prompt 5 has recorded
+      the Cloudflare answer. Pushing `main` is allowed.
+   4. Delete the branch.
+
+---
+
+## Prompt 1 — Store keys, encoders, the generated-image view end to end
+
+| RUN BOX — Prompt 1 | |
+| --- | --- |
+| 1. Session | fresh session (`/clear`) |
+| 2. `/model` | **Fable 5.1** (`claude-fable-5-1`) |
+| 3. `/config` → effort | **high** |
+| 4. First message | type **`/feature `** then paste the box below, send |
+
+**▼ COPY FROM HERE ▼**
+
+```
+Read docs/roadmap/engineering/image-derivatives-prompts-2026-10-18.md §Contract
+and docs/roadmap/engineering/image-derivatives-webp-2026-10-18.md §0, §1, §2,
+§3.1, §4.1–4.3, §4.7 (pitfalls 3, 8, 10) and §6 — then do Prompt 1 from the
+first file. Summary of the task:
+
+GOAL. Every generated image delivered from now on gets a WebP "view"
+derivative (~1200 px long edge, q85) written beside its PNG master and its
+existing 400 px tile, and `/img/[hash]?view=1` serves it through the SAME
+authorization as the PNG, falling back to the PNG when it is missing. No
+user-visible surface changes in this prompt — the consumers switch in
+Prompt 2. The master and its hash are untouched.
+
+THE RULE. Zero data loss, zero breakage. Nothing re-encodes or deletes a
+stored master. The identity key stays sha256(master bytes).
+
+CHANGES.
+1. src/lib/images/blobs.ts
+   - `VIEW_SUFFIX = ".view"`, `VIEW_CONTENT_TYPE = "image/webp"`,
+     `viewKey(hash)` validating with isImageHash exactly like `tileKey` (:88).
+   - Widen `BLOB_KEY_RE` (:105) to
+     /^[a-f0-9]{64}(\.tile|\.view|\.avatar(\d{2,4})?)?$/ and keep the
+     traversal comment above it true (the regex is what keeps the local path
+     join inside data/blobs).
+   - `imageObjectKeys(hash): string[]` returning [hash, tileKey(hash),
+     viewKey(hash)] — the ONE list of a generated image's objects. Avatar keys
+     are deliberately NOT in it (requirement §1.6, §4.2).
+   - Module comment (:15–32): the derived-objects list gains the view.
+2. src/lib/images/tiles.ts → `git mv` to src/lib/images/derivatives.ts (fix
+   every importer: deliver.ts, scripts/image-tests.ts:106, any test). Keep
+   `TILE_WIDTH`, `TILE_QUALITY`, `encodeTile`, `putTile` as they are. Add
+   `VIEW_LONG_EDGE = 1200`, `VIEW_QUALITY = 85`, `encodeView(bytes)` =
+   sharp(bytes).resize({ width: 1200, height: 1200, fit: "inside",
+   withoutEnlargement: true }).webp({ quality: 85 }).toBuffer(), and
+   `putView(hash, bytes)` with the SAME best-effort shape as putTile (try →
+   putBlob(viewKey(hash), webp, VIEW_CONTENT_TYPE); catch →
+   reportError("images.view", err, { hash })). sharp comes from
+   "@/lib/images/sharp" (the lint rule enforces it). Rewrite the module
+   header: it now describes both derivatives and the fallback contract.
+3. src/lib/images/deliver.ts:153 — after `await putTile(hash, bytes)`, `await
+   putView(hash, bytes)`, inside the same `screen.verdict !== "refuse"`
+   block. Sharing one decoded raster between the two encodes is optional.
+4. src/lib/images/urls.ts — `IMAGE_VIEW_PARAM = "view"`, `imageViewPath(hash)`
+   (withParam, like :41) and `imageViewUrl(hash)` (:46). Update the :35–38
+   comment: tile = grids/strips, view = open views (lightbox, /i, viewer,
+   chat gallery, studio), bare path = downloads / OG / the avatar crossover.
+5. src/app/img/[hash]/route.ts — read `?view=1` beside `?tile=1` (:37) into
+   ONE variant value ("tile" | "view" | null; both flags → "tile"). Pass it
+   to `serve()` (:64): try the variant's key first, fall back to the PNG
+   (:71–72). `Content-Type` (:87) follows the object actually served: WebP
+   for a tile or view, PNG for the master. Every authorization branch, the
+   404 family, nosniff, Content-Length and both Cache-Control branches are
+   byte-for-byte unchanged. Update the route comment (:35–36).
+6. The wire shape — ONE declaration: `viewUrl: z.string()` on
+   GeneratedImageViewSchema (src/lib/validators.ts:396–399), set by all
+   three builders: src/lib/images/library.ts:315–316,
+   src/lib/community/gallery.ts:268–269,
+   src/lib/community/published-images.ts:256–257 (+ the tile type's doc at
+   :217). `viewUrl: imageViewPath(hash)`. Any TS error that appears is a
+   fourth builder you have to update too — do not `as` past it.
+7. Lifecycle — the two lists that must agree (requirement §4.7 pitfall 3):
+   src/lib/images/store.ts:124 deletes `imageObjectKeys(hash)` (PNG + tile +
+   view; still NEVER an avatar key — read the :100–104 comment and keep it
+   true); src/lib/images/purge.ts:27 emits imageUrl, imageTileUrl AND
+   imageViewUrl per hash (update the :26 comment: three entries).
+
+TESTS (both paths).
+- src/lib/images/derivatives.test.ts (vitest): encodeView of a 1248×1824 PNG
+  → WebP (RIFF….WEBP magic), long edge exactly 1200, short edge ≤ 1200,
+  smaller than the input; a 832×1216 input → 1200×… (long edge capped, no
+  short-edge enlargement); a 1024×1024 input → 1024 (withoutEnlargement);
+  a 1600×900 landscape → 1200×675. viewKey("not-a-hash") throws. The regex:
+  `${h}.view` accepted, `${h}.view1`, `${h}.tile160`, `${h}.viewx` rejected —
+  if BLOB_KEY_RE is not exported, test through putBlob/blobSize rejections
+  the way scripts/image-tests.ts:458–472 does.
+- scripts/image-tests.ts (DB-booted; run ALONE):
+  a. `seedImage` (:299–310) gains a `view` option beside `tile`.
+  b. A `?view=1` block mirroring the tile block (:636–657) line for line:
+     owner 200 image/webp, body distinct from the PNG, nosniff, PRIVATE
+     bounded Cache-Control; 🔒 another user 404; 🔒 stored minor 404; 🔒
+     refused 404; 🔒 cookie-less 404 (not a redirect); row-without-bytes 404;
+     NO VIEW STORED → 200 image/png with the exact master bytes; `?tile=1&view=1`
+     → the tile.
+  c. The purge check (:586–589): three URLs per hash, in the order
+     imageUrl, imageTileUrl, imageViewUrl.
+  d. The byte-deleter guard (:414–472): also write `putBlob(viewKey(hash),
+     …)`; assert PNG, tile AND view are gone and ALL avatar keys
+     (`.avatar`, `.avatar160`, `.avatar400` — write all three) keep their
+     lengths. Prove the teeth once: add `deleteBlob(hash + ".avatar")`
+     to deleteBlobIfUnreferenced, see the check fail, revert.
+  e. The lifecycle check (:1519): the view is gone with the tile.
+  f. A delivered image (whichever test goes through deliverRenderedImage —
+     grep `deliverRenderedImage\|generateImage(` in the suite) has a view
+     object whose blobSize is non-null and smaller than the master's.
+
+INVARIANTS TO KEEP (CLAUDE.md): `@/lib/...` imports; no `any`, no `!`; a
+failed putView is REPORTED and never fails the delivery; nothing new is
+`eslint-disable`d; the route stays un-wrapped (it is a proxy public path
+and authorizes per image — do not add withUser).
+
+VERIFY (all of it; report each):
+  df -h .                       (the suites below write derivatives into
+                                 data/blobs for their own test images — a
+                                 few MB; STOP below 10 GB free anyway)
+  npm run typecheck && npm run lint && npm run test:guards
+  npm test                      (vitest incl. the new derivatives.test.ts)
+  npm run test:images           (ALONE; expect the old 354 + the new checks)
+  npm run test:db-residue
+Then boot a verification server on its own port + NEXT_DIST_DIR and, with
+/browse signed in as the dev browser-pass account: open /images, pick one
+image, GET its /img/<hash>?view=1 in the Network panel → image/webp, a few
+hundred KB; the same for an image delivered BEFORE this prompt → image/png
+(fallback). Nothing else looks different — that is the point of this prompt.
+
+CLOSE OUT per the Contract: tick Prompt 1 in §Status, write §Leftovers ›
+Prompt 1 (incl. the measured view size for one 1248×1824 image), tick step A
+and B in the requirement's §11.3, commit via git-committer on
+feat/image-derivatives-1 (store+encoders / delivery+route / wire shape /
+lifecycle / tests as separate commits), merge --no-ff into main, re-run
+typecheck+lint+guards on main, delete the branch.
+```
+
+**▲ COPY TO HERE ▲**
+
+---
+
+## Prompt 2 — Switch the generated-image surfaces
+
+| RUN BOX — Prompt 2 | |
+| --- | --- |
+| 1. Session | fresh session (`/clear`) — Prompt 1 must be ✅ in §Status |
+| 2. `/model` | **Opus 5.5** (`claude-opus-5-5`) |
+| 3. `/config` → effort | **medium** |
+| 4. First message | type **`/feature `** then paste the box below, send |
+
+**▼ COPY FROM HERE ▼**
+
+```
+Read docs/roadmap/engineering/image-derivatives-prompts-2026-10-18.md §Contract,
+§Leftovers › Prompt 1, and
+docs/roadmap/engineering/image-derivatives-webp-2026-10-18.md §0, §3.3 (both
+tables), §3.4, §4.5, §4.7 (pitfall 2) and §6 — then do Prompt 2 from the
+first file. Prompt 1 is merged: `viewUrl` exists on GeneratedImageView and
+`/img/[hash]?view=1` serves the WebP view with a PNG fallback.
+
+GOAL. Every surface requests the tier it displays. Open views (the lightbox
+stage and its prev/next preload, the viewer pages, the chat gallery
+lightbox, the studio canvas, the image studio result) move from `url` to
+`viewUrl`. Seven thumbs that fetch the MASTER today move to `tileUrl`.
+Downloads keep `url` (the PNG master) — requirement §3.4 says why
+(provenance on re-upload + the `.png` in imageDownloadName).
+
+THE RULE. Zero breakage: a surface whose data shape has no `viewUrl` /
+`tileUrl` yet gets the field added at its SERVER builder (one declaration),
+never a hand-built `/img/…?view=1` string on the client (test:community-urls
+in test:guards fails a hand-built path). No image may render blank: every
+derivative URL falls back to the PNG on the server, so a missing derivative
+is never a client concern.
+
+OPEN VIEWS → viewUrl (requirement §3.3 first table):
+  src/app/images/[ref]/page.tsx:194 (`view?.viewUrl ?? imageViewPath(owned.hash)`)
+    and :266 src, :268–269 prev/next;
+  src/app/(public)/i/[id]/page.tsx:323 src, :325–326 prev/next;
+  src/app/chats/[id]/gallery-panel.tsx:163 (`src: img.viewUrl`; keep :164
+    thumb = tileUrl) and the lightbox at :359;
+  src/app/chats/[id]/chat-image-mode.tsx:936 lightbox src and :944 the
+    lightbox `urls` array (the result-batch shape at :515 `{ id, url }`
+    must carry viewUrl + tileUrl from its server builder);
+  src/components/studio/studio-canvas.tsx:146 and :257 the stage, :265 the
+    lightbox array (:187 download and :274 onReference keep `url`);
+  src/components/images/image-library.tsx:311 the viewer, :386 the lightbox;
+  src/components/images/image-studio.tsx:314, :321;
+  src/components/community/character-hero-art.tsx:90 the lightbox array;
+  src/app/(app)/ideas/build-portrait-rail.tsx:280 the lightbox array.
+  Studio session shapes: src/lib/studio/sessions.ts:180,194 build `{ id,
+  url }` — add tileUrl + viewUrl there (and to their zod schema in
+  src/lib/studio/studio-schema.ts or wherever that shape is declared).
+
+MASTER-FETCHING THUMBS → tileUrl (requirement §3.3 second table — these are
+bugs today; each renders ≤ 400 css px):
+  src/lib/discover/discover-cards.ts:94 — `url: t.tileUrl` (the gallery tile
+    from listGalleryForCharacters already has it); check the wire type the
+    Discover card reads so `discover-card.tsx:121` frames become tiles;
+  the lightbox filmstrip: src/components/community/lightbox-stage.tsx:89
+    FilmstripItem.url is fed `s.url` at src/app/(public)/i/[id]/page.tsx:424
+    and src/app/images/[ref]/page.tsx:283 — feed `s.tileUrl` and fix the
+    :89 comment (36×48 px thumbs, up to 200 of them);
+  src/app/chats/[id]/chat-image-mode.tsx:895 the result grid;
+  src/components/studio/studio-thread.tsx:291 the thread grid and :59 the
+    32 px reference chip;
+  src/components/studio/session-pill.tsx:156 `imagePath(s.thumbHash)` →
+    `imageTilePath(s.thumbHash)`;
+  src/app/chats/[id]/chat-header.tsx:202 the gallery strip;
+  src/app/(app)/ideas/build-portrait-rail.tsx:48 the rail cell.
+
+DOWNLOADS stay on `url`: gallery-panel.tsx:498, studio-canvas.tsx:187,
+chat-image-mode.tsx:951, studio-library-modal.tsx:80 — do not touch. Fix in
+passing: src/components/community/lightbox-menu.tsx:89 is a bare
+`<a href={imageUrl} download>` (saves as the 64-char hash) — give it
+`download={imageDownloadName(subjectName, hash)}`; thread the two values in
+from the page that renders it, the way gallery-panel.tsx:499 does.
+
+STAY on the master: OG (src/lib/community/og.ts — hashes the bytes it
+receives), the publish screen, `applyImageAsAvatar`'s getBlob(image.hash),
+the profile-avatar picker's apply call. Do not touch them.
+
+TESTS. Update the component tests that assert `src` values
+(src/app/chats/[id]/gallery-panel.test.tsx, chat-image-mode.test.tsx,
+src/components/images/image-library.test.tsx, image-studio.test.tsx,
+character-hero-art.test.tsx, lightbox-rail.test.tsx, discover tests — grep
+each for `/img/` and `tileUrl`) so they assert the TIER, not just a URL:
+the stage/lightbox `src` ends in `?view=1`, grid cells in `?tile=1`, the
+download href has neither. Add one assertion per switched surface where a
+test exists; where none exists, the browser pass below is the proof.
+
+VERIFY (report each):
+  npm run typecheck && npm run lint && npm run test:guards   (incl. test:image-strips, test:community-urls)
+  npm test
+  npm run test:studio      (ALONE — studio shapes changed)
+  npm run test:db-residue
+Browser pass (/browse, verification server on its own port + NEXT_DIST_DIR,
+dev browser-pass account, desktop AND 390 px):
+  1. /images → open an image: the stage request is `?view=1` image/webp
+     < 300 KB; the filmstrip thumbs are `?tile=1`; ‹ › preloads are views;
+     Download → a `.png`, bytes = the master (compare sha256 to the hash).
+  2. A chat room with images → gallery panel grid = tiles, tap = view; the
+     chat image-mode result grid = tiles, its lightbox = view.
+  3. The studio: canvas stage = view, thread grid = tiles, reference chip =
+     tile, session pill thumb = tile.
+  4. Logged out: Discover card carousel frames (hover-cycle on desktop) are
+     tiles; /i/<id> stage = view, filmstrip = tiles; the ⋯ download names
+     the file `<slug>-<hash8>.png`.
+  5. ERROR PATH on a scratch server (scratch DB + scratch CHAR_BLOB_DIR, one
+     generated image seeded the way scripts/image-tests.ts seedImage does):
+     remove its `.view` and `.tile` files → every surface above still renders
+     the image from the PNG, no console error, no 404. Then remove the master
+     too → the same surfaces show the broken-image state they show today and
+     ONE `images.serve` report per request, no stack to the client.
+Record the before/after transfer size of one lightbox open and one Discover
+first load (Network panel, "transferred") in §Leftovers.
+
+CLOSE OUT per the Contract: tick Prompt 2, write §Leftovers › Prompt 2 (incl.
+the numbers and any surface you could not classify), tick step C in the
+requirement's §11.3, commit via git-committer on feat/image-derivatives-2
+(open views / thumbs / download filename / tests as separate commits), merge
+--no-ff into main, re-run typecheck+lint+guards on main, delete the branch.
+```
+
+**▲ COPY TO HERE ▲**
+
+---
+
+## Prompt 3 — Avatar derivatives: store, routes, URL helpers, test sweeps
+
+| RUN BOX — Prompt 3 | |
+| --- | --- |
+| 1. Session | fresh session (`/clear`) — Prompts 1–2 must be ✅ in §Status |
+| 2. `/model` | **Fable 5.1** (`claude-fable-5-1`) |
+| 3. `/config` → effort | **high** |
+| 4. First message | type **`/feature `** then paste the box below, send |
+
+**▼ COPY FROM HERE ▼**
+
+```
+Read docs/roadmap/engineering/image-derivatives-prompts-2026-10-18.md §Contract,
+§Leftovers › Prompts 1–2, and
+docs/roadmap/engineering/image-derivatives-webp-2026-10-18.md §0, §1.7, §3.2,
+§4.1, §4.2, §4.6, §4.7 (pitfalls 1, 4, 6, 7, 9) and §6 — then do Prompt 3
+from the first file. Prompts 1–2 are merged (`derivatives.ts`, `viewKey`,
+`imageObjectKeys` exist).
+
+GOAL. `putAvatar` writes two WebP derivatives — `<hash>.avatar160` and
+`<hash>.avatar400` — beside the untouched PNG master, best-effort; both
+avatar routes serve a requested size via `?s=160|400` with a master fallback
+and a content type that follows the object served; the URL builders learn
+the size; the test sweeps learn the new suffixes. No surface switches in
+this prompt (Prompt 4). The identity key — the hash putAvatar returns — is
+byte-for-byte what it is today.
+
+THE RULE. Zero data loss, zero breakage. `putAvatar`'s master write stays
+first and stays the only thing that can fail the save; a derivative failure
+is reported and the avatar still saves. `character_card.avatar_hash` values
+do not change for any existing or new card.
+
+CHANGES.
+1. src/lib/images/blobs.ts — `AVATAR_PEEK_WIDTH = 160`, `AVATAR_TILE_WIDTH =
+   400`, `AVATAR_DERIVATIVE_CONTENT_TYPE = "image/webp"`, and either
+   `avatarKey(hash, width?: 160 | 400)` or `avatarDerivativeKey(hash, width)`
+   producing `<hash>.avatar<width>` (already accepted by BLOB_KEY_RE —
+   verify, do not widen it). The widths are a closed set: export
+   `AVATAR_SIZES = [160, 400] as const` and derive the type from it (fragility
+   rule 5), so the route's zod enum and the key builder share ONE list.
+2. src/lib/images/derivatives.ts — `AVATAR_DERIVATIVE_QUALITY = 80` (in the
+   tile's band; requirement §4.7 pitfall 4 says why not lower) and
+   `encodeAvatarDerivative(bytes, width)` = resize({ width,
+   withoutEnlargement: true }).webp({ quality }).
+3. src/lib/characters/character-store.ts:69 `putAvatar` — after the master
+   putBlob, for each width: try encode + putBlob(avatarKey(hash, width), …,
+   AVATAR_DERIVATIVE_CONTENT_TYPE) catch reportError("avatars.derivative",
+   err, { hash, width }). Return the SAME hash as before. Update the :65–68
+   doc comment. `getAvatarStream(hash, size?)` (:83): try the derivative key
+   when a size is given, fall back to the master; return `{ stream, size,
+   contentType, derived: boolean }` (extend BlobStream locally or wrap it —
+   smallest diff). `getAvatar` (:76, buffered master for the publish
+   screen) is unchanged.
+4. src/lib/characters/characters.ts:1091 `fetchAvatar(id, size?)` — pass the
+   size through; set `content-type` from the stream's contentType (:1104 no
+   longer hardcodes png); expose `derived` to the routes (a header the
+   route reads and strips, or return a small object instead of a Response —
+   pick the smaller diff; `lengthHeader` (:1084) keeps working). The
+   `/ \ ..` guard and the single `avatars.serve` report on a missing MASTER
+   stay; a missing derivative is NOT reported (requirement §4.7 pitfall 6).
+   src/lib/characters/public-library.ts:114 `fetchPublicAvatar(cardId,
+   size?)` passes it through after the isCardPublished gate.
+5. Routes. Parse `?s=` with a zod enum over AVATAR_SIZES (anything else or
+   absent = master). src/app/api/avatars/[cardId]/route.ts: Content-Type
+   from the object (:20); when a size was REQUESTED but the MASTER was served
+   (derivative missing), Cache-Control is `private, max-age=3600` + Vary:
+   Cookie — NOT the year-long immutable (:32) — so the backfill can reach
+   that browser (requirement §4.7 pitfall 1); a served derivative and the
+   plain master keep `private, max-age=31536000, immutable`. Update the
+   :16–31 comments. src/app/api/public-avatars/[cardId]/route.ts: Content-Type
+   from the object (:16); Cache-Control stays `public, max-age=86400` for
+   every case (already bounded). withUser / proxy-public / isCardPublished
+   are unchanged.
+6. src/lib/api-urls.ts:116,122 — `characterAvatarUrl(cardId, size?)` and
+   `publicAvatarApi(cardId, size?)` append `?s=<n>` via withParam
+   (@/lib/url-params); add `avatarSized(path: string, size: AvatarSize)` =
+   withParam(path, "s", String(size)) for consumers that hold a
+   `Character.avatarPath` rather than a cardId. ONE param name constant.
+   `Character.avatarPath` (characters.ts:410) stays the master URL.
+7. Test sweeps (requirement §4.6): scripts/lib/test-cleanup.mjs
+   `avatarHashPrefix`, scripts/lib/test-avatars.mjs:42
+   `removeAvatarBlobsWithPrefix`, and scripts/lib/visual-flow.ts:189 must
+   match `<hash>.avatar` AND `<hash>.avatar<digits>`. The bare-node mirror
+   constant in test-avatars.mjs stays a `ponytail:`-noted mirror (add the
+   digits pattern beside it). Fixture writers (test-avatars.mjs,
+   seed-visual-fixtures) write masters only — they fall back; do not add
+   derivatives there.
+
+TESTS (both paths).
+- scripts/character-store-tests.ts (DB suite): putAvatar(bytes) returns
+  sha256(bytes) and the `.avatar` object equals bytes (unchanged
+  assertions must still pass); `.avatar160` and `.avatar400` exist, are
+  WebP (RIFF/WEBP magic), decode to width 160 / 400 for a 832-wide input
+  and to the source width for a 100-wide input; the §10.3 crossover (the
+  existing applyImageAsAvatar test) still yields avatar_hash = generation
+  hash and `avatarIsGenerated` true for the owner / false for another user;
+  deleting the generation (`deleteUserImage`) leaves ALL THREE avatar
+  objects; fetchAvatar(cardId, 160) → image/webp + derived; fetchAvatar
+  (cardId, 160) for a card whose derivative was never written (write the
+  master with putBlob directly) → image/png, the master bytes, not derived;
+  fetchAvatar(cardId) → master.
+- Route checks: grep scripts/*.ts for "/api/avatars/" and extend the booted
+  suite that already fetches it (if none does, scripts/image-tests.ts boots
+  a server — put them there): `?s=160` signed-in 200 image/webp with
+  `private, max-age=31536000, immutable`; the same on a derivative-less
+  card → 200 image/png with `max-age=3600` and NO `immutable`; logged-out →
+  401 (not 200); `/api/public-avatars/<cardId>?s=400` logged-out 200
+  image/webp `public, max-age=86400`; unpublished → 404 for every size;
+  `?s=999` and `?s=abc` → the master, 200 image/png. Assert Content-Type on
+  every one (requirement §4.7 pitfall 7).
+- derivatives.test.ts: encodeAvatarDerivative sizes + magic; AVATAR_SIZES
+  drives both the key builder and the enum (a drift test: every size in
+  AVATAR_SIZES produces an accepted key).
+
+INVARIANTS TO KEEP: `putAvatar` callers (characters.ts:851,912,
+import.ts:210, library.ts:502 → updateCharacterCard) are untouched;
+character-store.ts keeps its `assertNotHeld` import and calls
+(legal-hold.test.ts pins the file); no `any`, no `!`; `@/lib` imports;
+`readValidatedImage` is untouched.
+
+VERIFY (report each):
+  npm run typecheck && npm run lint && npm run test:guards   (incl. test:route-guard — two routes changed)
+  npm test
+  npm run test:character-store; npm run test:characters-native;
+  npm run test:creator-store; npm run test:short-ids; npm run test:csam-screen;
+  npx vitest run src/lib/community/legal-hold.test.ts
+  npm run test:images (ALONE); then npm run test:creator-build (ALONE — the
+  creator's first portrait applies an avatar inside the 150 s portrait
+  budget; note the suite's wall time before and after)
+  npm run test:db-residue   (proves the sweeps catch `.avatar160`/`.avatar400`)
+Then on a verification server (own port + NEXT_DIST_DIR): create a character
+with an uploaded avatar → three objects exist (`ls data/blobs/<hash>.avatar*`),
+`select avatar_hash` equals sha256 of the upload's re-encoded bytes exactly
+as before; GET /api/avatars/<cardId>?s=160 → webp, and a Session-1 character
+(ref 828yyvxpqt6z — no derivative yet) → png with max-age=3600. Pick a
+generated image as an avatar → avatar_hash = the generation hash. Nothing
+user-visible changes yet.
+
+CLOSE OUT per the Contract: tick Prompt 3, write §Leftovers › Prompt 3 (incl.
+the derivative sizes for one creator avatar and test:creator-build's wall
+time delta), tick step D in the requirement's §11.3, commit via
+git-committer on feat/image-derivatives-3 (store / routes+fetch / urls /
+sweeps / tests as separate commits), merge --no-ff into main, re-run
+typecheck+lint+guards on main, delete the branch.
+```
+
+**▲ COPY TO HERE ▲**
+
+---
+
+## Prompt 4 — Switch the avatar surfaces
+
+| RUN BOX — Prompt 4 | |
+| --- | --- |
+| 1. Session | fresh session (`/clear`) — Prompts 1–3 must be ✅ in §Status |
+| 2. `/model` | **Opus 5.5** (`claude-opus-5-5`) |
+| 3. `/config` → effort | **medium** |
+| 4. First message | type **`/feature `** then paste the box below, send |
+
+**▼ COPY FROM HERE ▼**
+
+```
+Read docs/roadmap/engineering/image-derivatives-prompts-2026-10-18.md §Contract,
+§Leftovers › Prompts 1–3, and
+docs/roadmap/engineering/image-derivatives-webp-2026-10-18.md §0, §3.3 (the
+avatar tier lists), §3.4, §4.4, §4.7 (pitfalls 2, 9) and §6 — then do
+Prompt 4 from the first file. Prompts 1–3 are merged: `?s=160|400` works on
+both avatar routes with a master fallback, and `avatarSized(path, size)` /
+`characterAvatarUrl(cardId, size)` / `publicAvatarApi(cardId, size)` exist.
+
+GOAL. Every avatar surface requests the tier it displays: peek boxes
+(16–80 css px) ask `?s=160`; card/tile boxes (≤ ~300 css px) ask `?s=400`;
+open views, the /c/ hero, the editor's large preview, downloads, email, OG
+and the publish screen stay on the master. First, split every component
+that feeds ONE `src` to both a thumb and a lightbox.
+
+THE RULE. Zero breakage: a derivative URL always falls back to the master
+server-side, so no avatar can go blank. But a WRONG TIER is a silent
+regression — a 400 px avatar in a full-screen lightbox is worse than today
+and no suite can see it. Classify by the CSS box; when a box is ambiguous,
+take the LARGER tier.
+
+STEP 1 — split the single-`src` components (requirement §4.7 pitfall 2):
+  src/components/character-portrait.tsx:84 renders `src` in the grid and
+  :140 opens the lightbox on `gallery?.urls[i] ?? src`. Add `lightboxSrc?:
+  string` (default = src) and use it at :140; gallery.urls stays full-size.
+  Then audit every component that takes one URL for two tiers:
+  src/components/discover/discover-card.tsx:121 (`frames` — does the card
+  open a lightbox or only cycle? if it only cycles, the frames are tiles),
+  src/app/(app)/ideas/build-ready-portrait.tsx, portrait-painting.tsx,
+  src/app/chats/[id]/character-sheet.tsx:99,105 vs :237 (small vs full),
+  src/components/community/character-hero-art.tsx:101,173 (hero — master).
+
+STEP 2 — classify every consumer. `grep -rn "avatarPath\|characterAvatarUrl\|
+publicAvatarApi" src --include='*.tsx'` (~45 files) and put each hit in
+one of three tiers; record the final table in §Leftovers.
+  Peek `?s=160` (known): src/app/chats/[id]/message-row.tsx:440 (24 px
+    reply avatar — the highest-volume one), chat-header.tsx:57,283,
+    src/components/studio/studio-character-picker.tsx:95,118,207 (28 px),
+    src/app/chats/(index)/chat-list-row.tsx:30 (48 px),
+    src/components/community/lightbox-stage.tsx:196 (36×44 — fed from
+    i/[id]/page.tsx and images/[ref]/page.tsx), discover-resume-row.tsx:96,
+    studio-tile.tsx:41, character-sheet.tsx:99,105, sidebar/nav rows,
+    persona-picker rows are PERSONA (skip), discover-card.tsx:407 is the
+    PROFILE avatar via /img (skip).
+  Tile `?s=400` (known): discover-card.tsx:218 (frames[0], the card's own
+    portrait), src/app/(app)/characters/(index)/library-grid.tsx:137
+    (CharacterPortrait src; lightboxSrc = master), character-peek.tsx:148,
+    story-card.tsx:90, studio-home / studio-community-browse tiles,
+    studio-finder rows if ≤ 300 px.
+  Master (do not touch): character-hero-art.tsx:101,173, the editor's
+    preview, character-sheet.tsx:237, CharacterPortrait lightboxSrc,
+    src/lib/email/templates.ts:61 (mail clients: no WebP — requirement §4.7
+    pitfall 9), og.ts, published-characters.ts:322, the publish-flow
+    preview that shows what goes public.
+  Server-built shapes (discover-cards.ts, chat-list-page.ts,
+  library-page.ts, studio-picker.ts, peek-data.ts …) that already carry an
+  `avatarPath` keep carrying the MASTER path; the client applies
+  `avatarSized(path, n)` at the render site, OR the server adds a sized
+  field — pick ONE convention for the whole prompt and write it in the
+  api-urls.ts comment. Never hand-build `/api/avatars/…?s=` on the client
+  (test:community-urls).
+
+TESTS. Component tests that assert avatar `src` values (message-row,
+chat-header, character-sheet, discover-card, library-grid, creator-cast,
+character-portrait — grep each for `/api/avatars` or `avatarPath`) assert
+the tier: peek `?s=160`, tile `?s=400`, lightbox/hero no `?s=`. Add a
+CharacterPortrait test: with `lightboxSrc`, the grid img uses `src` and the
+lightbox img uses `lightboxSrc`.
+
+VERIFY (report each):
+  npm run typecheck && npm run lint && npm run test:guards
+  npm test
+  npm run test:db-residue (if any DB suite ran)
+Browser pass (/browse, own port + NEXT_DIST_DIR, desktop AND 390 px coarse
+pointer; dev browser-pass account, then logged out, then admin):
+  1. A chat room with 30+ replies: every reply avatar request is `?s=160`
+     image/webp and ONE request per distinct card (the browser caches it);
+     the header avatar `?s=160`; open the character sheet → the full
+     portrait is the master.
+  2. /characters: grid portraits `?s=400`; the expand control opens the
+     MASTER in the lightbox (compare the request URL — this is pitfall 2).
+  3. Discover logged out: card portraits `?s=400` via /api/public-avatars,
+     each < 60 KB; the hover-cycle frames are tiles; open a card → the /c/
+     hero is the master. Record Discover's first-load "transferred" total
+     next to Prompt 2's and the requirement's 30.9 MB baseline.
+  4. The studio: picker rows `?s=160`, tiles `?s=400`.
+  5. ERROR PATH on a scratch server: a card whose `.avatar160` was removed →
+     the peek row renders the master (png) with max-age=3600, no error; a
+     card whose MASTER was removed → the initials fallback and one
+     `avatars.serve` report, as today.
+  6. A pre-Session-2 character (refs 828yyvxpqt6z, mwts8xezcvaw) renders in
+     every surface above — no derivative exists for it yet, everything is
+     the fallback.
+
+CLOSE OUT per the Contract: tick Prompt 4, write §Leftovers › Prompt 4 (the
+tier table, the numbers, any surface left on the master because its box
+was ambiguous), tick step E in the requirement's §11.3, commit via
+git-committer on feat/image-derivatives-4 (split components / peek tier /
+tile tier / tests as separate commits), merge --no-ff into main, re-run
+typecheck+lint+guards on main, delete the branch.
+```
+
+**▲ COPY TO HERE ▲**
+
+---
+
+## Prompt 5 — Review against the requirement, Cloudflare + docs, visual gate
+
+| RUN BOX — Prompt 5 | |
+| --- | --- |
+| 0. Before pasting | fill the **Cloudflare blank** inside the box (see §Before Prompt 1, item 2) |
+| 1. Session | fresh session (`/clear`) — Prompts 1–4 must be ✅ in §Status |
+| 2. `/model` | **Fable 5.1** (`claude-fable-5-1`) |
+| 3. `/config` → effort | **high** |
+| 4. First message | paste the box below **alone** (no slash command in front) and send — the text tells the agent to run `/code-review high` on the merged range |
+
+**▼ COPY FROM HERE ▼**
+
+```
+Read docs/roadmap/engineering/image-derivatives-prompts-2026-10-18.md (all of
+it, including §Leftovers) and
+docs/roadmap/engineering/image-derivatives-webp-2026-10-18.md §2, §3, §4
+(all of it), §8 and §9 — then do Prompt 5 from the first file. This is a
+review session: it deletes nothing and runs nothing destructive against the
+dev DB or data/blobs.
+
+THE OWNER'S CLOUDFLARE ANSWER (filled in before pasting): the zone's caching
+level / query-string cache-key behaviour is: ______________________________
+If this blank is empty, STOP and ask for it before anything else.
+
+SCOPE. Prompts 1–4 are merged into main as four --no-ff merge commits whose
+branch names start with feat/image-derivatives-. Find the first
+(`git log --merges --oneline --grep='image-derivatives' | tail -1`) and
+review from its first parent to HEAD: run `/code-review high` on that range.
+
+REVIEW FOR, in this order (requirement §4):
+  1. Identity key (§4.1) — grep every `putBlob(`, every `createHash("sha256")`
+     and every `avatarKey(`/`viewKey(` in src/ and scripts/: no path hashes
+     or keys derivative bytes; `putAvatar` returns sha256(master); og.ts
+     still receives master bytes; `applyImageAsAvatar` still copies
+     getBlob(image.hash); `readValidatedImage` is untouched.
+  2. Copy semantics + legal hold (§4.2) — deleteBlobIfUnreferenced deletes
+     exactly imageObjectKeys(hash) under the existing activeHoldForHash
+     check and no `.avatar*`; the only `deleteBlob(` caller in src/ is that
+     function; prove the guard's teeth once more (sabotage, fail, revert) on
+     a scratch CHAR_BLOB_DIR.
+  3. Authorization (§4.3) — /img branches unchanged; withUser on
+     /api/avatars; isCardPublished on /api/public-avatars; proxy.ts
+     untouched; no derivative flag reaches a different code path than the
+     master.
+  4. The two lists (§4.7 pitfall 3) — store.ts and purge.ts both derive from
+     imageObjectKeys / the three URL builders; the suite asserts both.
+  5. Cache headers (§4.7 pitfall 1) — signed-in avatar route: immutable only
+     when the object requested was served; bounded on fallback; public route
+     bounded always; /img private hour / public day unchanged. Content-Type
+     per object everywhere (pitfall 7).
+  6. Tiers (§3.3) — spot-check ten consumers against the §Leftovers › Prompt
+     4 table; downloads on `url`; email on the master.
+  7. Fragility guards — no `any`, no `!`, no named HTML entities, `@/lib`
+     imports, sharp via the shared module in src/ AND scripts/, zod enum for
+     the size, ONE declaration for viewUrl, no hand-built URL.
+  8. Sweeps (§4.6) — the three globs match `.avatar<digits>`; run
+     `npm run test:db-residue` after `test:character-store` and check
+     data/blobs for leftover `<16-hex>*.avatar160` files.
+
+CLOUDFLARE (requirement §4.7 pitfall 8). With the owner's answer above: if
+the cache key includes the query string → write that into
+docs/operations/cloudflare.md as a load-bearing setting ("three derivative
+flags depend on it; never switch to Ignore Query String"). If it does NOT →
+STOP, write it as a 🔴 leftover and in your final message: `main` must not
+be pushed to staging until a cache rule keeps the query string on `/img/*`
+and `/api/public-avatars/*`.
+
+DOCS (requirement §8): src/lib/images/blobs.ts, derivatives.ts, urls.ts,
+store.ts comments say what is true now; docs/architecture/community.md §3.3
+(serving tiers + cache policies per route and flag);
+docs/architecture/data-storage.md (object kinds per hash);
+image-storage-format-and-avatar-store-2026-10-18.md §8 Session 2 — tick
+the boxes that are now true, point the section at the requirement file.
+
+VISUAL. Baselines were stale against main at the end of Session 1 (its
+§Leftovers › Prompt 6). First `npm run seed:visual`, then
+`npm run test:visual` — if the run shows pre-existing non-image drift, do
+NOT bulk-accept: list the pages, and accept ONLY diffs that are image-pixel
+differences on surfaces this session touched (a WebP render is not
+pixel-identical to the PNG — that is expected). Any layout/size/position
+diff is a regression → FIX. Record what was accepted, per page, in
+§Leftovers. If the full run is too slow, the narrow crawl of discover,
+/c/, /characters, chat-latest, /images, a lightbox, the studio at phone +
+desktop is the minimum.
+
+FIX what you find if it is small and clearly within the range; otherwise
+write it in §Leftovers › Prompt 5 with file:line. Re-run typecheck, lint,
+test:guards, the suite that covers the fix, test:db-residue after any fix.
+
+REPORT: a table — finding, severity, fixed/left — plus the Cloudflare
+verdict as the first line of the final message.
+
+CLOSE OUT per the Contract: tick Prompt 5, write §Leftovers › Prompt 5, tick
+step F in the requirement's §11.3, commit via git-committer on
+feat/image-derivatives-5 (fixes / docs / visual acceptances as separate
+commits), merge --no-ff into main, re-run typecheck+lint+guards on main,
+delete the branch.
+```
+
+**▲ COPY TO HERE ▲**
+
+---
+
+## Prompt 6 — Backfill on dev + final end-to-end verification
+
+| RUN BOX — Prompt 6 | |
+| --- | --- |
+| 0. Before pasting | `df -h .` yourself: ≥ 10 GB free on the disk holding `data/blobs`; `colima status` up; your `next dev` may stay running |
+| 1. Session | fresh session (`/clear`) — Prompts 1–5 must be ✅ in §Status |
+| 2. `/model` | **Opus 5.5** (`claude-opus-5-5`) |
+| 3. `/config` → effort | **high** |
+| 4. First message | paste the box below **alone** and send — the text tells the agent to run `/qa-only` for the browser/API half, and to fix only what its FIX list allows |
+
+**▼ COPY FROM HERE ▼**
+
+```
+Read docs/roadmap/engineering/image-derivatives-prompts-2026-10-18.md (all of
+it, including every §Leftovers entry) and
+docs/roadmap/engineering/image-derivatives-webp-2026-10-18.md §0, §3.5, §4.1,
+§4.7 (pitfalls 1, 5), §6 and §9 — then do Prompt 6 from the first file.
+Prompts 1–5 are merged. This prompt (a) ships and runs the optional
+backfill on dev and (b) proves the whole of Session 2 works as one thing on
+real dev data, from a clean checkout — and above all that NOTHING WAS LOST
+OR CHANGED in any master.
+
+PRECONDITIONS. `git switch main && git pull --ff-only`, clean tree, Colima +
+char-postgres up, `.env.local` present. If §Leftovers › Prompt 5 says the
+Cloudflare key does NOT include the query string, that is a staging
+blocker, not a dev blocker — proceed, and repeat it in your final message.
+
+PART 1 — THE BACKFILL SCRIPT (requirement §3.5, §4.7 pitfall 5).
+  scripts/image-derivatives-backfill.ts, npm script
+  `images:derivatives:backfill` (same loader line as the other scripts/*.ts
+  entries). Modes `--dry-run` (default) and `--write`; `--only images|avatars`.
+  - Images: keyset over distinct non-refused `generated_image.hash`
+    (`select hash from generated_image where screen_verdict <> 'refuse'
+    group by hash order by hash` paged by hash); for each: if
+    blobSize(viewKey) and blobSize(tileKey) both non-null → skipped; else
+    getBlob(hash) — if null → `missingMaster` (counted, NOT a failure: the
+    master's absence is a Session-1-era inconsistency the script must not
+    try to fix); else encode the missing derivative(s) and putBlob them.
+  - Avatars: distinct `character_card.avatar_hash` of REACHABLE cards — a
+    card is reachable when ANY of these points at it: `character_lineage.
+    current_card_id`, `character_lineage_history`, `published_character.
+    card_id`, `chat.character_id` (a chat stays pinned to its snapshot —
+    Session 1 found two pinned cards older than their lineage's current
+    one), `published_chat.character_card_id`. Grep src/db/schema for any
+    other `card_id`/`cardId` FK onto character_card and include it. The dev
+    DB also has ~3 100 orphan hashes with no master (suite residue, Session
+    1 §Leftovers › Prompt 3); an unreachable card is skipped silently and a
+    reachable one with no master is `missingMaster`, never a failure. Same
+    skip/encode/put per width.
+  - ONE master in memory at a time; concurrency 2; sharp from
+    "@/lib/images/sharp"; NEVER putAvatar, NEVER putBlob under the bare hash,
+    NEVER a DB write, NEVER deleteBlob, NEVER a persona table. Progress every
+    100; summary {written, skipped, missingMaster, failed}; non-zero exit if
+    failed > 0. Idempotent: a second `--write` writes 0. The script refuses
+    to start below 10 GB free on the blob dir's filesystem (`df`), and
+    refuses blobs.ts's local fallback when `CHAR_ENV` is not dev (the same
+    guard Session 1's migrate script had).
+  - A unit-ish test in a DB suite is optional; the proof is the run below
+    plus the invariant check in Part 2.
+  Run it on dev, with the owner's `next dev` left running: `df -h .` (STOP
+  below 10 GB free); `du -sh data/blobs`; `ls data/blobs | wc -l`;
+  `--dry-run` (record counts); `--only avatars --write`; `--only images
+  --write` (record each summary and wall time — expect ~3 400 + ~3 600
+  encodes, tens of minutes, the machine busy on two cores); `--write`
+  again (expect written 0); `du -sh data/blobs` after (expect ≈ +1.2 GB);
+  `ls data/blobs | grep -vc '\.'` before and after must be IDENTICAL (no
+  master appeared, moved or vanished), and so must the `.avatar$` count.
+
+PART 2 — NOTHING CHANGED: the master ledger. For every reachable
+  `character_card.avatar_hash` and every non-refused `generated_image.hash`
+  that has a master object: sha256(master bytes) === the key (a read-only
+  node script in the scratchpad against data/blobs; ~9 000 reads, minutes).
+  Report rows / matched / mismatched; mismatched must be 0. Compare the
+  avatar half to Session 1's `data/avatars-migration/baseline-2026-10-18.csv`
+  lengths: every baseline hash still has a master of the same length.
+
+PART 3 — THE GATE, as CI runs it. `npm run ci:local` (note: Session 1 left it
+  red for non-image reasons — catalog template, NEXT_PUBLIC wiring,
+  env-contract, test:langfuse; it is fail-fast, so run the later phases by
+  hand past a known failure). The booted suites ONE AT A TIME: test:images,
+  test:studio (on a scratch DB if the dev `next dev` makes it flaky),
+  test:creator-build; then test:route-guard, test:character-store;
+  test:db-residue LAST. `npm run check:env .env.production.example` —
+  nothing image-related may have appeared or been dropped.
+
+PART 4 — THE STORE, end to end (own server, own NEXT_DIST_DIR). The ten
+  oldest and five newest characters with an avatar: /api/avatars/<cardId>
+  → png, sha256 == avatar_hash, immutable; `?s=160` → webp, decodes to
+  width 160, immutable (post-backfill); `?s=400` → webp 400. Every live
+  published card: /api/public-avatars/<cardId>?s=400 logged-out 200 webp
+  max-age=86400. The ten oldest and five newest generated images:
+  /img/<hash> → png sha256 == hash; `?view=1` → webp long edge ≤ 1200;
+  `?tile=1` → webp width 400. Zero 404s. Record sizes: master / view / tile
+  / avatar160 / avatar400 for one creator portrait.
+
+PART 5 — THE BROWSER (/qa-only): logged-out, the dev browser-pass account,
+  the admin account; desktop and 390 px coarse pointer.
+  1. Session 1's five characters (828yyvxpqt6z, mwts8xezcvaw, 5zkwnvvfzswy,
+     xj72y9p8xpw3, a8v2438n4zty) and chats 66h6hens5uc5, 9w9cgwyybam7:
+     every avatar and image renders in /characters, the editor, the chat
+     header, the transcript, the gallery panel, Discover, /c/ — scroll both
+     chats to the top. 0 console errors. This is the "nothing broke" check.
+  2. Network totals (transferred): logged-out Discover first load (the
+     requirement's baseline is 30.9 MB of avatars) — expect < 1 MB of
+     avatars; a reload → 0 avatar requests; one lightbox open < 300 KB; a
+     chat room with 30 replies: ONE `?s=160` request per distinct card.
+  3. Create a character with an uploaded avatar → renders at every tier;
+     edit without upload → avatar kept. Generate one image (a few cents) →
+     view + tile exist within seconds of delivery; "Use as avatar" → new
+     card, avatar_hash = generation hash, `.avatar`/`.avatar160`/`.avatar400`
+     exist; delete that image from the studio → master + tile + view purged,
+     all three avatar objects intact, avatar still renders (§1.3 semantics).
+     Publish the character → the gate passes on the crossover avatar. If no
+     image provider is configured, apply an existing image and SKIP the
+     delete — never delete pre-existing data; say so.
+  4. Downloads: lightbox ⋯ → Download and the studio download → `.png`,
+     sha256 == hash.
+  5. Error paths on a SCRATCH server (scratch DB + scratch CHAR_BLOB_DIR,
+     seeded like scripts/image-tests.ts): remove `.view` → lightbox renders
+     the PNG, no error, header bounded; remove `.avatar160` → peek renders
+     the master with max-age=3600; remove the master → today's broken state
+     + one `images.serve` / `avatars.serve` report each, no stack to the
+     client.
+  6. An email preview (CHAR_FAKE_EMAIL_LOG / the dev mail sink) that embeds a
+     character: the `<img src>` is the bare /api/public-avatars URL (no
+     `?s=`).
+  Record pass/fail per step with the URL; screenshots for 1, 2 and 5.
+
+PART 6 — VISUAL. `npm run test:visual` (or the narrow crawl Prompt 5 used)
+  must be clean against Prompt 5's accepted baselines. Any diff now is a
+  regression.
+
+FIX — only these, each its own commit: a failing suite whose cause is in
+the Session 2 range; a stale comment or doc line; a missing error report on
+a missing-master path; the backfill script's own bugs. Anything larger —
+and ANY master mismatch in Part 2 — goes to §Leftovers › Prompt 6 with
+file:line and the exact reproduction, the status box becomes "✅ verified —
+N leftovers", and a master mismatch is the FIRST line of the final message.
+
+REPORT. One table per PART (check, result, evidence); the ledger line
+(rows / matched / mismatched); the backfill summary and the data/blobs
+delta; the before/after transfer numbers next to the requirement's §0
+baseline; screenshots (absolute scratchpad paths); what was NOT tested and
+why. No "everything works" without the table behind it.
+
+CLOSE OUT per the Contract: tick Prompt 6, write §Leftovers › Prompt 6, tick
+step G in the requirement's §11.3 and fill its §9 "done when" with the
+measured numbers, commit via git-committer on feat/image-derivatives-6
+(script / fixes / docs as separate commits), merge --no-ff into main,
+re-run typecheck+lint+guards on main, delete the branch. Remind the owner
+in the final message: staging and prod get the backfill by running
+`npm run images:derivatives:backfill -- --write` in the app container
+after the deploy; prod is still blocked on `CHAR_R2_*`.
+```
+
+**▲ COPY TO HERE ▲**
+
+---
+
+## Leftovers
+
+Each session appends its own entry. Keep file:line references; convert
+relative dates to absolute. Prompt 2 and 4 record the per-surface tier
+tables and the transfer numbers; Prompt 5 records the Cloudflare verdict
+and the visual acceptances; Prompt 6 records the backfill summary, the
+master ledger and the final numbers against the requirement's §0 baseline.
+
+### Prompt 1
+
+Done 2026-10-18 on `feat/image-derivatives-1` (merged `--no-ff` into `main`).
+What shipped: `viewKey` / `VIEW_CONTENT_TYPE` / `imageObjectKeys` and the
+widened `BLOB_KEY_RE` in `src/lib/images/blobs.ts`; `tiles.ts` → `derivatives.ts`
+with `encodeView` / `putView` (1200 px long edge, q85, best-effort);
+`putView` after `putTile` in `deliver.ts`; `IMAGE_VIEW_PARAM` /
+`imageViewPath` / `imageViewUrl`; `/img/[hash]?view=1` through the unchanged
+authorization (`Variant` in `route.ts`, both flags → tile); `viewUrl` on
+`GeneratedImageViewSchema` + `GalleryTile` + `GalleryImage`, set by the three
+builders; `store.ts` deletes `imageObjectKeys(hash)`, `purge.ts` emits three
+URLs. Verified: typecheck, lint, `test:guards`, `npm test` (2082 pass, 1
+pre-existing fail — below), `test:images` 380/380 (354 before + 26 new),
+sabotage proof (adding `deleteBlob(hash + ".avatar")` to the deleter failed 3
+checks, reverted), `test:db-residue` clean, browser pass on a port-3030 server
+(new image → `?view=1` image/webp RIFF; pre-prompt image → image/png fallback;
+`/images` and the viewer unchanged, 0 console errors).
+
+- **Measured view size (real masters, `encodeView` on `data/blobs`,
+  1248×1824 → 821×1200 WebP q85):** 54 804 B / 79 068 B / 108 598 B for
+  masters of 4 437 971 / 4 888 208 / 5 165 871 B (≈ 1.2–2.1 % of the PNG,
+  well under the requirement's ~300 KB estimate; the tiles were 13.6 / 18.7 /
+  30.6 KB). The fake-provider image in the browser pass is a 4 784 B PNG, so
+  its view (1 856 B) does not show the "few hundred KB" scale — the numbers
+  above do.
+- **A fourth `GalleryTile` builder exists on the client:**
+  `src/app/(public)/u/[handle]/profile-tabs.tsx:235` hand-assembles a
+  `GalleryTile` from a `GalleryImage` (now passes `viewUrl` through; no
+  hand-built URL). Prompt 2 should know the profile images tab goes through
+  it.
+- **Pre-existing, not from this prompt:** `npm test` has one red file,
+  `src/lib/env-contract.test.ts` — `DISCORD_BOT_TOKEN` is documented in
+  `.env.production.example:116` but not forwarded by
+  `docker-compose.prod.yml`. Nothing on this branch touches either file
+  (Session 1 already listed env-contract as red in `ci:local`).
+- **Blob residue (pre-existing class, now 3 objects per orphan instead of
+  2):** after the two `test:images` runs `data/blobs` holds 32 `<hash>.view`
+  files with a master and tile beside them and NO `generated_image` row —
+  deliveries some suite does not push into `deliveredHashes`. The same class
+  already existed for tiles (7 848 `.tile` vs 5 443 masters on 2026-10-18).
+  `test:db-residue` is DB-only and stays green. Not touched under the
+  zero-data-loss rule; a future orphan sweep (or the Prompt 6 ledger) is the
+  place to count them.
+- **The private viewer's filmstrip fetches ~24 bare masters (~1.4 MB each)
+  per open** — visible in the port-3030 Network list on `/images/<ref>`.
+  Expected today; Prompt 2 switches it to `tileUrl`.
+- The booted verification server appended `.next-verify-derivs/types` lines
+  to `tsconfig.json` (known own-server trap); restored with `git checkout`
+  before committing. Not tested: R2 (`usingR2()` branch) — dev is the on-disk
+  fallback, as for the tile.
+
+### Prompt 2
+*(not started)*
+
+### Prompt 3
+*(not started)*
+
+### Prompt 4
+*(not started)*
+
+### Prompt 5
+*(not started)*
+
+### Prompt 6
+*(not started)*
+
+---
+
+*Written 2026-10-18 from source at `e368809b9`. Companion:
+`image-derivatives-webp-2026-10-18.md` (the requirement this executes),
+`image-storage-format-and-avatar-store-2026-10-18.md` (the analysis),
+`avatars-to-r2-prompts-2026-10-18.md` (Session 1, whose contract and
+close-out shape this file reuses).*

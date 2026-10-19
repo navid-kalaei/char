@@ -8,7 +8,7 @@ import { z } from "zod";
 import { db } from "@/db/index";
 import { generatedImage, imageRenderTask } from "@/db/schema/images";
 import { publishedImage } from "@/db/schema/community";
-import { deleteBlob, tileKey } from "@/lib/images/blobs";
+import { deleteBlob, imageObjectKeys } from "@/lib/images/blobs";
 import { newPublicId } from "@/lib/short-id";
 import type { ImageScreenVerdict } from "@/lib/community/types";
 import { activeHoldForHash } from "@/lib/community/legal-hold";
@@ -120,6 +120,7 @@ export async function deleteBlobIfUnreferenced(hash: string): Promise<void> {
   // L1: the third probe. Every byte-loss path converges here, so a hold on the
   // hash — or on any account that generated or published it — keeps the object.
   if (await activeHoldForHash(hash)) return;
-  // The tile derivative shares the PNG's lifecycle (missing = success for both).
-  await Promise.all([deleteBlob(hash), deleteBlob(tileKey(hash))]);
+  // The PNG and its derivatives (tile, view) share one lifecycle — ONE list
+  // (`imageObjectKeys`), mirrored by the edge purge; missing = success for each.
+  await Promise.all(imageObjectKeys(hash).map((key) => deleteBlob(key)));
 }

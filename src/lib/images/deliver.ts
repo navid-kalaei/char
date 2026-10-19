@@ -21,7 +21,7 @@ import { IMAGE_LEDGER_META_KIND, type ImageModel } from "@/lib/images/image-cata
 import type { GenerateImageResult } from "@/lib/images/generate";
 import { screenGeneratedImage } from "@/lib/images/screen";
 import { deleteBlobIfUnreferenced, insertGeneratedImage, type GeneratedImageParams } from "@/lib/images/store";
-import { putTile } from "@/lib/images/tiles";
+import { putTile, putView } from "@/lib/images/derivatives";
 import { imagePath } from "@/lib/images/urls";
 import { isTimeoutError, logUpstreamError } from "@/lib/inference/upstream-error";
 import { nowMs } from "@/lib/now";
@@ -148,9 +148,12 @@ export async function deliverRenderedImage(
     track.stage = "store";
     track.hash = hash;
     await putBlob(hash, bytes);
-    // 7b. Tile derivative beside it — best-effort (never throws); the serving
-    // route falls back to the PNG. Same key namespace, same purge lifecycle.
+    // 7b. Tile + view derivatives beside it — best-effort (never throw); the
+    // serving route falls back to the PNG. Same key namespace, same purge
+    // lifecycle (`imageObjectKeys`). The master above is the only write that
+    // can fail the delivery.
     await putTile(hash, bytes);
+    await putView(hash, bytes);
   }
 
   // 8. Record. The row stores the user's FINAL prompt (no quality prefix) and

@@ -29,7 +29,7 @@ import { isNull, sql, type SQL } from "drizzle-orm";
 import { db, publishedImage } from "@/db/index";
 import { numEnv, truthyEnv } from "@/lib/env-flags";
 import { liveOnly as imageLive } from "@/lib/community/published-images";
-import { imagePath, imageTilePath } from "@/lib/images/urls";
+import { imagePath, imageTilePath, imageViewPath } from "@/lib/images/urls";
 import { MS_PER_DAY, displayNowMs } from "@/lib/now";
 import type { GallerySort } from "@/lib/community/types";
 
@@ -73,8 +73,10 @@ export interface GalleryTile {
   characterPublicId: string;
   /** `/img/<hash>` — the route's published branch (public, cacheable). */
   url: string;
-  /** `/img/<hash>?tile=1` — the WebP tile the masonry renders (`lib/images/tiles.ts`). */
+  /** `/img/<hash>?tile=1` — the WebP tile the masonry renders (`lib/images/derivatives.ts`). */
   tileUrl: string;
+  /** `/img/<hash>?view=1` — the 1200 px WebP the lightbox opens (same module). */
+  viewUrl: string;
   explicit: boolean;
   publishedAt: number;
   /**
@@ -267,6 +269,7 @@ async function queryGallery(
     characterPublicId: String(r.character_public_id),
     url: imagePath(String(r.hash)),
     tileUrl: imageTilePath(String(r.hash)),
+    viewUrl: imageViewPath(String(r.hash)),
     explicit: Boolean(r.explicit),
     publishedAt: Number(r.published_at),
     reactionCount: Number(r.reactions),

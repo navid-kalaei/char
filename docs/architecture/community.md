@@ -306,13 +306,17 @@ metering on the billing spine, the at-generation `explicit` flag + screen):
   Cloudflare CDN — the route is the authorization choke point (owner-only for
   private, public for published, 404 on `removed_at`/hidden) with long cache
   headers but a bounded TTL (~24 h). `?tile=1` (2026-09-03) serves the ~40 KB
-  WebP derivative written beside the PNG at delivery (`lib/images/tiles.ts`,
+  WebP derivative written beside the PNG at delivery (`lib/images/derivatives.ts`,
   key `<hash>.tile`) through the SAME branches, PNG fallback when absent —
-  what every grid/picker tile fetches; the lightbox, viewer, OG and the avatar
-  crossover stay on the PNG. Removal purges and deletes both objects (the
-  edge caches by full URL). Note the fallback is cached UNDER the tile URL
-  (private 1 h / public 24 h), so a later backfill of tiles for old images
-  shows up only after that TTL or a purge. Ops: R2 creds in the env contract
+  what every grid/picker tile fetches. `?view=1` (2026-10-18) is the same
+  contract for the ~300 KB 1200 px-long-edge WebP (`<hash>.view`) that open
+  views (lightbox, viewer, `/i`) fetch; both flags set → the tile. Downloads,
+  OG and the avatar crossover stay on the PNG master (its sha256 is the
+  identity). Removal purges and deletes all three objects — ONE list,
+  `imageObjectKeys` in `blobs.ts`, mirrored as URLs by `purge.ts` (the edge
+  caches by full URL). Note a fallback is cached UNDER the derivative URL
+  (private 1 h / public 24 h), so a later backfill for old images shows up
+  only after that TTL or a purge. Ops: R2 creds in the env contract
   (`check:env`), local dev via MinIO or a dev bucket, no nightly blob dump
   (R2 durability + DB index is the recovery story — note in backups doc).
 - **`published_image`**: `id`, `source_image_id`, `publisher_user_id`
