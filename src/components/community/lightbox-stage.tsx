@@ -86,7 +86,9 @@ export function LightboxDesktopControls({
 export interface FilmstripItem {
   key: string;
   href: string;
-  /** `/img/<hash>` — content-addressed, so the thumb needs no cache-buster. */
+  /** `/img/<hash>?tile=1` (the 400 px WebP tile) — the cell is 36×48 px and a
+   *  shelf can hold up to 200 of them, so never the master. Content-addressed,
+   *  so the thumb needs no cache-buster. */
   url: string;
   current: boolean;
 }

@@ -187,7 +187,7 @@ export function YourLatestCard({
             {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash>
                 is an authorizing route, not an optimizable static asset. */}
             <img
-              src={img.url}
+              src={img.tileUrl}
               alt=""
               loading="lazy"
               className="aspect-[3/4] w-full object-cover"

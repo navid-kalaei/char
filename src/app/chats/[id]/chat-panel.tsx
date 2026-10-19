@@ -1136,7 +1136,7 @@ export function ChatPanel({
           galleryPill={
             <MobileGalleryPill
               count={galleryCount}
-              newestUrl={galleryImages[0]?.url ?? null}
+              newestUrl={galleryImages[0]?.tileUrl ?? null}
               unseen={unseenIds.size}
               onClick={() => openGallery(null)}
             />
