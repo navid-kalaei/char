@@ -1,4 +1,6 @@
 import { revalidateTag, unstable_cache } from "next/cache";
+import type { AvatarSize } from "@/lib/images/blobs";
+import type { AvatarStream } from "@/lib/characters/character-store";
 import {
   fetchAvatar,
   getCharacterById,
@@ -107,13 +109,14 @@ export async function spotlightCharacterForEmail(): Promise<{
 }
 
 /**
- * Stream a public character's avatar PNG. Gated on the card being LIVE in the
- * catalog: unpublish (archive) must mean the bytes are no longer publicly
- * reachable, not just hidden from the grid. `cardId` = the content hash.
+ * Stream a public character's avatar (the `size` derivative, else the PNG
+ * master — see fetchAvatar). Gated on the card being LIVE in the catalog:
+ * unpublish (archive) must mean the bytes are no longer publicly reachable, not
+ * just hidden from the grid, at every size. `cardId` = the content hash.
  */
-export async function fetchPublicAvatar(cardId: string): Promise<Response | null> {
+export async function fetchPublicAvatar(cardId: string, size?: AvatarSize): Promise<AvatarStream | null> {
   if (!(await isCardPublished(cardId))) return null;
-  return fetchAvatar(cardId);
+  return fetchAvatar(cardId, size);
 }
 
 /**
