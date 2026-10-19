@@ -345,7 +345,7 @@ export async function CharacterProfile({
   // management view (decision 19), not something to page through up here.
   const heroImages = gallery
     .filter((img) => !img.hidden)
-    .map((img) => ({ publicId: img.publicId, url: img.url, tileUrl: img.tileUrl }));
+    .map((img) => ({ publicId: img.publicId, viewUrl: img.viewUrl, tileUrl: img.tileUrl }));
   // The ONE "make an image of this character" door for this viewer: the
   // Studio for a holder, otherwise the chat that creates a copy. The hero's ✨
   // tile, its viewer pill and the Gallery empty state all use this object, so
@@ -793,7 +793,7 @@ export async function CharacterProfile({
                         {/* Content-addressed bytes — immutable, no cache-buster. */}
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
-                          src={img.url}
+                          src={img.tileUrl}
                           alt={`${character.name} — published image`}
                           width={300}
                           height={400}

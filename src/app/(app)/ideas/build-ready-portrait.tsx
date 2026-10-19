@@ -88,7 +88,7 @@ export function BuildReadyPortrait({
               gallery={
                 images.length > 1
                   ? {
-                      urls: images.map((img) => img.url),
+                      urls: images.map((img) => img.viewUrl),
                       index:
                         openAt ??
                         Math.max(
@@ -292,7 +292,7 @@ function PortraitStrip({
         >
           {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is the app's own serving route */}
           <img
-            src={img.url}
+            src={img.tileUrl}
             alt=""
             width={72}
             height={92}

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getSession, requireUserId } from "@/lib/auth/current-user";
 import { findUserImage, listUserImages } from "@/lib/images/library";
-import { imagePath } from "@/lib/images/urls";
+import { imageViewPath } from "@/lib/images/urls";
 import { avatarPathOrNull, getCharacterById, type Character } from "@/lib/characters/characters";
 import { getPersonaById } from "@/lib/personas/personas";
 import { publicCharacterForLineage } from "@/lib/community/published-images";
@@ -191,7 +191,7 @@ export default async function MyImagePage(props: PageProps) {
   // renders — as a shelf of one: no ‹ ›, no strip, and (the view being the only
   // producer of model/price/publication) a bare provenance line.
   const view: GeneratedImageView | undefined = index >= 0 ? shelf[index] : undefined;
-  const src = view?.url ?? imagePath(owned.hash);
+  const src = view?.viewUrl ?? imageViewPath(owned.hash);
   // The user's own words only; the stored render prompt never reaches here.
   const prompt = view ? view.prompt : owned.userPrompt;
   const published = view?.published ?? null;
@@ -265,8 +265,8 @@ export default async function MyImagePage(props: PageProps) {
             <LightboxArt
               src={src}
               alt={`Your image of ${subject.name}`}
-              prev={prev && prevHref ? { href: prevHref, url: prev.url } : null}
-              next={next && nextHref ? { href: nextHref, url: next.url } : null}
+              prev={prev && prevHref ? { href: prevHref, url: prev.viewUrl } : null}
+              next={next && nextHref ? { href: nextHref, url: next.viewUrl } : null}
               closeHref={closeHref}
             />
             <LightboxScrim closeHref={closeHref} index={index} count={shelf.length} />
@@ -280,7 +280,7 @@ export default async function MyImagePage(props: PageProps) {
             items={shelf.map((s) => ({
               key: s.id,
               href: myImageUrl(s.id),
-              url: s.url,
+              url: s.tileUrl,
               current: s.id === ref,
             }))}
             alt={`Your image of ${subject.name}`}

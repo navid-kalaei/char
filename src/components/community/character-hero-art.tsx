@@ -51,8 +51,8 @@ const LIGHTBOX_PILL =
 /** One published image of this character, as the hero needs it. */
 export interface HeroImage {
   publicId: string;
-  /** Full bytes — what the viewer shows. */
-  url: string;
+  /** The 1200 px WebP view (`?view=1`) — what the viewer shows. */
+  viewUrl: string;
   /** The WebP tile — what the 50px strip shows. */
   tileUrl: string;
 }
@@ -87,7 +87,7 @@ export function CharacterHeroArt({
   // returns to the portrait, the way every open starts there.
   const [at, setAt] = React.useState(0);
   const urls = React.useMemo(
-    () => [avatarUrl, ...images.map((img) => img.url)],
+    () => [avatarUrl, ...images.map((img) => img.viewUrl)],
     [avatarUrl, images],
   );
   const openAt = (index: number) => {
@@ -167,7 +167,7 @@ export function CharacterHeroBanner({
   images: HeroImage[];
   door: GenerateDoor;
 }) {
-  const urls = [avatarUrl, ...images.map((img) => img.url)];
+  const urls = [avatarUrl, ...images.map((img) => img.viewUrl)];
   return (
     <CharacterPortrait
       src={avatarUrl}

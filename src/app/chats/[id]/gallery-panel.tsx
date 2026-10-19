@@ -58,8 +58,12 @@ function readStoredSegment(characterRef: string): Segment {
 
 /** One gallery entry, whichever segment it came from. */
 interface GalleryImage {
-  /** Full size — the lightbox, the download and the "use as portrait" swap. */
+  /** The master — the image's identity: the "use as portrait" swap and its
+   *  current-portrait comparison. */
   src: string;
+  /** The ~1200 px WebP the LIGHTBOX opens (`/img/<hash>?view=1`). Card art comes
+   *  off the avatar route and has none, so the lightbox falls back to `src`. */
+  view?: string;
   /** The ~40 KB WebP the GRID renders (`/img/<hash>?tile=1`), when the image has
    *  one. Card art comes off the avatar route and has none, so this is optional
    *  and the grid falls back to `src` — the same fallback the serving route
@@ -161,6 +165,7 @@ export function GalleryPanel({
   const characterImages: GalleryImage[] = cardArtImages(cardArt);
   const mineImages: GalleryImage[] = data.images.map((img) => ({
     src: img.url,
+    view: img.viewUrl,
     thumb: img.tileUrl,
     own: img,
   }));
@@ -356,7 +361,7 @@ export function GalleryPanel({
 
       {viewing ? (
         <ImageLightbox
-          src={viewing.src}
+          src={viewing.view ?? viewing.src}
           alt={viewing.own ? "Your generated image" : characterName}
           open
           onClose={() => setViewIdx(null)}
@@ -364,7 +369,7 @@ export function GalleryPanel({
             shown.length > 1 && viewIdx !== null
               ? {
                   index: viewIdx,
-                  urls: shown.map((img) => img.src),
+                  urls: shown.map((img) => img.view ?? img.src),
                   onSelect: setViewIdx,
                 }
               : undefined
@@ -598,7 +603,8 @@ export function MobileGalleryPill({
   onClick,
 }: {
   count: number | null;
-  /** The newest image's art, or null when the gallery is only card art. */
+  /** The newest image's 400 px tile (`tileUrl` — a 44 px cell), or null when the
+   *  gallery is only card art. */
   newestUrl: string | null;
   unseen: number;
   onClick: () => void;

@@ -48,7 +48,9 @@ export interface PublishCharacterProps {
 export interface PublishImageProps {
   /** The PRIVATE generated image's id — the only thing the route takes. */
   imageId: string;
-  /** Its serving path (`/img/<hash>`), for the "what becomes visible" preview. */
+  /** The "what becomes visible" preview's src — display only (the route takes
+   *  `imageId`). Callers pass the tier their stage already shows (`viewUrl`),
+   *  so the preview is a cache hit, never a second fetch of the master. */
   url: string;
   characterName: string;
   explicit: boolean;

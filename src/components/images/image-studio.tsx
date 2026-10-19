@@ -311,14 +311,14 @@ export function ImageStudio({
             {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash>
                 is an authorizing route, not an optimizable static asset. */}
             <img
-              src={result.url}
+              src={result.viewUrl}
               alt="Generated image"
               className="mx-auto block max-h-[70vh] w-auto max-w-full"
             />
           </button>
         </div>
         <ImageLightbox
-          src={result.url}
+          src={result.viewUrl}
           alt="Generated image"
           open={lightboxOpen}
           onClose={() => setLightboxOpen(false)}

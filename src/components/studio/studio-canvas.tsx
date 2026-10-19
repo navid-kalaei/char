@@ -19,6 +19,7 @@ import { imageDownloadName } from "@/lib/images/urls";
 import { cn } from "@/lib/utils";
 import { avatarDeleteWarning } from "@/components/images/avatar-delete-warning";
 import type { GeneratedImageView } from "@/lib/validators";
+import type { StudioReference } from "@/components/studio/use-studio-thread";
 import { imageApi, imageAvatarApi } from "@/lib/api-urls";
 
 export function StudioCanvas({
@@ -50,7 +51,7 @@ export function StudioCanvas({
   publish: { characterPublic: boolean; characterUrl?: string; imagesAllowed: boolean };
   onDeleted: (id: string) => void;
   /** ↪ Ref: load the shown image as the composer's reference chip. */
-  onReference: (image: { id: string; url: string }) => void;
+  onReference: (image: StudioReference) => void;
   /** Library fetch failed — say so; never render it as "nothing here yet". */
   loadError: boolean;
 }) {
@@ -143,7 +144,7 @@ export function StudioCanvas({
         <>
           {/* eslint-disable-next-line @next/next/no-img-element -- /img/<hash> is an authorizing route */}
           <img
-            src={shown.url}
+            src={shown.viewUrl}
             alt={`Image of ${characterName}`}
             className="max-h-full max-w-full rounded-md object-contain shadow-2xl shadow-black/60"
           />
@@ -174,7 +175,7 @@ export function StudioCanvas({
             ) : (
               <PublishImageButton
                 imageId={shown.id}
-                url={shown.url}
+                url={shown.viewUrl}
                 characterName={characterName}
                 explicit={shown.explicit}
                 characterPublic={publish.characterPublic}
@@ -254,7 +255,7 @@ export function StudioCanvas({
           ) : null}
 
           <ImageLightbox
-            src={shown.url}
+            src={shown.viewUrl}
             alt={`Image of ${characterName}`}
             open={zoomed}
             onClose={() => setZoomed(false)}
@@ -262,7 +263,7 @@ export function StudioCanvas({
               images.length > 1
                 ? {
                     index,
-                    urls: images.map((img) => img.url),
+                    urls: images.map((img) => img.viewUrl),
                     onSelect: (i) => step(i - index),
                   }
                 : undefined
@@ -271,7 +272,7 @@ export function StudioCanvas({
               <button
                 type="button"
                 onClick={() => {
-                  onReference({ id: shown.id, url: shown.url });
+                  onReference({ id: shown.id, url: shown.url, tileUrl: shown.tileUrl, viewUrl: shown.viewUrl });
                   setZoomed(false);
                 }}
                 className="min-h-11 rounded-full border border-remix/50 bg-remix-deep/90 px-4 text-xs font-medium text-white transition-colors hover:bg-remix-deep"
