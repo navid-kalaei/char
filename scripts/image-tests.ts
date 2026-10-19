@@ -32,6 +32,7 @@ import { ensureDatabaseUrl, setTestModerationConfig } from "./test-support.ts";
 import { wipeTestFootprint } from "./lib/test-cleanup.mjs";
 import { MARGIN_TARGET } from "../src/lib/billing/margin-policy.ts";
 import { MY_IMAGES_PATH, chatUrl, myImageUrl, studioUrl } from "../src/lib/app-urls.ts";
+import { avatarSized, characterAvatarUrl, publicAvatarApi } from "../src/lib/api-urls.ts";
 import { withParam } from "../src/lib/url-params.ts";
 import { seedLineage, shortIdOf, shortIdSql } from "./lib/test-ids.mjs";
 
@@ -102,7 +103,7 @@ process.env.CHAR_IMAGE_MODELS_RELOAD_TTL_MS = "0";
 const { pgPool } = await import("@/lib/auth/db");
 const {
   putBlob, getBlob, deleteBlob, blobExists, blobSize, usingR2, tileKey, viewKey, avatarKey, imageObjectKeys,
-  TILE_CONTENT_TYPE, VIEW_CONTENT_TYPE, AVATAR_CONTENT_TYPE,
+  TILE_CONTENT_TYPE, VIEW_CONTENT_TYPE, AVATAR_CONTENT_TYPE, AVATAR_SIZES,
 } = await import("@/lib/images/blobs");
 const { deleteBlobIfUnreferenced } = await import("@/lib/images/store");
 const { putTile, putView } = await import("@/lib/images/derivatives");
@@ -363,7 +364,10 @@ async function cleanup(): Promise<void> {
   for (const h of [...deliveredHashes, ...seededHashes]) {
     for (const k of imageObjectKeys(h)) await deleteBlob(k).catch(() => {});
   }
-  for (const h of seededHashes) await deleteBlob(avatarKey(h)).catch(() => {});
+  // An avatar copy is master + both WebP derivatives (putAvatar writes all three).
+  for (const h of seededHashes) {
+    for (const k of [avatarKey(h), ...AVATAR_SIZES.map((s) => avatarKey(h, s))]) await deleteBlob(k).catch(() => {});
+  }
   await pgPool
     .query(`DELETE FROM generated_image WHERE character_lineage_id = $1`, [LINEAGE])
     .catch(() => {});
@@ -958,6 +962,7 @@ async function testCardPortrait(
       )
     ).rows[0]?.avatar_hash ?? null;
   const uploadedHash = await avatarHashOf();
+  if (uploadedHash) seededHashes.push(uploadedHash); // its avatar objects (master + derivatives) are this suite's to sweep
   check("seeded a character with an UPLOADED portrait", created.status === 200 && !!uploadedHash, `status ${created.status}`);
   check("🔒 …which does NOT pass §10.2", !(await ownsGeneratedHash(ownerId, uploadedHash ?? "")));
 
@@ -972,6 +977,10 @@ async function testCardPortrait(
   const body = (await res.json()) as { image?: GenOk; avatarUrl?: string; cardId?: string; version?: number | null; changed?: boolean; error?: string };
   check("200 — the portrait is created and applied in one call", res.status === 200 && !!body.image?.hash, `status ${res.status} ${JSON.stringify(body)}`);
   const nowHash = await avatarHashOf();
+  if (body.image?.hash) {
+    deliveredHashes.push(body.image.hash); // the render's PNG + tile + view
+    seededHashes.push(body.image.hash); // …and its §10.3 avatar copy + derivatives
+  }
   check("the card's portrait IS the generated image (the §10.3 byte copy)", nowHash === body.image?.hash && nowHash !== uploadedHash, `${nowHash} vs ${body.image?.hash}`);
   check("…and it now passes §10.2 for its owner", await ownsGeneratedHash(ownerId, body.image?.hash ?? ""));
   check("a new card snapshot was appended (version advanced, cardId returned)", body.changed === true && typeof body.cardId === "string" && (body.version ?? 0) >= 2, JSON.stringify(body));
@@ -1708,6 +1717,7 @@ async function testStudioRoutes(
   const putTampered = await putAvatar(tampered, ownCard);
   const tamperedCard = await cardIdOf(avatarLineage);
   const tamperedHash = await avatarHashOfCard(tamperedCard);
+  if (tamperedHash) seededHashes.push(tamperedHash); // its avatar objects are this suite's to sweep
   const storedTampered = tamperedHash
     ? await getBlob(avatarKey(tamperedHash)).then((b) => (b ? Buffer.from(b) : null))
     : null;
@@ -1731,6 +1741,7 @@ async function testStudioRoutes(
   check("…restoring the same card content + avatar dedups to the earlier snapshot id", afterCard2 === afterCard);
   const avatarServed = await owner.fetch(`/api/avatars/${afterCard}`);
   check("…and the avatar still SERVES over HTTP", avatarServed.status === 200, `status ${avatarServed.status}`);
+  await testAvatarSizes(owner, ownerId, avatarLineage, afterCard);
 
   // ── Persona-rooted apply (the slice-3 variant, built here) ──
   const persona = await createPersona(ownerId, { name: `Img Persona ${RUN}`, description: "test persona" });
@@ -1766,6 +1777,93 @@ async function testStudioRoutes(
   );
 
   await pgPool.query(`DELETE FROM character_lineage WHERE id = $1`, [avatarLineage]).catch(() => {});
+}
+
+// ── Avatar derivatives over HTTP (image-derivatives-webp-2026-10-18.md §3.2, §6)
+// `?s=160|400` on both avatar routes: the WebP derivative when putAvatar wrote
+// one, else the PNG master — Content-Type follows the OBJECT (pitfall 7), the
+// signed-in route's year-long `immutable` is withheld from a master served under
+// a derivative URL (pitfall 1), and the authorization is identical per size.
+// `cardId` is the crossover card above (its avatar went through putAvatar, so
+// its derivatives exist); the "legacy" card gets its master written straight
+// into the store, the state of every pre-backfill avatar.
+async function testAvatarSizes(
+  owner: ReturnType<typeof client>,
+  ownerId: string,
+  lineageId: string,
+  cardId: string,
+): Promise<void> {
+  console.log("\nAvatar derivatives: ?s= on /api/avatars + /api/public-avatars\n");
+  const IMMUTABLE = "private, max-age=31536000, immutable";
+  const headersOf = (r: Response) => `status ${r.status} type ${r.headers.get("content-type")} cc ${r.headers.get("cache-control")} vary ${r.headers.get("vary")}`;
+  // Next appends its own members to Vary; the route's contribution is "Cookie".
+  const variesOnCookie = (r: Response) => (r.headers.get("vary") ?? "").toLowerCase().includes("cookie");
+
+  const d160 = await owner.fetch(characterAvatarUrl(cardId, 160));
+  check("?s=160 signed-in → 200 image/webp", d160.status === 200 && d160.headers.get("content-type") === "image/webp", headersOf(d160));
+  check("…a served derivative keeps the private immutable year", d160.headers.get("cache-control") === IMMUTABLE && variesOnCookie(d160), headersOf(d160));
+  const d160Bytes = Buffer.from(await d160.arrayBuffer());
+  check("…and the body IS WebP (RIFF/WEBP), announced at its length",
+    d160Bytes.subarray(0, 4).toString("ascii") === "RIFF" && d160Bytes.subarray(8, 12).toString("ascii") === "WEBP" &&
+      d160.headers.get("content-length") === String(d160Bytes.length));
+  const d400 = await owner.fetch(avatarSized(characterAvatarUrl(cardId), 400));
+  check("avatarSized(path, 400) → 200 image/webp as well", d400.status === 200 && d400.headers.get("content-type") === "image/webp", headersOf(d400));
+  const master = await owner.fetch(characterAvatarUrl(cardId));
+  check("no ?s= → the PNG master, immutable", master.status === 200 && master.headers.get("content-type") === "image/png" && master.headers.get("cache-control") === IMMUTABLE, headersOf(master));
+  for (const bad of ["999", "abc", ""]) {
+    const r = await owner.fetch(withParam(characterAvatarUrl(cardId), "s", bad));
+    check(`?s=${bad || "<blank>"} → the master, 200 image/png (never an error)`, r.status === 200 && r.headers.get("content-type") === "image/png" && r.headers.get("cache-control") === IMMUTABLE, headersOf(r));
+  }
+  const anon = await client().fetch(characterAvatarUrl(cardId, 160));
+  check("🔒 logged-out ?s=160 → 401 (the size changes the object, never the gate)", anon.status === 401, headersOf(anon));
+
+  // A pre-backfill avatar: master only, no derivative ever written.
+  const legacyBytes = Buffer.concat([png(75), randomBytes(8)]);
+  const legacyHash = sha256(legacyBytes);
+  seededHashes.push(legacyHash);
+  await putBlob(avatarKey(legacyHash), legacyBytes, AVATAR_CONTENT_TYPE);
+  const { putCard } = await import("@/lib/characters/character-store");
+  const legacyCard = await putCard({ name: `Legacy Avatar ${RUN}`, description: "" }, legacyHash, Date.now(), null);
+  try {
+    const fb = await owner.fetch(characterAvatarUrl(legacyCard, 160));
+    const fbBytes = Buffer.from(await fb.arrayBuffer());
+    check("derivative missing: ?s=160 → 200 image/png, the exact master bytes", fb.status === 200 && fb.headers.get("content-type") === "image/png" && fbBytes.equals(legacyBytes), headersOf(fb));
+    check("…cached BOUNDED (private, max-age=3600) and NOT immutable, so the backfill can reach this browser (pitfall 1)",
+      fb.headers.get("cache-control") === "private, max-age=3600" && variesOnCookie(fb), headersOf(fb));
+    const fbMaster = await owner.fetch(characterAvatarUrl(legacyCard));
+    check("…while the plain master URL on the same card stays immutable", fbMaster.headers.get("cache-control") === IMMUTABLE, headersOf(fbMaster));
+    // Write the derivative → the same URL turns immutable (the other half of pitfall 1).
+    await putBlob(avatarKey(legacyHash, 160), randomBytes(16), "image/webp");
+    const now160 = await owner.fetch(characterAvatarUrl(legacyCard, 160));
+    check("…and once the derivative exists the same URL is image/webp + immutable", now160.headers.get("content-type") === "image/webp" && now160.headers.get("cache-control") === IMMUTABLE, headersOf(now160));
+
+    // The PUBLIC route: the isCardPublished gate at every size.
+    for (const s of [160, 400] as const) {
+      const r = await client().fetch(publicAvatarApi(legacyCard, s));
+      check(`🔒 public-avatars ?s=${s} on an UNPUBLISHED card → 404`, r.status === 404, headersOf(r));
+    }
+    check("🔒 public-avatars (no size) on an UNPUBLISHED card → 404", (await client().fetch(publicAvatarApi(legacyCard))).status === 404);
+    check("🔒 public-avatars ?s=400 on the unpublished crossover card → 404", (await client().fetch(publicAvatarApi(cardId, 400))).status === 404);
+    // Publish the crossover character (admin door: no provenance gate; the
+    // screen is stated OFF for this in-process call, the server's posture is
+    // untouched) so its card is live in the catalog.
+    const { publishCharacter } = await import("@/lib/community/published-characters");
+    setTestModerationConfig({ imageScreen: "off", publishScreen: "off" });
+    const pub = await publishCharacter(ownerId, lineageId, { avatarGate: false });
+    setTestModerationConfig({ imageScreen: "off" });
+    check("published the crossover character for the public-route checks", pub.ok, JSON.stringify(pub));
+    const pub400 = await client().fetch(publicAvatarApi(cardId, 400));
+    check("public-avatars ?s=400 logged-out → 200 image/webp, public day TTL",
+      pub400.status === 200 && pub400.headers.get("content-type") === "image/webp" && pub400.headers.get("cache-control") === "public, max-age=86400", headersOf(pub400));
+    const pubMaster = await client().fetch(publicAvatarApi(cardId));
+    check("public-avatars (no size) logged-out → 200 image/png, same TTL",
+      pubMaster.status === 200 && pubMaster.headers.get("content-type") === "image/png" && pubMaster.headers.get("cache-control") === "public, max-age=86400", headersOf(pubMaster));
+    const pubBad = await client().fetch(publicAvatarApi(cardId, 160).replace("160", "999"));
+    check("public-avatars ?s=999 → the master, image/png", pubBad.status === 200 && pubBad.headers.get("content-type") === "image/png", headersOf(pubBad));
+  } finally {
+    await pgPool.query(`DELETE FROM character_card WHERE card_id = $1`, [legacyCard]).catch(() => {});
+    await deleteBlob(avatarKey(legacyHash, 160)).catch(() => {});
+  }
 }
 
 // ── C. check:env R2 rules ────────────────────────────────────────────────────

@@ -8,8 +8,19 @@
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import sharp from "@/lib/images/sharp";
-import { blobSize, imageObjectKeys, tileKey, viewKey } from "@/lib/images/blobs";
-import { encodeView, VIEW_LONG_EDGE } from "@/lib/images/derivatives";
+import {
+  AVATAR_PEEK_WIDTH,
+  AVATAR_SIZES,
+  AVATAR_TILE_WIDTH,
+  AvatarSizeSchema,
+  avatarKey,
+  blobSize,
+  imageObjectKeys,
+  parseAvatarSize,
+  tileKey,
+  viewKey,
+} from "@/lib/images/blobs";
+import { AVATAR_DERIVATIVE_QUALITY, encodeAvatarDerivative, encodeView, VIEW_LONG_EDGE } from "@/lib/images/derivatives";
 
 /** A PNG of incompressible noise, so the PNG is as large as a real render's
  *  (~6 MB at 1248×1824) and the "smaller than the input" assertion means
@@ -55,6 +66,54 @@ describe("encodeView", () => {
   it("1600×900 landscape → 1200×675 (fit: inside bounds the WIDTH when that is the long edge)", async () => {
     const d = await dims(await encodeView(await noisyPng(1600, 900)));
     expect(d).toEqual({ width: 1200, height: 675 });
+  });
+});
+
+describe("encodeAvatarDerivative", () => {
+  it("832×1216 → WebP exactly 160 / 400 wide, aspect kept, smaller than the PNG", async () => {
+    const input = await noisyPng(832, 1216);
+    for (const width of AVATAR_SIZES) {
+      const out = await encodeAvatarDerivative(input, width);
+      expect(WEBP_MAGIC(out)).toBe(true);
+      expect(await dims(out)).toEqual({ width, height: Math.round((1216 * width) / 832) });
+      expect(out.length).toBeLessThan(input.length);
+    }
+  });
+
+  it("a 100-wide source stays 100 wide at both sizes (withoutEnlargement)", async () => {
+    const input = await noisyPng(100, 140);
+    for (const width of AVATAR_SIZES) {
+      expect(await dims(await encodeAvatarDerivative(input, width))).toEqual({ width: 100, height: 140 });
+    }
+  });
+
+  it("quality sits in the tile's band, never below q78 (pitfall 4: a JPEG upload's second lossy hop)", () => {
+    expect(AVATAR_DERIVATIVE_QUALITY).toBeGreaterThanOrEqual(78);
+    expect(AVATAR_DERIVATIVE_QUALITY).toBeLessThanOrEqual(85);
+  });
+});
+
+describe("avatar sizes — ONE closed set drives the key builder, the ?s= parser and the store", () => {
+  it("AVATAR_SIZES is exactly the two named widths", () => {
+    expect(AVATAR_SIZES).toEqual([AVATAR_PEEK_WIDTH, AVATAR_TILE_WIDTH]);
+    expect(AVATAR_SIZES).toEqual([160, 400]);
+  });
+
+  it("every size produces `<hash>.avatar<size>`, which the store accepts; no size = the master", async () => {
+    expect(avatarKey(H)).toBe(`${H}.avatar`);
+    for (const size of AVATAR_SIZES) {
+      expect(avatarKey(H, size)).toBe(`${H}.avatar${size}`);
+      await expect(blobSize(avatarKey(H, size))).resolves.toBeNull(); // accepted (absent), not thrown
+      expect(AvatarSizeSchema.safeParse(String(size)).success).toBe(true);
+      expect(parseAvatarSize(String(size))).toBe(size);
+    }
+    expect(() => avatarKey("not-a-hash", 160)).toThrow();
+  });
+
+  it("anything outside the set is 'no size' (= master), never an error", () => {
+    for (const bad of ["999", "abc", "", "160px", "1600", null, undefined]) {
+      expect(parseAvatarSize(bad)).toBeUndefined();
+    }
   });
 });
 
