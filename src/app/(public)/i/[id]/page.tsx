@@ -389,7 +389,7 @@ export default async function PublishedImagePage(props: PageProps) {
               />
               <LightboxMenu
                 imageUrl={image.url}
-                  downloadName={imageDownloadName(character.name, image.hash)}
+                downloadName={imageDownloadName(character.name, image.hash)}
                 publicId={image.publicId}
                 hidden={image.hidden}
                 isPublisher={isPublisher}
