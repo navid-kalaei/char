@@ -21,7 +21,7 @@
 // Relative imports only (loads under scripts/ts-register.mjs and Playwright alike).
 
 import crypto from "node:crypto";
-import { rmSync } from "node:fs";
+import { existsSync, readdirSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import pg from "pg";
@@ -36,7 +36,7 @@ import {
   stripeListenSecret,
   warnOtherStripeListeners,
 } from "./stripe-testmode.mjs";
-import { AVATAR_SUFFIX } from "./test-avatars.mjs";
+import { isAvatarObjectName } from "./test-avatars.mjs";
 import { VISUAL_BLOB_DIR, VISUAL_PORT, envLocal, visualDatabaseUrl } from "./visual-server.ts";
 
 /** Every flow user's password. Throwaway accounts on the program's own DB. */
@@ -179,14 +179,19 @@ export async function deleteFlowUser(tag: string): Promise<void> {
          AND card_id NOT IN (SELECT r FROM (${CARD_REFS}) refs(r) WHERE r IS NOT NULL)`,
       [cards],
     );
-    // Avatars are blob-store objects (avatarKey = `<hash>.avatar`, blobs.ts) in
-    // the visual server's CHAR_BLOB_DIR; drop the ones no card still uses.
+    // Avatars are blob-store objects (avatarKey = `<hash>.avatar`, plus the
+    // `<hash>.avatar<width>` WebP derivatives putAvatar writes, blobs.ts) in the
+    // visual server's CHAR_BLOB_DIR; drop the ones no card still uses.
     const kept = await pool.query<{ avatar_hash: string }>(
       `SELECT DISTINCT avatar_hash FROM character_card WHERE avatar_hash = ANY($1::text[])`,
       [hashes],
     );
     const live = new Set(kept.rows.map((r) => r.avatar_hash));
-    for (const h of hashes) if (!live.has(h)) rmSync(path.join(VISUAL_BLOB_DIR, `${h}${AVATAR_SUFFIX}`), { force: true });
+    const dead = hashes.filter((h) => !live.has(h));
+    if (!dead.length || !existsSync(VISUAL_BLOB_DIR)) return;
+    for (const f of readdirSync(VISUAL_BLOB_DIR)) {
+      if (dead.some((h) => f.startsWith(h)) && isAvatarObjectName(f)) rmSync(path.join(VISUAL_BLOB_DIR, f), { force: true });
+    }
   });
 }
 

@@ -15,6 +15,13 @@ const BLOB_DIR = process.env.CHAR_BLOB_DIR?.trim()
   ? path.resolve(process.env.CHAR_BLOB_DIR.trim())
   : path.join(process.cwd(), "data", "blobs");
 export const AVATAR_SUFFIX = ".avatar";
+// ponytail: mirrors blobs.ts avatarKey(hash, width) = `<hash>.avatar<width>` —
+// putAvatar writes WebP derivatives beside the master (image-derivatives-webp
+// §3.2), so a sweep that only matched `.avatar` would leave them as residue.
+// Fixtures seed MASTERS only (the routes fall back); this is for the sweeps.
+export const AVATAR_DERIVATIVE_RE = /\.avatar\d+$/;
+/** `<hash>.avatar` or `<hash>.avatar<digits>` — every object an avatar owns. */
+export const isAvatarObjectName = (file) => file.endsWith(AVATAR_SUFFIX) || AVATAR_DERIVATIVE_RE.test(file);
 
 const avatarPath = (hash) => path.join(BLOB_DIR, `${hash}${AVATAR_SUFFIX}`);
 
@@ -28,17 +35,18 @@ export function avatarBlobExists(hash) {
   return existsSync(avatarPath(hash));
 }
 
-/** Remove the avatar objects for exactly these hashes. */
+/** Remove the avatar objects (master + derivatives) for exactly these hashes. */
 export function removeAvatarBlobs(hashes) {
-  for (const h of hashes) rmSync(avatarPath(h), { force: true });
+  for (const h of hashes) removeAvatarBlobsWithPrefix(h);
 }
 
-/** Remove every avatar object whose hash starts with `prefix` (a suite's run
- *  prefix). An empty prefix is refused — it would match every avatar. */
+/** Remove every avatar object (master + derivatives) whose hash starts with
+ *  `prefix` (a suite's run prefix). An empty prefix is refused — it would match
+ *  every avatar. */
 export function removeAvatarBlobsWithPrefix(prefix) {
   if (!prefix) throw new Error("removeAvatarBlobsWithPrefix: empty prefix");
   if (!existsSync(BLOB_DIR)) return;
   for (const f of readdirSync(BLOB_DIR)) {
-    if (f.startsWith(prefix) && f.endsWith(AVATAR_SUFFIX)) rmSync(path.join(BLOB_DIR, f), { force: true });
+    if (f.startsWith(prefix) && isAvatarObjectName(f)) rmSync(path.join(BLOB_DIR, f), { force: true });
   }
 }

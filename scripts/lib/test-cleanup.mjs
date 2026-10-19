@@ -92,7 +92,7 @@ const ID_TABLES = ["user_settings"];
  *   cardIdLike?: string,       // character_card.card_id prefix, e.g. `charnotif${RUN}%`
  *   lineageIdLike?: string,    // character_lineage.id prefix for fixture rows
  *                              // owned by fake user ids (e.g. 'chatfork-admin')
- *   avatarHashPrefix?: string, // fixture avatar blobs `<prefix>*.avatar`
+ *   avatarHashPrefix?: string, // avatar blobs `<prefix>*.avatar` + `.avatar<width>` derivatives
  *   keepUsers?: boolean,       // leave the `user` rows (reusable accounts)
  * }} opts
  * @returns {Promise<{failures: string[]}>}
