@@ -146,6 +146,23 @@ describe("MobileArtHeader", () => {
   });
 });
 
+describe("art header tiers", () => {
+  // Both headers draw the art across a 300–400 px column / a full-width 210 px
+  // strip: past the tile band, so they stay on the master (the prompt's
+  // "ambiguous → larger"), never a `?s=` derivative.
+  it("the desktop portrait panel and the mobile strip render the MASTER", () => {
+    const { container, unmount } = render(
+      <PortraitPanel name="Sander Yeo" avatarPath="/api/avatars/card-1" avatarFocalY={null} summary="" tags={[]} onOpenSheet={vi.fn()} />,
+    );
+    expect(container.querySelector("img")?.getAttribute("src")).toBe("/api/avatars/card-1");
+    unmount();
+    const mobile = render(
+      <MobileArtHeader name="Sander Yeo" avatarPath="/api/avatars/card-1" avatarFocalY={null} onOpenSheet={vi.fn()} controls={null} titleSlot={null} />,
+    );
+    expect(mobile.container.querySelector("img")?.getAttribute("src")).toBe("/api/avatars/card-1");
+  });
+});
+
 describe("character sheet doors (audit S1/C1)", () => {
   it("desktop portrait: ONE button carrying a 'View character' overlay; tags are plain text", () => {
     const onOpenSheet = vi.fn();

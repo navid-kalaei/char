@@ -39,7 +39,8 @@ import {
 import type { StudioRoomData } from "@/app/studio/[characterRef]/load-studio";
 import type { StudioSessionListItem } from "@/lib/studio/studio-schema";
 import { StudioSessionListResponseSchema } from "@/lib/studio/studio-schema";
-import { BILLING_BALANCE_API, studioSessionApi, studioSessionsForApi } from "@/lib/api-urls";
+import { BILLING_BALANCE_API, avatarSized, studioSessionApi, studioSessionsForApi } from "@/lib/api-urls";
+import { AVATAR_PEEK_WIDTH } from "@/lib/images/avatar-sizes";
 import { modelsForTier } from "@/lib/studio/tier";
 
 /** Amber threshold: about this many images left at the current tier price. */
@@ -191,7 +192,7 @@ export function StudioRoom(props: StudioRoomData) {
           </button>
           {/* eslint-disable-next-line @next/next/no-img-element -- authorizing route */}
           <img
-            src={character.avatarPath}
+            src={avatarSized(character.avatarPath, AVATAR_PEEK_WIDTH)}
             alt=""
             className="h-10 w-10 flex-none rounded-full border object-cover object-top lg:hidden"
           />

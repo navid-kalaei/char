@@ -143,6 +143,14 @@ describe("prompt starters", () => {
     );
   });
 
+  it("a 52 px tile avatar asks for the 160 px derivative of the master path", () => {
+    render(<StudioHome mine={own([char("Hester")])} community={community(4)} recent={[]} starters={[]} />);
+    const srcs = [...document.querySelectorAll("img")].map((i) => i.getAttribute("src"));
+    expect(srcs).toContain("/a?s=160");
+    expect(srcs).toContain("/c?s=160");
+    expect(srcs.filter((s) => s === "/a" || s === "/c")).toEqual([]);
+  });
+
   it("the section counts the WHOLE library (server count), not the rows held", () => {
     render(<StudioHome mine={own([char("Hester"), char("Astrid"), char("Wren"), char("Ida"), char("Bo")], 57)} community={NONE} recent={[]} starters={[]} />);
     expect(screen.getByRole("heading", { name: "My characters · 57" })).toBeTruthy();

@@ -10,7 +10,8 @@ import { ShowMore } from "@/components/show-more";
 import { SearchClearIcon, SearchField, ToolbarRow, searchClearClass } from "@/components/list-toolbar";
 import { filterChipClass } from "@/components/community/filter-chip";
 import { Button } from "@/components/ui/button";
-import { CHARACTERS_API } from "@/lib/api-urls";
+import { CHARACTERS_API, avatarSized } from "@/lib/api-urls";
+import { AVATAR_TILE_WIDTH } from "@/lib/images/avatar-sizes";
 import { type LibraryCard, LibraryCardSchema } from "@/lib/characters/library-card";
 import { DEFAULT_LIBRARY_SORT, LIBRARY_SORTS, type LibrarySort } from "@/lib/characters/library-sort";
 import { useDebouncedValue } from "@/lib/hooks/use-url-search-state";
@@ -134,7 +135,8 @@ export function LibraryGrid({
             <Link href={c.href} className="group block h-full focus-visible:outline-hidden">
               <Card className="flex h-full flex-col overflow-hidden transition-all group-hover:-translate-y-0.5 group-hover:border-ring group-hover:shadow-lg group-focus-visible:ring-2 group-focus-visible:ring-ring group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-background">
                 <CharacterPortrait
-                  src={c.avatarPath}
+                  src={avatarSized(c.avatarPath, AVATAR_TILE_WIDTH)}
+                  lightboxSrc={c.avatarPath}
                   name={c.name}
                   fallback={c.name.slice(0, 2).toUpperCase()}
                   className="aspect-3/4 w-full"

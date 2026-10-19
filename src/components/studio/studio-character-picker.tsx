@@ -27,6 +27,8 @@ import { useDebouncedValue } from "@/lib/hooks/use-url-search-state";
 import { SEARCH_DEBOUNCE_MS, normalizeQuery } from "@/lib/search-terms";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
+import { avatarSized } from "@/lib/api-urls";
+import { AVATAR_PEEK_WIDTH } from "@/lib/images/avatar-sizes";
 import type {
   StudioCommunityList,
   StudioPickerCharacter,
@@ -92,7 +94,7 @@ export function StudioCharacterPicker({
       className="flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 py-2 text-muted-foreground hover:bg-accent/50 hover:text-foreground"
     >
       {/* eslint-disable-next-line @next/next/no-img-element -- authorizing route */}
-      <img src={c.avatarPath} alt="" loading="lazy" className="h-7 w-7 flex-none rounded-full border object-cover" />
+      <img src={avatarSized(c.avatarPath, AVATAR_PEEK_WIDTH)} alt="" loading="lazy" className="h-7 w-7 flex-none rounded-full border object-cover" />
       <span className="min-w-0 flex-1 truncate">{c.name}</span>
     </Link>
   );
@@ -115,7 +117,7 @@ export function StudioCharacterPicker({
       >
         {/* eslint-disable-next-line @next/next/no-img-element -- authorizing route */}
         <img
-          src={current.avatarPath}
+          src={avatarSized(current.avatarPath, AVATAR_PEEK_WIDTH)}
           alt=""
           className={cn(
             "flex-none border object-cover object-top",
@@ -204,7 +206,7 @@ export function StudioCharacterPicker({
                       className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-muted-foreground hover:bg-accent/50 hover:text-foreground disabled:opacity-60"
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element -- public-avatar route */}
-                      <img src={c.avatarPath} alt="" className="h-7 w-7 flex-none rounded-full border object-cover" />
+                      <img src={avatarSized(c.avatarPath, AVATAR_PEEK_WIDTH)} alt="" className="h-7 w-7 flex-none rounded-full border object-cover" />
                       <span className="min-w-0 flex-1 truncate">{c.name}</span>
                       {busyId === c.publicId ? (
                         <span className="shrink-0 text-[11px]">Opening…</span>

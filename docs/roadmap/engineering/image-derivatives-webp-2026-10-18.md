@@ -777,7 +777,7 @@ Its six prompts map onto the steps below as 1 = A+B, 2 = C, 3 = D, 4 = E,
       `fetchAvatar(cardId, size)` + both routes (content type per object, the
       bounded fallback header); `?s=` URL helpers; test-sweep globs (§4.6);
       `test:character-store` + route checks.
-- [ ] **E. Avatar surfaces switch** per the §3.3 tier lists, splitting any
+- [x] **E. Avatar surfaces switch** per the §3.3 tier lists, splitting any
       single-`src` component first (pitfall 2). Browser pass incl. a chat
       room, Discover, `/characters`, the studio.
 - [ ] **F. Cloudflare check + docs** (pitfall 8; §8). Visual gate with
@@ -826,7 +826,7 @@ that buys nothing — every step above is independently deployable.
 | B — generated-image view | ✅ 2026-10-18 (Prompt 1) |
 | C — open views + master-fetching thumbs | ✅ 2026-10-18 (Prompt 2) |
 | D — avatar derivatives + routes | ✅ 2026-10-18 (Prompt 3) |
-| E — avatar surfaces | ☐ |
+| E — avatar surfaces | ✅ 2026-10-19 (Prompt 4) |
 | F — Cloudflare check + docs + visual | ☐ |
 | G — backfill (optional) | ☐ |
 
@@ -866,6 +866,19 @@ pre-backfill fallback on `/api/avatars?s=` is `private, max-age=3600`;
 avatar deletes (`creator-build-tests`, `image-tests`' `/portrait` render) were
 leaving derivatives and now sweep all objects; `test:studio` still does not
 (§4.6 follow-up).
+
+### Step E (Prompt 4, 2026-10-19)
+
+See `image-derivatives-prompts-2026-10-18.md` §Leftovers › Prompt 4 for the
+full record and the per-surface tier table. Headlines: wire shapes keep the
+MASTER URL and the rendering box applies the tier (`avatarSized`, the
+convention written in `api-urls.ts`); the widths live in the pure
+`lib/images/avatar-sizes.ts`; `CharacterPortrait.lightboxSrc` is pitfall 2's
+split. A 71-message chat room's reply avatars went 1 998 273 B → one 3 066 B
+WebP; logged-out Discover first load 39.5 MB → 6.64 MB (3.3 MB of it the
+spotlight's master, the next candidate for a view-sized avatar tier — §4.4
+(2)); every pre-backfill surface falls back to the PNG with `max-age=3600`
+and a missing master still reports exactly once per request.
 
 ---
 

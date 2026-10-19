@@ -52,7 +52,8 @@ import { SharePanel } from "@/components/community/share-sheet";
 import { AvatarGenerationModal } from "@/components/images/avatar-generation-modal";
 import type { EntityViewProps } from "@/lib/community/analytics";
 import { ogImageUrl } from "@/lib/community/urls";
-import { COMMUNITY_CHATS_API, communityChatApi, imageAvatarApi } from "@/lib/api-urls";
+import { COMMUNITY_CHATS_API, avatarSized, communityChatApi, imageAvatarApi } from "@/lib/api-urls";
+import { AVATAR_PEEK_WIDTH } from "@/lib/images/avatar-sizes";
 import { cn } from "@/lib/utils";
 import { FadeInImage } from "@/components/fade-in-image";
 
@@ -938,8 +939,14 @@ function PreviewAvatar({
     >
       {name.slice(0, 1).toUpperCase()}
       {/* A failed load falls back to nothing, so the initial underneath shows
-          instead of a broken-image glyph. */}
-      <FadeInImage src={src} alt="" loading="lazy" fallback={null} className="absolute inset-0 h-full w-full object-cover" />
+          instead of a broken-image glyph. 22–28 px: the peek tier. */}
+      <FadeInImage
+        src={src ? avatarSized(src, AVATAR_PEEK_WIDTH) : null}
+        alt=""
+        loading="lazy"
+        fallback={null}
+        className="absolute inset-0 h-full w-full object-cover"
+      />
     </span>
   );
 }

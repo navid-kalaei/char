@@ -29,7 +29,8 @@ import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { creatorIdeaCastUrl, creatorIdeaSparkUrl, creatorIdeasUrl } from "@/lib/app-urls";
 import { cn, TOUCH_ZONE } from "@/lib/utils";
-import { SETTINGS_API, ideaCastApi, ideaDealApi, suggestionSkipApi } from "@/lib/api-urls";
+import { SETTINGS_API, avatarSized, ideaCastApi, ideaDealApi, suggestionSkipApi } from "@/lib/api-urls";
+import { AVATAR_PEEK_WIDTH } from "@/lib/images/avatar-sizes";
 import {
   creatorBuildAcceptedWireSchema,
   creatorDealAcceptedWireSchema,
@@ -607,7 +608,7 @@ function CastStrip({
               // eslint-disable-next-line @next/next/no-img-element -- /api/avatars/<cardId> is a withUser-gated route
               <img
                 key={m.memberRef}
-                src={m.avatarPath}
+                src={avatarSized(m.avatarPath, AVATAR_PEEK_WIDTH)}
                 alt=""
                 width={36}
                 height={36}

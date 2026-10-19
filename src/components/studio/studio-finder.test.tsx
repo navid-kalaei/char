@@ -134,6 +134,15 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("StudioFinder", () => {
+  it("the 28 px row avatars ask for the 160 px derivative", () => {
+    render(<Harness />);
+    fireEvent.focus(input());
+    const srcs = [...screen.getByRole("listbox").querySelectorAll("img")].map((i) => i.getAttribute("src"));
+    expect(srcs).toContain("/a?s=160");
+    expect(srcs).toContain("/c?s=160");
+    expect(srcs.filter((s) => !s?.endsWith("?s=160"))).toEqual([]);
+  });
+
   it("is closed until focused, then lists grouped options with the resume door first", () => {
     render(<Harness />);
     expect(screen.queryByRole("listbox")).toBeNull();

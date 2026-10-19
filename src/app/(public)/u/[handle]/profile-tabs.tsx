@@ -21,6 +21,7 @@ import {
   type ProfileTab,
 } from "./tabs";
 import { publicAvatarApi, publicPersonaAvatarApi } from "@/lib/api-urls";
+import { AVATAR_TILE_WIDTH } from "@/lib/images/avatar-sizes";
 
 /**
  * The profile's four content tabs (wireframe §03). Every panel is in the SSR
@@ -174,7 +175,7 @@ export function ProfileTabs({
                         eslint-disable-next-line @next/next/no-img-element */}
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
-                      src={publicAvatarApi(c.cardId)}
+                      src={publicAvatarApi(c.cardId, AVATAR_TILE_WIDTH)}
                       alt=""
                       width={200}
                       height={150}

@@ -37,6 +37,7 @@ import { ReportMenu } from "@/components/community/report-modal";
 import { SortSwitch } from "@/components/community/sort-switch";
 import { OwnPersonaCta, UsePersonaButton } from "@/components/community/use-persona";
 import { publicAvatarApi, publicPersonaAvatarApi } from "@/lib/api-urls";
+import { AVATAR_TILE_WIDTH } from "@/lib/images/avatar-sizes";
 
 /**
  * The public persona page — `/p/[id]` (community §3.4/§7, persona wireframe
@@ -482,7 +483,7 @@ export default async function PersonaPage(props: PageProps) {
                       {cardId ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
-                          src={publicAvatarApi(cardId)}
+                          src={publicAvatarApi(cardId, AVATAR_TILE_WIDTH)}
                           alt=""
                           width={240}
                           height={120}

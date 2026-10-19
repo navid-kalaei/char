@@ -38,7 +38,7 @@ ever become a key, a hash, or a provenance lookup.
 | 1 | Store keys, encoders, the generated-image view end to end | Fable 5.1 | high | `/feature` | ✅ 2026-10-18 |
 | 2 | Switch the generated-image surfaces (open views → view, master-fetching thumbs → tile) | Opus 5.5 | medium | `/feature` | ✅ 2026-10-18 |
 | 3 | Avatar derivatives: store, routes, URL helpers, test sweeps | Fable 5.1 | high | `/feature` | ✅ 2026-10-18 |
-| 4 | Switch the avatar surfaces (split single-`src` components first) | Opus 5.5 | medium | `/feature` | ☐ |
+| 4 | Switch the avatar surfaces (split single-`src` components first) | Opus 5.5 | medium | `/feature` | ✅ 2026-10-19 |
 | 5 | Review against the requirement, Cloudflare + docs, visual gate | Fable 5.1 | high | `/code-review high` | ☐ |
 | 6 | Backfill on dev + final end-to-end verification | Opus 5.5 | high | `/qa-only` | ☐ |
 
@@ -1229,7 +1229,169 @@ master URL.
   client-safe.
 
 ### Prompt 4
-*(not started)*
+
+Done 2026-10-19 on `feat/image-derivatives-4` (merged `--no-ff` into `main`;
+run on Fable 5.1, not the Opus 5.5 the run box named).
+
+**The convention (ONE, written on `avatarSized` in `src/lib/api-urls.ts`):**
+every wire shape keeps carrying the MASTER avatar URL (`Character.avatarPath`,
+`ChatRow.characterAvatar`, the Discover / library / studio-picker rows); the
+component that renders the box applies the tier at the `<img>` with
+`avatarSized(path, AVATAR_PEEK_WIDTH | AVATAR_TILE_WIDTH)`, or passes `size` to
+`characterAvatarUrl` / `publicAvatarApi` when it builds the URL from a cardId
+itself. The server never ships a sized field. The one wrinkle: a polymorphic
+`imageUrl` (an inbox row, a favorites cell — an avatar OR a generated image) is
+sized where it is BUILT (`notifications.ts`, `favorites.ts`), because only the
+builder knows it is an avatar and the row type fixes the box. The widths moved
+to a PURE module, `src/lib/images/avatar-sizes.ts` (`AVATAR_PEEK_WIDTH`,
+`AVATAR_TILE_WIDTH`, `AVATAR_SIZES`, `AvatarSize`, the `?s=` parser);
+`blobs.ts` re-exports them so every server reader kept its import, and a
+`"use client"` file imports the width from there (the store pulls in the S3
+client). `CharacterPortrait` gained `lightboxSrc` (default = `src`) —
+pitfall 2's split; `discover-card.tsx`'s frames turned out to be TILES (the
+card only cycles; the /c/ page owns the open view), the spotlight's portrait
+stays on the master (its 2×2 box outgrows 400 px and an avatar has no view
+tier). `build-ready-portrait.tsx` / `portrait-painting.tsx` /
+`creator-cast.tsx` were audited and left on the master (below).
+
+**Tier table (every `avatarPath` / `characterAvatarUrl` / `publicAvatarApi`
+render site in `src/`; classified by the box's LARGER side — ≤ 80 css px peek,
+≤ ~300 tile, else master; ambiguous → larger).**
+
+| tier | surface | file:line | box |
+| --- | --- | --- | --- |
+| peek `?s=160` | reply avatar | `chats/[id]/message-row.tsx:444` | 24 px |
+| peek | chat list row | `chats/(index)/chat-list-row.tsx:34` | 48 px |
+| peek | studio picker rows + trigger | `studio/studio-character-picker.tsx:97,120,209` | 28 / 24 / 36×44 |
+| peek | studio finder rows | `studio/studio-finder.tsx:406` | 28 px |
+| peek | studio tile (home, community shelf, both modals) | `studio/studio-tile.tsx:43` | 52 px |
+| peek | studio room phone avatar | `studio/studio-room.tsx:195` | 40 px |
+| peek | guest studio header | `studio/guest-studio.tsx:76` | 80 px |
+| peek | lightbox funnel header | `lightbox-stage.tsx:196` via `images/[ref]/page.tsx:135` + `(public)/i/[id]/page.tsx:450` | 36×44 |
+| peek | Discover resume row thumb | `discover/discover-resume-row.tsx:98` | 44×56 |
+| peek | character peek modal title | `discover/character-peek.tsx:149` | 32×40 (prompt said tile) |
+| peek | character sheet blur-fill | `chats/[id]/character-sheet.tsx:102` | a blurred smear |
+| peek | story rows | `community/story-rows.tsx:122` | 40×50 |
+| peek | fork / branch confirm | `community/fork-chat.tsx:287` | 28×36 |
+| peek | story page message avatar + CharacterChip | `(public)/s/[id]/[[...slug]]/page.tsx:501,672` | 24–30 / 32×42 |
+| peek | /c/ remix-source chip | `(public)/c/[id]/[[...slug]]/character-profile.tsx:1272` | 22×28 |
+| peek | publish-chat PreviewAvatar (both uses) | `chats/[id]/publish-chat.tsx:944` | 22–28 px |
+| peek | creator suggestion faces | `(app)/ideas/creator-suggestions.tsx:611` | 36 px |
+| peek | inbox lead/trail art | built in `community/notifications.ts:381,580` | 40 / 36×48 |
+| tile `?s=400` | Discover card portrait (`frames[0]`) | `discover/discover-card.tsx:127` | 180–300 px; spotlight = master |
+| tile | library grid (`CharacterPortrait src`; `lightboxSrc` = master) | `(app)/characters/(index)/library-grid.tsx:138` | 2–4 cols |
+| tile | archived grid, same split | `(app)/characters/(index)/page.tsx:175` | 2–4 cols |
+| tile | character sheet header art (contained) | `chats/[id]/character-sheet.tsx:110` | 340×176 (prompt said peek) |
+| tile | story card portrait | `community/story-card.tsx:93` | 72×96 (prompt's tile) |
+| tile | studio canvas empty-state ghost | `studio/studio-canvas.tsx:294` | 92 px |
+| tile | /t/[tag] character cell | `(public)/t/[tag]/page.tsx:302` | 2–4 col masonry |
+| tile | /u/[handle] characters tab | `(public)/u/[handle]/profile-tabs.tsx:178` | 120–150 tall |
+| tile | /p/[id] story cards | `(public)/p/[id]/[[...slug]]/page.tsx:486` | 240×120 |
+| tile | /c/ remixes rail | `character-profile.tsx:1187` | 144×96 |
+| tile | favorites cell | built in `community/favorites.ts:175` | 200×150 |
+| master | /c/ hero + phone banner (`CharacterHeroArt`/`Banner`) | `character-profile.tsx:398,485` | 222 / 390 px wide, opens the viewer |
+| master | chat desktop portrait panel + mobile art strip | `chats/[id]/chat-header.tsx:57,283` | 300–400 px column / full-width 210 px (prompt said peek) |
+| master | character sheet lightbox | `character-sheet.tsx:242` | open view |
+| master | `CharacterPortrait.lightboxSrc`, zen cinematic backdrop | `character-portrait.tsx`, `chat-panel.tsx:1085` | open view |
+| master | cast Ready card portrait + skeleton + `BuildReadyPortrait` | `creator-cast.tsx:609`, `portrait-painting.tsx:168`, `build-ready-portrait.tsx:83` | 300 px column / phone-width square — ambiguous → larger |
+| master | editor preview, chat gallery card art (`cardArt` is the image's identity) | `characters/[id]/page.tsx:117`, `chat-panel.tsx:1547` | — |
+| master | publish-flow previews (what goes public; remix-collision compare) | `character-publish-flow.tsx:289,812`, `publish-chat.tsx:335` | — |
+| master | email, OG, publish screen, `published-characters.ts:300`, `library.ts` apply responses, admin moderation thumb | — | by rule / identity |
+| skip | persona avatars, Discover profile avatar (`/img`) | — | not character avatars |
+
+**Also fixed in passing (generated-image masters in thumbs, Prompt 2's
+class, two lines):** the inbox's image-target thumb (`notifications.ts:425`,
+`imagePath` → `imageTilePath`) and the favorites image cell (`favorites.ts:236`,
+the ABSOLUTE `imageUrl` → relative `imageTilePath` — the same wrong-origin bug
+the inbox comment already named).
+
+**Verified.** `typecheck`, `lint`, `test:guards` exit 0; `npm test` 2 104 pass
++ the pre-existing `env-contract` red (Prompt 1's); `test:db-residue` clean (no
+DB suite ran — only vitest). New tier tests: `character-portrait.test.tsx`
+(grid = `src`, viewer = `lightboxSrc`, gallery outranks both, tapToExpand),
+`discover-card.test.tsx` (grid = tile, spotlight = master), and assertions in
+`message-row` (peek), `chat-header` (both headers master), `character-sheet`
+(blur peek / art tile / lightbox master), `creator-cast` (Ready card master, no
+`?s=`), `studio-character-picker`, `studio-home`, `studio-finder` (peek).
+
+**Browser pass** (`$B` headless; own server :3034 + `.next-verify-d4`, dev DB
++ `data/blobs`; QA account, logged out, admin; 1280 and 390 px). To measure
+the real tier the pass WROTE `.avatar160`/`.avatar400` additively for the 58
+live-published + QA-owned current cards and the chat's card (masters only
+read) — Prompt 6's backfill will find them present. The two pre-Session-2
+refs were deliberately left without derivatives.
+
+1. **Chat room** (`/chats/k8u8tjrpe38j/prs9iv3eiu35`, 71 messages, 34 reply
+   avatars): all 34 `<img>` are `?s=160`; **ONE** request, `image/webp`,
+   **3 066 B**, `private, max-age=31536000, immutable` (the same card's
+   master is 1 998 273 B); the two art headers (desktop panel + mobile strip)
+   request the master once. Page encoded total 7.15 MB → 5.16 MB; the reply
+   avatar's share 1 998 273 → 3 066 B. 390 px identical. Character sheet:
+   header imgs `[?s=160 (blur), ?s=400]`, the lightbox opens the bare master.
+   0 console errors.
+2. **/characters** (24 cards, 22 distinct avatars): every grid `<img>` is
+   `?s=400` — 21 × `image/webp` (max 33 876 B) + the pre-Session-2 card's
+   `image/png` fallback (1 414 659 B, `max-age=3600`), 1.83 MB in all; the
+   expand control opens the MASTER (`/api/avatars/b59f…` with no `?s=`,
+   grid was `…?s=400` — pitfall 2 proven on the request URL). The 54 QA
+   masters average 2.14 MB, so the same page was ~47 MB before. 390 px same.
+3. **Discover logged out, cold cache** (15 cards): 14 tiles `?s=400` via
+   `/api/public-avatars` — 13 × `image/webp`, **max 46 854 B** (< 60 KB),
+   0.32 MB together — plus the pre-Session-2 card's PNG fallback (1.41 MB,
+   `public, max-age=86400`) and the spotlight's master (3.32 MB PNG). **First
+   load transferred: 6.64 MB** (page total; 5.06 MB of it avatars) vs
+   Prompt 2's 39.5 MB and the requirement's 30.9 MB baseline; with that one
+   card backfilled it is ~3.6 MB, **3.3 MB of which is the spotlight master**
+   (below). Open a card → the `/c/` hero `<img>` is the bare master at 222 px
+   (desktop) / 390 px (phone banner). 390 px Discover: same tiers.
+4. **Studio**: home tiles + finder rows + community shelf all `?s=160`
+   `image/webp`, 8 distinct, 35 702 B together (max 5 926 B); the room's
+   picker trigger/rows `?s=160`, the empty-canvas ghost `?s=400`.
+5. **Error path** (scratch server :3035, `CHAR_BLOB_DIR` = an APFS clone of
+   `data/blobs`, dev DB read-only): card A with `.avatar160` removed → the
+   studio tile's `?s=160` served the master, `image/png` 4 311 409 B,
+   `private, max-age=3600`, **no console error, no report**; `?s=400` still
+   `image/webp`. Card B with all three objects removed → 404, the library
+   grid shows the initials fallback ("SA"), and GlitchTip issue 953
+   (`character_card avatar_hash has no stored object`) received **exactly 4
+   events for 4 requests** (tile, grid, two curls — all `cardId` B), none for
+   A's derivative miss. Scratch dir + servers removed; `data/blobs` count
+   unchanged apart from the additive derivatives.
+6. **Pre-Session-2 refs**: `mwts8xezcvaw`'s chat room — 1 `?s=160` img →
+   `image/png` 1 414 659 B `max-age=3600`, headers master, 0 errors; the same
+   card on /characters (`?s=400` PNG fallback) and on Discover (it is live
+   published) above; `828yyvxpqt6z`'s studio room — picker `?s=160` and
+   ghost `?s=400` both PNG fallbacks `max-age=3600`, 0 errors.
+7. **Admin** (2FA cookie): `/admin/moderation` and `/characters` render, 0
+   console errors (the admin account owns no characters, so no avatar
+   requests to classify; the moderation thumb is untouched master).
+
+**Leftovers / discovered.**
+- 🟡 **The Discover spotlight is now the page's biggest transfer**: a 3.3 MB
+  master for a 2×2 cell that renders ~400–600 css px wide. Requirement §4.4
+  (2) defers a third avatar tier; Prompt 5/6 should weigh a ~1200 px avatar
+  view (the generated-image `view` machinery already exists) against
+  accepting it. The same applies to the `/c/` hero and the chat art headers
+  (1.4–4 MB each, master by rule).
+- 🟡 **Pitfall 1 seen live**: the browser kept the PNG fallback under
+  `?s=160` for the full `max-age=3600` after the derivative was written (the
+  first chat-room probe showed `image/png` for `?s=160` with the object on
+  disk); only a daemon restart showed the WebP. Prompt 5's shorter fallback
+  `max-age` idea stands.
+- The hover-cycle (frames 1..n are `tileUrl`, Prompt 2) could not be driven
+  in the headless driver — neither Playwright `hover` nor a synthetic
+  `mouseover` advanced the frame on a card with one gallery image (the
+  stretched card link intercepts; a real pointer is needed). The frame
+  TIERS are pinned by `discover-card.test.tsx` and by the code (`tileUrl` /
+  `viewUrl`), not by this pass.
+- `chat-header.tsx` (both art headers) and `character-peek.tsx` deviate from
+  the prompt's grep list, by box (table above). `character-sheet.tsx:110` is
+  a tile, not the prompt's peek: 176 css px tall, 352 device px at 2×.
+- The own server appended `.next-verify-d4/types` lines to `tsconfig.json`
+  again; restored before committing. Probe scripts live in the gitignored
+  `.gstack/tmp/`.
+- Not tested: R2 (`usingR2()` branch); `test:visual` (Prompt 5's gate — image
+  pixels change on every avatar surface, so expect deliberate acceptances).
 
 ### Prompt 5
 *(not started)*

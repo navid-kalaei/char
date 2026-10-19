@@ -15,6 +15,8 @@ import { DesireChips } from "@/components/characters/desire-chips";
 import type { CharacterDesire } from "@/lib/characters/character-card";
 import type { OriginIdea } from "@/lib/characters/creator-store";
 import { OriginIdeaBlock } from "@/components/creator/origin-idea";
+import { avatarSized } from "@/lib/api-urls";
+import { AVATAR_PEEK_WIDTH, AVATAR_TILE_WIDTH } from "@/lib/images/avatar-sizes";
 
 /** The curated character sheet payload — deliberately a WHITELIST. Prompt-side
  * fields (first message, greetings, example dialogs, system prompt, post-history
@@ -94,15 +96,18 @@ export function CharacterSheet({
               aria-label={`View ${data.name}'s full image`}
               className="absolute inset-0 h-full w-full focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             >
+              {/* The blur-fill is a smear: the peek tier is more than it needs. */}
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={data.avatarPath}
+                src={avatarSized(data.avatarPath, AVATAR_PEEK_WIDTH)}
                 alt=""
                 aria-hidden
                 className="absolute inset-0 h-full w-full scale-110 object-cover opacity-50 blur-lg"
               />
+              {/* 176 px tall, contained: a tile box, not a peek (the lightbox
+                  below opens the master). */}
               <FadeInImage
-                src={data.avatarPath}
+                src={avatarSized(data.avatarPath, AVATAR_TILE_WIDTH)}
                 alt={data.name}
                 fallback={<InitialsArt name={data.name} className="text-5xl" />}
                 className="relative h-full w-full object-contain"

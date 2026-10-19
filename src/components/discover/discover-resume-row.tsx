@@ -5,6 +5,8 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { FadeInImage } from "@/components/fade-in-image";
 import { CHATS_PATH } from "@/lib/app-urls";
+import { avatarSized } from "@/lib/api-urls";
+import { AVATAR_PEEK_WIDTH } from "@/lib/images/avatar-sizes";
 
 export interface ResumeCardData {
   /** The viewer's own lineage id — stable React key. */
@@ -93,7 +95,7 @@ function ResumeThumb({ name, avatarPath }: { name: string; avatarPath: string })
   return (
     <span className={`${box} relative block overflow-hidden`}>
       <FadeInImage
-        src={avatarPath}
+        src={avatarSized(avatarPath, AVATAR_PEEK_WIDTH)}
         alt=""
         loading="lazy"
         onError={() => setErrored(true)}

@@ -27,7 +27,8 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Search } from "lucide-react";
 import { IDEA_NEW_PATH, studioUrl } from "@/lib/app-urls";
-import { studioCommunityApi } from "@/lib/api-urls";
+import { avatarSized, studioCommunityApi } from "@/lib/api-urls";
+import { AVATAR_PEEK_WIDTH } from "@/lib/images/avatar-sizes";
 import { usePagedQuery } from "@/lib/hooks/use-paged-query";
 import { usePopoverDismiss } from "@/lib/hooks/use-popover-dismiss";
 import { useDebouncedValue } from "@/lib/hooks/use-url-search-state";
@@ -402,7 +403,7 @@ export function StudioFinder({
                       >
                         {/* eslint-disable-next-line @next/next/no-img-element -- authorizing/public avatar routes */}
                         <img
-                          src={row.avatarPath}
+                          src={avatarSized(row.avatarPath, AVATAR_PEEK_WIDTH)}
                           alt=""
                           loading="lazy"
                           className="h-7 w-7 flex-none rounded-full border object-cover"

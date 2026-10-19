@@ -20,7 +20,8 @@ import { cn } from "@/lib/utils";
 import { avatarDeleteWarning } from "@/components/images/avatar-delete-warning";
 import type { GeneratedImageView } from "@/lib/validators";
 import type { StudioReference } from "@/components/studio/use-studio-thread";
-import { imageApi, imageAvatarApi } from "@/lib/api-urls";
+import { avatarSized, imageApi, imageAvatarApi } from "@/lib/api-urls";
+import { AVATAR_TILE_WIDTH } from "@/lib/images/avatar-sizes";
 
 export function StudioCanvas({
   images,
@@ -287,9 +288,10 @@ export function StudioCanvas({
         // the hi-fi v3 §04 promise: ghosted dashed avatar, "Nothing here yet",
         // and a mono caption pointing at the chat — no CTA button.
         <div className="flex flex-col items-center gap-3 px-6 text-center">
+          {/* 92 px — just past the peek band, so the tile. */}
           {/* eslint-disable-next-line @next/next/no-img-element -- authorizing route */}
           <img
-            src={avatarPath}
+            src={avatarSized(avatarPath, AVATAR_TILE_WIDTH)}
             alt=""
             className="h-[92px] w-[92px] rounded-full border-[1.5px] border-dashed border-white/25 object-cover opacity-35"
           />

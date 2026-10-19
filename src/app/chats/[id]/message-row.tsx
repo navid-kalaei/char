@@ -34,6 +34,8 @@ import { formatRelativeTime } from "@/lib/relative-time";
 import type { Message } from "@/lib/chat/chat-message";
 import { cn } from "@/lib/utils";
 import { BottomSheet, DrawerHandle } from "@/components/ui/drawer";
+import { avatarSized } from "@/lib/api-urls";
+import { AVATAR_PEEK_WIDTH } from "@/lib/images/avatar-sizes";
 
 /** ‹ n / N › controls for cycling a reply's alternatives. onNext past the
  * newest alternative generates a fresh one. */
@@ -438,7 +440,8 @@ export function MessageRow({
         className={cn("mt-0.5 shrink-0 rounded-full lg:hidden zen:lg:flex", ZEN_FADE_LABEL)}
       >
         <Avatar className="h-6 w-6">
-          {avatarPath ? <AvatarImage src={avatarPath} alt={characterName} /> : null}
+          {/* 24 px, once per reply — the highest-volume avatar box: the peek tier. */}
+          {avatarPath ? <AvatarImage src={avatarSized(avatarPath, AVATAR_PEEK_WIDTH)} alt={characterName} /> : null}
           <AvatarFallback>{characterName.slice(0, 2).toUpperCase()}</AvatarFallback>
         </Avatar>
       </button>

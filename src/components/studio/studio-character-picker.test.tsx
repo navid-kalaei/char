@@ -88,6 +88,13 @@ function open() {
 const search = () => screen.getByRole("textbox", { name: "Search characters" });
 
 describe("StudioCharacterPicker — own characters", () => {
+  it("the 24–28 px trigger and row avatars ask for the 160 px derivative", () => {
+    open();
+    const srcs = [...document.querySelectorAll("img")].map((i) => i.getAttribute("src"));
+    expect(srcs.length).toBeGreaterThan(1);
+    expect(srcs.every((s) => s === "/a?s=160")).toBe(true);
+  });
+
   it("unsearched: the room's bounded rows, the SERVER count, and no request", () => {
     open();
     expect(screen.getByText("My characters · 60")).toBeTruthy();

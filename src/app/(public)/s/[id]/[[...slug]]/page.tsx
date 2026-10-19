@@ -48,7 +48,8 @@ import { StoryRows } from "@/components/community/story-rows";
 import { Comments } from "@/components/community/comments";
 import { MessageContent } from "@/components/message-content";
 import { MESSAGE_BODY_TEXT, MESSAGE_META_TEXT, MESSAGE_SPEAKER_TEXT } from "@/components/message-type";
-import { publicAvatarApi, publicPersonaAvatarApi } from "@/lib/api-urls";
+import { avatarSized, publicAvatarApi, publicPersonaAvatarApi } from "@/lib/api-urls";
+import { AVATAR_PEEK_WIDTH } from "@/lib/images/avatar-sizes";
 import { AI_DISCLOSURE_SHORT } from "@/components/ai-disclosure";
 
 /**
@@ -497,7 +498,7 @@ export default async function PublishedChatPage(props: PageProps) {
                     // the crawlable HTML must carry the imagery.
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
-                      src={characterAvatarUrl}
+                      src={avatarSized(characterAvatarUrl, AVATAR_PEEK_WIDTH)}
                       alt=""
                       className="absolute inset-0 h-full w-full object-cover"
                     />
@@ -668,7 +669,7 @@ function CharacterChip({
           // crawlable HTML must carry the hero imagery.
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            src={avatarUrl}
+            src={avatarSized(avatarUrl, AVATAR_PEEK_WIDTH)}
             alt=""
             className="absolute inset-0 h-full w-full object-cover object-top"
           />
