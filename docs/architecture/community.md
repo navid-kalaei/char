@@ -762,6 +762,18 @@ deleting the gallery publication (and purging its R2 object) can never
 break a card version's avatar. The two stores' guarantees stay independent.
 This asymmetry is intentional; don't "fix" it.
 
+The one thing the copy does NOT carry is provenance: §10.2 proves an avatar
+was made on Char by finding its hash in the owner's `generated_image` rows, and
+deleting the private image hard-deletes that row. The portrait keeps
+rendering, but that character can no longer be PUBLISHED with it (the gate
+calls it "unverified" and asks for a generated one). So every hard-delete
+confirm for a generated image warns when the image is a live character's
+CURRENT portrait — `GeneratedImageView.avatarFor` (batched, owner-scoped in
+`toImageViews`) feeds the ONE sentence in
+`components/images/avatar-delete-warning.ts`. Keeping the row on delete (a
+tombstone) would remove the trade-off; not done — it changes what "delete"
+means for a private image.
+
 ### 10.4 Character version updates — offer, never push + SLA
 
 - A new published version (avatar or text — the version system deliberately
