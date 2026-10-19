@@ -25,8 +25,12 @@ export const LIGHTBOX_MENU_ITEM =
   "flex min-h-11 w-full items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-2 text-left text-[13px] text-foreground/90 transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-hidden focus-visible:bg-secondary";
 
 export function LightboxMenu({
-  /** The raw image file path (`image.url`) — the Download target. */
+  /** The PNG master (`image.url`) — the Download target, never a derivative
+   *  (requirement §3.4: a re-upload keeps provenance only on master bytes). */
   imageUrl,
+  /** `imageDownloadName(subject, hash)` — without it the browser saves the
+   *  bare 64-char hash. */
+  downloadName,
   publicId,
   hidden,
   isPublisher,
@@ -37,6 +41,7 @@ export function LightboxMenu({
   className,
 }: {
   imageUrl: string;
+  downloadName: string;
   publicId: string;
   hidden: boolean;
   isPublisher: boolean;
@@ -86,7 +91,7 @@ export function LightboxMenu({
             placement === "up" ? "bottom-full mb-1.5" : "mt-1.5",
           )}
         >
-          <a href={imageUrl} download role="menuitem" onClick={close} className={LIGHTBOX_MENU_ITEM}>
+          <a href={imageUrl} download={downloadName} role="menuitem" onClick={close} className={LIGHTBOX_MENU_ITEM}>
             <Download className="h-3.5 w-3.5" aria-hidden />
             Download
           </a>
