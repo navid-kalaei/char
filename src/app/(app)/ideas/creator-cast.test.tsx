@@ -625,6 +625,31 @@ describe("navigation + ONE poller (audit §3.6, §3.11, B11)", () => {
     expect(screen.getByRole("heading", { name: "Maren Voss" })).toBeInTheDocument();
   });
 
+  it("renders members in the WIRE's order (newest first) and a prepend keeps the old card's DOM node", () => {
+    const edda = member({ memberRef: "mbr-edda", name: "Old Edda", createdAt: 2 });
+    const maren = member({ createdAt: 1 });
+    wireIdea([edda, maren]);
+    wireMember("mbr-maren", detail("mbr-maren"));
+    const view = render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
+    // Each card's name cell, in DOM order — an h2 once the detail landed, the
+    // text-balance span until then (the geometry test's same two selectors).
+    const names = () =>
+      Array.from(document.querySelectorAll(".rounded-2xl > .grid")).map(
+        (grid) => grid.querySelector("h2, span.text-balance")?.textContent,
+      );
+    // Not re-sorted on the client: the page shows exactly what the server sent.
+    expect(names()).toEqual(["Old Edda", "Maren Voss"]);
+    const marenBefore = screen.getByRole("heading", { name: "Maren Voss" });
+
+    // The next poll prepends a newer member (the server is newest-first).
+    wireIdea([member({ memberRef: "mbr-ilya", name: "Ilya Petrov", createdAt: 3 }), edda, maren]);
+    wireMember("mbr-maren", detail("mbr-maren"));
+    view.rerender(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild={false} />);
+    expect(names()).toEqual(["Ilya Petrov", "Old Edda", "Maren Voss"]);
+    // Keyed on memberRef: the existing card shifted down, it did not remount.
+    expect(screen.getByRole("heading", { name: "Maren Voss" })).toBe(marenBefore);
+  });
+
   it("a member-detail failure keeps the failure slot and its retry (rule 13)", () => {
     wireIdea([member({ sections: { ...allDone(), portrait: { state: "failed", error: "generation_failed", at: 1 } } })]);
     responses[`${IDEA_KEY}/cast/mbr-maren`] = { error: new Error("500") };
@@ -804,6 +829,23 @@ describe("create directly — deal and build every card, no picking", () => {
     expect(screen.getByText(/writing new characters/i)).toBeInTheDocument();
     // A second press while the first is landing would 409 — the button waits.
     expect(screen.getByRole("button", { name: /create 6 more/i })).toBeDisabled();
+  });
+
+  it("the arriving card sits ABOVE every member — the result lands under More, not below the fold", () => {
+    wireAuto({ dealing: true, autoDealing: true });
+    const read = responses[IDEA_READ]?.data as { cast: unknown[] };
+    read.cast = [
+      member({ memberRef: "mbr-edda", name: "Old Edda" }),
+      member(),
+      member({ memberRef: "mbr-ilya", name: "Ilya Petrov" }),
+    ];
+    render(<CreatorCast ideaRef={IDEA} viewer={VIEWER} autoBuild />);
+    const arriving = screen.getByRole("status");
+    const cards = ["Old Edda", "Maren Voss", "Ilya Petrov"].map((n) => screen.getByText(n));
+    for (const c of cards) {
+      // DOCUMENT_POSITION_FOLLOWING: `c` comes after `arriving` in DOM order.
+      expect(arriving.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
   });
 
   it("cards nobody built are never silently lost — the page points at the picker", () => {
