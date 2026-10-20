@@ -843,9 +843,12 @@ function castMemberRow(row: typeof creatorCastMember.$inferSelect | undefined): 
   };
 }
 
-/** One idea's cast, in build order — the cast page, newest `limit` members.
- *  Drafts are included: a still-building member is a card that fills in,
- *  never a hidden one. The row's `castCount` remains the true total. */
+/** One idea's cast, NEWEST FIRST — the cast page, newest `limit` members.
+ *  Newest-first because the page's "More" button sits in the header: the
+ *  arriving placeholder and the members it produces land directly under it,
+ *  not below the fold of a long cast. Drafts are included: a still-building
+ *  member is a card that fills in, never a hidden one. The row's `castCount`
+ *  remains the true total. */
 export async function listCast(
   userId: string,
   ideaId: string,
@@ -878,11 +881,11 @@ export async function listCast(
     .innerJoin(characterLineage, eq(characterLineage.id, creatorCastMember.lineageId))
     .leftJoin(characterCard, eq(characterCard.cardId, characterLineage.currentCardId))
     .where(and(eq(creatorCastMember.userId, userId), eq(creatorCastMember.ideaId, ideaId)))
-    // Same cap story as `listSuggestions`: newest-first + LIMIT, reversed back
-    // into build order, with the member id as the stable tie-break.
+    // Same cap story as `listSuggestions`: newest-first + LIMIT keeps the
+    // newest N, with the member id as the stable tie-break. Unlike that one the
+    // order is NOT reversed back — the wire is newest-first (see the doc above).
     .orderBy(desc(creatorCastMember.createdAt), desc(creatorCastMember.id))
     .limit(opts?.limit ?? CREATOR_LIST_LIMIT);
-  rows.reverse();
   return rows.map((r) => ({
     memberRef: r.memberRef,
     // The character exists to the product only once BORN (status ready) — the
