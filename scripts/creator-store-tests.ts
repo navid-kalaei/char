@@ -320,10 +320,16 @@ async function main() {
   check("isolation: B's cast for A's idea is empty", (await store.listCast(USER_B, first.idea.id)).length === 0);
   const cappedCast = await store.listCast(USER_A, first.idea.id, { limit: 2 });
   check(
-    "cast: a limit keeps the NEWEST members, still in build order",
+    "cast: the wire is NEWEST FIRST (the page lands new members under More)",
+    cast.every((c, i) => i === 0 || (cast[i - 1]?.createdAt ?? 0) >= c.createdAt) &&
+      cast[0]?.name === "The Lantern-Warden" &&
+      cast[cast.length - 1]?.name === "Maren Voss"
+  );
+  check(
+    "cast: a limit keeps the NEWEST members, still newest first",
     cappedCast.length === 2 &&
-      cappedCast[0]?.name === "Ilya Petrov" &&
-      cappedCast[1]?.name === "The Lantern-Warden"
+      cappedCast[0]?.name === "The Lantern-Warden" &&
+      cappedCast[1]?.name === "Ilya Petrov"
   );
 
   // --- shelf rollups ---------------------------------------------------------

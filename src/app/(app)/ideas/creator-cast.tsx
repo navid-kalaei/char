@@ -327,6 +327,12 @@ export function CreatorCast({
 
       <WaitingSuggestions ideaRef={ideaRef} data={data} />
 
+      {/* Reading order: More → arriving → cast, NEWEST FIRST (the wire's order,
+          never re-sorted here). The result of the header's one action lands
+          directly under it; keyed on memberRef, so a prepend on a poll tick
+          shifts the older cards down without remounting them. */}
+      {data.autoDealing ? <ArrivingCharacters /> : null}
+
       {data.cast.map((member) => (
         <CastMemberCard
           key={member.memberRef}
@@ -336,8 +342,6 @@ export function CreatorCast({
           viewer={viewer}
         />
       ))}
-
-      {data.autoDealing ? <ArrivingCharacters /> : null}
 
       {/* The finish line's way onward: a DIFFERENT idea. Below the cast, not in
           the header — up there it would compete with More, the page's one
