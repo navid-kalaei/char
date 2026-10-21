@@ -228,8 +228,8 @@ export function CreatorCast({
     <div className="flex flex-col gap-5">
       {/* No breadcrumb: the subtitle IS the way up (it links to the idea), and
           the sidebar owns the way to the index. The cards are the count. */}
-      {/* Phone (unchanged since M-14): one wrapping row — title + Edit idea ·
-          the idea sentence · the deal control, full width, last.
+      {/* Phone: one wrapping row — title + Edit idea · the idea sentence ·
+          the deal control, right-aligned, last.
           From `sm`: the sentence carries its Edit idea (the button edits THAT
           sentence, as on the idea page), the deal below it.
           From `lg`: a two-column grid — left, everything about the idea in
@@ -249,7 +249,9 @@ export function CreatorCast({
           <Pencil className="size-3.5" aria-hidden />
           Edit idea
         </Link>
-        <div className="order-5 mt-2 w-full sm:w-auto lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:mt-0 lg:self-center">
+        {/* Phone + `sm`: its own row, hugging its content at the RIGHT edge
+            (owner call 2026-10-20 — was full width on a phone, left on `sm`). */}
+        <div className="order-5 mt-2 ml-auto max-w-full lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:mt-0 lg:self-center">
           {/* The idea page's split control: the picker sets only this press's
               hand size, and the label prices exactly that hand (audit §3.7). */}
             <SuggestionDeal
