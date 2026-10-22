@@ -443,7 +443,11 @@ registry entries + its own webhook route** — zero edits to shared route logic.
    `InvalidAmountError` from `payment-error.ts`), customer mapping through
    `payment_customer`, topup rows through `payment_topup` (free-text `status` —
    add provider-specific states like `partially_paid` as needed).
-3. **Server registry entry** — `src/lib/billing/payment-providers-server.ts`:
+3. **Switch entry** — add the id + its env keys to `RAIL_KEYS` in
+   `scripts/check-env.mjs` (pinned to `PAYMENT_PROVIDER_IDS` by
+   `payment-rails-env.test.ts`), and list it in `CHAR_PAYMENT_RAILS` in each env
+   file where it should take money (see "Switching rails" below).
+3b. **Server registry entry** — `src/lib/billing/payment-providers-server.ts`:
    one `PAYMENT_PROVIDER_BACKENDS` entry. The topup/create + balance routes now
    dispatch to the rail; **do not edit them**. Import direction is one-way:
    `payment-providers-server → <provider module> → payment-providers (pure)` —
@@ -560,14 +564,34 @@ them. The money contract:
   and platform-COGS watch still compare charge vs cost per row (blended) on
   purpose: promo funding changes neither.
 
+### Switching rails on/off — `CHAR_PAYMENT_RAILS` (2026-10-21)
+
+Which rails may **start** a top-up is operator config, not "whichever rails
+have keys": `CHAR_PAYMENT_RAILS=stripe,nowpayments` (comma list, or `none`),
+mandatory in every deploy env file (`check:env` error + compose `:?`). A rail is
+**active** = listed AND keyed (`activeProviderIds()` in
+`payment-providers-server.ts`, parsed by the pure `parsePaymentRails`). Active
+gates exactly three things: hosted checkout (`/api/billing/topups` → 503
+`config`), the in-sheet PaymentIntent (`/topups/intent`, Stripe), and
+`activeProviders` on `/api/billing/balance`, which the billing form and the
+Studio sheet render buttons from (card off ⇒ crypto is primary, on $15+ packs).
+It deliberately does **not** gate webhooks, the NOWPayments reconcile loop,
+snapshots or refunds — those key off `configured()`, so switching a rail off
+never strands a payment already in flight; keep its keys until those land.
+Unset at runtime (dev, CI) = every keyed rail. `/admin/billing` shows a keyed
+but unlisted rail as "Switched off". Suites: `payment-rails-env.test.ts`
+(parser + check-env), `top-up-sheet.rails.test.tsx`, `billing-form.test.tsx`,
+`npm run test:payment-rails` (HTTP, own server: no door bypasses a switched-off
+rail; its in-flight webhook still credits).
+
 ### Rail #2 shipped (NOWPayments, 2026-08-09)
 
 The crypto rail executed this runbook end-to-end — registry entries + one
 provider module (`nowpayments.ts` + pure `nowpayments-ipn.ts`) + its webhook
 route + the three allowlist edits + env custody + tests, with zero shared-route
 edits — and unlocked the minimal provider picker: `/api/billing/balance` now
-returns `configuredProviders` and the billing form renders "Pay with crypto"
-when that rail has keys. Its live-fire recipe: their sandbox is broken (dead
+returned the keyed rails (now `activeProviders` — see "Switching rails") and
+the billing form renders "Pay with crypto" for that rail. Its live-fire recipe: their sandbox is broken (dead
 signup captcha), so the end-to-end is one real ~$15+ LTC invoice; IPNs can't
 reach localhost, so either tunnel (`cloudflared tunnel --url
 http://localhost:<port>` + `APP_URL=<tunnel url>` for the session) for real
