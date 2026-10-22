@@ -49,6 +49,7 @@
     "test:character-edit": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/character-edit-tests.ts",
     "test:character-lorebook": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/character-lorebook-tests.ts",
     "test:characters-native": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/characters-native-tests.ts",
+    "test:payment-rails": "node scripts/payment-rails-tests.mjs",
     "test:billing:pricing": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/billing-pricing-tests.ts",
     "test:billing:fake": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/billing-fake-inference-tests.ts",
     "test:billing:wallet": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/billing-wallet-tests.ts",

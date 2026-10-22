@@ -61,6 +61,7 @@ st/data/
 /.next-verify/
 # Isolated dist dir for the self-booting billing HTTP harness (scripts/billing-tests.mjs).
 /.next-billing/
+/.next-payment-rails/
 # Isolated dist dir for the onboarding/18+ gate suite (scripts/onboarding-gate-tests.mjs).
 /.next-onboard/
 # Every isolated dist dir (NEXT_DIST_DIR=.next-<suite>) a test/verify server
