@@ -1,6 +1,6 @@
 "use client";
 
-// Payment-rails health: per rail — configured, last webhook, last snapshot
+// Payment-rails health: per rail — configured / switched off, last webhook, last snapshot
 // export, and the LIVE drift count. Drifts are INCIDENTS (our books disagree
 // with the provider's), so they render destructive and expand via native
 // <details> — no state, no timers.
@@ -71,6 +71,13 @@ export function PaymentRails() {
                 <StatusBadge variant={p.configured ? "active" : "warning"} size="xs">
                   {p.configured ? "Configured" : "Not configured"}
                 </StatusBadge>
+                {/* Keyed but not listed in CHAR_PAYMENT_RAILS: in-flight payments
+                    still settle, no new top-up can start. */}
+                {p.configured && !p.active ? (
+                  <StatusBadge variant="info" size="xs">
+                    Switched off
+                  </StatusBadge>
+                ) : null}
                 <StatusBadge variant={p.driftCount === 0 ? "active" : "error"} size="xs">
                   {p.driftCount === 0 ? "No drift" : `${p.driftCount} drift${p.driftCount === 1 ? "" : "s"}`}
                 </StatusBadge>

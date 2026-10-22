@@ -8,7 +8,7 @@ import {
   PaymentProviderIdSchema,
   topupAmountError,
 } from "@/lib/billing/payment-providers";
-import { PAYMENT_PROVIDER_BACKENDS } from "@/lib/billing/payment-providers-server";
+import { PAYMENT_PROVIDER_BACKENDS, isProviderActive } from "@/lib/billing/payment-providers-server";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import {
   InvalidAmountError,
@@ -75,7 +75,8 @@ export async function POST(req: Request) {
   const provider = parsed.data.provider;
   const backend = PAYMENT_PROVIDER_BACKENDS[provider];
 
-  if (!backend.configured()) {
+  // Switched off (CHAR_PAYMENT_RAILS) or unkeyed — same answer to the user.
+  if (!isProviderActive(provider)) {
     return NextResponse.json(
       { error: publicPaymentMessage("config"), code: "config" },
       { status: 503 }

@@ -3,10 +3,7 @@ import { withUser } from "@/lib/auth/current-user";
 import { getBalance } from "@/lib/billing/wallet";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { isCharCatalogEnabled } from "@/lib/billing/char-catalog";
-import {
-  anyProviderConfigured,
-  configuredProviderIds,
-} from "@/lib/billing/payment-providers-server";
+import { activeProviderIds } from "@/lib/billing/payment-providers-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,6 +15,7 @@ export const dynamic = "force-dynamic";
  */
 export const GET = withUser(async (_req, _ctx, userId) => {
   const b = await getBalance(userId);
+  const active = activeProviderIds();
   return NextResponse.json({
     currency: b.currency,
     balanceMicro: b.balanceMicro,
@@ -26,9 +24,9 @@ export const GET = withUser(async (_req, _ctx, userId) => {
     balanceUsd: b.balanceMicro / MICRO_PER_USD,
     availableUsd: b.availableMicro / MICRO_PER_USD,
     managedEnabled: await isCharCatalogEnabled(),
-    topupEnabled: anyProviderConfigured(),
-    // Which rails have keys on this instance — the billing form only renders
-    // buttons for these (server still re-gates checkout creation with a 503).
-    configuredProviders: configuredProviderIds(),
+    topupEnabled: active.length > 0,
+    // Rails switched on (CHAR_PAYMENT_RAILS) AND keyed — the billing form and
+    // studio sheet render buttons only for these (checkout creation re-gates).
+    activeProviders: active,
   });
 });

@@ -13,7 +13,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db/index";
 import { numEnv } from "@/lib/env-flags";
 import { PAYMENT_PROVIDER_IDS, type PaymentProviderId } from "@/lib/billing/payment-providers";
-import { PAYMENT_PROVIDER_BACKENDS } from "@/lib/billing/payment-providers-server";
+import { PAYMENT_PROVIDER_BACKENDS, activeProviderIds } from "@/lib/billing/payment-providers-server";
 import {
   diffProviderFacts,
   type LocalFact,
@@ -149,6 +149,8 @@ export async function runProviderSnapshotSweep(): Promise<SnapshotSweepReport> {
 export interface ProviderStatus {
   provider: PaymentProviderId;
   configured: boolean;
+  /** Configured AND switched on in CHAR_PAYMENT_RAILS — can start top-ups. */
+  active: boolean;
   lastWebhookAt: string | null;
   lastExportAt: string | null;
   snapshotCount: number;
@@ -167,9 +169,11 @@ export async function providerStatuses(): Promise<ProviderStatus[]> {
   ]);
   const webhookByProvider = new Map(webhooks.rows.map((r) => [r.provider, r.last]));
   const snapshotByProvider = new Map(snapshots.rows.map((r) => [r.provider, r]));
+  const active = activeProviderIds();
   return PAYMENT_PROVIDER_IDS.map((provider) => ({
     provider,
     configured: PAYMENT_PROVIDER_BACKENDS[provider].configured(),
+    active: active.includes(provider),
     lastWebhookAt: webhookByProvider.get(provider) ?? null,
     lastExportAt: snapshotByProvider.get(provider)?.last ?? null,
     snapshotCount: Number(snapshotByProvider.get(provider)?.n ?? 0),
