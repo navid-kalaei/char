@@ -3,7 +3,9 @@
 // The in-studio top-up sheet — a bottom sheet over the dimmed thread, never a
 // checkout page. Payment happens IN the sheet: the card Payment Element for a
 // new card, one-tap tiles for saved cards, and a quiet "pay with crypto" line
-// (the hosted NOWPayments invoice redirect — that rail stays hosted). Rails are
+// (the hosted NOWPayments invoice redirect — that rail stays hosted). Which of
+// the two show comes from `activeProviders` (CHAR_PAYMENT_RAILS ∩ keyed); with
+// card switched off, crypto becomes the primary CTA. Rails are
 // Stripe + NOWPayments ONLY: no Apple/Google Pay (no wallet merchant setup
 // exists), so wallets are pinned off on the Element. When the publishable key
 // is absent the sheet falls back to the hosted Stripe Checkout redirect.
@@ -29,12 +31,16 @@ import {
   type SavedCard,
 } from "@/lib/validators";
 import { cn, uuid } from "@/lib/utils";
+import { PAYMENT_PROVIDERS } from "@/lib/billing/payment-providers";
+import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { BILLING_BALANCE_API, BILLING_PAYMENT_METHODS_API, BILLING_TOPUPS_API, BILLING_TOPUP_INTENT_API } from "@/lib/api-urls";
 
-const PACKS = [5, 12, 30] as const;
-const PRESELECTED = 12;
-const MIN_USD = 2;
-const CRYPTO_MIN_USD = 15;
+// Card packs, and crypto-only packs above that rail's fee floor ($15) — so
+// every pack is payable on whichever rail is primary.
+const CARD_PACKS = { packs: [5, 12, 30], preselected: 12 } as const;
+const CRYPTO_PACKS = { packs: [15, 30, 60], preselected: 30 } as const;
+const MIN_USD = PAYMENT_PROVIDERS.stripe.minTopupMicro / MICRO_PER_USD;
+const CRYPTO_MIN_USD = PAYMENT_PROVIDERS.nowpayments.minTopupMicro / MICRO_PER_USD;
 const GENERIC_ERROR = "Couldn't start the payment.";
 
 // Build-time inlined; absent (dev without the key, old builds) → hosted
@@ -71,7 +77,8 @@ export function TopUpSheet({
   onPaid?: () => void;
 }) {
   const pathname = usePathname();
-  const [selected, setSelected] = useState<number>(PRESELECTED);
+  // null = the primary rail's preselected pack (derived — the rails load async).
+  const [selected, setSelected] = useState<number | null>(null);
   const [custom, setCustom] = useState("");
   const [busy, setBusy] = useState(false);
   const [payingCard, setPayingCard] = useState<string | null>(null);
@@ -96,16 +103,22 @@ export function TopUpSheet({
     BalanceResponseSchema,
     { revalidateOnFocus: false },
   );
-  const cryptoEnabled = balance?.configuredProviders?.includes("nowpayments") ?? false;
+  const rails = balance?.activeProviders;
+  // Not loaded / failed keeps the card path (rule 13: an unknown never hides
+  // the only way forward; the server re-gates every checkout).
+  const cardOn = rails ? rails.includes("stripe") : true;
+  const cryptoOn = rails?.includes("nowpayments") ?? false;
+  const { packs, preselected } = cardOn ? CARD_PACKS : CRYPTO_PACKS;
+  const minUsd = cardOn ? MIN_USD : CRYPTO_MIN_USD;
 
   // Saved cards load at sheet-open; [] (fresh user, outage) is the day-one
   // normal and renders the plain new-card path.
   const { data: cardsData } = useApiQuery(
-    open && PUBLISHABLE_KEY ? BILLING_PAYMENT_METHODS_API : null,
+    open && PUBLISHABLE_KEY && cardOn ? BILLING_PAYMENT_METHODS_API : null,
     SavedCardsResponseSchema,
     { revalidateOnFocus: false },
   );
-  const savedCards: SavedCard[] = cardsData?.cards ?? [];
+  const savedCards: SavedCard[] = cardOn ? (cardsData?.cards ?? []) : [];
 
   // Every close goes through here, so re-opening always starts at the amount
   // step (no reset-on-open effect needed — the sheet stays mounted while shut).
@@ -120,8 +133,8 @@ export function TopUpSheet({
 
   const customUsd = custom.trim() === "" ? null : Number(custom);
   const amountUsd =
-    customUsd != null && Number.isFinite(customUsd) && customUsd > 0 ? customUsd : selected;
-  const amountValid = amountUsd >= MIN_USD;
+    customUsd != null && Number.isFinite(customUsd) && customUsd > 0 ? customUsd : (selected ?? preselected);
+  const amountValid = amountUsd >= minUsd;
 
   const estimate = useMemo(() => {
     if (tierPriceMicro == null || tierPriceMicro <= 0) return null;
@@ -283,8 +296,8 @@ export function TopUpSheet({
       ) : (
         <div className="flex flex-col gap-2.5">
           <div className="grid grid-cols-3 gap-2">
-            {PACKS.map((usd) => {
-              const active = custom.trim() === "" && selected === usd;
+            {packs.map((usd) => {
+              const active = custom.trim() === "" && (selected ?? preselected) === usd;
               return (
                 <button
                   key={usd}
@@ -303,7 +316,7 @@ export function TopUpSheet({
                   {yieldFor(usd) ? (
                     <span className="text-[11px] text-muted-foreground">{yieldFor(usd)}</span>
                   ) : null}
-                  {usd === PRESELECTED ? (
+                  {usd === preselected ? (
                     <span className="text-[10px] font-semibold uppercase tracking-wide text-primary">
                       most popular
                     </span>
@@ -317,12 +330,12 @@ export function TopUpSheet({
             <span className="text-sm text-muted-foreground">Custom $</span>
             <input
               type="number"
-              min={MIN_USD}
+              min={minUsd}
               step="1"
               inputMode="decimal"
               value={custom}
               onChange={(e) => setCustom(e.target.value)}
-              placeholder={`${MIN_USD} or more`}
+              placeholder={`${minUsd} or more`}
               aria-label="Custom amount in dollars"
               className="min-w-0 flex-1 bg-transparent py-2 text-base outline-none sm:text-sm"
             />
@@ -336,7 +349,7 @@ export function TopUpSheet({
           <TopupOffers />
 
           {!amountValid ? (
-            <p className="text-xs text-warning">Minimum top-up is ${MIN_USD}.</p>
+            <p className="text-xs text-warning">Minimum top-up is ${minUsd}.</p>
           ) : null}
           {error ? (
             <p role="alert" className="text-xs text-destructive">
@@ -370,21 +383,36 @@ export function TopUpSheet({
             </div>
           ) : null}
 
-          <Button
-            type="button"
-            onClick={() => void startCardPayment()}
-            disabled={!amountValid || busy || payingCard !== null}
-            className="min-h-11 w-full"
-          >
-            {busy
-              ? PUBLISHABLE_KEY
-                ? "Starting…"
-                : "Opening checkout…"
-              : savedCards.length > 0
-                ? `${ctaLabel} with a new card`
-                : ctaLabel}
-          </Button>
-          {cryptoEnabled ? (
+          {cardOn ? (
+            <Button
+              type="button"
+              onClick={() => void startCardPayment()}
+              disabled={!amountValid || busy || payingCard !== null}
+              className="min-h-11 w-full"
+            >
+              {busy
+                ? PUBLISHABLE_KEY
+                  ? "Starting…"
+                  : "Opening checkout…"
+                : savedCards.length > 0
+                  ? `${ctaLabel} with a new card`
+                  : ctaLabel}
+            </Button>
+          ) : cryptoOn ? (
+            <Button
+              type="button"
+              onClick={() => void payViaCheckout("nowpayments")}
+              disabled={!amountValid || busy}
+              className="min-h-11 w-full"
+            >
+              {busy ? "Opening checkout…" : `${ctaLabel} with crypto`}
+            </Button>
+          ) : (
+            <p role="status" className="text-center text-sm text-muted-foreground">
+              Top-ups aren’t available right now.
+            </p>
+          )}
+          {cardOn && cryptoOn ? (
             <button
               type="button"
               onClick={() => void payViaCheckout("nowpayments")}

@@ -35,12 +35,13 @@ import { BILLING_BALANCE_API, BILLING_LEDGER_API, BILLING_TOPUPS_API, PROMO_GRAN
 
 const PRESETS = [10, 25, 50, 100];
 // Limits derive from the ONE declaration (the payment-provider registry, pure
-// and client-safe) — the server re-validates; these only shape the UX. Card
-// (Stripe) is the default rail; "Pay with crypto" (NOWPayments) appears when
-// the balance endpoint says that rail is configured.
-const MIN_TOPUP = PAYMENT_PROVIDERS.stripe.minTopupMicro / MICRO_PER_USD;
-const MAX_TOPUP = PAYMENT_PROVIDERS.stripe.maxTopupMicro / MICRO_PER_USD;
-const CRYPTO_MIN = PAYMENT_PROVIDERS.nowpayments.minTopupMicro / MICRO_PER_USD;
+// and client-safe) — the server re-validates; these only shape the UX. Buttons
+// render from `activeProviders` on the balance payload (CHAR_PAYMENT_RAILS ∩
+// keyed): card first when on, crypto primary when card is switched off.
+const limitUsd = (p: PaymentProviderId) => ({
+  min: PAYMENT_PROVIDERS[p].minTopupMicro / MICRO_PER_USD,
+  max: PAYMENT_PROVIDERS[p].maxTopupMicro / MICRO_PER_USD,
+});
 
 export function BillingForm({
   email,
@@ -99,8 +100,7 @@ export function BillingForm({
   async function startTopup(provider: PaymentProviderId) {
     setError(null);
     const value = Number(amount);
-    const min = PAYMENT_PROVIDERS[provider].minTopupMicro / MICRO_PER_USD;
-    const max = PAYMENT_PROVIDERS[provider].maxTopupMicro / MICRO_PER_USD;
+    const { min, max } = limitUsd(provider);
     if (!Number.isFinite(value) || value < min) {
       setError(
         provider === "nowpayments"
@@ -130,7 +130,13 @@ export function BillingForm({
   }
 
   const held = (balance?.heldMicro ?? 0) / MICRO_PER_USD;
-  const cryptoEnabled = balance?.configuredProviders?.includes("nowpayments") ?? false;
+  const rails = balance?.activeProviders;
+  // Not loaded (or a failed load) keeps the card button — rule 13: never hide
+  // the only way forward on an unknown; the server re-gates every checkout.
+  const cardOn = rails ? rails.includes("stripe") : true;
+  const cryptoOn = rails?.includes("nowpayments") ?? false;
+  const primary = limitUsd(cardOn ? "stripe" : "nowpayments");
+  const crypto = limitUsd("nowpayments");
 
   return (
     <div className="space-y-6">
@@ -182,7 +188,7 @@ export function BillingForm({
 
       <Section
         title="Add funds"
-        description={`Minimum ${usd(MIN_TOPUP)}${cryptoEnabled ? ` (${usd(CRYPTO_MIN)} for crypto)` : ""}, maximum ${usd(MAX_TOPUP)} per top-up.`}
+        description={`Minimum ${usd(primary.min)}${cardOn && cryptoOn ? ` (${usd(crypto.min)} for crypto)` : ""}, maximum ${usd(primary.max)} per top-up.`}
       >
         {balance?.topupEnabled === false ? (
           <p className="text-sm text-muted-foreground">
@@ -192,7 +198,7 @@ export function BillingForm({
           <>
             <TopupOffers />
             <div className="flex flex-wrap gap-2">
-              {PRESETS.map((p) => (
+              {PRESETS.filter((p) => p >= primary.min).map((p) => (
                 <Button
                   key={p}
                   type="button"
@@ -209,8 +215,8 @@ export function BillingForm({
                 <Input
                   id="topup-amount"
                   type="number"
-                  min={MIN_TOPUP}
-                  max={MAX_TOPUP}
+                  min={primary.min}
+                  max={primary.max}
                   step="1"
                   inputMode="decimal"
                   value={amount}
@@ -218,13 +224,15 @@ export function BillingForm({
                   className="w-32"
                 />
               </div>
-              <Button type="button" onClick={() => startTopup("stripe")} disabled={busy}>
-                {busy ? "Starting…" : "Add funds"}
-              </Button>
-              {cryptoEnabled ? (
+              {cardOn ? (
+                <Button type="button" onClick={() => startTopup("stripe")} disabled={busy}>
+                  {busy ? "Starting…" : "Add funds"}
+                </Button>
+              ) : null}
+              {cryptoOn ? (
                 <Button
                   type="button"
-                  variant="outline"
+                  variant={cardOn ? "outline" : "default"}
                   onClick={() => startTopup("nowpayments")}
                   disabled={busy}
                 >
