@@ -99,6 +99,9 @@ const SUITES = [
   ["test:billing:promo", {}],
   ["test:billing:margin", {}],
   ["test:billing:spend", {}],
+  // CHAR_PAYMENT_RAILS over HTTP on its own server: a keyed-but-switched-off
+  // rail can't start a payment by any door, and its in-flight webhook still credits.
+  ["test:payment-rails", {}],
   // Heaviest (downloads the embedding model) — deliberately last.
   ["test:vectors", {}],
   // LAST on purpose: after every suite above has cleaned up, the database must

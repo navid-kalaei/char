@@ -25,7 +25,7 @@ describe("BalanceResponseSchema", () => {
       availableUsd: 12,
       managedEnabled: true,
       topupEnabled: true,
-      configuredProviders: ["stripe", "nowpayments"],
+      activeProviders: ["stripe", "nowpayments"],
     };
     const parsed = BalanceResponseSchema.parse(routePayload);
     expect(parsed).toEqual(routePayload);

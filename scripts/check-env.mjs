@@ -206,8 +206,43 @@ if (set("STRIPE_SECRET_KEY")) {
     W(`NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY blank — the studio top-up sheet falls back to hosted Checkout redirects`);
   }
 }
-if (set("OPENROUTER_MANAGED_KEY") && !set("STRIPE_SECRET_KEY"))
-  W(`OPENROUTER_MANAGED_KEY set without Stripe — metered turns debit wallets that can't be topped up`);
+// ── Payment rails switch (CHAR_PAYMENT_RAILS) — which rails may START a top-up ─
+// Mirrors parsePaymentRails (src/lib/billing/payment-providers.ts); the rail ids
+// here are pinned to PAYMENT_PROVIDER_IDS by payment-rails-env.test.ts. Keys are
+// necessary but no longer sufficient: a rail takes NEW top-ups only when listed.
+// Mandatory in every env file — "whichever rails happen to have keys" is a
+// payments posture nobody typed. Unlisted-but-keyed rails still settle
+// in-flight payments (webhooks, reconcile), so leaving keys in place is safe.
+const RAIL_KEYS = {
+  stripe: ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"],
+  nowpayments: ["NOWPAYMENTS_API_KEY", "NOWPAYMENTS_IPN_SECRET"],
+};
+const activeRails = [];
+const railsRaw = (env.CHAR_PAYMENT_RAILS ?? "").trim().toLowerCase();
+const railTokens = railsRaw.split(",").map((t) => t.trim()).filter(Boolean);
+if (railTokens.length === 0) {
+  E(`CHAR_PAYMENT_RAILS is REQUIRED but blank/missing — list the rails that may take top-ups (e.g. "stripe,nowpayments"), or "none"`);
+} else if (railsRaw === "none") {
+  W(`CHAR_PAYMENT_RAILS=none — no top-up can start on this instance (in-flight payments still settle)`);
+} else {
+  for (const rail of railTokens) {
+    const keys = RAIL_KEYS[rail];
+    if (!keys) {
+      E(`CHAR_PAYMENT_RAILS has an unknown rail "${rail}" — expected a comma list of ${Object.keys(RAIL_KEYS).join(", ")}, or "none" on its own`);
+      continue;
+    }
+    const blank = keys.filter((k) => !set(k));
+    if (blank.length) E(`CHAR_PAYMENT_RAILS lists ${rail} but ${blank.join(" + ")} blank — the rail would be silently off`);
+    else activeRails.push(rail);
+  }
+  if (activeRails.length) OK(`payment rails active: ${activeRails.join(", ")}`);
+}
+for (const [rail, keys] of Object.entries(RAIL_KEYS)) {
+  if (keys.every(set) && !activeRails.includes(rail) && railTokens.length)
+    W(`${rail} keys set but ${rail} is not in CHAR_PAYMENT_RAILS — switched off for new top-ups (in-flight payments still settle)`);
+}
+if (set("OPENROUTER_MANAGED_KEY") && activeRails.length === 0)
+  W(`OPENROUTER_MANAGED_KEY set with no active payment rail — metered turns debit wallets that can't be topped up`);
 // NOWPayments (crypto rail): BOTH halves are needed before any credit can land —
 // without the IPN secret no event verifies; without the API key no credit passes
 // the mandatory GET /v1/payment cross-check. One without the other = a rail that

@@ -15,6 +15,23 @@ export const PAYMENT_PROVIDER_IDS = ["stripe", "nowpayments"] as const;
 export type PaymentProviderId = (typeof PAYMENT_PROVIDER_IDS)[number];
 export const PaymentProviderIdSchema = z.enum(PAYMENT_PROVIDER_IDS);
 
+/** Parse CHAR_PAYMENT_RAILS — the operator's list of rails that may START a
+ * top-up on this instance (comma-separated ids, or `none`). `null` = unset /
+ * blank: every rail with keys is active, the pre-switch behaviour (check:env +
+ * compose make the var mandatory in deploy env files, so only dev/CI land
+ * here). An unknown token is dropped — fail closed for that token; check:env
+ * refuses it before a deploy. Pure (takes the raw string) so it's testable and
+ * check-env.mjs can mirror it. */
+export function parsePaymentRails(raw: string | undefined): PaymentProviderId[] | null {
+  const tokens = (raw ?? "")
+    .split(",")
+    .map((t) => t.trim().toLowerCase())
+    .filter(Boolean);
+  if (tokens.length === 0) return null;
+  if (tokens.length === 1 && tokens[0] === "none") return [];
+  return PAYMENT_PROVIDER_IDS.filter((id) => tokens.includes(id));
+}
+
 export interface PaymentProviderInfo {
   /** User-facing name of the rail. */
   label: string;

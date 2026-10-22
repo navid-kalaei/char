@@ -2077,6 +2077,8 @@ async function testCheckEnv(): Promise<void> {
     "CHAR_QUARANTINE_KEY=AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=",
     "CHAR_MODERATION_POLICY=config/moderation-policy.yaml",
     "CHAR_CHAT_PUBLISH_MAX_SCREEN_CHUNKS=12",
+    // The payment-rails switch is mandatory in every env file (check-env.mjs).
+    "CHAR_PAYMENT_RAILS=none",
   ];
   const R2_OK = [
     "CHAR_R2_ENDPOINT=https://acct.r2.cloudflarestorage.com",

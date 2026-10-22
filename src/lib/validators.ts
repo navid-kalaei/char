@@ -170,7 +170,7 @@ export const BalanceResponseSchema = z.object({
   balanceUsd: z.number().optional(),
   managedEnabled: z.boolean().optional(),
   topupEnabled: z.boolean().optional(),
-  configuredProviders: z.array(z.enum(PAYMENT_PROVIDER_IDS)).optional(),
+  activeProviders: z.array(z.enum(PAYMENT_PROVIDER_IDS)).optional(),
 });
 
 /** 429 bodies that carry a machine-readable retry window (image generate,

@@ -9,7 +9,7 @@
 // their own modules (webhook-audit.ts, notify.ts, payment-error.ts).
 
 import type { PaymentProviderId } from "@/lib/billing/payment-providers";
-import { PAYMENT_PROVIDER_IDS } from "@/lib/billing/payment-providers";
+import { PAYMENT_PROVIDER_IDS, parsePaymentRails } from "@/lib/billing/payment-providers";
 import {
   createTopupCheckout,
   exportStripeSnapshots,
@@ -58,14 +58,21 @@ export const PAYMENT_PROVIDER_BACKENDS: Record<PaymentProviderId, PaymentProvide
   },
 };
 
-/** True if at least one rail can take money — feeds `topupEnabled` on /api/billing/balance. */
-export function anyProviderConfigured(): boolean {
-  return PAYMENT_PROVIDER_IDS.some((id) => PAYMENT_PROVIDER_BACKENDS[id].configured());
+/** The rails that may START a top-up right now, registry-ordered: listed in
+ * CHAR_PAYMENT_RAILS (unset = all) AND keyed. Gates checkout creation (topups +
+ * intent routes) and feeds `activeProviders` on /api/billing/balance, which is
+ * what the billing form and the studio sheet render buttons from.
+ *
+ * Deliberately NOT gated by this: webhooks, the NOWPayments reconcile loop,
+ * snapshots and refunds key off `configured()` alone — switching a rail off
+ * stops NEW payments, it must never strand one already in flight. */
+export function activeProviderIds(): PaymentProviderId[] {
+  const listed = parsePaymentRails(process.env.CHAR_PAYMENT_RAILS);
+  return PAYMENT_PROVIDER_IDS.filter(
+    (id) => (listed === null || listed.includes(id)) && PAYMENT_PROVIDER_BACKENDS[id].configured(),
+  );
 }
 
-/** The rails that can take money right now, registry-ordered — feeds
- * `configuredProviders` on /api/billing/balance so the billing form only shows
- * buttons for rails this instance actually has keys for. */
-export function configuredProviderIds(): PaymentProviderId[] {
-  return PAYMENT_PROVIDER_IDS.filter((id) => PAYMENT_PROVIDER_BACKENDS[id].configured());
+export function isProviderActive(id: PaymentProviderId): boolean {
+  return activeProviderIds().includes(id);
 }

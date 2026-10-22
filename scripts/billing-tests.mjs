@@ -1187,8 +1187,8 @@ async function runTests() {
 
     const npBal = await getBalance(f2);
     check(
-      "balance lists nowpayments in configuredProviders",
-      Array.isArray(npBal?.configuredProviders) && npBal.configuredProviders.includes("nowpayments")
+      "balance lists nowpayments in activeProviders",
+      Array.isArray(npBal?.activeProviders) && npBal.activeProviders.includes("nowpayments")
     );
 
     // Per-rail limits: $10 is valid on the card rail (TEST 2) but below crypto's floor.

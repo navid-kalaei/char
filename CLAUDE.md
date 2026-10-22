@@ -519,6 +519,12 @@ without touching its own import lines.
   ever run on the self-hosted runner. Keep §0 + `.env.production.example` accurate when a feature adds env vars,
   build args, services, or steps. Every `NEXT_PUBLIC_*` must be wired Dockerfile
   ARG + compose build arg or it's silently empty in prod; run `npm run check:env`.
+- **Payment methods are switched by `CHAR_PAYMENT_RAILS`** (mandatory in every
+  deploy env file; `check:env` + compose `:?`). Keys alone no longer activate a
+  rail — active = listed AND keyed (`activeProviderIds()`). The switch gates only
+  NEW checkouts and the buttons; webhooks/reconcile/refunds key off
+  `configured()` so switching off never strands an in-flight payment. A new
+  rail also joins `RAIL_KEYS` in `check-env.mjs` (drift-guarded).
 - **Uploads have a PLATFORM body ceiling, not just your route's cap.** Because we have
   middleware (`src/proxy.ts`), Next buffers each request body up to
   `experimental.proxyClientMaxBodySize` (`next.config.mjs`) and **TRUNCATES past it** —

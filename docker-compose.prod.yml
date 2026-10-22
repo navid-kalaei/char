@@ -168,13 +168,15 @@ services:
       # Discord server (guild) id — powers the live "X online" count on Discover
       # (needs the server Widget enabled; hides itself below 20 online). Runtime.
       DISCORD_GUILD_ID: ${DISCORD_GUILD_ID:-}
-      # Payments & metered billing. STRIPE_* fund prepaid wallet top-ups (blank
-      # hides top-ups); the webhook secret is the source of truth for credit.
+      # Payments & metered billing. STRIPE_* fund prepaid wallet top-ups; the webhook secret is the source of truth for credit.
       # OPENROUTER_MANAGED_KEY enables metered managed inference (also requires
       # flipping "Metered billing" ON in /admin). All blank = BYOK-only, no wallet.
+      # Which rails may START a top-up (stripe,nowpayments | none). Mandatory:
+      # keys alone don't switch a rail on (src/lib/billing/payment-providers-server.ts).
+      CHAR_PAYMENT_RAILS: ${CHAR_PAYMENT_RAILS:?set CHAR_PAYMENT_RAILS (stripe,nowpayments or none) in the env file}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
-      # NOWPAYMENTS_* fund crypto top-ups (blank hides the crypto button): the
+      # NOWPAYMENTS_* fund crypto top-ups: the
       # IPN secret verifies webhooks, the API key cross-checks every credit.
       # The reconcile poll settles lost-IPN payments (ms cadence; 0 disables).
       NOWPAYMENTS_API_KEY: ${NOWPAYMENTS_API_KEY:-}

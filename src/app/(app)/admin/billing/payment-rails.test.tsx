@@ -35,6 +35,7 @@ describe("PaymentRails", () => {
           {
             provider: "stripe",
             configured: true,
+            active: false,
             lastWebhookAt: new Date().toISOString(),
             lastExportAt: null,
             snapshotCount: 3,
@@ -46,6 +47,7 @@ describe("PaymentRails", () => {
           {
             provider: "nowpayments",
             configured: false,
+            active: false,
             lastWebhookAt: null,
             lastExportAt: null,
             snapshotCount: 0,
@@ -58,6 +60,8 @@ describe("PaymentRails", () => {
     render(<PaymentRails />);
     expect(screen.getByText("Configured")).toBeInTheDocument();
     expect(screen.getByText("Not configured")).toBeInTheDocument();
+    // Keyed but off in CHAR_PAYMENT_RAILS → flagged; unkeyed → no extra badge.
+    expect(screen.getAllByText("Switched off")).toHaveLength(1);
     expect(screen.getByText("21 drifts")).toBeInTheDocument();
     expect(screen.getByText("No drift")).toBeInTheDocument();
     expect(

@@ -5,7 +5,8 @@ import { isMinor } from "@/lib/auth/demographics";
 import { readJsonBody } from "@/lib/validation";
 import { topupAmountError } from "@/lib/billing/payment-providers";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
-import { createTopupPaymentIntent, isStripeConfigured } from "@/lib/billing/stripe";
+import { createTopupPaymentIntent } from "@/lib/billing/stripe";
+import { isProviderActive } from "@/lib/billing/payment-providers-server";
 import {
   CardDeclinedError,
   InvalidAmountError,
@@ -53,7 +54,7 @@ export async function POST(req: Request) {
   const userId = session.user.id;
   const email = session.user.email ?? null;
 
-  if (!isStripeConfigured()) {
+  if (!isProviderActive("stripe")) {
     return NextResponse.json(
       { error: publicPaymentMessage("config"), code: "config" },
       { status: 503 }
