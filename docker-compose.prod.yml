@@ -79,6 +79,10 @@ services:
       # credentials block must be encrypted with the SAME key the app reads
       # (secret-box prefers CHAR_SECRETS_KEY) — keep in step with `char:` below.
       CHAR_SECRETS_KEY: ${CHAR_SECRETS_KEY:-}
+      # The image-catalog re-import loads through the all-in price fold, which
+      # adds the image screen's share only when the screen is on (screen-price.ts)
+      # — a strict moderation setting with no default, same guard as `char:`.
+      CHAR_IMAGE_SCREEN: ${CHAR_IMAGE_SCREEN:?set CHAR_IMAGE_SCREEN (on/off) in the env file — moderation config is mandatory}
     networks: [internal]
 
   char:
