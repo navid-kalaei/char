@@ -1,0 +1,108 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import * as React from "react";
+import { SWRConfig } from "swr";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ChatListRow } from "./chat-list-row";
+import type { ChatRow } from "@/lib/chat/chat-list-row";
+import type { CharacterPeekData } from "@/components/discover/character-peek";
+import { characterPeekApi } from "@/lib/api-urls";
+import { chatUrl } from "@/lib/app-urls";
+
+// The avatar and the character's name open the character's peek (fetched on
+// open); every other part of the row is still the chat's link. A failed load
+// is its own state with a retry — never an empty profile.
+
+const api = vi.hoisted(() => ({
+  apiGet: vi.fn<(url: string) => Promise<unknown>>(),
+}));
+vi.mock("@/lib/api-client", () => ({ apiGet: api.apiGet, apiSend: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/link", () => ({
+  default: ({ href, children, ...rest }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+vi.mock("@/components/chat-actions", () => ({ ChatActions: () => null }));
+
+const row: ChatRow = {
+  characterRef: "astrid-ref",
+  chatRef: "chat-ref",
+  characterName: "Astrid",
+  characterAvatar: "",
+  title: "By the lighthouse",
+  preview: "hello",
+  messageCount: 4,
+  updatedAt: 0,
+  activityAt: 0,
+  activityLabel: "now",
+  activityTitle: "now",
+  isActive: false,
+  isEmpty: false,
+  archived: false,
+  published: null,
+};
+
+const peek: CharacterPeekData = {
+  name: "Astrid",
+  characterRef: "astrid-ref",
+  avatarPath: "",
+  traits: [],
+  tags: [],
+  description: "A keeper of the northern light.",
+  personality: "",
+  scenario: "",
+  saved: true,
+  href: chatUrl("astrid-ref"),
+};
+
+function renderRow() {
+  return render(
+    // A fresh cache per test: SWR would otherwise serve the last test's answer.
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
+      <ul>
+        <ChatListRow row={row} sort="recent" />
+      </ul>
+    </SWRConfig>,
+  );
+}
+
+afterEach(() => {
+  cleanup();
+  api.apiGet.mockReset();
+});
+
+describe("ChatListRow character peek", () => {
+  it("keeps the rest of the row as the chat link, outside of which sit the peek triggers", () => {
+    renderRow();
+    const link = screen.getByRole("link", { name: "By the lighthouse" });
+    expect(link.getAttribute("href")).toBe(chatUrl("astrid-ref", "chat-ref"));
+    for (const trigger of screen.getAllByRole("button", { name: /Astrid/ })) {
+      expect(trigger.closest("a")).toBeNull();
+    }
+    expect(api.apiGet).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the name", () => screen.getByRole("button", { name: "Astrid" })],
+    ["the avatar", () => screen.getByRole("button", { name: "About Astrid" })],
+  ])("clicking %s opens the peek with the character's profile", async (_label, trigger) => {
+    api.apiGet.mockResolvedValue(peek);
+    renderRow();
+    fireEvent.click(trigger());
+    expect(await screen.findByText("A keeper of the northern light.")).toBeTruthy();
+    expect(api.apiGet).toHaveBeenCalledWith(characterPeekApi("astrid-ref"), expect.anything());
+    expect(screen.getByRole("link", { name: /Continue chatting/ }).getAttribute("href")).toBe(chatUrl("astrid-ref"));
+  });
+
+  it("a failed load says so with a retry, and the retry fills the profile in", async () => {
+    api.apiGet.mockRejectedValueOnce(new Error("down")).mockResolvedValue(peek);
+    renderRow();
+    fireEvent.click(screen.getByRole("button", { name: "Astrid" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Couldn’t load");
+    expect(screen.queryByText("A keeper of the northern light.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.getByText("A keeper of the northern light.")).toBeTruthy());
+  });
+});

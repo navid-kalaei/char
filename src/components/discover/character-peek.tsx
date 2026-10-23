@@ -8,7 +8,7 @@ import Link from "next/link";
 import { ArrowRight, Check, Info } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
-import { FadeInImage } from "@/components/fade-in-image";
+import { FadeInImage, InitialsArt } from "@/components/fade-in-image";
 import { TagChip } from "@/components/community/tag-chip";
 import { apiSend } from "@/lib/api-client";
 import { Modal } from "@/components/ui/modal";
@@ -73,44 +73,7 @@ interface Props {
  * on a phone too).
  */
 export function CharacterPeekButton({ peek, label, className }: Props) {
-  const router = useRouter();
   const [open, setOpen] = React.useState(false);
-  const [copying, setCopying] = React.useState(false);
-
-  // "Make a copy to edit": fork the public character into the user's library,
-  // then open its (private) edit form. The public original is untouched (§6).
-  async function copyToEdit() {
-    setCopying(true);
-    try {
-      // The SHARED clone-response schema (rule 11): this caller's old inline
-      // `<{ ref?: string }>` generic was an unvalidated cast that would have
-      // silently mis-read the next reshape instead of failing loudly.
-      const data = await apiSend(
-        "POST",
-        characterCloneApi(peek.characterRef),
-        undefined,
-        CharacterCloneResponseSchema
-      );
-      const ref = data.ref;
-      if (ref) {
-        // The "this is your private copy" banner used to ride `?copied=1`. It is
-        // an arrival note reachable ONLY by this internal navigation — never
-        // bookmarked, never shared — so §11.10 keeps it out of the URL. A
-        // one-shot sessionStorage handoff carries it instead; the form clears
-        // the key on read, so a later visit to the same editor is clean.
-        try {
-          sessionStorage.setItem(COPIED_TO_EDIT_KEY, ref);
-        } catch {
-          // Private windows / blocked site data: the banner is a nicety, the
-          // navigation is not. Never let storage failure eat the push.
-        }
-        router.push(characterEditorUrl(ref));
-      }
-    } finally {
-      setCopying(false);
-    }
-  }
-
   const close = React.useCallback(() => setOpen(false), []);
 
   const show = (e: React.MouseEvent) => {
@@ -139,21 +102,92 @@ export function CharacterPeekButton({ peek, label, className }: Props) {
           <Info className="h-4 w-4" />
         </IconButton>
       )}
+      <CharacterPeekDialog open={open} onClose={close} name={peek.name} avatarPath={peek.avatarPath} peek={peek} />
+    </>
+  );
+}
 
-      <Modal
-        open={open}
-        onClose={close}
-        title={
-          <span className="flex min-w-0 items-center gap-3">
-            <span className="relative block h-10 w-8 shrink-0 overflow-hidden rounded-md ring-1 ring-border">
-              <FadeInImage src={avatarSized(peek.avatarPath, AVATAR_PEEK_WIDTH)} alt="" className="h-full w-full object-cover object-top" />
-            </span>
-            <span className="truncate">{peek.name}</span>
-          </span>
+/**
+ * The peek dialog itself, for a surface with its own trigger (the /chats row's
+ * avatar and name). The header needs only `name` + `avatarPath`, which every
+ * caller already has, so a caller that LOADS the peek on open passes
+ * `peek={null}` and its loading/error state as `pending` — the dialog opens at
+ * once and fills in, rather than appearing only after the fetch.
+ */
+export function CharacterPeekDialog({
+  open,
+  onClose,
+  name,
+  avatarPath,
+  peek,
+  pending,
+}: {
+  open: boolean;
+  onClose: () => void;
+  name: string;
+  avatarPath: string;
+  peek: CharacterPeekData | null;
+  /** Shown in the body while `peek` is null. */
+  pending?: React.ReactNode;
+}) {
+  const router = useRouter();
+  const [copying, setCopying] = React.useState(false);
+
+  // "Make a copy to edit": fork the public character into the user's library,
+  // then open its (private) edit form. The public original is untouched (§6).
+  async function copyToEdit(characterRef: string) {
+    setCopying(true);
+    try {
+      // The SHARED clone-response schema (rule 11): this caller's old inline
+      // `<{ ref?: string }>` generic was an unvalidated cast that would have
+      // silently mis-read the next reshape instead of failing loudly.
+      const data = await apiSend(
+        "POST",
+        characterCloneApi(characterRef),
+        undefined,
+        CharacterCloneResponseSchema
+      );
+      const ref = data.ref;
+      if (ref) {
+        // The "this is your private copy" banner used to ride `?copied=1`. It is
+        // an arrival note reachable ONLY by this internal navigation — never
+        // bookmarked, never shared — so §11.10 keeps it out of the URL. A
+        // one-shot sessionStorage handoff carries it instead; the form clears
+        // the key on read, so a later visit to the same editor is clean.
+        try {
+          sessionStorage.setItem(COPIED_TO_EDIT_KEY, ref);
+        } catch {
+          // Private windows / blocked site data: the banner is a nicety, the
+          // navigation is not. Never let storage failure eat the push.
         }
-        // ph-no-capture: the body is the character's prose (18+ replay invariant).
-        className="ph-no-capture sm:max-w-lg"
-        footer={
+        router.push(characterEditorUrl(ref));
+      }
+    } finally {
+      setCopying(false);
+    }
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={
+        <span className="flex min-w-0 items-center gap-3">
+          <span className="relative block h-10 w-8 shrink-0 overflow-hidden rounded-md ring-1 ring-border">
+            {/* A chat row's character can have no art ("" on the wire). */}
+            {avatarPath ? (
+              <FadeInImage src={avatarSized(avatarPath, AVATAR_PEEK_WIDTH)} alt="" className="h-full w-full object-cover object-top" />
+            ) : (
+              <InitialsArt name={name} className="text-[10px]" />
+            )}
+          </span>
+          <span className="truncate">{name}</span>
+        </span>
+      }
+      // ph-no-capture: the body is the character's prose (18+ replay invariant).
+      className="ph-no-capture sm:max-w-lg"
+      footer={
+        peek ? (
           <>
             {peek.saved ? (
               <span className="mr-auto inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
@@ -161,7 +195,7 @@ export function CharacterPeekButton({ peek, label, className }: Props) {
                 In your library
               </span>
             ) : (
-              <Button variant="outline" disabled={copying} onClick={copyToEdit}>
+              <Button variant="outline" disabled={copying} onClick={() => void copyToEdit(peek.characterRef)}>
                 {copying ? "Copying…" : "Make a copy to edit"}
               </Button>
             )}
@@ -170,8 +204,10 @@ export function CharacterPeekButton({ peek, label, className }: Props) {
               <ArrowRight className="h-4 w-4" />
             </Link>
           </>
-        }
-      >
+        ) : undefined
+      }
+    >
+      {peek ? (
         <div className="flex flex-col gap-4">
           {/* Full tag list lives here (scrollable body), not the fixed
               header — this is the "see everything" view behind the ⓘ, so
@@ -210,8 +246,10 @@ export function CharacterPeekButton({ peek, label, className }: Props) {
             </section>
           ) : null}
         </div>
-      </Modal>
-    </>
+      ) : (
+        pending
+      )}
+    </Modal>
   );
 }
 

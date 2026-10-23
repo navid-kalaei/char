@@ -1,21 +1,29 @@
+"use client";
+
+import * as React from "react";
 import Link from "next/link";
 import { ExternalLink } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
+import { CharacterPeekDialog } from "@/components/discover/character-peek";
 import { ChatActions } from "@/components/chat-actions";
 import { StoryStats } from "@/components/community/story-rows";
 import type { ChatSort } from "@/lib/chat/chat-list-arrange";
 import type { ChatRow } from "@/lib/chat/chat-list-row";
 import { cn } from "@/lib/utils";
 import { chatUrl } from "@/lib/app-urls";
-import { avatarSized } from "@/lib/api-urls";
+import { avatarSized, characterPeekApi } from "@/lib/api-urls";
+import { CharacterPeekDataSchema } from "@/lib/characters/library-card";
+import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { AVATAR_PEEK_WIDTH } from "@/lib/images/avatar-sizes";
 
 /**
  * One row of the chat list — presentation only. `ChatsView` owns which rows
  * show and in what order; this owns what a row looks like, so the orchestrator
- * stays about state. The WHOLE row opens the chat (one link — the character
- * name is the row's lead, so it must not be a second, silent destination); the
- * actions and the public link sit in their own column beside it.
+ * stays about state. The row opens the chat — a stretched link (its `after:`
+ * box covers the row) — EXCEPT the avatar and the character's name, which sit
+ * above it and open the character's peek: "who is this?" from where you pick a
+ * conversation. The actions and the public link sit in their own column.
  *
  * `sort` puts the ordering fact in the foreground (the /s rule): the date
  * under Recent/Oldest, the message count under Most messages — a list sorted
@@ -23,26 +31,42 @@ import { AVATAR_PEEK_WIDTH } from "@/lib/images/avatar-sizes";
  */
 export function ChatListRow({ row, sort }: { row: ChatRow; sort: ChatSort }) {
   const publicLabel = "View the public story";
+  const [peekOpen, setPeekOpen] = React.useState(false);
+  const closePeek = React.useCallback(() => setPeekOpen(false), []);
+  const openPeek = () => setPeekOpen(true);
+  const aboutLabel = `About ${row.characterName}`;
   return (
     <li className="group relative flex items-stretch transition-colors hover:bg-accent/40 focus-within:bg-accent/40">
-      <Link
-        href={chatUrl(row.characterRef, row.chatRef)}
-        className="flex min-w-0 flex-1 items-start gap-3 py-3 pl-3.5 pr-1 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:gap-4 sm:pl-4"
-      >
-        <Avatar className="h-12 w-12 shrink-0">
-          {row.characterAvatar ? (
-            <AvatarImage src={avatarSized(row.characterAvatar, AVATAR_PEEK_WIDTH)} alt={row.characterName} />
-          ) : null}
-          <AvatarFallback>
-            {row.characterName.slice(0, 2).toUpperCase()}
-          </AvatarFallback>
-        </Avatar>
+      <div className="relative flex min-w-0 flex-1 items-start gap-3 py-3 pl-3.5 pr-1 sm:gap-4 sm:pl-4">
+        <button
+          type="button"
+          onClick={openPeek}
+          aria-label={aboutLabel}
+          title={aboutLabel}
+          data-attr="chats:character-peek"
+          className="relative z-10 shrink-0 rounded-full focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Avatar className="h-12 w-12">
+            {row.characterAvatar ? (
+              <AvatarImage src={avatarSized(row.characterAvatar, AVATAR_PEEK_WIDTH)} alt="" />
+            ) : null}
+            <AvatarFallback>
+              {row.characterName.slice(0, 2).toUpperCase()}
+            </AvatarFallback>
+          </Avatar>
+        </button>
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline justify-between gap-3">
             {/* Two lines on a phone (M-8): a long name stays whole at 320. */}
-            <span className="text-sm font-semibold break-words max-sm:line-clamp-2 sm:truncate">
+            <button
+              type="button"
+              onClick={openPeek}
+              title={aboutLabel}
+              data-attr="chats:character-peek"
+              className="relative z-10 min-w-0 text-left text-sm font-semibold break-words hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-sm:line-clamp-2 sm:truncate"
+            >
               {row.characterName}
-            </span>
+            </button>
             <time
               dateTime={new Date(row.activityAt).toISOString()}
               title={row.activityTitle}
@@ -59,16 +83,20 @@ export function ChatListRow({ row, sort }: { row: ChatRow; sort: ChatSort }) {
           {/* Wraps: the chips drop under the title rather than squeezing it
               to nothing (and past the action column) on a phone. */}
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span
+            {/* The row's link: the chat's title names it, and its `after:` box
+                stretches over the whole content cell (the nearest `relative`),
+                so every bit of the row that isn't the avatar or name opens it. */}
+            <Link
+              href={chatUrl(row.characterRef, row.chatRef)}
               className={cn(
-                "min-w-0 truncate text-xs",
+                "min-w-0 truncate text-xs after:absolute after:inset-0 focus-visible:outline-hidden focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring",
                 row.isActive
                   ? "text-foreground/80"
                   : "text-muted-foreground"
               )}
             >
               {row.title}
-            </span>
+            </Link>
             {/* The chat its character opens to — the ONE the bulk draft
                 delete never touches. Named in the tooltip because "active"
                 alone reads as "in progress". */}
@@ -126,7 +154,7 @@ export function ChatListRow({ row, sort }: { row: ChatRow; sort: ChatSort }) {
             ) : null}
           </div>
         </div>
-      </Link>
+      </div>
       {/* Actions live in their own column so they never cover the
           preview, and are always present (tappable on touch, where there is
           no hover). Below `sm` they fold into one ⋯ menu. */}
@@ -149,6 +177,38 @@ export function ChatListRow({ row, sort }: { row: ChatRow; sort: ChatSort }) {
           archived={row.archived}
         />
       </div>
+      <RowCharacterPeek row={row} open={peekOpen} onClose={closePeek} />
     </li>
+  );
+}
+
+/** The peek, fetched on open (a chat row doesn't carry the character's prose).
+ *  The dialog opens at once on the row's name + avatar and fills in; a failed
+ *  load says so in place with a retry (rule 13), never an empty profile. */
+function RowCharacterPeek({ row, open, onClose }: { row: ChatRow; open: boolean; onClose: () => void }) {
+  const { data, error, mutate, isValidating } = useApiQuery(
+    open ? characterPeekApi(row.characterRef) : null,
+    CharacterPeekDataSchema,
+  );
+  return (
+    <CharacterPeekDialog
+      open={open}
+      onClose={onClose}
+      name={row.characterName}
+      avatarPath={row.characterAvatar}
+      peek={data ?? null}
+      pending={
+        error ? (
+          <div role="alert" className="flex flex-col items-start gap-3 text-sm">
+            <p className="text-muted-foreground">Couldn’t load this character’s profile.</p>
+            <Button variant="outline" size="sm" disabled={isValidating} onClick={() => void mutate()}>
+              {isValidating ? "Retrying…" : "Try again"}
+            </Button>
+          </div>
+        ) : (
+          <p role="status" className="text-sm text-muted-foreground">Loading…</p>
+        )
+      }
+    />
   );
 }
