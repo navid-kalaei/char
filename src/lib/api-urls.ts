@@ -94,6 +94,12 @@ export function characterLorebooksApi(ref: string): string {
   return `${characterApi(ref)}/lorebooks`;
 }
 
+/** GET — the peek dialog's payload (`CharacterPeekData`), for a surface that
+ *  lists chats rather than characters and so can't carry it on every row. */
+export function characterPeekApi(ref: string): string {
+  return `${characterApi(ref)}/peek`;
+}
+
 /** A character's chats — the per-character collection, correctly nested under
  *  its owner (was `/api/chats/[characterId]`, a character-keyed path squatting
  *  the chats namespace). GET lists, POST starts/activates one. */
