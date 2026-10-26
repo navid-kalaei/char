@@ -1,7 +1,7 @@
 credentials:
     or-primary:
-        provider: ENC[AES256_GCM,data:sld9bJduXjwYMA==,iv:oNegyYirOZIW2tr2zjGowDmL+naQMQ+vlHLtqB11eN4=,tag:/49aqQ5NVOiS9KHD4XX6vQ==,type:str]
-        apiKey: ENC[AES256_GCM,data:pSkhPT6UMuWxMW0gXMDal5gzprbiO9F71jxxvA6+QSS3RcwzJLY7uqYVQ7u7EPKM2fmZbRvOddDS2MTIBMCjn8Aix8wAWUvaJQ==,iv:WbX9itaCh/9OSMVYJlkxkkStVXs8TeKbT8RbGP6s85o=,tag:JIN3aWx2TgoxNcp81SgVsA==,type:str]
+        provider: ENC[AES256_GCM,data:X3kLsvtRJPYBjQ==,iv:/Ky1Ci2b7ruke9xWtOZuaFiF5wqr/yY5JU6mrHVz6fw=,tag:sW65lgrGGEYoCSU0ah/+kQ==,type:str]
+        apiKey: ENC[AES256_GCM,data:2LVSqQVpOWgQz3656uSyGGFldWls1OC4HbH4yNPWSrWIEMYKJY7SGuu31ko6mPK00U8npHRGZGR1EuJF9z7d380DqCxnRBHJBA==,iv:Y9pJl7CuYSk/Y/Smp76mxXMujtcfFxPjl30BYtBK4IM=,tag:GXgqvOuWA6Dtz2hicmtqmQ==,type:str]
 defaultModelId: char-deep-0813
 extractionModelId: char-extract
 catalog:
@@ -395,13 +395,14 @@ catalog:
           # sort=latency and the max_price ceiling pick the host per request, and
           # the nightly host-health sweep quarantines outliers.
           # Short-context hosts denied so the declared contextWindow holds on EVERY
-          # host that may serve (check:catalog §11.18b): io-net and reka serve
-          # 262144. Hosts without `stop` (digitalocean, siliconflow, z-ai,
+          # host that may serve (check:catalog §11.18b): io-net, reka and darkbloom
+          # (joined 2026-10, blocked the deploy gate) serve 262144. Hosts without `stop` (digitalocean, siliconflow, z-ai,
           # gmicloud) need no entry — require_parameters drops them mechanically.
           providerPrefs:
             ignore:
                 - io-net
                 - reka
+                - darkbloom
           # Surveyed 2026-09-17 (npm run provider:survey -- z-ai/glm-5.3-flash),
           # 25 hosts. The roster sits on ONE $0.15/$0.50 tier; the declared cost is
           # that tier, not the 3rd-cheapest $0.10/$0.35, so the derived max_price
@@ -417,7 +418,9 @@ catalog:
       description: Runs on minimax/minimax-m3.
       enabled: true
       showToUsers: true
-      # 3x the worst PINNED host's list rate (atlas-cloud/parasail $0.30/$1.20).
+      # Priced 2026-10-08 at 3x sambanova's $0.60/$2.40. Sambanova left 2026-10-25; the
+      # worst allowlisted host is now parasail $0.30/$1.20, so this is 6x — catalog:reprice
+      # only raises; lowering the price is a pricing decision, not a routing one.
       price:
         inputPerMillion: 1.8
         outputPerMillion: 7.2
@@ -446,13 +449,19 @@ catalog:
           # host that may serve (check:catalog §11.18b): coreweave serves 262144.
           # 2026-10-08 NSFW host allowlist (provider-selection.md §6): ToS-OK, non-CN/SG, adult replay clean.
           # Evidence + per-host numbers: docs/archive/benchmarks/nsfw-host-audit-2026-10-08.md
+          # 2026-10-25: sambanova stopped serving minimax-m3 (a dead pin), leaving parasail
+          # alone, so one parasail 429 took the model down. deepinfra re-measured (§7, adult
+          # turn, n=16): empties 0/16, content_filter 0, total 6.9 s vs parasail 4.8 s
+          # (parasail itself 2/16 empties). 7/16 replies led with `</mm:think>`, now stripped
+          # by cleanResponse. G1 OK on dev/staging/prod keys. coreweave out: 262k ctx and
+          # a meta leak in the replay. mara out: refuses explicit content (10-08).
           providerPrefs:
             only:
                 - parasail
-                - sambanova
+                - deepinfra
           cost:
-            inputPerMillion: 0.6 # 2026-10-08: sambanova worst slot (2nd of 2 allowlisted hosts)
-            outputPerMillion: 2.4
+            inputPerMillion: 0.3 # 2026-10-25: parasail worst slot (the dearer of the 2 allowlisted hosts)
+            outputPerMillion: 1.2
     - id: char-mimo
       name: 'Xiaomi: MiMo-V2.5'
       description: Runs on xiaomi/mimo-v2.5.
@@ -774,7 +783,7 @@ catalog:
       # old 0.3/0.3 sat BELOW output cost (audit F2's first live catch).
       price:
         inputPerMillion: 2.4
-        outputPerMillion: 3
+        outputPerMillion: 5.7
       # 32000, not 32768: Nebius serves qwen2.5-vl-72b at 32000 and allow_fallbacks
       # means it can take the call. The old 32768 was read off the MODEL-level max
       # and would 502 a full prompt on Nebius — and the screen fails CLOSED, so that
@@ -799,6 +808,22 @@ catalog:
             inputPerMillion: 0.8
             outputPerMillion: 1
           priority: 1
+        # FALLBACK judge (2026-10-25): qwen2.5-vl-72b has no host but parasail, and the
+        # screen fails CLOSED, so a parasail outage blocked every image generation.
+        # screen.ts fails over ONLY on a thrown infra error (never re-asks a no-verdict)
+        # and stamps explicit=true on any fallback verdict (owner decision). Measured on
+        # 90 dev images vs the primary: minor 90/90 agree (no positives in the sample;
+        # recall unmeasured), 24 flag→allow, 7 explicit→not. G1 OK on all three keys.
+        - credential: or-primary
+          model: qwen/qwen3-vl-235b-a22b-instruct
+          priority: 2
+          providerPrefs:
+            only:
+                - parasail
+                - deepinfra
+          cost:
+            inputPerMillion: 0.21 # parasail worst slot (the dearer of the 2)
+            outputPerMillion: 1.9
     - id: char-extract
       name: 'Mistral: Mistral Small 3'
       description: Runs on mistralai/mistral-small-24b-instruct-2501.
@@ -892,14 +917,14 @@ sops:
     age:
         - enc: |
             -----BEGIN AGE ENCRYPTED FILE-----
-            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBiTTVFb3ExQ1YvdXdNQnIw
-            SCtGcklGQjN3NzRRT0NWbC9TSjVMSGl6MUVZCnNSTWVYZEw0eFRsQURiVmZtOVFU
-            VjVBK3F5TTVyR1JFZTkzTDBGQk04N3MKLS0tIGNQQ0JHSTBXSVNNa1hMNUdDZXI5
-            eFhzeDNrOXhva1g0dGJvMlhibWNkU0EKHzDILLf7TtMps8GHn6VoMYn6TjtTtiOF
-            4v8b2PCtQoXiC0CM7rRvPfFsX+A3hiNwJ5tSdThldDHmvEn6H0E8xw==
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBuZ1d4Wk9aUGplSndzc3pE
+            TU5CVTN6WTVTN2RJOWg1VDJpYnZUTW5pSTJFCklNS0xNdU1MUUY2c3pwanRVSEs4
+            aDVWbkRNTGhLaHdXSC91WWxPeHBHa2MKLS0tIDFRMmdobWJYWUNKMnU4VjlJQW1t
+            M2lud25nb0tFcnkydk5vU1dHeGVrMzQKLS8OLrSU44an4J2f6PBMChHrBXLp3C1g
+            TRFlAXfSNjfp36oeOA9mwbdHvFHra6bcZb4n0PHB9a/LjIBa2ToI7A==
             -----END AGE ENCRYPTED FILE-----
           recipient: age173j0wmz529kn64dukzu4fgg5c6rx3nejzpakm37r4lgacw3elaps7f3644
     encrypted_regex: ^credentials$
-    lastmodified: "2026-10-16T07:12:23Z"
-    mac: ENC[AES256_GCM,data:1B/ENjTkatR/uxu6NCBf4oj9ROiQ6F8sUidASqRqrpvVH70V9JYVQSfC8t0d/s9FGwzQ0FxSzQVlJG1bvqR6sDXFs1Nht7MSK83nQlyy2Qc0+i5WrAWnwdunDjvAZxetA856Z4cNuMojf/9lxdQZeBqtAkXuqrPy+rOe/tB/vpY=,iv:AOEEanFEdXWdwHevioVxWgxqOm5qzbfmyH1/hR6NGe8=,tag:5NStaWXW0UF9UQ8af5ITig==,type:str]
+    lastmodified: "2026-10-25T01:07:28Z"
+    mac: ENC[AES256_GCM,data:9I0v3ww/9broYsgEUaKavIE0+n6a43Ge+kgEaVjh4UK59PKd76sOiWXVx8o6z/24tpi7+cQokCu5CmGRNkEGhsBOiAbDSZwwV0B8UpAJPoDJB1lLH0oCGYXRygqxdB1u0c6MQnf13frLvaadbiDG38Jv7ZrvGCG5bvXS+vYzguo=,iv:YWaZ38kD2sf+2lxlbWe4Vh/3a6aCBZzaDlGMjjd5tJ4=,tag:DHPMCx8TQj6Gah3z9Fia1g==,type:str]
     version: 3.13.3
