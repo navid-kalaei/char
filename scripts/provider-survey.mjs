@@ -33,7 +33,7 @@ import yaml from "js-yaml";
 
 register("./ts-resolve-hook.mjs", import.meta.url);
 const { fetchEndpoints } = await import("../src/lib/inference/openrouter-endpoints.ts");
-const { deriveRouting, eligibleHosts, deadPins, REQUEST_SHAPES } = await import("../src/lib/inference/routing-policy.ts");
+const { deriveRouting, eligibleHosts, deadPins, costBasisFromRoster, REQUEST_SHAPES } = await import("../src/lib/inference/routing-policy.ts");
 
 const args = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 const shapeArg = (process.argv.find((a) => a.startsWith("--shape=")) ?? "").slice("--shape=".length);
@@ -104,10 +104,8 @@ async function survey(modelId, { model = null, backend = null, label = "" } = {}
   const estimate = Number.isFinite(pin) && Number.isFinite(pout) ? { inputPerMillion: pin, outputPerMillion: pout } : undefined;
   const routing = deriveRouting({ declared, estimate, quarantined: [] });
   const declaredCtx = Number(model?.contextWindow) > 0 ? Number(model.contextWindow) : undefined;
-  const { eligible, reasons } = eligibleHosts(rows, routing, {
-    shape: SHAPE,
-    model: { reasoning: model?.reasoning === true, contextWindow: declaredCtx },
-  });
+  const eligibility = { shape: SHAPE, model: { reasoning: model?.reasoning === true, contextWindow: declaredCtx } };
+  const { eligible, reasons } = eligibleHosts(rows, routing, eligibility);
   const eligibleTags = new Set(eligible.map((h) => h.tag));
   const pinnedNames = new Set([...(routing?.order ?? []), ...(routing?.only ?? [])]);
   const pinned = (r) => pinnedNames.has(r.tag) || pinnedNames.has(r.slug);
@@ -154,11 +152,11 @@ async function survey(modelId, { model = null, backend = null, label = "" } = {}
     if (r.uptime30m != null && r.uptime30m < 99) notes.push(`"${r.tag}" 30m uptime ${n(r.uptime30m, 1)}%.`);
     if (r.uptime1d != null && r.uptime1d < 99) notes.push(`"${r.tag}" 1-day uptime ${n(r.uptime1d, 1)}% — not a blip.`);
   }
-  const priced = eligible.filter((r) => r.listWorst).sort((a, b) => a.listWorst.prompt - b.listWorst.prompt);
-  const kth = priced[Math.min(3, priced.length) - 1];
-  if (kth)
+  // The SAME basis the nightly cost refresh applies (cost-auto.ts) — never re-derive it here.
+  const basis = costBasisFromRoster(rows, routing, eligibility, 3);
+  if (basis)
     console.log(
-      `  cost basis (${Math.min(3, priced.length)}rd-cheapest eligible, undiscounted, worst slot): $${n(kth.listWorst.prompt, 2)}/$${n(kth.listWorst.completion, 2)} per M (${kth.tag})` +
+      `  cost basis (per-leg max of the ${basis.k} cheapest eligible providers, undiscounted, worst slot): $${n(basis.cost.inputPerMillion, 2)}/$${n(basis.cost.outputPerMillion, 2)} per M (k-th: ${basis.host.tag})` +
         (estimate ? `   ·  estimate $${estimate.inputPerMillion}/$${estimate.outputPerMillion}` : "")
     );
   for (const t of notes) console.log(`  \x1b[33m⚠\x1b[0m ${t}`);

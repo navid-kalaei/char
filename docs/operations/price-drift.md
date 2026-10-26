@@ -322,8 +322,9 @@ deliberate:
 
 > **Token catalog models are auto-tracked since 2026-09-06.** Under cost-plus
 > the catalog price is an ESTIMATE (§2), and `src/lib/inference/cost-auto.ts`
-> applies exactly this formula nightly from the live roster (the 3rd-cheapest
-> eligible host's undiscounted worst-slot rate → `suggestedPriceMicro`), with
+> applies exactly this formula nightly from the live roster (the per-leg max
+> of the 3 cheapest eligible providers' undiscounted worst-slot rates →
+> `suggestedPriceMicro`), with
 > the thermostat above turned into an asymmetric one: raise at once on a >10 %
 > rise, lower only after 7 stable days and ≤30 %/step. The hand runbook here
 > still applies to the FLAT prices and to the YAML fallback —

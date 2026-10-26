@@ -231,14 +231,22 @@ export function deadPins(endpoints: readonly HostEndpoint[], routing: OpenRouter
 }
 
 /**
- * The market cost basis a model's ESTIMATE should be priced from: the k-th
- * cheapest ELIGIBLE host's undiscounted, worst-time-slot list rate — so at
- * least k hosts sit under the ceiling that estimate implies
- * (max_price = estimate / MARGIN_TARGET × PRICE_CEILING_FACTOR), at every hour
- * of the day. Judged with the routing's `maxPrice` REMOVED: the basis must see
- * the roster the estimate will be applied to, not the one the old estimate
- * already excluded. Null when no host is eligible or none carries a price.
- * Shared by `provider:survey` (the human read) and the nightly cost refresh.
+ * The market cost basis a model's ESTIMATE should be priced from: the per-leg
+ * MAX of the undiscounted, worst-time-slot list rates of the k cheapest
+ * eligible PROVIDERS — so at least k providers sit under the ceiling that
+ * estimate implies (max_price = estimate / MARGIN_TARGET × PRICE_CEILING_FACTOR)
+ * on BOTH legs, at every hour of the day. Judged with the routing's `maxPrice`
+ * REMOVED: the basis must see the roster the estimate will be applied to, not
+ * the one the old estimate already excluded. Null when no host is eligible or
+ * none carries a price. `host` is the k-th provider's cheapest tag (the label
+ * alerts print). Shared by `provider:survey` (the human read) and the nightly
+ * cost refresh.
+ *
+ * Providers, not tags: two tags of one provider share one capacity pool, and a
+ * per-leg max, not one host's pair: a host cheap on input but dear on output is
+ * not "under" an input-ranked ceiling. Both holes at once priced char-deep-0813
+ * so only Sail Research fit under max_price, and a Sail 429 had no fallback
+ * (2026-10-25).
  */
 export function costBasisFromRoster(
   endpoints: readonly HostEndpoint[],
@@ -248,9 +256,18 @@ export function costBasisFromRoster(
 ): { host: HostEndpoint; cost: CatalogPrice; k: number; eligible: HostEndpoint[] } | null {
   const open = routing ? { ...routing, maxPrice: undefined } : undefined;
   const { eligible } = eligibleHosts(endpoints, open, input);
-  const priced = eligible.filter((h) => h.listWorst).sort((a, b) => (a.listWorst?.prompt ?? 0) - (b.listWorst?.prompt ?? 0));
-  const kk = Math.min(Math.max(1, Math.floor(k)), priced.length);
-  const host = priced[kk - 1];
-  if (!host?.listWorst) return null;
-  return { host, cost: { inputPerMillion: host.listWorst.prompt, outputPerMillion: host.listWorst.completion }, k: kk, eligible };
+  // ponytail: ranked by the unweighted leg sum, not a token-mix blend — re-weight if a model's turns are lopsided enough to matter.
+  const blended = (h: HostEndpoint) => (h.listWorst?.prompt ?? 0) + (h.listWorst?.completion ?? 0);
+  const providers = new Map<string, HostEndpoint>();
+  for (const h of eligible.filter((e) => e.listWorst).sort((a, b) => blended(a) - blended(b))) {
+    if (!providers.has(h.slug)) providers.set(h.slug, h);
+  }
+  const cheapest = [...providers.values()].slice(0, Math.max(1, Math.floor(k)));
+  const host = cheapest.at(-1);
+  if (!host) return null;
+  const cost = {
+    inputPerMillion: Math.max(...cheapest.map((h) => h.listWorst?.prompt ?? 0)),
+    outputPerMillion: Math.max(...cheapest.map((h) => h.listWorst?.completion ?? 0)),
+  };
+  return { host, cost, k: cheapest.length, eligible };
 }

@@ -861,7 +861,7 @@ async function main() {
           if (basis && (routing.maxPrice.prompt < basis.cost.inputPerMillion || routing.maxPrice.completion < basis.cost.outputPerMillion)) {
             const k = basis.k;
             warns.push(
-              `"${id}" YAML estimate is stale-LOW: max_price $${routing.maxPrice.prompt}/$${routing.maxPrice.completion} per M sits below ${k === 1 ? "its only eligible host's" : `the ${k === 2 ? "2nd" : "3rd"}-cheapest eligible host's`} UNDISCOUNTED worst-slot list rate ($${basis.cost.inputPerMillion.toFixed(2)}/$${basis.cost.outputPerMillion.toFixed(2)}, ${basis.host.tag}) — ${k === 1 ? "the model has no host" : `fewer than ${k} hosts stay`} under the ceiling at the most expensive hour. The nightly cost refresh (CHAR_COST_AUTO) raises the live estimate on its own; re-declare the YAML cost from \`npm run provider:survey\` + catalog:reprice so the fallback is right too.`
+              `"${id}" YAML estimate is stale-LOW: max_price $${routing.maxPrice.prompt}/$${routing.maxPrice.completion} per M sits below ${k === 1 ? "its only eligible provider's" : `the per-leg max of its ${k} cheapest eligible providers'`} UNDISCOUNTED worst-slot list rate ($${basis.cost.inputPerMillion.toFixed(2)}/$${basis.cost.outputPerMillion.toFixed(2)}, ${basis.host.tag}) — ${k === 1 ? "the model has no host" : `fewer than ${k} providers stay`} under the ceiling at the most expensive hour. The nightly cost refresh (CHAR_COST_AUTO) raises the live estimate on its own; re-declare the YAML cost from \`npm run provider:survey\` + catalog:reprice so the fallback is right too.`
             );
           }
         }
