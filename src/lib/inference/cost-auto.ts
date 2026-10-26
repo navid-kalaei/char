@@ -6,8 +6,9 @@
 // not a margin one, and nobody is watching twenty models by hand. So nightly,
 // per managed OpenRouter backend:
 //
-//   observed = the k-th cheapest ELIGIBLE host's undiscounted worst-slot rate
-//              (k = AUTO_COST_K, so ≥ k hosts sit under the ceiling at every hour)
+//   observed = the per-leg max of the k cheapest ELIGIBLE providers' undiscounted
+//              worst-slot rates (k = AUTO_COST_K, so ≥ k providers sit under the
+//              ceiling on both legs at every hour — costBasisFromRoster)
 //   RAISE    immediately when observed is > AUTO_COST_RAISE_PCT above the applied cost
 //   LOWER    only after AUTO_COST_LOWER_AFTER_DAYS consecutive days of an observation
 //            > AUTO_COST_LOWER_PCT below it, and by ≤ AUTO_COST_MAX_STEP_DOWN per step

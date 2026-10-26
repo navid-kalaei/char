@@ -6,7 +6,7 @@
 // declaration on deepseek-v4-pro passed the OLD gate while Together served it
 // at 512000). Pure + offline, so it runs anywhere.
 import assert from "node:assert/strict";
-import { servingHosts, nameMatchesUpstream, displayedName, modelShapes, summarizeReasons } from "./check-catalog.mjs";
+import { routingFailureIsFatal, servingHosts, nameMatchesUpstream, displayedName, modelShapes, summarizeReasons } from "./check-catalog.mjs";
 // Loaded AFTER check-catalog.mjs registered the TS resolve hook.
 const { deriveRouting, eligibleHosts, deadPins } = await import("../src/lib/inference/routing-policy.ts");
 
@@ -183,6 +183,12 @@ check("name + chip must match the upstream build EXACTLY", () => {
   // would have passed here via the trailing-build-tag tolerance.
   assert.ok(!nameMatchesUpstream(displayedName(flash0731), "DeepSeek: DeepSeek V4 Flash 0423"));
   assert.ok(nameMatchesUpstream(flash0731.name, "DeepSeek: DeepSeek V4 Flash 0423"));
+});
+
+check("routing breakage blocks the deploy only on a row the runtime would serve", () => {
+  assert.equal(routingFailureIsFatal({ enabled: true }), true);
+  assert.equal(routingFailureIsFatal({}), true); // absent = enabled, as char-catalog.ts parses it
+  assert.equal(routingFailureIsFatal({ enabled: false }), false);
 });
 
 console.log(`\n\x1b[32m=== ${pass} passed, 0 failed ===\x1b[0m`);

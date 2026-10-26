@@ -10,7 +10,9 @@
 // with TIED activity timestamps; `%`/`_` literal; clipping of long queries;
 // bad offset → 400; no session → 401; a second user's rows never appear in the
 // first user's pages or counts (rule 6); "Clear drafts" deletes drafts beyond
-// page 1 over HTTP and never the character's active chat.
+// page 1 over HTTP and never the character's active chat; the row's character
+// peek (`GET /api/characters/[ref]/peek`) is templated, 401s with no session
+// and 404s another user's real ref exactly like an unknown one.
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -301,6 +303,35 @@ async function main() {
       check("…and the real conversation is untouched", convos.total === 1 && convos.items[0]?.title === "Real");
       check("no session → 401 on the bulk delete too", (await f("/api/chats/drafts", { method: "DELETE" }, false)).status === 401);
       void httpConvo;
+
+      // ── The row's character peek: GET /api/characters/[ref]/peek ─────────
+      const { CharacterPeekDataSchema } = await import("../src/lib/characters/library-card.ts");
+      const { characterPeekApi } = await import("../src/lib/api-urls.ts");
+      const refOf = async (lineageId: string) =>
+        (await db.select({ ref: characterLineage.shortId }).from(characterLineage).where(eq(characterLineage.id, lineageId)))[0]?.ref ?? "";
+      const peekCardId = await cstore.putCard(
+        { name: "Lumen", data: { name: "Lumen", description: "{{char}} waits for {{user}}." } },
+        null,
+        1000,
+        null,
+      );
+      const peekLin = await cstore.createLineage(httpUserId, peekCardId, "created", 1000);
+      const peekRef = await refOf(peekLin.id);
+      const peekRes = await f(characterPeekApi(peekRef));
+      const peekBody = CharacterPeekDataSchema.safeParse(await peekRes.json());
+      check("peek → 200, a payload the client schema accepts", peekRes.status === 200 && peekBody.success, String(peekRes.status));
+      check(
+        "…templated with the account's name, owned, and pointing at the chat",
+        peekBody.success && peekBody.data.description === "Lumen waits for Chat." && peekBody.data.saved && peekBody.data.characterRef === peekRef,
+        peekBody.success ? JSON.stringify(peekBody.data.description) : "",
+      );
+      check("peek without a session → 401", (await f(characterPeekApi(peekRef), {}, false)).status === 401);
+      // Rule 6 / A10: another user's REAL ref is the same 404 as a made-up one.
+      const foreignPeek = await f(characterPeekApi(await refOf(foreign.id)));
+      check("another user's character → 404", foreignPeek.status === 404, String(foreignPeek.status));
+      const foreignText = await foreignPeek.text();
+      check("…leaking none of it", !foreignText.includes("Astrid"), foreignText.slice(0, 80));
+      check("unknown ref → 404", (await f(characterPeekApi("no-such-ref"))).status === 404);
     }
   } finally {
     if (server?.pid) {

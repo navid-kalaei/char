@@ -100,7 +100,7 @@ const host = (tag: string, prompt: number, completion: number, over: Partial<Hos
   ...over,
 });
 
-describe("costBasisFromRoster — the k-th cheapest ELIGIBLE host's undiscounted worst-slot rate", () => {
+describe("costBasisFromRoster — the per-leg max of the k cheapest ELIGIBLE providers' undiscounted worst-slot rates", () => {
   const roster = [
     host("a", 0.8, 2.4),
     host("b", 1.0, 3.0),
@@ -139,5 +139,27 @@ describe("costBasisFromRoster — the k-th cheapest ELIGIBLE host's undiscounted
     expect(under.length).toBeGreaterThanOrEqual(AUTO_COST_K);
     // and the identity the whole scheme rests on
     expect((ceiling?.prompt ?? 0) * MARGIN_TARGET).toBeCloseTo(estimate.inputPerMillion * PRICE_CEILING_FACTOR, 9);
+  });
+
+  it("≥ k distinct PROVIDERS clear BOTH legs — the char-deep-0813 roster that left Sail with no fallback (2026-10-25)", () => {
+    // Ranked by input alone with per-endpoint counting, the basis was sail/fp4: the
+    // "3 under the ceiling" were wafer (whose $5 output is over it) and two tags of
+    // ONE provider, so a Sail 429 had nothing to fall back to.
+    const real = [
+      host("wafer/mxfp4", 0.25, 5),
+      host("sail-research/us", 0.45, 0.8),
+      host("sail-research/fp4", 0.45, 0.8),
+      host("deepinfra/fp8", 1.3, 2.6),
+      host("coreweave/fp8", 1.31, 3.96),
+      host("parasail/fp8", 1.32, 3.96),
+    ];
+    const basis = costBasisFromRoster(real, deriveRouting({}), { shape: "chat", model }, AUTO_COST_K);
+    const ceiling = maxPriceFor(estimatePriceFor(basis?.cost ?? cur));
+    const under = new Set(
+      real
+        .filter((h) => h.listWorst && h.listWorst.prompt <= (ceiling?.prompt ?? 0) && h.listWorst.completion <= (ceiling?.completion ?? 0))
+        .map((h) => h.slug)
+    );
+    expect(under.size).toBeGreaterThanOrEqual(AUTO_COST_K);
   });
 });

@@ -69,9 +69,9 @@ Shown as **"~$x in / $y out per 1M · est."** It is no longer the charge; it onl
 sizes the hold and bounds the charge. It is priced by ONE formula,
 `suggestedPriceMicro(cost basis)` = `MARGIN_TARGET` × basis, rounded **up** to a
 dime (`PRICE_STEP_MICRO`), and since 2026-09-06 the basis **tracks the market**
-(`src/lib/inference/cost-auto.ts`, nightly): the 3rd-cheapest eligible host's
-undiscounted worst-time-slot rate — so at least three hosts sit under the
-ceiling at every hour. A rise > 10 % applies at once (availability); a fall
+(`src/lib/inference/cost-auto.ts`, nightly): the per-leg max of the 3 cheapest eligible
+providers' undiscounted worst-time-slot rates — so at least three providers sit
+under the ceiling on both legs at every hour. A rise > 10 % applies at once (availability); a fall
 > 10 % applies only after 7 consecutive days and by ≤ 30 % per step (a visible
 price cut waits for a stable market). The YAML `price` is the fallback and the
 baseline; `npm run cost:auto -- --list | --run | --reset [model]` is the human

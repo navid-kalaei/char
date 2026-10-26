@@ -803,6 +803,10 @@ async function main() {
       const declaredCtx =
         Number.isFinite(Number(model?.contextWindow)) && Number(model.contextWindow) > 0 ? Number(model.contextWindow) : undefined;
       const shapes = modelShapes(model, id, cfg, TASK_SEEDS);
+      // A disabled row serves no traffic (resolution, task bindings and the boot
+      // gate all refuse it), so live-roster drift on it warns instead of blocking
+      // the deploy — and blocks again the moment the row is re-enabled.
+      const routeErrors = routingFailureIsFatal(model) ? errors : warns;
       for (const b of backends) {
         const cred = credentials[b?.credential];
         const bm = b?.model ?? "";
@@ -816,7 +820,7 @@ async function main() {
         const dead = deadPins(ep.endpoints, routing);
         if (dead.length) {
           const msg = `"${id}" backend "${bm}" pins [${dead.join(", ")}] but ${dead.length === 1 ? "that is not an endpoint" : "those are not endpoints"} of the model — OpenRouter drops an unknown name silently. Endpoints: ${roster}.`;
-          if (closed) errors.push(`${msg} With allowFallbacks:false the model has fewer live hosts than its pin claims.`);
+          if (closed) routeErrors.push(`${msg} With allowFallbacks:false the model has fewer live hosts than its pin claims.`);
           else warns.push(msg);
         }
 
@@ -830,14 +834,14 @@ async function main() {
           const { eligible, reasons } = eligibleHosts(ep.endpoints, routing, { shape, model: hostModel });
           if (eligible.length < 2) {
             if (n >= 2)
-              errors.push(
+              routeErrors.push(
                 `"${id}" backend "${bm}" [${shape}] — ${eligible.length} of ${n} hosts eligible under its routing (${summarizeReasons(reasons)}). P1 "two hosts, always" is broken before a single turn: drop the parameter no host supports, raise the estimate (catalog:reprice), widen the pin, or move the model to a shape it is not used in.`
               );
             // A single-host model whose ONLY host is ineligible is not "thin", it
             // is DEAD in this shape — every request 404s at "Filter by Parameters"
             // / "Filter by Max Price" (measured 2026-09-06 on aion-labs/aion-3.0).
             else if (eligible.length === 0)
-              errors.push(
+              routeErrors.push(
                 `"${id}" backend "${bm}" [${shape}] — its only host is ineligible under its routing (${summarizeReasons(reasons)}): every ${shape} request 404s. A parameter miss on a single host has nothing to filter — set providerPrefs.requireParameters: false (data_collection/sort/max_price still apply); a price miss needs catalog:reprice.`
               );
           } else {
@@ -857,7 +861,7 @@ async function main() {
           if (basis && (routing.maxPrice.prompt < basis.cost.inputPerMillion || routing.maxPrice.completion < basis.cost.outputPerMillion)) {
             const k = basis.k;
             warns.push(
-              `"${id}" YAML estimate is stale-LOW: max_price $${routing.maxPrice.prompt}/$${routing.maxPrice.completion} per M sits below ${k === 1 ? "its only eligible host's" : `the ${k === 2 ? "2nd" : "3rd"}-cheapest eligible host's`} UNDISCOUNTED worst-slot list rate ($${basis.cost.inputPerMillion.toFixed(2)}/$${basis.cost.outputPerMillion.toFixed(2)}, ${basis.host.tag}) — ${k === 1 ? "the model has no host" : `fewer than ${k} hosts stay`} under the ceiling at the most expensive hour. The nightly cost refresh (CHAR_COST_AUTO) raises the live estimate on its own; re-declare the YAML cost from \`npm run provider:survey\` + catalog:reprice so the fallback is right too.`
+              `"${id}" YAML estimate is stale-LOW: max_price $${routing.maxPrice.prompt}/$${routing.maxPrice.completion} per M sits below ${k === 1 ? "its only eligible provider's" : `the per-leg max of its ${k} cheapest eligible providers'`} UNDISCOUNTED worst-slot list rate ($${basis.cost.inputPerMillion.toFixed(2)}/$${basis.cost.outputPerMillion.toFixed(2)}, ${basis.host.tag}) — ${k === 1 ? "the model has no host" : `fewer than ${k} providers stay`} under the ceiling at the most expensive hour. The nightly cost refresh (CHAR_COST_AUTO) raises the live estimate on its own; re-declare the YAML cost from \`npm run provider:survey\` + catalog:reprice so the fallback is right too.`
             );
           }
         }
@@ -1021,7 +1025,13 @@ async function main() {
 // Exported PURE so the pin logic has a unit test that needs no network
 // (scripts/check-catalog-tests.mjs). It decides which hosts a declared
 // contextWindow must clear, so a silent change here silently weakens the gate.
-export { servingHosts, nameMatchesUpstream, displayedName, modelShapes, summarizeReasons };
+/** Whether a ROUTING failure on this row fails the deploy — enabled rows only,
+ *  with the runtime's default (char-catalog.ts: absent `enabled` means true). */
+function routingFailureIsFatal(model) {
+  return model?.enabled !== false;
+}
+
+export { routingFailureIsFatal, servingHosts, nameMatchesUpstream, displayedName, modelShapes, summarizeReasons };
 
 // Run only when invoked as the script, so importing it for the test above does
 // not execute a whole catalog check (and call process.exit).

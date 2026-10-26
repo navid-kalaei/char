@@ -262,9 +262,13 @@ price           = MARGIN_TARGET × cost, via `npm run catalog:reprice` (never by
 > it (`src/lib/inference/cost-auto.ts`, first step of the §10 loop): per managed
 > OpenRouter backend it reads the live roster, keeps the hosts the routing policy
 > would accept (chat shape, quarantines applied, the OLD ceiling deliberately
-> removed), and takes **the 3rd-cheapest eligible host's undiscounted worst-slot
-> rate** as the cost basis — so ≥ 3 hosts sit under the ceiling that estimate
-> implies, at every hour. It applies **asymmetrically**: a rise > 10 % on either
+> removed), and takes **the per-leg max of the 3 cheapest eligible PROVIDERS'
+> undiscounted worst-slot rates** as the cost basis — so ≥ 3 providers sit under
+> the ceiling that estimate implies on BOTH legs, at every hour. Providers, not
+> tags (two tags of one provider share one capacity pool), and a per-leg max, not
+> one host's pair: until 2026-10-25 it took the 3rd-cheapest *tag by input*, which
+> priced char-deep-0813 so only Sail Research fit under `max_price` — a Sail 429
+> then had no fallback even with `allow_fallbacks: true`. It applies **asymmetrically**: a rise > 10 % on either
 > leg applies at once (availability); a fall > 10 % applies only after 7
 > consecutive days of a lower observation and by ≤ 30 % per step (a price cut
 > users see waits for a stable market). The applied basis lives in its own

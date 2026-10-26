@@ -23,8 +23,8 @@ export const catalogCostAuto = pgTable(
     /** The APPLIED cost basis, USD per 1M tokens per leg — what the estimate is priced from. */
     costIn: numeric("cost_in", { precision: 12, scale: 6 }).notNull(),
     costOut: numeric("cost_out", { precision: 12, scale: 6 }).notNull(),
-    /** The latest market observation (the k-th cheapest eligible host's undiscounted
-     *  worst-slot rate), applied or not — so a reader sees what the sweep saw. */
+    /** The latest market observation (the per-leg max of the k cheapest eligible
+     *  providers' undiscounted worst-slot rates), applied or not — so a reader sees what the sweep saw. */
     observedIn: numeric("observed_in", { precision: 12, scale: 6 }).notNull(),
     observedOut: numeric("observed_out", { precision: 12, scale: 6 }).notNull(),
     /** Which host set the observation, the eligible roster, k — the audit trail. */

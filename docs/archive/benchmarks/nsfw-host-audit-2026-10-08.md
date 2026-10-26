@@ -171,3 +171,37 @@ staging, production and dev. Its list rate ($1.40/$4.40 per M) fits under `char-
 Inceptron/CoreWeave until that model is repriced to at least $2.80 input.
 `check:catalog` passes. Do not remove it
 again on the strength of the RISK verdict alone.
+
+## Addendum 2026-10-25: char-minimax gets deepinfra, char-screen gets a fallback judge
+
+Found while auditing every model for fallback capacity after a Sail Research 429
+took `char-deep-0813` down (the auto-cost ceiling had priced out every fallback;
+fixed in `costBasisFromRoster`).
+
+**char-minimax.** `sambanova` stopped serving `minimax/minimax-m3`, so the
+allowlist was parasail alone (and `check:catalog` was already failing on it).
+Re-measured on the newest real turn (adult, n = 16, shipped shape):
+
+| host | empties | content_filter | total median | note |
+|---|---|---|---|---|
+| parasail/fp8 (incumbent) | 2/16 | 0 | 4.8 s | both empties were `length` (reasoning ate the cap) |
+| deepinfra/fp8 | 0/16 | 0 | 6.9 s | 7/16 replies led with `</mm:think>` — now stripped by `cleanResponse` |
+| coreweave/fp4 | 0/16 | 0 | 1.8 s | **out**: a meta leak ("I should note that the system reminder…") and 262k ctx < the declared 524k |
+
+`only: [parasail, deepinfra]`; G1 OK on dev, staging and production keys. Cost
+re-declared off parasail ($0.30/$1.20); the price stays at $1.80/$7.20 (6×) —
+lowering it is a pricing decision.
+
+**char-screen.** `qwen2.5-vl-72b` has one host (parasail) and the screen is
+fail-closed, so a parasail outage refused every image. Added
+`qwen/qwen3-vl-235b-a22b-instruct` (`only: [parasail, deepinfra]`, G1 OK on all
+three keys) as a priority-2 backend, and taught `screen.ts` to fail over. On
+90 dev images re-screened by both judges with the live prompt: minor 90/90
+agree (no positives in the sample — refused bytes are purged by design, so
+minor recall is UNMEASURED), verdict 66 agree / 24 flag→allow, explicit 80
+agree / 7 explicit→not / 3 not→explicit. Owner decision: the fallback's
+`explicit` is overridden to `true`. `char-screen` output price $3.00 → $5.70
+(catalog:reprice, 3× the new backend's output cost; ≈ +$0.001 per image).
+
+**char-glm53-flash** (disabled): `darkbloom` (262k ctx) joined the roster and
+failed the deploy gate on the 1M window; added to `ignore`.
