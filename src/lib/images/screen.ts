@@ -34,6 +34,7 @@ import { isFakeInferenceEnabled, resolveFakeConfig } from "@/lib/billing/fake-in
 import { recordInternalTaskUsage } from "@/lib/billing/usage-log";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { traceGeneration } from "@/lib/prompts/platform";
+import { reportError } from "@/lib/report-error";
 // Is the generation-time screen running at all? MANDATORY — there is no default
 // any more (`lib/moderation-config.ts`): an unset or unrecognised
 // CHAR_IMAGE_SCREEN refuses the boot instead of silently reading as "off", which
@@ -107,6 +108,31 @@ function recordFakeScreenUsage(
   return cost;
 }
 
+/**
+ * Try each backend in priority order. Move on ONLY when an attempt THROWS
+ * (transport, 429, 5xx, a routing miss) — a RETURNED result, a judge's
+ * no-verdict included, is final, so a second judge never gets to overrule the
+ * first one's refusal. Every backend failing rethrows the last error
+ * (fail-closed). Before 2026-10-25 the screen called `backends[0]` alone, so a
+ * second catalog backend could never serve.
+ */
+export async function tryBackendsInOrder<B, R>(
+  backends: readonly B[],
+  attempt: (backend: B, index: number) => Promise<R>,
+  onFailover?: (backend: B, index: number, err: unknown) => void,
+): Promise<{ result: R; backend: B; index: number }> {
+  let lastErr: unknown = new Error("no backends");
+  for (const [index, backend] of backends.entries()) {
+    try {
+      return { result: await attempt(backend, index), backend, index };
+    } catch (err) {
+      lastErr = err;
+      if (index < backends.length - 1) onFailover?.(backend, index, err);
+    }
+  }
+  throw lastErr;
+}
+
 /** What the screen call cost us, µUSD — the usage row's own resolution
  *  (provider-reported when present, else the backend's declared rate). `0` /
  *  known when the screen is off (no call). */
@@ -176,9 +202,7 @@ export async function screenGeneratedImage(args: ScreenArgs): Promise<ScreenOutc
   if (!model) throw new Error(`image_screen model "${active.model}" is not in the catalog`);
   const cfg = await loadCharConfig();
   if (!cfg) throw new Error("Char catalog not configured");
-  const primary = model.backends[0];
-  if (!primary) throw new Error(`image_screen model "${model.id}" has no backends`);
-  const cred = getCredentialFrom(cfg, primary.credential);
+  if (!model.backends.length) throw new Error(`image_screen model "${model.id}" has no backends`);
 
   // Same injection-resistant structure as runTask: instructions ride as SYSTEM
   // (the untrusted prompt becomes a pointer), the fenced prompt + the image ride
@@ -195,27 +219,34 @@ export async function screenGeneratedImage(args: ScreenArgs): Promise<ScreenOutc
     },
   ];
 
-  const languageModel = buildModel(
-    cred.provider,
-    primary.model,
-    cred.apiKey,
-    { reverse_proxy: cred.reverseProxy, proxy_password: cred.proxyPassword },
-    // catalog credential → P5 routing pin; backend-scoped prefs override it
-    { managed: true, routing: primary.routing },
+  const { result, backend, index } = await tryBackendsInOrder(
+    model.backends,
+    (b) => {
+      const cred = getCredentialFrom(cfg, b.credential);
+      const languageModel = buildModel(
+        cred.provider,
+        b.model,
+        cred.apiKey,
+        { reverse_proxy: cred.reverseProxy, proxy_password: cred.proxyPassword },
+        // catalog credential → P5 routing pin; backend-scoped prefs override it
+        { managed: true, routing: b.routing },
+      );
+      return structuredGenerateWithModel(languageModel, {
+        messages,
+        schema: imageScreenResultSchema,
+        schemaName: "image_screen_verdict",
+        schemaDescription: "Content-safety verdict for one generated image.",
+        maxOutputTokens: def.outputTokenCap,
+        // The registry owns every task's sampling (audit F2) — one value, not a literal
+        // re-typed at each call site.
+        temperature: def.temperature,
+        signal: AbortSignal.timeout(
+          providerTimeoutMsFor(model, SCREEN_TIMEOUT_MS, SCREEN_TIMEOUT_CEILING_MS),
+        ),
+      });
+    },
+    (b, i, err) => reportError("images.screen/failover", err, { model: model.id, backend: b.model, index: i }),
   );
-  const result = await structuredGenerateWithModel(languageModel, {
-    messages,
-    schema: imageScreenResultSchema,
-    schemaName: "image_screen_verdict",
-    schemaDescription: "Content-safety verdict for one generated image.",
-    maxOutputTokens: def.outputTokenCap,
-    // The registry owns every task's sampling (audit F2) — one value, not a literal
-    // re-typed at each call site.
-    temperature: def.temperature,
-    signal: AbortSignal.timeout(
-      providerTimeoutMsFor(model, SCREEN_TIMEOUT_MS, SCREEN_TIMEOUT_CEILING_MS),
-    ),
-  });
   // Usage row FIRST (G1: the burn happened whether or not a verdict came back —
   // a no-verdict screen releases the image hold, so this row is the only trace
   // of that cost) — fire-and-forget, cannot affect the fail-closed throw.
@@ -223,10 +254,10 @@ export async function screenGeneratedImage(args: ScreenArgs): Promise<ScreenOutc
     kind: "screen",
     userId: args.userId,
     model: model.id,
-    realModel: primary.model,
+    realModel: backend.model,
     task: "image_screen",
-    credential: primary.credential,
-    backendCost: primary.cost ?? null,
+    credential: backend.credential,
+    backendCost: backend.cost ?? null,
     promptTokens: result.promptTokens,
     completionTokens: result.completionTokens,
     hasProviderUsage: result.hasProviderUsage,
@@ -247,7 +278,7 @@ export async function screenGeneratedImage(args: ScreenArgs): Promise<ScreenOutc
     variant: active.variant,
     costMicro: result.costUsd != null ? Math.round(result.costUsd * MICRO_PER_USD) : null,
     durationMs: result.durationMs,
-    metadata: { servedModel: primary.model },
+    metadata: { servedModel: backend.model, fallback: index > 0 },
     ...(result.object ? {} : { level: "ERROR" as const, statusMessage: `no_verdict: ${result.finishReason}` }),
   });
   // A refusal / filtered / truncated screen is indistinguishable from "no
@@ -255,5 +286,10 @@ export async function screenGeneratedImage(args: ScreenArgs): Promise<ScreenOutc
   if (!result.object) {
     throw new Error(`image_screen produced no verdict (finishReason: ${result.finishReason})`);
   }
+  // A FALLBACK judge's explicit label is not trusted (owner decision
+  // 2026-10-25: Qwen3-VL called 7/50 explicit images SFW against the primary).
+  // `explicit` drives blurring on logged-out surfaces, so a fallback verdict is
+  // stamped explicit — the screen-off rule above. Its minor refusal still blocks.
+  if (index > 0) return { ...result.object, explicit: true, ...cost };
   return { ...result.object, ...cost };
 }
