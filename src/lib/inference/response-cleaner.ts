@@ -127,6 +127,11 @@ export function cleanResponse(text: string, opts: CleanOptions): string {
   let msg = text;
   if (!msg) return "";
 
+  // 0. A reasoning close tag left at the very start when a host splits the
+  //    thinking out but not its delimiter (`</mm:think>` on DeepInfra's
+  //    minimax-m3, 7/16 replies, 2026-10-25). Start-only: mid-text it is prose.
+  msg = msg.replace(/^\s*<\/(?:[a-z]+:)?think>\s*/i, "");
+
   // 1. Shave off any trailing partial overlap with a stop string. The API
   //    sometimes emits the first chars of a stop string before halting.
   for (const stop of opts.stopStrings ?? []) {

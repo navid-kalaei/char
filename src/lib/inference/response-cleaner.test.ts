@@ -33,6 +33,20 @@ describe("cleanResponse — EOT tokens", () => {
   });
 });
 
+describe("cleanResponse — orphan reasoning close tag", () => {
+  const clean = (text: string) => cleanResponse(text, { charName: "", userName: "" });
+
+  it("drops a leading `</think>` / `</mm:think>` a host leaves when it splits reasoning out", () => {
+    // DeepInfra serving minimax-m3: 7/16 replies began with `</mm:think>` (2026-10-25).
+    expect(clean("</mm:think>Greer laughs softly.")).toBe("Greer laughs softly.");
+    expect(clean("  </think>\n\n*She smiles.*")).toBe("*She smiles.*");
+  });
+
+  it("leaves the tag alone anywhere but the very start", () => {
+    expect(clean("She wrote </think> on the board.")).toBe("She wrote </think> on the board.");
+  });
+});
+
 describe("buildStopStrings — MAX_STOP_STRINGS cap", () => {
   it("caps the result at 4 and preserves order", () => {
     const stops = buildStopStrings({
