@@ -306,13 +306,20 @@ metering on the billing spine, the at-generation `explicit` flag + screen):
   Cloudflare CDN — the route is the authorization choke point (owner-only for
   private, public for published, 404 on `removed_at`/hidden) with long cache
   headers but a bounded TTL (~24 h). `?tile=1` (2026-09-03) serves the ~40 KB
-  WebP derivative written beside the PNG at delivery (`lib/images/derivatives.ts`,
-  key `<hash>.tile`) through the SAME branches, PNG fallback when absent —
+  WebP derivative written beside the master at delivery (`lib/images/derivatives.ts`,
+  key `<hash>.tile`) through the SAME branches, master fallback when absent —
   what every grid/picker tile fetches. `?view=1` (2026-10-18) is the same
   contract for the 1200 px-long-edge WebP (`<hash>.view`, 55–109 KB measured
   for a 1248×1824 master) that open views (lightbox, viewer, `/i`) fetch; both
-  flags set → the tile. Downloads, OG and the avatar crossover stay on the PNG
-  master (its sha256 is the identity). Removal purges and deletes all three
+  flags set → the tile. Downloads, OG and the avatar crossover stay on the
+  master. **The master is a full-size WebP q95 since 2026-10-27**
+  (`encodeMaster`, `MASTER_CONTENT_TYPE`; ~7 % of the PNG it replaced). Its
+  KEY is the identity: sha256 of the bytes delivered — the stored WebP for
+  anything delivered since, the original PNG for the objects that were
+  re-encoded in place that day (prod had no image store yet; the local dir
+  was the only one). So a reader NEVER recomputes a key from stored bytes:
+  OG passes the row's hash to the §10.2 lookup, and the crossover copies
+  under the image's hash (`putAvatar(bytes, key)`). Removal purges and deletes all three
   objects — ONE list, `imageObjectKeys` in `blobs.ts`, mirrored as URLs by
   `purge.ts` (the edge caches by full URL). Note a fallback is cached UNDER
   the derivative URL (private 1 h / public 24 h), so a later backfill for old
@@ -323,15 +330,15 @@ metering on the billing spine, the at-generation `explicit` flag + screen):
   avatar routes gained `?s=` the same week). Every flag changes only WHICH
   object streams — the authorization branch, the 404 family and `nosniff` are
   identical per route; `Content-Type` always follows the object actually
-  served (WebP derivative or PNG fallback); a missing derivative is the normal
+  served (derivative or master — all WebP since 2026-10-27); a missing derivative is the normal
   pre-backfill state and is never reported, a missing master is
   (`images.serve` / `avatars.serve`, once per request).
 
   | route | flag → object | fallback | Cache-Control |
   | --- | --- | --- | --- |
-  | `/img/<hash>` (proxy-public; authorizes per image) | bare → `<hash>` PNG; `?tile=1` → `.tile`; `?view=1` → `.view`; both → tile | PNG master, labelled `image/png` | owner branch `private, max-age=3600` + `Vary: Cookie`; public branches (profile avatar, live publication) `public, max-age=86400` — unchanged by the flag, so a fallback is bounded under the tier URL |
-  | `/api/avatars/<cardId>` (`withUser`) | bare → `<hash>.avatar`; `?s=160` → `.avatar160`; `?s=400` → `.avatar400`; `?s=1200` → `.avatar1200`; any other `s` → master | master, `image/png` | `private, max-age=31536000, immutable` + `Vary: Cookie` when the object REQUESTED was served (cardId = sha256(card + avatarHash), so the bytes can never change under the URL); **`private, max-age=3600`** when a size was requested but the master was served, so the backfill can reach that browser (§4.7 pitfall 1) |
-  | `/api/public-avatars/<cardId>` (proxy-public; `isCardPublished` per request) | same `?s=` contract | master, `image/png` | `public, max-age=86400` for EVERY case — bounded so an un-publish falls out of browser + edge caches; never immutable |
+  | `/img/<hash>` (proxy-public; authorizes per image) | bare → `<hash>` master; `?tile=1` → `.tile`; `?view=1` → `.view`; both → tile | master, labelled `image/webp` (`MASTER_CONTENT_TYPE`) | owner branch `private, max-age=3600` + `Vary: Cookie`; public branches (profile avatar, live publication) `public, max-age=86400` — unchanged by the flag, so a fallback is bounded under the tier URL |
+  | `/api/avatars/<cardId>` (`withUser`) | bare → `<hash>.avatar`; `?s=160` → `.avatar160`; `?s=400` → `.avatar400`; `?s=1200` → `.avatar1200`; any other `s` → master | master, `image/webp` | `private, max-age=31536000, immutable` + `Vary: Cookie` when the object REQUESTED was served (cardId = sha256(card + avatarHash), so the bytes can never change under the URL); **`private, max-age=3600`** when a size was requested but the master was served, so the backfill can reach that browser (§4.7 pitfall 1) |
+  | `/api/public-avatars/<cardId>` (proxy-public; `isCardPublished` per request) | same `?s=` contract | master, `image/webp` | `public, max-age=86400` for EVERY case — bounded so an un-publish falls out of browser + edge caches; never immutable |
 
   Which tier a surface requests is the consumer's job, by its CSS box: open
   views → `viewUrl`; grids/strips → `tileUrl`; avatar peeks (≤ 80 css px) →
@@ -632,8 +639,13 @@ vary a card by search param, so a hand-built route was needed regardless; five
 copies of the template would have been five places for the blur rule to rot. The
 `explicit` flag is resolved from stored classification inside `resolveOgCard` and
 cannot be passed in by a caller — for the four avatar-fronted surfaces it comes
-from the §10.3 crossover (the avatar's bytes were COPIED from a generation, so
-its sha256 IS that generation's hash), which is why none of them needed a column.
+from the §10.3 crossover (the avatar's bytes were COPIED from a generation
+UNDER that generation's hash — `card.avatar_hash` is the key the lookup takes;
+since the 2026-10-27 in-place re-encode it is never recomputed from the bytes),
+which is why none of them needed a column. The one copy with no key beside it
+is the persona `bytea` avatar: its OG lookup still hashes the bytes, which
+matches for every master delivered since 2026-10-27 and misses for a converted
+master picked later (known gap; fix = a source-hash column on `persona`).
 `/og/`, `/sitemap.xml` and `/robots.txt` are the three `PUBLIC_PATHS` additions.
 The kind list also covers the two BROWSE surfaces (`g` = gallery, id is the sort;
 `t` = tag, id is the `tagKey()`), which have no subject of their own and so

@@ -282,7 +282,12 @@ ignores these rules opens a hole**. Full detail + rationale:
    the only thing that keeps a polyglot (PNG header + appended script) and
    EXIF/GPS out of bytes we serve from our own origin; a magic-byte check alone
    does not. The one exception is built in (bytes this user generated on Char
-   stay verbatim, so the §10.2 provenance hash survives). The same call runs the
+   stay verbatim, so the §10.2 provenance hash survives — matched by sha256 of
+   the upload, which is a master's key for everything delivered since the
+   2026-10-27 WebP cutover; a master re-encoded IN PLACE that day kept its old
+   key, so an EXISTING image becomes an avatar through `POST
+   /api/images/[id]/avatar`, which copies under the row's hash — **a key is
+   never recomputed from stored bytes**, see `community.md` §3.3). The same call runs the
    **CSAM hash screen** (`lib/images/csam-screen.ts`, L19) on the bytes it
    returns — a match is sealed in `upload_quarantine` and reported, never
    stored or served — so a new upload route that stores bytes WITHOUT it is the
