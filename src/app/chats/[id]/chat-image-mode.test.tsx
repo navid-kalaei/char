@@ -354,7 +354,7 @@ describe("result-card batches", () => {
     const download = screen.getByRole("link", { name: /download/i });
     expect(download).toHaveAttribute("href", delivered(1).url);
     // Never the browser's default (the bare 64-char hash): `imageDownloadName`.
-    expect(download).toHaveAttribute("download", "mirelle-11111111.png");
+    expect(download).toHaveAttribute("download", "mirelle-11111111.webp");
   });
 
   it("a row this session delivered is not rendered a second time once it lands in the gallery", async () => {

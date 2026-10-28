@@ -21,7 +21,14 @@ import {
   tileKey,
   viewKey,
 } from "@/lib/images/blobs";
-import { AVATAR_DERIVATIVE_QUALITY, encodeAvatarDerivative, encodeView, VIEW_LONG_EDGE } from "@/lib/images/derivatives";
+import {
+  AVATAR_DERIVATIVE_QUALITY,
+  encodeAvatarDerivative,
+  encodeMaster,
+  encodeView,
+  MASTER_QUALITY,
+  VIEW_LONG_EDGE,
+} from "@/lib/images/derivatives";
 
 /** A PNG of incompressible noise, so the PNG is as large as a real render's
  *  (~6 MB at 1248×1824) and the "smaller than the input" assertion means
@@ -137,5 +144,27 @@ describe("view keys", () => {
     for (const bad of [`${H}.view1`, `${H}.tile160`, `${H}.viewx`]) {
       await expect(blobSize(bad)).rejects.toThrow(/Invalid blob hash/);
     }
+  });
+});
+
+describe("encodeMaster", () => {
+  it("is a full-size WebP at MASTER_QUALITY: same dimensions, no resize, no metadata, far smaller than the PNG", async () => {
+    const input = await noisyPng(1248, 1824);
+    const out = await encodeMaster(input);
+    expect(WEBP_MAGIC(out)).toBe(true);
+    const meta = await sharp(out).metadata();
+    expect([meta.width, meta.height]).toEqual([1248, 1824]);
+    expect(meta.exif).toBeUndefined();
+    expect(out.length).toBeLessThan(input.length);
+    // The pinned quality: a drift here changes every new master on the platform.
+    expect(MASTER_QUALITY).toBe(95);
+  });
+
+  it("re-encoding a WebP master is a no-op in shape (a WebP in stays full-size WebP)", async () => {
+    const once = await encodeMaster(await noisyPng(640, 480));
+    const twice = await encodeMaster(once);
+    expect(WEBP_MAGIC(twice)).toBe(true);
+    const meta = await sharp(twice).metadata();
+    expect([meta.width, meta.height]).toEqual([640, 480]);
   });
 });

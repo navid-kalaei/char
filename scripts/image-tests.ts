@@ -103,10 +103,10 @@ process.env.CHAR_IMAGE_MODELS_RELOAD_TTL_MS = "0";
 const { pgPool } = await import("@/lib/auth/db");
 const {
   putBlob, getBlob, deleteBlob, blobExists, blobSize, usingR2, tileKey, viewKey, avatarKey, imageObjectKeys,
-  TILE_CONTENT_TYPE, VIEW_CONTENT_TYPE, AVATAR_CONTENT_TYPE, AVATAR_SIZES,
+  TILE_CONTENT_TYPE, VIEW_CONTENT_TYPE, AVATAR_CONTENT_TYPE, AVATAR_SIZES, MASTER_CONTENT_TYPE,
 } = await import("@/lib/images/blobs");
 const { deleteBlobIfUnreferenced } = await import("@/lib/images/store");
-const { putTile, putView } = await import("@/lib/images/derivatives");
+const { encodeMaster, putTile, putView } = await import("@/lib/images/derivatives");
 const { ownsGeneratedHash, findOwnedImage } = await import("@/lib/images/provenance");
 const { purgeImageCache } = await import("@/lib/images/purge");
 const { imageScreenEnabled, screenGeneratedImage } = await import("@/lib/images/screen");
@@ -442,7 +442,7 @@ async function testAvatarKeyGuard(): Promise<void> {
     check("avatarKey is <hash>.avatar", avatarKey(hash) === `${hash}.avatar`);
     check("viewKey is <hash>.view", viewKey(hash) === `${hash}.view`);
     check(
-      "imageObjectKeys is exactly [PNG, tile, view] — no avatar key",
+      "imageObjectKeys is exactly [master, tile, view] — no avatar key",
       JSON.stringify(imageObjectKeys(hash)) === JSON.stringify([hash, tileKey(hash), viewKey(hash)]),
     );
     await putBlob(hash, bytes);
@@ -459,7 +459,7 @@ async function testAvatarKeyGuard(): Promise<void> {
     check("…precondition: no generated_image / published_image row for the hash", Number(rows.rows[0]?.n) === 0);
 
     await deleteBlobIfUnreferenced(hash);
-    check("🔒 deleteBlobIfUnreferenced removed the unreferenced PNG", !(await blobExists(hash)));
+    check("🔒 deleteBlobIfUnreferenced removed the unreferenced master", !(await blobExists(hash)));
     check("🔒 …and its tile", !(await blobExists(tileKey(hash))));
     check("🔒 …and its view (same lifecycle, same ONE list)", !(await blobExists(viewKey(hash))));
     for (const a of avatarObjects) {
@@ -637,7 +637,7 @@ async function testServing(
   check("owner gets 200", ok.status === 200, `status ${ok.status}`);
   const body = Buffer.from(await ok.arrayBuffer());
   check("owner gets the exact bytes back", body.equals(Buffer.from(owned.bytes)));
-  check("Content-Type is forced to image/png", ok.headers.get("content-type") === "image/png");
+  check("Content-Type is forced to the master type (image/webp)", ok.headers.get("content-type") === MASTER_CONTENT_TYPE, ok.headers.get("content-type") ?? "-");
   check("nosniff is set", ok.headers.get("x-content-type-options") === "nosniff");
   const cc = ok.headers.get("cache-control") ?? "";
   check("Cache-Control is PRIVATE and bounded", /private/.test(cc) && /max-age=\d+/.test(cc), cc);
@@ -680,8 +680,8 @@ async function testServing(
   const fallback = await owner.fetch(imageTilePath(plain.hash));
   const fallbackBody = Buffer.from(await fallback.arrayBuffer());
   check(
-    "no tile stored → falls back to the PNG (200, image/png, exact bytes)",
-    fallback.status === 200 && fallback.headers.get("content-type") === "image/png" && fallbackBody.equals(Buffer.from(plain.bytes)),
+    "no tile stored → falls back to the master (200, image/webp, exact bytes)",
+    fallback.status === 200 && fallback.headers.get("content-type") === MASTER_CONTENT_TYPE && fallbackBody.equals(Buffer.from(plain.bytes)),
     `status ${fallback.status} type ${fallback.headers.get("content-type") ?? "-"}`
   );
 
@@ -704,8 +704,8 @@ async function testServing(
   const viewFallback = await owner.fetch(imageViewPath(plain.hash));
   const viewFallbackBody = Buffer.from(await viewFallback.arrayBuffer());
   check(
-    "no view stored → falls back to the PNG (200, image/png, exact bytes)",
-    viewFallback.status === 200 && viewFallback.headers.get("content-type") === "image/png" && viewFallbackBody.equals(Buffer.from(plain.bytes)),
+    "no view stored → falls back to the master (200, image/webp, exact bytes)",
+    viewFallback.status === 200 && viewFallback.headers.get("content-type") === MASTER_CONTENT_TYPE && viewFallbackBody.equals(Buffer.from(plain.bytes)),
     `status ${viewFallback.status} type ${viewFallback.headers.get("content-type") ?? "-"}`
   );
   // Both flags: the tile wins (no caller sends both; the rule is stated so it
@@ -1656,6 +1656,15 @@ async function testStudioRoutes(
   const avatarBlobExists = async (hash: string) => (await blobSize(avatarKey(hash))) !== null;
 
   const source = await seedImage(ownerId, png(72));
+  // Make the source look like a master RE-ENCODED IN PLACE (the 2026-10-27
+  // PNG→WebP conversion): the row's hash stays sha256(original PNG) while the
+  // object under that key now holds different (WebP) bytes. Every §10.3
+  // assertion below must hold on the ROW's hash — a crossover that re-hashed
+  // the bytes it copied would key the avatar under a hash no provenance row
+  // owns, and the publish gate would refuse the character.
+  const convertedBytes = Buffer.from(await encodeMaster(png(72)));
+  check("…precondition: the converted bytes hash differently from the row", sha256(convertedBytes) !== source.hash);
+  await putBlob(source.hash, convertedBytes);
   const beforeCard = await cardIdOf(avatarLineage);
 
   const foreignApply = await other.fetch(`/api/images/${source.ref}/avatar`, json({ characterRef: avatarLineageRef }));
@@ -1679,6 +1688,18 @@ async function testStudioRoutes(
     "§10.3 CROSSOVER: the bytes were COPIED into the avatar store (avatarKey)",
     await avatarBlobExists(source.hash)
   );
+  // (No "nothing under sha256(convertedBytes)" check: the store is
+  // content-addressed and every 1×1 fixture encodes to the same WebP, so an
+  // earlier upload test legitimately owns that key. The card's avatar_hash
+  // below is the assertion that matters.)
+  check(
+    "…and the copy IS the stored (converted) bytes, verbatim",
+    Buffer.from((await getBlob(avatarKey(source.hash))) ?? new Uint8Array()).equals(convertedBytes)
+  );
+  const cardAvatarHash =
+    (await pgPool.query<{ avatar_hash: string | null }>(`SELECT avatar_hash FROM character_card WHERE card_id = $1`, [afterCard]))
+      .rows[0]?.avatar_hash ?? null;
+  check("…the new card's avatar_hash is the generation's hash (what avatarIsGenerated looks up)", cardAvatarHash === source.hash, `${cardAvatarHash}`);
 
   // Idempotence: re-applying the CURRENT avatar is a no-op (changed:false), and
   // must not mint another card snapshot (the double-click / stale-UI case).
@@ -1809,10 +1830,10 @@ async function testAvatarSizes(
   const d400 = await owner.fetch(avatarSized(characterAvatarUrl(cardId), 400));
   check("avatarSized(path, 400) → 200 image/webp as well", d400.status === 200 && d400.headers.get("content-type") === "image/webp", headersOf(d400));
   const master = await owner.fetch(characterAvatarUrl(cardId));
-  check("no ?s= → the PNG master, immutable", master.status === 200 && master.headers.get("content-type") === "image/png" && master.headers.get("cache-control") === IMMUTABLE, headersOf(master));
+  check("no ?s= → the master, immutable", master.status === 200 && master.headers.get("content-type") === AVATAR_CONTENT_TYPE && master.headers.get("cache-control") === IMMUTABLE, headersOf(master));
   for (const bad of ["999", "abc", ""]) {
     const r = await owner.fetch(withParam(characterAvatarUrl(cardId), "s", bad));
-    check(`?s=${bad || "<blank>"} → the master, 200 image/png (never an error)`, r.status === 200 && r.headers.get("content-type") === "image/png" && r.headers.get("cache-control") === IMMUTABLE, headersOf(r));
+    check(`?s=${bad || "<blank>"} → the master, 200 image/webp (never an error)`, r.status === 200 && r.headers.get("content-type") === AVATAR_CONTENT_TYPE && r.headers.get("cache-control") === IMMUTABLE, headersOf(r));
   }
   const anon = await client().fetch(characterAvatarUrl(cardId, 160));
   check("🔒 logged-out ?s=160 → 401 (the size changes the object, never the gate)", anon.status === 401, headersOf(anon));
@@ -1827,7 +1848,7 @@ async function testAvatarSizes(
   try {
     const fb = await owner.fetch(characterAvatarUrl(legacyCard, 160));
     const fbBytes = Buffer.from(await fb.arrayBuffer());
-    check("derivative missing: ?s=160 → 200 image/png, the exact master bytes", fb.status === 200 && fb.headers.get("content-type") === "image/png" && fbBytes.equals(legacyBytes), headersOf(fb));
+    check("derivative missing: ?s=160 → 200 image/webp, the exact master bytes", fb.status === 200 && fb.headers.get("content-type") === AVATAR_CONTENT_TYPE && fbBytes.equals(legacyBytes), headersOf(fb));
     check("…cached BOUNDED (private, max-age=3600) and NOT immutable, so the backfill can reach this browser (pitfall 1)",
       fb.headers.get("cache-control") === "private, max-age=3600" && variesOnCookie(fb), headersOf(fb));
     const fbMaster = await owner.fetch(characterAvatarUrl(legacyCard));
@@ -1856,10 +1877,10 @@ async function testAvatarSizes(
     check("public-avatars ?s=400 logged-out → 200 image/webp, public day TTL",
       pub400.status === 200 && pub400.headers.get("content-type") === "image/webp" && pub400.headers.get("cache-control") === "public, max-age=86400", headersOf(pub400));
     const pubMaster = await client().fetch(publicAvatarApi(cardId));
-    check("public-avatars (no size) logged-out → 200 image/png, same TTL",
-      pubMaster.status === 200 && pubMaster.headers.get("content-type") === "image/png" && pubMaster.headers.get("cache-control") === "public, max-age=86400", headersOf(pubMaster));
+    check("public-avatars (no size) logged-out → 200 image/webp, same TTL",
+      pubMaster.status === 200 && pubMaster.headers.get("content-type") === AVATAR_CONTENT_TYPE && pubMaster.headers.get("cache-control") === "public, max-age=86400", headersOf(pubMaster));
     const pubBad = await client().fetch(publicAvatarApi(cardId, 160).replace("160", "999"));
-    check("public-avatars ?s=999 → the master, image/png", pubBad.status === 200 && pubBad.headers.get("content-type") === "image/png", headersOf(pubBad));
+    check("public-avatars ?s=999 → the master, image/webp", pubBad.status === 200 && pubBad.headers.get("content-type") === AVATAR_CONTENT_TYPE, headersOf(pubBad));
   } finally {
     await pgPool.query(`DELETE FROM character_card WHERE card_id = $1`, [legacyCard]).catch(() => {});
     await deleteBlob(avatarKey(legacyHash, 160)).catch(() => {});

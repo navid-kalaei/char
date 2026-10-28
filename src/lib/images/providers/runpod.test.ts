@@ -92,13 +92,15 @@ describe("runpodRender request shape", () => {
 
   it("img2img uploads the reference by name and points LoadImage at it", async () => {
     const spy = stubFetch(res(JSON.stringify({ id: "job1" })), completed());
-    await runpodRender("k", ANIMA, { ...REQ, init: { imageBase64: "AAAA", strength: 0.65 } }, DEADLINE());
+    await runpodRender("k", ANIMA, { ...REQ, init: { imageBase64: "AAAA", mime: "image/webp", strength: 0.65 } }, DEADLINE());
     const input = bodyOf(callsOf(spy)[0] as Call).input as {
       workflow: Record<string, { class_type: string; inputs: Record<string, unknown> }>;
       images: { name: string; image: string }[];
     };
-    expect(input.images).toEqual([{ name: "ref.png", image: "AAAA" }]);
-    expect(input.workflow.init_image?.inputs.image).toBe("ref.png");
+    // The upload name's extension follows the reference bytes' real type (a
+    // stored master is WebP) — the worker's allowlist and LoadImage both see it.
+    expect(input.images).toEqual([{ name: "ref.webp", image: "AAAA" }]);
+    expect(input.workflow.init_image?.inputs.image).toBe("ref.webp");
     expect(input.workflow.sampler?.inputs.denoise).toBe(0.65);
     expect(input.workflow.loader?.class_type).toBe("UNETLoader");
     expect(input.workflow.clip_loader?.inputs.type).toBe("stable_diffusion");
