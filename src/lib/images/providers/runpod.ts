@@ -36,7 +36,12 @@ const RUNPOD_BASE = "https://api.runpod.ai/v2";
 const POLL_INTERVAL_MS = 2_000;
 /** The name the img2img reference is uploaded under in the worker's input dir —
  *  what the graph's LoadImage node reads. */
-const REF_IMAGE_NAME = "ref.png";
+/** The reference image's file name inside the worker's ComfyUI input dir.
+ *  ComfyUI's LoadImage decodes by content (PIL), but the extension still has to
+ *  be truthful for the worker's upload allowlist — a stored master is WebP. */
+function refImageName(mime: string): string {
+  return `ref.${mime === "image/webp" ? "webp" : mime === "image/jpeg" ? "jpg" : "png"}`;
+}
 // ComfyUI has no "provider-random" seed; -1 on the request becomes one here —
 // drawn against the SHARED `SEED_MAX` (contract.ts), never this arm's own
 // int32 ceiling, so a seed minted on a Runpod render stays replayable on every
@@ -180,7 +185,7 @@ export async function runpodRender(
     seed: r.seed === -1 ? randomInt(0, SEED_MAX) : r.seed,
     width: r.width,
     height: r.height,
-    ...(r.init ? { init: { imageName: REF_IMAGE_NAME, denoise: r.init.strength } } : {}),
+    ...(r.init ? { init: { imageName: refImageName(r.init.mime), denoise: r.init.strength } } : {}),
     filenamePrefix: "char",
   });
   const runRes = await fetch(`${RUNPOD_BASE}/${backend.endpointId}/run`, {
@@ -189,7 +194,7 @@ export async function runpodRender(
     body: JSON.stringify({
       input: {
         workflow,
-        ...(r.init ? { images: [{ name: REF_IMAGE_NAME, image: r.init.imageBase64 }] } : {}),
+        ...(r.init ? { images: [{ name: refImageName(r.init.mime), image: r.init.imageBase64 }] } : {}),
       },
       // The job's own cap: a crashed replica's orphan still dies on time. A
       // DURABLE job is capped by how long the sweeper will keep collecting it,

@@ -29,24 +29,14 @@ import sharp from "@/lib/images/sharp";
 import { screenUploadForCsam } from "@/lib/images/csam-screen";
 import type { UploadContext } from "@/lib/images/upload-context";
 import { ownsGeneratedHash } from "@/lib/images/provenance";
+import { imageMimeOf } from "@/lib/images/mime";
+import { MASTER_QUALITY } from "@/lib/images/derivatives";
 
 // Magic-byte allowlist: PNG / JPEG / WebP (the set the avatar forms accept).
 // Kept in FRONT of sharp on purpose — sharp would also decode GIF/TIFF/AVIF/SVG,
 // and an SVG upload must never reach it.
 export function looksLikeImage(b: Uint8Array): boolean {
-  if (
-    b.length >= 8 &&
-    b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 // PNG \x89PNG
-  )
-    return true;
-  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return true; // JPEG
-  if (
-    b.length >= 12 &&
-    b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && // RIFF
-    b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50 // WEBP
-  )
-    return true;
-  return false;
+  return imageMimeOf(b) !== null;
 }
 
 /** Decoded pixel cap — rejects decompression bombs before sharp allocates. */
@@ -66,7 +56,8 @@ export class ImageDecodeError extends Error {
 
 /**
  * Decode + re-encode so no original bytes survive: single frame, EXIF
- * orientation applied THEN all metadata dropped, longest edge capped, PNG out.
+ * orientation applied THEN all metadata dropped, longest edge capped, WebP out
+ * (the store's master format — `MASTER_QUALITY`, derivatives.ts).
  * Pure (no DB) — the unit-testable half.
  */
 export async function reencodeImage(bytes: Uint8Array): Promise<Buffer> {
@@ -85,7 +76,7 @@ export async function reencodeImage(bytes: Uint8Array): Promise<Buffer> {
         fit: "inside",
         withoutEnlargement: true,
       })
-      .png({ compressionLevel: 9 })
+      .webp({ quality: MASTER_QUALITY })
       .toBuffer();
   } catch (err) {
     const msg = err instanceof Error ? err.message : "";

@@ -31,7 +31,16 @@ import type { AvatarSize } from "@/lib/images/avatar-sizes";
  * The two stores' guarantees stay independent because nothing in
  * lib/images deletes an avatar key: the one byte deleter,
  * `deleteBlobIfUnreferenced` (store.ts), removes exactly `imageObjectKeys(hash)`
- * — the PNG, its tile and its view.
+ * — the master, its tile and its view.
+ *
+ * A KEY IS NEVER RECOMPUTED FROM STORED BYTES. The key is sha256 of the bytes
+ * DELIVERED: the stored WebP master for anything written since 2026-10-27,
+ * the original PNG for the objects re-encoded in place that day
+ * (`scripts/image-masters-to-webp.ts`). A reader that needs the hash takes
+ * it from the row (`generated_image.hash`, `character_card.avatar_hash`),
+ * and the avatar crossover copies under the image's hash (`putAvatar(bytes,
+ * key)`); `card_id` derives from `avatar_hash`, which is why a re-key was
+ * never an option.
  */
 
 // CHAR_BLOB_DIR re-roots the dev fallback — the visual-regression server
@@ -79,14 +88,14 @@ function clientFor(cfg: R2Config): S3Client {
   return client;
 }
 
-/** The derived objects this store knows sit beside a hash's PNG as a SUFFIX,
+/** The derived objects this store knows sit beside a hash's master as a SUFFIX,
  *  not a prefix, so the dev fallback's flat `data/blobs/` dir and an R2 listing
  *  keep an image's objects adjacent.
  *  - tile: the ~40 KB 400 px WebP (`lib/images/derivatives.ts` writes it,
- *    `/img/[hash]?tile=1` reads it); shares the PNG's lifecycle.
+ *    `/img/[hash]?tile=1` reads it); shares the master's lifecycle.
  *  - view: the 1200 px-long-edge WebP for open views — 55–109 KB measured
  *    for a 1248×1824 master, ≈ 1–2 % of its PNG (same module writes it,
- *    `/img/[hash]?view=1` reads it); shares the PNG's lifecycle.
+ *    `/img/[hash]?view=1` reads it); shares the master's lifecycle.
  *  - avatar: a character avatar's master copy, keyed by its SOURCE hash
  *    (= `character_card.avatar_hash`); never deleted by lib/images. */
 const TILE_SUFFIX = ".tile";
@@ -110,8 +119,15 @@ export function imageObjectKeys(hash: string): string[] {
   return [hash, tileKey(hash), viewKey(hash)];
 }
 
+/** What a MASTER object is: a full-size WebP (`encodeMaster`, derivatives.ts)
+ *  for every generated image and avatar — since 2026-10-27, when the local
+ *  PNG store was re-encoded in place (no R2 master existed yet). The streamed
+ *  routes state this type for a master; code holding the bytes sniffs them
+ *  (`imageMimeOf`, mime.ts) because persona bytea avatars may still be PNG. */
+export const MASTER_CONTENT_TYPE = "image/webp";
+
 export const AVATAR_SUFFIX = ".avatar";
-export const AVATAR_CONTENT_TYPE = "image/png";
+export const AVATAR_CONTENT_TYPE = MASTER_CONTENT_TYPE;
 
 /** The avatar derivative widths + the `?s=` parser live in the PURE
  *  `avatar-sizes.ts` (a client surface imports the width it displays from
@@ -159,7 +175,7 @@ function requireLocalAllowed(): void {
 }
 
 /** Store bytes under their hash. Idempotent — same hash, same bytes. */
-export async function putBlob(hash: string, bytes: Uint8Array, contentType = "image/png"): Promise<void> {
+export async function putBlob(hash: string, bytes: Uint8Array, contentType: string = MASTER_CONTENT_TYPE): Promise<void> {
   assertHash(hash);
   const cfg = r2Config();
   if (!cfg) {

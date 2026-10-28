@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth/current-user";
 import { isMinor } from "@/lib/auth/demographics";
-import { getBlobStream, TILE_CONTENT_TYPE, tileKey, VIEW_CONTENT_TYPE, viewKey } from "@/lib/images/blobs";
+import { getBlobStream, MASTER_CONTENT_TYPE, TILE_CONTENT_TYPE, tileKey, VIEW_CONTENT_TYPE, viewKey } from "@/lib/images/blobs";
 import { IMAGE_TILE_PARAM, IMAGE_VIEW_PARAM } from "@/lib/images/urls";
 import { findOwnedImage } from "@/lib/images/provenance";
 import { isPublicProfileAvatar } from "@/lib/community/profiles";
@@ -88,11 +88,11 @@ async function serve(hash: string, imageId: string | null, visibility: "private"
 
   return new NextResponse(blob.stream, {
     headers: {
-      // Always an image type WE name, following the object actually served (WebP
-      // for a tile or view, PNG for the master — a fallback is labelled PNG) —
-      // force it and forbid sniffing, so bytes that somehow weren't an image
-      // could still never execute in the browser.
-      "Content-Type": derived ? (variant === "tile" ? TILE_CONTENT_TYPE : VIEW_CONTENT_TYPE) : "image/png",
+      // Always an image type WE name, following the object actually served
+      // (the tile, the view, or the master — all WebP since the 2026-10-27
+      // in-place conversion) — force it and forbid sniffing, so bytes that
+      // somehow weren't an image could still never execute in the browser.
+      "Content-Type": derived ? (variant === "tile" ? TILE_CONTENT_TYPE : VIEW_CONTENT_TYPE) : MASTER_CONTENT_TYPE,
       "X-Content-Type-Options": "nosniff",
       "Content-Disposition": "inline",
       // A streamed body loses the automatic length; announce it when the store

@@ -43,10 +43,11 @@ describe("readValidatedImage re-encodes every upload", () => {
     expect(out.bytes.includes(payload)).toBe(false);
     expect(out.bytes.equals(upload)).toBe(false);
     const meta = await sharp(out.bytes).metadata();
-    expect([meta.format, meta.width, meta.height]).toEqual(["png", 6, 4]);
+    // The re-encode writes the store's master format (WebP, MASTER_QUALITY).
+    expect([meta.format, meta.width, meta.height]).toEqual(["webp", 6, 4]);
   });
 
-  it("JPEG with EXIF: orientation applied, metadata dropped, PNG out", async () => {
+  it("JPEG with EXIF: orientation applied, metadata dropped, WebP out", async () => {
     const upload = await sharp({ create: { width: 8, height: 4, channels: 3, background: "#c04080" } })
       .jpeg()
       .withMetadata({ orientation: 6 }) // 90° — a 8×4 reads back as 4×8 once applied
@@ -56,12 +57,12 @@ describe("readValidatedImage re-encodes every upload", () => {
     expect(out.ok).toBe(true);
     if (!out.ok) return;
     const meta = await sharp(out.bytes).metadata();
-    expect([meta.format, meta.width, meta.height]).toEqual(["png", 4, 8]);
+    expect([meta.format, meta.width, meta.height]).toEqual(["webp", 4, 8]);
     expect(meta.exif).toBeUndefined();
     expect(meta.orientation).toBeUndefined();
   });
 
-  it("WebP in → PNG out; oversized edge is capped", async () => {
+  it("WebP in → a fresh WebP out (re-encoded, not passed through); oversized edge is capped", async () => {
     const upload = await sharp({ create: { width: MAX_OUTPUT_EDGE + 100, height: 10, channels: 3, background: "#000" } })
       .webp()
       .toBuffer();
@@ -69,7 +70,8 @@ describe("readValidatedImage re-encodes every upload", () => {
     expect(out.ok).toBe(true);
     if (!out.ok) return;
     const meta = await sharp(out.bytes).metadata();
-    expect(meta.format).toBe("png");
+    expect(meta.format).toBe("webp");
+    expect(out.bytes.equals(upload)).toBe(false);
     expect(meta.width).toBe(MAX_OUTPUT_EDGE);
   });
 

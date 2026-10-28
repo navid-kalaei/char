@@ -5,10 +5,10 @@ import { readJsonBody } from "@/lib/validation";
 import { llmTaskSchema } from "@/lib/prompts/tasks";
 import { declaredVariables, incompatiblePlaceholders } from "@/lib/prompts/admin-prompts";
 import { runPlaygroundTest } from "@/lib/prompts/playground";
-import { looksLikeImage } from "@/lib/image-validation";
 import { db } from "@/db/index";
 import { generatedImage } from "@/db/schema";
-import { getBlob } from "@/lib/images/blobs";
+import { getBlob, MASTER_CONTENT_TYPE } from "@/lib/images/blobs";
+import { imageMimeOf, type ImageMime } from "@/lib/images/mime";
 import { eq } from "drizzle-orm";
 
 export const runtime = "nodejs";
@@ -41,15 +41,9 @@ const TestSchema = z.object({
     .optional(),
 });
 
-function mediaTypeOf(bytes: Uint8Array): `image/${string}` {
-  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8) return "image/jpeg";
-  if (bytes.length >= 12 && bytes[8] === 0x57 && bytes[9] === 0x45) return "image/webp";
-  return "image/png";
-}
-
 async function resolveTestImage(
   image: z.infer<typeof TestSchema>["image"],
-): Promise<{ bytes: Uint8Array; mediaType: `image/${string}` } | { error: string } | null> {
+): Promise<{ bytes: Uint8Array; mediaType: ImageMime } | { error: string } | null> {
   if (!image) return null;
   if (image.ref) {
     const [row] = await db
@@ -60,7 +54,8 @@ async function resolveTestImage(
     if (!row) return { error: "Unknown image ref." };
     const bytes = await getBlob(row.hash);
     if (!bytes) return { error: "Image bytes are no longer stored." };
-    return { bytes, mediaType: "image/png" };
+    // A stored master is WebP; label what the bytes are, never a fixed type.
+    return { bytes, mediaType: imageMimeOf(bytes) ?? MASTER_CONTENT_TYPE };
   }
   if (image.base64) {
     let bytes: Buffer;
@@ -71,8 +66,9 @@ async function resolveTestImage(
     }
     if (bytes.length === 0 || bytes.length > MAX_TEST_IMAGE_BYTES)
       return { error: `Image upload must be 1 byte – ${MAX_TEST_IMAGE_BYTES / 1024 / 1024} MB.` };
-    if (!looksLikeImage(bytes)) return { error: "Upload must be a PNG, JPEG, or WebP image." };
-    return { bytes, mediaType: mediaTypeOf(bytes) };
+    const mediaType = imageMimeOf(bytes);
+    if (!mediaType) return { error: "Upload must be a PNG, JPEG, or WebP image." };
+    return { bytes, mediaType };
   }
   return null;
 }

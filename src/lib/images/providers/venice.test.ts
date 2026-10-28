@@ -113,7 +113,7 @@ describe("veniceRender", () => {
 
   it("rejects an img2img request outright — the catalog refine keeps Venice off that path", async () => {
     const spy = stubFetch(JSON.stringify({ images: [b64] }));
-    await expect(veniceRender("k", BACKEND, { ...REQ, init: { imageBase64: b64, strength: 0.65 } }, DEADLINE())).rejects.toThrow(/no img2img/);
+    await expect(veniceRender("k", BACKEND, { ...REQ, init: { imageBase64: b64, mime: "image/webp", strength: 0.65 } }, DEADLINE())).rejects.toThrow(/no img2img/);
     expect(spy).not.toHaveBeenCalled();
   });
 

@@ -109,6 +109,8 @@
     "ops:cast-sweep": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/creator-cast-sweep.ts",
     "avatars:backfill": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/avatars-backfill.ts",
     "images:derivatives:backfill": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/image-derivatives-backfill.ts",
+    "images:masters:webp": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/image-masters-to-webp.ts",
+    "test:image-masters-webp": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/image-masters-to-webp-tests.ts",
     "deploy": "bash scripts/deploy.sh",
     "langfuse:up": "docker compose -p char-langfuse --env-file .env.langfuse.local -f docker-compose.langfuse.yml up -d",
     "langfuse:down": "docker compose -p char-langfuse -f docker-compose.langfuse.yml down",

@@ -546,12 +546,18 @@ export async function applyImageAsAvatar(
   // Re-save the CURRENT card content with the new avatar. `character.cardId` is
   // the snapshot we just read, so it is also the correct CAS base — a racing edit
   // in another tab loses here rather than clobbering.
+  // The copy is stored under the IMAGE's hash, never sha256(bytes): an object
+  // re-encoded in place keeps its original key, and the publish gate
+  // (`avatarIsGenerated`) asks whether the card's avatar_hash is one of this
+  // user's generated hashes — so the key must be the generation's, not a
+  // recomputation that would silently differ for a converted master.
   const saved = await updateCharacterCard(
     userId,
     target.characterLineageId,
     characterToCardInput(character),
     bytes,
     character.cardId,
+    image.hash,
   );
   // The picked image is now the character's canonical reference: studio turns
   // img2img from it by default (studio/turns.ts). No-op without a cast member.

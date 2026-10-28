@@ -12,19 +12,17 @@ import { MAX_MESSAGE_CHARS } from "@/lib/text-limits";
  * ST regex-scripts, or multi-megabyte junk. Nothing from the uploaded bytes is
  * allowed to survive into storage:
  *
- *   1. The image is fully DECODED and RE-ENCODED with sharp. The output PNG is
- *      written by us from raw pixels — original chunks, trailing data, ICC
+ *   1. The image is fully DECODED and RE-ENCODED with sharp into the store's
+ *      WebP master (`reencodeImage`) — original chunks, trailing data, ICC
  *      profiles, EXIF and any appended payloads are all discarded.
  *   2. The card metadata is extracted from the `chara`/`ccv3` tEXt chunk,
  *      parsed under size caps, and rebuilt field-by-field against a strict
  *      Character Card V2 allowlist. Unknown keys (including ST extension
  *      scripts) are dropped, strings are length-capped and stripped of control
  *      characters, numbers are clamped.
- *   3. A single fresh tEXt chunk containing the rebuilt card is embedded into
- *      the re-encoded PNG.
  *
- * The result is byte-equivalent to a card our own create flow could have
- * produced, regardless of what was uploaded.
+ * Nothing is embedded back into the picture: the card is stored as a row, and
+ * the avatar is just pixels (the same shape our own create flow produces).
  */
 
 export class CardSanitizeError extends Error {
@@ -449,41 +447,6 @@ function readPngChunks(bytes: Uint8Array): PngChunk[] {
   return chunks;
 }
 
-const CRC_TABLE = (() => {
-  const table = new Uint32Array(256);
-  for (let n = 0; n < 256; n++) {
-    let c = n;
-    for (let k = 0; k < 8; k++) {
-      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    }
-    table[n] = c >>> 0;
-  }
-  return table;
-})();
-
-function crc32(...parts: Uint8Array[]): number {
-  let crc = 0xffffffff;
-  for (const part of parts) {
-    for (let i = 0; i < part.length; i++) {
-      // i < part.length, and the mask keeps the CRC_TABLE index in 0..255
-      const byte = part[i] ?? 0;
-      crc = (CRC_TABLE[(crc ^ byte) & 0xff] ?? 0) ^ (crc >>> 8);
-    }
-  }
-  return (crc ^ 0xffffffff) >>> 0;
-}
-
-function encodeChunk(type: string, data: Uint8Array): Uint8Array {
-  const typeBytes = new TextEncoder().encode(type);
-  const out = new Uint8Array(12 + data.length);
-  const view = new DataView(out.buffer);
-  view.setUint32(0, data.length);
-  out.set(typeBytes, 4);
-  out.set(data, 8);
-  view.setUint32(8 + data.length, crc32(typeBytes, data));
-  return out;
-}
-
 /** Extract the card JSON from a PNG's `chara`/`ccv3` tEXt chunks. */
 function extractCardFromPng(bytes: Uint8Array): unknown {
   const chunks = readPngChunks(bytes);
@@ -538,24 +501,6 @@ async function reencodeCardImage(bytes: Uint8Array): Promise<Buffer> {
   }
 }
 
-function embedCardChunk(pngBytes: Uint8Array, card: SanitizedCardObject): Buffer {
-  const chunks = readPngChunks(pngBytes);
-  const base64 = Buffer.from(JSON.stringify(card), "utf8").toString("base64");
-  const keyword = Buffer.from("chara", "latin1");
-  const textData = new Uint8Array(keyword.length + 1 + base64.length);
-  textData.set(keyword, 0);
-  textData[keyword.length] = 0;
-  textData.set(Buffer.from(base64, "latin1"), keyword.length + 1);
-  const textChunk = encodeChunk("tEXt", textData);
-
-  const parts: Uint8Array[] = [new Uint8Array(PNG_SIGNATURE)];
-  for (const chunk of chunks) {
-    if (chunk.type === "IEND") parts.push(textChunk);
-    parts.push(encodeChunk(chunk.type, chunk.data));
-  }
-  return Buffer.concat(parts);
-}
-
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
@@ -598,14 +543,17 @@ function moderationTextFromCard(card: SanitizedCardObject): string {
 }
 
 /**
- * Sanitize an uploaded PNG character card. Returns a freshly-encoded PNG
- * containing only re-encoded pixels and one rebuilt `chara` tEXt chunk.
+ * Sanitize an uploaded PNG character card. Returns the rebuilt card object
+ * plus the picture re-encoded as a store master (WebP, no chunks): the card
+ * lives in `character_card.card`, so nothing is embedded in the served avatar
+ * — the `chara` chunk an imported avatar used to carry was an accidental
+ * card-export path (paid-characters.md §A1). Export, when built, re-embeds a
+ * PNG `tEXt` chunk at export time (image-storage-format §4).
  */
 export async function sanitizeCardPng(input: Uint8Array): Promise<SanitizedCard> {
   const rawCard = extractCardFromPng(input);
   const card = sanitizeCardObject(rawCard);
-  const cleanImage = await reencodeImage(input);
-  const bytes = embedCardChunk(cleanImage, card);
+  const bytes = await reencodeCardImage(input);
   return { bytes, card, name: card.name, moderationText: moderationTextFromCard(card) };
 }
 

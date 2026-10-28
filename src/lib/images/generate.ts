@@ -53,7 +53,8 @@ import {
 import type { ImageRenderTaskOrigin } from "@/db/schema/images";
 import { acquireImageSlot, BUSY_RETRY_AFTER_SEC } from "@/lib/images/concurrency";
 import { reportError } from "@/lib/report-error";
-import { getBlob } from "@/lib/images/blobs";
+import { getBlob, MASTER_CONTENT_TYPE } from "@/lib/images/blobs";
+import { imageMimeOf } from "@/lib/images/mime";
 import { findUserImageById } from "@/lib/images/library";
 import { generatedImageParamsSchema } from "@/lib/images/store";
 import { getCharacterById } from "@/lib/characters/characters";
@@ -481,13 +482,17 @@ export async function generateImage(
         ? reference.dims
         : renderDims(model.backend.params, reference?.dims ? orientationOf(reference.dims) : input.orientation);
     const apiKey = await imageCredentialKey(model);
-    let init: { imageBase64: string; strength: number } | undefined;
+    let init: ImageRenderRequest["init"];
     if (reference?.init) {
       const refBytes = await getBlob(reference.hash);
       if (!refBytes) throw new Error(`reference blob missing: ${reference.hash}`);
       // The strength rides ON the request, so the number the provider sends is
       // the number the provenance row below records — one value, not two.
-      init = { imageBase64: Buffer.from(refBytes).toString("base64"), strength: IMG2IMG_STRENGTH };
+      init = {
+        imageBase64: Buffer.from(refBytes).toString("base64"),
+        mime: imageMimeOf(refBytes) ?? MASTER_CONTENT_TYPE,
+        strength: IMG2IMG_STRENGTH,
+      };
     }
     const request: ImageRenderRequest = {
       checkpoint: model.backend.checkpoint,

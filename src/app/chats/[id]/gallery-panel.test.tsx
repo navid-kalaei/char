@@ -132,7 +132,7 @@ describe("gallery generation doors (audit I1/I2)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Image actions" }));
     const download = screen.getByRole("link", { name: /download/i });
     expect(download).toHaveAttribute("href", image.url);
-    expect(download).toHaveAttribute("download", "mirelle-aaaaaaaa.png");
+    expect(download).toHaveAttribute("download", "mirelle-aaaaaaaa.webp");
   });
 
   it("card art has no view tier — its lightbox falls back to the card art itself", () => {

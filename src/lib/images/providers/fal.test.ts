@@ -68,10 +68,12 @@ describe("falRender", () => {
 
   it("img2img: routes to /image-to-image with a data-URI init and the strength", async () => {
     const spy = stubFetch(result(), image());
-    await falRender("k", BACKEND, { ...REQ, init: { imageBase64: "QUJD", strength: 0.65 } }, DEADLINE());
+    await falRender("k", BACKEND, { ...REQ, init: { imageBase64: "QUJD", mime: "image/webp", strength: 0.65 } }, DEADLINE());
     const [run] = calls(spy);
     expect(run?.[0]).toBe("https://fal.run/fal-ai/lora/image-to-image");
-    expect(bodyOf(run)).toMatchObject({ image_url: "data:image/png;base64,QUJD", strength: 0.65 });
+    // The data URI carries the type the reference bytes REALLY are (a stored
+    // master is WebP) — never a hardcoded PNG label.
+    expect(bodyOf(run)).toMatchObject({ image_url: "data:image/webp;base64,QUJD", strength: 0.65 });
   });
 
   it("a non-2xx is a RenderHttpError carrying the status", async () => {

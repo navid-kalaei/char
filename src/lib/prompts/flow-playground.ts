@@ -32,6 +32,8 @@ import {
 import { tierStyleLines, type StudioTier } from "@/lib/studio/models";
 import { resolveImageModel, imageCredentialKey, type ImageModel } from "@/lib/images/image-catalog";
 import { renderImage, GENERATION_TIMEOUT_MS } from "@/lib/images/render";
+import { MASTER_CONTENT_TYPE } from "@/lib/images/blobs";
+import { imageMimeOf } from "@/lib/images/mime";
 import { renderDims } from "@/lib/images/generate";
 import { acquireImageSlot } from "@/lib/images/concurrency";
 import { recordInternalTaskUsage } from "@/lib/billing/usage-log";
@@ -480,13 +482,16 @@ async function runImageArm(
     costUsd: rendered.costMicro > 0 ? rendered.costMicro / MICRO_PER_USD : null,
   });
 
+  // The provider's bytes as they are (a raw render here, not a stored master),
+  // labelled by sniff — never a fixed PNG.
+  const renderedMime = imageMimeOf(rendered.bytes) ?? MASTER_CONTENT_TYPE;
   const screen = await runStage(
     ctx,
     "image_screen",
     { prompt: derive.output, hint_tag: imageModel.hintTag },
-    { bytes: rendered.bytes, mediaType: "image/png" },
+    { bytes: rendered.bytes, mediaType: renderedMime },
   );
-  screen.imageDataUrl = `data:image/png;base64,${Buffer.from(rendered.bytes).toString("base64")}`;
+  screen.imageDataUrl = `data:${renderedMime};base64,${Buffer.from(rendered.bytes).toString("base64")}`;
   screen.costMicro = (screen.costMicro ?? 0) + rendered.costMicro;
   await ctx.flush();
 }

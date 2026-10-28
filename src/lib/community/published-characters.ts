@@ -52,6 +52,8 @@ import { originIdeaForLineage, unbornSheetRefs } from "@/lib/characters/creator-
 import { PUBLIC_LIBRARY_TAG } from "@/lib/characters/public-library-tag";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { ownedGeneratedHashes, ownsGeneratedHash } from "@/lib/images/provenance";
+import { MASTER_CONTENT_TYPE } from "@/lib/images/blobs";
+import { imageMimeOf } from "@/lib/images/mime";
 import { screenPublishText } from "@/lib/community/publish-screen";
 import { remixSourceForLineage, remixSourcesForLineages, type RemixSource } from "@/lib/community/remix";
 import type { DistinctnessHit } from "@/lib/community/validators";
@@ -349,7 +351,7 @@ export async function publishCharacter(
       kind: "character",
       userId,
       content: screenableCardText(character, origin?.text),
-      image: avatarBytes ? { bytes: avatarBytes, mediaType: "image/png" } : undefined,
+      image: avatarBytes ? { bytes: avatarBytes, mediaType: imageMimeOf(avatarBytes) ?? MASTER_CONTENT_TYPE } : undefined,
     });
   } catch {
     return {

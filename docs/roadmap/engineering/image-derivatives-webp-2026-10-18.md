@@ -193,9 +193,17 @@ one of these two fields (fragility rule 11: ONE declaration for a wire shape).
 
 ## 2. Decisions already made (do not reopen)
 
-1. **The PNG master stays, untouched, for every image and avatar.** Its hash
-   is the provenance anchor (community §10.2) and the clean source for any
-   future re-derivation. Existing R2 masters are never re-encoded.
+1. ~~**The PNG master stays, untouched, for every image and avatar.**~~
+   **Superseded 2026-10-27:** the master is a full-size **WebP q95**
+   (`encodeMaster`, `MASTER_CONTENT_TYPE`), for new images AND, re-encoded in
+   place, for every existing one. This decision protected provenance hashes of
+   masters already in R2 — and when the format changed there were none (prod
+   had no image store; staging held 12 disposable objects; the only PNG store
+   was the dev machine's 40 GB). The provenance anchor survives unchanged
+   because the KEY never changed: it is sha256 of the bytes delivered, and no
+   reader recomputes it from stored bytes (community §3.3; the two that did,
+   `og.ts` and the crossover, now take the row's hash). Derivatives are still
+   never a source of identity.
 2. **Derivatives are pre-rendered at delivery, never on the serving path.**
    No per-request `sharp`, no Cloudflare Image Resizing. The serve routes
    only stream.

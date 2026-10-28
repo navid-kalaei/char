@@ -30,6 +30,6 @@ describe("LightboxMenu Download", () => {
     fireEvent.click(screen.getByRole("button", { name: /more options/i }));
     const download = screen.getByRole("menuitem", { name: /download/i });
     expect(download).toHaveAttribute("href", `/img/${HASH}`);
-    expect(download).toHaveAttribute("download", "kayla-brandt-cccccccc.png");
+    expect(download).toHaveAttribute("download", "kayla-brandt-cccccccc.webp");
   });
 });

@@ -91,7 +91,7 @@ describe("novitaRender response validation (B4)", () => {
   it("sends img2img with the strength carried ON the request, not a local constant", async () => {
     const spy = stubFetch(res(HTML));
     await expect(
-      novitaRender("k", { ...REQ, init: { imageBase64: "AAA", strength: 0.42 } }, DEADLINE()),
+      novitaRender("k", { ...REQ, init: { imageBase64: "AAA", mime: "image/webp", strength: 0.42 } }, DEADLINE()),
     ).rejects.toThrow(/Novita submit/);
     const [url, init] = spy.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toContain("/v3/async/img2img");

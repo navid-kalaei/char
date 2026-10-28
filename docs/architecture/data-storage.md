@@ -143,11 +143,12 @@ PostgreSQL (structured, transactional, queryable)
   ├─ char_catalog(id='global', data JSONB — catalog plaintext + credentials_enc)
   └─ ON DELETE CASCADE from user(id) everywhere
 
-Blob store (R2 in prod, `data/blobs/` in dev — `src/lib/images/blobs.ts`; every key is sha256(MASTER bytes) + a suffix)
-  ├─ generated image  <hash>            PNG master (identity; downloads, OG, the avatar crossover)
+Blob store (R2 in prod, `data/blobs/` in dev — `src/lib/images/blobs.ts`; every key is sha256 of the bytes DELIVERED + a suffix —
+            the stored WebP for anything since 2026-10-27, the original PNG for objects re-encoded in place that day; never recomputed from stored bytes)
+  ├─ generated image  <hash>            WebP q95 master (identity; downloads, OG, the avatar crossover) — `encodeMaster`, `MASTER_CONTENT_TYPE`
   │                   <hash>.tile       400 px WebP   — `/img/<hash>?tile=1`  (grids, strips)
   │                   <hash>.view       1200 px WebP  — `/img/<hash>?view=1`  (open views)   ← ONE lifecycle: `imageObjectKeys`
-  ├─ character avatar <hash>.avatar     PNG master, a COPY keyed by SOURCE hash (= character_card.avatar_hash; 2026-10)
+  ├─ character avatar <hash>.avatar     WebP master, a COPY keyed by SOURCE hash (= character_card.avatar_hash; 2026-10) — `putAvatar(bytes, key)`
   │                   <hash>.avatar160  WebP — `/api/avatars|public-avatars/<cardId>?s=160` (peek boxes)
   │                   <hash>.avatar400  WebP — `…?s=400` (card / tile boxes)
   │                   <hash>.avatar1200 WebP — `…?s=1200` (spotlight, /c/ hero, chat art headers) ← never deleted by lib/images

@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { readPublishedPersonaAvatar } from "@/lib/community/published-personas";
+import { MASTER_CONTENT_TYPE } from "@/lib/images/blobs";
+import { imageMimeOf } from "@/lib/images/mime";
 
 // Published-persona version avatars (community §3.4) — public like the sibling
 // character route: the bytes are a frozen copy on the version row, reachable
@@ -18,8 +20,9 @@ export async function GET(
   if (!bytes) return new NextResponse("not found", { status: 404 });
   return new NextResponse(new Uint8Array(bytes), {
     headers: {
-      // Always a PNG — force the type and forbid sniffing (see /api/avatars).
-      "Content-Type": "image/png",
+      // The type the frozen bytes really are (WebP master, or PNG for a row
+      // saved before 2026-10-27) — WE name it and forbid sniffing (see /api/avatars).
+      "Content-Type": imageMimeOf(bytes) ?? MASTER_CONTENT_TYPE,
       "X-Content-Type-Options": "nosniff",
       "Content-Disposition": "inline",
       // Version rows are immutable, but a moderation removal must be able to
