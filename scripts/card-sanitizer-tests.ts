@@ -534,22 +534,31 @@ console.log("\nPNG path");
   const out = await sanitizeCardPng(png);
   check("card is extracted from the chara tEXt chunk", out.name === "Pixel");
   check("moderationText carries the card prose", out.moderationText.includes("carried in a tEXt chunk"));
-  check("output is a PNG", Buffer.from(out.bytes.subarray(0, 8)).equals(PNG_SIGNATURE));
-  const types = chunkTypes(out.bytes);
-  check("output has exactly one tEXt chunk", types.filter((t) => t === "tEXt").length === 1);
-  check("output ends at IEND", types[types.length - 1] === "IEND");
+  // The picture comes back as a store master (WebP) with NO card inside it:
+  // the card is a row, and an avatar that carried the card was an accidental
+  // export path (paid-characters.md §A1).
+  const outMeta = await sharp(out.bytes).metadata();
+  check("output is a WebP master, same pixels", outMeta.format === "webp" && outMeta.width === 16 && outMeta.height === 16);
+  check("output is not a PNG (no chunk can ride in it)", !Buffer.from(out.bytes.subarray(0, 8)).equals(PNG_SIGNATURE));
   check(
     "the payload appended after IEND does not survive re-encoding",
     !Buffer.from(out.bytes).includes(trailing)
   );
-  const embedded = charaPayloads(out.bytes)[0] as Record<string, unknown>;
-  const embeddedData = embedded.data as Record<string, unknown>;
-  check("the embedded card is the REBUILT one (spec_version pinned)", embedded.spec_version === "2.0");
+  check("output carries no chara payload", !Buffer.from(out.bytes).includes(Buffer.from("chara", "latin1")));
+  const rebuilt = out.card as unknown as Record<string, unknown>;
+  const rebuiltData = rebuilt.data as Record<string, unknown>;
+  check("the returned card is the REBUILT one (spec_version pinned)", rebuilt.spec_version === "2.0");
   check(
-    "the embedded card carries no regex_scripts",
-    !("regex_scripts" in (embeddedData.extensions as Record<string, unknown>))
+    "the returned card carries no regex_scripts",
+    !("regex_scripts" in (rebuiltData.extensions as Record<string, unknown>))
   );
-  check("re-sanitizing our own output is stable", (await sanitizeCardPng(out.bytes)).name === "Pixel");
+  let reimport: unknown = null;
+  try {
+    await sanitizeCardPng(out.bytes);
+  } catch (err) {
+    reimport = err;
+  }
+  check("our own output is NOT importable as a card (nothing embedded to extract)", reimport instanceof CardSanitizeError);
 
   const rejects: Array<[string, Uint8Array]> = [
     ["not a PNG at all", new Uint8Array(Buffer.from("GIF89a....", "latin1"))],
