@@ -882,7 +882,11 @@ export async function updateCharacterCard(
   lineageId: string,
   input: CharacterCardInput,
   avatar: Uint8Array | null,
-  baseCardId: string
+  baseCardId: string,
+  /** The §10.3 crossover passes the GENERATION's hash so the avatar copy is
+   *  keyed by it (the publish gate looks that key up); an upload omits it and
+   *  the copy is keyed by sha256 of its own bytes. */
+  sourceHash?: string,
 ): Promise<CharacterMutationResult & { changed: boolean; version: number | null }> {
   // Concurrent edits/reverts of the same lineage (two tabs / double-click Save)
   // are made safe cross-process WITHOUT an in-process lock (item #15: the last
@@ -910,7 +914,7 @@ export async function updateCharacterCard(
   }
   let avatarHash: string | null = currentRec?.avatarHash ?? null;
   if (avatar) {
-    avatarHash = await cstore.putAvatar(Buffer.from(avatar));
+    avatarHash = await cstore.putAvatar(Buffer.from(avatar), sourceHash);
   }
   const now = Date.now();
   const card = buildCardJson(input);

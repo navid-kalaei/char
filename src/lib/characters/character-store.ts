@@ -65,18 +65,21 @@ function sha256(bytes: Buffer | string): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-/** Store a PNG once, keyed by the sha256 of EXACTLY these bytes (never a
- *  re-encode: for a §10.3 crossover it must equal the generation's hash, which
- *  is what the provenance gate looks up). Idempotent — same bytes, same key. A
- *  failed write throws; it is never swallowed into "no avatar".
+/** Store an avatar master once (never a re-encode — the bytes are already a
+ *  store master: an upload's `reencodeImage` output or a generated image's
+ *  own bytes). Keyed by `key` when the caller knows it — the §10.3 crossover
+ *  passes the GENERATION's hash, which is what the provenance gate looks up
+ *  and which may differ from sha256(bytes) for a master re-encoded in place —
+ *  else by sha256 of these bytes. Idempotent — same key, same bytes. A failed
+ *  write throws; it is never swallowed into "no avatar".
  *
  *  The master write comes first and is the ONLY thing that can fail the save;
  *  the WebP derivatives (`<hash>.avatar160` / `.avatar400` / `.avatar1200`, derivatives.ts) are
  *  written after it best-effort — a failed derivative is reported and the
- *  routes fall back to the master. The returned hash is sha256(master) either
- *  way: nothing here is keyed by a derivative's bytes (requirement §4.1). */
-export async function putAvatar(bytes: Buffer): Promise<string> {
-  const hash = sha256(bytes);
+ *  routes fall back to the master. The returned hash is the master's key
+ *  either way: nothing here is keyed by a derivative's bytes (requirement §4.1). */
+export async function putAvatar(bytes: Buffer, key?: string): Promise<string> {
+  const hash = key ?? sha256(bytes);
   await putBlob(avatarKey(hash), bytes, AVATAR_CONTENT_TYPE);
   await putAvatarDerivatives(hash, bytes);
   return hash;

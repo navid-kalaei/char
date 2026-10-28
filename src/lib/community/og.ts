@@ -30,6 +30,8 @@ import { getPublishedCharacterRow } from "@/lib/characters/published-catalog";
 import { listPublishedCharactersForUser } from "@/lib/characters/published-cards";
 import { fetchPublicAvatar, listPublicCharacters } from "@/lib/characters/public-library";
 import { getBlob } from "@/lib/images/blobs";
+import { imageMimeOf } from "@/lib/images/mime";
+import sharp from "@/lib/images/sharp";
 import { isExplicitGeneratedHash } from "@/lib/images/provenance";
 import { attributionUsers, getPublicProfile } from "@/lib/community/profiles";
 import {
@@ -122,13 +124,34 @@ function handleOf(users: Map<string, { handle: string | null; banned: boolean }>
   return u && !u.banned && u.handle ? `@${u.handle}` : null;
 }
 
-/** Bytes → data URI + the §10.3 explicit lookup, in one step so no caller can
+/** Bytes → data URI for Satori. `@vercel/og` rasterizes with resvg-wasm 2.4
+ *  (resvg 0.29), which decodes PNG/JPEG/GIF but NOT WebP — and the master is
+ *  WebP since 2026-10-27 — so a WebP (or anything else) is transcoded to a
+ *  ≤1200 px PNG here, at render time; PNG/JPEG bytes (persona bytea avatars
+ *  may still be PNG) ride through as they are. The card is 1200 wide, so the
+ *  cap loses nothing and keeps the SVG Satori builds small. */
+const OG_ART_MAX_EDGE = 1200;
+async function dataUri(bytes: Uint8Array): Promise<string> {
+  const mime = imageMimeOf(bytes);
+  if (mime === "image/png" || mime === "image/jpeg") {
+    return `data:${mime};base64,${Buffer.from(bytes).toString("base64")}`;
+  }
+  const png = await sharp(bytes).resize({ width: OG_ART_MAX_EDGE, height: OG_ART_MAX_EDGE, fit: "inside", withoutEnlargement: true }).png().toBuffer();
+  return `data:image/png;base64,${png.toString("base64")}`;
+}
+
+/** Stored bytes + the key they live under. The key is the provenance hash the
+ *  §10.3 lookup needs; it is NEVER recomputed from the bytes here — an object
+ *  re-encoded in place keeps its original key, so sha256(bytes) would silently
+ *  miss and render explicit art un-blurred. */
+type Art = { bytes: Uint8Array; hash: string };
+
+/** Art → data URI + the §10.3 explicit lookup, in one step so no caller can
  *  render art without asking the classification question. */
-async function artFrom(bytes: Uint8Array | null): Promise<{ art: string | null; explicit: boolean }> {
-  if (!bytes || bytes.length === 0) return { art: null, explicit: false };
-  const hash = createHash("sha256").update(bytes).digest("hex");
-  const explicit = await isExplicitGeneratedHash(hash);
-  return { art: `data:image/png;base64,${Buffer.from(bytes).toString("base64")}`, explicit };
+async function artFrom(art: Art | null): Promise<{ art: string | null; explicit: boolean }> {
+  if (!art || art.bytes.length === 0) return { art: null, explicit: false };
+  const explicit = await isExplicitGeneratedHash(art.hash);
+  return { art: await dataUri(art.bytes), explicit };
 }
 
 /** A live catalog row's card as a display Character (the same read `/c/[id]`
@@ -148,13 +171,15 @@ async function displayCharacter(row: {
   });
 }
 
-/** The character's current published avatar, as bytes — the MASTER (no size):
- *  `artFrom` sha256s what it is handed, and only the master's hash is the
- *  provenance key (image-derivatives-webp §4.1). */
-async function characterArt(cardId: string): Promise<Uint8Array | null> {
+/** The character's current published avatar — the MASTER (no size) plus the
+ *  card's `avatar_hash`, which is the provenance key (image-derivatives-webp
+ *  §4.1); `fetchPublicAvatar` is also the "is this card published" gate. */
+async function characterArt(cardId: string): Promise<Art | null> {
   const avatar = await fetchPublicAvatar(cardId);
   if (!avatar) return null;
-  return new Uint8Array(await new Response(avatar.stream).arrayBuffer());
+  const hash = (await getCard(cardId))?.avatarHash;
+  if (!hash) return null;
+  return { bytes: new Uint8Array(await new Response(avatar.stream).arrayBuffer()), hash };
 }
 
 async function characterCard(publicId: string): Promise<OgCard | null> {
@@ -213,7 +238,15 @@ async function personaCard(publicId: string): Promise<OgCard | null> {
   const bytes = current.hasAvatar
     ? await readPublishedPersonaAvatar(persona.publicId, persona.currentSeq)
     : null;
-  const { art, explicit } = await artFrom(bytes ? new Uint8Array(bytes) : null);
+  // A persona avatar is a bytea COPY with no stored source hash: the §10.3
+  // lookup can only hash the copy. That matches a generation's key exactly
+  // when the copy IS the delivered master (every image generated since
+  // 2026-10-27, and pre-conversion PNG copies of PNG masters); a converted
+  // master picked as a persona avatar later misses here. Known gap — the fix
+  // is a source-hash column on the persona row, not a re-hash elsewhere.
+  const { art, explicit } = await artFrom(
+    bytes ? { bytes: new Uint8Array(bytes), hash: createHash("sha256").update(bytes).digest("hex") } : null,
+  );
   return {
     eyebrow: "CHAR · PERSONA",
     title: clamp(current.name, MAX_TITLE),
@@ -234,7 +267,7 @@ async function profileCard(handle: string): Promise<OgCard | null> {
     listPublishedChatsForUser(profile.id),
   ]);
   const bytes = profile.avatarHash ? await getBlob(profile.avatarHash) : null;
-  const { art, explicit } = await artFrom(bytes);
+  const { art, explicit } = await artFrom(bytes && profile.avatarHash ? { bytes, hash: profile.avatarHash } : null);
   return {
     eyebrow: "CHAR",
     title: `@${profile.handle}`,
@@ -268,7 +301,7 @@ async function imageCard(publicId: string): Promise<OgCard | null> {
     title: clamp(name || "Image", MAX_TITLE),
     subtitle: clamp(by ? `image by ${by}` : "image", MAX_SUBTITLE),
     stat: stat(hearts, "reaction"),
-    art: bytes ? `data:image/png;base64,${Buffer.from(bytes).toString("base64")}` : null,
+    art: bytes ? await dataUri(bytes) : null,
     round: false,
     full: true,
     // The image's OWN classification — the one surface where it is a stored
@@ -317,7 +350,7 @@ async function galleryCard(sort: string): Promise<OgCard | null> {
     title: "Gallery",
     subtitle: GALLERY_SUBTITLES[parsed],
     stat: stat(tiles.length, "image"),
-    art: bytes ? `data:image/png;base64,${Buffer.from(bytes).toString("base64")}` : null,
+    art: bytes ? await dataUri(bytes) : null,
     round: false,
     full: true,
     explicit: lead.explicit,
