@@ -56,7 +56,7 @@ export async function falRender(
       image_format: "png",
       // Adults-only platform: the host's classifier must not blank our renders.
       enable_safety_checker: false,
-      ...(r.init ? { image_url: `data:image/png;base64,${r.init.imageBase64}`, strength: r.init.strength } : {}),
+      ...(r.init ? { image_url: `data:${r.init.mime};base64,${r.init.imageBase64}`, strength: r.init.strength } : {}),
     }),
     signal: left(deadline),
   });

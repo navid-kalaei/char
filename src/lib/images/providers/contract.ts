@@ -51,8 +51,9 @@ export interface ImageRenderRequest {
   /** -1 = provider-random. */
   seed: number;
   /** Present → img2img: the reference image rides as base64 at `strength`
-   *  denoising. Absent → txt2img. */
-  init?: { imageBase64: string; strength: number };
+   *  denoising, labelled with the type its bytes really are (a stored master is
+   *  WebP). Absent → txt2img. */
+  init?: { imageBase64: string; mime: string; strength: number };
 }
 
 /** What a provider learned about ONE render that is not in the bytes: its own

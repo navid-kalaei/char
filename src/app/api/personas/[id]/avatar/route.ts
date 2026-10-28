@@ -9,6 +9,8 @@ import { withUser } from "@/lib/auth/current-user";
 import { publicErrorMessage } from "@/lib/inference/upstream-error";
 import { PersonaError, readAvatar, saveAvatar } from "@/lib/personas/personas";
 import { readValidatedImage } from "@/lib/image-validation";
+import { MASTER_CONTENT_TYPE } from "@/lib/images/blobs";
+import { imageMimeOf } from "@/lib/images/mime";
 import { uploadContext } from "@/lib/images/upload-context";
 import { enforceTransferLimit } from "@/lib/chat/chat-transfer-rate";
 
@@ -26,9 +28,10 @@ export const GET = withUser(async (
   if (!buf) return new NextResponse("not found", { status: 404 });
   return new NextResponse(new Uint8Array(buf), {
     headers: {
-      // Always a PNG (the upload is re-encoded) — force the type and forbid
-      // sniffing, as the sibling /api/avatars route does.
-      "Content-Type": "image/png",
+      // The type the stored bytes really are (an upload is re-encoded to the
+      // WebP master; rows saved before 2026-10-27 are PNG) — WE name it and
+      // forbid sniffing, as the sibling /api/avatars route does.
+      "Content-Type": imageMimeOf(buf) ?? MASTER_CONTENT_TYPE,
       "X-Content-Type-Options": "nosniff",
       // The bytes for a given URL never change (saveAvatar bumps the ?v= query
       // on every upload), so the browser can hold this for a long time and skip

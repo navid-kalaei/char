@@ -18,6 +18,8 @@
 
 import { getActivePrompt } from "@/lib/prompts/prompt-store";
 import { renderTemplate } from "@/lib/prompts/task-executor";
+import { MASTER_CONTENT_TYPE } from "@/lib/images/blobs";
+import { imageMimeOf } from "@/lib/images/mime";
 import {
   TASK_DEFS,
   imageScreenResultSchema,
@@ -213,7 +215,7 @@ export async function screenGeneratedImage(args: ScreenArgs): Promise<ScreenOutc
     {
       role: "user",
       content: [
-        { type: "image", image: args.bytes, mediaType: "image/png" },
+        { type: "image", image: args.bytes, mediaType: imageMimeOf(args.bytes) ?? MASTER_CONTENT_TYPE },
         { type: "text", text: rendered.user },
       ],
     },
