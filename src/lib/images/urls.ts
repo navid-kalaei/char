@@ -77,5 +77,7 @@ export function imageViewUrl(hash: string): string {
  */
 export function imageDownloadName(subjectName: string, hash: string): string {
   const slug = slugify(subjectName);
-  return `${slug || "image"}-${hash.slice(0, 8)}.png`;
+  // The master is a WebP (blobs.ts MASTER_CONTENT_TYPE); the extension must
+  // match what the bare /img/<hash> path serves or every viewer mislabels it.
+  return `${slug || "image"}-${hash.slice(0, 8)}.webp`;
 }

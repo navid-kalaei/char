@@ -13,8 +13,8 @@ import {
 import { reportError } from "@/lib/report-error";
 
 /**
- * The WebP derivatives of a generated image, written once at delivery beside
- * the untouched PNG master (image-derivatives-webp-2026-10-18.md §3.1):
+ * The master encoder plus the WebP derivatives of a generated image, written
+ * once at delivery beside the master (image-derivatives-webp-2026-10-18.md §3.1):
  *
  *  - tile (`tileKey`, 400 px wide, ~40 KB) — what every tile-sized consumer
  *    (My images grid, picker grids, the /i masonry) fetches via `?tile=1`;
@@ -23,18 +23,36 @@ import { reportError } from "@/lib/report-error";
  *    lightbox, /i, the private viewer, the chat gallery, the studio canvas)
  *    fetch via `?view=1` instead of the ~6 MB master.
  *
- * …and of a character avatar, written by `putAvatar` beside its PNG master
+ * …and of a character avatar, written by `putAvatar` beside its master
  * (§3.2): `<hash>.avatar160` / `.avatar400` / `.avatar1200`, served by the avatar routes via
  * `?s=<width>` with the same master fallback.
  *
- * `/img/[hash]` serves both through the SAME authorization branches as the PNG
- * and falls back to the PNG when a derivative is missing — every image delivered
- * before a derivative existed has none, and nothing here ever re-encodes or
- * re-keys a master: the identity of an image stays sha256(master bytes).
+ * `/img/[hash]` serves both through the SAME authorization branches as the
+ * master and falls back to the master when a derivative is missing — every
+ * image delivered before a derivative existed has none, and nothing here ever
+ * re-keys a master: the identity of an image stays the hash it was delivered
+ * under (sha256 of the master bytes for anything written since 2026-10-27;
+ * objects from before were PNG re-encoded in place under their original key,
+ * so a reader must NEVER recompute a key from stored bytes).
  *
- * Best-effort by design: a failed encode is reported and the image still
- * delivers — a derivative is a page-weight optimisation, never a delivery gate.
+ * Best-effort by design: a failed derivative encode is reported and the image
+ * still delivers — a derivative is a page-weight optimisation, never a delivery
+ * gate. The MASTER encode is the one that is not best-effort: it runs before
+ * the hash, so what is hashed, screened and stored is one and the same.
  */
+
+/** The master is a full-size WebP: at q95 an AI render lands at ~7 % of its
+ *  PNG (measured 2026-10-27 on 1248×1824 renders: 3.7–5.6 MB → 0.19–0.45 MB)
+ *  and is visually indistinguishable (design §3: q85 is already SSIM 0.98–0.99).
+ *  Shared by the delivery path, the upload re-encode (`reencodeImage`) and the
+ *  one-off in-place conversion script, so there is ONE master quality. */
+export const MASTER_QUALITY = 95;
+
+/** Full-size, no resize, no metadata (sharp drops it unless `.withMetadata()`). */
+export async function encodeMaster(bytes: Uint8Array): Promise<Uint8Array> {
+  const out = await sharp(bytes).webp({ quality: MASTER_QUALITY }).toBuffer();
+  return new Uint8Array(out);
+}
 
 /** 400 px wide: a My-images column is ≤ ~300 css px, the /i masonry ≤ ~360;
  *  400 covers 1× everywhere and 2× DPR on phones. */

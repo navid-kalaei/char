@@ -21,7 +21,7 @@ import { IMAGE_LEDGER_META_KIND, type ImageModel } from "@/lib/images/image-cata
 import type { GenerateImageResult } from "@/lib/images/generate";
 import { screenGeneratedImage } from "@/lib/images/screen";
 import { deleteBlobIfUnreferenced, insertGeneratedImage, type GeneratedImageParams } from "@/lib/images/store";
-import { putTile, putView } from "@/lib/images/derivatives";
+import { encodeMaster, putTile, putView } from "@/lib/images/derivatives";
 import { imagePath } from "@/lib/images/urls";
 import { isTimeoutError, logUpstreamError } from "@/lib/inference/upstream-error";
 import { nowMs } from "@/lib/now";
@@ -95,8 +95,12 @@ export async function deliverRenderedImage(
 ): Promise<GenerateImageResult> {
   const { userId, model } = ctx;
 
-  const hash = createHash("sha256").update(bytes).digest("hex");
-  const params = await withDecodedDims(ctx.params, bytes);
+  // 5b. The master: the provider's (PNG) render re-encoded to the store's
+  // WebP master FIRST, so the hash, the screen and the stored object are all
+  // the same bytes — the identity of the image is sha256 of what we keep.
+  const master = await encodeMaster(bytes);
+  const hash = createHash("sha256").update(master).digest("hex");
+  const params = await withDecodedDims(ctx.params, master);
 
   // 6. Screen — throws on ANY failure (fail-closed; the caller refunds,
   // delivers nothing). Runs BEFORE the store (audit S10): the classifier reads
@@ -105,7 +109,7 @@ export async function deliverRenderedImage(
   // row pointing at them, and no orphan sweep exists.
   track.stage = "screen";
   const raw = await screenGeneratedImage({
-    bytes,
+    bytes: master,
     prompt: ctx.prompt,
     hintTag: model.hintTag,
     userId,
@@ -147,13 +151,13 @@ export async function deliverRenderedImage(
   if (screen.verdict !== "refuse") {
     track.stage = "store";
     track.hash = hash;
-    await putBlob(hash, bytes);
+    await putBlob(hash, master);
     // 7b. Tile + view derivatives beside it — best-effort (never throw); the
-    // serving route falls back to the PNG. Same key namespace, same purge
+    // serving route falls back to the master. Same key namespace, same purge
     // lifecycle (`imageObjectKeys`). The master above is the only write that
     // can fail the delivery.
-    await putTile(hash, bytes);
-    await putView(hash, bytes);
+    await putTile(hash, master);
+    await putView(hash, master);
   }
 
   // 8. Record. The row stores the user's FINAL prompt (no quality prefix) and
