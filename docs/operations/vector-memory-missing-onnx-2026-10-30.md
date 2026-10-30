@@ -127,15 +127,10 @@ only a test inside the built image can show it.
 
 ## The fix
 
-1. **Trace the libraries in `next.config.mjs`.** This exact line is **untested**.
-   The container test proved the files fix it, not that this glob copies them, so
-   confirm it with a real image build (step 4):
-
-   ```js
-   outputFileTracingIncludes: {
-     "/**/*": ["./node_modules/onnxruntime-node/bin/napi-v3/linux/x64/*.so*"],
-   },
-   ```
+1. **Trace the libraries in `next.config.mjs`,** by name. A `*.so*` glob doubled the
+   image (579 MB to 1.2 GB) on the first attempt, because `npm ci`'s postinstall also
+   downloads `libonnxruntime_providers_cuda.so` (343 MB), which a CPU-only host never
+   loads. Only `libonnxruntime.so.1` and `libonnxruntime_providers_shared.so` are copied.
 
 2. **Make the failure visible.** Send the catches in
    `src/lib/memory/vector-memory.ts` through `reportError` instead of `console.warn`.
@@ -154,9 +149,9 @@ only a test inside the built image can show it.
 5. **Index existing chats.** The backfill should pick them up once embeddings work,
    but confirm that after the deploy, especially on prod.
 
-**Costs:** about 44 MB more in the image (`.so.1` and `.so.1.21.0` are two full copies). The model isn't in the image, so each new
-deploy downloads it again on first use, and recall on a new deploy depends on
-Hugging Face being reachable.
+**Costs:** about 22 MB more in the image. The model isn't in the image, so each new
+deploy downloads it again on first use, and recall on a new deploy depends on Hugging
+Face being reachable.
 
 ## Open questions
 

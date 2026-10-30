@@ -29,10 +29,14 @@ const nextConfig = {
   // Standalone tracing follows onnxruntime_binding.node but not the .so files the
   // OS loader opens beside it, so without this every image shipped with recall
   // dead (docs/operations/vector-memory-missing-onnx-2026-10-30.md). process.arch
-  // mirrors how onnxruntime-node/dist/binding.js picks its directory. Guarded by
-  // the import probe in deploy.sh step 8 and the CI docker-build job.
+  // mirrors how onnxruntime-node/dist/binding.js picks its directory. Named files,
+  // not `*.so*`: npm ci's postinstall also downloads CUDA libraries (343 MB) this
+  // CPU-only host never loads. Guarded by the import probe in deploy.sh step 8 and
+  // the CI docker-build job.
   outputFileTracingIncludes: {
-    "/**/*": [`./node_modules/onnxruntime-node/bin/napi-v3/linux/${process.arch}/*.so*`],
+    "/**/*": ["libonnxruntime.so.1", "libonnxruntime_providers_shared.so"].map(
+      (lib) => `./node_modules/onnxruntime-node/bin/napi-v3/linux/${process.arch}/${lib}`,
+    ),
   },
 
   // React Compiler (stable in Next 16): auto-memoizes components, cutting
