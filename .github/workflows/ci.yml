@@ -110,7 +110,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Build production image
-        run: docker build --build-arg GIT_SHA=${{ github.sha }} .
+        run: docker build -t char-ci --build-arg GIT_SHA=${{ github.sha }} .
+      # Building proves nothing about a file the standalone trace dropped at runtime.
+      - name: Embedding library loads in the image
+        run: docker run --rm char-ci node --input-type=module -e 'await import("@huggingface/transformers")'
 
   database:
     runs-on: ubuntu-latest
