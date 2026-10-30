@@ -88,6 +88,9 @@ Detail for every row is in the sections below (same order).
 
 ## 2. Engineering backlog (code)
 
+- [ ] **Vector memory dead in every Docker image** — `libonnxruntime.so.1` isn't traced
+      into the standalone build, so chat recall silently returns nothing on staging and prod.
+      [`operations/vector-memory-missing-onnx-2026-10-30.md`](operations/vector-memory-missing-onnx-2026-10-30.md)
 - [ ] **SSRF resolve-then-pin (rebinding TOCTOU)** — 0 of 5 steps done; the
       rebinding TOCTOU in `src/lib/ssrf.ts` is still live on import-by-URL AND the
       BYOK base-URL fetches (scope widened + undici-dispatcher path preferred, 2026-10-07 addendum).
