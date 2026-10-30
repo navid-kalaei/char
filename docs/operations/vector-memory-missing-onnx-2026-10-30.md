@@ -1,9 +1,9 @@
 # Vector memory is dead in every Docker image: `libonnxruntime.so.1` missing
 
-**Status: fix on branch `fix/vector-memory-onnx`, staging verification in progress
-(found 2026-10-30).** Chat long-term recall has never worked in a built image we can
-inspect, on staging or on prod. Local dev is not affected. Everything below was checked
-on the live host on the date above, except where marked untested.
+**Status: FIXED on staging (2026-10-30, `f83db8653`). Prod is NOT fixed:** it still runs
+its July image, so recall stays dead there until it's deployed. Before the fix, chat
+long-term recall had never worked in a built image we could inspect. Local dev was never
+affected. Everything below was checked on the live host on the date above.
 
 ## The error
 
@@ -168,9 +168,38 @@ only a test inside the built image can show it.
 deploy downloads it again on first use, and recall on a new deploy depends on Hugging
 Face being reachable.
 
+## Verified on staging (2026-10-30)
+
+| Check | Result |
+| --- | --- |
+| Right build | `/api/health` reports `f83db8653129`; libraries present; image 639 MB |
+| The deploy gate catches the bug | same import on the old `7df71014d` image exits 1 with the original error |
+| Insert | imported fixture chat: `vector_backfill` done, 116/116 and 118/118 rows |
+| Live insert on a turn | a real turn added 1 row (116 to 117) |
+| Query | real turns, no `[vector-memory]` log lines in the app's logs |
+| **Recall end to end** | on `char-rp`, a reply contained `BLUEHERON-7741` from a message outside verbatim history, while the summary was empty and the memory book had 0 mentions of it |
+| Memory | 317 MiB before, about 630 MiB after a backfill, about 835 MiB after real turns |
+| Purge | deleting a fixture chat took its rows to 0 |
+
+**Not covered live:** a real failure reaching GlitchTip (unit test only). The recall proof
+is one reply out of the two `char-rp` turns that reached the model; the rate comes from
+the local `prompt:ab` above (13/16). Memory wasn't measured under prod's load.
+
+## Related bug found, not fixed: `char-rp` overflows near its window
+
+Long chats on `char-rp` get `400 context_overflow` from the provider, shown to the user as
+"This conversation is too long". Our estimate said 24,121 tokens where the provider counted
+24,904 (about 3% low), and 24,904 + the 8,192 reply is over the 32,768 window. **Recall is
+not the cause:** the same turn failed the same way with `vectorMemoryEnabled: false`. The
+composer fills history right up to its budget with no margin for that error.
+
 ## Open questions
 
-- **Prod shows query errors but no insert errors**, although one prod chat has 21
-  messages, which should have triggered an insert. The July image may have a
-  different insert path; this is unconfirmed. Check inserts as well as queries when
-  verifying the fix.
+- **Prod shows query errors but no insert errors**, although one prod chat has 21 messages,
+  which should have triggered an insert. The July image may have a different insert path;
+  this is unconfirmed. Check inserts as well as queries when prod is deployed.
+- **A chat's first turn after the fix indexes its whole unindexed history inline**, in the
+  request (`recallMemories`), at about 140 ms per message on staging. Prod's longest chat is
+  21 messages, so that's about 3 s once, but confirm no prod chat has grown much longer.
+- **`summarised_through` advanced to 124 with an empty `summary`** on the `char-rp` fixture
+  chat. History was still sent verbatim, so nothing visibly broke. Not investigated.
