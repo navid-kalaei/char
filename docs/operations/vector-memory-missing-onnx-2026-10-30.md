@@ -132,6 +132,21 @@ only a test inside the built image can show it.
    downloads `libonnxruntime_providers_cuda.so` (343 MB), which a CPU-only host never
    loads. Only `libonnxruntime.so.1` and `libonnxruntime_providers_shared.so` are copied.
 
+   **Memory, found on the first real backfill on staging:** `embedMany` ran a whole
+   backfill slice as one padded batch, and ONNX keeps the arena it grew. The app stayed
+   at about 4.2 GB resident after one 114-message import, on a 7.6 GB host shared with
+   prod. Measured in a throwaway container on the same 114 messages:
+
+   | Batch | Time | Memory after |
+   | --- | --- | --- |
+   | 114 | 34.6 s | 3,512 MB |
+   | 8 | 14.0 s | 648 MB |
+   | 1 | 16.2 s | 317 MB |
+   | 114, `enableCpuMemArena: false` | 24.5 s | 336 MB (peak 3,072 MB) |
+
+   `embedMany` now embeds one text at a time. The first vector's sampled values matched
+   across all four runs.
+
 2. **Make the failure visible.** Send the catches in
    `src/lib/memory/vector-memory.ts` through `reportError` instead of `console.warn`.
 3. **Add a real embedding call to the release smoke test**, so a missing library
@@ -149,7 +164,7 @@ only a test inside the built image can show it.
 5. **Index existing chats.** The backfill should pick them up once embeddings work,
    but confirm that after the deploy, especially on prod.
 
-**Costs:** about 22 MB more in the image. The model isn't in the image, so each new
+**Costs:** about 60 MB more in the image (579 MB to 639 MB). The model isn't in the image, so each new
 deploy downloads it again on first use, and recall on a new deploy depends on Hugging
 Face being reachable.
 

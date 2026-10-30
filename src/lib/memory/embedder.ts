@@ -58,6 +58,15 @@ export async function embed(text: string): Promise<number[]> {
 export async function embedMany(texts: string[]): Promise<number[][]> {
   if (texts.length === 0) return [];
   const extractor = await getPipeline();
-  const out = await extractor(texts, { pooling: "mean", normalize: true });
-  return out.tolist();
+  // One at a time, never one padded batch: ONNX keeps the arena a batch grew, so a
+  // 114-message backfill held 3.5 GB for the life of the process (317 MB this way, and
+  // twice as fast). The awaits also let the event loop breathe between messages.
+  const vectors: number[][] = [];
+  for (const text of texts) {
+    const out = await extractor([text], { pooling: "mean", normalize: true });
+    const [vector] = out.tolist();
+    if (!vector) throw new Error("Embedding produced no vector.");
+    vectors.push(vector);
+  }
+  return vectors;
 }
