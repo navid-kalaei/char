@@ -9,12 +9,24 @@
 // summariser — generation proceeds with whatever context we could assemble.
 
 import { nativeInsert, nativeQuery, nativePurge } from "@/lib/memory/vector-store";
+import { reportError } from "@/lib/report-error";
 
 export interface MemoryItem {
   /** Original index of the source message within chat.messages. */
   index: number;
   /** The message text that was embedded. */
   text: string;
+}
+
+/**
+ * Report a best-effort failure. Empty recall looks exactly like "no memories", so
+ * without this a dead embedder is invisible (it was, for months). Drizzle's wrapper
+ * message carries the query params — here, chat text — so report its `cause`, the
+ * plain driver error, instead.
+ */
+function reportFailure(op: "insert" | "query" | "purge", err: unknown): void {
+  console.warn(`[vector-memory] ${op} error`, err);
+  reportError(`vector-memory.${op}`, err instanceof Error && err.cause instanceof Error ? err.cause : err);
 }
 
 /**
@@ -47,7 +59,7 @@ export async function insertMessages(
   try {
     return await nativeInsert(userId, collectionId, payloadItems);
   } catch (err) {
-    console.warn("[vector-memory] insert error", err);
+    reportFailure("insert", err);
     return false;
   }
 }
@@ -68,7 +80,7 @@ export async function queryMemory(
   try {
     return await nativeQuery(userId, collectionId, queryText, topK, threshold);
   } catch (err) {
-    console.warn("[vector-memory] query error", err);
+    reportFailure("query", err);
     return [];
   }
 }
@@ -104,6 +116,6 @@ export async function purgeChat(userId: string, collectionId: string): Promise<v
   try {
     await nativePurge(userId, collectionId);
   } catch (err) {
-    console.warn("[vector-memory] purge error", err);
+    reportFailure("purge", err);
   }
 }
