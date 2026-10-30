@@ -88,6 +88,13 @@ Detail for every row is in the sections below (same order).
 
 ## 2. Engineering backlog (code)
 
+- [ ] **Vector memory: deploy the fix to prod** — fixed and verified on staging 2026-10-30;
+      prod still runs its July image, so recall is still dead there.
+      [`operations/vector-memory-missing-onnx-2026-10-30.md`](operations/vector-memory-missing-onnx-2026-10-30.md)
+- [ ] **`char-rp` long chats fail with `context_overflow`** — our token estimate runs about 3%
+      under the provider's and the composer leaves no margin, so a chat near the 32,768 window
+      gets a 400. Not caused by recall (reproduced with it off).
+      [`operations/vector-memory-missing-onnx-2026-10-30.md`](operations/vector-memory-missing-onnx-2026-10-30.md)
 - [ ] **SSRF resolve-then-pin (rebinding TOCTOU)** — 0 of 5 steps done; the
       rebinding TOCTOU in `src/lib/ssrf.ts` is still live on import-by-URL AND the
       BYOK base-URL fetches (scope widened + undici-dispatcher path preferred, 2026-10-07 addendum).

@@ -24,3 +24,29 @@ describe("embedder pipeline memo", () => {
     expect(pipeline).toHaveBeenCalledTimes(2);
   });
 });
+
+// Guard: one padded batch held 3.5 GB for the life of the process after a 114-message
+// backfill (docs/operations/vector-memory-missing-onnx-2026-10-30.md).
+describe("embedMany", () => {
+  it("embeds one text at a time, in order, never one batch", async () => {
+    vi.resetModules();
+    const batches: string[][] = [];
+    pipeline.mockResolvedValue(async (texts: string[]) => {
+      batches.push(texts);
+      return { tolist: () => texts.map((t) => [t.length]) };
+    });
+    const { embedMany } = await import("./embedder");
+
+    await expect(embedMany(["a", "bb", "ccc"])).resolves.toEqual([[1], [2], [3]]);
+    expect(batches).toEqual([["a"], ["bb"], ["ccc"]]);
+  });
+
+  it("does not load the model for an empty list", async () => {
+    vi.resetModules();
+    pipeline.mockClear();
+    const { embedMany } = await import("./embedder");
+
+    await expect(embedMany([])).resolves.toEqual([]);
+    expect(pipeline).not.toHaveBeenCalled();
+  });
+});

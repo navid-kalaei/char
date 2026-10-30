@@ -81,7 +81,8 @@ git pull
 #       into Postgres (git is their source of truth — /admin/models edits are
 #       overwritten)
 #   7/8 health gate
-#   8/8 RELEASE SMOKE (scripts/smoke-release.mjs against the origin: deployed SHA
+#   8/8 RELEASE SMOKE (import of the embedding library inside the running image,
+#       then scripts/smoke-release.mjs against the origin: deployed SHA
 #       on /api/health, pages render, referenced static assets serve, unauth API → 401)
 ./scripts/deploy.sh .env.production.enc   # plaintext .env.production also still works
 # Edge half. NOTE: everything deploy.sh probes is the ORIGIN — it bypasses

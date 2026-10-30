@@ -291,6 +291,11 @@ done
 # the HTML references actually serve, unauth API → clean 401. Failure fails the
 # deploy (rollback: GIT_SHA=previous $DC up -d --no-build char).
 echo "==> 8/8 Release smoke (scripts/smoke-release.mjs)"
+# Native deps the standalone trace can drop: an import inside the image is the only
+# check that sees them, and recall swallowed the failure for months (no network
+# needed, so a Hugging Face outage can't block a deploy).
+docker exec "${PREFIX}-app" node --input-type=module -e 'await import("@huggingface/transformers")' \
+  || { echo "✗ the embedding library does not load in the image (see docs/operations/vector-memory-missing-onnx-2026-10-30.md)" >&2; exit 1; }
 HTTP_PORT="$(envval CHAR_HTTP_PORT)"; HTTP_PORT="${HTTP_PORT:-3000}"
 node scripts/smoke-release.mjs --base "http://127.0.0.1:${HTTP_PORT}" --sha "$GIT_SHA"
 

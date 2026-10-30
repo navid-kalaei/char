@@ -68,9 +68,9 @@ const sessionId = randomUUID();
 // Idempotent seed + fresh session. Every literal below is fixed or hex — no
 // interpolation of anything user-controlled.
 const sql = `
-INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt",
+INSERT INTO "user" (id, short_id, name, email, "emailVerified", "createdAt", "updatedAt",
                     birthdate, gender, handle)
-VALUES ('${USER_ID}', 'Smoke Agent', '${EMAIL}', true, now(), now(),
+VALUES ('${USER_ID}', 'smkagentuser', 'Smoke Agent', '${EMAIL}', true, now(), now(),
         '1990-01-01', 'female', '${HANDLE}')
 ON CONFLICT (id) DO UPDATE
   SET "emailVerified" = true, birthdate = '1990-01-01',
