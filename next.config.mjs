@@ -26,6 +26,15 @@ const nextConfig = {
   // to the top-level serverExternalPackages in Next 15.)
   serverExternalPackages: ["@huggingface/transformers", "onnxruntime-node"],
 
+  // Standalone tracing follows onnxruntime_binding.node but not the .so files the
+  // OS loader opens beside it, so without this every image shipped with recall
+  // dead (docs/operations/vector-memory-missing-onnx-2026-10-30.md). process.arch
+  // mirrors how onnxruntime-node/dist/binding.js picks its directory. Guarded by
+  // the import probe in deploy.sh step 8 and the CI docker-build job.
+  outputFileTracingIncludes: {
+    "/**/*": [`./node_modules/onnxruntime-node/bin/napi-v3/linux/${process.arch}/*.so*`],
+  },
+
   // React Compiler (stable in Next 16): auto-memoizes components, cutting
   // needless re-renders with no manual useMemo/useCallback. Runs a Babel pass,
   // so build/dev compile is slower — kept on deliberately (benchmarked).
