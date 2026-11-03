@@ -238,6 +238,7 @@
     "host:quarantine": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/host-quarantine.ts",
     "cost:auto": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/cost-auto.ts",
     "test:cost-auto": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/cost-auto-tests.ts",
+    "test:image-cost-auto": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/image-cost-auto-tests.ts",
     "test:host-health": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/host-health-tests.ts",
     "test:visual-server": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/visual-server-tests.ts",
     "test:visual-crawl-guard": "node scripts/visual-crawl-guard.mjs",

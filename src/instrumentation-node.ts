@@ -465,6 +465,12 @@ export function startHostHealthLoop() {
           console.log(
             `[cost-auto] ${c.ok ? "refreshed" : "FAILED"} ${c.backends} backend(s) — ${c.changes.length} change(s) [${c.changes.map((x) => `${x.model}:${x.action}`).join(", ")}], ${c.skipped.length} skipped`
           );
+          // Same switch, same rules, the image roster (image-cost-auto.ts).
+          const { refreshImageAutoCosts } = await import("./lib/images/image-cost-auto");
+          const i = await refreshImageAutoCosts();
+          console.log(
+            `[cost-auto] images ${i.ok ? "refreshed" : "FAILED"} ${i.models} model(s) — ${i.changes.length} change(s) [${i.changes.map((x) => `${x.model}:${x.action}`).join(", ")}], ${i.missing.length} unpriced`
+          );
         }
         const { runHostHealthSweep } = await import("./lib/inference/host-health-watch");
         const res = await runHostHealthSweep();
