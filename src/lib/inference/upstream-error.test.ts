@@ -3,6 +3,7 @@ import {
   classifyUpstreamError,
   failureCodeForThrown,
   isConnectionFixable,
+  isManagedCredentialFailure,
   isTimeoutError,
   messageForCode,
 } from "@/lib/inference/upstream-error";
@@ -153,6 +154,54 @@ describe("routing_unavailable (OpenRouter routing funnel, measured 2026-09-06)",
 
   it("is not something the user fixes in Connection settings", () => {
     expect(isConnectionFixable("routing_unavailable")).toBe(false);
+  });
+});
+
+// 2026-11-03: a managed chat turn showed "This conversation is too long for the
+// selected model's context window" on a 20k-token prompt to a 1M-window model.
+// The real cause was the OpenRouter key's DAILY limit (a 402) — the overflow
+// sniff's `tokens.{0,30}exceed` matched "Prompt tokens limit exceeded".
+describe("key spend limits are quota, never context_overflow", () => {
+  const DAILY_LIMIT_402 = JSON.stringify({
+    error: {
+      message:
+        "Prompt tokens limit exceeded: 21585 > 19682. To increase, visit https://openrouter.ai/settings/keys and adjust the key's daily limit",
+    },
+  });
+  const AFFORD_402 = JSON.stringify({
+    error: {
+      message:
+        "This request requires more credits, or fewer max_tokens. You requested up to 16384 tokens, but can only afford 9000.",
+    },
+  });
+
+  it("classifies OpenRouter's key daily-limit 402 as quota", () => {
+    const e = classifyUpstreamError(402, DAILY_LIMIT_402);
+    expect(e.code).toBe("quota");
+    expect(e.message).not.toMatch(/context window/);
+  });
+
+  it("classifies the same body as quota mid-stream (no status)", () => {
+    expect(classifyUpstreamError(null, DAILY_LIMIT_402).code).toBe("quota");
+  });
+
+  it("never reads a 402 as context_overflow, whatever the body says about tokens", () => {
+    expect(classifyUpstreamError(402, AFFORD_402).code).toBe("quota");
+    expect(classifyUpstreamError(402, '{"error":{"message":"maximum context length exceeded"}}').code).toBe("quota");
+  });
+
+  it("still classifies a real overflow (400) as context_overflow", () => {
+    const body = '{"error":{"message":"This model\'s maximum context length is 8192 tokens. However, you requested 9000 tokens"}}';
+    expect(classifyUpstreamError(400, body).code).toBe("context_overflow");
+  });
+
+  it("treats credential codes as ours on the managed path, everything else as-is", () => {
+    for (const c of ["auth", "no_key", "quota"] as const) expect(isManagedCredentialFailure(c)).toBe(true);
+    for (const c of ["context_overflow", "rate_limit", "provider_down", "model", "bad_request"] as const) {
+      expect(isManagedCredentialFailure(c)).toBe(false);
+    }
+    // The code the managed path swaps in must not point at Connection settings.
+    expect(isConnectionFixable("provider_down")).toBe(false);
   });
 });
 

@@ -37,6 +37,7 @@ import {
   handleUpstreamError,
   logUpstreamError,
   messageForCode,
+  isManagedCredentialFailure,
   type UpstreamError,
 } from "@/lib/inference/upstream-error";
 
@@ -207,11 +208,14 @@ export async function resolveUpstream(args: ResolveUpstreamArgs): Promise<Upstre
             maxPrice: backend.routing?.maxPrice ?? null,
           });
         }
-        terminalError = {
-          message: friendly.message,
-          code: friendly.code,
-          status: resp.status === 200 ? 502 : resp.status,
-        };
+        // A credential-side failure here is OUR catalog key (out of credit, over
+        // its daily limit, revoked) — nothing the user can fix, and the friendly
+        // copy for those codes points at THEIR key / billing / Connection
+        // settings. Tell them it's on our side; the raw cause is in GlitchTip.
+        const ours = isManagedCredentialFailure(friendly.code);
+        terminalError = ours
+          ? { message: messageForCode("provider_down"), code: "provider_down", status: 502 }
+          : { message: friendly.message, code: friendly.code, status: resp.status === 200 ? 502 : resp.status };
         break;
       }
       upstreamResp = resp; // streamable 200 — done
