@@ -89,6 +89,14 @@ export function isConnectionFixable(code: string | undefined): boolean {
   );
 }
 
+/** On the MANAGED (Char catalog) path these codes describe OUR credential — out
+ *  of credit, over its daily limit, revoked — not anything the user controls,
+ *  so their copy ("your API key", "your provider account", "Connection
+ *  settings") would send the user to fix something that isn't theirs. */
+export function isManagedCredentialFailure(code: UpstreamErrorCode): boolean {
+  return code === "auth" || code === "no_key" || code === "quota";
+}
+
 // Keyword sniffing refines ambiguous statuses: many providers return 400 (not
 // 401) for a bad key — Google's "API key not valid", Anthropic's
 // "invalid x-api-key" — so the status alone under-classifies the common case.
@@ -101,7 +109,10 @@ function sniffCode(body: string): UpstreamErrorCode | null {
   ) {
     return "auth";
   }
-  if (/quota|billing|insufficient[ _]?(credit|funds|balance)|payment required|exceeded your current/.test(t)) {
+  // A per-KEY spend cap is quota too. OpenRouter's (measured 2026-11-03, a 402):
+  // "Prompt tokens limit exceeded: 21585 > 19682 … adjust the key's daily limit"
+  // — checked here, BEFORE overflow, whose `tokens.{0,30}exceed` it also matches.
+  if (/quota|billing|insufficient[ _]?(credit|funds|balance)|payment required|exceeded your current|daily limit|key'?s limit|credit limit|spend(ing)? limit/.test(t)) {
     return "quota";
   }
   if (/rate[ _-]?limit|too many requests|overloaded|capacity/.test(t)) {
@@ -208,7 +219,10 @@ export function classifyUpstreamError(
   const sniffed = sniffCode(rawBody);
   let code: UpstreamErrorCode;
   if (status === 401 || status === 403) code = "auth";
-  else if (status === 402) code = sniffed ?? "quota";
+  // 402 is Payment Required: it is about money, never prompt length — a body
+  // that happens to mention tokens (OpenRouter's "you requested up to N tokens,
+  // but can only afford M") must not tell the user to shrink the context.
+  else if (status === 402) code = sniffed && sniffed !== "context_overflow" ? sniffed : "quota";
   else if (status === 429) code = sniffed === "quota" ? "quota" : "rate_limit";
   // 504 BEFORE the generic 5xx: a gateway timeout — and our own abort budget,
   // which surfaces as a synthetic 504 (provider.ts) — is a timeout, not a
