@@ -706,6 +706,9 @@ webhook URLs use your real domain in place of `char.chat`.
 > same tick first lets the ESTIMATE track the market (`provider-selection.md`
 > §5; migration 0082 adds `catalog_cost_auto`) — `CHAR_COST_AUTO=off` disables
 > that refresh; `npm run cost:auto -- --list|--run|--reset` is the human side.
+> The same refresh re-prices enabled Venice image rows from Venice's published
+> per-image price (`image-model-pricing.md`; stored in the `image_catalog`
+> table's `cost_auto` row, untouched by the image-catalog force reimport).
 > End users connect their own provider key (BYOK) in the app; nothing to set
 > server-side for that.
 
