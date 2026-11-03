@@ -694,8 +694,11 @@ makes `/api/chats/[id]/messages`'s **pre-flight** gate correct: it composes *bef
 - The invariant the shed loop enforces is *`estimatedTokens ≤ inputBudget + safetyMargin`* (i.e.
   `≤ C − R`), not raw `inputBudget`. When shedding bottoms out at the single newest turn, the
   per-message framing the predictive path under-counts can leave the prompt a few tokens over
-  `inputBudget` — absorbed by the safety margin (the reply reserve stays intact). With the exact
-  tokenizer's small margin (64) and many depth injections this cushion is thin, but never negative.
+  `inputBudget` — absorbed by the safety margin (the reply reserve stays intact). The margin is
+  `inputMargin` (`context-budget.ts`): the tokenizer margin (64 exact / 256 heuristic) PLUS 6 % of
+  `C − R` (`PROVIDER_ESTIMATE_HEADROOM`), because OpenRouter rejects against its OWN token
+  estimate, measured 4.5–5 % above the exact Llama-3 count (2026-11-02, the `char-rp`
+  `context_overflow`). A flat margin can't absorb a proportional drift.
 - `CONTINUE_NUDGE` (continue mode) is pushed onto the message list in `route.ts` *after*
   `compose()` returns, so it is outside `estimatedTokens`/`overflow`. It is a bounded ~40-token
   constant (not an unbounded source), and it *is* seen by the wallet reserve and the provider —

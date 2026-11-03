@@ -185,13 +185,23 @@ Face being reachable.
 is one reply out of the two `char-rp` turns that reached the model; the rate comes from
 the local `prompt:ab` above (13/16). Memory wasn't measured under prod's load.
 
-## Related bug found, not fixed: `char-rp` overflows near its window
+## Related bug found, FIXED 2026-11-02: `char-rp` overflows near its window
 
 Long chats on `char-rp` get `400 context_overflow` from the provider, shown to the user as
 "This conversation is too long". Our estimate said 24,121 tokens where the provider counted
 24,904 (about 3% low), and 24,904 + the 8,192 reply is over the 32,768 window. **Recall is
 not the cause:** the same turn failed the same way with `vectorMemoryEnabled: false`. The
 composer fills history right up to its budget with no margin for that error.
+
+**Root cause and fix (2026-11-02).** Our Llama-3 count is exact (it matches the model's own HF
+tokenizer on every message of a 263-message chat). The 400 comes from OpenRouter, which
+pre-flights `prompt + max_tokens ≤ window` with its own estimator before any host sees the
+request: 1.050× our count at 8k, 1.046× at 16k, 1.045× at 24k. The budget now keeps 6 % of
+`C − R` free on top of the tokenizer margin (`PROVIDER_ESTIMATE_HEADROOM` / `inputMargin` in
+`context-budget.ts`; the task executor too). Verified on the real composed prompt of the
+longest dev chat: old budget (24,370 ours) → 400, "25493 of text input"; new budget (22,679)
+→ accepted, and `prompt:ab --model char-rp --max-tokens 8192 --n 16` → 0/16 empty, 0/16 leaks,
+finish 16× `stop`. Pinned by `test:context-budget`.
 
 ## Open questions
 
