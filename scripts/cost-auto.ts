@@ -7,6 +7,10 @@
 //
 // A change lands within CHAR_MODELS_RELOAD_TTL_MS on every replica — the
 // catalog loader's cache key carries the latest auto-cost write.
+//
+// Image models ride the same three verbs (src/lib/images/image-cost-auto.ts —
+// Venice's published per-image price): --list shows them, --run refreshes them,
+// --reset [model] drops them (the YAML image price stands again).
 import { parseArgs } from "node:util";
 import { ensureDatabaseUrl, loadEnvFile } from "./test-support.ts";
 
@@ -24,13 +28,19 @@ const { values: args, positionals } = parseArgs({
 
 async function main() {
   const ca = await import("../src/lib/inference/cost-auto.ts");
+  const ia = await import("../src/lib/images/image-cost-auto.ts");
   const model = positionals[0];
   if (args.reset) {
     const n = await ca.resetAutoCost(model);
-    console.log(`reset ${n} auto-cost row(s)${model ? ` for ${model}` : ""} — the YAML price is the estimate again`);
+    const ni = await ia.resetImageAutoCost(model);
+    console.log(`reset ${n} auto-cost row(s) + ${ni} image row(s)${model ? ` for ${model}` : ""} — the YAML price stands again`);
     return;
   }
   if (args.run) {
+    const img = await ia.refreshImageAutoCosts();
+    console.log(`images: ${img.ok ? "refreshed" : "FAILED"} ${img.models} Venice model(s)`);
+    for (const c of img.changes) console.log(`  ${c.action.padEnd(6)} ${c.model}: ${usd(c.fromMicro)} → ${usd(c.toMicro)} per image`);
+    for (const m of img.missing) console.log(`  skip   ${m}: Venice lists no flat per-image price`);
     const res = await ca.refreshAutoCosts(model ? { only: model } : {});
     console.log(`${res.ok ? "refreshed" : "FAILED"} ${res.backends} backend(s)`);
     for (const c of res.changes)
@@ -39,8 +49,13 @@ async function main() {
     if (!res.changes.length) console.log("  no change");
     return;
   }
+  const imgRows = Object.entries(await ia.readImageAutoCosts({ fresh: true }));
+  for (const [id, r] of imgRows) {
+    const pending = r.pendingLowerSince ? `  lower pending since ${r.pendingLowerSince.slice(0, 10)}` : "";
+    console.log(`${id} (venice:${r.checkpoint})  cost ${usd(r.costMicro)}/image  observed ${usd(r.observedMicro)}  applied ${r.appliedAt.slice(0, 10)}${pending}`);
+  }
   const rows = await ca.readAutoCosts();
-  if (!rows.length) {
+  if (!rows.length && !imgRows.length) {
     console.log("no applied auto costs — every estimate is its YAML price");
     return;
   }
@@ -50,6 +65,7 @@ async function main() {
   }
 }
 
+const usd = (micro: number | null) => (micro == null ? "—" : `$${micro / 1_000_000}`);
 const fmt = (p: { inputPerMillion: number; outputPerMillion: number } | null) =>
   p ? `$${Number(p.inputPerMillion.toFixed(6))}/$${Number(p.outputPerMillion.toFixed(6))}` : "—";
 

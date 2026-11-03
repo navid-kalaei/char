@@ -427,8 +427,20 @@ export function loadImageCatalog(): Promise<ImageCatalogConfig | null> {
  *  share. Applied on the way OUT of the cache, never into it — the raw doc is
  *  what validation and the admin seed compare, and the screen price has its own
  *  memo keyed on the (repinnable) screen model. */
-async function priced(config: ImageCatalogConfig | null): Promise<ImageCatalogConfig | null> {
-  if (!config) return null;
+async function priced(raw: ImageCatalogConfig | null): Promise<ImageCatalogConfig | null> {
+  if (!raw) return null;
+  // The market-tracked render cost first (image-cost-auto.ts): it REPLACES the
+  // YAML's cost + price on Venice rows, then the screen share stacks on top.
+  // Unreadable → the YAML price stands (reported, never thrown into a render).
+  const { applyImageAutoCosts, readImageAutoCosts } = await import("@/lib/images/image-cost-auto");
+  const auto = raw.catalog.some((m) => m.enabled && m.backend.provider === "venice")
+    ? await readImageAutoCosts().catch((err: unknown) => {
+        if ((err as { code?: string }).code !== "42P01")
+          void import("@/lib/report-error").then((m) => m.reportError("images.catalog/cost-auto-read", err)).catch(() => {});
+        return {};
+      })
+    : {};
+  const config = applyImageAutoCosts(raw, auto);
   const screenMicro = await imageScreenPriceMicro();
   if (screenMicro === 0) return config;
   return {

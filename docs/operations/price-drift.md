@@ -116,7 +116,7 @@ accept thinner margin) to a human.
 | Backend `cost:` block (optional, per backend) | same catalog files | hand-declared; omitted → live OpenRouter pricing is used instead |
 | Suggestion card charge | `src/lib/characters/creator-deal-price.ts` (`dealCardQuote`) + `managedChargeMicro` | cost-plus since 2026-09-17 (B13); was the flat `SUGGESTION_PRICE_MICRO = 2_100`, which undercharged once the prompt grew 4.35× |
 | Build charge | `src/lib/characters/creator-build.ts` (`settleOrRelease`) + `managedCappedChargeMicro` (`cost-plus.ts`); quote `CREATOR_BUILD_ESTIMATE_MICRO` and hold/cap `CREATOR_BUILD_HOLD_MICRO` in `creator-schema.ts` | cost-plus since 2026-09-23: summed COGS of what landed × `MARGIN_TARGET`, capped at the hold. Was the flat `CREATOR_BUILD_PRICE_MICRO = 50_000`, which sat at 1.8× once prompts grew 1.8× and latency-first routing put 60 % of GLM-5.2 calls on the priciest host |
-| Image price per render | `priceMicroPerImage` in the image catalog | measured Novita cost × `MARGIN_TARGET` — see `image-model-pricing.md` |
+| Image price per render | `priceMicroPerImage` in the image catalog | Venice rows: Venice's published price × `MARGIN_TARGET`, refreshed nightly (`image-cost-auto.ts`); others: measured cost × `MARGIN_TARGET` — see `image-model-pricing.md` |
 
 **Note the asymmetry.** For OpenRouter-backed text models the *cost* is
 discoverable live, so drift is detectable automatically. For Novita images there
@@ -390,6 +390,11 @@ choosing a lever, not running an investigation. Plan P1/P2 own this
   > debit seam, and `assertLiveCostsMeasured` refuses to seed or reimport an
   > **enabled** image model with no `costMicroPerImage`. Image spend can no
   > longer fall silently out of both legs of `pricedDebitPredicateSql`.
+  > **2026-11-02 — Venice rows now track the market.** Venice publishes per-image
+  > prices, so the nightly tick re-prices enabled Venice rows from it
+  > (`src/lib/images/image-cost-auto.ts`; `image-model-pricing.md` §"Venice rows
+  > track Venice's published price automatically"). Rows on providers without a
+  > feed (Runpod, fal, Novita) are still hand-measured.
 - **G4 — Flat per-action prices are anchored to one-off measurements.**
   `SUGGESTION_PRICE_MICRO` and `CREATOR_BUILD_PRICE_MICRO` were each derived from
   a single dated run. Nothing re-checks them, and nothing links a repin of the

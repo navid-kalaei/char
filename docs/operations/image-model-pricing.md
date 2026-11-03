@@ -20,6 +20,35 @@ doc) must agree with the tables below; after editing the YAML run
 `npm run image-catalog:seed -- --force` — the DB doc is authoritative after
 first boot, so a YAML edit alone changes nothing.
 
+## Venice rows track Venice's published price automatically (2026-11-02)
+
+Venice, unlike Novita, **publishes** its per-image price: the public
+`GET https://api.venice.ai/api/v1/models?type=image` returns
+`model_spec.pricing.generation.usd` per model (flat per image; steps and size
+don't move it). So enabled Venice rows are no longer hand-priced after seed:
+
+- **Nightly** (the host-health tick, right after the chat cost refresh;
+  `CHAR_COST_AUTO=off` turns both off), `src/lib/images/image-cost-auto.ts`
+  reads that price per row's `checkpoint` and applies the chat rules
+  (`decideAutoCost`): a rise > 10 % applies at once; a fall > 10 % waits 7
+  days and steps ≤ 30 %.
+- The applied cost lives in the `image_catalog` table's **`cost_auto`** row
+  (not `global`), so the deploy's `image-catalog:seed --force` cannot undo it.
+  The loader overlays it: `costMicroPerImage` = applied cost,
+  `priceMicroPerImage` = `ceil(cost × MARGIN_TARGET)`, then the screen share on
+  top — the hold, settle, buttons and margin-sweep COGS all move together.
+- A row whose `checkpoint` changed since ignores its stale applied cost.
+- A model Venice no longer lists (or prices by tier instead of flat), or an
+  unreadable feed, changes **nothing** and raises an `image-cost-auto-*`
+  anomaly (log + billing Discord). So does every applied change, with its revert.
+- Ops: `npm run cost:auto -- --list | --run | --reset [model]` covers image
+  rows too. Suite: `npm run test:image-cost-auto` (DB) + `image-cost-auto.test.ts`.
+- The YAML `costMicroPerImage` / `priceMicroPerImage` stay the seed and the
+  baseline the first observation is judged against (market == YAML → no row).
+
+Not covered: Runpod / fal / Novita rows (no price feed; all dormant) — they
+remain hand-measured per the runbook below.
+
 ## The provider: what Novita is, and what it hides
 
 - Our whole roster runs on Novita's **legacy custom-checkpoint txt2img API**
