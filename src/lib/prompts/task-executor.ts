@@ -87,6 +87,7 @@ import {
 import { CANNED_FAKE_OUTPUTS } from "@/lib/prompts/fake-task-outputs";
 import { preloadTokenizer, type TokenizerId } from "@/lib/prompts/tokenizer";
 import { estimateMessagesTokens, estimateTokens } from "@/lib/prompts/tokens";
+import { PROVIDER_ESTIMATE_HEADROOM } from "@/lib/prompts/context-budget";
 import {
   classifyUpstreamError,
   isTimeoutError,
@@ -103,7 +104,8 @@ function tasksKilled(): boolean {
 }
 
 // R18 input budget: a task with no declared context window on its model falls back
-// to a conservative window, and always leaves a margin for the fixed template frame.
+// to a conservative window, and always leaves a margin for the fixed template frame
+// plus the provider-estimate headroom (PROVIDER_ESTIMATE_HEADROOM, context-budget.ts).
 const DEFAULT_TASK_CONTEXT_TOKENS = 8192;
 const INPUT_SAFETY_MARGIN_TOKENS = 512;
 const MIN_VAR_TOKENS = 64;
@@ -900,7 +902,8 @@ export function renderTemplate(
   const frameTokens = count(template);
   const varsBudget = Math.max(
     MIN_VAR_TOKENS,
-    ctx - def.outputTokenCap - frameTokens - INPUT_SAFETY_MARGIN_TOKENS,
+    ctx - def.outputTokenCap - frameTokens - INPUT_SAFETY_MARGIN_TOKENS -
+      Math.ceil(Math.max(0, ctx - def.outputTokenCap) * PROVIDER_ESTIMATE_HEADROOM),
   );
   const untrustedCount = Math.max(1, def.untrusted.length);
   const perVarCap = Math.max(MIN_VAR_TOKENS, Math.floor(varsBudget / untrustedCount));
