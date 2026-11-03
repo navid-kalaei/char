@@ -15,6 +15,8 @@ import {
   DEFAULT_WEIGHTS,
   SAFETY_MARGIN_EXACT,
   SAFETY_MARGIN_HEURISTIC,
+  PROVIDER_ESTIMATE_HEADROOM,
+  inputMargin,
   MIN_TOKEN_BLOCK,
   MAX_REASONING_MULTIPLIER,
   SUMMARY_MAX_TOKENS,
@@ -62,13 +64,18 @@ function check(name: string, cond: boolean, detail = "") {
     contextWindow: 8192, maxOutput: 8192, targetReply: 512,
     reasoningReserveMultiplier: 1, exactTokenizer: false,
   });
-  check("8k: inputBudget = C - R - S", small.inputBudget === 8192 - 512 - 256, `got ${small.inputBudget}`);
+  check(
+    "8k: inputBudget = C - R - S (tokenizer margin + provider headroom)",
+    small.inputBudget === 8192 - 512 - 256 - Math.ceil((8192 - 512) * PROVIDER_ESTIMATE_HEADROOM),
+    `got ${small.inputBudget}`,
+  );
 
   const large = computeContextBudget({
     contextWindow: 200000, maxOutput: 200000, targetReply: 512,
     reasoningReserveMultiplier: 1, exactTokenizer: true,
   });
-  check("200k: far bigger inputBudget", large.inputBudget > 190000);
+  // 6% provider headroom: 200000 − 512 − 64 − 11,970 = 187,454.
+  check("200k: far bigger inputBudget", large.inputBudget > 185000);
   check("200k input >> 8k input", large.inputBudget > small.inputBudget * 20);
 
   // Thinking model: M=3 widens R but stays within O_max.
@@ -92,6 +99,38 @@ function check(name: string, cond: boolean, detail = "") {
     reasoningReserveMultiplier: 99, exactTokenizer: true,
   });
   check("multiplier capped at 10", big.replyReserve === 10000);
+}
+
+// --- provider-estimate headroom (char-rp context_overflow, 2026-11-02) ------
+// OpenRouter pre-flights `prompt + max_tokens <= window` with its OWN estimator,
+// measured 1.045–1.050× our exact Llama-3 count on RP prose. The incident: our
+// estimate 24,121, OpenRouter's 24,904, + 8,192 reply > the 32,768 window, while
+// the old budget (C − R − 64 = 24,512) let history fill to 24,5xx. Pin that the
+// budget now survives the worst measured drift, and that the margin stays
+// proportional (a flat margin is exactly the bug).
+{
+  const WORST_MEASURED_DRIFT = 1.05;
+  const rp = computeContextBudget({
+    contextWindow: 32768, maxOutput: 32768, targetReply: 8192,
+    reasoningReserveMultiplier: 1, exactTokenizer: true,
+  });
+  check(
+    "char-rp: a brim-full prompt + reply fits under OpenRouter's estimate",
+    Math.ceil(rp.inputBudget * WORST_MEASURED_DRIFT) + rp.replyReserve <= 32768,
+    `inputBudget ${rp.inputBudget} → OR ≈ ${Math.ceil(rp.inputBudget * WORST_MEASURED_DRIFT)} + ${rp.replyReserve}`,
+  );
+  check("char-rp: the incident's 24,121-token prompt no longer fits the budget", rp.inputBudget < 24121);
+  const wide = computeContextBudget({
+    contextWindow: 131072, maxOutput: 131072, targetReply: 8192,
+    reasoningReserveMultiplier: 1, exactTokenizer: true,
+  });
+  check(
+    "131k: brim-full prompt + reply fits under OpenRouter's estimate",
+    Math.ceil(wide.inputBudget * WORST_MEASURED_DRIFT) + wide.replyReserve <= 131072,
+  );
+  check("margin is proportional, not flat", wide.safetyMargin > rp.safetyMargin * 3);
+  check("headroom covers the worst measured drift", PROVIDER_ESTIMATE_HEADROOM > WORST_MEASURED_DRIFT - 1);
+  check("inputMargin(0) is just the tokenizer margin", inputMargin(0, true) === SAFETY_MARGIN_EXACT && inputMargin(0, false) === SAFETY_MARGIN_HEURISTIC);
 }
 
 // --- elastic split scales with the window -----------------------------------
@@ -289,7 +328,7 @@ const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, target
     }
     return lo;
   };
-  // Legacy path: inputBudget = maxContextTokens − reservedReply − SAFETY_MARGIN.
+  // Legacy path: inputBudget = room − inputMargin(room), room = maxContextTokens − reservedReply.
   const legacyFit = smallestFit((n) => ({ ...base, maxContextTokens: n, reservedReplyTokens: 0 }));
   // Budget path: inputBudget is passed straight through — the margin is NOT
   // applied. Same character + history → same fixed block, so the only delta at
@@ -300,16 +339,15 @@ const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, target
   }));
   const measuredMargin = legacyFit - budgetFit;
   check(
-    "composer effective margin === exported SAFETY_MARGIN_HEURISTIC",
-    measuredMargin === SAFETY_MARGIN_HEURISTIC,
-    `measured ${measuredMargin}, export ${SAFETY_MARGIN_HEURISTIC}`
+    "composer effective margin === exported inputMargin (heuristic)",
+    measuredMargin === inputMargin(legacyFit, false),
+    `measured ${measuredMargin}, export ${inputMargin(legacyFit, false)}`
   );
 
   // Source guard: the composer references the exported consts and does NOT
   // re-hardcode the `? 64 : 256` literal (the exact Tier-3 #8 regression).
   const composerSrc = readFileSync(new URL("../src/lib/prompts/prompt-composer.ts", import.meta.url), "utf8");
-  check("composer imports SAFETY_MARGIN_EXACT", composerSrc.includes("SAFETY_MARGIN_EXACT"));
-  check("composer imports SAFETY_MARGIN_HEURISTIC", composerSrc.includes("SAFETY_MARGIN_HEURISTIC"));
+  check("composer uses the exported inputMargin", composerSrc.includes("inputMargin("));
   check("composer does not re-hardcode `? 64 : 256`", !/\?\s*64\s*:\s*256/.test(composerSrc));
   // Guard the export values themselves so an intentional change is a conscious edit.
   check("exported margins are 64 / 256", SAFETY_MARGIN_EXACT === 64 && SAFETY_MARGIN_HEURISTIC === 256);
@@ -571,8 +609,8 @@ const tiny = computeContextBudget({ contextWindow: 8192, maxOutput: 8192, target
 
   // The catalog tokenizer → exactTokenizer → SAFETY_MARGIN chain end-to-end.
   const mk = (exact: boolean) => computeContextBudget({ contextWindow: 8192, maxOutput: 8192, targetReply: 512, reasoningReserveMultiplier: 1, exactTokenizer: exact });
-  check("managed branded turn WITH the field gets the EXACT margin", mk(isExactTokenizer(BRANDED, "o200k_base")).safetyMargin === SAFETY_MARGIN_EXACT);
-  check("branded turn WITHOUT the field falls to the HEURISTIC margin", mk(isExactTokenizer(BRANDED)).safetyMargin === SAFETY_MARGIN_HEURISTIC);
+  check("managed branded turn WITH the field gets the EXACT margin", mk(isExactTokenizer(BRANDED, "o200k_base")).safetyMargin === inputMargin(8192 - 512, true));
+  check("branded turn WITHOUT the field falls to the HEURISTIC margin", mk(isExactTokenizer(BRANDED)).safetyMargin === inputMargin(8192 - 512, false));
 
   // Through the composer: budget.tokenizer reflects the threaded hint.
   const c = { character, persona: null, userName: "User", settings, lorebooks: [], history, summary: "" };

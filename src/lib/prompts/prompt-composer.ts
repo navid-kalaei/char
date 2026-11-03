@@ -17,9 +17,8 @@ import type { AppSettings } from "@/lib/settings/settings";
 import {
   type ContextBudget,
   depthInjectionCap,
+  inputMargin,
   MIN_TOKEN_BLOCK,
-  SAFETY_MARGIN_EXACT,
-  SAFETY_MARGIN_HEURISTIC,
   SCENE_STATE_CAP,
   splitElastic,
 } from "@/lib/prompts/context-budget";
@@ -917,22 +916,16 @@ export function computeFixedTokens(
 
   const reservedReply = Math.max(0, args.reservedReplyTokens ?? 0);
   const limit = args.maxContextTokens && args.maxContextTokens > 0 ? args.maxContextTokens : Infinity;
-  // With a real tokenizer the counts are exact, so the margin only needs to
-  // cover per-message framing the provider adds (role tags, separators) — a
-  // small constant. On the char/4 heuristic keep the old generous headroom
-  // for tokenizer drift.
-  const SAFETY_MARGIN = isExactTokenizer(args.model, args.tokenizer)
-    ? SAFETY_MARGIN_EXACT
-    : SAFETY_MARGIN_HEURISTIC;
-
   // The hard input ceiling. With a per-request budget (P0) it's C − R − S,
   // recomputed against the CURRENT model. Otherwise fall back to the legacy
-  // maxContextTokens − reservedReply − margin so omitting a budget is a no-op.
-  const inputBudget = args.budget
-    ? args.budget.inputBudget
-    : args.maxContextTokens && args.maxContextTokens > 0
-      ? Math.max(0, args.maxContextTokens - reservedReply - SAFETY_MARGIN)
-      : Infinity;
+  // maxContextTokens − reservedReply − margin, the margin from the same
+  // `inputMargin` the allocator uses (tokenizer margin + provider-estimate headroom).
+  let inputBudget = Infinity;
+  if (args.budget) inputBudget = args.budget.inputBudget;
+  else if (args.maxContextTokens && args.maxContextTokens > 0) {
+    const room = args.maxContextTokens - reservedReply;
+    inputBudget = Math.max(0, room - inputMargin(room, isExactTokenizer(args.model, args.tokenizer)));
+  }
 
   // Bound the depth injections BEFORE fixedTokens is finalised. Graceful
   // degradation below deliberately never drops them (the user placed them close to

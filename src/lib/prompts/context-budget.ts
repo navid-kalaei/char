@@ -15,6 +15,24 @@ export const SAFETY_MARGIN_EXACT = 64;
 // MIN_TOKEN_BLOCK below — a different concept. Do NOT dedup the two (audit #8).
 export const SAFETY_MARGIN_HEURISTIC = 256;
 
+/** Share of a window's input room kept free for the PROVIDER's token estimate.
+ * OpenRouter rejects `prompt + max_tokens > window` before any host sees the
+ * request, using its own rough estimator ("you requested about N tokens"), not the
+ * model's tokenizer. Measured 2026-11-02 on `char-rp` against RP prose: 1.050× our
+ * exact Llama-3 count at 8k, 1.046× at 16k, 1.045× at 24k. A flat 64-token margin
+ * cannot absorb a proportional drift, so long `char-rp` chats 400'd forever as
+ * "This conversation is too long". 6% covers the measured 5% with a point spare.
+ * Same lesson the extractor learned first (`EXTRACT_WINDOW_FILL`). */
+export const PROVIDER_ESTIMATE_HEADROOM = 0.06;
+
+/** Total input margin for `room` tokens of input (window − reply reserve): the
+ * tokenizer margin plus the provider-estimate headroom. The ONE formula every
+ * window-sized input budget uses (allocator, composer legacy path, task executor). */
+export function inputMargin(room: number, exactTokenizer: boolean): number {
+  const tokenizerMargin = exactTokenizer ? SAFETY_MARGIN_EXACT : SAFETY_MARGIN_HEURISTIC;
+  return tokenizerMargin + Math.ceil(Math.max(0, room) * PROVIDER_ESTIMATE_HEADROOM);
+}
+
 // ── Reply length (the user's `connection.maxTokens`) ─────────────────────────
 // Three constants, ONE home (client-safe leaf), every consumer imports them:
 // the settings schema default, the settings clamp, the PATCH body schema, the
@@ -137,7 +155,7 @@ export interface ContextBudget {
   contextWindow: number;
   /** R — reserved for reasoning + reply: min(O_max, targetReply × M). */
   replyReserve: number;
-  /** S — tokenizer safety margin. */
+  /** S — tokenizer margin + provider-estimate headroom (`inputMargin`). */
   safetyMargin: number;
   /** C − R − S. The hard ceiling for ALL prompt input this turn. */
   inputBudget: number;
@@ -154,7 +172,7 @@ export function computeContextBudget(inp: BudgetInputs): ContextBudget {
   const target = Math.max(1, Math.floor(inp.targetReply || 1));
   const oMax = Math.max(1, Math.floor(inp.maxOutput || target));
   const replyReserve = Math.min(oMax, target * M);
-  const safetyMargin = inp.exactTokenizer ? SAFETY_MARGIN_EXACT : SAFETY_MARGIN_HEURISTIC;
+  const safetyMargin = inputMargin(C - replyReserve, inp.exactTokenizer);
   const inputBudget = Math.max(0, C - replyReserve - safetyMargin);
   return {
     contextWindow: C,
