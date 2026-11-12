@@ -80,6 +80,16 @@ export const chat = pgTable(
     // `set:` list, so no ordinary chat write can clear them.
     forkedFromPublishedChatId: text("forked_from_published_chat_id"),
     forkedFromSeq: integer("forked_from_seq"),
+    // Private (zero-access) chat — docs/roadmap/engineering/private-encrypted-chats.md §5.1. Written
+    // ONCE at creation and absent from writeChatMeta's `set:` list, so no chat
+    // write can flip it: a chat is private from birth or it never is (going
+    // private is copy-then-hard-delete, never an in-place conversion). Read it
+    // through isPrivateChat() (lib/chat/private-chat.ts) — that predicate is
+    // what every plaintext sink branches on.
+    private: boolean().default(false).notNull(),
+    // The chat's data key, wrapped client-side by the user's master key. The
+    // server stores it and can never open it. NULL on every non-private chat.
+    wrappedDek: text("wrapped_dek"),
   },
   (table) => [
     foreignKey({
@@ -105,6 +115,9 @@ export const chat = pgTable(
     index("chat_user_idx").using("btree", table.userId.asc().nullsLast()),
     // Partial: only imported chats carry a hash, and two users may legitimately
     // import the very same file.
+    // Partial: the per-user private-chat count (the abuse ceiling) and the
+    // "does this account hold private chats" check read only private rows.
+    index("chat_user_private_idx").on(table.userId).where(sql`${table.private}`),
     uniqueIndex("chat_user_source_hash_key")
       .on(table.userId, table.sourceHash)
       .where(sql`${table.sourceHash} IS NOT NULL`),
