@@ -7,6 +7,7 @@ import { resolveUserName } from "@/lib/prompts/speaker-names";
 import { applyTemplating } from "@/lib/prompts/templating";
 import { originIdeaForLineage } from "@/lib/characters/creator-store";
 import { OriginIdeaBlock } from "@/components/creator/origin-idea";
+import { privateChatsEnabled } from "@/lib/chat/private-chat";
 import { resolveLineageRef } from "@/lib/characters/character-store";
 import { characterEditorUrl, studioUrl } from "@/lib/app-urls";
 import {
@@ -113,6 +114,7 @@ export default async function EditCharacterPage(props: {
       <EditCharacterForm
         lineageId={lineageId}
         lineageRef={resolved.shortId}
+        privateChatsEnabled={privateChatsEnabled()}
         initial={cardInput}
         initialAvatarUrl={character.avatarPath}
         initialAvatarFocalY={character.avatarFocalY ?? null}

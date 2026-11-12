@@ -1,16 +1,15 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { chatUrl } from "@/lib/app-urls";
 import { useEffect, useState } from "react";
-import { Pencil } from "lucide-react";
+import { Lock, Pencil } from "lucide-react";
 import { apiGet, apiSend } from "@/lib/api-client";
+import { startChat } from "@/app/chats/[id]/start-chat";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { CharacterHistoryEntry } from "@/lib/characters/characters";
-import { characterChatsApi, characterHistoryApi } from "@/lib/api-urls";
-import { ChatStartedResponseSchema } from "@/lib/validators";
+import { characterHistoryApi } from "@/lib/api-urls";
 import { cn, TOUCH_ZONE } from "@/lib/utils";
 
 // `/api/characters/[id]/history` returns the server type verbatim — alias it so
@@ -28,7 +27,11 @@ export function CharacterHistory({
   lineageRef,
   reloadSignal = 0,
   openSignal = 0,
+  privateChatsEnabled = false,
 }: {
+  /** Server-read launch switch (`privateChatsEnabled()`): when false there is no
+   *  private option at all. Never read from env in this client component. */
+  privateChatsEnabled?: boolean;
   /** The character's humane SHORT ref — the ONE id this component needs. It used
    *  to take the internal lineage uuid alongside it "because the APIs keep
    *  lineageId"; since §10 A2 the API takes the same ref the URL does, so the
@@ -74,18 +77,12 @@ export function CharacterHistory({
     }
   });
 
-  // "Chat →" = start a fresh chat pinned to this exact version.
-  const chatFrom = useAsyncAction(async (cardId: string) => {
+  // "Chat →" = start a fresh chat pinned to this exact version; `isPrivate`
+  // starts it as a private chat (a 403/409 lands in this row via `rowError`).
+  const chatFrom = useAsyncAction<[string, boolean?]>(async (cardId, isPrivate) => {
     setBusyId(cardId);
     try {
-      // §10 A2: the route projects through `chatToWire`, so `id` IS the ref.
-      const data = await apiSend(
-        "POST",
-        characterChatsApi(lineageRef),
-        { action: "new", cardId },
-        ChatStartedResponseSchema,
-      );
-      router.push(chatUrl(lineageRef, data.chat.id));
+      router.push(await startChat(lineageRef, { cardId, private: isPrivate === true }));
     } finally {
       setBusyId(null);
     }
@@ -273,6 +270,20 @@ export function CharacterHistory({
                       >
                         {chatFrom.busy && busyId === e.cardId ? "…" : "Chat →"}
                       </Button>
+                      {privateChatsEnabled ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={rowBusy}
+                          onClick={() => runRow(e.cardId, () => chatFrom.run(e.cardId, true))}
+                          title="Start a new private chat with this version"
+                          aria-label={`Start a private chat with version ${e.version}`}
+                        >
+                          <Lock className="size-3.5" aria-hidden />
+                          Private
+                        </Button>
+                      ) : null}
                     </div>
                   )}
                 </li>
