@@ -1,3 +1,4 @@
+import { isPrivateChat } from "@/lib/chat/private-chat";
 import { readChatById } from "@/lib/chat/chats";
 import { readEffectiveSettings } from "@/lib/settings/settings";
 import { getCharacterById } from "@/lib/characters/characters";
@@ -58,6 +59,8 @@ export async function runManualExtraction(
 ): Promise<ManualExtractionOutcome> {
   const chat = await readChatById(userId, chatId);
   if (!chat) return { ok: false, reason: "not_found" };
+  // A private chat has no memory tier — same answer as memory switched off.
+  if (isPrivateChat(chat)) return { ok: false, reason: "disabled" };
 
   const settings = await readEffectiveSettings(userId);
   // memoryEnabled gates the whole tier — a disabled chat never extracts, even on

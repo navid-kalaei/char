@@ -4,6 +4,7 @@ import { memoryView, MemoryError } from "@/lib/memory/chat-memory-entities";
 import { checkMemoryRateLimit, MEMORY_NO_CREDIT_MESSAGE, runManualExtraction } from "@/lib/memory/memory-extract-on-demand";
 import { assertNever } from "@/lib/utils";
 import { resolveChatRef } from "@/lib/chat/chats";
+import { privateChatResponse, isPrivateChat } from "@/lib/chat/private-chat";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,6 +24,7 @@ interface Ctx {
 export const POST = withUser(async (_req, { params }: Ctx, userId) => {
   const resolved = await resolveChatRef(userId, decodeURIComponent((await params).id));
   if (!resolved) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (isPrivateChat(resolved)) return privateChatResponse("Memory");
   const chatId = resolved.id;
   const rate = await checkMemoryRateLimit(userId);
   if (!rate.ok) {

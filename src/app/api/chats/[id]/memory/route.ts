@@ -9,6 +9,7 @@ import {
   MemoryError,
   ENTITY_TYPES,
 } from "@/lib/memory/chat-memory-entities";
+import { privateChatResponse, isPrivateChat } from "@/lib/chat/private-chat";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -47,6 +48,7 @@ export const GET = withUser(async (_req, { params }: Ctx, userId) => {
 export const POST = withUser(async (req, { params }: Ctx, userId) => {
   const resolved = await resolveChatRef(userId, decodeURIComponent((await params).id));
   if (!resolved) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (isPrivateChat(resolved)) return privateChatResponse("Memory");
   const chatId = resolved.id;
   const parsed = await readJsonBody(req, CreateSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });

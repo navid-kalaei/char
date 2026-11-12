@@ -12,6 +12,7 @@
 //      more than an HTTP request should hold open. resetMeteredMemory rewinds the
 //      pointers, and the worker drains the backlog in bounded slices with retry.
 
+import { isPrivateChat } from "@/lib/chat/private-chat";
 import { readChatById, resetMeteredMemory } from "@/lib/chat/chats";
 import { readEffectiveSettings } from "@/lib/settings/settings";
 import { canRunMemoryWork } from "@/lib/prompts/entitlement";
@@ -69,7 +70,7 @@ export async function estimateBackfill(
   chatId: string
 ): Promise<BackfillEstimate | null> {
   const chat = await readChatById(userId, chatId);
-  if (!chat) return null;
+  if (!chat || isPrivateChat(chat)) return null; // a private chat has no memory build to quote
 
   const total = chat.messages.length;
   const imported = chat.sourceHash !== null;
@@ -127,6 +128,7 @@ export type StartBackfillOutcome =
 export async function startBackfill(userId: string, chatId: string): Promise<StartBackfillOutcome> {
   const chat = await readChatById(userId, chatId);
   if (!chat) return { ok: false, reason: "not_found" };
+  if (isPrivateChat(chat)) return { ok: false, reason: "disabled" };
   if (chat.messages.length === 0) return { ok: false, reason: "nothing_to_do" };
 
   const settings = await readEffectiveSettings(userId);
@@ -166,6 +168,7 @@ export async function startBackfill(userId: string, chatId: string): Promise<Sta
 export async function resumeBackfill(userId: string, chatId: string): Promise<StartBackfillOutcome> {
   const chat = await readChatById(userId, chatId);
   if (!chat) return { ok: false, reason: "not_found" };
+  if (isPrivateChat(chat)) return { ok: false, reason: "disabled" };
 
   const settings = await readEffectiveSettings(userId);
   if (!settings.memoryEnabled) return { ok: false, reason: "disabled" };

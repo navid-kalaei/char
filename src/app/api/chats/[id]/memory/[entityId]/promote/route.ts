@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import { promoteEntity, resolveEntityRef, MemoryError } from "@/lib/memory/chat-memory-entities";
 import { resolveChatRef } from "@/lib/chat/chats";
+import { privateChatResponse, isPrivateChat } from "@/lib/chat/private-chat";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,6 +18,7 @@ export const POST = withUser(async (_req, { params }: Ctx, userId) => {
   const { id: rawChat, entityId: rawId } = await params;
   const chat = await resolveChatRef(userId, decodeURIComponent(rawChat));
   if (!chat) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (isPrivateChat(chat)) return privateChatResponse("Memory");
   const entityId = await resolveEntityRef(userId, chat.id, decodeURIComponent(rawId));
   if (!entityId) return NextResponse.json({ error: "Not found" }, { status: 404 });
   try {

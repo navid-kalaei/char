@@ -25,6 +25,7 @@ import { db, chatMemoryEntity as entityTable, chatSceneState as sceneTable } fro
 import { isUniqueViolation } from "@/lib/db/errors";
 import { newPublicId } from "@/lib/short-id";
 import { readChatById } from "@/lib/chat/chats";
+import { isPrivateChat } from "@/lib/chat/private-chat";
 import { readEffectiveSettings } from "@/lib/settings/settings";
 import {
   ENTRY_POSITION,
@@ -215,6 +216,15 @@ async function assertChatOwned(userId: string, chatId: string) {
   return chat;
 }
 
+/** Ownership + "this chat may have server-side memory": a private chat's text is
+ *  never derived into, or stored as, entities (private-encrypted-chats.md §5.3).
+ *  Every WRITE path goes through this, so no caller can bypass the route check. */
+async function assertMemoryChat(userId: string, chatId: string) {
+  const chat = await assertChatOwned(userId, chatId);
+  if (isPrivateChat(chat)) throw new MemoryError(409, "Memory isn't available in a private chat.");
+  return chat;
+}
+
 /** Coreference key: lowercase, strip a leading article + punctuation, collapse
  *  whitespace. "The Innkeeper" / "innkeeper" collapse; the LLM does the heavier
  *  pronoun/role resolution against the roster we hand it (see entity-extraction). */
@@ -281,6 +291,11 @@ export async function memoryView(userId: string, chatId: string): Promise<Memory
     readEffectiveSettings(userId),
     sceneForTurn(chatId), // ownership covered by assertChatOwned above
   ]);
+  // A private chat has no memory tier: the normal empty shape with the tier
+  // reported off, so the chat room renders instead of showing a load error.
+  if (isPrivateChat(chat)) {
+    return { cast: [], places: [], facts: [], autoExtractionPaused: false, memoryEnabled: false, scene: null };
+  }
   return {
     cast: all.filter((e) => e.type === "character"),
     places: all.filter((e) => e.type === "location"),
@@ -292,7 +307,7 @@ export async function memoryView(userId: string, chatId: string): Promise<Memory
 }
 
 async function getOwnedEntity(userId: string, chatId: string, id: string): Promise<MemoryEntity> {
-  await assertChatOwned(userId, chatId);
+  await assertMemoryChat(userId, chatId); // used only by edit / pin / delete / promote
   // The chatId predicate keeps the row inside the owned chat — an entity id from
   // another chat (or another user) never matches.
   const rows = await db
@@ -312,7 +327,7 @@ export async function createEntity(
   chatId: string,
   input: Omit<EntityUpsert, "op">
 ): Promise<MemoryEntity> {
-  await assertChatOwned(userId, chatId);
+  await assertMemoryChat(userId, chatId);
   const name = input.name.trim();
   if (!name) throw new MemoryError(400, "Name is required");
   const now = Date.now();
@@ -431,7 +446,7 @@ export async function applyExtraction(
   upserts: EntityUpsert[],
   sourceSeq: number
 ): Promise<void> {
-  await assertChatOwned(userId, chatId);
+  await assertMemoryChat(userId, chatId);
   if (upserts.length === 0) return;
   // Deterministic order (Concern 4b): the resolver below scores every overlapping
   // row and, crucially, breaks score ties by DB order — so it must be stable, not
@@ -598,7 +613,7 @@ export async function seedCanonEntities(
   canon: CanonSeed
 ): Promise<MemoryEntity | null> {
   try {
-    await assertChatOwned(userId, chatId);
+    if (isPrivateChat(await assertChatOwned(userId, chatId))) return null;
     const name = (canon.name ?? "").trim();
     const key = normName(name);
     if (!name || !key) return null;
@@ -742,7 +757,7 @@ export async function appendSceneSnapshot(
   seq: number,
   origin: "extracted" | "user"
 ): Promise<SceneState> {
-  await assertChatOwned(userId, chatId);
+  await assertMemoryChat(userId, chatId);
   const clamped = clampScene(scene);
   await db.insert(sceneTable).values({
     id: randomUUID(),
