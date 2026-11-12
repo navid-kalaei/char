@@ -212,7 +212,8 @@ have no key to open it.
 - `chat.private boolean not null default false` + `chat.wrappedDek text` (the chat's DEK wrapped
   by the Master Key). A chat is private **from creation**; converting an existing plaintext chat
   would leave plaintext in backups and traces, so don't offer it (or offer "copy into a new
-  private chat", client-side).
+  private chat", client-side). _(2026-11-12: the copy route was chosen and is offered as
+  "Make private" — §11.3, decision 13.)_
 - Ciphertext goes into the **existing text columns** with the `enc:v2:` prefix — `chat_message.
   content`, `message_swipe.content`, `chat.title`, `chat.summary` (unused, see 5.3),
   `chat.authors_note`. No new content tables; the prefix is the discriminator, as it already is
@@ -390,7 +391,10 @@ host is a verified enclave even we cannot open".
    showing the served provider to the user — or restrict private chats to a Char-hosted model
    once one exists (Tier 2 prerequisite).
 6. **Conversion**: private from creation only (recommended), vs. "make this chat private" which
-   cannot scrub backups/traces already written.
+   cannot scrub backups/traces already written. **→ Superseded 2026-11-12 by decision 13
+   (§11.8): "Make private" is offered, as copy-then-hard-delete.**
+
+Decisions 7–13, on product behaviour and billing, are in §11.8.
 
 ---
 
@@ -425,6 +429,264 @@ host is a verified enclave even we cannot open".
    published bundle hashes, audit, bug bounty.
 4. **Phase 3 — Tier 2** when a self-hosted model exists: confidential GPU host, attestation in
    the client, transparency log, hybrid PQ HPKE.
+
+---
+
+## 11. Product behaviour, lifecycle and how it is sold (added 2026-11-12)
+
+_From a monetization discussion, reconciled with §4–§8. Nothing here is built. The publish,
+fork and removal behaviour it leans on is taken from the architecture docs, not re-verified
+against source — check `community/published-chats.ts` before this becomes a spec. New owner
+decisions are collected in §11.8._
+
+### 11.1 How it is sold
+
+- **Home: the Privacy Pack** (`docs/roadmap/monetization/pricing.md` — $5.99/mo add-on, included
+  in Premium). Private chats are "extra control", not baseline privacy, so they fit the Pack's
+  rule. Pack holders are also the planned mandatory-2FA cohort (`docs/architecture/auth.md` §11).
+- **Billing mechanism is an open conflict.** `pricing.md` and `tier-subscription-planning.md`
+  assume a Stripe recurring charge. The alternative is a **wallet-debited 30-day pass**: the fee
+  is a ledger debit from the prepaid wallet, never a scheduled card charge. Recommended for the
+  Pack, for the reasons `paid-characters.md` §5.1 already chose the wallet: Stripe keeps seeing
+  only credit top-ups, there is no second dispute surface, and it works on the crypto rail — a
+  card subscription cannot honour the Pack's own "pay anonymously with crypto" bullet. Cost:
+  lapses are silent, so renewal rate will be lower than card auto-renew.
+- **Pass mechanics, if chosen:**
+  - Enrol 2FA, then debit; never take the fee for a pass that cannot activate.
+  - Payable from **paid balance only**, not promo/welcome credit (farming).
+  - Fixed 30-day periods (no 29th–31st problem). One debit per period, idempotent on the ledger
+    `(source, ref_id)` key.
+  - Renewal checks **available** balance (balance − holds). Short balance → grace (3–7 days),
+    daily retry, and a top-up landing during grace renews immediately (crypto confirmations can
+    take hours). Renewing in grace continues the period; renewing after a lapse starts a new one.
+  - Cancel = stop the next debit; the pass runs to period end, no partial refund.
+  - A refund/chargeback clawback that leaves the wallet negative ends the pass at once, no grace.
+  - Price change applies at the next renewal with 30 days' email notice.
+- **State the memory trade-off where the chat is created.** The plans sell memory; a private
+  chat has server memory off (§5.3). A Premium user's private chat does not get long-term
+  recall. That is the Incognito trade-off, not a bug, but it must be said before the first turn.
+  - **What is and is not lost.** The browser resends the whole history each turn, so inside the
+    model's context window a private chat is exactly as coherent as a normal one, and the
+    character card is always sent, so personality does not drift. What goes is everything
+    *past* the window: the oldest messages drop with no summary standing in for them, and
+    nothing recalls them. The user's own pinned text (author's note, client-encrypted per §5.1)
+    is the one thing that survives the trim.
+  - **Suggested copy:** "Private chats don't use long-term memory. Your character follows the
+    recent conversation as usual, but in a very long chat it will stop remembering the
+    earliest parts. Use the note field for anything it must never forget."
+  - **Say why, in one sentence, then link the privacy page:** "Memory would mean keeping a
+    readable copy of your chat on our servers, which is exactly what a private chat doesn't
+    do." The reason is the selling point; without it the limit reads as a missing feature.
+  - **Show the edge.** A private chat should say when its history has started to be trimmed —
+    the user cannot otherwise tell a forgetful model from a full window.
+  - **Cost:** with no summary to shrink it, a long private chat sends more input tokens per
+    turn than a normal one, up to the window. The user pays that through credits; say so.
+
+### 11.2 When the Pack is not active
+
+The server cannot read a private chat but it owns inference and writes, so it can enforce this:
+
+| Action on a private chat | Lapsed |
+|---|---|
+| Read (fetch ciphertext, decrypt in the browser) | **Always** |
+| Export (client-side), delete | **Always** |
+| New turn, regenerate, swipe, edit a message | Refused — "Renew to continue" |
+| Create a new private chat | Refused |
+| Publish a copy (§11.3) | Allowed — it leaves the protected state by the user's own act |
+| "Copy into a normal chat" (client decrypts, uploads plaintext as a NEW chat) | Allowed, explicit, one-way; the private original stays |
+
+- **Stored protection never lapses.** `user_crypto` and the ciphertext are untouched by billing
+  state. The Pack buys creating and continuing, not the protection of what is already written.
+- **Never downgrade automatically, never delete on lapse, never block reading.**
+- A turn that started before the lapse may persist its reply.
+- Renewing restores everything at once; nothing is re-activated per chat.
+- Mandatory 2FA stays on after a lapse — the account still holds private chats.
+
+### 11.3 Crossing the private/public line
+
+**Rule: a chat is private or public, never both; crossing is an explicit client-side act that
+creates a separate copy.**
+
+| Scenario | Behaviour |
+|---|---|
+| Publish / share a private chat | §5.3: client decrypts, "this will be public" confirm, the plaintext copy goes through `publish_screen` like any other. The original stays private. |
+| Make an already-published chat private | One "Make private" action: encrypted copy, then unpublish and delete the original (see below). The modal says plainly that what people already read or forked is not affected. |
+| Other users' forks of the published chat | Theirs; unaffected. |
+| Branch / fork of a private chat by its owner | Private, with its own wrapped DEK. |
+| Import | Into a private chat only via client-side encryption (§5.3). |
+| Images | §8 decision 4: none in v1. To evaluate later: generated bytes pass through the server anyway, so "screen in memory, then store client-encrypted" may keep `image_screen` and the CSAM screen intact — that policy is decided before any build. |
+| Private chat with a public character | Fine. `chat.lineage_id` is plaintext metadata (§5.1), so *which* character is visible to the server; nothing from the chat reaches the character's page beyond aggregate counts. |
+| Remix, character edits, republishing a character | Unaffected — they copy or version a card, never a chat. |
+| Paid character whose unlock is revoked (`paid-characters.md`) | The private chat goes read-only, same as §11.2. |
+| Character deleted or taken down | Behaves exactly as a normal chat does today. |
+
+**Copying an existing chat into a private one — what happens to its memory.** Most chats a
+user wants to protect already have a summary, extracted entities and vector rows. A chat is
+never converted in place (§5.1), so:
+
+- **The copy gets the transcript, encrypted, and no live memory.** Nothing is summarised,
+  extracted or embedded for it from then on.
+- **The memory it had is carried over once, frozen.** The browser reads the original's
+  current summary and extracted facts (the user's own data), encrypts them, and stores them in
+  the copy as a "story so far" note that is sent every turn like the author's note. It is a
+  snapshot: it never updates, and the user can edit or clear it. This is what stops a long
+  chat from losing its past the moment it becomes private.
+- **The original is deleted as part of going private (owner decision, 2026-11-12).** A user
+  converting for privacy wants the readable chat gone, so "Make private" is one action:
+  encrypt the copy → confirm it is stored → unpublish if it was public → **hard-delete** the
+  original (messages, swipes, summary, entities, scene state, memory jobs, vectors). If a
+  step after the copy fails, the original is kept and the UI says so, with a retry — never a
+  silent half-state.
+  - **This needs a door that does not exist.** `deleteChat` (`src/lib/chat/chats.ts`) is a
+    SOFT delete: it adds the id to the `chat_deleted` registry and keeps the row and every
+    message on the server (`chat-trash.ts`: "the data is retained server-side"). Routing
+    "Make private" through it would leave the readable chat in the database and make the
+    modal's second line false. The per-chat hard delete is new work, modelled on the
+    per-user purge in `auth/account-erasure.ts`, and as a new destructive path it calls
+    `assertNotHeld` (CLAUDE.md hygiene rule 8). Verified 2026-11-12.
+- **A confirmation modal comes first** (`ui/confirm-dialog`), and it states three things:
+  1. *Memory stops.* "This chat will no longer build long-term memory. What it remembers so
+     far is kept as a note you can edit; it won't update." (Drop the second sentence if the
+     frozen snapshot above is not built.)
+  2. *The readable version is deleted.* "The current version of this chat is removed from our
+     servers. Backups made before today keep it until they expire."
+  3. *Only when the chat is published:* "This chat will be unpublished. Anything people have
+     already read, and any copies they forked, are not affected."
+- **Images made in the original chat cannot come along** (no images in private chats, §8
+  decision 4) **and are not deleted with it**: `generated_image.chat_id` is `ON DELETE SET
+  NULL` (migration 0096), so they stay in My images, unencrypted, detached. The modal gets a
+  fourth line when the chat has images — "N images from this chat stay in My images and are
+  not encrypted" — with a "delete them too" option.
+- **Deleting the original is not retroactive secrecy.** Backups and traces written before
+  the copy keep the old text until they age out. Say "protected from now on".
+- **Cross-chat memory** (planned, Premium): what the original already contributed stays
+  until the original is deleted; the private copy never contributes.
+
+**Not covered, and the privacy page must say so:** the character card, persona and lorebook a
+private chat uses are ordinary plaintext rows. An admin can read an unpublished character's
+definition even though the chat with it is ciphertext.
+
+### 11.4 Emails and notifications
+
+| Event | Email | In-app |
+|---|---|---|
+| Private chats enabled (passphrase enrolled) | Yes — repeats "we cannot recover your passphrase" | Yes |
+| Passphrase changed (incl. a reset via the recovery key — the server sees only the re-wrap write, not which secret unlocked it) | Security email | Yes |
+| Pass activated / renewed | Receipt | Quiet |
+| Balance will not cover the renewal (3 days before) | Yes | Banner |
+| Renewal failed, grace started / grace ends tomorrow | Yes | Banner in private chats |
+| Lapsed | Yes | Renew button replaces the composer |
+| Cancelled, price change | Yes | Yes |
+
+- **No content, ever** — no chat text, no thumbnails, and **no character name**: titles are
+  ciphertext, but the character is plaintext metadata and names the conversation just as well.
+- Inbox notifications refer only to public copies.
+- The existing low-balance email (`billing/notify.ts`) and the renewal warning must not both
+  fire the same day.
+- Reminders can be switched off; receipts and security emails cannot.
+- The billing page shows the next renewal date and whether the current balance covers it.
+
+### 11.5 Account events
+
+- **Login password reset:** no effect on private chats (separate passphrase, §4).
+- **Lost passphrase:** recovery key; both lost = gone (§5.4). No exception for paying users.
+- **Lost 2FA device:** account recovery restores the *login* only. Whoever gets through it —
+  owner or attacker — still holds ciphertext without the passphrase. This is why the passphrase
+  must stay separate from the login.
+- **Lock:** the Pack's "hide & PIN-lock" and the §5.4 lock timer are one mechanism for private
+  chats — the passphrase/passkey unlock. Do not build a second PIN beside it.
+- **Account deletion:** ciphertext and `user_crypto` go with the cascade; the remaining pass
+  period is not refunded.
+- **Ban:** private chats go with the account; a legal hold keeps ciphertext + metadata (§5.3).
+- **Support:** nobody can look at a private chat. Support asks the user for a client-side export.
+
+### 11.6 Edge cases
+
+- **Wallet empty mid-period:** the pass is active but generation is not. The message says "out
+  of credit", never "expired".
+- **BYOK private chats:** the provider is the user's; `zdr` routing cannot be enforced. Disclose.
+- **Private text is not screened** (only publishing is). The ToS states which automated checks
+  still run on what passes through the server.
+- **Achievements, moments, analytics:** metadata only, as today.
+- **Evals, `prompt:ab`, benchmarks:** private turns never enter them — guaranteed by the
+  redacted traces (§5.3), and the leak test (§7.2) should assert it.
+
+### 11.7 Business and legal
+
+- Purchase copy carries the §7.4 sentence, the lapse behaviour (§11.2) and "a lost passphrase
+  is unrecoverable".
+- Whether sales tax attaches at the top-up or at the pass debit is an accountant question.
+- No free trial (farming). A pass refund goes back to the wallet, not the card.
+- Watch: activation rate, renewal rate, return-after-lapse rate, share of lapses caused by an
+  empty wallet.
+
+### 11.8 Owner decisions added by this section
+
+7. **Billing:** wallet-debited 30-day pass (recommended) vs. Stripe recurring as `pricing.md`
+   assumes. Decide for the Pack even if the memory plans stay on Stripe.
+8. **Placement and price:** inside the Privacy Pack at its $5.99 (recommended) vs. a separate SKU.
+9. **Lapse behaviour:** read-only (recommended) vs. full lock.
+10. **"Copy into a normal chat" for lapsed users:** offer it (recommended — keeps them active
+    and spending credits) vs. withhold it to push renewal.
+11. **Grace length:** 3–7 days.
+12. **How many private chats a pass allows:** unlimited (recommended). A private chat costs
+    less to serve than a normal one (ciphertext storage only; no summariser, extraction or
+    embeddings), and every turn is already paid from credits. A count cap would make users
+    delete chats they value to make room. Keep only an unadvertised abuse ceiling (order of
+    1,000 chats per user). If the pass is priced above the Pack's $5.99, the difference
+    should be included usage, not a higher chat count.
+13. **DECIDED 2026-11-12 — converting an existing chat deletes the readable original**,
+    behind a modal that states the memory loss and, for a published chat, that existing reads
+    and forks are unaffected (§11.3). This supersedes decision 6's "private from creation
+    only" as the user-facing rule; under the hood it is still copy-then-delete, never an
+    in-place conversion. Still open: whether the frozen "story so far" snapshot is built, and
+    what happens to the original chat's images.
+
+### 11.9 Gaps found on audit (2026-11-12)
+
+Checked against source where marked; the rest are open.
+
+1. **Soft delete** — fixed in §11.3 above. The largest finding: the promise to remove the
+   readable chat rests on a hard-delete path nobody has written.
+2. **"Backups keep it until they expire" has no number behind it.** Trace bodies do age out:
+   `RAW_BODY_RETENTION_DAYS = 30` (`prompts/run-lifecycle.ts`), with the Langfuse prune on the
+   same window. Backups do not, on the evidence in `docs/operations/backups.md`: local
+   pruning is a manual "occasionally" one-liner, and the offsite retention is whatever the
+   host crontab says. Read the real policy off the host and put the number in the modal, or
+   say "backups" without "expire".
+3. **Which phase can be sold.** §10's Phase 0 keeps plaintext in the database with the sinks
+   dark. It cannot carry the §7.4 sentence or the word "encrypted". Everything in §11 —
+   passphrase, client-side copy, "we cannot read" — is Phase 1. Phase 0 is internal posture,
+   not a product.
+4. **The Pack promises signup with no email; §11.4 is a table of emails.** Not a problem
+   today: every account has an address — email/password signups, and Discord logins too
+   (`auth.ts` requests the `identify email` scopes and Discord returns a verified email).
+   It becomes one only if the Pack's planned "sign up with no email" bullet (`pricing.md`)
+   is built: for those accounts every row falls back to in-app only, and the renewal warning
+   has to be a banner the user actually meets.
+5. **One entitlement predicate.** The Pack is also "included in Premium". "Pack active"
+   must mean *pass active OR Premium active*, in one function, or a Premium user's private
+   chats go read-only when a pass they never bought "lapses".
+6. **Auto-renew on top-up is grace-only.** In grace a top-up renews at once and the top-up
+   sheet says so ("$5.99 of this renews Private"). After a lapse a top-up never renews by
+   itself — the user presses Renew.
+7. **Withdrawal-right consent.** `paid-characters.md` §6.1 (EU/UK 14-day right, express
+   consent to immediate performance) applies to a pass debit as much as to an unlock.
+   Not legal advice; same lawyer pass.
+8. **Request-body ceiling.** §5.2 has the browser resend the whole history every turn. The
+   platform truncates bodies past `experimental.proxyClientMaxBodySize` (CLAUDE.md,
+   Deployment). A long private chat must be trimmed **by the client** to the model's budget
+   before sending — which also means the client, not the server, knows when trimming began
+   (§11.1 "show the edge").
+9. **Where the frozen snapshot lives.** `chat.summary` as client-written ciphertext — §5.1
+   already lists the column as unused for private chats, so no new column. Unverified:
+   whether an API exposes the original's summary and extracted facts to the browser.
+10. **What "the transcript" includes.** Swipes, hidden messages and the chat's branches are
+    unspecified. Recommended: the active branch with its swipes; other branches are named in
+    the modal as deleted. The copy is a new chat, so the old URL stops working.
+11. **Four secrets.** Login password, 2FA, passphrase, recovery key. 2FA guards the account
+    (wallet, deleting ciphertext); the passphrase guards the content. Decide whether mandatory
+    2FA is still worth the friction once the passphrase exists, or stays recommended.
 
 ---
 
