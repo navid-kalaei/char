@@ -4,6 +4,7 @@ import { ArrowLeft, Brain, ChevronRight, MapPin, Sparkles } from "lucide-react";
 import type { GeneratedImageView } from "@/lib/validators";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { PRIVATE_MEMORY_REASON, ReasonPopover } from "./private-chat-ui";
 import { FadeInImage, InitialsArt } from "@/components/fade-in-image";
 import { OverflowTile, PendingImageTile } from "@/components/images/image-states";
 import { IconButton } from "@/components/ui/icon-button";
@@ -126,7 +127,11 @@ export function GalleryFilmstrip({
   onOpenImage,
   onOpenAll,
   onGenerate,
+  disabledReason,
 }: {
+  /** Set for a private chat: the strip shows only a disabled "Make image" tile
+   *  with this reason (the gallery is unavailable there). */
+  disabledReason?: string;
   /** The viewer's own generations for this character, newest first. */
   images: GeneratedImageView[];
   /** Finished since the last time the gallery was opened. */
@@ -138,11 +143,20 @@ export function GalleryFilmstrip({
   /** Flips the composer into image mode, pre-filled from the current scene. */
   onGenerate: () => void;
 }) {
-  const thumbs = images.slice(0, STRIP_THUMBS);
+  const thumbs = disabledReason ? [] : images.slice(0, STRIP_THUMBS);
   // Nothing generated and nothing arriving: the strip is absent rather than an
-  // empty frame, and the composer's ✨ is what teaches the feature.
-  if (thumbs.length === 0 && pending === 0) return null;
-  const overflow = images.length - thumbs.length;
+  // empty frame, and the composer's ✨ is what teaches the feature. (A private
+  // chat keeps its one disabled tile so the door is visible and says why.)
+  if (thumbs.length === 0 && pending === 0 && !disabledReason) return null;
+  const overflow = disabledReason ? 0 : images.length - thumbs.length;
+  const makeImageClass =
+    "flex basis-1/4 flex-col items-center justify-center gap-1 rounded-7 border border-remix/50 bg-remix-deep/90 px-1 text-center text-[10px] font-semibold leading-tight text-white transition-colors hover:bg-remix-deep";
+  const makeImageBody = (
+    <>
+      <Sparkles className="size-4" aria-hidden />
+      <span aria-hidden>{"Make image"}</span>
+    </>
+  );
 
   return (
     <div className="flex-none bg-background px-2.5 pb-[11px] pt-[9px]">
@@ -158,19 +172,31 @@ export function GalleryFilmstrip({
             That order is the app's, not this strip's — the studio library strip
             (image-library.tsx) and the cast Ready strip (build-ready-portrait.tsx)
             read the same way. */}
-        <button
-          type="button"
-          onClick={onGenerate}
-          aria-label="Generate an image"
-          title="Generate an image"
-          // Filled, labelled violet (audit I3): the dashed empty box read as a
-          // placeholder slot, not an action.
-          className="flex basis-1/4 flex-col items-center justify-center gap-1 rounded-7 border border-remix/50 bg-remix-deep/90 px-1 text-center text-[10px] font-semibold leading-tight text-white transition-colors hover:bg-remix-deep"
-          style={{ aspectRatio: "3 / 4" }}
-        >
-          <Sparkles className="size-4" aria-hidden />
-          <span aria-hidden>{"Make image"}</span>
-        </button>
+        {disabledReason ? (
+          <ReasonPopover reason={disabledReason}>
+            <button
+              type="button"
+              aria-label="Generate an image"
+              className={makeImageClass}
+              style={{ aspectRatio: "3 / 4" }}
+            >
+              {makeImageBody}
+            </button>
+          </ReasonPopover>
+        ) : (
+          <button
+            type="button"
+            onClick={onGenerate}
+            aria-label="Generate an image"
+            title="Generate an image"
+            // Filled, labelled violet (audit I3): the dashed empty box read as a
+            // placeholder slot, not an action.
+            className={makeImageClass}
+            style={{ aspectRatio: "3 / 4" }}
+          >
+            {makeImageBody}
+          </button>
+        )}
         {Array.from({ length: pending }, (_, i) => (
           // Geometry only: a fixed quarter of the column like every other tile
           // in this row (never flex-1 — see the note above), the strip's radius,
@@ -393,7 +419,11 @@ export function MemoryButton({
   open,
   onClick,
   variant = "header",
+  privateChat = false,
 }: {
+  /** A private chat has no memory: the button stays, says why, and the
+   *  drawer is never opened (nothing is fetched). */
+  privateChat?: boolean;
   count: number | null;
   loreError: boolean;
   loreCount: number;
@@ -409,6 +439,21 @@ export function MemoryButton({
     .filter(Boolean)
     .join(" · ");
   const labelled = variant === "header";
+  if (privateChat) {
+    return (
+      <ReasonPopover reason={PRIVATE_MEMORY_REASON} why>
+        <IconButton
+          variant={variant}
+          aria-label="Memory — off in private chats"
+          data-attr="chat:memory-button"
+          className={labelled ? "w-auto gap-1.5 px-2.5 text-[13px] font-medium pointer-coarse:w-auto" : undefined}
+        >
+          <Brain className="h-4 w-4" aria-hidden />
+          {labelled ? <span aria-hidden>{"Memory"}</span> : null}
+        </IconButton>
+      </ReasonPopover>
+    );
+  }
   const badge =
     count !== null ? (
       <span

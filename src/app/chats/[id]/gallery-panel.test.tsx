@@ -5,7 +5,7 @@
 
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { GalleryPanel } from "./gallery-panel";
+import { GalleryDoor, GalleryPanel, MobileGalleryPill } from "./gallery-panel";
 import type { GeneratedImageView } from "@/lib/validators";
 
 const push = vi.fn();
@@ -140,5 +140,29 @@ describe("gallery generation doors (audit I1/I2)", () => {
     fireEvent.click(screen.getByRole("button", { name: /card art/i }));
     fireEvent.click(screen.getByRole("button", { name: /view mirelle's image/i }));
     expect(screen.getByAltText("Mirelle")).toHaveAttribute("src", "/api/avatars/mirelle.png");
+  });
+});
+
+describe("gallery doors in a private chat", () => {
+  const REASON = "Images aren’t available in private chats.";
+
+  it("the desktop door is dimmed, never opens, and says why", () => {
+    const onClick = vi.fn();
+    render(<GalleryDoor count={3} unseen={1} open={false} onClick={onClick} disabledReason={REASON} />);
+    const door = screen.getByRole("button", { name: "Gallery — unavailable in private chats" });
+    expect(door).toHaveAttribute("aria-disabled", "true");
+    expect(door).toHaveAttribute("title", REASON);
+    fireEvent.click(door);
+    expect(onClick).not.toHaveBeenCalled();
+    expect(screen.getByRole("status")).toHaveTextContent(REASON);
+  });
+
+  it("the mobile tile is the same", () => {
+    const onClick = vi.fn();
+    render(<MobileGalleryPill count={3} newestUrl={null} unseen={0} onClick={onClick} disabledReason={REASON} />);
+    const tile = screen.getByRole("button", { name: "Gallery — unavailable in private chats" });
+    fireEvent.click(tile);
+    expect(onClick).not.toHaveBeenCalled();
+    expect(screen.getByRole("status")).toHaveTextContent(REASON);
   });
 });

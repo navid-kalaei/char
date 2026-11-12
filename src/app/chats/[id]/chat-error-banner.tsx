@@ -3,6 +3,7 @@ import { DiscordNudge } from "@/components/discord-nudge";
 import { isConnectionFixable } from "@/lib/inference/upstream-error";
 import type { ChatError } from "@/lib/chat/chat-message";
 import { CONNECTION_PATH } from "@/lib/app-urls";
+import { PRIVATE_MODEL_UNAVAILABLE_CODE } from "@/lib/chat/private-chat";
 
 /**
  * The inference-error strip below the message list. Beyond the message, it offers
@@ -12,7 +13,12 @@ import { CONNECTION_PATH } from "@/lib/app-urls";
 export function ChatErrorBanner({
   error,
   onRetry,
+  onChooseModel,
 }: {
+  /** Opens the model picker — offered for `model_unavailable_private` (the
+   *  chosen model has no zero-retention provider, so a private chat can't use
+   *  it); the picker greys such models out in a private chat. */
+  onChooseModel?: () => void;
   error: ChatError;
   /** Regenerate the missing reply in place (shown when the thread ends on a
    * user turn). The message text itself is never lost. */
@@ -32,7 +38,18 @@ export function ChatErrorBanner({
           Try again
         </button>
       ) : null}
-      {error.code === "insufficient_credit" ? (
+      {error.code === PRIVATE_MODEL_UNAVAILABLE_CODE ? (
+        // Fixed from the picker, not Connection settings or Discord.
+        onChooseModel ? (
+          <button
+            type="button"
+            onClick={onChooseModel}
+            className="font-medium text-primary underline-offset-2 hover:underline"
+          >
+            Choose a different model
+          </button>
+        ) : null
+      ) : error.code === "insufficient_credit" ? (
         <>
           <Link
             href="/settings/billing"

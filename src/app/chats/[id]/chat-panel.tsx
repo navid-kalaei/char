@@ -7,6 +7,7 @@ import {
   Clapperboard,
   GitBranch,
   Loader2,
+  Lock,
   Maximize2,
   Minimize2,
   SendHorizontal,
@@ -78,6 +79,13 @@ import { factFromText, sceneLine } from "@/lib/memory/remember-fact";
 import { GalleryDoor, MobileGalleryPill, type GalleryData } from "./gallery-panel";
 import { useChatImageMode } from "./chat-image-mode";
 import { EmptyChatStarters } from "./empty-chat-starters";
+import {
+  PRIVATE_IMAGES_REASON,
+  PRIVATE_NOTE_TEXT,
+  PrivateMark,
+  WhyLink,
+  usePrivateNote,
+} from "./private-chat-ui";
 import { useRereadOnSettle } from "@/lib/hooks/use-reread-on-settle";
 
 /** How long after a reply settles the memory badge re-reads once more. Sized on
@@ -316,6 +324,13 @@ interface ChatPanelProps {
     /** The source publication is tombstoned — the link lands on the stub. */
     removed: boolean;
   } | null;
+  /** This is a private chat (`isPrivateChat(chat)` on the server). No memory,
+   *  token probe, images, export or publishing — and nothing here requests
+   *  those routes (they answer 409). */
+  isPrivate: boolean;
+  /** Server-read launch switch (`privateChatsEnabled()`): whether the room may
+   *  OFFER starting a private chat. Never read from env on the client. */
+  privateChatsEnabled: boolean;
 }
 
 export function ChatPanel({
@@ -349,6 +364,8 @@ export function ChatPanel({
   insufficientCreditNoByok,
   publish,
   forkedFrom,
+  isPrivate,
+  privateChatsEnabled,
 }: ChatPanelProps) {
   const router = useRouter();
   const [messages, setMessages] = useState<Message[]>(() =>
@@ -359,6 +376,9 @@ export function ChatPanel({
         : []
   );
   const [draft, setDraft] = useState("");
+  // A memory verb ("(remember: …)") was typed in a private chat: shown as one
+  // line by the composer until the next keystroke.
+  const [memoryVerbRefused, setMemoryVerbRefused] = useState(false);
   // K1: the Enter/Shift+Enter sentence teaches once per browser. Stored value
   // lands after hydration (initializeWithValue:false), so SSR matches.
   const [sentOnce, setSentOnce] = useLocalStorage<boolean>(SENT_ONCE_KEY, false, {
@@ -545,8 +565,9 @@ export function ChatPanel({
     messageCount: messages.length,
     // A deleted character has no next turn to size, and its
     // `/api/tokens/context` probe would refuse anyway.
-    paused: pending || characterDeleted,
-    open: contextOpen,
+    // A private chat has no token probe at all (the route answers 409).
+    paused: pending || characterDeleted || isPrivate,
+    open: contextOpen && !isPrivate,
   });
   const openContext = () => {
     // Opening the breakdown IS reading the note.
@@ -566,7 +587,10 @@ export function ChatPanel({
   // them is a request loop that can only ever 404.
   const { data: imagesData, error: imagesError, isLoading: imagesLoading, mutate: retryImages } =
     useApiQuery(
-      characterDeleted ? null : imageListKey({ kind: "character", lineageRef: characterRef }),
+      // A private chat has no gallery either (images are off there).
+      characterDeleted || isPrivate
+        ? null
+        : imageListKey({ kind: "character", lineageRef: characterRef }),
       ImageListResponseSchema,
     );
   const galleryData: GalleryData = {
@@ -625,6 +649,7 @@ export function ChatPanel({
     onGenerated: () => void retryImages(),
     // A press lands a card at the end of the thread — follow it like a send.
     onBatch: pinToBottom,
+    unavailableReason: isPrivate ? PRIVATE_IMAGES_REASON : undefined,
   });
   // Esc leaves zen from anywhere in the room — but not while something that
   // owns Escape is on top: a dialog (modals, the character sheet, the gallery,
@@ -644,7 +669,7 @@ export function ChatPanel({
   // character has no lore". SWR keys the fetch by chatId, so switching chats can't
   // land a stale response (the old hand-rolled `cancelled` flag is gone).
   const { data: lore, error: loreErrorObj, mutate: retryLore } = useApiQuery(
-    chatLoreApi(chatRef),
+    isPrivate ? null : chatLoreApi(chatRef),
     AuthoredLoreViewSchema
   );
   const loreError = !!loreErrorObj;
@@ -654,7 +679,8 @@ export function ChatPanel({
   // the panel. A failed load is no number and no chip (rule 13), never 0; stale
   // data from an earlier success is dropped while the latest fetch is failing.
   const { data: memoryData, error: memoryError, mutate: mutateMemory } = useApiQuery(
-    memoryBase,
+    // Null key: a private chat has no memory and its route answers 409.
+    isPrivate ? null : memoryBase,
     MemoryViewSchema
   );
   const memory = memoryError ? undefined : memoryData;
@@ -792,6 +818,14 @@ export function ChatPanel({
     const remember = text.match(/^\(\s*remember:\s*([\s\S]+?)\s*\)$/i);
     const forget = text.match(/^\(\s*forget:\s*([\s\S]+?)\s*\)$/i);
     const scene = text.match(/^\(\s*scene:\s*([\s\S]+?)\s*\)$/i);
+    if (isPrivate && (remember || forget || scene)) {
+      // A private chat has no memory (those routes answer 409), but the user
+      // typed a command, not dialogue: it is still intercepted, never sent.
+      setDraft("");
+      setMemoryVerbRefused(true);
+      return;
+    }
+    setMemoryVerbRefused(false);
     if (remember) {
       setDraft("");
       // Group 1 is a mandatory `[\s\S]+?` capture, so it's present whenever the
@@ -877,6 +911,7 @@ export function ChatPanel({
     <ChatMenu
       characterRef={characterRef}
       chatRef={chatRef}
+      privateChat={isPrivate}
       currentTitle={currentTitle}
       currentModelName={conn.modelName}
       replyTokens={replyTokens}
@@ -898,7 +933,30 @@ export function ChatPanel({
     />
   );
 
+  // One-time, per browser: what a private chat does without memory. Listed
+  // FIRST so it is the strip the reader sees; dismissing is remembered in
+  // localStorage (guarded — the room reads the same without it).
+  const [showPrivateNote, dismissPrivateNote] = usePrivateNote();
   const notices: Notice[] = [];
+  if (isPrivate && showPrivateNote) {
+    notices.push({
+      key: "private",
+      render: (more) => (
+        <NoticeStrip
+          icon={<Lock className="h-3.5 w-3.5 text-muted-foreground" />}
+          title={PRIVATE_NOTE_TEXT}
+          actions={
+            <>
+              {more}
+              <NoticeDismiss onClick={dismissPrivateNote} />
+            </>
+          }
+        >
+          {PRIVATE_NOTE_TEXT} <WhyLink />
+        </NoticeStrip>
+      ),
+    });
+  }
   if (newerSnapshotAvailable && !updateDismissed) {
     const sentence =
       pinnedVersion != null
@@ -1059,6 +1117,7 @@ export function ChatPanel({
             onOpenImage={(id) => openGallery(id)}
             onOpenAll={() => openGallery(null)}
             onGenerate={image.visualize}
+            disabledReason={isPrivate ? PRIVATE_IMAGES_REASON : undefined}
           />
         }
       />
@@ -1112,6 +1171,7 @@ export function ChatPanel({
                 open={memoryOpen}
                 onClick={() => togglePanel("memory")}
                 variant="scrim"
+                privateChat={isPrivate}
               />
               {zenButton("scrim")}
               {menu(true)}
@@ -1125,7 +1185,13 @@ export function ChatPanel({
             // truncating both (Session 2 leftover). The memory door is on the
             // top row either way.
             <div className="@container flex min-w-0 items-center gap-2">
-              <HistoryDropdown characterRef={characterRef} chats={siblingChats} variant="scrim" />
+              <HistoryDropdown
+                characterRef={characterRef}
+                chats={siblingChats}
+                variant="scrim"
+                privateChatsEnabled={privateChatsEnabled}
+              />
+              {isPrivate ? <PrivateMark scrim /> : null}
               {scene ? (
                 <span className="hidden min-w-0 @min-[20rem]:flex">
                   <SceneChip line={scene} onClick={openMemory} />
@@ -1139,6 +1205,7 @@ export function ChatPanel({
               newestUrl={galleryImages[0]?.tileUrl ?? null}
               unseen={unseenIds.size}
               onClick={() => openGallery(null)}
+              disabledReason={isPrivate ? PRIVATE_IMAGES_REASON : undefined}
             />
           }
         />
@@ -1168,7 +1235,13 @@ export function ChatPanel({
               {/* Title chip, and under it the scene chip (H7) — present only
                   once a scene is tracked. */}
               <div className="flex min-w-0 max-w-md flex-col items-center gap-0.5">
-                <HistoryDropdown characterRef={characterRef} chats={siblingChats} variant="chip" />
+                <HistoryDropdown
+                  characterRef={characterRef}
+                  chats={siblingChats}
+                  variant="chip"
+                  privateChatsEnabled={privateChatsEnabled}
+                />
+                {isPrivate ? <PrivateMark /> : null}
                 {scene ? <SceneChip line={scene} onClick={openMemory} /> : null}
               </div>
               {/* persona · gallery · memory · zen · ⋯ — the SAME icon button,
@@ -1184,6 +1257,7 @@ export function ChatPanel({
                   unseen={unseenIds.size}
                   open={openPanel === "gallery"}
                   onClick={() => openGallery(null)}
+                  disabledReason={isPrivate ? PRIVATE_IMAGES_REASON : undefined}
                 />
                 <MemoryButton
                   count={memoryCount}
@@ -1191,6 +1265,7 @@ export function ChatPanel({
                   loreCount={loreCount}
                   open={memoryOpen}
                   onClick={() => togglePanel("memory")}
+                  privateChat={isPrivate}
                 />
                 {zenButton("header")}
                 {menu(false)}
@@ -1285,12 +1360,12 @@ export function ChatPanel({
                         : undefined
                     }
                     onVisualize={
-                      isLast && m.role === "character" && !image.active && !characterDeleted
+                      isLast && m.role === "character" && !image.active && !characterDeleted && !isPrivate
                         ? image.visualize
                         : undefined
                     }
                     onToggleHidden={() => toggleHidden(i)}
-                    onRemember={() => rememberText(m.content)}
+                    onRemember={isPrivate ? undefined : () => rememberText(m.content)}
                     swipe={swipeCtl}
                     disabled={pending}
                   />
@@ -1321,6 +1396,9 @@ export function ChatPanel({
                 greetingIdx={lastSwipe?.idx ?? 0}
                 onPickGreeting={(i) => void swipeTo(i)}
                 disabled={pending}
+                privateStart={
+                  privateChatsEnabled && !isPrivate ? { characterRef } : undefined
+                }
               />
             ) : null}
             {image.nudge}
@@ -1382,8 +1460,17 @@ export function ChatPanel({
 
         {/* Same width cap as the thread so the notices align with it. */}
         <div className={cn("mx-auto w-full", MEASURE)}>
+          {memoryVerbRefused ? (
+            <p role="status" data-testid="memory-verb-refused" className="mx-4 mb-2 text-xs text-muted-foreground">
+              Memory is off in private chats.
+            </p>
+          ) : null}
           {error ? (
-            <ChatErrorBanner error={error} onRetry={canRetry ? retryReply : undefined} />
+            <ChatErrorBanner
+              error={error}
+              onRetry={canRetry ? retryReply : undefined}
+              onChooseModel={() => setConnOpen(true)}
+            />
           ) : showCreditNotice ? (
             <ChatCreditNotice characterName={characterName} />
           ) : null}
@@ -1417,7 +1504,9 @@ export function ChatPanel({
               comfortable width, aligned with the thread, on big screens. */}
           {/* relative: the context popover opens upward from this box. */}
           <div className={cn("relative mx-auto w-full", MEASURE)}>
-          <ContextPopover ctx={ctx} open={contextOpen} onClose={() => setContextOpen(false)} />
+          {isPrivate ? null : (
+            <ContextPopover ctx={ctx} open={contextOpen} onClose={() => setContextOpen(false)} />
+          )}
           {image.active ? (
             <>
               {/* K3: the chat draft survives image mode (Esc brings it back
@@ -1446,7 +1535,10 @@ export function ChatPanel({
             <Textarea
               ref={inputRef}
               value={draft}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                setMemoryVerbRefused(false);
+              }}
               onKeyDown={onKeyDown}
               onFocus={onComposerFocus}
               placeholder={
@@ -1508,7 +1600,7 @@ export function ChatPanel({
                 </>
               ) : null}
             </span>
-            {characterDeleted ? null : (
+            {characterDeleted || isPrivate ? null : (
               <ContextReadout
                 ctx={ctx}
                 open={contextOpen}
@@ -1527,6 +1619,10 @@ export function ChatPanel({
             sheet, one at a time. Their
             desktop `absolute` boxes resolve against the wrapper above, so they
             start below the header; on mobile each takes the whole screen. */}
+        {/* A private chat mounts neither panel: the Memory and Gallery doors say
+            why they are off instead, and nothing here can reach their routes. */}
+        {isPrivate ? null : (
+          <>
         <MemoryDrawer
           chatRef={chatRef}
           characterRef={characterRef}
@@ -1553,13 +1649,15 @@ export function ChatPanel({
           data={galleryData}
           openImageId={galleryImageId}
         />
+          </>
+        )}
         <CharacterSheet data={sheet} open={openPanel === "sheet"} onClose={() => setOpenPanel(null)} />
         </div>
       </section>
 
       {/* Desktop-only: select text in a reply → a floating "Remember this".
           Touch uses the long-press "Remember this" action instead. */}
-      {!coarse ? (
+      {!coarse && !isPrivate ? (
         <MemorySelectionToolbar scrollRef={scrollRef} onRemember={rememberText} />
       ) : null}
       {/* No message text in here, so the portal needs no ph-no-capture. */}
@@ -1593,6 +1691,7 @@ export function ChatPanel({
         initialFavorites={connection.favorites}
         initialRecents={connection.recents}
         onApplied={onConnectionApplied}
+        privateChat={isPrivate}
       />
     </div>
   );

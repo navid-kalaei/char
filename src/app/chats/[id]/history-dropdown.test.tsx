@@ -28,7 +28,8 @@ vi.mock("next/link", () => ({
 }));
 
 const apiSend = vi.fn();
-vi.mock("@/lib/api-client", () => ({
+vi.mock("@/lib/api-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api-client")>()),
   apiSend: (...args: unknown[]) => apiSend(...args),
 }));
 
@@ -38,12 +39,19 @@ afterEach(() => {
 });
 
 const chats: SiblingChatRef[] = [
-  { id: "u1", shortId: "cht1", title: "The lighthouse", updatedAt: 2, isActive: true, isEmpty: false, preview: "You: see you at dusk" },
-  { id: "u2", shortId: "cht2", title: "Older one", updatedAt: 1, isActive: false, isEmpty: false, preview: "" },
+  { id: "u1", shortId: "cht1", title: "The lighthouse", updatedAt: 2, isActive: true, isEmpty: false, preview: "You: see you at dusk", private: false },
+  { id: "u2", shortId: "cht2", title: "Older one", updatedAt: 1, isActive: false, isEmpty: false, preview: "", private: false },
 ];
 
-function renderChip(variant: "chip" | "scrim" = "chip") {
-  render(<HistoryDropdown characterRef="chr1" chats={chats} variant={variant} />);
+function renderChip(variant: "chip" | "scrim" = "chip", privateChatsEnabled = false, list = chats) {
+  render(
+    <HistoryDropdown
+      characterRef="chr1"
+      chats={list}
+      variant={variant}
+      privateChatsEnabled={privateChatsEnabled}
+    />,
+  );
 }
 
 const openHistory = () =>
@@ -130,5 +138,50 @@ describe("the split history chip", () => {
     expect(screen.getByRole("menu")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("menuitem", { name: "New chat" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith(chatUrl("chr1", "r2")));
+  });
+});
+
+describe("new private chat", () => {
+  it("is hidden entirely when private chats are switched off", () => {
+    renderChip("chip", false);
+    openHistory();
+    expect(screen.queryByTestId("history-new-private-chat")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Why?" })).toBeNull();
+  });
+
+  it("offers a lock row with the memory line, and starts a private chat", async () => {
+    apiSend.mockResolvedValue({ chat: { id: "cht9" } });
+    renderChip("chip", true);
+    openHistory();
+    expect(screen.getByRole("link", { name: "Why?" })).toHaveAttribute("href", "/privacy#memory");
+    fireEvent.click(screen.getByTestId("history-new-private-chat"));
+    await waitFor(() => expect(push).toHaveBeenCalledWith(chatUrl("chr1", "cht9")));
+    expect(apiSend).toHaveBeenCalledWith(
+      "POST",
+      characterChatsApi("chr1"),
+      { action: "new", private: true },
+      expect.anything(),
+    );
+  });
+
+  it("a refused start stays put and says why next to the control", async () => {
+    const { ApiError } = await import("@/lib/api-client");
+    apiSend.mockRejectedValue(new ApiError(403, "Private chats aren’t available yet.", "private_unavailable"));
+    renderChip("chip", true);
+    openHistory();
+    fireEvent.click(screen.getByTestId("history-new-private-chat"));
+    expect((await screen.findByRole("alert")).textContent).toContain("aren’t available yet");
+    expect(push).not.toHaveBeenCalled();
+    // The row is still there: it is the retry.
+    expect(screen.getByTestId("history-new-private-chat")).toBeTruthy();
+  });
+
+  it("a private sibling wears a lock and a preview-less row", () => {
+    renderChip("chip", false, [
+      ...chats,
+      { id: "u3", shortId: "cht3", title: "Private chat", updatedAt: 0, isActive: false, isEmpty: false, preview: "", private: true },
+    ]);
+    openHistory();
+    expect(screen.getAllByLabelText("Private chat")).toHaveLength(1);
   });
 });

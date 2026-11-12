@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, Lock } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { CharacterPeekDialog } from "@/components/discover/character-peek";
@@ -113,7 +113,17 @@ export function ChatListRow({ row, sort }: { row: ChatRow; sort: ChatSort }) {
                 archived
               </span>
             ) : null}
-            {row.published ? (
+            {row.private ? (
+              // The published chip's seat: a private chat is never published
+              // (the server sends `published: null`), so the two never meet.
+              <span
+                title="Private chat — no long-term memory"
+                className="inline-flex shrink-0 items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.04em] text-muted-foreground"
+              >
+                <Lock className="size-3" aria-hidden />
+                private
+              </span>
+            ) : row.published ? (
               <>
                 {/* §04: primary-tinted "Published" — blue is the token
                     for a published badge, and it is the only chip on
@@ -132,9 +142,13 @@ export function ChatListRow({ row, sort }: { row: ChatRow; sort: ChatSort }) {
               </>
             ) : null}
           </div>
-          <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
-            {row.preview || "No messages yet."}
-          </p>
+          {/* A private chat has no preview line at all — not even the "no
+              messages" placeholder, which would claim something about its content. */}
+          {row.private ? null : (
+            <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
+              {row.preview || "No messages yet."}
+            </p>
+          )}
           {/* The row's numbers, in the one vocabulary every story surface uses:
               the chat's own length always; the public reception (views, forks,
               reactions) only once it is published, zero-dropped as everywhere. */}
@@ -144,7 +158,7 @@ export function ChatListRow({ row, sort }: { row: ChatRow; sort: ChatSort }) {
               emphasis={sort === "messages" ? "messages" : null}
               className="text-[11px]"
             />
-            {row.published ? (
+            {row.published && !row.private ? (
               <StoryStats
                 viewCount={row.published.viewCount}
                 forkCount={row.published.forkCount}
@@ -159,7 +173,7 @@ export function ChatListRow({ row, sort }: { row: ChatRow; sort: ChatSort }) {
           preview, and are always present (tappable on touch, where there is
           no hover). Below `sm` they fold into one ⋯ menu. */}
       <div className="flex shrink-0 items-center pr-2 pl-1">
-        {row.published ? (
+        {row.published && !row.private ? (
           <Link
             href={row.published.url}
             aria-label={publicLabel}

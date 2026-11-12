@@ -658,3 +658,49 @@ describe("ImageModeButton", () => {
     expect(btn.className).not.toMatch(/shadow/);
   });
 });
+
+describe("ImageModeButton, private chat", () => {
+  it("is dimmed and aria-disabled, never fires, and says why on tap", () => {
+    const onClick = vi.fn();
+    render(
+      <ImageModeButton active={false} onClick={onClick} disabledReason="Images aren’t available in private chats." />,
+    );
+    const btn = screen.getByRole("button", { name: /generate an image/i });
+    expect(btn).toHaveAttribute("aria-disabled", "true");
+    expect(btn).toHaveAttribute("title", "Images aren’t available in private chats.");
+    fireEvent.click(btn);
+    expect(onClick).not.toHaveBeenCalled();
+    expect(screen.getByRole("status")).toHaveTextContent("Images aren’t available in private chats.");
+  });
+});
+
+describe("useChatImageMode, unavailableReason", () => {
+  it("visualize and regenerate are inert: image mode never opens", () => {
+    function PrivateHarness() {
+      const image = useChatImageMode({
+        characterRef: "abc123",
+        characterName: "Mirelle",
+        description: "an alchemist",
+        userName: "You",
+        chatRef: "chat1",
+        galleryImages: [],
+        messages: [{ role: "character", content: "hi" }],
+        onGenerated: () => {},
+        onBatch: () => {},
+        unavailableReason: "Images aren’t available in private chats.",
+      });
+      return (
+        <div>
+          <span data-testid="active">{String(image.active)}</span>
+          {image.nudge}
+          <button type="button" onClick={image.visualize}>visualize</button>
+          <button type="button" onClick={() => image.regenerate("x")}>regen</button>
+        </div>
+      );
+    }
+    render(<PrivateHarness />);
+    fireEvent.click(screen.getByText("visualize"));
+    fireEvent.click(screen.getByText("regen"));
+    expect(screen.getByTestId("active")).toHaveTextContent("false");
+  });
+});

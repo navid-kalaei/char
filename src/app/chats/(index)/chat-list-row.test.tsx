@@ -41,6 +41,7 @@ const row: ChatRow = {
   isActive: false,
   isEmpty: false,
   archived: false,
+  private: false,
   published: null,
 };
 
@@ -104,5 +105,52 @@ describe("ChatListRow character peek", () => {
     expect(screen.queryByText("A keeper of the northern light.")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.getByText("A keeper of the northern light.")).toBeTruthy());
+  });
+});
+
+describe("ChatListRow, private chat", () => {
+  const privateRow: ChatRow = { ...row, private: true, title: "Private chat", preview: "" };
+  const renderPrivate = (over: Partial<ChatRow> = {}) =>
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, shouldRetryOnError: false }}>
+        <ul>
+          <ChatListRow row={{ ...privateRow, ...over }} sort="recent" />
+        </ul>
+      </SWRConfig>,
+    );
+
+  it("shows the label and the character, a lock badge, and NO preview line", () => {
+    renderPrivate();
+    expect(screen.getByRole("link", { name: "Private chat" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Astrid" })).toBeTruthy();
+    expect(screen.getByText("private")).toBeTruthy();
+    // Not even the empty-chat placeholder: it would claim something about content.
+    expect(screen.queryByText("No messages yet.")).toBeNull();
+  });
+
+  it("never wears the published chip, even if a stale row carried a publication", () => {
+    renderPrivate({
+      published: {
+        url: "/s/x",
+        anonymous: false,
+        viewCount: 1,
+        forkCount: 0,
+        reactionCount: 0,
+      },
+    });
+    expect(screen.queryByText("published")).toBeNull();
+    expect(screen.queryByText("View public")).toBeNull();
+  });
+
+  it("a normal row keeps its preview and has no lock badge", () => {
+    render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <ul>
+          <ChatListRow row={row} sort="recent" />
+        </ul>
+      </SWRConfig>,
+    );
+    expect(screen.getByText("hello")).toBeTruthy();
+    expect(screen.queryByText("private")).toBeNull();
   });
 });

@@ -56,6 +56,7 @@ import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
 import type { Message } from "@/lib/chat/chat-message";
 import { cn } from "@/lib/utils";
 import { IMAGE_MODELS_API } from "@/lib/api-urls";
+import { ReasonPopover } from "./private-chat-ui";
 
 /** Always the tooltip, at every rung of the discoverability ladder. */
 const TOOLTIP = "Generate an image";
@@ -198,6 +199,10 @@ export interface ChatImageModeOptions {
   /** Generate was pressed: a new card just landed at the END of the thread.
    *  The panel follows it the way it follows a sent message. */
   onBatch: () => void;
+  /** Set for a private chat: image mode can never open. The ✨ stays, disabled
+   *  with this reason; the nudge, the last-reply action and "regenerate" are
+   *  all inert, so nothing in the room can reach the image routes. */
+  unavailableReason?: string;
 }
 
 export interface ChatImageMode {
@@ -237,6 +242,7 @@ export function useChatImageMode({
   messages,
   onGenerated,
   onBatch,
+  unavailableReason,
 }: ChatImageModeOptions): ChatImageMode {
   const [active, setActive] = useState(false);
   // Lifted out of the bar so escaping and re-entering doesn't spend another
@@ -258,7 +264,8 @@ export function useChatImageMode({
   const coarse = useCoarsePointer();
   // Shown on the first chat-open only, and never once anything has been
   // generated — it teaches, then gets out of the way.
-  const showCoachMark = coarse && !coachSeen && generations === 0 && !active;
+  const showCoachMark =
+    !unavailableReason && coarse && !coachSeen && generations === 0 && !active;
   const dismissCoachMark = useCallback(() => setCoachSeen(true), [setCoachSeen]);
   // "Dismisses on tap-anywhere": the whole document, once.
   useEffect(() => {
@@ -373,6 +380,7 @@ export function useChatImageMode({
   const last = messages[messages.length - 1];
   const nudgeIndex = messages.length - 1;
   const nudgeVisible =
+    !unavailableReason &&
     !active &&
     !snoozed &&
     last?.role === "character" &&
@@ -384,16 +392,21 @@ export function useChatImageMode({
   // "Pre-filled with THAT moment": the scene excerpt already ends on this turn,
   // so entering image mode derives from exactly it.
   const visualize = useCallback(() => {
+    if (unavailableReason) return;
     setNudgedAt(nudgeIndex);
     setCoachSeen(true);
     setActive(true);
-  }, [nudgeIndex, setCoachSeen]);
+  }, [nudgeIndex, setCoachSeen, unavailableReason]);
 
-  const regenerate = useCallback((text: string) => {
-    setPrompt(text);
-    setSuggestion(null); // it's the user's prompt now — blue field, no tag
-    setActive(true);
-  }, []);
+  const regenerate = useCallback(
+    (text: string) => {
+      if (unavailableReason) return;
+      setPrompt(text);
+      setSuggestion(null); // it's the user's prompt now — blue field, no tag
+      setActive(true);
+    },
+    [unavailableReason],
+  );
 
   const nudge = nudgeVisible ? (
     <div className="flex items-center gap-2">
@@ -432,6 +445,7 @@ export function useChatImageMode({
   const button = (
     <ImageModeButton
       active={false}
+      disabledReason={unavailableReason}
       coachMark={showCoachMark}
       className="pointer-fine:size-9"
       onClick={() => {
@@ -443,6 +457,7 @@ export function useChatImageMode({
 
   const bar = active ? (
     <ImageModeBar
+      chatRef={chatRef}
       characterName={characterName}
       description={description}
       scene={scene}
@@ -574,7 +589,10 @@ export function ImageModeButton({
   coachMark = false,
   onClick,
   className,
+  disabledReason,
 }: {
+  /** Private chat: dimmed, `aria-disabled`, and the reason on hover and tap. */
+  disabledReason?: string;
   /** In image mode: the button is the filled state, and tapping it flips back. */
   active: boolean;
   /** The one-time mobile coach mark sits above this button. */
@@ -583,6 +601,24 @@ export function ImageModeButton({
   /** Seat overrides — the chat composer shrinks it to 36px with a mouse. */
   className?: string;
 }) {
+  if (disabledReason) {
+    return (
+      <span className="relative flex-none">
+        <ReasonPopover reason={disabledReason}>
+          <button
+            type="button"
+            aria-label={TOOLTIP}
+            className={cn(
+              "flex size-11 flex-none items-center justify-center rounded-full text-muted-foreground",
+              className,
+            )}
+          >
+            <Sparkles className="size-[18px]" aria-hidden />
+          </button>
+        </ReasonPopover>
+      </span>
+    );
+  }
   return (
     <span className="relative flex-none">
       {coachMark ? (
@@ -619,6 +655,7 @@ export function ImageModeButton({
 
 /** The flipped send bar (2a). */
 function ImageModeBar({
+  chatRef,
   characterName,
   description,
   scene,
@@ -642,6 +679,8 @@ function ImageModeBar({
   onGenerate,
   onExit,
 }: {
+  /** The room's chat — rides on every scene→prompt request. */
+  chatRef: string;
   characterName: string;
   description: string;
   scene: string;
@@ -685,6 +724,7 @@ function ImageModeBar({
   const { trigger: wandTrigger, panel: wandPanel, recordOutcome } = useGenerateWand({
     task: "image_prompt_from_scene",
     variables: wandVariables,
+    chatRef,
     label: "Suggest a prompt",
     variant: "inline",
     onAccept: onSuggestion,

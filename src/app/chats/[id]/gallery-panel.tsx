@@ -37,6 +37,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { apiSend } from "@/lib/api-client";
 import { imageDownloadName } from "@/lib/images/urls";
 import { cardArtImages } from "./gallery-segments";
+import { ReasonPopover } from "./private-chat-ui";
 import { avatarDeleteWarning } from "@/components/images/avatar-delete-warning";
 import type { GeneratedImageView } from "@/lib/validators";
 import { cn } from "@/lib/utils";
@@ -542,7 +543,10 @@ export function GalleryDoor({
   unseen,
   open,
   onClick,
+  disabledReason,
 }: {
+  /** Set for a private chat: the door stays, dimmed, and says why on hover/tap. */
+  disabledReason?: string;
   /** Total images (character art + yours); null while the list is still loading
    *  or failed — the door then shows no badge, never a fake 0. */
   count: number | null;
@@ -557,6 +561,15 @@ export function GalleryDoor({
       : count === null
         ? "Gallery"
         : `Gallery — ${count} images`;
+  if (disabledReason) {
+    return (
+      <ReasonPopover reason={disabledReason}>
+        <IconButton variant="header" aria-label="Gallery — unavailable in private chats">
+          <ImageIcon className="h-4 w-4" aria-hidden />
+        </IconButton>
+      </ReasonPopover>
+    );
+  }
   return (
     <IconButton
       variant="header"
@@ -601,7 +614,10 @@ export function MobileGalleryPill({
   newestUrl,
   unseen,
   onClick,
+  disabledReason,
 }: {
+  /** Set for a private chat: the tile stays, dimmed, and says why on hover/tap. */
+  disabledReason?: string;
   count: number | null;
   /** The newest image's 400 px tile (`tileUrl` — a 44 px cell), or null when the
    *  gallery is only card art. */
@@ -611,6 +627,19 @@ export function MobileGalleryPill({
 }) {
   const label =
     unseen > 0 ? `Gallery — ${unseen} new` : count === null ? "Gallery" : `Gallery — ${count} images`;
+  if (disabledReason) {
+    return (
+      <ReasonPopover reason={disabledReason}>
+        <button
+          type="button"
+          aria-label="Gallery — unavailable in private chats"
+          className="relative flex size-11 shrink-0 items-center justify-center rounded-lg border border-white/20 bg-background/60 text-foreground shadow-md backdrop-blur-sm"
+        >
+          <Images className="size-5" aria-hidden />
+        </button>
+      </ReasonPopover>
+    );
+  }
   return (
     <button
       type="button"
