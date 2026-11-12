@@ -273,6 +273,56 @@ today writes derived plaintext in many places. Each must branch on `chat.private
 **Rule to encode:** `chat.private` is read in ONE predicate (`isPrivateChat(chat)`) and every
 sink above calls it; a sink that forgets is caught by the leak test in §7.2, not by review.
 
+### 5.3a What building slice 1 found (2026-11-12) — corrections to §5.3 and §7.2
+
+Slice 1 (the no-plaintext posture, no encryption yet) is built behind
+`CHAR_PRIVATE_CHATS`. The table above was written from reading; these are the
+things it got wrong or missed, each now closed in code and pinned by
+`npm run test:private-chat-leak`.
+
+**Corrections**
+
+- **`zdr: true` is not enough.** On a self-serve OpenRouter account it also admits
+  *Safety Retention* endpoints unless the account is set to "ZDR only" — a setting
+  the code cannot prove. A managed private turn therefore ALSO narrows `only` to the
+  strict hosts (`safety_retention === false` in `GET /api/v1/endpoints/zdr`, a
+  provider dropped entirely when any of its endpoints for the model retains),
+  intersected with the backend's own routing; an empty set refuses the turn
+  (`model_unavailable_private`), and `servedHost` is checked after the turn
+  (`private-chat/non-zdr-host` alert). `src/lib/inference/private-inference.ts`.
+- **Chat replies never write `llm_task_run`.** They reach the trace platform through
+  `traceGeneration` only, which is where `input`/`output` are redacted (one place,
+  `platform.ts`). `llm_task_run` holds `runTask` tasks — for a chat that is the
+  scene→image-prompt task, which is refused for a private chat.
+- **§7.2 item 6** ("the outbound request's provider block") cannot be observed under
+  fake inference, which builds no request. The suite reads the block the real path
+  computed for that turn from a fake-mode-only response header.
+- **"Show the user which provider served the turn"** is not built.
+- **The §11.1 copy tells users to "use the note field".** There is no per-chat note
+  UI, and a private chat's title and author's note are refused server-side until
+  they can be client-encrypted (slice 2). The sentence is left out of the page.
+
+**Sinks §5.3 missed**
+
+| Sink | Where | Now |
+|---|---|---|
+| A failed DB write puts the message in logs and Sentry (`DrizzleQueryError` carries the query params; the pg cause quotes row values) | every `console.*(…, err)` / `reportError(err)` on the chat path | `scrubEvent` strips params, pg `detail` and quoted pg values for ALL users; chat-path logs use `errForLog` |
+| **Sentry attached the POST body of the request to every event raised during it** — for a chat turn, the user's message; not gated by `sendDefaultPii` | `@sentry/node` http integration | Capture off at the source (`sentry.server.config.ts`) and `request.data` deleted in `scrubEvent` — for all users |
+| Provider error bodies (≤500 chars, may echo the prompt) logged and reported | `upstream-error.ts`, `report-error.ts` | Status + classified code only on a private turn |
+| The low-balance email names the character whose turn tripped it | `billing/notify.ts` via `settleMeteredTurn` | No character on a private turn (§11.4) |
+| Rename / author's note write plaintext into the `chat` row | `PATCH /api/chats/[id]` | 409 until slice 2 |
+| Title auto-derived from the first user message | `chats.ts` `appendMessage` | Skipped |
+| `/api/tokens/context` composes the prompt + unsent draft per keystroke | the route | 409 |
+| Discover "Jump back in" last-message snippet | `chats.ts` `getResumeInfoMap` | Empty |
+| Chat-list and admin search are `ILIKE` over `chat_message.content`; the admin list labels a chat by its first user line | `chat-list-page.ts`, `admin-chat-list.ts` | Private chats excluded / masked in SQL |
+| Manual memory writers: "(remember: …)", scene note, entity edit, promote-to-character | `api/chats/[id]/memory/**` | 409 at the route and refused again in the library |
+| Scene→image-prompt task (`llm_task_run.input`, traces), image anchor | `api/tasks/generations`, `api/images` | 409 when the chat is private |
+
+**Still open after slice 1:** message rows are plaintext until slice 2; a BYOK
+private turn gets no zero-retention guarantee (disclosed, §11.6); nothing proves
+the staging/production OpenRouter keys route the same way as the dev key until a
+real private turn's `servedHost` is read there.
+
 ### 5.4 Recovery, multi-device, lock
 
 - **Recovery key**: generated at enrollment, 128 random bits, displayed once (Base32, dashed
