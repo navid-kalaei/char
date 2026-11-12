@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useMemo, useState } from "react";
+import { Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ShowMore } from "@/components/show-more";
 import { cn } from "@/lib/utils";
@@ -121,6 +122,10 @@ function dateTimeText(ms: number): string {
     return String(ms);
   }
 }
+
+/** The one statement an admin gets for a private chat — in the list row and in
+ *  the pane, never a transcript (there is none to show). */
+const PRIVATE_NOT_AVAILABLE = "Private — content not available";
 
 function StateBadge({ chat }: { chat: { archived: boolean; deleted: boolean } }) {
   if (chat.deleted) {
@@ -256,9 +261,17 @@ export function AdminChatViewer({
                       )}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-sm font-medium">{chat.title}</span>
+                        <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium">
+                          {chat.private ? (
+                            <Lock className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                          ) : null}
+                          <span className="truncate">{chat.title}</span>
+                        </span>
                         <StateBadge chat={chat} />
                       </div>
+                      {chat.private ? (
+                        <p className="text-xs text-muted-foreground">{PRIVATE_NOT_AVAILABLE}</p>
+                      ) : null}
                       <div className="mt-0.5 flex items-center justify-between gap-2 text-xs text-muted-foreground">
                         <span className="truncate">{chat.characterName ?? chat.characterId}</span>
                         <span className="shrink-0">{chat.messageCount} msg</span>
@@ -304,6 +317,9 @@ export function AdminChatViewer({
             <header className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
+                  {selected.private ? (
+                    <Lock className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  ) : null}
                   <h2 className="truncate text-base font-semibold">{selected.title}</h2>
                   <StateBadge chat={selected} />
                 </div>
@@ -313,6 +329,15 @@ export function AdminChatViewer({
                 </p>
               </div>
             </header>
+            {selected.private ? (
+              <p
+                data-testid="admin-private-chat"
+                className="p-8 text-center text-sm text-muted-foreground"
+              >
+                {PRIVATE_NOT_AVAILABLE}
+              </p>
+            ) : (
+              <>
             {selected.summary.trim() && (
               <div className="border-b bg-muted/20 px-4 py-3">
                 <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -381,6 +406,8 @@ export function AdminChatViewer({
                 </div>
               )}
             </div>
+              </>
+            )}
           </>
         ) : transcript.isLoading ? (
           <p className="p-8 text-center text-sm text-muted-foreground">Loading…</p>

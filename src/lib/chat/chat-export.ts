@@ -1,5 +1,10 @@
 import { getCharacterSnapshot } from "@/lib/characters/characters";
-import { listAllChatsForExport, type ChatMessage, type ChatSessionForExport } from "@/lib/chat/chats";
+import { asc, desc, eq, sql } from "drizzle-orm";
+import { chat as chatTable, db } from "@/db/index";
+import { activityAt, isArchived, isDeleted, messageCount } from "@/lib/chat/chat-list-page";
+import { readChatById, type ChatMessage, type ChatSessionForExport } from "@/lib/chat/chats";
+import { PRIVATE_CHAT_TITLE } from "@/lib/chat/chat-list-row";
+import { isPrivateChat } from "@/lib/chat/private-chat";
 import { chatUsageRowsForUser, type ChatUsageRow } from "@/lib/billing/usage-log";
 
 /**
@@ -77,6 +82,10 @@ export interface ExportedChat {
   deleted: boolean;
   summary: string;
   messageCount: number;
+  /** A private (zero-access) chat is exported as metadata ONLY: `title` is the
+   *  fixed "Private chat" label, `summary` is "", `messages` is [] — the count
+   *  stays so the account's history is still accounted for. */
+  private: boolean;
   /** True when more than one model was used across the chat's generations. */
   modelSwitched: boolean;
   /** Distinct models used, ordered by first use (see ExportedChatModelSegment). */
@@ -214,7 +223,28 @@ export async function buildUserChatExport(
   exportedBy: ExportedUser,
   nowIso: string
 ): Promise<ChatExport> {
-  const chats = await listAllChatsForExport(targetUser.id);
+  // One light row per chat (archived + deleted included, like the old
+  // `listAllChatsForExport`), newest activity first. A PRIVATE chat's messages,
+  // title and summary are never read at all — only its count and ids; every other
+  // chat's transcript is loaded one at a time.
+  // ponytail: N+1 reads on an admin-only export; a `skipPrivate` option on
+  // chats.ts's bulk loader would make it one query.
+  const chatRows = await db
+    .select({
+      id: chatTable.id,
+      shortId: chatTable.shortId,
+      characterId: chatTable.characterId,
+      lineageId: chatTable.lineageId,
+      createdAt: chatTable.createdAt,
+      updatedAt: chatTable.updatedAt,
+      private: chatTable.private,
+      messageCount: messageCount.mapWith(Number),
+      archived: sql<boolean>`${isArchived(targetUser.id)}`,
+      deleted: sql<boolean>`${isDeleted(targetUser.id)}`,
+    })
+    .from(chatTable)
+    .where(eq(chatTable.userId, targetUser.id))
+    .orderBy(desc(activityAt), desc(chatTable.createdAt), asc(chatTable.id));
 
   // Model/usage enrichment is supplementary observability — never fail an export
   // because the usage log couldn't be read. A miss degrades to empty segments /
@@ -244,24 +274,28 @@ export async function buildUserChatExport(
   }
 
   const exported: ExportedChat[] = [];
-  for (const chat of chats) {
-    const models = segmentsByChat.get(chat.id) ?? [];
+  for (const row of chatRows) {
+    const models = segmentsByChat.get(row.id) ?? [];
+    const isPrivate = isPrivateChat(row);
+    const full = isPrivate ? null : await readChatById(targetUser.id, row.id);
+    if (!isPrivate && !full) continue; // deleted between the two reads
     exported.push({
-      id: chat.shortId,
-      characterId: chat.characterId,
-      characterName: await characterName(chat.lineageId, chat.characterId),
-      title: chat.title,
-      createdAt: chat.createdAt,
-      updatedAt: chat.updatedAt,
-      archived: chat.archived,
-      deleted: chat.deleted,
-      summary: chat.summary,
-      messageCount: chat.messages.length,
+      id: row.shortId,
+      characterId: row.characterId,
+      characterName: await characterName(row.lineageId, row.characterId),
+      title: full ? full.title : PRIVATE_CHAT_TITLE,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+      archived: row.archived,
+      deleted: row.deleted,
+      summary: full ? full.summary : "",
+      messageCount: full ? full.messages.length : row.messageCount,
+      private: isPrivate,
       modelSwitched: models.length > 1,
       models,
-      messages: chat.messages.map((m) =>
-        toExportedMessage(m, m.id ? genByMessage.get(m.id) : undefined)
-      ),
+      messages: full
+        ? full.messages.map((m) => toExportedMessage(m, m.id ? genByMessage.get(m.id) : undefined))
+        : [],
     });
   }
 
