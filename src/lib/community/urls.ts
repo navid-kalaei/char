@@ -214,7 +214,7 @@ export function isCharacterPage(pathname: string | null | undefined): boolean {
 
 /** The top-level segments of the `(public)` route group (Discover `/` aside).
  *  Pinned against `src/app/(public)/` by urls.test.ts. */
-const PUBLIC_GROUP_PREFIXES = ["c", "i", "p", "s", "t", "u"] as const;
+const PUBLIC_GROUP_PREFIXES = ["c", "i", "p", "privacy", "s", "t", "u"] as const;
 
 /**
  * A page rendered inside the `(public)` layout — the pages a soft navigation

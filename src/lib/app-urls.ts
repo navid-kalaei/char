@@ -154,6 +154,12 @@ export function lorebookEditorUrl(ref: string): string {
   return `/lorebooks/${encodeURIComponent(ref)}`;
 }
 
+/** The public privacy page (private chats, what is and isn't kept). Public and
+ *  proxy-allowlisted; `PRIVACY_MEMORY_PATH` is its "no long-term memory" section,
+ *  the target of every "Why?" link in a private chat. */
+export const PRIVACY_PATH = "/privacy";
+export const PRIVACY_MEMORY_PATH = `${PRIVACY_PATH}#memory`;
+
 /** Provider connection / BYOK — it is provider SETTINGS, so it lives under
  *  `/settings` instead of owning a bare root word (§13). This is also the
  *  OpenRouter PKCE `callback_url`: changing it means changing the OpenRouter
