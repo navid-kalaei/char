@@ -42,6 +42,9 @@ export interface GenerateWandProps {
   task: LlmTask;
   /** The render variables (validated server-side against the task schema). */
   variables: Record<string, unknown>;
+  /** The chat this task runs for, when it runs inside one. Sent so the server
+   *  can refuse a private chat even if a caller forgets its own check. */
+  chatRef?: string;
   /** Accessible name + hover/focus tooltip (e.g. "Enhance description"). */
   label: string;
   /** Called with the kept text when the user Accepts (edited or as-is). */
@@ -114,6 +117,7 @@ export interface GenerateWandProps {
 export function useGenerateWand({
   task,
   variables,
+  chatRef,
   label,
   onAccept,
   onGeneratingChange,
@@ -222,7 +226,7 @@ export function useGenerateWand({
         const r = await apiSend(
           "POST",
           TASK_GENERATIONS_API,
-          { task, variables, groupId: groupRef.current, attempt: attemptRef.current },
+          { task, variables, groupId: groupRef.current, attempt: attemptRef.current, ...(chatRef ? { chatRef } : {}) },
           TaskGenerationResponseSchema,
           { signal: controller.signal },
         );
@@ -256,7 +260,7 @@ export function useGenerateWand({
         inFlightRef.current = false; // runs on success, error, AND the abort-return
       }
     },
-    [task, variables, funnel, fillOnResult, onAccept, onInsufficient],
+    [task, variables, chatRef, funnel, fillOnResult, onAccept, onInsufficient],
   );
 
   // Auto-derive (fill-in-place mode): ONE generation per mount, fired only once

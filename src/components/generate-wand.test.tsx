@@ -3,7 +3,7 @@
 // and that wait must read as generating to the host — otherwise the studio
 // paints an empty, misleading prompt field until the probe answers.
 
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { TASK_GENERATIONS_API } from "@/lib/api-urls";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useGenerateWand } from "./generate-wand";
@@ -22,7 +22,8 @@ vi.mock("@/lib/api-client", async (importOriginal) => {
 
 vi.mock("@/lib/analytics/analytics-events-client", () => ({ recordEvent: vi.fn() }));
 
-function Host({ autoStart, onGeneratingChange, confirmRegenerate }: {
+function Host({ autoStart, onGeneratingChange, confirmRegenerate, chatRef }: {
+  chatRef?: string;
   autoStart: boolean;
   onGeneratingChange: (v: boolean) => void;
   confirmRegenerate?: boolean;
@@ -30,6 +31,7 @@ function Host({ autoStart, onGeneratingChange, confirmRegenerate }: {
   const { trigger, panel } = useGenerateWand({
     task: "image_prompt_from_character",
     variables: {},
+    ...(chatRef ? { chatRef } : {}),
     label: "Suggest a prompt",
     onAccept: () => {},
     onGeneratingChange,
@@ -129,5 +131,20 @@ describe("useGenerateWand — regenerate over an edited prompt", () => {
     fireEvent.click(regen);
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(generations()).toBe(2));
+  });
+});
+
+describe("useGenerateWand — chatRef", () => {
+  it("rides on the generation request when given, and is absent otherwise", async () => {
+    apiGet.mockResolvedValue({ managed: true });
+    apiSend.mockReturnValue(new Promise(() => {}));
+    render(<Host autoStart onGeneratingChange={() => {}} chatRef="cht1" />);
+    await waitFor(() => expect(apiSend).toHaveBeenCalled());
+    expect(apiSend.mock.calls[0]?.[2]).toMatchObject({ task: "image_prompt_from_character", chatRef: "cht1" });
+    cleanup();
+    apiSend.mockClear();
+    render(<Host autoStart onGeneratingChange={() => {}} />);
+    await waitFor(() => expect(apiSend).toHaveBeenCalled());
+    expect(apiSend.mock.calls[0]?.[2]).not.toHaveProperty("chatRef");
   });
 });

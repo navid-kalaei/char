@@ -161,3 +161,54 @@ describe("buildSections", () => {
     expect(sections[0]?.hint).toContain("showing 60 of 70");
   });
 });
+
+describe("buildSections in a private chat", () => {
+  const catalog: Record<string, SourceState> = {
+    char: {
+      models: [
+        { id: "ok", name: "Zero Retention", privateEligibility: "eligible" },
+        { id: "no", name: "Retains", privateEligibility: "ineligible" },
+        { id: "unknown", name: "Unflagged" },
+        { id: "failed", name: "Unchecked", privateEligibility: "unknown" },
+      ],
+      loading: false,
+      error: false,
+    },
+    openrouter: {
+      // A BYOK model is the user's own connection; the flag never applies to it.
+      models: [{ id: "or-1", name: "OR One", privateEligibility: "ineligible" }],
+      loading: false,
+      error: false,
+    },
+  };
+  const rowsOf = (privateChat: boolean) =>
+    buildSections({
+      query: "",
+      bySource: catalog,
+      favorites: [],
+      recents: [],
+      profiles: [{ id: "p1", name: "Saved retains", source: "char", model: "no" }],
+      privateChat,
+    }).flatMap((s) => s.rows);
+
+  it("marks only a managed model with privateEligible === false, with one reason string", () => {
+    const rows = rowsOf(true);
+    const reason = (name: string) => rows.find((r) => r.name === name)?.unavailableReason;
+    expect(reason("Retains")).toBe("No zero-retention provider — unavailable in private chats");
+    expect(reason("Zero Retention")).toBeUndefined();
+    expect(reason("Unflagged")).toBeUndefined();
+    expect(reason("OR One")).toBeUndefined();
+    // A FAILED check is a failure line, not "unavailable", and is retryable.
+    const failed = rows.find((r) => r.name === "Unchecked");
+    expect(failed?.unavailableReason).toBe("Couldn’t check zero-retention providers — try again");
+    expect(failed?.unavailableReason).not.toMatch(/unavailable/);
+    expect(failed?.kind === "model" && failed.retryable).toBe(true);
+    expect(rows.find((r) => r.name === "Retains")).not.toHaveProperty("retryable");
+    // A saved connection that points at an ineligible managed model is marked too.
+    expect(reason("Saved retains")).toBe("No zero-retention provider — unavailable in private chats");
+  });
+
+  it("outside a private chat nothing is marked", () => {
+    expect(rowsOf(false).filter((r) => r.unavailableReason)).toEqual([]);
+  });
+});
