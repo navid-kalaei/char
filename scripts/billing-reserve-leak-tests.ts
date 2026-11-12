@@ -166,6 +166,7 @@ async function main() {
     let resolution: Awaited<ReturnType<typeof resolveUpstream>> | null = null;
     try {
       resolution = await resolveUpstream({
+        privateTurn: false,
         userId: USER,
         charModel,
         connection,

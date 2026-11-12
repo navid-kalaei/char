@@ -288,6 +288,7 @@ export async function deliverRenderedImage(
   // (never bytes). Cost = the catalog's per-image render COGS + the screen's.
   const allInCogsMicro = model.costMicroPerImage != null ? model.costMicroPerImage + screen.costMicro : null;
   traceGeneration({
+    private: false,
     userId,
     task: "image_render",
     model: model.id,
@@ -373,6 +374,7 @@ export async function recordRenderFailure(
   // A provider/screen/storage failure may still have spent provider money —
   // mirror it as an ERROR trace so it's visible beside the successes.
   traceGeneration({
+    private: false,
     userId,
     task: "image_render",
     model: model.id,

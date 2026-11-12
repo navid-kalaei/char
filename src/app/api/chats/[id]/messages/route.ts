@@ -31,8 +31,14 @@ import { estimateCost, MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { modelMaxOutputFor, resolveReplyCap } from "@/lib/billing/reply-cap";
 import { releaseReserve } from "@/lib/billing/wallet";
 import { resolveUpstream } from "@/lib/inference/chat-inference";
+import { checkPrivateServedHost } from "@/lib/inference/private-inference";
 import type { FinishReason } from "@/lib/inference/finish-reason";
 import { assertNever } from "@/lib/utils";
+import { isPrivateChat } from "@/lib/chat/private-chat";
+import { isFakeInferenceEnabled } from "@/lib/billing/fake-inference";
+import { errForLog } from "@/lib/sentry-scrub";
+import { reportError } from "@/lib/report-error";
+import { LegalHoldError } from "@/lib/community/legal-hold";
 import { chatReasoningDisabled, forChatTurn } from "@/lib/billing/char-catalog";
 import { acquireChatSlot, CHAT_BUSY_RETRY_AFTER_SEC } from "@/lib/inference/chat-concurrency";
 import { reserveTurn, settleMeteredTurn } from "@/lib/billing/chat-billing";
@@ -110,6 +116,7 @@ async function runTurn(
     continueIndex,
     continueBase,
     scene,
+    zdrRoster,
   } = prep.ctx;
   // The model as THIS turn sees it: with `reasoningInChat: false` the reply
   // cap, the hold and the timeout below all treat it as non-reasoning, and the
@@ -117,6 +124,12 @@ async function runTurn(
   // them (char-catalog.ts `forChatTurn`).
   const charModel = catalogModel ? forChatTurn(catalogModel) : null;
   const disableReasoning = chatReasoningDisabled(catalogModel);
+  // A PRIVATE chat (private-chat.ts, spec §5.3): its text goes to the one model
+  // call that answers it and nowhere else. On this turn that means no summary,
+  // no vector recall (it embeds), no post-reply extraction, redacted traces,
+  // zero-data-retention routing and body-free error logs. The ONE derivation —
+  // every branch below reads this, never `chat.private`.
+  const privateTurn = isPrivateChat(chat);
 
   // Item 13 SITE B — the tokenizer for THIS turn. For a managed turn
   // `settings.connection.model` is the BRANDED id (e.g. "char-prime"), which no
@@ -236,8 +249,8 @@ async function runTurn(
       settings,
       lorebooks,
       history,
-      summary: chat.summary,
-      summarisedThrough: chat.summarisedThrough,
+      summary: privateTurn ? "" : chat.summary,
+      summarisedThrough: privateTurn ? 0 : chat.summarisedThrough,
       maxContextTokens: settings.maxContextTokens,
       reservedReplyTokens: effMaxTokens,
       budget: contextBudget,
@@ -291,7 +304,7 @@ async function runTurn(
   // reserveTurn changes the prompt the hold is sized on (needs prompt:ab). Ceiling:
   // a user just above $0 still buys one summary and dips slightly negative, then
   // this gate holds. A per-call hold would close that tail.
-  if (maintenanceDue && !combinedOwns && (await canRunMemoryWork(userId, settings))) {
+  if (!privateTurn && maintenanceDue && !combinedOwns && (await canRunMemoryWork(userId, settings))) {
     await maybeSummarise({
       userId,
       chat,
@@ -310,16 +323,19 @@ async function runTurn(
 
   // === Semantic memory: embed aged-out turns, recall the relevant ones. =====
   // Best-effort throughout — any failure leaves recall empty and the chat
-  // proceeds on summary + verbatim history alone.
-  const retrievedMemories = await recallMemories({
-    userId,
-    chat,
-    history,
-    settings,
-    characterName: character.name,
-    userName,
-    dryRun: dryRun === true,
-  });
+  // proceeds on summary + verbatim history alone. Never for a private chat:
+  // recall EMBEDS aged-out turns into vector_memory — a writer, not a read.
+  const retrievedMemories = privateTurn
+    ? []
+    : await recallMemories({
+        userId,
+        chat,
+        history,
+        settings,
+        characterName: character.name,
+        userName,
+        dryRun: dryRun === true,
+      });
 
   const composed = compose({
     character,
@@ -327,8 +343,8 @@ async function runTurn(
     settings,
     lorebooks,
     history,
-    summary: chat.summary,
-    summarisedThrough: chat.summarisedThrough,
+    summary: privateTurn ? "" : chat.summary,
+    summarisedThrough: privateTurn ? 0 : chat.summarisedThrough,
     maxContextTokens: settings.maxContextTokens,
     reservedReplyTokens: effMaxTokens,
     budget: contextBudget,
@@ -460,7 +476,7 @@ async function runTurn(
   // transparent); BYOK is a single attempt on the user's own account. Either
   // way we get a streamable 200 in `upstream`, or `terminalError` set. No wallet
   // state is touched here — the reserve below is released on failure.
-  const { upstream: upstreamResp, terminalError, servedBackend } =
+  const { upstream: upstreamResp, terminalError, servedBackend, providerBlock, strictHosts } =
     await resolveUpstream({
       userId,
       charModel,
@@ -471,6 +487,8 @@ async function runTurn(
       reasoningMaxTokens: replyCap.reasoningBudget,
       disableReasoning,
       fakeOverride: body.fakeInference,
+      privateTurn,
+      zdrRoster,
     });
 
   if (!upstreamResp) {
@@ -493,6 +511,9 @@ async function runTurn(
     return NextResponse.json({ error: e.message, code: e.code }, { status: e.status });
   }
   const upstream: Response = upstreamResp;
+  // Private managed turn: the strict-ZDR hosts the serving attempt was narrowed
+  // to (the empty-stream retry below may re-resolve onto another backend).
+  let servedStrictHosts = strictHosts;
 
   const chatIdForPersist = chat.id;
 
@@ -585,6 +606,9 @@ async function runTurn(
         sessionId: `chat:${chatIdForPersist}`,
         flowId: turnFlowId,
         flowName: "chat_turn",
+        // Redacts input/output for a private chat (platform.ts); metadata
+        // below is ids, codes and numbers only.
+        private: privateTurn,
         costMicro: Math.round(cost.costUsd * MICRO_PER_USD),
         durationMs: args.durationMs,
         metadata: {
@@ -620,6 +644,7 @@ async function runTurn(
         servedHost: args.providerUsage?.servedHost ?? null,
         chatId: chatIdForPersist,
         characterId,
+        privateChat: privateTurn,
       });
       emitJobEvent(userId, "job_succeeded", {
         kind: "chat_reply",
@@ -640,6 +665,7 @@ async function runTurn(
         sessionId: `chat:${chatIdForPersist}`,
         flowId: turnFlowId,
         flowName: "chat_turn",
+        private: privateTurn,
         durationMs: args.durationMs,
         level: "ERROR",
         // The stop reason splits the two causes that used to look identical: a
@@ -715,6 +741,7 @@ async function runTurn(
         servedHost: args.providerUsage?.servedHost ?? null,
         chatId: chatIdForPersist,
         characterId,
+        privateChat: privateTurn,
       });
       // Lifecycle: a client disconnect before any text is the user walking
       // away (canceled); anything else here is the provider delivering nothing.
@@ -776,7 +803,7 @@ async function runTurn(
           });
         }
       } catch (err) {
-        console.warn("Post-reply entity extraction failed", err);
+        console.warn("Post-reply entity extraction failed", errForLog(err));
       }
     })();
   }
@@ -848,7 +875,7 @@ async function runTurn(
               content: cleaned,
             });
       const persisted = await persist.catch((err) => {
-        console.warn("Failed to persist assistant turn:", err);
+        console.warn("Failed to persist assistant turn:", errForLog(err));
         return null;
       });
       if (!persisted) return null;
@@ -860,7 +887,7 @@ async function runTurn(
     // Provider errors mid-stream carry raw text (key fragments, request ids).
     // Log it; the client gets a classified message, not character dialogue.
     classifyMidStreamError(rawMessage) {
-      const friendly = handleUpstreamError("chat/stream", null, rawMessage);
+      const friendly = handleUpstreamError("chat/stream", null, rawMessage, { private: privateTurn });
       return { code: friendly.code, message: friendly.message };
     },
     // An EMPTY turn with a stop reason the user can act on. `length` here is not
@@ -885,7 +912,7 @@ async function runTurn(
       }
     },
     classifyTransportError(err) {
-      logUpstreamError("chat/stream", null, err);
+      logUpstreamError("chat/stream", null, err, undefined, { private: privateTurn });
       return {
         code: "provider_down",
         message: "The connection to the model was interrupted. Try regenerating the reply.",
@@ -908,7 +935,18 @@ async function runTurn(
         finishReason,
         attempts,
       });
-      if (cleaned) scheduleMemoryMaintenance();
+      // The measured check: `servedHost` is the only truth about who served. A
+      // private turn served outside the strict zero-retention set alerts
+      // (ids/names only). No-op for every other turn (strict hosts are null).
+      checkPrivateServedHost({
+        servedHost: providerUsage?.servedHost ?? null,
+        strictHosts: servedStrictHosts,
+        model,
+        backendModel: servedBackend?.model ?? null,
+        chatId: chatIdForPersist,
+      });
+      // Never for a private chat: extraction writes entities/scene from its text.
+      if (cleaned && !privateTurn) scheduleMemoryMaintenance();
     },
   }, {
     notice: truncationNotice,
@@ -930,7 +968,10 @@ async function runTurn(
         reasoningMaxTokens: replyCap.reasoningBudget,
         disableReasoning,
         fakeOverride: body.fakeInference,
+        privateTurn,
+        zdrRoster,
       });
+      if (retry.upstream) servedStrictHosts = retry.strictHosts;
       return retry.upstream;
     },
   });
@@ -949,9 +990,19 @@ async function runTurn(
       "Content-Type": "text/plain; charset=utf-8",
       "Cache-Control": "no-cache, no-transform",
       "X-Accel-Buffering": "no",
+      // Fake inference only (refused in production): the OpenRouter `provider`
+      // block computed for the attempt that served — the leak suite asserts
+      // `zdr: true` on a private managed turn from here, because a fake turn
+      // never builds the real request body.
+      ...(isFakeInferenceEnabled() && providerBlock
+        ? { [FAKE_PROVIDER_BLOCK_HEADER]: JSON.stringify(providerBlock) }
+        : {}),
     },
   });
 }
+
+/** Response header carrying the computed provider block under fake inference. */
+const FAKE_PROVIDER_BLOCK_HEADER = "X-Char-Fake-Provider-Block";
 
 /**
  * One chat turn: `POST /api/chats/[id]/messages`.
@@ -990,6 +1041,15 @@ export const POST = withUser(async (req, { params }: { params: Promise<{ id: str
       pumpOwnsSlot = true;
       return release;
     });
+  } catch (err) {
+    // An unhandled throw is printed by Next — message, stack, Drizzle `params`
+    // (a failed insert's message text) and the pg cause. A private turn logs
+    // the safe rendering instead; Sentry gets the error through the scrubber.
+    // A legal-hold refusal keeps withUser's ONE mapping (its message is generic).
+    if (!isPrivateChat(resolved) || err instanceof LegalHoldError) throw err;
+    console.error("[chat] private turn failed:", errForLog(err));
+    reportError("chat/private-turn", err);
+    return NextResponse.json({ error: messageForCode("unknown"), code: "unknown" }, { status: 500 });
   } finally {
     // Every exit that does NOT stream — validation, rate limit, dry-run, 402,
     // an unreachable backend, a throw — ends the turn right here. Only a claimed

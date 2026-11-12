@@ -343,6 +343,7 @@ async function generateConcept(
       });
       // Fake branch traces too (no rendered prompt) — FakePlatform wiring assertions.
       traceGeneration({
+        private: false,
         userId,
         task: "creator_suggestion",
         model: model.id,
@@ -446,6 +447,7 @@ async function generateConcept(
       finishReason: result.finishReason,
     });
     traceGeneration({
+      private: false,
       userId,
       task: "creator_suggestion",
       model: model.id,
