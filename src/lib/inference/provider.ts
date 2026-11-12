@@ -22,7 +22,7 @@ import {
   type WireMessage,
 } from "@/lib/connection/connection";
 import { getProvider, type OpenRouterRouting } from "@/lib/connection/providers";
-import { deriveRouting } from "@/lib/inference/routing-policy";
+import { bareSlug, deriveRouting } from "@/lib/inference/routing-policy";
 import { assertNever } from "@/lib/utils";
 import { assertByokUrl, checkByokUrl, SsrfError } from "@/lib/ssrf";
 import { normalizeFinishReason, type FinishReason } from "@/lib/inference/finish-reason";
@@ -132,6 +132,18 @@ export interface BuildModelOptions {
    * nothing.
    */
   reasoningMaxTokens?: number;
+  /**
+   * A PRIVATE chat turn (private-chat.ts): the provider slugs that are STRICT
+   * zero-data-retention hosts for this backend (private-inference.ts
+   * `strictZdrSlugs`). The block gains `zdr: true` AND `only` narrowed to these
+   * (∩ the routing's own `only`, minus its `ignore`) — `zdr: true` alone also
+   * admits Safety-Retention hosts unless the OpenRouter ACCOUNT is set to
+   * "ZDR only", which code cannot prove; `only` makes the request itself
+   * unservable by anything else. An empty result THROWS: never send.
+   * MANAGED calls only — a BYOK key is the user's to route and is never
+   * pinned. Read only through {@link providerBlockFor}.
+   */
+  zdrOnly?: readonly string[];
 }
 
 /** The wire shape of OpenRouter's `provider` request block — exactly the subset
@@ -176,8 +188,43 @@ export function toOpenRouterProviderBlock(routing: OpenRouterRouting): OpenRoute
  * The block a MANAGED call sends: the backend's routing when the caller has it,
  * otherwise the policy alone. Exported for the wire-mapping test.
  */
-export function managedProviderBlock(routing: OpenRouterRouting | undefined): OpenRouterProviderBlock {
-  return toOpenRouterProviderBlock(routing ?? deriveRouting({}));
+export function managedProviderBlock(
+  routing: OpenRouterRouting | undefined,
+  opts: { zdrOnly?: readonly string[] } = {},
+): OpenRouterProviderBlock {
+  const effective = routing ?? deriveRouting({});
+  if (opts.zdrOnly === undefined) return toOpenRouterProviderBlock(effective);
+  return toOpenRouterProviderBlock({ ...effective, zdr: true, only: privateOnly(effective, opts.zdrOnly) });
+}
+
+/** Thrown instead of building a private block that would admit any host. */
+export class PrivateRoutingError extends Error {
+  constructor() {
+    super("private turn: no strict zero-data-retention host inside this routing");
+    this.name = "PrivateRoutingError";
+  }
+}
+
+/** The strict-ZDR slugs, intersected with the routing's own `only` and minus
+ *  its `ignore`. Never empty: an empty `only` is OMITTED on the wire
+ *  (`toOpenRouterProviderBlock`), i.e. "any host" — so empty throws. */
+function privateOnly(routing: OpenRouterRouting, strict: readonly string[]): string[] {
+  const ignore = new Set((routing.ignore ?? []).map(bareSlug));
+  const within = routing.only?.length ? new Set(routing.only.map(bareSlug)) : null;
+  const only = [...new Set(strict.map(bareSlug))].filter((s) => !ignore.has(s) && (!within || within.has(s)));
+  if (only.length === 0) throw new PrivateRoutingError();
+  return only;
+}
+
+/**
+ * THE `provider` block one call sends, or null when it sends none (BYOK). The
+ * single computation: `buildModel` sends exactly this, and the chat route's
+ * fake-inference observer (chat-inference.ts `providerBlock`) reports exactly
+ * this — so a leak suite asserting `zdr: true` reads the real decision, not a
+ * parallel one.
+ */
+export function providerBlockFor(opts: BuildModelOptions | undefined): OpenRouterProviderBlock | null {
+  return opts?.managed ? managedProviderBlock(opts.routing, { zdrOnly: opts.zdrOnly }) : null;
 }
 
 /**
@@ -240,7 +287,8 @@ export function buildModel(
   const key = (proxyUrl && p.proxy_password) ? p.proxy_password : apiKey ?? "";
 
   switch (provider.sdk) {
-    case "openrouter":
+    case "openrouter": {
+      const block = providerBlockFor(opts);
       // `usage: { include: true }` turns on OpenRouter's usage accounting so its
       // billed cost rides back in providerMetadata.openrouter.usage.cost (captured
       // below). All AI SDK v3 providers now share the LanguageModelV3 spec, so the
@@ -250,7 +298,7 @@ export function buildModel(
         // P5: constrain the serving host — MANAGED calls only (see
         // BuildModelOptions.managed). The backend's effective routing replaces
         // the global pin for this attempt.
-        ...(opts?.managed ? { provider: managedProviderBlock(opts.routing) } : {}),
+        ...(block ? { provider: block } : {}),
         // `effort: "none"` rides along because the provider's type requires one of
         // effort/max_tokens beside `enabled`; both halves say the same thing.
         ...(opts?.disableReasoning
@@ -259,6 +307,7 @@ export function buildModel(
             ? { reasoning: { max_tokens: Math.floor(opts.reasoningMaxTokens) } }
             : {}),
       });
+    }
     case "anthropic":
       return createAnthropic({ apiKey: key, ...(proxyUrl ? { baseURL: proxyUrl } : {}) })(modelId);
     case "openai-compat": {

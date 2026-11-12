@@ -12,6 +12,7 @@ import {
 } from "@/lib/memory/chat-memory-entities";
 import { resolveChatRef } from "@/lib/chat/chats";
 import { CreateSchema } from "../route";
+import { privateChatResponse, isPrivateChat } from "@/lib/chat/private-chat";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,6 +32,7 @@ export const PATCH = withUser(async (req, { params }: Ctx, userId) => {
   const { id: rawChat, entityId: rawId } = await params;
   const chat = await resolveChatRef(userId, decodeURIComponent(rawChat));
   if (!chat) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (isPrivateChat(chat)) return privateChatResponse("Memory");
   const chatId = chat.id;
   const entityId = await resolveEntityRef(userId, chatId, decodeURIComponent(rawId));
   if (!entityId) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -53,6 +55,7 @@ export const DELETE = withUser(async (_req, { params }: Ctx, userId) => {
   const { id: rawChat, entityId: rawId } = await params;
   const chat = await resolveChatRef(userId, decodeURIComponent(rawChat));
   if (!chat) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (isPrivateChat(chat)) return privateChatResponse("Memory");
   const chatId = chat.id;
   const entityId = await resolveEntityRef(userId, chatId, decodeURIComponent(rawId));
   if (!entityId) return NextResponse.json({ error: "Not found" }, { status: 404 });

@@ -12,6 +12,7 @@ import {
   readChatById,
   resolveChatRef,
 } from "@/lib/chat/chats";
+import { privateChatResponse, isPrivateChat } from "@/lib/chat/private-chat";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -45,6 +46,7 @@ const ScenePatchSchema = SceneStateSchema.partial().extend({
 export const PATCH = withUser(async (req, { params }: Ctx, userId) => {
   const resolved = await resolveChatRef(userId, decodeURIComponent((await params).id));
   if (!resolved) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (isPrivateChat(resolved)) return privateChatResponse("Memory");
   const chatId = resolved.id;
   const parsed = await readJsonBody(req, ScenePatchSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });

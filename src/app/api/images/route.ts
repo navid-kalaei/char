@@ -11,6 +11,7 @@ import { listUserImages } from "@/lib/images/library";
 import { resolveLineageRef } from "@/lib/characters/character-store";
 import { resolvePersonaRef } from "@/lib/personas/personas";
 import { resolveChatRef } from "@/lib/chat/chats";
+import { isPrivateChat, privateChatResponse } from "@/lib/chat/private-chat";
 import { readJsonBody } from "@/lib/validation";
 import { getPublicImageCatalog } from "@/lib/images/image-catalog";
 import { imageTierUrls } from "@/lib/images/urls";
@@ -88,6 +89,8 @@ export const POST = withUser(async (req, _ctx, userId) => {
   if (anchor && !chat) {
     return NextResponse.json({ error: "Chat not found.", code: "chat_not_found" }, { status: 404 });
   }
+  // The image prompt and its anchor into the chat are persisted server-side.
+  if (isPrivateChat(chat)) return privateChatResponse("Image generation");
 
   const result = await generateImage(userId, {
     modelId,

@@ -7,6 +7,7 @@ import { checkMemoryRateLimit, MEMORY_NO_CREDIT_MESSAGE } from "@/lib/memory/mem
 import { assertNever } from "@/lib/utils";
 import { resolveChatRef } from "@/lib/chat/chats";
 import { readJsonBody } from "@/lib/validation";
+import { privateChatResponse, isPrivateChat } from "@/lib/chat/private-chat";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,6 +35,7 @@ const BackfillBodySchema = z.object({ resume: z.boolean().optional() }).default(
 export const GET = withUser(async (_req, { params }: Ctx, userId) => {
   const resolved = await resolveChatRef(userId, decodeURIComponent((await params).id));
   if (!resolved) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (isPrivateChat(resolved)) return privateChatResponse("Memory");
   const chatId = resolved.id;
   const estimate = await estimateBackfill(userId, chatId);
   if (!estimate) return NextResponse.json({ error: "Chat not found" }, { status: 404 });
@@ -44,6 +46,7 @@ export const GET = withUser(async (_req, { params }: Ctx, userId) => {
 export const POST = withUser(async (req, { params }: Ctx, userId) => {
   const resolved = await resolveChatRef(userId, decodeURIComponent((await params).id));
   if (!resolved) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (isPrivateChat(resolved)) return privateChatResponse("Memory");
   const chatId = resolved.id;
   // `{ resume: true }` — the retry after a parked failure: re-enqueue WITHOUT the
   // rollback+rewind, so the build continues from the pointer and bills only the

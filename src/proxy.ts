@@ -41,6 +41,11 @@ const PUBLIC_PATHS = [
   // Terms/legal. Deliberately public and exempt from the consent modal — a
   // visitor must be able to read what they're consenting to before accepting.
   "/terms",
+  // Privacy page (private chats). Static public copy, no user data; the (public)
+  // route-group layout still applies the 18+/onboarding gates to a signed-in
+  // viewer. Literal inline (dependency-free leaf); definition is PRIVACY_PATH
+  // in lib/app-urls.ts.
+  "/privacy",
   // Discover's search + tag filter (server-side-search migration, Prompt 3).
   // Read-only over the same live public catalog the `/` grid shows, so it is
   // as public as the page: a logged-out visitor's search must answer. zod on

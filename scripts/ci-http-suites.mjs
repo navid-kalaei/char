@@ -72,6 +72,15 @@ const SUITES = [
     "self-boot",
   ],
   [
+    // Self-boot like test:studio: it spawns its own server (:3187) because it
+    // must point SENTRY_DSN and LANGFUSE_HOST at in-process sinks it captures,
+    // and capture the server's stdout/stderr. Needs only DATABASE_URL.
+    "test:private-chat-leak",
+    "a private chat's text is absent from every derived sink (DB sweep of every text column, traces, Sentry, logs incl. an injected failing write, admin viewer/export, search, export, publish, memory, Discover) and routes through ZDR — with a normal-chat control that proves each check could have seen it",
+    [],
+    "self-boot",
+  ],
+  [
     "test:route-contract",
     "the ideas tree + admin catalog/prompt doors over HTTP: the admin gate matrix on all five doors, §10 A10 no-oracle on ideaRef, and the route-file/method/param probes a store test cannot make",
     [],

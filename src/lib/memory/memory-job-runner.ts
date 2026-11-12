@@ -24,6 +24,8 @@ import { publicErrorMessage, type UpstreamErrorCode } from "@/lib/inference/upst
 import { recordEvent } from "@/lib/analytics/analytics-events";
 import { emitJobEvent } from "@/lib/analytics/job-lifecycle";
 import { reportError } from "@/lib/report-error";
+import { isChatPrivateById } from "@/lib/memory/private-guard";
+import { isPrivateChat } from "@/lib/chat/private-chat";
 
 /** A slice failure that carries the extraction pass's CLASSIFIED upstream code,
  *  so the retry decision below can be made on the code, not message-sniffing. */
@@ -56,6 +58,12 @@ type SliceOutcome = { done: boolean; totalMessages?: number };
  */
 export async function runMemoryJob(job: MemoryJob): Promise<void> {
   try {
+    // A job that somehow meets a private chat is dropped unrun (enqueue refuses
+    // them, so this only fires on a chat flipped/imported around the queue).
+    if (await isChatPrivateById(job.userId, job.chatId)) {
+      await completeJob(job.id);
+      return;
+    }
     const outcome = await runSlice(job);
     if (outcome.done) {
       await completeJob(job.id);
@@ -131,6 +139,7 @@ async function runVectorSlice(job: MemoryJob): Promise<SliceOutcome> {
   const { userId, chatId } = job;
   const chat = await readChatById(userId, chatId);
   if (!chat) return { done: true }; // chat deleted mid-backfill — nothing to do
+  if (isPrivateChat(chat)) return { done: true };
 
   const settings = await readEffectiveSettings(userId);
   if (!settings.vectorMemoryEnabled) return { done: true };

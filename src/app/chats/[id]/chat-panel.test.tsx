@@ -97,6 +97,8 @@ const props: React.ComponentProps<typeof ChatPanel> = {
     published: null,
   },
   forkedFrom: null,
+  isPrivate: false,
+  privateChatsEnabled: false,
 };
 
 const sheet = () => screen.queryByRole("dialog", { name: `${NAME} — character sheet` });
@@ -330,5 +332,159 @@ describe("first turn and composer (audit T5/K1/K3)", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(composer()).toHaveValue(draft));
     expect(screen.queryByTestId("image-mode-draft")).toBeNull();
+  });
+});
+
+// Private chats (slice 1): the room is the same component, with the sinks off.
+describe("a private chat room", () => {
+  afterEach(() => {
+    window.localStorage.clear();
+  });
+  const renderPrivate = (over: Partial<typeof props> = {}) =>
+    renderRoom({ isPrivate: true, privateChatsEnabled: true, ...over });
+  const fetchedUrls = () =>
+    vi.mocked(fetch).mock.calls.map(([u]) => (typeof u === "string" ? u : String(u)));
+
+  it("wears a lock and 'Private' beside the title (desktop and mobile headers)", async () => {
+    renderPrivate({
+      siblingChats: [
+        { id: "u", shortId: "cht1", title: "Private chat", updatedAt: 1, isActive: true, isEmpty: true, preview: "", private: true },
+      ],
+    });
+    await waitFor(() => first(/^Memory/));
+    expect(screen.getAllByTestId("private-mark")).toHaveLength(2);
+  });
+
+  it("requests none of the sink routes: memory, lore, token count, images", async () => {
+    renderPrivate();
+    await waitFor(() => first(/^Memory/));
+    const urls = fetchedUrls().join("\n");
+    for (const sink of ["/memory", "/lore", "/api/tokens", "/api/images"]) {
+      expect(urls).not.toContain(sink);
+    }
+  });
+
+  it("Memory, Gallery and image mode stay visible but disabled, with the reason on tap", async () => {
+    renderPrivate();
+    const memoryDoor = await waitFor(() => first("Memory — off in private chats"));
+    expect(memoryDoor).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(memoryDoor);
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Off in private chats"));
+    // Nothing opened.
+    expect(memory()).not.toBeInTheDocument();
+
+    const galleryDoor = first("Gallery — unavailable in private chats");
+    expect(galleryDoor).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(galleryDoor);
+    expect(gallery()).not.toBeInTheDocument();
+
+    const [imageBtn] = screen.getAllByRole("button", { name: "Generate an image" });
+    expect(imageBtn).toHaveAttribute("aria-disabled", "true");
+    expect(imageBtn).toHaveAttribute("title", "Images aren’t available in private chats.");
+    fireEvent.click(imageBtn as HTMLElement);
+    expect(screen.queryByTestId("image-mode-draft")).toBeNull();
+    expect(screen.queryByPlaceholderText(/Describe the image/i)).toBeNull();
+  });
+
+  it("shows the one-time line once; dismissing it is remembered in this browser", async () => {
+    renderPrivate();
+    const line = await waitFor(() => screen.getByText(/Private chats don’t use long-term memory\./));
+    expect(line).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    await waitFor(() =>
+      expect(screen.queryByText(/Private chats don’t use long-term memory\./)).toBeNull(),
+    );
+    expect(window.localStorage.getItem("char.private.noteSeen")).toBe("1");
+    cleanup();
+    renderPrivate();
+    await waitFor(() => first(/^Memory/));
+    expect(screen.queryByText(/Private chats don’t use long-term memory\./)).toBeNull();
+  });
+
+  it("the room renders without browser storage (the line just shows)", async () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    renderPrivate();
+    expect(await waitFor(() => screen.getByText(/Private chats don’t use long-term memory\./))).toBeInTheDocument();
+    vi.restoreAllMocks();
+  });
+
+  it("does not offer a private start on a private chat, and a normal chat offers it only when enabled", async () => {
+    renderPrivate();
+    await waitFor(() => first(/^Memory/));
+    expect(screen.queryByTestId("private-start")).toBeNull();
+    cleanup();
+
+    renderRoom({ privateChatsEnabled: true });
+    expect(await waitFor(() => screen.getByTestId("private-start"))).toBeInTheDocument();
+    cleanup();
+
+    renderRoom({ privateChatsEnabled: false });
+    await waitFor(() => first(/^Memory/));
+    expect(screen.queryByTestId("private-start")).toBeNull();
+  });
+
+  const composerBox = () => screen.getByPlaceholderText(`Message ${NAME}…`);
+  const sendDraft = (text: string) => {
+    fireEvent.change(composerBox(), { target: { value: text } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  };
+  const memoryPosts = () =>
+    vi
+      .mocked(fetch)
+      .mock.calls.filter(([u, init]) => String(u).includes("/memory") && init?.method !== undefined && init.method !== "GET");
+
+  it.each(["(remember: she hates tea)", "(forget: tea)", "(scene: the docks)"])(
+    "%s is intercepted, never sent, and says memory is off",
+    async (verb) => {
+      renderPrivate();
+      await waitFor(() => first(/^Memory/));
+      const before = vi.mocked(fetch).mock.calls.length;
+      sendDraft(verb);
+      expect(await screen.findByTestId("memory-verb-refused")).toHaveTextContent("Memory is off in private chats.");
+      // Not appended as dialogue, no request of any kind (no chat turn, no memory write).
+      expect(screen.queryByText(verb)).toBeNull();
+      expect(vi.mocked(fetch).mock.calls.length).toBe(before);
+      // The next keystroke clears the line.
+      fireEvent.change(composerBox(), { target: { value: "h" } });
+      expect(screen.queryByTestId("memory-verb-refused")).toBeNull();
+    },
+  );
+
+  it("in a NORMAL chat the same verb writes to memory (so the private guard can fail)", async () => {
+    renderRoom();
+    await waitFor(() => first(/^Memory/));
+    sendDraft("(remember: she hates tea)");
+    await waitFor(() => expect(memoryPosts().length).toBe(1));
+    expect(screen.queryByTestId("memory-verb-refused")).toBeNull();
+  });
+
+  const twoTurns = [
+    { role: "character" as const, content: "The lamp turns." },
+    { role: "user" as const, content: "Hello." },
+    { role: "character" as const, content: "Evening." },
+  ];
+  const openFirstRowMenu = async () => {
+    const [more] = await waitFor(() => screen.getAllByTestId("message-overflow"));
+    fireEvent.click(more as HTMLElement);
+  };
+
+  it("the per-message menu offers Remember in a normal chat but not in a private one", async () => {
+    renderRoom({ initialMessages: twoTurns });
+    await openFirstRowMenu();
+    expect(await screen.findByRole("menuitem", { name: /Remember/ })).toBeInTheDocument();
+    cleanup();
+    renderPrivate({ initialMessages: twoTurns });
+    await openFirstRowMenu();
+    await screen.findByRole("menuitem", { name: /Edit/ });
+    expect(screen.queryByRole("menuitem", { name: /Remember/ })).toBeNull();
+  });
+
+  it("a normal chat is unchanged: memory is live and image mode opens", async () => {
+    renderRoom();
+    expect(await waitFor(() => first(/^Memory/))).not.toHaveAttribute("aria-disabled");
+    expect(fetchedUrls().join("\n")).toContain("/memory");
+    expect(screen.queryByTestId("private-mark")).toBeNull();
   });
 });

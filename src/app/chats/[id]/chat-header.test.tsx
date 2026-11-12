@@ -229,3 +229,41 @@ describe("no avatar (VT-120)", () => {
     expect(container).toHaveTextContent("IN");
   });
 });
+
+describe("private chat states", () => {
+  it("MemoryButton: stays visible, says it is off, and never fires onClick", () => {
+    const onClick = vi.fn();
+    renderButton({ privateChat: true, count: 5, onClick });
+    const btn = screen.getByRole("button", { name: "Memory — off in private chats" });
+    expect(btn).toHaveAttribute("aria-disabled", "true");
+    expect(btn).toHaveAttribute("title", "Off in private chats");
+    // No count badge: there is nothing remembered to count.
+    expect(screen.queryByTestId("memory-count")).not.toBeInTheDocument();
+    fireEvent.click(btn);
+    // The reason opens on tap (a native disabled button would swallow it), with the Why link.
+    expect(screen.getByRole("status")).toHaveTextContent("Off in private chats");
+    expect(screen.getByRole("link", { name: "Why?" })).toHaveAttribute("href", "/privacy#memory");
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it("GalleryFilmstrip: a disabled Make image tile with the reason, no thumbs, no +N", () => {
+    const onGenerate = vi.fn();
+    render(
+      <GalleryFilmstrip
+        images={[]}
+        unseenIds={new Set()}
+        pending={0}
+        onOpenImage={vi.fn()}
+        onOpenAll={vi.fn()}
+        onGenerate={onGenerate}
+        disabledReason="Images aren’t available in private chats."
+      />,
+    );
+    const tile = screen.getByRole("button", { name: "Generate an image" });
+    expect(tile).toHaveAttribute("aria-disabled", "true");
+    expect(tile).toHaveAttribute("title", "Images aren’t available in private chats.");
+    fireEvent.click(tile);
+    expect(onGenerate).not.toHaveBeenCalled();
+    expect(screen.getByRole("status")).toHaveTextContent("Images aren’t available in private chats.");
+  });
+});

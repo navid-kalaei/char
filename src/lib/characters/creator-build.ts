@@ -876,6 +876,7 @@ async function generateStageOnce<T>(
       });
       // Fake branch traces too (no rendered prompt) — FakePlatform wiring assertions.
       traceGeneration({
+        private: false,
         userId,
         task,
         model: modelId,
@@ -1006,6 +1007,7 @@ async function generateStageOnce<T>(
       failureCode: result.object ? null : stageFailureCode(schema, result.text),
     });
     traceGeneration({
+      private: false,
       userId,
       task,
       model: model.id,

@@ -22,6 +22,10 @@ export const AdminChatRowSchema = z.object({
   modelSummary: z.array(z.string()),
   archived: z.boolean(),
   deleted: z.boolean(),
+  /** A private (zero-access) chat: the viewer shows metadata only — `title` is
+   *  the fixed "Private chat" label, and a transcript's `messages` is [] and
+   *  `summary` is "". There is no text for an admin to read. */
+  private: z.boolean(),
 });
 export type AdminChatRow = z.infer<typeof AdminChatRowSchema>;
 

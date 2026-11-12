@@ -26,8 +26,36 @@ export interface SourceState {
 
 /** A keyboard-navigable result row. Either a saved profile or a (source, model) pick. */
 export type Row =
-  | { kind: "model"; key: string; source: string; model: string; name: string; version?: string }
-  | { kind: "profile"; key: string; profileId: string; source: string; model: string; name: string };
+  | {
+      kind: "model";
+      key: string;
+      source: string;
+      model: string;
+      name: string;
+      version?: string;
+      /** Shown but not selectable; the sentence says why. One field, not a
+       *  boolean per cause. */
+      unavailableReason?: string;
+      /** The reason is a FAILED CHECK, not a verdict: the row offers a retry. */
+      retryable?: boolean;
+    }
+  | {
+      kind: "profile";
+      key: string;
+      profileId: string;
+      source: string;
+      model: string;
+      name: string;
+      unavailableReason?: string;
+      retryable?: boolean;
+    };
+
+/** Why a managed model can't back a private chat (no zero-retention provider). */
+export const PRIVATE_INELIGIBLE_REASON =
+  "No zero-retention provider — unavailable in private chats";
+/** The eligibility check itself failed ("unknown"): said as a failure, never as
+ *  "unavailable" — it may be perfectly fine once the list reloads. */
+export const PRIVATE_UNKNOWN_REASON = "Couldn’t check zero-retention providers — try again";
 
 export interface Section {
   key: string;
@@ -47,7 +75,11 @@ export function buildSections({
   favorites,
   recents,
   profiles,
+  privateChat = false,
 }: {
+  /** Opened from a private chat: a managed model with `privateEligible ===
+   *  false` gets an `unavailableReason`. Outside one the list is unchanged. */
+  privateChat?: boolean;
   query: string;
   bySource: Record<string, SourceState>;
   favorites: ModelRef[];
@@ -63,6 +95,21 @@ export function buildSections({
   const infoFor = (source: string, model: string): ModelInfo =>
     bySource[source]?.models.find((m) => m.id === model) ?? { id: model };
 
+  // Only the managed catalog carries the flag; a BYOK model is the user's own
+  // connection (their provider, their terms), never marked here.
+  const restrictionFor = (
+    source: string,
+    info: ModelInfo,
+  ): { unavailableReason: string; retryable?: boolean } | undefined => {
+    if (!privateChat || !isManagedSource(source)) return undefined;
+    // Absent (or "eligible") = no restriction.
+    if (info.privateEligibility === "ineligible") return { unavailableReason: PRIVATE_INELIGIBLE_REASON };
+    if (info.privateEligibility === "unknown") {
+      return { unavailableReason: PRIVATE_UNKNOWN_REASON, retryable: true };
+    }
+    return undefined;
+  };
+
   const modelRow = (source: string, m: ModelInfo): Row => ({
     kind: "model",
     key: `m:${source}:${m.id}`,
@@ -70,6 +117,16 @@ export function buildSections({
     model: m.id,
     name: m.name || m.id,
     version: m.version,
+    ...restrictionFor(source, m),
+  });
+  const profileRow = (p: PickerProfile): Row => ({
+    kind: "profile",
+    key: `p:${p.id}`,
+    profileId: p.id,
+    source: p.source,
+    model: p.model,
+    name: p.name,
+    ...restrictionFor(p.source, infoFor(p.source, p.model)),
   });
 
   if (q) {
@@ -93,10 +150,7 @@ export function buildSections({
     for (const p of profiles) {
       const label = getProvider(p.source)?.label ?? p.source;
       if (!matchText(`${p.name} ${p.model}`, label)) continue;
-      matches.push({
-        row: { kind: "profile", key: `p:${p.id}`, profileId: p.id, source: p.source, model: p.model, name: p.name },
-        rank: -1,
-      });
+      matches.push({ row: profileRow(p), rank: -1 });
     }
     // De-dupe identical (source, model) model rows that appear via two sources.
     const seen = new Set<string>();
@@ -148,14 +202,7 @@ export function buildSections({
     out.push({
       key: "profiles",
       label: "Saved connections",
-      rows: profiles.map((p) => ({
-        kind: "profile" as const,
-        key: `p:${p.id}`,
-        profileId: p.id,
-        source: p.source,
-        model: p.model,
-        name: p.name,
-      })),
+      rows: profiles.map(profileRow),
     });
   }
 

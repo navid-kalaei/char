@@ -543,6 +543,7 @@ async function persistTest(
   rendered: { system: string; user: string },
 ): Promise<void> {
   traceGeneration({
+    private: false,
     userId: args.adminUserId,
     task: PLAYGROUND_USAGE_TASK,
     model: args.model,

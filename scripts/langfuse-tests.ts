@@ -246,6 +246,7 @@ async function main() {
     // traceGeneration: fire-and-forget wrapper — synthesizes id/timestamp, keeps
     // userId REQUIRED (erasability), and never throws.
     platformMod.traceGeneration({
+      private: false,
       userId: "u-trace",
       task: "chat_reply",
       model: "m",
@@ -262,6 +263,7 @@ async function main() {
     check("…carrying sessionId/level/statusMessage", t?.sessionId === "chat:c1" && t?.level === "ERROR" && t?.statusMessage === "boom");
     // Flow nesting fields ride through the helper untouched.
     platformMod.traceGeneration({
+      private: false,
       userId: "u-trace",
       task: "creator_build_blueprint",
       model: "m",

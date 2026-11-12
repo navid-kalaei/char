@@ -25,6 +25,7 @@ import { and, eq, sql } from "drizzle-orm";
 // Relative + explicit /index (not "@/db"): also loaded by the strip-only script
 // loader (scripts/ts-register.mjs), which honours neither alias nor dir import.
 import { db, chatMemoryJob } from "@/db/index";
+import { isChatPrivateById } from "@/lib/memory/private-guard";
 import { assertNever } from "@/lib/utils";
 
 /** The closed set of backfill work. A new kind must be handled in runMemoryJob. */
@@ -65,6 +66,8 @@ export async function enqueueMemoryJob(
   chatId: string,
   kind: MemoryJobKind
 ): Promise<void> {
+  // A private chat never gets a memory job (private-encrypted-chats.md §5.3).
+  if (await isChatPrivateById(userId, chatId)) return;
   const now = Date.now();
   const rows = await db
     .insert(chatMemoryJob)

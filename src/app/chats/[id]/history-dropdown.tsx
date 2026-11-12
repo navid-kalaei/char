@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import { CHATS_PATH, chatUrl } from "@/lib/app-urls";
+import { startChat, startChatErrorMessage } from "./start-chat";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronDown, Plus } from "lucide-react";
+import { ChevronDown, Lock, Plus } from "lucide-react";
 import { IconButton } from "@/components/ui/icon-button";
 import {
   DropdownMenu,
@@ -14,11 +15,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { apiSend } from "@/lib/api-client";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
-import { characterChatsApi } from "@/lib/api-urls";
-import { ChatStartedResponseSchema } from "@/lib/validators";
+import { WhyLink } from "./private-chat-ui";
 
 export interface SiblingChatRef {
   id: string;
@@ -33,6 +32,9 @@ export interface SiblingChatRef {
   /** The last message, macros applied and clipped on the server (audit B4) —
    *  what tells same-titled sessions apart. Empty when there is none. */
   preview: string;
+  /** A private chat (isPrivateChat): the server sends it titled "Private chat"
+   *  with an empty preview; the row wears a lock. */
+  private: boolean;
 }
 
 /**
@@ -48,7 +50,11 @@ export function HistoryDropdown({
   characterRef,
   chats,
   variant,
+  privateChatsEnabled,
 }: {
+  /** Server-read launch switch (`privateChatsEnabled()`). False hides the
+   *  "New private chat" row entirely. */
+  privateChatsEnabled: boolean;
   /** The character's humane SHORT ref — what links and pushes emit, and since
    *  §10 A2 what the API takes too, so the internal uuid is gone from here. */
   characterRef: string;
@@ -59,7 +65,8 @@ export function HistoryDropdown({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  // The inline failure sentence (null = none) — the row that failed stays the retry.
+  const [failed, setFailed] = useState<string | null>(null);
 
   const active = chats.find((c) => c.isActive);
   // Fallback must read as a TITLE, not an action — "New chat" here made the
@@ -70,23 +77,17 @@ export function HistoryDropdown({
     .filter((c) => !c.isEmpty || c.isActive)
     .sort((a, b) => b.updatedAt - a.updatedAt);
 
-  async function newChat() {
+  async function newChat(isPrivate = false) {
     setBusy(true);
-    setFailed(false);
+    setFailed(null);
     try {
-      // §10 A2: the route projects through `chatToWire`, so `id` IS the ref.
-      const data = await apiSend(
-        "POST",
-        characterChatsApi(characterRef),
-        { action: "new" },
-        ChatStartedResponseSchema,
-      );
+      const url = await startChat(characterRef, { private: isPrivate });
       setOpen(false);
-      router.push(chatUrl(characterRef, data.chat.id));
-    } catch {
+      router.push(url);
+    } catch (err) {
       // Audit A5: the failure is a row in the dropdown, never alert(). A failed
       // `+` (dropdown closed) opens it so the row is seen where the retry lives.
-      setFailed(true);
+      setFailed(startChatErrorMessage(err, isPrivate));
       setOpen(true);
     } finally {
       setBusy(false);
@@ -103,7 +104,7 @@ export function HistoryDropdown({
         open={open}
         onOpenChange={(next) => {
           setOpen(next);
-          if (!next) setFailed(false);
+          if (!next) setFailed(null);
         }}
       >
         <div className="flex max-w-full min-w-0 items-center">
@@ -122,7 +123,7 @@ export function HistoryDropdown({
           </DropdownMenuTrigger>
           <IconButton
             variant={variant === "chip" ? "header" : "scrim"}
-            onClick={newChat}
+            onClick={() => void newChat()}
             disabled={busy}
             aria-label="New chat"
             title="New chat"
@@ -153,6 +154,7 @@ export function HistoryDropdown({
                 )}
               >
                   <span className="flex min-w-0 items-center gap-2.5">
+                    {c.private ? <Lock className="size-3 shrink-0" aria-label="Private chat" /> : null}
                     <span className="min-w-0 flex-1 truncate">
                       {c.title || (c.isEmpty && !c.isActive ? "Draft" : "Untitled chat")}
                     </span>
@@ -188,9 +190,26 @@ export function HistoryDropdown({
               </>
             )}
           </DropdownMenuItem>
+          {privateChatsEnabled ? (
+            <>
+              <DropdownMenuItem
+                disabled={busy}
+                closeOnClick={false}
+                onClick={() => void newChat(true)}
+                data-testid="history-new-private-chat"
+              >
+                <Lock className="size-4" aria-hidden />
+                New private chat
+              </DropdownMenuItem>
+              {/* Outside the item: a link inside a menu item would also fire it. */}
+              <p className="px-2.5 pb-1.5 pl-[2.375rem] text-[11px] text-muted-foreground">
+                No long-term memory. <WhyLink />
+              </p>
+            </>
+          ) : null}
           {failed ? (
             <p role="alert" className="px-2.5 py-1.5 text-xs text-destructive">
-              Couldn’t start a new chat. Try again.
+              {failed}
             </p>
           ) : null}
           <DropdownMenuSeparator />

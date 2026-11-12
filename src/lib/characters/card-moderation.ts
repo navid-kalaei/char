@@ -129,7 +129,7 @@ function recordFakeScreenUsage(userId: string, model: string): void {
     hasProviderUsage: !cfg.noUsage,
     costUsd: cfg.noUsage ? null : cfg.costUsd,
   });
-  traceGeneration({ userId, task: "card_screen", model, input: "", output: null });
+  traceGeneration({ private: false, userId, task: "card_screen", model, input: "", output: null });
 }
 
 export interface ModerateArgs {
@@ -236,6 +236,7 @@ async function screenChunk(userId: string, card: string): Promise<ModerationVerd
     durationMs: result.durationMs,
   });
   traceGeneration({
+    private: false,
     userId,
     task: "card_screen",
     model: model.id,

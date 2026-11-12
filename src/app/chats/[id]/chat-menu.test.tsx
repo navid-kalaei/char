@@ -20,9 +20,10 @@ vi.mock("next/navigation", () => ({
 }));
 
 const apiSend = vi.fn();
+const apiBlob = vi.fn();
 vi.mock("@/lib/api-client", () => ({
   apiSend: (...args: unknown[]) => apiSend(...args),
-  apiBlob: vi.fn(),
+  apiBlob: (...args: unknown[]) => apiBlob(...args),
   ApiError: class ApiError extends Error {
     code = "";
     body: unknown = undefined;
@@ -44,6 +45,7 @@ function open(
   replyTokens: { override: number | null; default: number } = { override: null, default: 0 },
   published: Published = null,
   publishBlocked: string | null = null,
+  privateChat = false,
 ) {
   render(
     <ChatMenu
@@ -62,6 +64,7 @@ function open(
       onOpenContext={onOpenContext}
       characterName="Sander Yeo"
       onOpenSheet={onOpenSheet}
+      privateChat={privateChat}
     />
   );
   fireEvent.click(screen.getByRole("button", { name: "Chat menu" }));
@@ -295,5 +298,46 @@ describe("the reply-length pills", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
     // The dialog stays open on failure, still showing what is actually saved.
     expect(checked()).toEqual(["300"]);
+  });
+});
+
+describe("a private chat", () => {
+  it("disables Download and Publish with the reason, and drops Context…", () => {
+    open(undefined, null, null, true);
+    const menu = screen.getByRole("menu");
+    const download = within(menu).getByRole("menuitem", { name: /Download chat/ });
+    const publish = within(menu).getByRole("menuitem", { name: /Publish chat/ });
+    for (const row of [download, publish]) {
+      expect(row).toHaveAttribute("aria-disabled", "true");
+      expect(row).toHaveTextContent("Available soon for private chats");
+    }
+    expect(within(menu).queryByRole("menuitem", { name: "Context…" })).toBeNull();
+    fireEvent.click(download);
+    // Download goes through apiBlob (not apiSend).
+    expect(apiBlob).not.toHaveBeenCalled();
+  });
+
+  it("disables Rename (a plaintext title would be masked by every reader) and opens no dialog", () => {
+    open(undefined, null, null, true);
+    const rename = item(/^Rename…/);
+    expect(rename).toHaveAttribute("aria-disabled", "true");
+    expect(rename).toHaveTextContent("Available soon for private chats");
+    fireEvent.click(rename);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(apiSend).not.toHaveBeenCalled();
+  });
+
+  it("a normal chat's Download DOES call apiBlob (so the assertion above can fail)", () => {
+    apiBlob.mockRejectedValue(new Error("stop"));
+    open();
+    fireEvent.click(item(/Download chat/));
+    expect(apiBlob).toHaveBeenCalledTimes(1);
+  });
+
+  it("a normal chat keeps Context…, Rename and an enabled Download", () => {
+    open();
+    expect(item("Rename…")).not.toHaveAttribute("aria-disabled", "true");
+    expect(item("Context…")).not.toHaveAttribute("aria-disabled", "true");
+    expect(item(/Download chat/)).not.toHaveAttribute("aria-disabled", "true");
   });
 });

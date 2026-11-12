@@ -19,6 +19,8 @@ import {
   setActiveChat,
   type ChatSession,
 } from "@/lib/chat/chats";
+import { isPrivateChat, privateChatsEnabled } from "@/lib/chat/private-chat";
+import { PRIVATE_CHAT_TITLE } from "@/lib/chat/chat-list-row";
 import { isChatDeleted } from "@/lib/chat/chat-trash";
 import { previewFor } from "@/lib/chat/chat-preview";
 import {
@@ -97,6 +99,9 @@ export async function ChatRoom({ lineageId, requestedChatId }: ChatRoomProps) {
       });
     }
   }
+
+  // The ONE predicate; the room never reads `chat.private` directly.
+  const isPrivate = isPrivateChat(chat);
 
   // The chat composes/displays against its PINNED snapshot, not the current one,
   // so an edit never changes a running chat. The passive "use latest" banner shows
@@ -227,7 +232,9 @@ export async function ChatRoom({ lineageId, requestedChatId }: ChatRoomProps) {
     // The publish modal's "what becomes visible" card shows the real opening
     // turns (§01), macros already resolved — clipped, because the card is a
     // taste of the transcript, not the transcript.
-    previewMessages: visibleMessages.slice(0, 2).map((m) => ({
+    // A private chat can't be published (the menu says so), so its text isn't
+    // sent into the modal's payload at all.
+    previewMessages: (isPrivate ? [] : visibleMessages.slice(0, 2)).map((m) => ({
       role: m.role,
       content: clipPreview(tmpl(m.content)),
     })),
@@ -338,19 +345,26 @@ export async function ChatRoom({ lineageId, requestedChatId }: ChatRoomProps) {
         personaName={activePersona?.name ?? null}
         userName={userName}
         initialMessages={initialMessages}
-        summary={chat.summary}
+        summary={isPrivate ? "" : chat.summary}
+        isPrivate={isPrivate}
+        privateChatsEnabled={privateChatsEnabled()}
         siblingChats={siblingChats.map((c) => ({
           id: c.id,
           shortId: c.shortId,
+          private: isPrivateChat(c),
           // Raw title: the rename dialog prefers an empty input with its
-          // placeholder over a pre-filled "New chat" to overwrite.
-          title: c.title,
+          // placeholder over a pre-filled "New chat" to overwrite. A private
+          // chat's title is the fixed label, never its content.
+          title: isPrivateChat(c) ? PRIVATE_CHAT_TITLE : c.title,
           updatedAt: lastActivityAt(c),
           isActive: c.id === chat.id,
           isEmpty: !c.messages.some((m) => m.role === "user"),
           // B4: one line of the last message, so same-titled sessions differ.
           // Clipped here, not by the client — the list carries every sibling.
-          preview: clipPreview(previewFor(c, character.name, userName).preview, HISTORY_PREVIEW_CHARS),
+          // A private chat has no preview line at all.
+          preview: isPrivateChat(c)
+            ? ""
+            : clipPreview(previewFor(c, character.name, userName).preview, HISTORY_PREVIEW_CHARS),
         }))}
         // Everything the switcher dialog needs, as one plain object. No secrets
         // cross to the client — saved connections are a slim view

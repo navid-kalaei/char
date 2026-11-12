@@ -72,3 +72,34 @@ describe("CharacterHistory row errors", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 });
+
+describe("CharacterHistory private start", () => {
+  async function openWith(enabled: boolean) {
+    render(<CharacterHistory lineageRef="abcd2345efgh" privateChatsEnabled={enabled} />);
+    fireEvent.click(screen.getByRole("button", { name: /History & versions/ }));
+    const [, v2] = await screen.findAllByRole("listitem");
+    if (!v2) throw new Error("expected version rows");
+    return v2;
+  }
+
+  it("offers no Private choice when the feature is off", async () => {
+    const v2 = await openWith(false);
+    expect(within(v2).queryByRole("button", { name: /private chat/i })).toBeNull();
+  });
+
+  it("starts the version as a private chat; a refusal shows in that row", async () => {
+    const { ApiError } = await import("@/lib/api-client");
+    apiSend.mockRejectedValueOnce(new ApiError(409, "You’ve reached the limit on private chats.", "private_chat_limit"));
+    const v2 = await openWith(true);
+    fireEvent.click(within(v2).getByRole("button", { name: "Start a private chat with version 2" }));
+    expect(await within(v2).findByRole("alert")).toHaveTextContent("limit on private chats");
+    expect(apiSend).toHaveBeenCalledWith(
+      "POST",
+      expect.any(String),
+      { action: "new", cardId: "card-2", private: true },
+      expect.anything(),
+    );
+    // The control stays: it is the retry.
+    expect(within(v2).getByRole("button", { name: "Start a private chat with version 2" })).not.toBeDisabled();
+  });
+});

@@ -271,3 +271,43 @@ export function costBasisFromRoster(
   };
   return { host, cost, k: cheapest.length, eligible };
 }
+
+// --- private chats: zero-data-retention eligibility --------------------------
+
+/** What eligibility reads off a catalog backend / model (structural, so the
+ *  .mjs scripts can pass YAML rows). */
+interface ZdrBackend {
+  model: string;
+  routing?: OpenRouterRouting;
+}
+
+/**
+ * The strict-ZDR hosts (`zdrByModel`, from openrouter-endpoints.ts
+ * `parseZdrEndpoints`) a CHAT turn on this backend can still reach under its
+ * EFFECTIVE routing — the same funnel `eligibleHosts` models for the public
+ * roster, so an `only`/closed `order`/`ignore`/quarantine/`max_price`/
+ * missing-`stop` exclusion removes a ZDR host here too.
+ */
+export function zdrHostsForBackend(
+  zdrByModel: ReadonlyMap<string, readonly HostEndpoint[]>,
+  backend: ZdrBackend,
+  model: EligibilityInput["model"]
+): HostEndpoint[] {
+  return eligibleHosts(zdrByModel.get(backend.model) ?? [], backend.routing, { shape: "chat", model }).eligible;
+}
+
+/**
+ * A managed model is usable in a private chat iff at least one of its
+ * OpenRouter backends keeps a strict-ZDR host inside its effective routing.
+ * A private turn sends `zdr: true` and skips non-OpenRouter backends, so a
+ * backend that fails this simply 404s (routing miss) and the loop fails over.
+ * `zdrByModel === null` (the roster could not be loaded) ⇒ false: FAIL CLOSED.
+ */
+export function privateEligibleWith<B extends ZdrBackend>(
+  model: EligibilityInput["model"] & { backends: readonly B[] },
+  zdrByModel: ReadonlyMap<string, readonly HostEndpoint[]> | null,
+  isOpenRouterBackend: (backend: B) => boolean
+): boolean {
+  if (!zdrByModel) return false;
+  return model.backends.some((b) => isOpenRouterBackend(b) && zdrHostsForBackend(zdrByModel, b, model).length > 0);
+}

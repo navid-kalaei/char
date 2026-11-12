@@ -64,6 +64,7 @@ async function generateStudioOpenerText(
       // Fake branch traces too (input "" — no prompt was rendered), so the
       // FakePlatform can assert the wiring at zero spend.
       traceGeneration({
+        private: false,
         userId,
         task: "studio_opener",
         model: active.model,
@@ -124,6 +125,7 @@ async function generateStudioOpenerText(
       durationMs: result.durationMs,
     });
     traceGeneration({
+      private: false,
       userId,
       task: "studio_opener",
       model: model.id,

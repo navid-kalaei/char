@@ -136,6 +136,11 @@ export interface SettleMeteredTurnArgs {
   servedHost: string | null;
   chatId: string;
   characterId: string;
+  /** The turn belongs to a PRIVATE chat (private-chat.ts). Required, so no call
+   *  site can default it: the low-balance notice names the character whose turn
+   *  tripped it, and an email about a private chat never names the character
+   *  (spec §11.4 — it identifies the conversation as well as a title would). */
+  privateChat: boolean;
 }
 
 /**
@@ -221,7 +226,9 @@ export async function settleMeteredTurn(args: SettleMeteredTurnArgs): Promise<vo
       })
         // The notice names the character whose turn tripped it — this chat's
         // pinned card, already in the settle meta above.
-        .then(() => maybeNotifyLowBalance(userId, { cardId: args.characterId }))
+        .then(() =>
+          maybeNotifyLowBalance(userId, args.privateChat ? {} : { cardId: args.characterId })
+        )
         .catch((e) => console.warn("[billing] settle failed (swallowed):", e));
     }
   } else if (isManaged && reserveId) {

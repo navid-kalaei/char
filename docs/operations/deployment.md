@@ -1074,6 +1074,12 @@ character, send a chat message (requires connecting a provider key in settings).
   an image runs no screen either (images are judged at generation), so what the
   limit protects is other people's character pages, which anyone holding the
   character can publish onto.
+- **Private (zero-access) chats LAUNCH FLAG — ships OFF.** `CHAR_PRIVATE_CHATS` is
+  unset by default; while it is unset nobody can create a private chat or buy
+  the Privacy pass. Set `CHAR_PRIVATE_CHATS=on` (compose forwards it: env edit +
+  restart, **no rebuild**). It gates only NEW private chats and purchases —
+  reading, exporting and deleting an existing one never depends on it.
+  `npm run check:env` WARNS while it is off.
 - **The `/i` gallery LAUNCH FLAG (community slice 6c) — the one browse surface that
   ships OFF.** `CHAR_GALLERY` is unset by default, and while it is unset
   `/i` is a plain 404 and the sidebar entry is hidden. This is a product

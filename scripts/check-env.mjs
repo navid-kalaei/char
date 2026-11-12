@@ -784,6 +784,14 @@ if (OFF_TOKENS.has((env.CHAR_IMAGE_GENERATION ?? "").trim().toLowerCase()))
   if (gallery === "" || OFF_TOKENS.has(gallery))
     W(`CHAR_GALLERY is off/unset — the /i browse surface is OFF (its launch default; set "on" to open it)`);
 }
+// Private (zero-access) chats ship OFF like the gallery: informational, so a
+// deploy log always says which state the launch gate is in.
+{
+  const priv = (env.CHAR_PRIVATE_CHATS ?? "").trim().toLowerCase();
+  if (priv === "" || OFF_TOKENS.has(priv))
+    W(`CHAR_PRIVATE_CHATS is off/unset — private chats and the Privacy pass are OFF (the launch default; set "on" to open them)`);
+  else OK(`CHAR_PRIVATE_CHATS on — private chats can be created`);
+}
 // `file` skips the Postgres catalog, so admin "Char models" edits go invisible —
 // and so do the host-health sweep's quarantines (they are merged at load from
 // the DB), i.e. the routing automation is silently OFF.

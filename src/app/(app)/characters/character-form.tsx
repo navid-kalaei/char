@@ -44,7 +44,10 @@ export function EditCharacterForm({
   currentVersion,
   lore,
   library,
+  privateChatsEnabled,
 }: {
+  /** Server-read launch switch, forwarded to history's "Private" chat start. */
+  privateChatsEnabled: boolean;
   lineageId: string;
   /** Humane URL ref (short id), forwarded to history's chat push. */
   lineageRef: string;
@@ -469,7 +472,12 @@ export function EditCharacterForm({
         </div>
       </div>
 
-      <CharacterHistory lineageRef={lineageRef} reloadSignal={savedAt} openSignal={openHistory} />
+      <CharacterHistory
+        lineageRef={lineageRef}
+        reloadSignal={savedAt}
+        openSignal={openHistory}
+        privateChatsEnabled={privateChatsEnabled}
+      />
 
       {/* Lore stays on its own page (the versioned card form doesn't edit it) and
           so does the image studio; these are the compact pointer rows between

@@ -24,6 +24,7 @@ import { apiBlob, apiSend, ApiError } from "@/lib/api-client";
 import { chatExportApi, chatSessionApi } from "@/lib/api-urls";
 import { replyLengthLabel } from "@/lib/prompts/composer";
 import { ReplyLengthPicker } from "@/components/reply-length-picker";
+import { PRIVATE_SOON_REASON } from "./private-chat-ui";
 
 /** Reply length as the menu sees it: this chat's override (null = inherit) and
  *  the user's default (settings.connection.maxTokens). Both in VISIBLE tokens;
@@ -73,7 +74,12 @@ export function ChatMenu({
   characterName,
   onOpenSheet,
   scrim = false,
+  privateChat = false,
 }: {
+  /** A private chat (isPrivateChat): no Context… (there is no token probe),
+   *  and Download/Publish are disabled with a one-line reason — export and
+   *  publishing of a private chat ship later. */
+  privateChat?: boolean;
   /** Humane URL ref (short id) — the ONLY id this menu holds; every push and
    *  API call addresses the character by it (§10 A2). */
   characterRef: string;
@@ -250,8 +256,15 @@ export function ChatMenu({
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
             <DropdownMenuLabel>This chat</DropdownMenuLabel>
-            <DropdownMenuItem onClick={() => queue(() => openDialog("rename"))}>
+            {/* A private chat's title becomes client-encrypted later; a plaintext
+                title written now would be masked by every reader anyway. */}
+            <DropdownMenuItem
+              className={privateChat ? "block" : undefined}
+              disabled={privateChat}
+              onClick={() => queue(() => openDialog("rename"))}
+            >
               Rename…
+              {privateChat ? <span className={hint}>{PRIVATE_SOON_REASON}</span> : null}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => queue(() => openDialog("length"))}>
               <span className="min-w-0 flex-1">Reply length…</span>
@@ -261,18 +274,22 @@ export function ChatMenu({
                   : `This chat · ${replyLengthLabel(override)}`}
               </span>
             </DropdownMenuItem>
-            <DropdownMenuItem data-attr="chat:context" onClick={() => queue(onOpenContext)}>
-              Context…
-            </DropdownMenuItem>
+            {privateChat ? null : (
+              <DropdownMenuItem data-attr="chat:context" onClick={() => queue(onOpenContext)}>
+                Context…
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem
               className="block"
-              disabled={busy}
+              disabled={busy || privateChat}
               // Stay open while the export downloads, so a failure shows here.
               closeOnClick={false}
               onClick={() => void downloadChat()}
             >
               {busy ? "Downloading…" : "Download chat (.jsonl)"}
-              <span className={hint}>SillyTavern-compatible</span>
+              <span className={hint}>
+                {privateChat ? PRIVATE_SOON_REASON : "SillyTavern-compatible"}
+              </span>
             </DropdownMenuItem>
             <DropdownMenuItem variant="destructive" onClick={() => queue(() => openDialog("delete"))}>
               Delete chat…
@@ -304,12 +321,14 @@ export function ChatMenu({
             {published === null ? (
               <DropdownMenuItem
                 className="block"
-                disabled={publishBlocked !== null}
+                disabled={privateChat || publishBlocked !== null}
                 onClick={() => queue(onOpenPublish)}
               >
                 ↗ Publish chat…
                 <span className={hint}>
-                  {publishBlocked ?? "Share it as a public, read-only story"}
+                  {privateChat
+                    ? PRIVATE_SOON_REASON
+                    : (publishBlocked ?? "Share it as a public, read-only story")}
                 </span>
               </DropdownMenuItem>
             ) : !published.removed ? (

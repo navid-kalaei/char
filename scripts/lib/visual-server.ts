@@ -263,6 +263,12 @@ export function visualEnv(
     // Browse-surface gates: the gallery on at the product threshold (the seed
     // publishes 26 ≥ 24), the Stories nav at 1 (the seed publishes one story).
     CHAR_GALLERY: "on",
+    // Private chats ship OFF; the private-chats flow spec creates one.
+    CHAR_PRIVATE_CHATS: "on",
+    // …and one managed model has no zero-retention route, so the private
+    // model picker pins its "unavailable in private chats" row (fake inference
+    // never loads the real provider roster).
+    CHAR_FAKE_ZDR_INELIGIBLE: "char-saga",
     CHAR_GALLERY_NAV_MIN: "24",
     CHAR_STORIES_NAV_MIN: "1",
     // Moderation posture, stated — the same one CI's database job uses.

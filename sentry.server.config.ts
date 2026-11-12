@@ -15,5 +15,10 @@ Sentry.init({
   tracesSampleRate: 0,
   // Never ship IP addresses, cookies, or request headers to the error store.
   sendDefaultPii: false,
+  // The http integration buffers every incoming request BODY ("medium" by
+  // default, NOT gated by sendDefaultPii) and attaches it to any event raised
+  // during that request — for a chat turn that is the user's message. Stop the
+  // capture at the source; scrubEvent also deletes `request.data` as the belt.
+  integrations: [Sentry.httpIntegration({ maxIncomingRequestBodySize: "none" })],
   beforeSend: (event) => scrubEvent(event),
 });

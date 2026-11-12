@@ -750,6 +750,13 @@
       "when": 1792328619049,
       "tag": "0106_drop_character_avatar",
       "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1794514187768,
+      "tag": "0107_private_chat",
+      "breakpoints": true
     }
   ]
 }

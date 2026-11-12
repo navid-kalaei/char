@@ -9,6 +9,7 @@
 // summariser — generation proceeds with whatever context we could assemble.
 
 import { nativeInsert, nativeQuery, nativePurge } from "@/lib/memory/vector-store";
+import { isChatPrivateById } from "@/lib/memory/private-guard";
 import { reportError } from "@/lib/report-error";
 
 export interface MemoryItem {
@@ -57,6 +58,9 @@ export async function insertMessages(
     .filter((it) => it.text.trim().length > 0);
   if (payloadItems.length === 0) return true;
   try {
+    // Belt and braces: a private chat's text is never embedded (callers check
+    // first). Inside the try so a failed lookup fails CLOSED, best-effort.
+    if (await isChatPrivateById(userId, collectionId)) return false;
     return await nativeInsert(userId, collectionId, payloadItems);
   } catch (err) {
     reportFailure("insert", err);
@@ -78,6 +82,8 @@ export async function queryMemory(
 ): Promise<MemoryItem[]> {
   if (!queryText.trim() || topK <= 0) return [];
   try {
+    // The query text is embedded too; a private chat's is never sent to the embedder.
+    if (await isChatPrivateById(userId, collectionId)) return [];
     return await nativeQuery(userId, collectionId, queryText, topK, threshold);
   } catch (err) {
     reportFailure("query", err);

@@ -28,6 +28,7 @@ import { assertNever } from "@/lib/utils";
 import { numEnv } from "@/lib/env-flags";
 import { reportError } from "@/lib/report-error";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
+import { PRIVATE_REDACTED } from "@/lib/chat/private-chat";
 
 /** The active prompt for a task, as the app consumes it. */
 export interface ActivePrompt {
@@ -738,7 +739,16 @@ export function traceGeneration(args: {
   /** Nest this generation under a shared flow trace — see `TaskRunTrace.flowId`. */
   flowId?: string;
   flowName?: string;
+  /** A PRIVATE chat's generation (private-chat.ts): `input` and `output` are
+   *  replaced by `PRIVATE_REDACTED` HERE, before the trace reaches any platform
+   *  (Fake or Langfuse). Cost, duration, model, ids and `metadata` are kept —
+   *  margin sweeps and host health read them. Callers must keep text out of
+   *  `metadata` / `statusMessage` themselves (ids, codes, numbers only).
+   *  REQUIRED, so no call site can default to "not private": a generation
+   *  that is not a chat turn passes `false`. */
+  private: boolean;
 }): void {
+  const redact = args.private;
   void getPromptPlatform()
     .writeTrace({
       id: randomUUID(),
@@ -748,8 +758,8 @@ export function traceGeneration(args: {
       model: args.model,
       groupId: args.groupId ?? null,
       attempt: 1,
-      input: args.input,
-      output: args.output,
+      input: redact ? PRIVATE_REDACTED : args.input,
+      output: redact && args.output !== null ? PRIVATE_REDACTED : args.output,
       costMicro: args.costMicro ?? null,
       durationMs: args.durationMs ?? null,
       outcome: null,

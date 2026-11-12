@@ -14,6 +14,7 @@
 // (buildMemoryBook → selectEntries), so it can never reach an instruction slot.
 
 
+import { isPrivateChat } from "@/lib/chat/private-chat";
 import {
   loadCharConfig,
   getCredentialFrom,
@@ -808,7 +809,8 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<Extr
   // so the extraction lands in the SAME tree as the reply and summary.
   const flowId = args.flowId ?? randomUUID();
   const flowName = args.flowId != null ? "chat_turn" : "memory_extraction";
-  if (dryRun || !settings.memoryEnabled) return CLEAN_PASS;
+  // Private chat: no extraction, no model call, no entity/scene write (§5.3).
+  if (dryRun || !settings.memoryEnabled || isPrivateChat(chat)) return CLEAN_PASS;
 
   // Concern 6 — the SHARED PASS. When on, each extraction call ALSO returns the
   // refreshed rolling summary, and this pass owns the summary write, so the
@@ -1075,6 +1077,7 @@ export async function maybeExtractEntities(args: MaybeExtractArgs): Promise<Extr
         }),
       ];
       traceGeneration({
+        private: isPrivateChat(chat),
         userId,
         task: "entity_extraction",
         model: modelId,

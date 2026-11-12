@@ -21,6 +21,7 @@ import {
 } from "@/lib/chat/chats";
 import { archiveChat, restoreChat } from "@/lib/chat/chat-archive";
 import { isChatDeleted } from "@/lib/chat/chat-trash";
+import { isPrivateChat, privateChatResponse } from "@/lib/chat/private-chat";
 import { purgeChat } from "@/lib/memory/vector-memory";
 import { rollbackEntities } from "@/lib/memory/chat-memory-entities";
 
@@ -79,6 +80,13 @@ export const PATCH = withUser(async (
   const resolved = await resolveChatRef(userId, decodeURIComponent((await params).id));
   if (!resolved) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const chatId = resolved.id;
+  // `chat.title` / `chat.authors_note` are plaintext columns: a private chat's
+  // never get written (client-encrypted ones arrive with the encryption slice).
+  // Checked up front so a combined body can't slip one past a branch ordering.
+  if (isPrivateChat(resolved)) {
+    if (body.title !== undefined) return privateChatResponse("Renaming");
+    if (body.authorsNote !== undefined) return privateChatResponse("The author's note");
+  }
   try {
     if (typeof body.archived === "boolean") {
       if (body.archived) {

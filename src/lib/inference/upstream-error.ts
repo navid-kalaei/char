@@ -8,6 +8,15 @@
  */
 
 import { APICallError, RetryError } from "ai";
+import { PRIVATE_REDACTED } from "@/lib/chat/private-chat";
+
+/** Per-call logging posture. `private`: the failure belongs to a PRIVATE chat
+ *  turn (private-chat.ts) — some providers echo the prompt back in a 4xx body,
+ *  so the log and the error report carry the status and the CLASSIFIED code,
+ *  never the raw body or error text. */
+export interface UpstreamLogOpts {
+  private?: boolean;
+}
 
 /** The closed classification set, as ONE list (fragility rule 5) — the union, the
  *  message table, and every downstream failure-code set derive from it, so adding
@@ -248,9 +257,10 @@ export function classifyUpstreamError(
 export function handleUpstreamError(
   scope: string,
   status: number | null,
-  rawBody: string
+  rawBody: string,
+  opts?: UpstreamLogOpts
 ): UpstreamError {
-  logUpstreamError(scope, status, rawBody);
+  logUpstreamError(scope, status, rawBody, undefined, opts);
   return classifyUpstreamError(status, rawBody);
 }
 
@@ -310,9 +320,11 @@ export function logUpstreamError(
   status: number | string | null,
   raw: unknown,
   context?: UpstreamContext,
+  opts?: UpstreamLogOpts,
 ): void {
-  const body =
-    typeof raw === "string" ? raw.slice(0, 500) : raw instanceof Error ? raw.message : raw;
+  const body = opts?.private
+    ? privateUpstreamBody(status, raw)
+    : typeof raw === "string" ? raw.slice(0, 500) : raw instanceof Error ? raw.message : raw;
   const ctx = context
     ? ` ${Object.entries(context)
         .filter(([, v]) => v != null)
@@ -329,6 +341,16 @@ export function logUpstreamError(
       .then((m) => m.reportUpstream(scope, status, body, context))
       .catch(() => {});
   }
+}
+
+/** What a private turn's upstream failure logs in place of the raw body: the
+ *  classified code only (exported for the unit test). */
+export function privateUpstreamBody(status: number | string | null, raw: unknown): string {
+  const code =
+    typeof raw === "string"
+      ? classifyUpstreamError(typeof status === "number" ? status : null, raw).code
+      : failureCodeForThrown(raw);
+  return `${PRIVATE_REDACTED} code=${code}`;
 }
 
 // Matches messages thrown by Node/system internals rather than written for

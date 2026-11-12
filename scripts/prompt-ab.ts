@@ -7,6 +7,8 @@
 //   npm run prompt:ab -- --n 16                   # route as the app will (the backend's
 //                                                 # effective routing: policy + declared + ceiling),
 //                                                 # and report which host served each sample
+//   npm run prompt:ab -- --n 16 --zdr             # …as a PRIVATE chat turn routes: the same
+//                                                 # routing plus `zdr: true` (combines with --host)
 //
 // Sends the REAL composed prompt of a real chat turn (pulled from the newest
 // Langfuse `chat_reply` trace unless --prompt gives a JSON messages file)
@@ -65,6 +67,10 @@ const { values: args } = parseArgs({
      *  (e.g. "^\\[Scene state\\]" or "^\\[Continuity\\]") before sending — the
      *  with/without contrast for one composer block. */
     "drop-system": { type: "string" },
+    /** Route as a PRIVATE chat turn does: `zdr: true` plus `only` narrowed to
+     *  the backend's strict zero-retention hosts (the same roster + funnel the
+     *  app uses), on top of the policy or --host. */
+    zdr: { type: "boolean", default: false },
   },
 });
 
@@ -102,7 +108,11 @@ async function loadPrompt(): Promise<{ messages: Msg[]; from: string }> {
   if (!r.ok) throw new Error(`langfuse ${r.status}`);
   const data = ((await r.json()) as { data: { startTime: string; input: unknown; level: string }[] }).data;
   // Newest trace that carried a real prompt (an empty-stream ERROR trace does too).
-  const obs = data.sort((a, b) => (a.startTime < b.startTime ? 1 : -1)).find((o) => o.input);
+  // A private chat's trace is redacted at the source (platform.ts) — never a sample.
+  const { PRIVATE_REDACTED } = await import("@/lib/chat/private-chat");
+  const obs = data
+    .sort((a, b) => (a.startTime < b.startTime ? 1 : -1))
+    .find((o) => o.input && o.input !== PRIVATE_REDACTED);
   if (!obs) throw new Error("no chat_reply trace with an input found");
   const messages = (typeof obs.input === "string" ? JSON.parse(obs.input) : obs.input) as Msg[];
   return { messages, from: `langfuse chat_reply @ ${obs.startTime}` };
@@ -150,6 +160,17 @@ async function main(): Promise<void> {
   const backend = model.backends[0];
   if (!backend) throw new Error("model has no backend");
   const cred = getCredentialFrom(config, backend.credential);
+  const routing = args.host ? { order: [args.host], allowFallbacks: false } : backend.routing;
+  // --zdr: the strict-ZDR slugs a private turn would be narrowed to, judged
+  // under the routing this run sends.
+  let zdrOnly: string[] | undefined;
+  if (args.zdr) {
+    const { loadZdrIndex, strictZdrHosts } = await import("@/lib/inference/private-inference");
+    const zdr = await loadZdrIndex();
+    if (!zdr) throw new Error("--zdr: the OpenRouter ZDR roster could not be loaded");
+    zdrOnly = strictZdrHosts(zdr, { model: backend.model, routing }, model).map((h) => h.slug);
+    if (zdrOnly.length === 0) throw new Error(`--zdr: no strict zero-retention host for ${backend.model} under this routing — a private turn would be refused`);
+  }
 
   // Same stop list the chat route builds. The character name matters only for
   // names-as-stop-strings; pass --char to match the prompt's character.
@@ -159,7 +180,7 @@ async function main(): Promise<void> {
       : buildStopStrings({ charName: args.char ?? "", userName: args.user ?? "User", namesAsStopStrings: true, customStopStrings: [] });
 
   console.log(`prompt: ${from} (${messages.length} messages, variant=${VARIANT}, tail=${tailRoles.join(",")})`);
-  console.log(`host=${HOST} n=${N} stops=${args.stops}${stop.length ? ` ${JSON.stringify(stop)}` : ""} max_tokens=${MAX_TOKENS} bound=${BOUND ?? "none"} model=${backend.model}\n`);
+  console.log(`host=${HOST}${zdrOnly ? ` zdr=true only=[${zdrOnly.join(",")}]` : ""} n=${N} stops=${args.stops}${stop.length ? ` ${JSON.stringify(stop)}` : ""} max_tokens=${MAX_TOKENS} bound=${BOUND ?? "none"} model=${backend.model}\n`);
 
   const rows: { ms: number; ttft: number | null; len: number; finish: string | null; reason: number; host: string | null; leak: boolean; head: string }[] = [];
   const texts: string[] = [];
@@ -171,9 +192,10 @@ async function main(): Promise<void> {
       managed: true,
       // Default: what a real turn sends (policy + declared + ceiling; the
       // catalog loader derived it). --host: one host, no fallbacks.
-      routing: args.host ? { order: [args.host], allowFallbacks: false } : backend.routing,
+      routing,
       reasoningMaxTokens: BOUND,
       disableReasoning: args.reasoning === "off",
+      zdrOnly,
     });
     if (!resp.ok || !resp.body) {
       console.log(`#${String(i).padStart(2)} HTTP ${resp.status}`);

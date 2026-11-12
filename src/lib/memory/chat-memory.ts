@@ -9,6 +9,7 @@
 // here leaves recall empty and the chat proceeds on summary + verbatim history.
 
 import { setVectorIndexed, type ChatMessage, type ChatSession } from "@/lib/chat/chats";
+import { isPrivateChat } from "@/lib/chat/private-chat";
 import type { AppSettings } from "@/lib/settings/settings";
 import {
   fuseByRRF,
@@ -44,7 +45,8 @@ export interface RecallArgs {
  */
 export async function recallMemories(args: RecallArgs): Promise<MemoryItem[]> {
   const { userId, chat, history, settings, characterName, dryRun } = args;
-  if (!settings.vectorMemoryEnabled) return [];
+  // Private chat: no embedding, no indexing, no recall (before ANY work).
+  if (isPrivateChat(chat) || !settings.vectorMemoryEnabled) return [];
 
   const total = history.length;
   // Keep the most-recent turns out of the store until they age past the

@@ -35,7 +35,7 @@ export async function ok(res: Response, what: string): Promise<Response> {
  *  card, lineage — no transaction). The tag is folded into two channels,
  *  at most 5/255 each: invisible, and constant per viewport, so a baseline is
  *  as stable as before. A new flow's prefix registers here, or this throws. */
-const ART_VARIANT: Record<string, number> = { chatzero: 0, chatfund: 1, panfund: 2, studzero: 3, studfund: 4, commfund: 5 };
+const ART_VARIANT: Record<string, number> = { chatzero: 0, chatfund: 1, panfund: 2, studzero: 3, studfund: 4, commfund: 5, privchat: 6 };
 function artColour(tag: string): { r: number; g: number; b: number } {
   const m = /^([a-z]+)(\d)$/.exec(tag);
   const variant = m ? ART_VARIANT[m[1] ?? ""] : undefined;
@@ -79,14 +79,20 @@ export async function createCharacter(
 
 /** A fresh chat (greeting seeded, alternates included); returns its ref.
  *  "new" reuses an untouched draft chat rather than opening a second one. */
-export async function newChat(u: FlowUser, characterRef: string): Promise<string> {
+export async function newChat(
+  u: FlowUser,
+  characterRef: string,
+  { private: isPrivate = false }: { private?: boolean } = {},
+): Promise<string> {
   const res = await ok(
     await u.fetch(characterChatsApi(characterRef), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "new" }),
+      body: JSON.stringify(isPrivate ? { action: "new", private: true } : { action: "new" }),
     }),
-    "new chat",
+    // A 403 here is the launch switch: the visual server must boot with
+    // CHAR_PRIVATE_CHATS=on (scripts/lib/visual-server.ts).
+    isPrivate ? "new private chat (visual server needs CHAR_PRIVATE_CHATS=on)" : "new chat",
   );
   const body = (await res.json()) as { chat?: { id?: unknown } };
   if (typeof body.chat?.id !== "string") throw new Error("flow: new chat returned no id");

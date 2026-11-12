@@ -11,6 +11,7 @@
 // summary refresh — exactly as the inline block did. The debit is fire-and-forget
 // and idempotent, so a lost one is a bounded leak surfaced (not swallowed).
 
+import { isPrivateChat } from "@/lib/chat/private-chat";
 import { setSummary, type ChatMessage, type ChatSession } from "@/lib/chat/chats";
 import { type CharModel, resolveSummaryModel } from "@/lib/billing/char-catalog";
 import {
@@ -139,7 +140,8 @@ export function summaryInputBudget(
  */
 export async function maybeSummarise(args: SummariseArgs): Promise<void> {
   const { userId, chat, history, settings, characterName, characterId, charModel, budget, dryRun } = args;
-  if (dryRun || !settings.summaryEnabled) return;
+  // Private chat: never summarised (a summary is derived plaintext, §5.3).
+  if (dryRun || !settings.summaryEnabled || isPrivateChat(chat)) return;
 
   const total = history.length;
   // Budget-driven keep-recent (P0): keep turns that fit historyBudget; summarise
@@ -276,6 +278,7 @@ export async function maybeSummarise(args: SummariseArgs): Promise<void> {
       priceKnown: sumCost.priceKnown,
     });
     traceGeneration({
+      private: isPrivateChat(chat),
       userId,
       task: "chat_summary",
       model: sumModel,

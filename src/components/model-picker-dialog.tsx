@@ -3,23 +3,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Check, ChevronRight, Search, Star } from "lucide-react";
-import { getProvider } from "@/lib/connection/providers";
+import { getProvider, MANAGED_SOURCE } from "@/lib/connection/providers";
 import { Modal } from "@/components/ui/modal";
 import { cn } from "@/lib/utils";
-import { apiSend } from "@/lib/api-client";
+import { apiGet, apiSend } from "@/lib/api-client";
 import { useModelSources } from "@/lib/hooks/use-model-sources";
 import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
 import type { z } from "zod";
 import { sameModelRef } from "@/lib/settings/settings-schema";
-import { AppliedConnectionSchema } from "@/lib/validators";
+import { AppliedConnectionSchema, ModelsResponseSchema } from "@/lib/validators";
 import { CONNECTION_PATH } from "@/lib/app-urls";
-import { CONNECTION_ACTIVE_API, CONNECTION_FAVORITES_API } from "@/lib/api-urls";
+import { CONNECTION_ACTIVE_API, CONNECTION_FAVORITES_API, connectionModelsApi } from "@/lib/api-urls";
 import {
   buildSections,
   type ModelRef,
   type PickerProfile,
   type Row,
   type Section,
+  type SourceState,
 } from "./model-picker-sections";
 
 // Re-exported: the chat panel and connection switcher still import these here.
@@ -49,7 +50,11 @@ export function ModelPickerDialog({
   initialFavorites,
   initialRecents,
   onApplied,
+  privateChat = false,
 }: {
+  /** Opened from a private chat: models with no zero-retention provider are
+   *  listed but not selectable. Outside one the picker is unchanged. */
+  privateChat?: boolean;
   open: boolean;
   onClose: () => void;
   profiles: PickerProfile[];
@@ -65,7 +70,26 @@ export function ModelPickerDialog({
   const [busy, setBusy] = useState(false);
   const [highlight, setHighlight] = useState(0);
   const [favorites, setFavorites] = useState<ModelRef[]>(initialFavorites);
-  const { bySource, anyLoading } = useModelSources(open, activeSource, profiles);
+  const { bySource: loaded, anyLoading } = useModelSources(open, activeSource, profiles);
+  // A reload of the managed catalog, for the private-chat "couldn't check" retry
+  // (the hook loads once per open and has no refetch). Overlays the hook's list.
+  const [managedReload, setManagedReload] = useState<SourceState | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const bySource = useMemo(
+    () => (managedReload ? { ...loaded, [MANAGED_SOURCE]: managedReload } : loaded),
+    [loaded, managedReload],
+  );
+  const retryManaged = useCallback(async () => {
+    setRetrying(true);
+    try {
+      const data = await apiGet(connectionModelsApi(MANAGED_SOURCE), ModelsResponseSchema);
+      setManagedReload({ models: data.models ?? [], loading: false, error: false });
+    } catch {
+      // Still unknown: the rows keep their "couldn't check" line and the retry.
+    } finally {
+      setRetrying(false);
+    }
+  }, []);
 
   // A mouse/trackpad user gets the command palette: the search is focused on
   // open and the arrow-key highlight is drawn. On touch, focusing the search
@@ -105,8 +129,8 @@ export function ModelPickerDialog({
   };
 
   const sections = useMemo<Section[]>(
-    () => buildSections({ query, bySource, favorites, recents: initialRecents, profiles }),
-    [query, bySource, favorites, initialRecents, profiles]
+    () => buildSections({ query, bySource, favorites, recents: initialRecents, profiles, privateChat }),
+    [query, bySource, favorites, initialRecents, profiles, privateChat]
   );
 
   const flatRows = useMemo(() => sections.flatMap((s) => s.rows), [sections]);
@@ -143,6 +167,8 @@ export function ModelPickerDialog({
 
   const selectRow = useCallback(
     (row: Row) => {
+      // Enter on a highlighted unavailable row must not switch to it either.
+      if (row.unavailableReason) return;
       if (row.kind === "profile") apply({ profileId: row.profileId });
       else apply({ source: row.source, model: row.model });
     },
@@ -287,6 +313,8 @@ export function ModelPickerDialog({
                         onSelect={() => selectRow(row)}
                         onHover={() => setHighlight(idx)}
                         onToggleFavorite={() => toggleFavorite({ source: row.source, model: row.model })}
+                        onRetry={row.unavailableReason && row.retryable ? () => void retryManaged() : undefined}
+                        retrying={retrying}
                       />
                     );
                   })}
@@ -309,7 +337,12 @@ function PickerRow({
   onSelect,
   onHover,
   onToggleFavorite,
+  onRetry,
+  retrying,
 }: {
+  /** Present when the row's reason is a failed eligibility check. */
+  onRetry?: () => void;
+  retrying: boolean;
   row: Row;
   active: boolean;
   highlighted: boolean;
@@ -339,11 +372,20 @@ function PickerRow({
       <button
         type="button"
         onClick={onSelect}
+        aria-disabled={row.unavailableReason ? true : undefined}
         // 44px rows on touch (the row's padding gives way to the target).
-        className="flex min-w-0 flex-1 items-center gap-2 text-left pointer-coarse:min-h-11"
+        className={cn(
+          "flex min-w-0 flex-1 items-center gap-2 text-left pointer-coarse:min-h-11",
+          row.unavailableReason && "cursor-not-allowed opacity-60",
+        )}
       >
         <Check className={cn("h-4 w-4 shrink-0", active ? "opacity-100 text-primary" : "opacity-0")} aria-hidden />
-        <span className="min-w-0 flex-1 truncate text-sm">{row.name}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm">{row.name}</span>
+          {row.unavailableReason ? (
+            <span className="block text-[11px] text-muted-foreground">{row.unavailableReason}</span>
+          ) : null}
+        </span>
         {row.kind === "model" && row.version ? (
           <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
             {row.version}
@@ -355,6 +397,16 @@ function PickerRow({
           </span>
         ) : null}
       </button>
+      {onRetry ? (
+        <button
+          type="button"
+          onClick={onRetry}
+          disabled={retrying}
+          className="shrink-0 rounded-md border px-2 py-1 text-xs font-medium hover:bg-background disabled:opacity-50 pointer-coarse:min-h-11"
+        >
+          {retrying ? "Retrying…" : "Retry"}
+        </button>
+      ) : null}
       <button
         type="button"
         onClick={onToggleFavorite}

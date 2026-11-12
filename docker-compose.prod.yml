@@ -270,6 +270,10 @@ services:
       # (the default) keeps the page a 404, so the surface opens by setting this
       # and restarting, with no rebuild. /t/[tag] is deliberately not gated.
       CHAR_GALLERY: ${CHAR_GALLERY:-}
+      # Private (zero-access) chats LAUNCH gate — empty (the default) means no
+      # new private chat and no Privacy pass purchase; existing private chats
+      # stay readable either way. Env edit + restart, no rebuild.
+      CHAR_PRIVATE_CHATS: ${CHAR_PRIVATE_CHATS:-}
       # Sidebar/tab Gallery nav appears at this many public images (floor 1).
       CHAR_GALLERY_NAV_MIN: ${CHAR_GALLERY_NAV_MIN:-24}
       # Sidebar/tab Stories nav appears at this many public stories (floor 1).

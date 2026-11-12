@@ -13,7 +13,8 @@ import {
 import { characterAvatarUrl } from "@/lib/api-urls";
 import { accountDisplayName } from "@/lib/auth/current-user";
 import { type ChatSort, type ChatView } from "@/lib/chat/chat-list-arrange";
-import type { ChatRow } from "@/lib/chat/chat-list-row";
+import { PRIVATE_CHAT_TITLE, type ChatRow } from "@/lib/chat/chat-list-row";
+import { isPrivateChat } from "@/lib/chat/private-chat";
 import { getActiveChatMap } from "@/lib/chat/chats";
 import { plainExcerpt } from "@/lib/community/excerpt";
 import { livePublishedChatsBySource } from "@/lib/community/published-chats";
@@ -137,7 +138,10 @@ function withinWindow(time: Timeframe, now: number): SQL | undefined {
  */
 function matchesSearch(terms: readonly string[]): SQL | undefined {
   if (terms.length === 0) return undefined;
-  const haystack = sql`concat_ws(' ', ${displayTitle}, ${characterName}, (${latestMessage(chatMessage.content)}))`;
+  // A private chat is searchable by its CHARACTER only (metadata): its title and
+  // message text are never matched — and the CASE keeps the message subquery from
+  // even being evaluated for it (private-encrypted-chats.md §5.3).
+  const haystack = sql`concat_ws(' ', case when ${chat.private} then ${PRIVATE_CHAT_TITLE} else ${displayTitle} end, ${characterName}, case when ${chat.private} then '' else (${latestMessage(chatMessage.content)}) end)`;
   return and(...terms.map((t) => sql`${haystack} ilike ${`%${escapeLike(t)}%`}`));
 }
 
@@ -254,11 +258,13 @@ async function chatRows(userId: string, ids: string[]): Promise<ChatRow[]> {
         characterDeleted: sql<boolean>`${characterLineage.deletedAt} is not null`,
         characterName,
         title: chat.title,
+        private: chat.private,
         updatedAt: chat.updatedAt,
         activityAt: activityAt.mapWith(Number),
         messageCount: messageCount.mapWith(Number),
         lastRole: sql<string | null>`(${latestMessage(chatMessage.role)})`,
-        lastContent: sql<string | null>`(${latestMessage(chatMessage.content)})`,
+        // Never even read a private chat's text.
+        lastContent: sql<string | null>`case when ${chat.private} then null else (${latestMessage(chatMessage.content)}) end`,
         isEmpty: sql<boolean>`not ${hasUserTurn}`,
         archived: sql<boolean>`${isArchived(userId)}`,
       })
@@ -282,21 +288,25 @@ async function chatRows(userId: string, ids: string[]): Promise<ChatRow[]> {
     const preview = r.lastContent
       ? `${r.lastRole === "user" ? "You: " : ""}${applyTemplating(r.lastContent, r.characterName, userName)}`
       : "";
-    const publication = publishedBySource.get(r.id) ?? null;
+    const isPrivate = isPrivateChat(r);
+    // A private chat is never published (publishChat refuses it), and its row
+    // carries no text-derived field.
+    const publication = isPrivate ? null : (publishedBySource.get(r.id) ?? null);
     return [
       {
         characterRef: r.characterRef,
         chatRef: r.chatRef,
         characterName: r.characterName,
         characterAvatar: r.characterDeleted ? "" : characterAvatarUrl(r.cardId),
-        title: r.title || (r.isEmpty ? "Draft" : "New chat"),
-        preview: plainExcerpt(preview),
+        title: isPrivate ? PRIVATE_CHAT_TITLE : r.title || (r.isEmpty ? "Draft" : "New chat"),
+        preview: isPrivate ? "" : plainExcerpt(preview),
         messageCount: r.messageCount,
         updatedAt: r.updatedAt,
         activityAt: r.activityAt,
         activityLabel: formatRelativeTime(r.activityAt),
         activityTitle: `Last active ${ACTIVITY_DATE.format(new Date(r.activityAt))}`,
         isActive: activeMap.get(r.characterRef) === r.chatRef,
+        private: isPrivate,
         isEmpty: r.isEmpty,
         archived: r.archived,
         published: publication

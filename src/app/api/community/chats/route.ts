@@ -9,6 +9,7 @@ import { checkRateLimit } from "@/lib/rate-limit";
 import { recordEvent } from "@/lib/analytics/analytics-events";
 import { reportError } from "@/lib/report-error";
 import { numEnv } from "@/lib/env-flags";
+import { PRIVATE_CHAT_CODE, privateChatResponse } from "@/lib/chat/private-chat";
 import { assertNever } from "@/lib/utils";
 
 export const runtime = "nodejs";
@@ -56,6 +57,8 @@ export const POST = withUser(async (req, _ctx, userId) => {
 
   if (!result.ok) {
     switch (result.code) {
+      case PRIVATE_CHAT_CODE:
+        return privateChatResponse("Publishing");
       case "not_found":
         return NextResponse.json({ error: result.message, code: result.code }, { status: 404 });
       case "empty_chat":

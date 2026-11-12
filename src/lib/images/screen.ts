@@ -98,6 +98,7 @@ function recordFakeScreenUsage(
   });
   // Fake branch traces too (no rendered prompt) — FakePlatform wiring assertions.
   traceGeneration({
+    private: false,
     userId,
     task: "image_screen",
     model,
@@ -267,6 +268,7 @@ export async function screenGeneratedImage(args: ScreenArgs): Promise<ScreenOutc
     durationMs: result.durationMs,
   });
   traceGeneration({
+    private: false,
     userId: args.userId,
     task: "image_screen",
     model: model.id,

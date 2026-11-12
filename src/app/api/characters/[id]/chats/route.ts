@@ -12,10 +12,12 @@ import {
   setActiveChat,
   setChatToCurrentSnapshot,
   startNewChat,
+  PrivateChatRefused,
 } from "@/lib/chat/chats";
 import { getCharacterById, getCharacterSnapshot } from "@/lib/characters/characters";
 import { recordEvent } from "@/lib/analytics/analytics-events";
 import { resolveLineageRef } from "@/lib/characters/character-store";
+import { assertNever } from "@/lib/utils";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -61,6 +63,8 @@ const PostBodySchema = z.object({
   // Pin a NEW chat to a specific (historical) version instead of the current
   // snapshot. Only honoured with action: "new".
   cardId: z.string().min(1).optional(),
+  /** Start the new chat as a PRIVATE one. Only honoured with action: "new". */
+  private: z.boolean().optional(),
 });
 
 export const POST = withUser(async (req, { params }: Ctx, userId) => {
@@ -84,7 +88,11 @@ export const POST = withUser(async (req, { params }: Ctx, userId) => {
       if (!pinned) {
         return NextResponse.json({ error: "Version not found." }, { status: 404 });
       }
+      const wantPrivate = body.private === true;
+      // Both private-creation gates (launch switch, ceiling) live in
+      // startNewChat; a refusal comes back as PrivateChatRefused (catch below).
       const chat = await startNewChat(userId, lineageId, pinned.cardId, {
+        private: wantPrivate,
         seedFirstMessage: pinned.firstMessage ?? null,
         seedGreetings: pinned.alternateGreetings ?? [],
         // One-time seed of the card's built-in canon into the memory store so the
@@ -134,9 +142,28 @@ export const POST = withUser(async (req, { params }: Ctx, userId) => {
     });
     return NextResponse.json({ chat: chatToWire(chat) });
   } catch (err) {
+    if (err instanceof PrivateChatRefused) return privateRefusedResponse(err);
     return NextResponse.json(
       { error: publicErrorMessage(err, "Could not update the chat. Try again.") },
       { status: 400 }
     );
   }
 });
+
+/** startNewChat's private-creation refusals, as the responses the UI keys on. */
+function privateRefusedResponse(err: PrivateChatRefused): Response {
+  switch (err.reason) {
+    case "unavailable":
+      return NextResponse.json(
+        { error: "Private chats aren't available yet.", code: "private_unavailable" },
+        { status: 403 },
+      );
+    case "limit":
+      return NextResponse.json(
+        { error: "You've reached the limit on private chats. Delete one to start another.", code: "private_chat_limit" },
+        { status: 409 },
+      );
+    default:
+      return assertNever(err.reason);
+  }
+}

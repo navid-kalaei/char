@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, exists, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, ilike, inArray, not, or, sql, type SQL } from "drizzle-orm";
 import type { SelectedFields } from "drizzle-orm/pg-core";
 import { characterCard, chat, chatMessage, db } from "@/db/index";
 import { chatModelTimelines } from "@/lib/analytics/admin-analytics";
@@ -9,7 +9,9 @@ import {
 } from "@/lib/chat/admin-chat-wire";
 import { pinnedCharacterName, toExportedMessage } from "@/lib/chat/chat-export";
 import { activityAt, isArchived, isDeleted, messageCount } from "@/lib/chat/chat-list-page";
+import { PRIVATE_CHAT_TITLE } from "@/lib/chat/chat-list-row";
 import { readChatById } from "@/lib/chat/chats";
+import { isPrivateChat } from "@/lib/chat/private-chat";
 import { escapeLike, searchTerms } from "@/lib/search-terms";
 
 /**
@@ -29,12 +31,12 @@ import { escapeLike, searchTerms } from "@/lib/search-terms";
 const characterName = sql<string | null>`${characterCard.card}->>'name'`;
 
 /** The chat's first user line — the label when it has no title. */
-const firstUserLine = sql<string | null>`(${db
+const firstUserLine = sql<string | null>`case when ${chat.private} then null else (${db
   .select({ v: chatMessage.content })
   .from(chatMessage)
   .where(and(eq(chatMessage.chatId, chat.id), eq(chatMessage.role, "user")))
   .orderBy(asc(chatMessage.seq))
-  .limit(1)})`;
+  .limit(1)}) end`;
 
 /**
  * Every term appears SOMEWHERE — the title, the character name, or the body of
@@ -42,6 +44,9 @@ const firstUserLine = sql<string | null>`(${db
  * "dragon tavern" matches a chat titled "Dragon" whose message 200 mentions a
  * tavern. The body EXISTS is bound by `chat_message_chat_idx`: it scans one
  * user's messages, never the table (EXPLAIN in the Prompt 6 leftovers).
+ *
+ * A PRIVATE chat matches on its character's name only — never its title or any
+ * message body (§5.3: the admin viewer is blind to private text).
  */
 function matchesSearch(terms: readonly string[]): SQL | undefined {
   if (terms.length === 0) return undefined;
@@ -49,12 +54,15 @@ function matchesSearch(terms: readonly string[]): SQL | undefined {
     ...terms.map((t) => {
       const pattern = `%${escapeLike(t)}%`;
       return or(
-        sql`concat_ws(' ', ${chat.title}, ${characterName}) ilike ${pattern}`,
-        exists(
-          db
-            .select({ one: sql`1` })
-            .from(chatMessage)
-            .where(and(eq(chatMessage.chatId, chat.id), ilike(chatMessage.content, pattern))),
+        sql`concat_ws(' ', case when ${chat.private} then '' else ${chat.title} end, ${characterName}) ilike ${pattern}`,
+        and(
+          not(chat.private),
+          exists(
+            db
+              .select({ one: sql`1` })
+              .from(chatMessage)
+              .where(and(eq(chatMessage.chatId, chat.id), ilike(chatMessage.content, pattern))),
+          ),
         ),
       );
     }),
@@ -88,7 +96,9 @@ export async function listUserChatsForAdmin(
     chatsWithCard({
       id: chat.id,
       chatRef: chat.shortId,
-      title: chat.title,
+      // Masked in SQL: a private chat's title never leaves the database.
+      title: sql<string>`case when ${chat.private} then '' else ${chat.title} end`,
+      private: chat.private,
       characterId: chat.characterId,
       characterName,
       firstUserLine,
@@ -106,7 +116,8 @@ export async function listUserChatsForAdmin(
     return [
       {
         chatRef: r.chatRef,
-        title: adminChatLabel(r.title, r.firstUserLine),
+        // A private chat's label is fixed; its title and first line are masked in SQL.
+        title: isPrivateChat(r) ? PRIVATE_CHAT_TITLE : adminChatLabel(r.title, r.firstUserLine),
         characterId: r.characterId,
         characterName: r.characterName,
         messageCount: r.messageCount,
@@ -114,6 +125,7 @@ export async function listUserChatsForAdmin(
         modelSummary: [...new Set((timelines[r.chatRef] ?? []).map((t) => t.model))],
         archived: r.archived,
         deleted: r.deleted,
+        private: isPrivateChat(r),
       },
     ];
   });
@@ -136,6 +148,11 @@ export async function loadAdminChatTranscript(
     .select({
       id: chat.id,
       lineageId: chat.lineageId,
+      shortId: chat.shortId,
+      characterId: chat.characterId,
+      createdAt: chat.createdAt,
+      private: chat.private,
+      messageCount: messageCount.mapWith(Number),
       archived: sql<boolean>`${isArchived(targetUserId)}`,
       deleted: sql<boolean>`${isDeleted(targetUserId)}`,
     })
@@ -144,6 +161,31 @@ export async function loadAdminChatTranscript(
     .limit(1);
   const head = found[0];
   if (!head) return null;
+  // A private chat: metadata only. The transcript is never even loaded, so no
+  // text (title, summary, messages) can reach the response by a later edit.
+  if (isPrivateChat(head)) {
+    const [name, timelines] = await Promise.all([
+      pinnedCharacterName(targetUserId, head.lineageId, head.characterId),
+      chatModelTimelines(targetUserId, [head.id]),
+    ]);
+    console.info(`[admin] chat read (private, metadata only) — admin=${adminId} target=${targetUserId} chat=${chatRef}`);
+    return {
+      chat: {
+        chatRef: head.shortId,
+        title: PRIVATE_CHAT_TITLE,
+        characterId: head.characterId,
+        characterName: name,
+        messageCount: head.messageCount,
+        createdAt: head.createdAt,
+        summary: "",
+        archived: head.archived,
+        deleted: head.deleted,
+        private: true,
+        messages: [],
+      },
+      timeline: timelines[head.shortId] ?? [],
+    };
+  }
   const full = await readChatById(targetUserId, head.id);
   if (!full) return null;
   const [name, timelines] = await Promise.all([
@@ -162,6 +204,7 @@ export async function loadAdminChatTranscript(
       summary: full.summary,
       archived: head.archived,
       deleted: head.deleted,
+      private: false,
       messages: full.messages.map((m) => toExportedMessage(m)),
     },
     timeline: timelines[full.shortId] ?? [],

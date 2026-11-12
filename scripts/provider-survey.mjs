@@ -24,6 +24,11 @@
 //                max_price from the estimate) in the shape named in the header;
 //                otherwise the reason it fell out. Same derivation as
 //                check:catalog, minus DB quarantines.
+//   zdr          ✓ when the host is a STRICT zero-data-retention endpoint
+//                (OpenRouter /api/v1/endpoints/zdr, `safety_retention: false`)
+//                — what a PRIVATE chat turn (`zdr: true`) may route to; "?" when
+//                the ZDR roster could not be read. The footer says whether the
+//                model is private-eligible (≥1 host both ✓ elig and ✓ zdr).
 //
 // ADVISORY, read-only, exit 0 always. `check:catalog` is the deploy gate; this
 // is the instrument you point at a model before you pin one.
@@ -32,8 +37,8 @@ import { register } from "node:module";
 import yaml from "js-yaml";
 
 register("./ts-resolve-hook.mjs", import.meta.url);
-const { fetchEndpoints } = await import("../src/lib/inference/openrouter-endpoints.ts");
-const { deriveRouting, eligibleHosts, deadPins, costBasisFromRoster, REQUEST_SHAPES } = await import("../src/lib/inference/routing-policy.ts");
+const { fetchEndpoints, fetchZdrEndpoints } = await import("../src/lib/inference/openrouter-endpoints.ts");
+const { deriveRouting, eligibleHosts, deadPins, costBasisFromRoster, zdrHostsForBackend, REQUEST_SHAPES } = await import("../src/lib/inference/routing-policy.ts");
 
 const args = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 const shapeArg = (process.argv.find((a) => a.startsWith("--shape=")) ?? "").slice("--shape=".length);
@@ -77,6 +82,16 @@ async function providerHq() {
   return hqBySlug;
 }
 
+/** The strict-ZDR roster (one ~1 MB public read per run), or null if unreadable. */
+let zdrIndex;
+async function zdrRoster() {
+  if (zdrIndex !== undefined) return zdrIndex;
+  const res = await fetchZdrEndpoints();
+  if (!res.ok) console.warn(`⚠ ZDR roster unreadable (${res.error}) — zdr column shows "?".`);
+  zdrIndex = res.ok ? res.byModel : null;
+  return zdrIndex;
+}
+
 const n = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v).toFixed(d) : "—");
 const flag = (ok) => (ok ? "\x1b[32m✓\x1b[0m" : "\x1b[31m✗\x1b[0m");
 const REASON = {
@@ -109,6 +124,9 @@ async function survey(modelId, { model = null, backend = null, label = "" } = {}
   const eligibleTags = new Set(eligible.map((h) => h.tag));
   const pinnedNames = new Set([...(routing?.order ?? []), ...(routing?.only ?? [])]);
   const pinned = (r) => pinnedNames.has(r.tag) || pinnedNames.has(r.slug);
+  const zdr = await zdrRoster();
+  const zdrTags = new Set((zdr?.get(modelId) ?? []).map((h) => h.tag));
+  const zdrCell = (r) => (zdr ? flag(zdrTags.has(r.tag)) : "?");
 
   console.log(`\n\x1b[1m${label || modelId}\x1b[0m  (${modelId})`);
   if (routing) {
@@ -126,7 +144,7 @@ async function survey(modelId, { model = null, backend = null, label = "" } = {}
     console.log(`  routing: none declared (policy OFF → the legacy global pin), shape ${SHAPE}`);
   }
   console.log(
-    `  ${"host".padEnd(22)}${"hq".padEnd(4)}${"quant".padEnd(9)}${"list $/M in/out".padEnd(18)}${"ctx".padEnd(10)}${"maxout".padEnd(9)}${"up30/1d".padEnd(13)}${"lat p50/p90".padEnd(14)}${"tok/s".padEnd(7)}stop struct  elig`
+    `  ${"host".padEnd(22)}${"hq".padEnd(4)}${"quant".padEnd(9)}${"list $/M in/out".padEnd(18)}${"ctx".padEnd(10)}${"maxout".padEnd(9)}${"up30/1d".padEnd(13)}${"lat p50/p90".padEnd(14)}${"tok/s".padEnd(7)}stop struct  zdr  elig`
   );
   for (const r of rows) {
     const mark = pinned(r) ? "\x1b[36m▸\x1b[0m " : "  ";
@@ -134,7 +152,7 @@ async function survey(modelId, { model = null, backend = null, label = "" } = {}
     const elig = eligibleTags.has(r.tag) ? "\x1b[32m✓\x1b[0m" : `\x1b[33m${(reasons.get(r.tag) ?? []).map((x) => REASON[x] ?? x).join(",")}\x1b[0m`;
     const list = r.listWorst ? `${n(r.listWorst.prompt, 2)}/${n(r.listWorst.completion, 2)}${r.timeVarying ? "*" : ""}` : "—";
     console.log(
-      `  ${mark}${r.tag.padEnd(20)}${String(hq.get(r.slug) ?? "?").padEnd(4)}${String(r.quantization ?? "?").padEnd(9)}${list.padEnd(18)}${String(r.contextLength ?? "—").padEnd(10)}${String(r.maxCompletionTokens ?? "—").padEnd(9)}${`${r.uptime30m != null ? n(r.uptime30m, 1) : "—"}/${r.uptime1d != null ? n(r.uptime1d, 1) : "—"}`.padEnd(13)}${`${n(r.latencyP50Ms)}/${n(r.latencyP90Ms)}`.padEnd(14)}${String(r.throughputP50 ?? "—").padEnd(7)}${flag(sp.includes("stop"))}    ${flag(sp.includes("structured_outputs"))}      ${elig}`
+      `  ${mark}${r.tag.padEnd(20)}${String(hq.get(r.slug) ?? "?").padEnd(4)}${String(r.quantization ?? "?").padEnd(9)}${list.padEnd(18)}${String(r.contextLength ?? "—").padEnd(10)}${String(r.maxCompletionTokens ?? "—").padEnd(9)}${`${r.uptime30m != null ? n(r.uptime30m, 1) : "—"}/${r.uptime1d != null ? n(r.uptime1d, 1) : "—"}`.padEnd(13)}${`${n(r.latencyP50Ms)}/${n(r.latencyP90Ms)}`.padEnd(14)}${String(r.throughputP50 ?? "—").padEnd(7)}${flag(sp.includes("stop"))}    ${flag(sp.includes("structured_outputs"))}      ${zdrCell(r)}    ${elig}`
     );
   }
   if (rows.some((r) => r.timeVarying)) console.log("  * price varies by UTC hour/day (pricing.overrides) — the figure shown is the WORST slot.");
@@ -159,6 +177,14 @@ async function survey(modelId, { model = null, backend = null, label = "" } = {}
       `  cost basis (per-leg max of the ${basis.k} cheapest eligible providers, undiscounted, worst slot): $${n(basis.cost.inputPerMillion, 2)}/$${n(basis.cost.outputPerMillion, 2)} per M (k-th: ${basis.host.tag})` +
         (estimate ? `   ·  estimate $${estimate.inputPerMillion}/$${estimate.outputPerMillion}` : "")
     );
+  if (zdr) {
+    // The SAME funnel the app's eligibility runs (routing-policy.ts) — a ZDR
+    // host the routing excludes does not count.
+    const reachable = zdrHostsForBackend(zdr, { model: modelId, routing }, eligibility.model);
+    console.log(
+      `  private chats: ${reachable.length ? `\x1b[32meligible\x1b[0m via ${reachable.map((h) => h.tag).join(", ")}` : "\x1b[33mNOT eligible\x1b[0m — no strict-ZDR host inside this routing"}`
+    );
+  }
   for (const t of notes) console.log(`  \x1b[33m⚠\x1b[0m ${t}`);
 }
 

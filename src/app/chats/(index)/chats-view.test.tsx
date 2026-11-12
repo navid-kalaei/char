@@ -51,6 +51,7 @@ const row = (chatRef: string, over: Partial<ChatRow> = {}): ChatRow => ({
   isActive: false,
   isEmpty: false,
   archived: false,
+  private: false,
   published: null,
   ...over,
 });

@@ -462,6 +462,7 @@ async function runImageArm(
   // platform like every other provider call (the langfuse-tests coverage
   // guard; generate.ts's image_render is the shape precedent).
   traceGeneration({
+    private: false,
     userId: ctx.adminUserId,
     task: "image_render",
     model: imageModel.id,

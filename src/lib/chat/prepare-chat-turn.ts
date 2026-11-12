@@ -59,6 +59,9 @@ import { readJsonBody } from "@/lib/validation";
 import { truthyEnv } from "@/lib/env-flags";
 import { MAX_MESSAGE_CHARS } from "@/lib/text-limits";
 import { unlockAchievement } from "@/lib/achievements/unlock";
+import { isPrivateChat } from "@/lib/chat/private-chat";
+import { privateEligibility, privateRefusal } from "@/lib/inference/private-inference";
+import type { ZdrIndex } from "@/lib/inference/openrouter-endpoints";
 
 // The chat is IDENTITY, so since §10 A3/A2 it rides the path
 // (`POST /api/chats/[id]/messages`) rather than the body, and the character is
@@ -139,6 +142,11 @@ interface ChatTurnContext {
    *  stable across the route's pre-flight probe and the real compose — probe
    *  parity). Null when no scene is tracked or memory is disabled. */
   scene: { state: SceneState; charPresent: boolean } | null;
+  /** Private managed turn: the strict-ZDR roster the eligibility gate judged
+   *  this turn on — handed to `resolveUpstream` so the call narrows on the SAME
+   *  snapshot (no second memo read that could expire in between). Undefined
+   *  for every other turn. */
+  zdrRoster: ZdrIndex | undefined;
 }
 
 export type PrepareResult =
@@ -222,6 +230,10 @@ export async function prepareChatTurn(
     return { ok: false, response: NextResponse.json({ error: "Chat session not found" }, { status: 404 }) };
   }
   const lineageId = chat.lineageId;
+  // A private chat (private-chat.ts): no server-side memory is READ for it
+  // either — no memory book, no scene — and a managed turn must run on a
+  // zero-data-retention route (gate below).
+  const privateTurn = isPrivateChat(chat);
 
   // `current` resolves the lineage's live snapshot; the chat may be PINNED to an
   // older one (see getCharacterSnapshot below).
@@ -276,7 +288,6 @@ export async function prepareChatTurn(
       response: NextResponse.json({ error: messageForCode("backend_unreachable"), code }, { status: 503 }),
     };
   }
-
   // The active persona may reference a lorebook by name or id (ST's
   // persona→world binding). Merge it into the scan set — entries still go
   // through the same keyword matching and WI token budget as every other book —
@@ -292,7 +303,7 @@ export async function prepareChatTurn(
   // row). It flows into compose({ lorebooks }) → selectEntries() exactly like the
   // character/global/persona books, sharing the world-info budget. Gated by the
   // user's memory setting; best-effort (a memory failure never blocks the turn).
-  if (settings.memoryEnabled) {
+  if (settings.memoryEnabled && !privateTurn) {
     const memoryBook = await memoryBookForTurn(chat.id);
     if (memoryBook) lorebooks.push(memoryBook);
   }
@@ -307,7 +318,7 @@ export async function prepareChatTurn(
   // Same memoryEnabled gate as the memory book; best-effort (sceneForTurn never
   // throws). characterPresentInScene fails OPEN: no scene / empty present → present.
   let scene: ChatTurnContext["scene"] = null;
-  if (settings.memoryEnabled) {
+  if (settings.memoryEnabled && !privateTurn) {
     const snap = await sceneForTurn(chat.id);
     if (snap) {
       scene = {
@@ -355,6 +366,27 @@ export async function prepareChatTurn(
       // Best-effort by contract — it can never fail the turn.
       void unlockAchievement(userId, "first_message");
     }
+  }
+
+  // A private managed turn on a model with no zero-data-retention route is
+  // refused HERE — before the wallet hold and any provider call — never
+  // silently re-routed to a retaining host or another model. BYOK is the user's
+  // own provider (disclosed, §11.6); dry-run calls nothing.
+  //
+  // AFTER the user-turn append on purpose, like the 402 for an empty wallet:
+  // the chat room keeps the user's bubble on a failed send and offers "Generate
+  // reply", which regenerates off the STORED history — so a refusal that left
+  // the message unstored would have the model answer without it once the user
+  // picks an eligible model. (A private chat's own rows are the one place its
+  // text may live; nothing has been sent anywhere yet.)
+  let zdrRoster: ZdrIndex | undefined;
+  if (privateTurn && charModel && !dryRun) {
+    const { eligibility, zdr } = await privateEligibility(charModel);
+    // `unknown` (roster/catalog unreadable) fails closed too, with its own copy.
+    if (eligibility !== "eligible") {
+      return { ok: false, response: NextResponse.json(privateRefusal(eligibility), { status: 409 }) };
+    }
+    zdrRoster = zdr ?? undefined;
   }
 
   // Swipe mode regenerates the LAST character reply as a new alternative: the
@@ -429,6 +461,7 @@ export async function prepareChatTurn(
       continueIndex,
       continueBase,
       scene,
+      zdrRoster,
     },
   };
 }
