@@ -25,6 +25,7 @@
 //                        (refuse blocks, any flag is stored as the queue trail)
 //   7. insert          — public id mint + parent/message rows in one tx
 
+import { isPrivateChat, PRIVATE_CHAT_CODE } from "@/lib/chat/private-chat";
 import { and, asc, desc, eq, gte, ilike, isNull, or, sql, type AnyColumn } from "drizzle-orm";
 import {
   db,
@@ -170,6 +171,7 @@ export type PublishChatResult =
       ok: false;
       code:
         | "not_found"
+        | typeof PRIVATE_CHAT_CODE
         | "empty_chat"
         | "already_published"
         | "removed"
@@ -226,12 +228,19 @@ export async function publishChat(
       // Continuations shelf (§3.2).
       forkedFromPublishedChatId: chatTable.forkedFromPublishedChatId,
       forkedFromSeq: chatTable.forkedFromSeq,
+      private: chatTable.private,
     })
     .from(chatTable)
     .where(and(eq(chatTable.id, chatId), eq(chatTable.userId, userId)))
     .limit(1);
   const chat = chatRows[0];
   if (!chat) return { ok: false, code: "not_found", message: "Chat not found." };
+  // A private chat is never published, whatever the caller (before the freeze and
+  // the screen: neither may ever read its text). Publishing a decrypted COPY is
+  // a later slice (private-encrypted-chats.md).
+  if (isPrivateChat(chat)) {
+    return { ok: false, code: PRIVATE_CHAT_CODE, message: "A private chat can't be published." };
+  }
 
   // 2. One publication per chat, forever.
   const existing = await publishedStateForChat(userId, chatId);

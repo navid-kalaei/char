@@ -2,6 +2,10 @@ import { z } from "zod";
 import { CHAT_VIEWS } from "@/lib/chat/chat-list-arrange";
 import { pagedSchema } from "@/lib/validators";
 
+/** What a private chat's row (and the usage page, admin list) calls it — the
+ *  real title is chat text and is never shown outside the room. */
+export const PRIVATE_CHAT_TITLE = "Private chat";
+
 /**
  * One row of the /chats list — the ONE declaration (rule 11): the server shapes
  * it (`chat-list-page.ts`), `GET /api/chats` serves it, the client parses it.
@@ -33,6 +37,9 @@ export const ChatRowSchema = z.object({
    *  reason (a client Intl call would render in the viewer's zone and mismatch). */
   activityTitle: z.string(),
   isActive: z.boolean(),
+  /** A private (zero-access) chat: `title` is `PRIVATE_CHAT_TITLE`, `preview`
+   *  is "" and `published` is null — set by the server, never by the client. */
+  private: z.boolean(),
   isEmpty: z.boolean(),
   archived: z.boolean(),
   /** Live publication of this chat (slice 4a) — drives the Published badge +

@@ -1,6 +1,8 @@
 import { requireUserId } from "@/lib/auth/current-user";
 import { listCharacters } from "@/lib/characters/characters";
 import { listChats } from "@/lib/chat/chats";
+import { PRIVATE_CHAT_TITLE } from "@/lib/chat/chat-list-row";
+import { isPrivateChat } from "@/lib/chat/private-chat";
 import { usageFacets } from "@/lib/billing/usage-log";
 import { UsageTable } from "@/components/usage/usage-table";
 import { parseUsageUrlState } from "@/components/usage/usage-filters";
@@ -27,8 +29,10 @@ export default async function UsagePage(props: {
     usageFacets(userId),
   ]);
 
+  // A private chat is labelled, never titled: its real title is chat text.
+  const labelOf = (c: (typeof chats)[number]) => (isPrivateChat(c) ? PRIVATE_CHAT_TITLE : c.title);
   const chatTitles: Record<string, string> = {};
-  for (const c of chats) if (c.title) chatTitles[c.id] = c.title;
+  for (const c of chats) if (labelOf(c)) chatTitles[c.id] = labelOf(c);
 
   // The FILTER options are keyed by the humane short ref — the currency the URL
   // and `parseUsageParams` both speak — while `chatTitles` above stays keyed by
@@ -42,8 +46,8 @@ export default async function UsagePage(props: {
     .filter((c) => !c.archived)
     .map((c) => ({ ref: c.id, name: c.name }));
   const chatOptions = chats
-    .filter((c) => c.title)
-    .map((c) => ({ ref: c.shortId, title: c.title }));
+    .filter((c) => labelOf(c))
+    .map((c) => ({ ref: c.shortId, title: labelOf(c) }));
 
   return (
     <section className="space-y-4">

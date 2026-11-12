@@ -14,6 +14,7 @@ import { getModelContextLimit, preloadTokenizer } from "@/lib/prompts/tokenizer"
 import { resolveCatalogModel, catalogTokenizerId } from "@/lib/billing/char-catalog";
 import { isManagedSource } from "@/lib/connection/providers";
 import { resolveUserName } from "@/lib/prompts/speaker-names";
+import { isPrivateChat, privateChatResponse } from "@/lib/chat/private-chat";
 import { resolveReplyCap } from "@/lib/billing/reply-cap";
 
 export const runtime = "nodejs";
@@ -76,6 +77,9 @@ export const POST = withUser(async (req, _ctx, userId) => {
       : characterBooks;
 
   const chatRow = chatRef ? await resolveChatRef(userId, chatRef) : null;
+  // The counter composes the full prompt (history + unsent draft) per keystroke:
+  // a private chat's text is never composed server-side outside the turn itself.
+  if (isPrivateChat(chatRow)) return privateChatResponse("Live token counting");
   const chat = chatRow ? await readChatById(userId, chatRow.id) : null;
   if (chatRef && (!chat || chat.lineageId !== lineageId)) {
     return NextResponse.json({ error: "Chat session not found" }, { status: 404 });

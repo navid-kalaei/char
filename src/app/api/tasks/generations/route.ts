@@ -17,6 +17,8 @@ import { withUser } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
 import { llmTaskSchema, taskOutcomeSchema, TASK_DEFS } from "@/lib/prompts/tasks";
 import { runTask, recordTaskOutcome, type TaskErrorCode } from "@/lib/prompts/task-executor";
+import { isPrivateChat, privateChatResponse } from "@/lib/chat/private-chat";
+import { resolveChatRef } from "@/lib/chat/chats";
 import { MAX_MESSAGE_CHARS } from "@/lib/text-limits";
 
 export const runtime = "nodejs";
@@ -28,6 +30,10 @@ const BodySchema = z.object({
   variables: z.unknown(),
   groupId: z.string().uuid(),
   attempt: z.number().int().min(1),
+  /** The chat this run excerpts text from, when it does (the chat room's image
+   *  prompt). Optional: the task also runs outside a chat. Lets the server refuse
+   *  a private chat's text instead of trusting the client not to send it. */
+  chatRef: z.string().min(1).max(200).optional(),
 });
 
 const STATUS: Record<TaskErrorCode, number> = {
@@ -48,7 +54,14 @@ const STATUS: Record<TaskErrorCode, number> = {
 export const POST = withUser(async (req, _ctx, userId) => {
   const parsed = await readJsonBody(req, BodySchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
-  const { task, variables, groupId, attempt } = parsed.data;
+  const { task, variables, groupId, attempt, chatRef } = parsed.data;
+
+  // `scene` is a chat-text excerpt that runTask stores in llm_task_run and traces.
+  if (chatRef && task === "image_prompt_from_scene") {
+    const chat = await resolveChatRef(userId, chatRef);
+    if (!chat) return NextResponse.json({ error: "Chat not found." }, { status: 404 });
+    if (isPrivateChat(chat)) return privateChatResponse("Image generation");
+  }
 
   // Internal tasks (e.g. image_screen) run inside their own server flow with
   // platform-paid metering and server-assembled inputs — invoking one here would

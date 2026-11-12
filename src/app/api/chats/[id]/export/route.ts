@@ -7,6 +7,7 @@ import {
 import { getCharacterById } from "@/lib/characters/characters";
 import { getActivePersona } from "@/lib/personas/personas";
 import { resolveUserName } from "@/lib/prompts/speaker-names";
+import { isPrivateChat, privateChatResponse } from "@/lib/chat/private-chat";
 import { stChatExportFilename } from "@/lib/chat/chat-export";
 import { toStJsonl } from "@/lib/chat-import/st-export";
 import { enforceTransferLimit } from "@/lib/chat/chat-transfer-rate";
@@ -57,6 +58,9 @@ export const GET = withUser(async (req, { params }: Ctx, userId) => {
 
   const resolved = await resolveChatRef(userId, decodeURIComponent((await params).id));
   if (!resolved) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  // Server-side export of a private chat is refused (a client-side one arrives
+  // with the encryption slice).
+  if (isPrivateChat(resolved)) return privateChatResponse("Server-side export");
   const chatId = resolved.id;
 
   try {
