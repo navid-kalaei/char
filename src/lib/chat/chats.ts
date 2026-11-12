@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { REPLY_TOKENS_CEILING } from "@/lib/prompts/context-budget";
-import { and, asc, eq, gte, inArray, max, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, max, notExists, sql } from "drizzle-orm";
 import { newPublicId, type ResolvedRef } from "@/lib/short-id";
 import { lineageRefsById } from "@/lib/characters/character-store";
 // Relative + explicit /index (not "@/db"): this module is also loaded by the
@@ -13,10 +13,13 @@ import {
   chatMessage as chatMessageTable,
   messageSwipe as messageSwipeTable,
   chatActive as chatActiveTable,
+  chatDeleted as chatDeletedTable,
   characterLineage,
 } from "@/db/index";
 import { readArchivedChatIds, removeFromArchive } from "@/lib/chat/chat-archive";
 import { messageSnippet } from "@/lib/chat/chat-snippet";
+import { isPrivateChat, PRIVATE_CHAT_CEILING, privateChatsEnabled } from "@/lib/chat/private-chat";
+import { errForLog } from "@/lib/sentry-scrub";
 import { CHAT_TITLE_MAX } from "@/lib/community/validators";
 import { markChatDeleted, readDeletedChatIds, removeFromTrash } from "@/lib/chat/chat-trash";
 // Safe direction-wise: published-chats.ts deliberately reads chat rows via the
@@ -140,6 +143,9 @@ export interface ChatSession {
    * unprocessed — see createImportedChat).
    */
   sourceHash: string | null;
+  /** Private (zero-access) chat. Set once at creation, never flipped. Read it
+   *  through `isPrivateChat()` (private-chat.ts), not directly. */
+  private: boolean;
 }
 
 /**
@@ -202,6 +208,7 @@ function rowToChat(r: ChatRow): ChatSession {
     authorsNote: r.authorsNote,
     replyTokensOverride: r.replyTokensOverride,
     sourceHash: r.sourceHash,
+    private: r.private,
   };
 }
 
@@ -243,13 +250,20 @@ const swipeReadCols = {
 export async function resolveChatRef(
   userId: string,
   ref: string,
-): Promise<(ResolvedRef & { lineageId: string }) | null> {
+): Promise<(ResolvedRef & { lineageId: string; private: boolean }) | null> {
   const rows = await db
     // `lineageId` rides along so a caller can tell "this chat lives under a
     // DIFFERENT character" from "no such chat" without a second read — the
     // /chats/<parent>/<leaf> page needs exactly that to 308 a wrong-but-valid
     // parent segment to canonical (§12 / §15.7) instead of dead-ending.
-    .select({ id: chatTable.id, shortId: chatTable.shortId, lineageId: chatTable.lineageId })
+    // `private` rides along too: every sink route resolves its chat here first,
+    // so the privacy check costs no extra read.
+    .select({
+      id: chatTable.id,
+      shortId: chatTable.shortId,
+      lineageId: chatTable.lineageId,
+      private: chatTable.private,
+    })
     .from(chatTable)
     .where(
       and(eq(chatTable.userId, userId), eq(chatTable.shortId, ref)),
@@ -355,7 +369,7 @@ async function clearActivePointer(userId: string, lineageId: string, exec: Execu
 
 /** A fresh chat shell pinned to `characterId` (the current snapshot cardId) and
  *  grouped under `lineageId` (the character identity). */
-function newChatShell(characterId: string, lineageId: string): ChatSession {
+function newChatShell(characterId: string, lineageId: string, isPrivate = false): ChatSession {
   const now = Date.now();
   return {
     id: randomUUID(),
@@ -376,6 +390,7 @@ function newChatShell(characterId: string, lineageId: string): ChatSession {
     authorsNote: "",
     replyTokensOverride: null,
     sourceHash: null, // natively created — only an import sets this
+    private: isPrivate,
   };
 }
 
@@ -479,6 +494,9 @@ async function writeChatMeta(tx: Tx, userId: string, chat: ChatSession): Promise
       createdAt: chat.createdAt,
       updatedAt: chat.updatedAt,
       version: 0,
+      // INSERT only — deliberately absent from the DO UPDATE `set:` below, so
+      // no chat write can ever flip a chat's privacy.
+      private: chat.private,
     })
     .onConflictDoUpdate({
       target: chatTable.id,
@@ -642,6 +660,9 @@ interface GetOrCreateOpts {
    * swipes (first_mes active), so the chat UI's swipe arrows cycle greetings
    * through the exact same mechanism as regenerated replies. */
   seedGreetings?: string[];
+  /** Create the chat as a PRIVATE one (private-chat.ts). Only `startNewChat`
+   *  honours it; a private chat never gets the canon seed (memory is off). */
+  private?: boolean;
   /** The character's built-in canon (name/personality/scenario). When present, a
    * brand-new chat one-time-seeds the protagonist into the memory entity store
    * (`seedCanonEntities`) so the extractor extends it rather than duplicating it —
@@ -665,7 +686,7 @@ async function seedCanonForShell(userId: string, chatId: string, opts: GetOrCrea
     const { seedCanonEntities } = await import("@/lib/memory/chat-memory-entities");
     await seedCanonEntities(userId, chatId, opts.seedCanon);
   } catch (err) {
-    console.warn("[chats] canon seed skipped", err);
+    console.warn("[chats] canon seed skipped", errForLog(err));
   }
 }
 
@@ -819,6 +840,8 @@ export async function createImportedChat(
       // The idempotency key AND the "this chat was imported" signal the memory-backfill
       // affordance keys off (memory-backfill.ts).
       sourceHash: input.sourceHash,
+      // An import always makes a normal chat ("Make private" converts it after).
+      private: false,
     };
     await insertChatWithMessages(tx, userId, shell, { sourceHash: input.sourceHash });
     return { kind: "created", chat: shell };
@@ -871,6 +894,7 @@ async function insertChatWithMessages(
     createdAt: shell.createdAt,
     updatedAt: shell.updatedAt,
     version: 0,
+    private: shell.private,
     ...extra,
   });
 
@@ -982,6 +1006,32 @@ function chunk<T>(rows: T[], size: number): T[][] {
   return out;
 }
 
+/**
+ * Why `startNewChat` refused a PRIVATE chat. `unavailable`: the launch switch
+ * (`CHAR_PRIVATE_CHATS`) is off. `limit`: the user already holds
+ * `PRIVATE_CHAT_CEILING` live private chats. The route maps these to 403
+ * `private_unavailable` / 409 `private_chat_limit`.
+ */
+export class PrivateChatRefused extends Error {
+  // A declared field, not a constructor parameter property: this module is
+  // also loaded by the strip-only script loader (scripts/ts-register.mjs).
+  readonly reason: "unavailable" | "limit";
+  constructor(reason: "unavailable" | "limit") {
+    super(reason === "unavailable" ? "private chats are not available" : "private chat limit reached");
+    this.name = "PrivateChatRefused";
+    this.reason = reason;
+  }
+}
+
+/**
+ * Start a new chat (or reuse an empty draft of the same snapshot and privacy).
+ *
+ * THE ONLY DOOR THAT CREATES A PRIVATE CHAT (`opts.private`), so both creation
+ * gates live HERE, not in a route: the launch switch, and the per-user ceiling —
+ * counted inside the same per-user POINTERS lock that creates the row, so two
+ * concurrent requests cannot both pass it. Throws {@link PrivateChatRefused}.
+ * Keep it the only door: any new private-chat creator must call this.
+ */
 export async function startNewChat(
   userId: string,
   lineageId: string,
@@ -989,6 +1039,9 @@ export async function startNewChat(
   opts: GetOrCreateOpts = {}
 ): Promise<ChatSession> {
   let created = false;
+  const wantPrivate = opts.private === true;
+  // The switch gates asking for one at all (it never affects READING one).
+  if (wantPrivate && !privateChatsEnabled()) throw new PrivateChatRefused("unavailable");
   const chat = await withChatTx(lockKey(userId, POINTERS_KEY), async (tx) => {
     // If the current active chat is an empty draft (no user turns) pinned to the
     // SAME snapshot, reuse it instead of piling up identical empty seed sessions.
@@ -1000,13 +1053,21 @@ export async function startNewChat(
       if (
         current &&
         current.characterId === currentCardId &&
+        // …and of the same privacy: asking for a private chat must never hand
+        // back a normal draft (or the reverse).
+        isPrivateChat(current) === wantPrivate &&
         !current.messages.some((m) => m.role === "user")
       ) {
         return current;
       }
     }
 
-    const shell = newChatShell(currentCardId, lineageId);
+    // The ceiling counts only when a row is about to be CREATED (reusing a
+    // draft adds none), under the lock that serializes this user's creations.
+    if (wantPrivate && (await countLivePrivateChats(userId, tx)) >= PRIVATE_CHAT_CEILING) {
+      throw new PrivateChatRefused("limit");
+    }
+    const shell = newChatShell(currentCardId, lineageId, wantPrivate);
     seedOpener(shell, opts);
     const persisted = await persistChatTx(tx, userId, shell);
     await setActivePointer(userId, lineageId, persisted.id, tx);
@@ -1014,10 +1075,36 @@ export async function startNewChat(
     return persisted;
   });
   if (created) {
-    await seedCanonForShell(userId, chat.id, opts);
+    // No canon seed for a private chat: chat_memory_entity is a plaintext sink.
+    if (!wantPrivate) await seedCanonForShell(userId, chat.id, opts);
     scheduleStatsRefresh(userId);
   }
   return chat;
+}
+
+/** How many LIVE private chats this user holds — soft-deleted ones (ids in
+ *  the `chat_deleted` registry) don't count, so "delete one to start another"
+ *  is true. Served by the partial `chat_user_private_idx` + `chat_deleted_pkey`.
+ *  EXPLAINed at 200k rows (rule 14). */
+async function countLivePrivateChats(userId: string, exec: Executor): Promise<number> {
+  const rows = await exec
+    .select({ n: sql<number>`count(*)::int` })
+    .from(chatTable)
+    .where(
+      and(
+        eq(chatTable.userId, userId),
+        // Bare column, not `= $n`: matches the partial index's predicate
+        // (`WHERE "chat"."private"`) verbatim, so even a generic plan uses it.
+        sql`${chatTable.private}`,
+        notExists(
+          exec
+            .select({ one: sql`1` })
+            .from(chatDeletedTable)
+            .where(and(eq(chatDeletedTable.itemId, chatTable.id), eq(chatDeletedTable.userId, userId))),
+        ),
+      ),
+    );
+  return rows[0]?.n ?? 0;
 }
 
 export async function setActiveChat(
@@ -1163,7 +1250,9 @@ export async function getResumeInfoMap(userId: string): Promise<Map<string, Resu
       ? {
           chatRef: c.shortId,
           at: maxAt,
-          snippet: messageSnippet(c.messages[c.messages.length - 1]?.content),
+          // A private chat's text never leaves the client as a preview — the
+          // server-rendered "Jump back in" card shows none (private-chat.ts).
+          snippet: isPrivateChat(c) ? "" : messageSnippet(c.messages[c.messages.length - 1]?.content),
           started: hasUserTurn(c),
         }
       : { ...prev, at: maxAt });
@@ -1192,7 +1281,9 @@ export async function appendMessage(
       .where(eq(chatMessageTable.chatId, chat.id));
     const seq = (seqRows[0]?.maxSeq ?? -1) + 1;
     chat.messages.push(msg);
-    if (!chat.title) chat.title = deriveTitle(chat);
+    // A private chat's title is never derived from its text: it stays "" (the
+    // UI names it "Private chat"), or whatever the client set.
+    if (!chat.title && !isPrivateChat(chat)) chat.title = deriveTitle(chat);
     // One INSERT — appending never rewrites the prior messages.
     return commitMessageChange(tx, userId, chat, (c) => insertMessageRow(c, chat.id, seq, msg));
   });
