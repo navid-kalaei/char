@@ -117,6 +117,7 @@ export const CRAWL: CrawlRow[] = [
   { name: "start-images-guest", path: startUrl(character.split("/")[2] ?? "", { to: "images" }), states: GUEST, page: "start/[id]/page.tsx" },
   { name: "profile-images", path: withParam(profile, "tab", "images"), states: PUBLIC, page: "(public)/u/[handle]/page.tsx" },
   { name: "terms", path: "/terms", states: PUBLIC, page: "terms/page.tsx" },
+  { name: "privacy", path: "/privacy", states: PUBLIC, page: "(public)/privacy/page.tsx" },
   { name: "eighteen-plus", path: "/eighteen-plus", states: PUBLIC, page: "eighteen-plus/page.tsx" },
 
   // ── Auth / entry — guest only (a signed-in /login or /signup redirects) ───

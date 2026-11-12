@@ -126,7 +126,11 @@
     ".next-s7/types/**/*.ts",
     ".next-s7/dev/types/**/*.ts",
     ".next-replylen/types/**/*.ts",
-    ".next-replylen/dev/types/**/*.ts"
+    ".next-replylen/dev/types/**/*.ts",
+    ".next-private-leak/types/**/*.ts",
+    ".next-private-leak/dev/types/**/*.ts",
+    ".next-s1-verify/types/**/*.ts",
+    ".next-s1-verify/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",
