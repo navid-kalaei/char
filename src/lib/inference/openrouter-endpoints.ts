@@ -134,3 +134,83 @@ export async function fetchEndpoints(
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
 }
+
+// --- zero-data-retention roster (private chats) -------------------------------
+//
+// `GET /api/v1/endpoints/zdr` (public, no key; read 2026-11-12, ~1 MB) lists
+// every ZDR endpoint across ALL models: `{ data: [{ model_id, tag,
+// provider_name, pricing, supported_parameters, context_length, …,
+// safety_retention }] }` — the same per-host fields as `/models/:id/endpoints`
+// plus `model_id` and `safety_retention`. Docs:
+// https://openrouter.ai/docs/guides/features/zdr.
+//
+// `safety_retention: true` marks a host that MAY keep prompts for abuse review
+// — OpenRouter lists it here and routes `zdr: true` to it unless the ACCOUNT is
+// set to "ZDR only" (no per-request opt-out exists). A private chat's promise
+// is no retention, so only `safety_retention === false` counts. A row that
+// omits the field counts as retaining: if OpenRouter drops it, every model
+// goes ineligible (loud) rather than every model staying eligible (silent).
+//
+// A private turn ENFORCES this per request by narrowing `provider.only` to the
+// strict hosts (provider.ts `managedProviderBlock`). `only` names PROVIDER
+// slugs, not endpoints, so a provider that has ANY retaining endpoint for the
+// model is dropped entirely: naming it in `only` would admit that endpoint too.
+
+export const ZDR_ENDPOINTS_URL = "https://openrouter.ai/api/v1/endpoints/zdr";
+
+const ZdrRowSchema = z
+  .object({ model_id: z.string(), tag: z.string().optional(), safety_retention: z.boolean().nullable().optional() })
+  .loose();
+const ZdrResponseSchema = z.object({ data: z.array(z.unknown()) }).loose();
+
+/** Strict-ZDR hosts per OpenRouter model id, normalized like `parseEndpoints`. */
+export type ZdrIndex = Map<string, HostEndpoint[]>;
+
+/**
+ * Parse the `/endpoints/zdr` payload into strict-ZDR hosts per model id. Pure
+ * (unit-tested against captured rows). A row that is not a ZDR endpoint we can
+ * read is DROPPED, never guessed: an unparseable host can only make a model
+ * less eligible.
+ */
+export function parseZdrEndpoints(json: unknown): { ok: true; byModel: ZdrIndex } | { ok: false; error: string } {
+  const parsed = ZdrResponseSchema.safeParse(json);
+  if (!parsed.success) return { ok: false, error: `unexpected /endpoints/zdr shape: ${parsed.error.issues[0]?.message ?? "?"}` };
+  const rows = new Map<string, { raw: unknown; slug: string }[]>();
+  const retaining = new Set<string>(); // `${model_id} ${slug}` with a non-strict endpoint
+  for (const raw of parsed.data.data) {
+    const row = ZdrRowSchema.safeParse(raw);
+    if (!row.success || !row.data.tag) continue;
+    const slug = bareSlug(row.data.tag);
+    if (row.data.safety_retention !== false) {
+      retaining.add(`${row.data.model_id} ${slug}`);
+      continue;
+    }
+    const list = rows.get(row.data.model_id) ?? [];
+    list.push({ raw, slug });
+    rows.set(row.data.model_id, list);
+  }
+  const byModel: ZdrIndex = new Map();
+  for (const [modelId, list] of rows) {
+    const endpoints = list.filter((r) => !retaining.has(`${modelId} ${r.slug}`)).map((r) => r.raw);
+    // Reuses the per-model parser so a ZDR host is the SAME HostEndpoint the
+    // routing funnel (`eligibleHosts`) already judges. A model whose rows fail
+    // that schema gets no hosts — ineligible, not guessed.
+    const one = parseEndpoints({ data: { endpoints } });
+    if (one.ok && one.endpoints.length) byModel.set(modelId, one.endpoints);
+  }
+  return { ok: true, byModel };
+}
+
+/** Fetch + parse the ZDR roster. Never throws (`ok:false` carries why). */
+export async function fetchZdrEndpoints(
+  opts: { timeoutMs?: number; fetchImpl?: typeof fetch } = {}
+): Promise<ReturnType<typeof parseZdrEndpoints>> {
+  const doFetch = opts.fetchImpl ?? fetch;
+  try {
+    const res = await doFetch(ZDR_ENDPOINTS_URL, { signal: AbortSignal.timeout(opts.timeoutMs ?? 20_000) });
+    if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
+    return parseZdrEndpoints(await res.json());
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}

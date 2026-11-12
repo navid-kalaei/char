@@ -13,6 +13,7 @@
 import { z } from "zod";
 import { PAYMENT_PROVIDER_IDS } from "@/lib/billing/payment-providers";
 import { SPEND_CATEGORIES } from "@/lib/billing/spend-categories";
+import { PRIVATE_ELIGIBILITY } from "@/lib/chat/private-chat";
 import { OPENROUTER_DATA_COLLECTION, OPENROUTER_SORTS } from "@/lib/connection/providers";
 // A pure leaf (imports nothing) — safe in the client bundle, and the shared
 // source for the entity vocabulary the memory store validates server-side.
@@ -67,6 +68,11 @@ export const ModelInfoSchema = z.object({
   id: z.string(),
   name: z.string().optional(),
   version: z.string().optional(),
+  /** Managed catalog models only, and only while private chats are launched:
+   *  whether the model can serve a PRIVATE chat (inference/private-inference.ts).
+   *  `unknown` = the provider roster could not be loaded (not "ineligible");
+   *  absent (BYOK, or private chats off) ⇒ no claim either way. */
+  privateEligibility: z.enum(PRIVATE_ELIGIBILITY).optional(),
 });
 export type ModelInfo = z.infer<typeof ModelInfoSchema>;
 

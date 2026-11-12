@@ -97,8 +97,8 @@ const { MARGIN_WARN } = await import("../src/lib/billing/margin-policy.ts");
 // /endpoints reader every host-level check shares with provider:survey and the
 // host-health sweep. Derived here from the RAW yaml (no quarantines, no auto
 // costs — this is a static check outside the app).
-const { deriveRouting, eligibleHosts, deadPins, costBasisFromRoster } = await import("../src/lib/inference/routing-policy.ts");
-const { fetchEndpoints } = await import("../src/lib/inference/openrouter-endpoints.ts");
+const { deriveRouting, eligibleHosts, deadPins, costBasisFromRoster, privateEligibleWith } = await import("../src/lib/inference/routing-policy.ts");
+const { fetchEndpoints, fetchZdrEndpoints } = await import("../src/lib/inference/openrouter-endpoints.ts");
 const { REPLY_TOKENS_CEILING } = await import("../src/lib/prompts/context-budget.ts");
 // Provider content-policy classes (adult_ok / sfw_only / absent=unverified) —
 // single-sourced from the app's provider catalog, same rule as MARGIN_WARN.
@@ -994,6 +994,32 @@ async function main() {
     }
     if (Object.keys(TASK_SEEDS).length > 0) {
       oks.push(`task seed pins checked against the catalog (${Object.keys(TASK_SEEDS).length} tasks).`);
+    }
+  }
+
+  // PRIVATE-CHAT ELIGIBILITY — advisory only, never fails the deploy. A
+  // private chat's managed turn routes with `zdr: true` on OpenRouter backends
+  // only; a model with no strict-ZDR host inside its effective routing is
+  // refused in private chats (409 model_unavailable_private). Same predicate
+  // the app runs (routing-policy.ts privateEligibleWith), minus DB quarantines.
+  {
+    const zdr = await fetchZdrEndpoints();
+    const visible = catalog.filter((m) => m && m.id && m.enabled !== false && m.showToUsers !== false);
+    if (!zdr.ok) {
+      console.log(`  ℹ private chats: ZDR roster unreadable (${zdr.error}) — eligibility not checked (the app fails closed: no managed model is private-eligible until it loads).`);
+    } else {
+      const yes = [];
+      const no = [];
+      for (const m of visible) {
+        const backends = (Array.isArray(m.backends) ? m.backends : []).map((b) => ({ ...b, routing: routingFor(m, b) }));
+        const ok = privateEligibleWith(
+          { reasoning: m.reasoning === true, contextWindow: Number(m.contextWindow) > 0 ? Number(m.contextWindow) : undefined, backends },
+          zdr.byModel,
+          (b) => getProvider(credentials[b?.credential]?.provider)?.sdk === "openrouter"
+        );
+        (ok ? yes : no).push(m.id);
+      }
+      console.log(`  ℹ private chats (advisory): eligible [${yes.join(", ") || "none"}]; NOT eligible [${no.join(", ") || "none"}].`);
     }
   }
 

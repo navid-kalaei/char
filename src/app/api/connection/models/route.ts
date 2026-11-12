@@ -7,6 +7,8 @@ import { hasCachedCatalog, listModelsCached } from "@/lib/connection/model-capab
 import { readSecretValue } from "@/lib/connection/secrets";
 import { getPublicCatalog } from "@/lib/billing/char-catalog";
 import { logUpstreamError } from "@/lib/inference/upstream-error";
+import { privateEligibilityMap } from "@/lib/inference/private-inference";
+import { privateChatsEnabled } from "@/lib/chat/private-chat";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,8 +35,19 @@ export const GET = withUser(async (req, _ctx, userId) => {
   // Managed (char): models are the public catalog projection, not ST /status.
   if (provider.managed) {
     try {
-      const catalog = await getPublicCatalog();
-      const models = catalog.map((m) => ({ id: m.id, name: m.name, version: m.version }));
+      // Eligibility only while private chats are launched — otherwise nobody
+      // pays for the ~1 MB roster read and the field is absent.
+      const [catalog, eligibility] = await Promise.all([
+        getPublicCatalog(),
+        privateChatsEnabled() ? privateEligibilityMap() : Promise.resolve(null),
+      ]);
+      const models = catalog.map((m) => ({
+        id: m.id,
+        name: m.name,
+        version: m.version,
+        // A model the read did not cover is `unknown`, never "eligible".
+        ...(eligibility ? { privateEligibility: eligibility.get(m.id) ?? "unknown" } : {}),
+      }));
       return NextResponse.json({ source: sourceId, models, listed: true });
     } catch (err) {
       logUpstreamError("connection/models-catalog", null, err);
