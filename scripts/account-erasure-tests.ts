@@ -57,7 +57,7 @@ async function main() {
 
   async function wipe(): Promise<void> {
     await pgPool.query(`DELETE FROM chat WHERE user_id = ANY($1)`, [ALL]);
-    for (const t of ["vector_memory", "chat_active", "chat_archive", "chat_deleted", "chat_memory_job", "usage_event", "analytics_event", "wallet_ledger"]) {
+    for (const t of ["vector_memory", "chat_active", "chat_archive", "chat_deleted", "chat_memory_job", "usage_event", "analytics_event", "wallet_ledger", "user_crypto"]) {
       await pgPool.query(`DELETE FROM ${t} WHERE user_id = ANY($1)`, [ALL]).catch(() => {});
     }
     await pgPool.query(`DELETE FROM deleted_account_audit WHERE id = ANY($1)`, [ALL]);
@@ -93,6 +93,14 @@ async function main() {
       `INSERT INTO chat_scene_state (id, chat_id, seq, scene, created_at)
        VALUES ($1,$2,0,$3,$4)`,
       [uuid(), chatId, JSON.stringify({ present: ["Someone"], place: "a room" }), now],
+    );
+    // The private-chat key record (wrapped keys + proof hashes). Keyed by user
+    // with no FK, so nothing but the explicit erasure statement removes it.
+    await pgPool.query(
+      `INSERT INTO user_crypto (user_id, kdf, kdf_params, salt, wrapped_master_key,
+         recovery_wrapped_master_key, auth_proof_hash, recovery_auth_proof_hash, version, created_at, updated_at)
+       VALUES ($1,'pbkdf2-sha256','{"iterations":600000}','c2FsdA==','enc:v2:x','enc:v2:y','h1','h2',1,$2,$2)`,
+      [userId, now],
     );
     // NO FK to chat — the cascade cannot reach this. Raw message text lives here.
     await pgPool.query(
@@ -227,6 +235,7 @@ async function main() {
     check("scene snapshots deleted", (await count("chat_scene_state", "chat_id", expiredChat)) === 0);
     // The one a cascade-only implementation would miss.
     check("vector_memory deleted (NO FK — cascade can't reach it)", (await count("vector_memory", "user_id", EXPIRED)) === 0);
+    check("user_crypto deleted (the private-chat key record goes with the account)", (await count("user_crypto", "user_id", EXPIRED)) === 0);
     check("chat_active registry cleared", (await count("chat_active", "user_id", EXPIRED)) === 0);
     check("chat_archive registry cleared", (await count("chat_archive", "user_id", EXPIRED)) === 0);
     check("chat_deleted registry cleared", (await count("chat_deleted", "user_id", EXPIRED)) === 0);
@@ -240,12 +249,14 @@ async function main() {
     check("recent account's chat kept", (await count("chat", "user_id", RECENT)) === 1);
     check("recent account's messages kept", (await count("chat_message", "chat_id", recentChat)) === 1);
     check("recent account's vectors kept", (await count("vector_memory", "user_id", RECENT)) === 1);
+    check("recent account's key record kept", (await count("user_crypto", "user_id", RECENT)) === 1);
     check("recent tombstone NOT stamped", (await erasedAt(RECENT)) === null);
 
     console.log("\n  isolation — a live account is untouched:");
     check("live user's chat kept", (await count("chat", "user_id", LIVE)) === 1);
     check("live user's messages kept", (await count("chat_message", "chat_id", liveChat)) === 1);
     check("live user's vectors kept", (await count("vector_memory", "user_id", LIVE)) === 1);
+    check("live user's key record kept", (await count("user_crypto", "user_id", LIVE)) === 1);
     check("live user's registries kept", (await count("chat_active", "user_id", LIVE)) === 1);
 
     console.log("\n  idempotency:");

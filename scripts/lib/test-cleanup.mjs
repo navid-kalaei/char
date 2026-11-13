@@ -24,6 +24,7 @@ import { removeAvatarBlobsWithPrefix } from "./test-avatars.mjs";
  *  subquery dependency are handled explicitly before this loop runs). */
 const USER_ID_TABLES = [
   "user_secret",
+  "user_crypto", // private-chat key records (wrapped keys only)
   // The CSAM upload screen's sealed quarantine (survives erasure in PRODUCT
   // code; a test footprint is wiped like any other row).
   "upload_quarantine",

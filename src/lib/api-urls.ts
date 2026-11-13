@@ -252,6 +252,18 @@ export function chatMessagesApi(ref: string): string {
   return `${chatSessionApi(ref)}/messages`;
 }
 
+/** A PRIVATE chat's ciphertext append: POST `{ messages }` of `enc:v2:`
+ *  envelopes (`PrivateMessagesBodySchema`, lib/chat/private-chat.ts). */
+export function privateChatMessagesApi(ref: string): string {
+  return `${chatSessionApi(ref)}/private/messages`;
+}
+
+/** A PRIVATE chat's prompt budget for the next turn — numbers only, so the
+ *  browser can trim the history it sends (`PrivateBudgetSchema`). */
+export function privateChatBudgetApi(ref: string): string {
+  return `${chatSessionApi(ref)}/private/budget`;
+}
+
 export function chatExportApi(chatId: string): string {
   return `${chatSessionApi(chatId)}/export`;
 }
@@ -568,6 +580,10 @@ export const SETTINGS_API = "/api/settings";
 /** The signed-in user's own active sessions (VT-118: Better Auth's list is
  *  fresh-gated and 403s after a day; revoking still goes through it). */
 export const ACCOUNT_SESSIONS_API = "/api/account/sessions";
+/** The caller's own private-chat key record: GET reads it, PUT enrols
+ *  (set-once), PATCH re-wraps on a passphrase change (CAS on `version`). Wrapped
+ *  keys only — no passphrase or key ever travels here. */
+export const PRIVACY_CRYPTO_API = "/api/privacy/crypto";
 export const ONBOARDING_API = "/api/onboarding";
 /** Activation-funnel events. Plural: the endpoint is the collection you POST
  *  an event into (§10 A3). */

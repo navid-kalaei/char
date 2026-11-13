@@ -717,3 +717,86 @@ export function welcomeEmail(
 
   return { to, subject, html, text };
 }
+
+/** The warning box both private-chat security mails end on. */
+const warnBox = (t: string) =>
+  `<p style="font-size: 13px; line-height: 1.55; color: ${FG}; margin: 0; padding: 12px 14px; border-left: 3px solid ${WARNING}; background: ${CHIP}; border-radius: 0 10px 10px 0;">${t}</p>`;
+
+/**
+ * Sent once, the moment a user enrols in private chats (they set a passphrase
+ * and were shown a recovery key). A security receipt — not user-switchable —
+ * and the one place that repeats, in writing, what the enrolment screen said:
+ * Char cannot recover the passphrase. It names the event and nothing else: no
+ * chat, no character, no text (private-encrypted-chats.md §11.4).
+ */
+export function privateChatsEnabledEmail(to: string, who?: Greetable): EmailMessage {
+  const subject = "Private chats are on for your Char account";
+  const name = greetingName(who);
+  const noRecovery =
+    "Char can't recover your passphrase or your recovery key. We never receive either, so if you lose both, your private chats can't be opened again — by you or by us.";
+  const notYou = "Didn't set this up? Someone may be signed in as you. Change your password now and reply to this email.";
+
+  const text =
+    [
+      `Private chats are on${name ? `, ${name}` : ""}.`,
+      "",
+      "You just set a private-chat passphrase on your Char account. Private chats are encrypted in your browser before they're stored, and only your passphrase or your recovery key can open them.",
+      "",
+      noRecovery,
+      "",
+      "Keep your recovery key somewhere safe and offline.",
+      "",
+      notYou,
+    ].join("\n") + textFooter();
+
+  const html = frame(
+    "Char can't recover your passphrase. Keep your recovery key safe.",
+    "Security",
+    MUTED,
+    h1(`Private chats are on${name ? `, ${esc(name)}` : ""}.`) +
+      p(
+        "You just set a private-chat passphrase on your Char account. Private chats are encrypted in your browser before they're stored, and only your passphrase or your recovery key can open them."
+      ) +
+      p(`<strong>${noRecovery}</strong>`) +
+      p("Keep your recovery key somewhere safe and offline.") +
+      rule +
+      warnBox(notYou)
+  );
+
+  return { to, subject, html, text };
+}
+
+/** Sent after a private-chat passphrase change (a re-wrap). Same rules as
+ *  {@link privateChatsEnabledEmail}: a security receipt, the event only. */
+export function privateChatPassphraseChangedEmail(to: string, who?: Greetable): EmailMessage {
+  const subject = "Your Char private-chat passphrase was changed";
+  const name = greetingName(who);
+  const notYou =
+    "Didn't change it? Someone may be signed in as you and know your old passphrase. Change your password and your passphrase now, and reply to this email.";
+
+  const text =
+    [
+      `Your private-chat passphrase was changed${name ? `, ${name}` : ""}.`,
+      "",
+      "Your private chats now open with the new passphrase. Your recovery key still works unless you made a new one.",
+      "",
+      "Char still can't recover a lost passphrase.",
+      "",
+      notYou,
+    ].join("\n") + textFooter();
+
+  const html = frame(
+    "Your private chats now open with the new passphrase.",
+    "Security",
+    MUTED,
+    h1("Private-chat passphrase changed") +
+      p(
+        "Your private chats now open with the new passphrase. Your recovery key still works unless you made a new one."
+      ) +
+      fine("Char still can't recover a lost passphrase.") +
+      rule +
+      warnBox(notYou)
+  );
+
+  return { to, subject, html, text };
+}
