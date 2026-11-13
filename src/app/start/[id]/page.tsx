@@ -8,7 +8,7 @@ import { publicCardToCharacter, publicTagline } from "@/lib/characters/character
 import { clonePublicCharacter } from "@/lib/characters/public-library";
 import { bumpChatStarted, getCatalogEntry } from "@/lib/characters/published-catalog";
 import { listGalleryImages } from "@/lib/community/published-images";
-import { startUrl, type StartDestination } from "@/lib/community/urls";
+import { characterUnlockUrl, startUrl, type StartDestination } from "@/lib/community/urls";
 import { chatUrl, studioUrl } from "@/lib/app-urls";
 import { MS_PER_DAY, displayNowMs } from "@/lib/now";
 import { STUDIO_TURN_TEXT_MAX } from "@/lib/studio/studio-schema";
@@ -85,7 +85,10 @@ export default async function StartPage(props: {
 
   // Copy the public card into their library, then chat with the copy.
   const cloned = await clonePublicCharacter(userId, id, version);
-  if (!cloned) notFound();
+  // A paid character the visitor has not unlocked: the character page, with the
+  // unlock dialog open — the ONE purchase surface. Never into a room.
+  if (!cloned.ok && cloned.code === "locked") redirect(characterUnlockUrl(id));
+  if (!cloned.ok) notFound();
   // The character page's "N chats" stat (§3.1). Bumped after the clone succeeds,
   // so it counts real starts; `redirect()` throws, so it must precede it. Only
   // for the chat destination — opening the studio is not starting a chat, and

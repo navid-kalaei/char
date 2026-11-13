@@ -45,7 +45,10 @@ import {
   createLineage,
   getCard,
   getLineage,
+  setLineageUnlock,
 } from "@/lib/characters/character-store";
+import { canUseCharacter } from "@/lib/community/character-unlocks";
+import type { PriceView } from "@/lib/community/character-pricing";
 import { parseStoredCard } from "@/lib/characters/characters";
 import {
   getPublishedCharacterRow,
@@ -86,6 +89,8 @@ export type RemixResult =
       reused: boolean;
     }
   | { ok: false; code: "not_found"; message: string }
+  /** A PAID character the caller has not unlocked — nothing is written. */
+  | { ok: false; code: "locked"; message: string; price: PriceView }
   /** The caller's own publication. `editUrl` is their private copy to edit
    *  instead — null when they deleted it (the publication outlives it). */
   | { ok: false; code: "own_character"; message: string; editUrl: string | null };
@@ -168,6 +173,14 @@ export async function remixCharacter(userId: string, publicId: string): Promise<
     };
   }
 
+  // The paywall (the owner returned above). A remix of a paid character is the
+  // buyer's PRIVATE copy: stamped with the unlock, and the stamp is what stops
+  // it being published (`paid_source`).
+  const access = await canUseCharacter(userId, row);
+  if (!access.ok) {
+    return { ok: false, code: "locked", message: "Unlock this character to remix it.", price: access.price };
+  }
+
   const seq = row.currentSeq;
   const cardId = (await getVersionCardId(publicId, seq)) ?? row.cardId;
   const record = await getCard(cardId);
@@ -176,6 +189,7 @@ export async function remixCharacter(userId: string, publicId: string): Promise<
 
   const untouched = await existingUntouchedRemix(userId, publicId, cardId);
   if (untouched) {
+    if (access.unlockId) await setLineageUnlock(userId, untouched.id, access.unlockId);
     return {
       ok: true,
       lineageId: untouched.id,
@@ -189,7 +203,14 @@ export async function remixCharacter(userId: string, publicId: string): Promise<
 
   const now = nowMs();
   await addPointer(userId, cardId, "public", now);
-  const { id: lineageId, shortId: lineageRef } = await createLineage(userId, cardId, "public", now);
+  const { id: lineageId, shortId: lineageRef } = await createLineage(
+    userId,
+    cardId,
+    "public",
+    now,
+    undefined,
+    access.unlockId,
+  );
   await db.insert(characterRemix).values({
     lineageId,
     sourcePublicId: publicId,

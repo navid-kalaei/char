@@ -15,7 +15,10 @@ import {
   findLineagesByCurrentCard,
   getCard,
   getLineage,
+  setLineageUnlock,
 } from "@/lib/characters/character-store";
+import { canUseCharacter } from "@/lib/community/character-unlocks";
+import type { PriceView } from "@/lib/community/character-pricing";
 import {
   getCatalogEntry,
   getVersionCardId,
@@ -125,18 +128,24 @@ export async function fetchPublicAvatar(cardId: string, size?: AvatarSize): Prom
  * `id` is the catalog `public_id` (the Discover / `/start/[id]` target). The
  * public card is ONE shared, content-addressed record; the clone shares that
  * cardId (no PNG/metadata copy) but gets its OWN new lineage so the user can edit
- * it independently. Returns the user's new lineageId, or null if it isn't a live
- * public character. Idempotent: an existing un-edited public clone is reused.
+ * it independently. `not_found` = not a live public character. `locked` = a
+ * PAID character the caller has not unlocked (`canUseCharacter`): nothing is
+ * written. Idempotent: an existing un-edited public clone is reused.
  */
+export type CloneResult =
+  | { ok: true; lineageId: string; ref: string }
+  | { ok: false; code: "not_found" }
+  | { ok: false; code: "locked"; price: PriceView };
+
 export async function clonePublicCharacter(
   userId: string,
   id: string,
   /** A published version seq (§3.1, decision 18: every version is chattable).
    *  Omitted = the current one, which is what the hero CTA always uses. */
   seq?: number,
-): Promise<{ lineageId: string; ref: string } | null> {
+): Promise<CloneResult> {
   const entry = await getCatalogEntry(id);
-  if (!entry) return null; // unknown or unpublished → not a live public character
+  if (!entry) return { ok: false, code: "not_found" }; // unknown or unpublished
   // The AUTHOR starting a chat with their own publication (the /c/[id] CTA links
   // here with the catalog public_id, which /start's owned fast-path can't
   // resolve): reuse their source lineage instead of minting a duplicate clone.
@@ -145,7 +154,7 @@ export async function clonePublicCharacter(
   // falls through to a normal clone.
   if (seq === undefined && entry.sourceUserId === userId) {
     const own = await getLineage(userId, entry.sourceLineageId);
-    if (own) return { lineageId: own.id, ref: own.shortId };
+    if (own) return { ok: true, lineageId: own.id, ref: own.shortId };
   }
   // An explicit version pins THAT snapshot's bytes instead of the current ones.
   // Unknown/out-of-range seq is the same miss as an unknown character — never a
@@ -154,22 +163,35 @@ export async function clonePublicCharacter(
   let cardId = entry.cardId;
   if (seq !== undefined) {
     const versionCard = await getVersionCardId(id, seq);
-    if (!versionCard) return null;
+    if (!versionCard) return { ok: false, code: "not_found" };
     cardId = versionCard;
   }
+  // The paywall. Before the reuse lookup on purpose: a locked caller gets no
+  // lineage handed back through this door, old or new. An unlock covers every
+  // version, so `seq` does not change the answer.
+  const access = await canUseCharacter(userId, entry);
+  if (!access.ok) return { ok: false, code: "locked", price: access.price };
   // cardId is not unique across a user's lineages (the store dedups), so filter to
   // a `public`-sourced one and take the most-recent (findLineagesByCurrentCard
   // orders by addedAt desc) — a deterministic, good-enough idempotency key.
   const existing = (await findLineagesByCurrentCard(userId, cardId)).find(
     (l) => l.source === "public",
   );
-  if (existing) return { lineageId: existing.id, ref: existing.shortId };
+  if (existing) {
+    // A re-purchase after a refund is a new unlock row: keep the copy's stamp
+    // pointing at the one it is held under now.
+    if (access.unlockId && existing.unlockId !== access.unlockId) {
+      await setLineageUnlock(userId, existing.id, access.unlockId);
+    }
+    return { ok: true, lineageId: existing.id, ref: existing.shortId };
+  }
   const now = Date.now();
   await addPointer(userId, cardId, "public", now);
   // `createLineage` hands back both halves, so no caller has to re-read the row
-  // it just wrote just to learn its humane ref.
-  const made = await createLineage(userId, cardId, "public", now);
-  return { lineageId: made.id, ref: made.shortId };
+  // it just wrote just to learn its humane ref. A copy of a paid character is
+  // born stamped with its unlock.
+  const made = await createLineage(userId, cardId, "public", now, undefined, access.unlockId);
+  return { ok: true, lineageId: made.id, ref: made.shortId };
 }
 
 export type PublishOutcome =
@@ -193,8 +215,10 @@ export type PublishOutcome =
 export async function publishCharacter(
   adminUserId: string,
   lineageId: string,
+  /** The list price to publish under — `undefined` keeps the current one. */
+  priceMicro?: number | null,
 ): Promise<PublishOutcome> {
-  const result = await publishCharacterVersion(adminUserId, lineageId, { avatarGate: false });
+  const result = await publishCharacterVersion(adminUserId, lineageId, { avatarGate: false, priceMicro });
   // `changed: false` (unchanged card) is deliberately reported as success here:
   // "Update on Discover" is an idempotent sync, and it has always returned the
   // stable public id. Only the user-facing door turns a no-op into a 409.
@@ -220,6 +244,9 @@ export async function publishCharacter(
     // exhaustive switch is what makes a new refusal code a compile error here
     // instead of a silent 502.
     case "avatar_not_generated":
+      return { ok: false, status: 422, error: result.message };
+    case "paid_source":
+    case "price_refused":
       return { ok: false, status: 422, error: result.message };
     default:
       return assertNever(result.code);
