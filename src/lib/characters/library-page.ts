@@ -450,6 +450,7 @@ export async function loadLibraryPage(
           ? {
               publish: {
                 published: publishedIds.has(c.id),
+                priceMicro: pub?.priceMicro ?? null,
                 ...(pub ? { featured: { publicId: pub.publicId, on: pub.featured } } : {}),
               },
               editTags: { tags: c.tags },

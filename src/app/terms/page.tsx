@@ -182,6 +182,19 @@ export default async function TermsPage() {
             request a refund when you delete your account, or by replying to any receipt
             email; a person handles each request.
           </p>
+          <p id="unlocks" className="mt-2 scroll-mt-20">
+            Some characters are paid. Unlocking one is a single charge taken from the
+            credit you purchased (bonus and promotional credit cannot be used), and it
+            gives you a personal, non-transferable licence to use that character on Char,
+            in every version, for as long as it is offered; it is not a sale, and the
+            character stays the property of its creator. Messages with an unlocked
+            character are metered like any other. You may edit or remix an unlocked
+            character for your own use, but not publish or redistribute it. Because access
+            starts at once, you are asked to agree that your 14-day right of withdrawal
+            ends when you unlock. A refund of an unlock is returned to your Char balance
+            and removes the unlock; if the payment that funded an unlock is refunded to
+            your card or disputed, the unlock is removed as well.
+          </p>
         </section>
 
         <section>

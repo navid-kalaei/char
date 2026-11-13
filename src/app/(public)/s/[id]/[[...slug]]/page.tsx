@@ -27,7 +27,10 @@ import {
   characterUrl,
   slugify,
   startChatUrl,
+  characterUnlockUrl,
 } from "@/lib/community/urls";
+import { canUseCharacter } from "@/lib/community/character-unlocks";
+import { formatPriceUsd } from "@/lib/community/character-pricing";
 import { ogMetadata } from "@/lib/community/og";
 import type { EntityViewProps } from "@/lib/community/analytics";
 import { ShareSheet } from "@/components/community/share-sheet";
@@ -154,7 +157,14 @@ export default async function PublishedChatPage(props: PageProps) {
     // is on the row). An archived/removed entry just drops the image — the
     // frozen story keeps rendering.
     db
-      .select({ cardId: publishedCharacter.cardId })
+      .select({
+        cardId: publishedCharacter.cardId,
+        publicId: publishedCharacter.publicId,
+        sourceUserId: publishedCharacter.sourceUserId,
+        priceMicro: publishedCharacter.priceMicro,
+        salePriceMicro: publishedCharacter.salePriceMicro,
+        saleEndsAt: publishedCharacter.saleEndsAt,
+      })
       .from(publishedCharacter)
       .where(
         and(
@@ -177,6 +187,9 @@ export default async function PublishedChatPage(props: PageProps) {
   // Whose voice a fork would speak in — the VIEWER's active persona, not the
   // author's (the confirm says so out loud). Null when logged out or persona-less.
   const viewerPersona = viewerId ? await getActivePersona(viewerId) : null;
+  // Paid characters: may this reader start a chat with the story's character?
+  // (The fork buttons ask the same question server-side and answer 402.)
+  const startAccess = catalogRows[0] ? await canUseCharacter(viewerId, catalogRows[0]) : null;
   // Both the art and the link ride the LIVE catalog entry: an archived/removed
   // character drops to a plain, unlinked chip rather than a dead blue link.
   const characterAvatarUrl = catalogRows[0]
@@ -556,11 +569,19 @@ export default async function PublishedChatPage(props: PageProps) {
               login/age/onboarding, so a plain link is the whole feature. */}
           {catalogRows[0] ? (
             <Link
-              href={startChatUrl(chat.characterPublicId)}
-              data-attr="story:start-chat"
+              // A paid character the reader has not unlocked: the CTA says what
+              // it costs and opens the unlock dialog. Reading the story is free.
+              href={
+                startAccess && !startAccess.ok
+                  ? characterUnlockUrl(chat.characterPublicId, chat.characterName)
+                  : startChatUrl(chat.characterPublicId)
+              }
+              data-attr={startAccess && !startAccess.ok ? "story:unlock" : "story:start-chat"}
               className="shrink-0 rounded-lg border border-border px-3.5 py-2 text-center text-xs font-semibold transition-colors hover:bg-secondary max-sm:flex-1"
             >
-              Start your own chat
+              {startAccess && !startAccess.ok
+                ? `Unlock ${chat.characterName} for ${formatPriceUsd(startAccess.price.priceMicro)}`
+                : "Start your own chat"}
             </Link>
           ) : null}
         </section>

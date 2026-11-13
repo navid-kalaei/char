@@ -4,6 +4,7 @@ import * as React from "react";
 import { characterEditorUrl } from "@/lib/app-urls";
 import { useRouter } from "next/navigation";
 import { Archive, BookOpen, Globe, MoreVertical, Pencil, RefreshCw, RotateCcw, Star, Tag, Trash2 } from "lucide-react";
+import { CharacterPriceDialog } from "@/components/community/character-price-dialog";
 import { ApiError, apiSend } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
@@ -46,6 +47,10 @@ interface CharacterActionsProps {
    */
   publish?: {
     published: boolean;
+    /** The publication's current LIST price (null = free, or not published).
+     *  Its presence under this admin-only prop is also what lets the publish
+     *  flow offer a price at all. */
+    priceMicro: number | null;
     /** Live catalog id + current curation state — present only once published,
      *  since featuring is an operation on the public entry, not the lineage. */
     featured?: { publicId: string; on: boolean };
@@ -92,6 +97,7 @@ export function CharacterActions({
   const [publishedUrl, setPublishedUrl] = React.useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = React.useState(false);
   const [editOpen, setEditOpen] = React.useState(false);
+  const [priceOpen, setPriceOpen] = React.useState(false);
   const [alsoDeleteChats, setAlsoDeleteChats] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -356,6 +362,18 @@ export function CharacterActions({
                     {publish.featured.on ? "Unfeature" : "Feature on Discover"}
                   </MenuItem>
                 ) : null}
+                {publish.featured ? (
+                  <MenuItem
+                    icon={<Tag className="h-4 w-4" />}
+                    onClick={() => {
+                      setOpen(false);
+                      setPriceOpen(true);
+                    }}
+                    disabled={busy}
+                  >
+                    Price & sale…
+                  </MenuItem>
+                ) : null}
                 <MenuItem
                   icon={<Globe className="h-4 w-4" />}
                   onClick={() => doPublish("DELETE")}
@@ -472,6 +490,7 @@ export function CharacterActions({
           // The §10.2 waiver rides the one door now; `publish` is only ever
           // passed for an active-admin session (server-gated at the mount site).
           adminBypass={!!publish}
+          pricing={publish ? { current: publish.priceMicro } : undefined}
           onClose={() => setPublishFlow(false)}
           onPublished={(res) => {
             setPublishFlow(false);
@@ -481,6 +500,14 @@ export function CharacterActions({
       ) : null}
 
       {deleteDialog}
+      {publish?.featured ? (
+        <CharacterPriceDialog
+          open={priceOpen}
+          publicId={publish.featured.publicId}
+          name={name}
+          onClose={() => setPriceOpen(false)}
+        />
+      ) : null}
       {editTags ? (
         <EditTagsDialog
           open={editOpen}

@@ -32,7 +32,15 @@ const ROW_ATTR = "data-hero-cta-row";
 /** `remix` is null for the OWNER: every edit they publish is a new version,
  *  so a remix of their own character would only be a duplicate (the API
  *  refuses it too — `own_character`). */
-type CtaProps = { startHref: string; remix: RemixButtonProps | null };
+type CtaProps = {
+  startHref: string;
+  remix: RemixButtonProps | null;
+  /** The primary action's words. Omitted = "Start chat →"; a locked PAID
+   *  character says "Unlock for $X" and `startHref` is its unlock URL. */
+  startLabel?: string;
+};
+
+const START_LABEL = "Start chat →";
 
 /** True once the in-flow row has scrolled out of view (or is display:none). */
 function usePinned(row: HTMLElement | null): boolean {
@@ -51,6 +59,7 @@ function usePinned(row: HTMLElement | null): boolean {
 export function CharacterHeroCtas({
   startHref,
   remix,
+  startLabel = START_LABEL,
   overlay = false,
 }: CtaProps & {
   /** Rendered inside the Discover RouteModal: only the row — the profile
@@ -111,7 +120,7 @@ export function CharacterHeroCtas({
           the missing button, so the row read as broken rather than as
           one-action. */}
       <Link href={startHref} className={cn(START_CHAT_CLASS, remix && "max-w-xs")}>
-        Start chat →
+        {startLabel}
       </Link>
       {remix ? <RemixCta {...remix} /> : null}
     </div>
@@ -137,7 +146,7 @@ export function CharacterHeroCtas({
           ...(center !== null ? ({ "--cta-center": `${center}px` } as React.CSSProperties) : {}),
         }}
       >
-        <BarActions startHref={startHref} remix={remix} />
+        <BarActions startHref={startHref} remix={remix} startLabel={startLabel} />
       </div>
     </>
   );
@@ -149,7 +158,7 @@ export function CharacterHeroCtas({
  * pinned once the hero row is out of view, always below `sm`. Mount it as the
  * LAST child of the profile's <main> (its sticky range is its parent).
  */
-export function CharacterCtaDock({ startHref, remix }: CtaProps) {
+export function CharacterCtaDock({ startHref, remix, startLabel = START_LABEL }: CtaProps) {
   const [row, setRow] = React.useState<HTMLElement | null>(null);
   const pinned = usePinned(row);
   const find = React.useCallback((el: HTMLDivElement | null) => {
@@ -165,16 +174,16 @@ export function CharacterCtaDock({ startHref, remix }: CtaProps) {
       )}
       style={{ paddingBottom: "max(0.625rem, env(safe-area-inset-bottom))" }}
     >
-      <BarActions startHref={startHref} remix={remix} />
+      <BarActions startHref={startHref} remix={remix} startLabel={startLabel} />
     </div>
   );
 }
 
-function BarActions({ startHref, remix }: CtaProps) {
+function BarActions({ startHref, remix, startLabel = START_LABEL }: CtaProps) {
   return (
     <div className="mx-auto flex w-full max-w-4xl items-center gap-2.5 px-4 pt-2.5 sm:px-3">
       <Link href={startHref} className={START_CHAT_CLASS}>
-        Start chat →
+        {startLabel}
       </Link>
       {remix ? <RemixCta {...remix} square /> : null}
     </div>

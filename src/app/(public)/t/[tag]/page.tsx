@@ -25,6 +25,9 @@ import { TagChip } from "@/components/community/tag-chip";
 import { ImageTile } from "@/components/community/image-tile";
 import { FilterChip } from "@/components/community/filter-chip";
 import { avatarSized } from "@/lib/api-urls";
+import { effectivePrice, type PriceView } from "@/lib/community/character-pricing";
+import { PriceTag } from "@/components/community/price-tag";
+import { nowMs } from "@/lib/now";
 import { AVATAR_TILE_WIDTH } from "@/lib/images/avatar-sizes";
 
 /**
@@ -80,6 +83,9 @@ interface TagView {
    *  carries it; `listPublicCharacters` maps it away, so this is the same live
    *  catalog scan read once more, not a new query. */
   chatCounts: Map<string, number>;
+  /** What each PAID character costs right now, by public id (free ones are
+   *  absent) — from the same catalog scan. */
+  prices: Map<string, PriceView>;
 }
 
 /**
@@ -104,8 +110,16 @@ const resolveTag = cache(async (rawParam: string): Promise<TagView | null> => {
   // schema supports) — and through the SAME function the image page's filmstrip
   // calls, so the strip is this grid.
   const [images, catalog] = await Promise.all([listTagImages(key), listCatalog()]);
+  const now = nowMs();
   return {
     chatCounts: new Map(catalog.map((e) => [e.publicId, e.chatStartedCount])),
+    // Paid characters only: what each costs right now.
+    prices: new Map(
+      catalog.flatMap((e) => {
+        const price = effectivePrice(e, now);
+        return price ? [[e.publicId, price] as const] : [];
+      }),
+    ),
     key,
     label: tagLabel(key, characters.length > 0 ? characters : all),
     characters,
@@ -209,6 +223,7 @@ export default async function TagPage(props: PageProps) {
                   key={`c:${cell.character.id}`}
                   character={cell.character}
                   chats={view.chatCounts.get(cell.character.id) ?? 0}
+                  price={view.prices.get(cell.character.id) ?? null}
                 />
               ) : (
                 <ImageTile
@@ -290,13 +305,22 @@ function nameFor(tile: GalleryTile, characters: Character[]): string | undefined
 /** Characters are BORDERED with a name and a stat; images are borderless art
  *  (§4a) — the border is what tells the two apart at a glance in one mixed
  *  grid, and the "char ·" meta line names which is which in words. */
-function CharacterCell({ character, chats }: { character: Character; chats: number }) {
+function CharacterCell({
+  character,
+  chats,
+  price,
+}: {
+  character: Character;
+  chats: number;
+  price: PriceView | null;
+}) {
   const tags = displayTags(character.tags).slice(0, 2);
   return (
     <Link
       href={characterUrl(character.id, character.name)}
-      className="mb-3 block break-inside-avoid overflow-hidden rounded-md border border-border bg-card transition-colors hover:bg-secondary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+      className="relative mb-3 block break-inside-avoid overflow-hidden rounded-md border border-border bg-card transition-colors hover:bg-secondary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
     >
+      {price ? <PriceTag price={price} className="absolute right-1.5 top-1.5" /> : null}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={avatarSized(character.avatarPath, AVATAR_TILE_WIDTH)}

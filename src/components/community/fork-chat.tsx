@@ -12,6 +12,7 @@
 // (you can delete the chat), so it gets a brief confirm, not an agree-checkbox
 // ritual. The ritual is reserved for what can't be undone.
 
+import { goUnlockIfLocked } from "@/lib/community/locked-redirect";
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -215,6 +216,8 @@ function ForkModal({
       router.push(res.url);
     } catch (err) {
       if (ctrl.signal.aborted) return;
+      // The story's character is paid and not unlocked: off to its unlock dialog.
+      if (goUnlockIfLocked(err)) return;
       setBusy(false);
       if (err instanceof ApiError && err.status === 401) {
         setError("Your session expired — sign in again to continue this story.");

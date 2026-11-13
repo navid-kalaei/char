@@ -40,8 +40,13 @@ import {
 import { findLineageByAnyCard, getLineage } from "@/lib/characters/character-store";
 import { getActivePersona } from "@/lib/personas/personas";
 import { readReactionsForTargets, EMPTY_REACTIONS } from "@/lib/community/reactions";
+import { loginPath } from "@/lib/auth/gate-redirects";
+import { canUseCharacter } from "@/lib/community/character-unlocks";
+import { formatPriceUsd } from "@/lib/community/character-pricing";
+import { CharacterUnlockGate } from "@/components/community/character-unlock-dialog";
 import {
   CHARACTER_GALLERY_ANCHOR,
+  characterUnlockUrl,
   characterUrl,
   ogImageUrl,
   publishedImageUrl,
@@ -193,6 +198,14 @@ export async function CharacterProfile({
   // "Manage gallery" screen: the same grid, plus a toggle per tile.
   const isOwn = viewerId === row.sourceUserId;
 
+  // Paid characters: THE access predicate, once. A locked viewer (a guest
+  // included) gets the PREVIEW — name, portrait, tagline, stats, the opening
+  // line, stories, gallery, comments — and none of the definition: the About
+  // sections, the original idea, Remix and the version-start links are never
+  // rendered, so they are in neither the HTML nor the RSC payload.
+  const access = await canUseCharacter(viewerId, row);
+  const lockedPrice = access.ok ? null : access.price;
+
   // Slice 6a: the §4 view counter — one per (viewer, character) per 24 h, the
   // creator's own views excluded. Recorded during this render (the page is
   // force-dynamic), which is why "Most viewed" and the stats row below finally
@@ -305,15 +318,17 @@ export async function CharacterProfile({
   // headline fields render open, and everything prompt-shaped hides behind the
   // native <details> expander (zero JS, and its content is still in the HTML a
   // crawler reads — the §8.1 requirement a client-side accordion would break).
-  const aboutSections: Array<[string, string]> = (
-    [
-      ["Who they are", character.description],
-      ["Personality", character.personality],
-      ["Scenario", character.scenario],
-      ["Example dialogue", character.messageExample],
-      ["Creator's notes", character.creatorNotes],
-    ] as Array<[string, string | undefined]>
-  ).filter((s): s is [string, string] => Boolean(s[1]?.trim()));
+  const aboutSections: Array<[string, string]> = lockedPrice
+    ? []
+    : (
+        [
+          ["Who they are", character.description],
+          ["Personality", character.personality],
+          ["Scenario", character.scenario],
+          ["Example dialogue", character.messageExample],
+          ["Creator's notes", character.creatorNotes],
+        ] as Array<[string, string | undefined]>
+      ).filter((s): s is [string, string] => Boolean(s[1]?.trim()));
   const [firstAbout, ...restAbout] = aboutSections;
   // Audit N3: a tagline ending in "…" is the description's READ-TIME clamp
   // (`clampProse`/`shorten` in lib/characters/characters.ts — never stored).
@@ -329,7 +344,15 @@ export async function CharacterProfile({
   // The Start-chat / Remix pair: the hero row, and in the overlay the dock too.
   // The owner gets Edit (in the action cluster) and no Remix: their edits
   // publish as new versions, and the API refuses a self-remix anyway.
-  const ctas = {
+  const unlockUrl = characterUnlockUrl(row.publicId, character.name);
+  const ctas = lockedPrice
+    ? {
+        // ONE purchase surface: this page with the unlock dialog open.
+        startHref: unlockUrl,
+        startLabel: `Unlock for ${formatPriceUsd(lockedPrice.priceMicro)}`,
+        remix: null,
+      }
+    : {
     startHref: startChatUrl(row.publicId),
     remix: isOwn
       ? null
@@ -643,6 +666,15 @@ export async function CharacterProfile({
             {/* Start chat (the page's one primary blue) + the violet Remix,
                 re-pinning to the sticky bottom bar on scroll (§01/§02). Any
                 public character is remixable (decision 7 / H1). */}
+            {lockedPrice?.saleEndsAt ? (
+              <p className="text-xs text-muted-foreground">
+                On sale: <s>{formatPriceUsd(lockedPrice.listPriceMicro)}</s>{" "}
+                <span className="font-semibold text-foreground">{formatPriceUsd(lockedPrice.priceMicro)}</span>
+                {` until ${new Date(lockedPrice.saleEndsAt).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}`}
+              </p>
+            ) : access.ok && access.reason === "unlocked" ? (
+              <p className="text-xs text-muted-foreground">Unlocked ✓</p>
+            ) : null}
             <CharacterHeroCtas overlay={overlay} {...ctas} />
             {/* DESIGN-DEVIATION: §01's hero draws no reaction pills, but the
                 character reaction bar is a live feature (its ♥ total is the
@@ -693,7 +725,12 @@ export async function CharacterProfile({
             {/* The idea the character was built under — public since 2026-09-26
                 (copied onto the row at publish time). Shown like the opening
                 line, with the door that makes it the VIEWER'S idea. */}
-            {row.originIdeaText ? (
+            {lockedPrice ? (
+              <p className="mt-4 text-xs text-muted-foreground">
+                Unlock this character to read its full description and chat with it.
+              </p>
+            ) : null}
+            {row.originIdeaText && !lockedPrice ? (
               <div className="mt-4 flex flex-col gap-2 rounded-xl border border-border bg-card/60 px-4 py-3">
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">
                   Original idea
@@ -1064,7 +1101,7 @@ export async function CharacterProfile({
                       </span>
                       {/* §03: with one version "Chat with this version" is
                           redundant — Start chat already covers it. */}
-                      {!isCurrent ? (
+                      {lockedPrice ? null : !isCurrent ? (
                         <Link
                           href={startChatUrl(row.publicId, v.seq)}
                           className="rounded-lg border border-primary/35 bg-primary/8 px-2.5 py-1 text-[11px] font-medium text-primary transition-colors hover:bg-primary/15"
@@ -1230,6 +1267,14 @@ export async function CharacterProfile({
         />
         {/* Last child of <main>: the dock's sticky range is its parent. */}
         {overlay ? <CharacterCtaDock {...ctas} /> : null}
+        {lockedPrice ? (
+          <CharacterUnlockGate
+            publicId={row.publicId}
+            name={character.name}
+            price={lockedPrice}
+            loginHref={viewerId ? null : await loginPath(unlockUrl)}
+          />
+        ) : null}
       </main>
     </>
   );

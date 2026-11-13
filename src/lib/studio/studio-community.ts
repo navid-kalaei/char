@@ -18,6 +18,9 @@ import { publicAvatarApi } from "@/lib/api-urls";
 import { publicCardToCharacter } from "@/lib/characters/characters";
 import { getCards } from "@/lib/characters/character-store";
 import { listCatalogByIds } from "@/lib/characters/published-catalog";
+import { effectivePrice } from "@/lib/community/character-pricing";
+import { listUnlockedPublicIds } from "@/lib/community/character-unlocks";
+import { nowMs } from "@/lib/now";
 import { popularTags } from "@/lib/community/tags";
 import { tagKey } from "@/lib/community/types";
 import { getCharacterPopularityMap } from "@/lib/discover/discover-popularity";
@@ -67,7 +70,10 @@ async function studioCommunityRows(
   if (ids.length === 0) return [];
   const entries = await listCatalogByIds(ids);
   const creatorIds = [...new Set(entries.map((e) => e.sourceUserId))];
-  const [cards, handleRows] = await Promise.all([
+  const now = nowMs();
+  const [unlocked, cards, handleRows] = await Promise.all([
+    // Only when the page holds a paid character: which of them are this viewer's.
+    entries.some((e) => e.priceMicro !== null) ? listUnlockedPublicIds(viewerId) : new Set<string>(),
     getCards(entries.map((e) => e.cardId)),
     // Creator attribution ("@handle · likes") — the identity /c/[id] shows.
     creatorIds.length > 0
@@ -91,6 +97,10 @@ async function studioCommunityRows(
         chatStarted: entry.chatStartedCount,
         isMine: entry.sourceUserId === viewerId,
         creatorHandle: handleByUser.get(entry.sourceUserId) ?? null,
+        // Shown only to someone who would have to pay: picking the tile then
+        // lands on the unlock dialog (the clone door answers 402).
+        price:
+          entry.sourceUserId === viewerId || unlocked.has(entry.publicId) ? null : effectivePrice(entry, now),
       },
     ];
   });

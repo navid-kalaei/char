@@ -22,6 +22,7 @@
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, favorite, publishedChat, publishedImage, publishedCharacter } from "@/db/index";
 import { publishedCardColumns, toPublishedCards } from "@/lib/characters/published-cards";
+import { formatPriceUsd } from "@/lib/community/character-pricing";
 import { imageTilePath } from "@/lib/images/urls";
 import { publishedChatUrl, publishedImageUrl } from "@/lib/community/urls";
 import { type FavoriteTargetKind } from "@/lib/community/types";
@@ -167,7 +168,13 @@ export async function listFavorites(
       return cards.map((c) => ({
         targetId: c.publicId,
         title: c.name,
-        subtitle: c.chatStartedCount > 0 ? `${c.chatStartedCount} chats` : "",
+        // A paid character says so first; the cell has one line of text.
+        subtitle: [
+          c.price ? formatPriceUsd(c.price.priceMicro) : "",
+          c.chatStartedCount > 0 ? `${c.chatStartedCount} chats` : "",
+        ]
+          .filter(Boolean)
+          .join(" · "),
         href: c.url,
         // Polymorphic `imageUrl` (the cell can't tell an avatar from an image);
         // the favorites cell is a fixed 200×150 box, so the tier is chosen

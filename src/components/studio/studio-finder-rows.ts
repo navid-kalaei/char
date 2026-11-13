@@ -7,6 +7,7 @@
 import { formatRelativeTime } from "@/lib/relative-time";
 import { searchTerms } from "@/lib/search-terms";
 import { compactCount } from "@/lib/utils";
+import { formatPriceUsd } from "@/lib/community/character-pricing";
 import type {
   StudioCommunityCharacter,
   StudioPickerCharacter,
@@ -92,7 +93,10 @@ export function mineMeta(c: StudioPickerCharacter): string {
 
 /** A community tile/row's meta line: "@creator · 12k". */
 export function communityMeta(c: StudioCommunityCharacter): string {
-  return `${c.creatorHandle ? `@${c.creatorHandle} · ` : ""}${compactCount(c.popularity)}`;
+  // A paid character this viewer has not unlocked says so FIRST: picking it
+  // leads to the unlock dialog, and a tile that hid that would be a surprise.
+  const price = c.price ? `${formatPriceUsd(c.price.priceMicro)} to unlock · ` : "";
+  return `${price}${c.creatorHandle ? `@${c.creatorHandle} · ` : ""}${compactCount(c.popularity)}`;
 }
 
 export function buildFinderGroups(args: {

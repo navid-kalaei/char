@@ -33,6 +33,7 @@ import { Check, MessageCircle, ScrollText } from "lucide-react";
 import { cn, initialsFrom } from "@/lib/utils";
 import { FadeInImage, InitialsArt } from "@/components/fade-in-image";
 import { characterGalleryUrl, profileUrl } from "@/lib/community/urls";
+import { formatPriceUsd, type PriceView } from "@/lib/community/character-pricing";
 import { type Attribution } from "@/components/community/attribution-chip";
 import { RemixGlyph, type RemixBadgeSource } from "@/components/community/remix-badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -89,6 +90,10 @@ export interface DiscoverCardData {
   /** Remix provenance (H3). Present ⇒ the corner glyph is NOT optional — the
    *  badge shrinks on a dense grid, it never disappears. */
   remixOf?: RemixBadgeSource;
+  /** Present ⇒ a PAID character this viewer has not unlocked: the pill shows
+   *  the price and `href` is the character page with the unlock dialog open.
+   *  Absent for a free character, a buyer, the owner and a holder of a copy. */
+  price?: PriceView;
 }
 
 export function DiscoverCard({
@@ -104,6 +109,7 @@ export function DiscoverCard({
   stories = 0,
   attribution,
   remixOf,
+  price,
   spotlight = false,
   variants = 0,
   variantsExpanded = false,
@@ -310,17 +316,37 @@ export function DiscoverCard({
               is an invisible zone around it (`before:`), not a bigger button. */}
           <Link
             href={href}
-            aria-label={`${saved ? "Continue chatting with" : "Start chatting with"} ${name}`}
-            data-attr="discover:card-chat"
+            aria-label={
+              price
+                ? `Unlock ${name} for ${formatPriceUsd(price.priceMicro)}`
+                : `${saved ? "Continue chatting with" : "Start chatting with"} ${name}`
+            }
+            data-attr={price ? "discover:card-unlock" : "discover:card-chat"}
             className={cn(
-              "relative z-20 flex size-7 flex-none items-center justify-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground",
+              "relative z-20 flex flex-none items-center justify-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground",
+              // A price is always words: an icon cannot say what it costs.
+              price ? "h-[26px] gap-1 px-2.5 tabular-nums" : "size-7",
               "lg:h-[26px] lg:w-auto lg:rounded-7 lg:px-3",
-              "opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
+              // The Chat pill fades in on hover; a PRICE never hides — a paid
+              // card must not read as free until someone happens to point at it.
+              !price && "opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100",
+              "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
               "pointer-coarse:opacity-100 pointer-coarse:before:absolute pointer-coarse:before:-inset-2 pointer-coarse:before:content-['']",
             )}
           >
-            <MessageCircle aria-hidden className="size-3.5 lg:hidden" strokeWidth={2.4} />
-            <span className="hidden lg:inline">{saved ? "Continue" : "Chat"}</span>
+            {price ? (
+              <>
+                {price.saleEndsAt !== null ? (
+                  <s className="font-normal opacity-70">{formatPriceUsd(price.listPriceMicro)}</s>
+                ) : null}
+                {formatPriceUsd(price.priceMicro)}
+              </>
+            ) : (
+              <>
+                <MessageCircle aria-hidden className="size-3.5 lg:hidden" strokeWidth={2.4} />
+                <span className="hidden lg:inline">{saved ? "Continue" : "Chat"}</span>
+              </>
+            )}
           </Link>
         </div>
 

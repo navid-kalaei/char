@@ -36,7 +36,9 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
   }
   const character = await resolveCard(row);
   if (!character) notFound();
-  const blurb = publicTagline(character) || character.description;
+  // A PAID character's description is behind the unlock — the tagline (the
+  // same public blurb every card shows) is all the meta description may carry.
+  const blurb = publicTagline(character) || (row.priceMicro === null ? character.description : "");
 
   return {
     title: `${character.name} — Character · Char`,

@@ -32,6 +32,7 @@ const CardActionsSchema: z.ZodType<CardActions> = z.object({
   publish: z
     .object({
       published: z.boolean(),
+      priceMicro: z.number().nullable(),
       featured: z.object({ publicId: z.string(), on: z.boolean() }).optional(),
     })
     .optional(),

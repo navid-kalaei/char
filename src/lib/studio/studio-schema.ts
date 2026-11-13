@@ -7,6 +7,7 @@
 // names; those columns are read server-side only (turns.ts).
 
 import { z } from "zod";
+import { PriceViewSchema } from "@/lib/community/character-pricing";
 
 /** The ceiling on one turn's user text — the turns route's zod `max`, AND the
  *  clamp on a guest's draft (`/start?to=images&prompt=`), so a draft that
@@ -236,6 +237,9 @@ export const StudioCommunityCharacterSchema = z.object({
   /** Publisher's public @handle (character publishing is attributed — the same
    *  identity /c/[id] shows). Null when the account has no handle. */
   creatorHandle: z.string().nullable(),
+  /** Non-null = a PAID character this viewer would have to unlock before the
+   *  studio can open it (not theirs, not unlocked). */
+  price: PriceViewSchema.nullable(),
 });
 export type StudioCommunityCharacter = z.infer<typeof StudioCommunityCharacterSchema>;
 

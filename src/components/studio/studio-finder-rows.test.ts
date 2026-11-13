@@ -7,7 +7,7 @@
 // nothing filters or re-ranks them.
 
 import { describe, expect, it } from "vitest";
-import { buildFinderGroups } from "./studio-finder-rows";
+import { buildFinderGroups, communityMeta } from "./studio-finder-rows";
 import type { FinderCommunity, FinderMine } from "./studio-finder-rows";
 import type {
   StudioCommunityCharacter,
@@ -27,12 +27,21 @@ function char(name: string, over: Partial<StudioPickerCharacter> = {}): StudioPi
   };
 }
 
+describe("communityMeta", () => {
+  it("leads with the price for a paid character the viewer has not unlocked", () => {
+    const paid = comm("Mira", { price: { priceMicro: 4_990_000, listPriceMicro: 4_990_000, saleEndsAt: null } });
+    expect(communityMeta(paid)).toBe("$4.99 to unlock · @maker · 1.2k");
+    expect(communityMeta(comm("Free"))).toBe("@maker · 1.2k");
+  });
+});
+
 function comm(name: string, over: Partial<StudioCommunityCharacter> = {}): StudioCommunityCharacter {
   return {
     publicId: name.toLowerCase(),
     name,
     avatarPath: "/c",
     creatorHandle: "maker",
+    price: null,
     popularity: 1200,
     chatStarted: 0,
     tags: ["fantasy"],

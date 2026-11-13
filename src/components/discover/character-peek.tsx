@@ -1,5 +1,6 @@
 "use client";
 
+import { goUnlockIfLocked } from "@/lib/community/locked-redirect";
 import * as React from "react";
 import { characterEditorUrl } from "@/lib/app-urls";
 import { COPIED_TO_EDIT_KEY } from "@/lib/copied-to-edit";
@@ -162,6 +163,9 @@ export function CharacterPeekDialog({
         }
         router.push(characterEditorUrl(ref));
       }
+    } catch (err) {
+      // A paid character they have not unlocked: off to its unlock dialog.
+      if (!goUnlockIfLocked(err)) throw err;
     } finally {
       setCopying(false);
     }

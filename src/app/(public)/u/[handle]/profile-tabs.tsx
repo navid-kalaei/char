@@ -11,6 +11,7 @@ import type { ProfileCounts } from "@/lib/community/profiles";
 import type { PublishedPersonaCard } from "@/lib/community/published-personas";
 import type { PublishedChatCard } from "@/lib/community/published-chats";
 import type { PublishedCharacterCard } from "@/lib/characters/published-cards";
+import { PriceTag } from "@/components/community/price-tag";
 import type { GalleryImage } from "@/lib/community/published-images";
 import { personaUrl, publishedChatUrl } from "@/lib/community/urls";
 import { PROFILE_IMAGE_SORTS, type ProfileImageSort } from "@/lib/community/types";
@@ -169,7 +170,7 @@ export function ProfileTabs({
                 <li key={c.publicId}>
                   <Link
                     href={c.url}
-                    className="flex h-full flex-col overflow-hidden rounded-11 border border-border bg-card transition-colors hover:bg-secondary/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                    className="relative flex h-full flex-col overflow-hidden rounded-11 border border-border bg-card transition-colors hover:bg-secondary/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {/* Content-addressed card bytes — immutable, no cache-buster.
                         eslint-disable-next-line @next/next/no-img-element */}
@@ -182,6 +183,7 @@ export function ProfileTabs({
                       loading="lazy"
                       className="h-[120px] w-full object-cover object-top sm:h-[150px]"
                     />
+                    {c.price ? <PriceTag price={c.price} className="absolute right-2 top-2" /> : null}
                     <span className="flex flex-col gap-1.5 px-2.5 py-2.5">
                       <span className="w-full truncate text-[12.5px] font-semibold">{c.name}</span>
                       {/* DESIGN-DEVIATION: §03's card draws "♥ 512 ◔ 4.1k". A

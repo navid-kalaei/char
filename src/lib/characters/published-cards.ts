@@ -15,6 +15,8 @@ import { db, publishedCharacter } from "@/db/index";
 import { getCard } from "@/lib/characters/character-store";
 import { parseStoredCard } from "@/lib/characters/characters";
 import { characterUrl } from "@/lib/community/urls";
+import { effectivePrice, type PriceView } from "@/lib/community/character-pricing";
+import { nowMs } from "@/lib/now";
 
 /** A live publication as a list row renders it: the catalog columns plus the
  *  display name resolved from its current card. */
@@ -26,6 +28,10 @@ export interface PublishedCharacterCard {
   sourceUserId: string;
   chatStartedCount: number;
   publishedAt: number;
+  /** What it costs right now; null = free. Viewer-independent on purpose: on
+   *  a list it is a fact about the character ("this one is paid"), shown to
+   *  everyone — the doors and the character page decide who has to pay. */
+  price: PriceView | null;
 }
 
 /** The columns every list query selects — one shape in, one card out. */
@@ -35,6 +41,9 @@ export interface PublishedCardRow {
   sourceUserId: string;
   chatStartedCount: number;
   publishedAt: number;
+  priceMicro: number | null;
+  salePriceMicro: number | null;
+  saleEndsAt: number | null;
 }
 
 /** Resolve catalog rows to display cards, dropping any whose card is missing or
@@ -42,11 +51,19 @@ export interface PublishedCardRow {
 export async function toPublishedCards(
   rows: PublishedCardRow[],
 ): Promise<PublishedCharacterCard[]> {
+  const now = nowMs();
   const cards = await Promise.all(
-    rows.map(async (r) => {
+    rows.map(async ({ priceMicro, salePriceMicro, saleEndsAt, ...r }) => {
       const record = await getCard(r.cardId);
       const name = record ? parseStoredCard(record.card)?.name : null;
-      return name ? { ...r, name, url: characterUrl(r.publicId, name) } : null;
+      return name
+        ? {
+            ...r,
+            name,
+            url: characterUrl(r.publicId, name),
+            price: effectivePrice({ priceMicro, salePriceMicro, saleEndsAt }, now),
+          }
+        : null;
     }),
   );
   return cards.filter((c): c is PublishedCharacterCard => c !== null);
@@ -60,6 +77,9 @@ export const publishedCardColumns = {
   sourceUserId: publishedCharacter.sourceUserId,
   chatStartedCount: publishedCharacter.chatStartedCount,
   publishedAt: publishedCharacter.publishedAt,
+  priceMicro: publishedCharacter.priceMicro,
+  salePriceMicro: publishedCharacter.salePriceMicro,
+  saleEndsAt: publishedCharacter.saleEndsAt,
 };
 
 /** One creator's LIVE published characters, newest first — the profile's

@@ -93,6 +93,7 @@ function community(n: number, tags: (i: number) => string[] = () => []): StudioC
     name: `Comm ${i}`,
     avatarPath: "/c",
     creatorHandle: null,
+    price: null,
     popularity: 0,
     chatStarted: 0,
     tags: tags(i),
