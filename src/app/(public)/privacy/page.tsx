@@ -99,6 +99,40 @@ export default function PrivacyPage() {
             </p>
           </section>
 
+          <section id="make-private" className="scroll-mt-20">
+            <h2 className="text-lg font-semibold text-foreground">Making an existing chat private</h2>
+            <p className="mt-2">
+              A chat that started as a normal chat was readable on our servers until you made it
+              private. Making it private stores an encrypted copy and then deletes the readable
+              original, along with the memory we built from it. Some earlier traces of it remain:
+            </p>
+            <ul className="mt-2 list-disc space-y-1 pl-5">
+              <li>diagnostic records of earlier replies, for up to 30 days;</li>
+              <li>backups made before that day, until they are rotated;</li>
+              <li>
+                if you had published the chat, the published copy is taken down but a hidden copy of
+                what was published is kept, as with any removed publication;
+              </li>
+              <li>
+                images made in the chat and the prompts used to make them, unless you choose to delete
+                them too. Image requests that were blocked are kept as a moderation record.
+              </li>
+            </ul>
+          </section>
+
+          <section id="pass" className="scroll-mt-20">
+            <h2 className="text-lg font-semibold text-foreground">When your Private pass ends</h2>
+            <p className="mt-2">
+              Nothing is deleted and nothing is decrypted. Your private chats stay encrypted and you
+              can still read them, copy one to a normal chat, publish a copy or delete them. You
+              can’t continue them or start new ones until you renew.
+            </p>
+            <p className="mt-2">
+              Deleting a private chat removes it from your account. Its encrypted contents, which we
+              cannot read, are not erased from our database at that moment.
+            </p>
+          </section>
+
           <section id="own-key" className="scroll-mt-20">
             <h2 className="text-lg font-semibold text-foreground">If you use your own provider key</h2>
             <p className="mt-2">
