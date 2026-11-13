@@ -226,6 +226,59 @@ noise; fix the code, don't disable the rule (a genuine exception uses a scoped
     `globals.css` are plain `rem` ceilings — a `vw` term there trims a phone
     page on top of the gutter. *(guard: `page.test.ts`.)*
 
+20. **Every JS reader/writer/forwarder of chat text branches on `isPrivateChat`**
+    (`lib/chat/private-chat.ts`) — traces, summaries, embeddings, extraction, previews,
+    search, export, admin views, publishing, image prompts, logs, emails. Code that holds only
+    a chat id uses `memory/private-guard.ts`; SQL masks read the column in the two list
+    queries (`chat-list-page.ts`, `admin-chat-list.ts`) and nowhere new. A sink that forgets
+    writes a private chat's text somewhere readable, and `tsc` cannot see it. A new
+    sink also gets a canary in `npm run test:private-chat-leak` and a row in the sink table of
+    `docs/architecture/private-chats.md` §5.
+
+21. **The server never receives, derives or holds a passphrase, recovery key or key, never
+    imports the client crypto, never decrypts `enc:v2:`.** A private chat's text columns
+    (message, swipe, title, note) hold an envelope or nothing — refused by the route (400
+    `plaintext_refused`) AND by the store (`PlaintextRefused`), because a route-only check is
+    skipped by the next caller. Wire schemas name no secret (the wrapped forms and proofs are
+    fine). *(guard: `npm run test:private-crypto-guard`, in `test:guards`.)*
+
+22. **A private turn composes from the request and persists nothing; its failures leak no
+    text.** Traces are redacted in ONE place (`traceGeneration`, whose `private` arg is
+    required); chat-path error logs go through `errForLog`; provider error bodies are
+    never logged or reported for a private turn (Sentry attached POST bodies and pg row
+    values to events until 2026-11-12 — now scrubbed at the source for everyone). A managed
+    private turn is pinned per request to strict zero-retention hosts
+    (`inference/private-inference.ts`: `only`, not just `zdr: true`) and **fails closed** when
+    the roster is unknown or empty; `servedHost` is the truth, so a new model/host/key is
+    checked on a real private turn per environment (`docs/architecture/private-chats.md` §6).
+
+23. **`hardDeleteChat` is a destructive door:** `assertNotHeld` first (and again INSIDE its
+    transaction), listed in `DOORS` (`legal-hold.test.ts`), used for every full chat delete
+    (Make private) — never a raw `DELETE FROM chat`, which misses
+    `vector_memory`/`chat_archive`/`chat_deleted`. The unpublish tombstone, prompt blanking and
+    delete are ONE transaction, and a Make-private finalize deletes only if the chat's
+    `version` still equals the `originalVersion` the browser copied (`ChatChangedError` → 409
+    `copy_mismatch`, nothing written): the original is the user's only copy until that
+    commits, so a read-then-delete across requests would destroy a message added in between.
+    `nativeInsert` (`memory/vector-store.ts`) is the ONE `vector_memory` insert and is guarded
+    on the chat existing and not being private (row-locked `EXISTS`); `vector_memory` has no
+    FK, so an unguarded embed racing a delete re-creates the deleted chat's text forever.
+    *(guards: `chats.hard-delete.test.ts`, `npm run test:make-private`.)*
+
+24. **The Privacy pass has ONE entitlement predicate and ONE money path.**
+    `privateChatsEntitled` (`privacy/entitlement.ts`) answers every gate; a Premium tier joins
+    there, never as a second check at a call site. It is bought only through
+    `withPaidOnlyDebit` (paid balance — never promo/welcome credit; the debit and the row it
+    buys commit together). "Paid" counts every promo grant with money left, expired or not.
+    Price, period, grace and retry live in `privacy/pass-config.ts` (drift test fails on a bare
+    literal). A lapsed pass is enforced in the routes and store, never only in the UI. A
+    deleted or banned account is never renewed (`auto_renew` off + the sweep's guard). *(guards: `pass-config.test.ts`, `npm run test:privacy-pass`.)*
+
+25. **Emails about private chats or the pass carry no chat text, title or character name** —
+    the template's parameters make it impossible (`email/templates.ts` `privacyPassEmail`);
+    a new one takes only what a receipt needs. The low-balance email omits the character on a
+    private turn.
+
 Full rationale + the enforcement/prevention analysis:
 `docs/archive/code-quality/code-fragility-audit.md`.
 
@@ -342,6 +395,15 @@ ignores these rules opens a hole**. Full detail + rationale:
     `CHAR_ALLOW_PRIVATE_BYOK=1`, which `check:env` refuses in staging/prod.
     Open follow-up (DNS-rebinding TOCTOU, resolve-then-pin):
     `docs/roadmap/engineering/ssrf-request-filtering-agent-migration.md`.
+
+12. **Private (zero-access) chats and the Privacy pass:** `docs/architecture/private-chats.md`
+    is the contract (promise and its limits, sink table, "when you add…" checklist) and
+    `docs/features/privacy-pass.md` the pass. Do not claim more than the promise: plaintext
+    exists in server memory and at the model host during a reply, metadata is visible, BYOK
+    turns have no zero-retention guarantee. Disabling 2FA is refused while an account holds a
+    pass or a private chat (`twoFactorLockedByPrivate`; `twoFactorRequired()` itself is
+    unchanged). After touching any of it run `npm run test:private-crypto-guard`,
+    `test:private-chat-leak`, `test:privacy-pass`, `test:make-private`.
 
 > ### ⚠️ The route-group gating trap (caused a real access-control bug)
 > **Gates are bound to LAYOUTS / route groups, not to "being authenticated" — a
@@ -524,6 +586,12 @@ without touching its own import lines.
   ever run on the self-hosted runner. Keep §0 + `.env.production.example` accurate when a feature adds env vars,
   build args, services, or steps. Every `NEXT_PUBLIC_*` must be wired Dockerfile
   ARG + compose build arg or it's silently empty in prod; run `npm run check:env`.
+- **Private chats are gated by `CHAR_PRIVATE_CHATS`** (ships OFF; unset = no new private
+  chats/purchases and existing private chats go read-only) and the pass sweep cadence is
+  `CHAR_PRIVACY_PASS_INTERVAL_MS` (compose default hourly; `0` = nothing renews and no mail
+  is sent, but passes still go to grace and lapse — state is derived from the clock;
+  `check:env` warns). Post-deploy, read `servedHost` on a real private turn's ledger row in
+  each environment (`docs/operations/deployment.md`).
 - **Payment methods are switched by `CHAR_PAYMENT_RAILS`** (mandatory in every
   deploy env file; `check:env` + compose `:?`). Keys alone no longer activate a
   rail — active = listed AND keyed (`activeProviderIds()`). The switch gates only
@@ -583,6 +651,12 @@ Container runtime is **Colima** (`colima start`; 8 GB RAM floor). The unrelated
 route is auth-guarded or allowlisted), `npm run test:e2e:smoke` (storage
 round-trip), `npm run test:billing`, and the many `test:*` scripts in
 `package.json`. Verify type safety with **`npm run typecheck`** and `npm run lint`.
+
+**Private chats / Privacy pass suites** (booted, own server + DB; never in parallel):
+`npm run test:private-chat-leak` (canary absent from every column, dump, log, trace;
+recoverable only with the key), `test:privacy-pass` (purchase/renewal/grace/lapse/clawback and
+the lapse gate over HTTP), `test:make-private` (copy → verify → hard-delete, copy-out, publish a
+copy). Static: `test:private-crypto-guard` (in `test:guards`).
 
 **UI changes also need `npm run test:visual`** — the visual-regression gate
 (screenshots every page/state at five viewports in four auth states against
