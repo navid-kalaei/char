@@ -20,6 +20,7 @@ import { isPrivateChat, type PrivateChatSeed } from "@/lib/chat/private-chat";
 import { getCharacterById, getCharacterSnapshot } from "@/lib/characters/characters";
 import { recordEvent } from "@/lib/analytics/analytics-events";
 import { resolveLineageRef } from "@/lib/characters/character-store";
+import { privatePassLapsedResponse } from "@/lib/privacy/entitlement";
 import { assertNever } from "@/lib/utils";
 
 export const runtime = "nodejs";
@@ -71,6 +72,9 @@ const PostBodySchema = z.object({
   /** REQUIRED with `private: true`: the new chat's data key, wrapped by the
    *  user's master key in the browser. Stored once, never updatable. */
   wrappedDek: WrappedKeySchema.optional(),
+  /** Always create a new chat — never reuse the empty draft ("Make private"'s
+   *  copy). Only honoured with action: "new". */
+  fresh: z.boolean().optional(),
 }).refine((b) => b.private !== true || b.wrappedDek !== undefined, {
   path: ["wrappedDek"],
   message: "A private chat needs its wrapped key.",
@@ -109,6 +113,7 @@ export const POST = withUser(async (req, { params }: Ctx, userId) => {
       const chat = await startNewChat(userId, lineageId, pinned.cardId, {
         private: wantPrivate,
         wrappedDek: body.wrappedDek,
+        fresh: body.fresh === true,
         seedFirstMessage: pinned.firstMessage ?? null,
         seedGreetings: pinned.alternateGreetings ?? [],
         // One-time seed of the card's built-in canon into the memory store so the
@@ -195,6 +200,9 @@ function privateRefusedResponse(err: PrivateChatRefused): Response {
         { error: "You've reached the limit on private chats. Delete one to start another.", code: "private_chat_limit" },
         { status: 409 },
       );
+    case "lapsed":
+      // §11.2: no Privacy Pass (or it lapsed) — creating is refused, reading never.
+      return privatePassLapsedResponse();
     default:
       return assertNever(err.reason);
   }

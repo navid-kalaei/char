@@ -31,6 +31,11 @@ import {
   isPrivateChat,
 } from "@/lib/chat/private-chat";
 import { purgeChat } from "@/lib/memory/vector-memory";
+import {
+  privateChatsEntitled,
+  privatePassLapsedResponse,
+  privateTurnRecentlyStarted,
+} from "@/lib/privacy/entitlement";
 import { rollbackEntities } from "@/lib/memory/chat-memory-entities";
 
 export const runtime = "nodejs";
@@ -99,6 +104,20 @@ export const PATCH = withUser(async (
   // text). Checked up front over the WHOLE body, so a combined body can't slip
   // plaintext past a branch ordering; the store re-checks (PlaintextRefused).
   if (isPrivateChat(resolved) && !chatPatchIsCiphertext(body)) return plaintextRefused();
+  // A lapsed Privacy Pass makes a private chat read-only (§11.2): every write
+  // that changes its text or rewinds it is refused. Still allowed: archive,
+  // selectSwipe, setHidden, replyTokens (no text) — and GET / DELETE. Except
+  // the store of a turn that began before the lapse: a private swipe reply is
+  // stored as `addSwipe`, a continue as `editIndex` (private-turn.ts), both
+  // after the stream ends — the same in-flight window as the append route.
+  if (
+    isPrivateChat(resolved) &&
+    patchWritesText(body) &&
+    !(await privateChatsEntitled(userId)) &&
+    !(patchIsReplyStore(body) && (await privateTurnRecentlyStarted(userId, chatId)))
+  ) {
+    return privatePassLapsedResponse();
+  }
   try {
     if (typeof body.archived === "boolean") {
       if (body.archived) {
@@ -212,6 +231,35 @@ export const PATCH = withUser(async (
     );
   }
 });
+
+/** The PATCH fields a lapsed pass refuses on a private chat. Checked over the
+ *  WHOLE body (not the branch that would run), so a combined body can't slip a
+ *  text write past the branch order. */
+function patchWritesText(body: z.infer<typeof PatchBodySchema>): boolean {
+  return (
+    body.clear === true ||
+    body.truncateFrom !== undefined ||
+    body.editIndex !== undefined ||
+    body.addSwipe !== undefined ||
+    body.setSwipes !== undefined ||
+    body.title !== undefined ||
+    body.authorsNote !== undefined
+  );
+}
+
+/** Only the two shapes a finished turn stores its reply as (swipe → `addSwipe`,
+ *  continue → `editIndex`) get the in-flight window — never a rewind, a clear,
+ *  a title or a note. */
+function patchIsReplyStore(body: z.infer<typeof PatchBodySchema>): boolean {
+  return (
+    (body.addSwipe !== undefined || body.editIndex !== undefined) &&
+    body.clear !== true &&
+    body.truncateFrom === undefined &&
+    body.setSwipes === undefined &&
+    body.title === undefined &&
+    body.authorsNote === undefined
+  );
+}
 
 function plaintextRefused(): Response {
   return NextResponse.json(

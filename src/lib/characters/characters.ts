@@ -750,11 +750,13 @@ export async function deleteCharacterCard(
   { deleteChats = true }: { deleteChats?: boolean } = {}
 ): Promise<void> {
   if (deleteChats) {
-    // Chats first, then the lineage. The FK would cascade them anyway, but doing
-    // it explicitly keeps the memory/vector/registry cleanup inside
-    // deleteChatsForCharacter on the path — a cascade only reaches rows Postgres
-    // knows are children.
-    await deleteChatsForCharacter(userId, lineageId).catch(() => {});
+    // Chats first, then the lineage. The FK would cascade the chat rows anyway,
+    // but not their `vector_memory` (no FK — raw message text) or registry
+    // rows: deleteChatsForCharacter tears each chat down through the same
+    // per-chat door as hardDeleteChat. NOT swallowed: a failure here used to
+    // fall through to deleteLineage, whose cascade then dropped the chats and
+    // stranded their vectors for good.
+    await deleteChatsForCharacter(userId, lineageId);
     await cstore.deleteLineage(userId, lineageId);
   } else {
     await cstore.tombstoneLineage(userId, lineageId, nowMs());
