@@ -8,7 +8,9 @@
 //
 // Gate order in publishChat (cheap → expensive; everything that can refuse
 // without an LLM call runs BEFORE anything permanent or paid):
-//   1. ownership       — chat scoped by userId (foreign/absent = same miss)
+//   1. ownership       — chat scoped by userId (foreign/absent = same miss);
+//                        a PRIVATE chat must bring its decrypted `transcript`
+//                        (and only a private one may)
 //   2. one-publication — the (publisher, source) unique pair; a removed
 //                        publication never resurrects
 //   3. speaker         — the persona is OPTIONAL (2026-09-18): a live-published
@@ -25,7 +27,7 @@
 //                        (refuse blocks, any flag is stored as the queue trail)
 //   7. insert          — public id mint + parent/message rows in one tx
 
-import { isPrivateChat, PRIVATE_CHAT_CODE } from "@/lib/chat/private-chat";
+import { isPrivateChat, type PublishTranscript } from "@/lib/chat/private-chat";
 import { and, asc, desc, eq, gte, ilike, isNull, or, sql, type AnyColumn } from "drizzle-orm";
 import {
   db,
@@ -163,6 +165,13 @@ export interface PublishChatInput {
    * this is the user's door, never the admin waiver.
    */
   publishCharacter?: { allowImageGeneration: boolean };
+  /**
+   * The visible transcript, decrypted by the browser — REQUIRED for a PRIVATE
+   * source (the server cannot read its rows) and refused for a normal one
+   * (whose rows are the truth). §11.3: what publishes is a plaintext COPY; the
+   * private original stays private. Every other gate runs unchanged.
+   */
+  transcript?: PublishTranscript;
 }
 
 export type PublishChatResult =
@@ -171,7 +180,8 @@ export type PublishChatResult =
       ok: false;
       code:
         | "not_found"
-        | typeof PRIVATE_CHAT_CODE
+        | "transcript_required"
+        | "transcript_refused"
         | "empty_chat"
         | "already_published"
         | "removed"
@@ -235,11 +245,14 @@ export async function publishChat(
     .limit(1);
   const chat = chatRows[0];
   if (!chat) return { ok: false, code: "not_found", message: "Chat not found." };
-  // A private chat is never published, whatever the caller (before the freeze and
-  // the screen: neither may ever read its text). Publishing a decrypted COPY is
-  // a later slice (private-encrypted-chats.md).
-  if (isPrivateChat(chat)) {
-    return { ok: false, code: PRIVATE_CHAT_CODE, message: "A private chat can't be published." };
+  // A private chat's rows are ciphertext: it publishes only the plaintext copy
+  // the browser decrypted (§11.3), and a normal chat never takes one — its rows
+  // are the truth, and a supplied transcript would let a caller publish text
+  // the chat never held.
+  if (isPrivateChat(chat) !== (input.transcript !== undefined)) {
+    return isPrivateChat(chat)
+      ? { ok: false, code: "transcript_required", message: "Unlock this private chat to publish a copy of it." }
+      : { ok: false, code: "transcript_refused", message: "A transcript can only be sent for a private chat." };
   }
 
   // 2. One publication per chat, forever.
@@ -273,11 +286,15 @@ export async function publishChat(
   // report target id that must be stable and meaningless. {{char}}/{{user}}
   // macros render here because readers have no live template context (the live
   // room renders them the same way, chat-room.tsx).
-  const sourceMessages = await db
-    .select({ role: chatMessage.role, content: chatMessage.content })
-    .from(chatMessage)
-    .where(and(eq(chatMessage.chatId, chatId), eq(chatMessage.hidden, false)))
-    .orderBy(asc(chatMessage.seq));
+  // A private source freezes the browser's decrypted copy instead (never a
+  // row read — the rows are ciphertext).
+  const sourceMessages =
+    input.transcript ??
+    (await db
+      .select({ role: chatMessage.role, content: chatMessage.content })
+      .from(chatMessage)
+      .where(and(eq(chatMessage.chatId, chatId), eq(chatMessage.hidden, false)))
+      .orderBy(asc(chatMessage.seq)));
   const frozen = sourceMessages.map((m, i) => ({
     seq: i + 1,
     // The chats layer only ever writes StoredRole values; narrow, don't cast wide.
@@ -585,8 +602,13 @@ export async function tombstoneOwnPublishedChat(userId: string, publicId: string
 /** Deleting the private chat tombstones its publication too (same posture as
  *  deletePersona → tombstoneOwnPersona: a publication whose only management
  *  surface is gone must not stay live and unmanageable). */
-export async function tombstonePublishedChatBySource(userId: string, chatId: string): Promise<void> {
-  await db
+export async function tombstonePublishedChatBySource(
+  userId: string,
+  chatId: string,
+  /** The caller's transaction, so the unpublish commits only with its delete. */
+  exec: Pick<typeof db, "update"> = db,
+): Promise<void> {
+  await exec
     .update(publishedChat)
     .set({ removedAt: nowMs(), removedKind: "author" satisfies RemovalKind })
     .where(
