@@ -764,6 +764,13 @@
       "when": 1794540411920,
       "tag": "0108_private_chat_encryption",
       "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "7",
+      "when": 1794549956653,
+      "tag": "0109_privacy_pass",
+      "breakpoints": true
     }
   ]
 }
