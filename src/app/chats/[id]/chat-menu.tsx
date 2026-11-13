@@ -24,7 +24,8 @@ import { apiBlob, apiSend, ApiError } from "@/lib/api-client";
 import { chatExportApi, chatSessionApi } from "@/lib/api-urls";
 import { replyLengthLabel } from "@/lib/prompts/composer";
 import { ReplyLengthPicker } from "@/components/reply-length-picker";
-import { PRIVATE_SOON_REASON } from "./private-chat-ui";
+import { MakePrivateDialog } from "./make-private-dialog";
+import { CopyToNormalDialog } from "./copy-to-normal-dialog";
 
 /** Reply length as the menu sees it: this chat's override (null = inherit) and
  *  the user's default (settings.connection.maxTokens). Both in VISIBLE tokens;
@@ -77,10 +78,19 @@ export function ChatMenu({
   privateChat = false,
   onRename,
   onDownload,
+  privateChatsEnabled = false,
+  privateReady = true,
+  onRenewPass,
 }: {
+  /** Server-read launch switch: false hides "Make private…". */
+  privateChatsEnabled?: boolean;
+  /** A private chat's keys are open and its messages decrypted — Publish (which
+   *  builds its transcript from them) is unavailable until then. */
+  privateReady?: boolean;
+  /** Opens the room's purchase/renew dialog (Make private, pass lapsed). */
+  onRenewPass?: () => void;
   /** A private chat (isPrivateChat): no Context… (there is no token probe),
-   *  and Publish is disabled with a one-line reason (publishing a private chat
-   *  ships later). Rename and Download run in the browser instead — see below. */
+   *  and Publish is a COPY built from the decrypted room. Rename and Download run in the browser instead — see below. */
   privateChat?: boolean;
   /** Private chats: seal and store the title in the browser (the server would
    *  refuse plaintext). Absent = the plain PATCH. */
@@ -126,7 +136,7 @@ export function ChatMenu({
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [dialog, setDialog] = useState<"rename" | "length" | "delete" | null>(null);
+  const [dialog, setDialog] = useState<"rename" | "length" | "delete" | "makePrivate" | "copyOut" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [titleDraft, setTitleDraft] = useState(currentTitle);
@@ -139,7 +149,7 @@ export function ChatMenu({
   const afterClose = useAfterMenuClose();
   const queue = afterClose.queue;
 
-  function openDialog(which: "rename" | "length" | "delete") {
+  function openDialog(which: "rename" | "length" | "delete" | "makePrivate" | "copyOut") {
     setError(null);
     if (which === "rename") setTitleDraft(currentTitle);
     setDialog(which);
@@ -303,6 +313,15 @@ export function ChatMenu({
                 {privateChat ? "SillyTavern-compatible · decrypted on this device" : "SillyTavern-compatible"}
               </span>
             </DropdownMenuItem>
+            {privateChat ? (
+              <DropdownMenuItem onClick={() => queue(() => openDialog("copyOut"))}>
+                Copy to a normal chat…
+              </DropdownMenuItem>
+            ) : privateChatsEnabled ? (
+              <DropdownMenuItem onClick={() => queue(() => openDialog("makePrivate"))}>
+                Make private…
+              </DropdownMenuItem>
+            ) : null}
             <DropdownMenuItem variant="destructive" onClick={() => queue(() => openDialog("delete"))}>
               Delete chat…
             </DropdownMenuItem>
@@ -333,14 +352,17 @@ export function ChatMenu({
             {published === null ? (
               <DropdownMenuItem
                 className="block"
-                disabled={privateChat || publishBlocked !== null}
+                disabled={publishBlocked !== null || (privateChat && !privateReady)}
                 onClick={() => queue(onOpenPublish)}
               >
                 ↗ Publish chat…
                 <span className={hint}>
-                  {privateChat
-                    ? PRIVATE_SOON_REASON
-                    : (publishBlocked ?? "Share it as a public, read-only story")}
+                  {publishBlocked ??
+                    (privateChat
+                      ? privateReady
+                        ? "Share a public copy · your chat stays private"
+                        : "Unlock to publish a copy"
+                      : "Share it as a public, read-only story")}
                 </span>
               </DropdownMenuItem>
             ) : !published.removed ? (
@@ -436,6 +458,20 @@ export function ChatMenu({
           </p>
         ) : null}
       </Modal>
+
+      <MakePrivateDialog
+        open={dialog === "makePrivate"}
+        chatRef={chatRef}
+        characterRef={characterRef}
+        onClose={() => setDialog(null)}
+        onRenew={onRenewPass}
+      />
+      <CopyToNormalDialog
+        open={dialog === "copyOut"}
+        chatRef={chatRef}
+        characterRef={characterRef}
+        onClose={() => setDialog(null)}
+      />
 
       <ConfirmDialog
         open={dialog === "delete"}

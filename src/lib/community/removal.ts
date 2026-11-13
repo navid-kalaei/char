@@ -38,6 +38,7 @@ import {
   contentReport,
   db,
   moderationAction,
+  privacyPass,
   publishedCharacter,
   publishedChat,
   publishedImage,
@@ -640,6 +641,9 @@ export async function banUser(input: {
   // them into the hold before the sign-out deletes them.
   await preserveSessionsIfHeld(input.userId, `ban:${input.adminUserId}`);
   await db.delete(session).where(eq(session.userId, input.userId));
+  // A banned account is never auto-charged for a Privacy Pass (the sweep's
+  // banned guard is the second belt; an unban leaves renewal for the user).
+  await db.update(privacyPass).set({ autoRenew: false, updatedAt: nowMs() }).where(eq(privacyPass.userId, input.userId));
 
   const cascade = await tombstoneAllUserContent(input.userId);
   // A ban answers every open report on the account's content — including its

@@ -164,6 +164,11 @@ export interface PromptPlatform {
    *  Returns whether the pass ERASED EVERYTHING (see `TraceDeleteResult`) so the
    *  caller can keep re-driving until it did; never throws. */
   deleteTraces(userId: string): Promise<TraceDeleteResult>;
+  /** Best-effort erase of ONE flow's derived traces (a hard-deleted chat's
+   *  `chat:<id>` session), scoped to its user too. Never throws. Optional so
+   *  ad-hoc test fakes stay valid. What it misses ages out with the retention
+   *  prune (RAW_BODY_RETENTION_DAYS). */
+  deleteSessionTraces?(userId: string, sessionId: string): Promise<TraceDeleteResult>;
   /** Best-effort retention prune (R15c) — erase derived traces OLDER than `cutoffIso`.
    *  Same window as the Postgres raw-body scrub (RAW_BODY_RETENTION_DAYS), driven from
    *  our loop because Langfuse OSS TTL is Enterprise-gated. Best-effort like
@@ -270,6 +275,13 @@ export class FakePlatform implements PromptPlatform {
     // this pass had to remove (0 on an already-clean user → verified erasure).
     const found = this.traces.filter((t) => t.userId === userId).length;
     this.traces = this.traces.filter((t) => t.userId !== userId);
+    return { complete: true, found };
+  }
+
+  async deleteSessionTraces(userId: string, sessionId: string): Promise<TraceDeleteResult> {
+    const hit = (t: TaskRunTrace) => t.userId === userId && t.sessionId === sessionId;
+    const found = this.traces.filter(hit).length;
+    this.traces = this.traces.filter((t) => !hit(t));
     return { complete: true, found };
   }
 
@@ -568,6 +580,15 @@ export class LangfusePlatform implements PromptPlatform {
     return this.deleteByFilter(`userId=${encodeURIComponent(userId)}`, "prompt.langfuse.deleteTraces", {
       userId,
     });
+  }
+
+  async deleteSessionTraces(userId: string, sessionId: string): Promise<TraceDeleteResult> {
+    if (!this.configured) return { complete: true, found: 0 };
+    return this.deleteByFilter(
+      `userId=${encodeURIComponent(userId)}&sessionId=${encodeURIComponent(sessionId)}`,
+      "prompt.langfuse.deleteSessionTraces",
+      { userId, sessionId },
+    );
   }
 
   async pruneTracesOlderThan(cutoffIso: string): Promise<void> {

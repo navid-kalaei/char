@@ -121,7 +121,10 @@ export type RateBucket =
   // Each success sends a security email, and PATCH checks a proof of knowledge.
   // The proof is 256 bits, so this is NOT a guessing defence — it bounds email
   // spam and noise. Fail-open: no platform cost behind it.
-  | "privacy_crypto";
+  | "privacy_crypto"
+  // Private chats: "Copy into a normal chat" (`/api/chats/[id]/copy-to-normal`).
+  // Each writes a whole transcript as new rows — a write brake. Fail-open.
+  | "private_copy_out";
 
 export type RateScope = "minute" | "day";
 

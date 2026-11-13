@@ -800,3 +800,129 @@ export function privateChatPassphraseChangedEmail(to: string, who?: Greetable): 
 
   return { to, subject, html, text };
 }
+
+// ── Privacy Pass (private-encrypted-chats.md §11.4) ─────────────────────────
+// Event + money + dates ONLY: no chat text, no character name, no title, no
+// count of chats. Receipts/ending notices always send; reminders are switchable.
+
+export type PassEmailKind =
+  | "activated"
+  | "renewed"
+  | "renewal_warning"
+  | "grace_started"
+  | "grace_ending"
+  | "lapsed"
+  | "cancelled"
+  | "ended_clawback";
+
+export type PassEmailData = {
+  priceUsd?: number;
+  /** Date the period (or grace) ends, already formatted. */
+  date?: string;
+  days?: number;
+  billingUrl: string;
+};
+
+export function privacyPassEmail(
+  kind: PassEmailKind,
+  to: string,
+  d: PassEmailData,
+  who?: Greetable
+): EmailMessage {
+  const price = d.priceUsd != null ? usd(d.priceUsd) : "";
+  const date = d.date ?? "";
+  const n = d.days ?? 0;
+  const dayWord = `${n} day${n === 1 ? "" : "s"}`;
+  const copy: Record<PassEmailKind, { subject: string; eyebrow: string; color: string; head: string; body: string[]; cta?: string }> = {
+    activated: {
+      subject: "Your Char Privacy Pass is active",
+      eyebrow: "Receipt",
+      color: SUCCESS,
+      head: "Privacy Pass active",
+      body: [
+        `We took ${price} from your paid balance. Your pass runs until ${date}.`,
+        "You agreed to the Privacy Pass terms when you bought it; this email is your record of that.",
+      ],
+    },
+    renewed: {
+      subject: "Your Char Privacy Pass renewed",
+      eyebrow: "Receipt",
+      color: SUCCESS,
+      head: "Privacy Pass renewed",
+      body: [`We took ${price} from your paid balance. Your pass now runs until ${date}.`],
+    },
+    renewal_warning: {
+      subject: "Your balance won't cover your Privacy Pass renewal",
+      eyebrow: "Heads up",
+      color: WARNING,
+      head: "Renewal coming up",
+      body: [
+        `Your Privacy Pass renews on ${date} for ${price}, and your paid balance won't cover it.`,
+        "Add funds to keep creating and continuing private chats.",
+      ],
+      cta: "Add funds",
+    },
+    grace_started: {
+      subject: "Your Privacy Pass renewal didn't go through",
+      eyebrow: "Action needed",
+      color: WARNING,
+      head: "Renewal didn't go through",
+      body: [
+        `Your paid balance didn't cover the ${price} renewal. You have ${dayWord} of grace (until ${date}); everything keeps working meanwhile.`,
+        "Add funds and it renews at once.",
+      ],
+      cta: "Add funds",
+    },
+    grace_ending: {
+      subject: "Your Privacy Pass grace ends tomorrow",
+      eyebrow: "Action needed",
+      color: WARNING,
+      head: "Grace ends tomorrow",
+      body: [
+        `Your grace period ends on ${date}. Add funds before then to keep creating and continuing private chats.`,
+      ],
+      cta: "Add funds",
+    },
+    lapsed: {
+      subject: "Your Privacy Pass has ended",
+      eyebrow: "Notice",
+      color: MUTED,
+      head: "Privacy Pass ended",
+      body: [
+        "Your private chats are now read-only. Nothing was deleted, and you can still open and export them.",
+        "Renew any time to create and continue private chats again.",
+      ],
+      cta: "Renew",
+    },
+    cancelled: {
+      subject: "Your Privacy Pass won't renew",
+      eyebrow: "Notice",
+      color: MUTED,
+      head: "Auto-renew is off",
+      body: [`Your pass keeps working until ${date}, then private chats become read-only. We won't charge you again.`],
+    },
+    ended_clawback: {
+      subject: "Your Privacy Pass ended after a payment was reversed",
+      eyebrow: "Notice",
+      color: DANGER,
+      head: "Privacy Pass ended",
+      body: [
+        "A payment on your account was refunded or disputed, which took back the paid balance behind your pass, so it ended immediately.",
+        "Your private chats are read-only, not deleted. Add funds to renew.",
+      ],
+      cta: "Billing",
+    },
+  };
+  const c = copy[kind];
+  const name = greetingName(who);
+  const text =
+    [...(name ? [`${name},`, ""] : []), ...c.body.flatMap((l) => [l, ""]), ...(c.cta ? [d.billingUrl] : [])].join("\n") +
+    textFooter();
+  const html = frame(
+    c.body[0] ?? c.head,
+    c.eyebrow,
+    c.color,
+    h1(c.head) + c.body.map((l, i) => p(esc(l), !c.cta && i === c.body.length - 1)).join("") + (c.cta ? button(d.billingUrl, c.cta) : "")
+  );
+  return { to, subject: c.subject, html, text };
+}

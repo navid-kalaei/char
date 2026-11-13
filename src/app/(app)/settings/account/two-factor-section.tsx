@@ -1,7 +1,10 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useSession } from "@/lib/auth/client";
+import { safeNextPath } from "@/lib/auth/safe-redirect";
 import { EnrollCard, EnrolledCard } from "./two-factor-cards";
 
 /**
@@ -34,13 +37,26 @@ export function TwoFactorSection({
   // is cleared on disable so we drop back to the enroll card.
   const [justEnrolledCodes, setJustEnrolledCodes] = React.useState<string[] | null>(null);
 
+  // `?next=` (e.g. from buying Private): offered AFTER enrolment as a link, not
+  // an auto-redirect — the backup codes above must be saved first.
+  const next = safeNextPath(useSearchParams().get("next") ?? undefined);
+
   if (enabled || justEnrolledCodes !== null) {
     return (
-      <EnrolledCard
-        hasPassword={hasPassword}
-        freshCodes={justEnrolledCodes ?? undefined}
-        onDisabled={() => setJustEnrolledCodes(null)}
-      />
+      <>
+        {justEnrolledCodes !== null && next !== "/" ? (
+          <p className="mb-3 text-sm">
+            <Link href={next} className="font-medium text-primary underline-offset-2 hover:underline">
+              Continue where you were
+            </Link>
+          </p>
+        ) : null}
+        <EnrolledCard
+          hasPassword={hasPassword}
+          freshCodes={justEnrolledCodes ?? undefined}
+          onDisabled={() => setJustEnrolledCodes(null)}
+        />
+      </>
     );
   }
 

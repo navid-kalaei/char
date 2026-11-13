@@ -27,6 +27,7 @@ export const SPEND_CATEGORIES = [
   "studio_chat",
   "studio_images",
   "character",
+  "privacy_pass",
 ] as const;
 export type SpendCategory = (typeof SPEND_CATEGORIES)[number];
 
@@ -36,6 +37,7 @@ export const SPEND_CATEGORY_LABEL: Record<SpendCategory, string> = {
   studio_chat: "Studio · conversation",
   studio_images: "Studio · images",
   character: "Character creation",
+  privacy_pass: "Private chats",
 };
 
 /** Category for every registry task, exhaustive over the union: adding a task
@@ -77,6 +79,8 @@ export const TASK_CATEGORY: Record<LlmTask, SpendCategory> = {
 const KIND_CATEGORY: Record<string, SpendCategory> = {
   creator_suggestion: "character",
   creator_build: "character",
+  // The Privacy Pass debit (lib/privacy/pass.ts): meta.kind = source = "privacy_pass".
+  privacy_pass: "privacy_pass",
 };
 
 const MEMORY_SOURCES = ["summary", "extraction"] as const;

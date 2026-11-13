@@ -9,7 +9,8 @@
 //   5. deleteUserImage                         → assertNotHeld() + activeHoldForHash()
 //   6. deleteLineage                           → assertNotHeld()
 //   7. deletePersona                           → assertNotHeld()
-//   8. truncateMessages / clearChat / deleteChatsForCharacter → assertNotHeld()
+//   8. truncateMessages / clearChat / deleteChatsForCharacter / hardDeleteChat
+//      ("Make private" deletes the readable original) → assertNotHeld()
 //   9. deleteBlobIfUnreferenced (every byte-loss path converges) → activeHoldForHash()
 // Deliberately NOT gated: tombstoning (banUser, moderationRemove — "remove
 // first" destroys nothing) and the CDN purge (removing public access is what

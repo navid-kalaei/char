@@ -18,6 +18,7 @@ import {
 } from "@/lib/billing/payment-providers";
 import Link from "next/link";
 import { BILLING_PAYMENTS_PATH, BILLING_USAGE_PATH } from "@/lib/app-urls";
+import { PrivatePassLine } from "./private-pass-line";
 import { RedeemCard } from "./redeem-card";
 import { Section, SignedAmount, usd } from "./billing-ui";
 import { SpendOverview } from "./spend-overview";
@@ -244,6 +245,8 @@ export function BillingForm({
           </>
         )}
       </Section>
+
+      <PrivatePassLine />
 
       <Section
         title="Redeem a code"

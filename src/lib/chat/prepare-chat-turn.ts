@@ -14,6 +14,7 @@
 // author's-note override, the persisted (or dry-run-only) user-turn append, and
 // the swipe/continue history setup.
 
+import { privateChatsEntitled, privatePassLapsedResponse } from "@/lib/privacy/entitlement";
 import { z } from "zod";
 import { NextResponse } from "next/server";
 import { accountDisplayName, getSession, isActiveAdmin } from "@/lib/auth/current-user";
@@ -298,6 +299,14 @@ export async function prepareChatTurn(
   // stale flag must never reach the append below.
   if (privateTurn !== isPrivate) {
     return { ok: false, response: NextResponse.json({ error: "Chat changed. Reload and try again." }, { status: 409 }) };
+  }
+  // The Privacy Pass (private-encrypted-chats.md §11.2): a lapsed pass makes a
+  // private chat read-only — every turn mode refused here. AFTER ownership (the
+  // row above is userId-scoped) and BEFORE the wallet reserve (runTurn, later),
+  // so an entitled user with an empty wallet still gets `insufficient_credit`
+  // and a lapsed one gets `private_pass_lapsed`, never a credit error.
+  if (privateTurn && !(await privateChatsEntitled(userId))) {
+    return { ok: false, response: privatePassLapsedResponse() };
   }
 
   // `current` resolves the lineage's live snapshot; the chat may be PINNED to an

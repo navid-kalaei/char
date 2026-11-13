@@ -234,7 +234,14 @@ async function applyLedger(
   currentBalance: number,
   kind: LedgerKind,
   amountMicro: number,
-  opts: { source?: string | null; refId?: string | null; meta?: Record<string, unknown> | null }
+  opts: {
+    source?: string | null;
+    refId?: string | null;
+    meta?: Record<string, unknown> | null;
+    /** false = a PAID-ONLY debit (withPaidOnlyDebit): it must not draw down
+     *  promo grants, or the promo it was refused from would be spent anyway. */
+    consumePromo?: boolean;
+  }
 ): Promise<{ applied: boolean; newBalance: number }> {
   const newBalance = currentBalance + amountMicro;
   const inserted = await tx
@@ -279,7 +286,7 @@ async function applyLedger(
   // never re-consumes a grant. So the funding split is stamped onto the row
   // just inserted, by id, in this same transaction — never computed up front
   // and passed in via opts.meta (that would double-consume on every replay).
-  if (kind === LEDGER_KIND.DEBIT && opts.source !== PROMO_SOURCE) {
+  if (kind === LEDGER_KIND.DEBIT && opts.source !== PROMO_SOURCE && opts.consumePromo !== false) {
     const promoFundedMicro = await consumePromoRemaining(tx, userId, -amountMicro);
     const rowId = inserted[0]?.id;
     // ponytail: skipped when 0 — absent and 0 read identically (COALESCE), and
@@ -373,6 +380,104 @@ export async function getBalance(userId: string): Promise<BalanceView> {
     .where(and(eq(walletReserve.userId, userId), eq(walletReserve.status, "held")));
   const heldMicro = Number(heldRows[0]?.held ?? 0);
   return { balanceMicro, heldMicro, availableMicro: balanceMicro - heldMicro, currency };
+}
+
+// --- paid-only balance (the Privacy Pass, private-encrypted-chats.md §11.1) --
+//
+// Some purchases may be paid ONLY from money the user put in — never promo or
+// welcome credit (farming). Promo is spent first on every ordinary debit
+// (consumePromoRemaining), so the `promo_redemption.remaining_micro` sum is
+// exactly the promo-funded part of the balance — EXPIRED grants included: their
+// money stays in balance_micro until the reconcile tick claws it, so excluding
+// them would let expired promo pass for paid money in that window. Holds count
+// against paid money too (conservative: a hold may later be settled from promo).
+
+/** The ONE definition: balance − held reserves − promo remaining. */
+export function paidAvailableFrom(balanceMicro: number, heldMicro: number, promoRemainingMicro: number): number {
+  return balanceMicro - heldMicro - promoRemainingMicro;
+}
+
+type Queryable = Pick<Tx, "execute">;
+
+async function heldAndPromoMicro(q: Queryable, userId: string): Promise<{ heldMicro: number; promoMicro: number }> {
+  const { rows } = await q.execute<{ held: string; promo: string }>(
+    sql`SELECT
+          (SELECT COALESCE(SUM(amount_micro), 0) FROM wallet_reserve
+            WHERE user_id = ${userId} AND status = 'held') AS held,
+          (SELECT COALESCE(SUM(remaining_micro), 0) FROM promo_redemption
+            WHERE user_id = ${userId} AND remaining_micro > 0) AS promo`
+  );
+  return { heldMicro: reqNum(rows[0]?.held ?? 0, "held"), promoMicro: reqNum(rows[0]?.promo ?? 0, "promo") };
+}
+
+async function paidParts(userId: string): Promise<{ balanceMicro: number; heldMicro: number; promoMicro: number }> {
+  const walletRows = await db
+    .select({ balanceMicro: walletTable.balanceMicro })
+    .from(walletTable)
+    .where(eq(walletTable.userId, userId));
+  return { balanceMicro: Number(walletRows[0]?.balanceMicro ?? 0), ...(await heldAndPromoMicro(db, userId)) };
+}
+
+/** Paid-only available balance, unlocked (a view / a sweep pre-check). The
+ *  debit re-reads it under the wallet lock. */
+export async function getPaidAvailableMicro(userId: string): Promise<number> {
+  const p = await paidParts(userId);
+  return paidAvailableFrom(p.balanceMicro, p.heldMicro, p.promoMicro);
+}
+
+/** Paid money with holds NOT subtracted (balance − promo remaining): "did a
+ *  clawback eat the paid money?" — a transient turn hold must not end a pass. */
+export async function getPaidBalanceMicro(userId: string): Promise<number> {
+  const p = await paidParts(userId);
+  return paidAvailableFrom(p.balanceMicro, 0, p.promoMicro);
+}
+
+export type WalletTx = Tx;
+
+export type PaidOnlyDebitResult = { ok: false; paidAvailableMicro: number } | { ok: true; applied: boolean };
+
+export interface PaidOnlyDebitCtx {
+  /** The locked transaction — the caller's own row writes ride it, so the
+   *  debit and what it bought commit (or roll back) together. */
+  tx: Tx;
+  paidAvailableMicro: number;
+  /** ONE debit from paid money only, idempotent on (source, refId). Writes
+   *  NOTHING when paid-available does not cover `amountMicro`. */
+  debitPaidOnly(args: {
+    amountMicro: number;
+    source: string;
+    refId: string;
+    cogs: DebitCogs;
+    meta?: Record<string, unknown> | null;
+  }): Promise<PaidOnlyDebitResult>;
+}
+
+/** Run `fn` under the wallet row lock with a paid-only debit available. The
+ *  wallet stays the only ledger writer; `fn` writes its own rows on `ctx.tx`. */
+export async function withPaidOnlyDebit<T>(userId: string, fn: (ctx: PaidOnlyDebitCtx) => Promise<T>): Promise<T> {
+  return withWalletLock(userId, async (tx, balanceMicro) => {
+    const { heldMicro, promoMicro } = await heldAndPromoMicro(tx, userId);
+    const paidAvailableMicro = paidAvailableFrom(balanceMicro, heldMicro, promoMicro);
+    let used = false;
+    return fn({
+      tx,
+      paidAvailableMicro,
+      async debitPaidOnly(args) {
+        // One per lock: the paid figure above is stale after a debit.
+        if (used) throw new Error("wallet: one paid-only debit per withPaidOnlyDebit");
+        used = true;
+        const amount = Math.max(0, Math.round(args.amountMicro));
+        if (paidAvailableMicro < amount) return { ok: false, paidAvailableMicro };
+        const { applied } = await applyLedger(tx, userId, balanceMicro, LEDGER_KIND.DEBIT, -amount, {
+          source: args.source,
+          refId: args.refId,
+          meta: cogsMeta(args.meta, args.cogs),
+          consumePromo: false,
+        });
+        return { ok: true, applied };
+      },
+    });
+  });
 }
 
 export async function getLedger(

@@ -18,7 +18,17 @@ function toVectorLiteral(v: number[]): string {
   return `[${v.join(",")}]`;
 }
 
-/** Embed + store items in a chat's collection. Idempotent per (collection, hash). */
+/**
+ * Embed + store items in a chat's collection. Idempotent per (collection, hash).
+ *
+ * The ONE insert both indexers (live turn, backfill job) go through, and it is
+ * CONDITIONAL: rows land only while the chat exists, is this user's, and is not
+ * private. vector_memory has no FK, and the embed runs unlocked — so without
+ * this a hard delete committing mid-embed left the deleted chat's text behind
+ * forever. `FOR KEY SHARE` makes it race-free: a delete in flight makes the
+ * insert wait and then see no chat; an insert in flight makes the delete wait
+ * and then delete what it wrote.
+ */
 export async function nativeInsert(
   userId: string,
   collectionId: string,
@@ -26,27 +36,21 @@ export async function nativeInsert(
 ): Promise<boolean> {
   if (items.length === 0) return true;
   const vectors = await embedMany(items.map((it) => it.text));
-  // Drizzle's `vector` column serializes the number[] to the pgvector literal,
-  // so the multi-row insert is the plain query builder. (Only the `<=>` KNN
-  // query below still needs raw SQL — there's no builder operator for it.)
-  await db
-    .insert(vectorMemory)
-    .values(
-      items.map((it, i) => {
-        // vectors is embedMany(items…), so it is 1:1 with items by index.
-        const embedding = vectors[i];
-        if (embedding === undefined) throw new Error("Missing embedding for item.");
-        return {
-          userId,
-          collectionId,
-          idx: it.index,
-          hash: it.hash,
-          content: it.text,
-          embedding,
-        };
-      })
-    )
-    .onConflictDoNothing();
+  const rows = items.map((it, i) => {
+    // vectors is embedMany(items…), so it is 1:1 with items by index.
+    const embedding = vectors[i];
+    if (embedding === undefined) throw new Error("Missing embedding for item.");
+    return sql`(${it.index}::int, ${it.hash}::bigint, ${it.text}::text, ${toVectorLiteral(embedding)}::vector)`;
+  });
+  await db.execute(
+    sql`INSERT INTO vector_memory (user_id, collection_id, idx, hash, content, embedding)
+        SELECT ${userId}::text, ${collectionId}::text, v.idx, v.hash, v.content, v.embedding
+          FROM (VALUES ${sql.join(rows, sql`, `)}) AS v(idx, hash, content, embedding)
+         WHERE EXISTS (SELECT 1 FROM chat c
+                        WHERE c.id = ${collectionId} AND c.user_id = ${userId} AND NOT c.private
+                        FOR KEY SHARE)
+        ON CONFLICT DO NOTHING`
+  );
   return true;
 }
 

@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { REPLY_TOKENS_CEILING } from "@/lib/prompts/context-budget";
-import { and, asc, eq, gte, inArray, max, notExists, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, max, ne, notExists, sql } from "drizzle-orm";
 import { newPublicId, type ResolvedRef } from "@/lib/short-id";
 import { lineageRefsById } from "@/lib/characters/character-store";
 // Relative + explicit /index (not "@/db"): this module is also loaded by the
@@ -14,7 +14,12 @@ import {
   messageSwipe as messageSwipeTable,
   chatActive as chatActiveTable,
   chatDeleted as chatDeletedTable,
+  chatArchive as chatArchiveTable,
   characterLineage,
+  generatedImage,
+  imageRenderTask,
+  vectorMemory,
+  type ImageRenderTaskStatus,
 } from "@/db/index";
 import { readArchivedChatIds, removeFromArchive } from "@/lib/chat/chat-archive";
 import { messageSnippet } from "@/lib/chat/chat-snippet";
@@ -31,8 +36,9 @@ import {
 } from "@/lib/chat/private-chat";
 import { WrappedKeySchema } from "@/lib/private-chat/user-crypto-schema";
 import { errForLog } from "@/lib/sentry-scrub";
+import { reportError } from "@/lib/report-error";
 import { CHAT_TITLE_MAX } from "@/lib/community/validators";
-import { markChatDeleted, readDeletedChatIds, removeFromTrash } from "@/lib/chat/chat-trash";
+import { markChatDeleted, readDeletedChatIds } from "@/lib/chat/chat-trash";
 // Safe direction-wise: published-chats.ts deliberately reads chat rows via the
 // db handle, never via this module, so the pair stays acyclic.
 import { tombstonePublishedChatBySource } from "@/lib/community/published-chats";
@@ -46,7 +52,8 @@ import { POINTERS_KEY, lockKey, withChatTx, type Tx } from "@/lib/chat/chat-lock
 // from here, and neither binding is used at module-eval time.
 import { scheduleStatsRefresh } from "@/lib/chat/chat-stats";
 import type { StoredRole } from "@/lib/inference/message-roles";
-import { assertNotHeld } from "@/lib/community/legal-hold";
+import { assertNotHeld, LegalHoldError } from "@/lib/community/legal-hold";
+import { privateChatsEntitled } from "@/lib/privacy/entitlement";
 
 export interface ChatMessage {
   /**
@@ -788,6 +795,8 @@ interface GetOrCreateOpts {
   /** REQUIRED with `private`: the chat's data key wrapped in the browser (an
    *  envelope). Stored once, never updatable. */
   wrappedDek?: string;
+  /** `startNewChat` only: always create — never hand back the empty draft. */
+  fresh?: boolean;
   /** The character's built-in canon (name/personality/scenario). When present, a
    * brand-new chat one-time-seeds the protagonist into the memory entity store
    * (`seedCanonEntities`) so the extractor extends it rather than duplicating it —
@@ -1147,14 +1156,17 @@ function chunk<T>(rows: T[], size: number): T[][] {
 /**
  * Why `startNewChat` refused a PRIVATE chat. `unavailable`: the launch switch
  * (`CHAR_PRIVATE_CHATS`) is off. `limit`: the user already holds
- * `PRIVATE_CHAT_CEILING` live private chats. The route maps these to 403
- * `private_unavailable` / 409 `private_chat_limit`.
+ * `PRIVATE_CHAT_CEILING` live private chats. `lapsed`: the user's Private
+ * pass is not active (§11.2 — creating a new private chat is refused; reading,
+ * exporting and copying out are not). The route maps these to 403
+ * `private_unavailable` / 409 `private_chat_limit` / 403 `private_pass_lapsed`.
  */
+export type PrivateChatRefusedReason = "unavailable" | "limit" | "key_required" | "lapsed";
 export class PrivateChatRefused extends Error {
   // A declared field, not a constructor parameter property: this module is
   // also loaded by the strip-only script loader (scripts/ts-register.mjs).
-  readonly reason: "unavailable" | "limit" | "key_required";
-  constructor(reason: "unavailable" | "limit" | "key_required") {
+  readonly reason: PrivateChatRefusedReason;
+  constructor(reason: PrivateChatRefusedReason) {
     super(`private chat refused: ${reason}`);
     this.name = "PrivateChatRefused";
     this.reason = reason;
@@ -1182,12 +1194,16 @@ export async function startNewChat(
   if (wantPrivate && !privateChatsEnabled()) throw new PrivateChatRefused("unavailable");
   // A private chat is born with its wrapped key (the DB check enforces it too).
   if (wantPrivate && !WrappedKeySchema.safeParse(opts.wrappedDek).success) throw new PrivateChatRefused("key_required");
+  // §11.2: a lapsed pass refuses CREATING a private chat (never reading one).
+  if (wantPrivate && !(await privateChatsEntitled(userId))) throw new PrivateChatRefused("lapsed");
   const chat = await withChatTx(lockKey(userId, POINTERS_KEY), async (tx) => {
     // If the current active chat is an empty draft (no user turns) pinned to the
     // SAME snapshot, reuse it instead of piling up identical empty seed sessions.
     // The snapshot must match: starting a chat from a specific version (or after
     // an edit) must not silently inherit a draft pinned to a different version.
-    const activeId = await readActivePointer(userId, lineageId, tx);
+    // `fresh` never reuses: "Make private" needs an EMPTY chat of its own (a
+    // reused draft already holds its opener, and two tabs would share it).
+    const activeId = opts.fresh ? null : await readActivePointer(userId, lineageId, tx);
     if (activeId) {
       const current = await readChatByIdWith(tx, userId, activeId);
       if (
@@ -1988,10 +2004,11 @@ export async function listAllChatsForExport(
 }
 
 /**
- * Remove every char-side chat row belonging to a character and drop its active
- * pointer. Used when a character is permanently deleted so we don't leave
- * orphaned chats that resolve to a bare id in the history list. Reclaims ALL of
- * the character's chats, including soft-deleted ones.
+ * Remove every chat belonging to a character — ALL of them, soft-deleted ones
+ * included — through the same per-chat teardown as `hardDeleteChat`, so each
+ * takes its vectors and registry rows with it (the bulk row delete this
+ * replaced left every chat's `vector_memory` — raw message text — behind).
+ * Images stay, detached. Used when a character is permanently deleted.
  */
 export async function deleteChatsForCharacter(
   userId: string,
@@ -2002,17 +2019,262 @@ export async function deleteChatsForCharacter(
     .select({ id: chatTable.id })
     .from(chatTable)
     .where(and(eq(chatTable.userId, userId), eq(chatTable.lineageId, lineageId)));
-  // chat_message + message_swipe cascade from the chat delete.
-  await db
-    .delete(chatTable)
-    .where(and(eq(chatTable.userId, userId), eq(chatTable.lineageId, lineageId)));
-  await Promise.all(rows.map((r) => removeFromArchive(userId, r.id)));
-  await Promise.all(rows.map((r) => removeFromTrash(userId, r.id)));
-  // Deleting a character hard-deletes its chats — tombstone any publications
-  // (same §1.3 hook as deleteChat).
-  await Promise.all(rows.map((r) => tombstonePublishedChatBySource(userId, r.id)));
+  // Sequential: each takes its own chat lock; a character has few chats.
+  for (const r of rows) await teardownChat(userId, r.id, false);
+  // The cascade removed any pointer at these chats; this drops one that
+  // pointed at a chat already gone.
   await withChatTx(lockKey(userId, POINTERS_KEY), async (tx) => {
     await clearActivePointer(userId, lineageId, tx);
   });
+}
+
+/** What `hardDeleteChat` did to the chat's images. */
+export interface HardDeleteResult {
+  /** false = there was no such chat of this user (already gone: a retry). */
+  deleted: boolean;
+  images: { detached: number; deleted: number };
+}
+
+/**
+ * HARD-delete one chat — the door "Make private" needs (§11.3): the soft
+ * `deleteChat` keeps every message on the server. Removes, all scoped by
+ * `userId`: the `chat` row (its cascade takes chat_message, message_swipe,
+ * chat_memory_entity, chat_scene_state, chat_memory_job and chat_active), and
+ * what the cascade cannot reach — the chat's `vector_memory` (no FK) and its
+ * `chat_archive` / `chat_deleted` registry rows (FK-free). Tombstones the
+ * publication first. Images anchored to it are detached (generated_image.
+ * chat_id → NULL, they stay in My images) unless `deleteImages`, which deletes
+ * each through the image door (`deleteUserImage` — its own holds, R2 bytes,
+ * gallery tombstone). Idempotent: a second call finds nothing.
+ *
+ * L1: `assertNotHeld` is the FIRST statement — before the unpublish, before
+ * any write — and is asserted again inside the transaction, so a hold placed
+ * meanwhile rolls everything back. A held account keeps the chat whole.
+ *
+ * `expectVersion` (Make private): delete only if the chat's `version` still
+ * equals it — every write to a chat bumps it (writeChatMeta, the private
+ * append) — else {@link ChatChangedError} and NOTHING is written.
+ */
+export async function hardDeleteChat(
+  userId: string,
+  chatId: string,
+  opts: { deleteImages?: boolean; expectVersion?: number } = {}
+): Promise<HardDeleteResult> {
+  await assertNotHeld(userId, "hardDeleteChat");
+  return teardownChat(userId, chatId, opts.deleteImages === true, opts.expectVersion);
+}
+
+/** `hardDeleteChat`'s `expectVersion` no longer matches: the chat changed. */
+export class ChatChangedError extends Error {
+  constructor() {
+    super("The chat changed since it was read.");
+    this.name = "ChatChangedError";
+  }
+}
+
+/** A render task past these never reads its prompt again (render-tasks.ts
+ *  polls and delivers only `running`/`pending` rows). */
+const FINISHED_RENDER_TASKS: ImageRenderTaskStatus[] = ["delivered", "failed", "expired"];
+
+/** The images of this chat that show in My images (refused rows never do).
+ *  Served by `generated_image_user_created_idx` (user_id leading). */
+async function chatImageRefs(userId: string, chatId: string): Promise<string[]> {
+  const rows = await db
+    .select({ ref: generatedImage.shortId })
+    .from(generatedImage)
+    .where(
+      and(
+        eq(generatedImage.userId, userId),
+        eq(generatedImage.chatId, chatId),
+        ne(generatedImage.screenVerdict, "refuse"),
+      ),
+    );
+  return rows.map((r) => r.ref);
+}
+
+/** `hardDeleteChat` minus the outer hold check — callers check once. */
+async function teardownChat(
+  userId: string,
+  chatId: string,
+  deleteImages: boolean,
+  expectVersion?: number,
+): Promise<HardDeleteResult> {
+  // Images are found BEFORE the row goes (its delete NULLs the anchor) and
+  // deleted only AFTER it commits: a refused or failed delete leaves them.
+  const refs = await chatImageRefs(userId, chatId);
+  // The unpublish, the prompts, and the chat with what its cascade can't
+  // reach — atomically, under its lock (a concurrent append either lands
+  // before and is deleted, or finds no chat).
+  const deleted = await withChatTx(lockKey(userId, chatId), async (tx) => {
+    await assertNotHeld(userId, "hardDeleteChat");
+    // A tombstone; the publication's own rows stay — they're what other
+    // people already read and forked, and the moderation record.
+    await tombstonePublishedChatBySource(userId, chatId, tx);
+    if (deleteImages) {
+      // The prompts that made this chat's images, on its FINISHED render
+      // tasks (a running one still needs its prompt to deliver). Before the
+      // chat delete: its FK sets chat_id NULL. Refused images are untouched.
+      await tx
+        .update(imageRenderTask)
+        .set({ prompt: "", userPrompt: null, negative: null })
+        .where(
+          and(
+            eq(imageRenderTask.userId, userId),
+            eq(imageRenderTask.chatId, chatId),
+            inArray(imageRenderTask.status, FINISHED_RENDER_TASKS),
+          ),
+        );
+    }
+    const gone = await tx
+      .delete(chatTable)
+      .where(
+        and(
+          eq(chatTable.id, chatId),
+          eq(chatTable.userId, userId),
+          expectVersion === undefined ? undefined : eq(chatTable.version, expectVersion),
+        ),
+      )
+      .returning({ id: chatTable.id });
+    if (gone.length === 0 && expectVersion !== undefined) {
+      const still = await tx
+        .select({ id: chatTable.id })
+        .from(chatTable)
+        .where(and(eq(chatTable.id, chatId), eq(chatTable.userId, userId)))
+        .limit(1);
+      // Still there → it changed since it was read: throwing rolls back.
+      if (still.length > 0) throw new ChatChangedError();
+      return false;
+    }
+    await tx
+      .delete(vectorMemory)
+      .where(and(eq(vectorMemory.userId, userId), eq(vectorMemory.collectionId, chatId)));
+    await tx
+      .delete(chatArchiveTable)
+      .where(and(eq(chatArchiveTable.userId, userId), eq(chatArchiveTable.itemId, chatId)));
+    await tx
+      .delete(chatDeletedTable)
+      .where(and(eq(chatDeletedTable.userId, userId), eq(chatDeletedTable.itemId, chatId)));
+    return gone.length > 0;
+  });
+  let imagesDeleted = 0;
+  if (deleted) {
+    scheduleStatsRefresh(userId);
+    void eraseChatTraces(userId, chatId);
+    if (deleteImages && refs.length > 0) {
+      // Dynamic: images/library imports characters.ts, which imports this module.
+      const { deleteUserImage } = await import("@/lib/images/library");
+      for (const ref of refs) {
+        try {
+          if (await deleteUserImage(userId, ref)) imagesDeleted += 1;
+        } catch (err) {
+          // The chat is gone; an image that could not go stays, detached, and
+          // is counted so (a one-image hold keeps it on purpose).
+          if (!(err instanceof LegalHoldError)) reportError("chat.hard-delete.image", err, { userId });
+        }
+      }
+    }
+  }
+  return { deleted, images: { detached: refs.length - imagesDeleted, deleted: imagesDeleted } };
+}
+
+/** "Make private"'s preflight + finalize counts. `transcriptChars` is every
+ *  message's text plus every swipe, title and note — what a copy-out or a
+ *  publish of the private chat would carry. Images = what shows in My images;
+ *  `blockedImageCount` = the screen-refused rows (a moderation record). */
+export async function chatCrossingCounts(
+  userId: string,
+  chatId: string
+): Promise<{ messageCount: number; imageCount: number; blockedImageCount: number; transcriptChars: number }> {
+  const [messageCount, refs, blocked, chars] = await Promise.all([
+    countChatMessages(userId, chatId),
+    chatImageRefs(userId, chatId),
+    db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(generatedImage)
+      .where(
+        and(
+          eq(generatedImage.userId, userId),
+          eq(generatedImage.chatId, chatId),
+          eq(generatedImage.screenVerdict, "refuse"),
+        ),
+      ),
+    db
+      .select({
+        n: sql<number>`(
+          length(${chatTable.title}) + length(${chatTable.authorsNote})
+          + COALESCE((SELECT sum(length(m.content)) FROM chat_message m WHERE m.chat_id = ${chatTable.id}), 0)
+          + COALESCE((SELECT sum(length(s.content)) FROM message_swipe s
+                        JOIN chat_message m ON m.id = s.message_id WHERE m.chat_id = ${chatTable.id}), 0)
+        )::int`,
+      })
+      .from(chatTable)
+      .where(and(eq(chatTable.id, chatId), eq(chatTable.userId, userId))),
+  ]);
+  return {
+    messageCount,
+    imageCount: refs.length,
+    blockedImageCount: blocked[0]?.n ?? 0,
+    transcriptChars: chars[0]?.n ?? 0,
+  };
+}
+
+/** Best-effort: the chat's derived Langfuse traces (session `chat:<id>`).
+ *  ponytail: one pass, no retry queue — what it misses (an outage, a pass cut
+ *  short) ages out with the retention prune at RAW_BODY_RETENTION_DAYS, which
+ *  is what the "Make private" modal promises. `llm_task_run` rows carry no
+ *  session id, so their bodies wait for the same prune. */
+async function eraseChatTraces(userId: string, chatId: string): Promise<void> {
+  try {
+    const { getPromptPlatform } = await import("@/lib/prompts/platform");
+    await getPromptPlatform().deleteSessionTraces?.(userId, `chat:${chatId}`);
+  } catch (err) {
+    console.warn("[chats] trace erase failed", errForLog(err));
+  }
+}
+
+/** Message rows of one of this user's chats (hidden included) — scoped through
+ *  the owned parent (chat_message has no user_id). Served by
+ *  `chat_message_chat_id_seq_key` + `chat_pkey`. */
+export async function countChatMessages(userId: string, chatId: string): Promise<number> {
+  const rows = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(chatMessageTable)
+    .innerJoin(chatTable, eq(chatTable.id, chatMessageTable.chatId))
+    .where(and(eq(chatMessageTable.chatId, chatId), eq(chatTable.id, chatId), eq(chatTable.userId, userId)));
+  return rows[0]?.n ?? 0;
+}
+
+/**
+ * "Copy into a normal chat" (§11.2): a NEW normal chat on the private
+ * original's lineage and pinned card, holding the transcript the browser
+ * decrypted. The original is untouched. Memory pointers follow
+ * `createForkedChat`: summarised/extracted → N (the copied history must not
+ * drag through the METERED summariser/extractor on the first reply), the free
+ * local vector index → 0 so the copy can recall its past. No opener is seeded:
+ * the transcript already starts with it.
+ */
+export async function createNormalCopyOfChat(
+  userId: string,
+  source: { lineageId: string; characterId: string },
+  input: { title: string; messages: Array<Omit<ChatMessage, "id" | "at">> }
+): Promise<ChatSession> {
+  const now = Date.now();
+  // Ascending `at` so the copy sorts by its real order (the originals' times are
+  // ciphertext-adjacent metadata the browser doesn't send).
+  const messages: ChatMessage[] = input.messages.map((m, i) => ({ ...m, id: randomUUID(), at: now - input.messages.length + i + 1 }));
+  const shell: ChatSession = {
+    ...newChatShell(source.characterId, source.lineageId),
+    title: input.title.trim(),
+    messages,
+    summarisedThrough: messages.length,
+    extractedThrough: messages.length,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await withChatTx(lockKey(userId, POINTERS_KEY), async (tx) => {
+    await insertChatWithMessages(tx, userId, shell);
+    await setActivePointer(userId, source.lineageId, shell.id, tx);
+  });
   scheduleStatsRefresh(userId);
+  return shell;
 }

@@ -62,6 +62,7 @@ import { db, paymentTopup, providerSnapshot } from "@/db/index";
 import { credit } from "@/lib/billing/wallet";
 import { applyTopupBonus } from "@/lib/billing/promo/promo";
 import { kickQueuedStudioTurns } from "@/lib/studio/queue";
+import { renewPassIfInGrace } from "@/lib/privacy/pass";
 import {
   PAYMENT_PROVIDERS,
   withTopupOutcome,
@@ -518,6 +519,9 @@ async function settleFinishedPayment(
   // Studio zero-balance queue: same wake-up as the Stripe rail (never throws,
   // idempotent — the runner re-checks the balance before spending).
   await kickQueuedStudioTurns(row.userId);
+  // Privacy Pass: a pass IN GRACE renews on this credit (crypto confirmations
+  // can take hours). Never throws; idempotent per period.
+  await renewPassIfInGrace(row.userId);
   return { handled: true, applied: res.applied };
 }
 

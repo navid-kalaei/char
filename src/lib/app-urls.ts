@@ -192,6 +192,12 @@ export const BILLING_PATH = "/settings/billing";
 /** Account settings — email/password, 2FA, and the delete-account dialog. The
  *  base of `ENROLL_2FA_PATH` (`lib/auth/auth-paths.ts`), spelled once here. */
 export const ACCOUNT_SETTINGS_PATH = "/settings/account";
+/** 2FA enrolment, coming back to `next` afterwards (re-sanitised by the account
+ *  page's own `safeNextPath`; a bare "/" carries nothing worth keeping). */
+export function twoFactorEnrolUrl(next?: string): string {
+  const base = withParam(ACCOUNT_SETTINGS_PATH, "enroll", "2fa");
+  return next && next !== "/" ? withParam(base, "next", next) : base;
+}
 /** The achievements page — every key in the closed union, locked or unlocked
  *  (docs/features/celebrations.md §Achievements). Linked from the sidebar's
  *  account cluster beside Settings. */

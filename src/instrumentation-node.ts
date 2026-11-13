@@ -11,6 +11,7 @@
 import { DEFAULT_GRACE_MIN, DEFAULT_ABANDON_MIN } from "./lib/billing/timing";
 // Also pure (no pg/crypto) — same reasoning.
 import { numEnv } from "./lib/env-flags";
+import { DEFAULT_PRIVACY_PASS_INTERVAL_MS } from "./lib/privacy/pass-config";
 
 // Distinct from the migration lock — coordinates the reconcile sweep across a
 // fleet so only one instance sweeps per tick.
@@ -691,6 +692,51 @@ export function startNowpaymentsReconcileLoop() {
   console.log(
     `[nowpayments-reconcile] enabled — every ${Math.round(intervalMs / 1000)}s (idles unless NOWPayments is configured)`
   );
+}
+
+// Privacy Pass sweep (lib/privacy/pass.ts, private-encrypted-chats.md §11.1):
+// renews passes whose period ended, runs grace (one retry a day), lapses, and
+// sends the once-per-period reminders. Hourly: a period end is a day-scale
+// event, and a top-up during grace renews at once through the credit hook.
+export const PRIVACY_PASS_LOCK_KEY = 4915_2037;
+const PRIVACY_PASS_WARMUP_MS = 150_000; // first sweep ~2.5 min after boot
+
+/**
+ * In-process Privacy Pass loop. ON by default (1 h); set
+ * CHAR_PRIVACY_PASS_INTERVAL_MS=0 to disable — then no pass renews and no
+ * reminder goes out, but state is derived from the clock, so passes still go to
+ * (silent) grace and then lapse.
+ * Fleet advisory-locked; the sweep itself never throws (per-user failures are
+ * reported and retried next tick), and the switch-off check is inside it.
+ */
+export function startPrivacyPassLoop() {
+  const intervalMs = numEnv(process.env.CHAR_PRIVACY_PASS_INTERVAL_MS, DEFAULT_PRIVACY_PASS_INTERVAL_MS);
+  if (intervalMs <= 0) return; // explicit 0 = off
+  let running = false;
+
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const { runPrivacyPassSweep } = await import("./lib/privacy/pass");
+      const r = await withFleetLock(PRIVACY_PASS_LOCK_KEY, () => runPrivacyPassSweep());
+      if (r !== LOCK_HELD && (r.renewed || r.grace || r.lapsed || r.warned || r.failed)) {
+        console.log(
+          `[privacy-pass] renewed=${r.renewed} grace=${r.grace} lapsed=${r.lapsed} warned=${r.warned} failed=${r.failed}`
+        );
+      }
+    } catch (err) {
+      console.error("[privacy-pass] tick failed (will retry next tick):", err);
+    } finally {
+      running = false;
+    }
+  };
+
+  const warmup = setTimeout(() => void tick(), PRIVACY_PASS_WARMUP_MS);
+  warmup.unref?.();
+  const timer = setInterval(() => void tick(), intervalMs);
+  timer.unref?.();
+  console.log(`[privacy-pass] enabled — every ${Math.round(intervalMs / 1000)}s`);
 }
 
 // Tiered-retention prune for llm_task_run raw bodies (D10c). Distinct advisory-lock

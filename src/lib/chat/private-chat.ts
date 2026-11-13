@@ -21,6 +21,7 @@ import { STORED_ROLES } from "@/lib/inference/message-roles";
 import { CHAT_TITLE_MAX } from "@/lib/community/validators";
 import { ENVELOPE_MIN_BYTES, ENVELOPE_PREFIX, EnvelopeSchema, isEnvelope } from "@/lib/private-chat/envelope";
 import type { FakeInferenceOverride } from "@/lib/billing/fake-inference";
+import { PRIVATE_PASS_LAPSED_CODE } from "@/lib/privacy/pass-schema";
 
 /** The one read of `chat.private`. Accepts anything carrying the column. */
 export function isPrivateChat(chat: { private: boolean } | null | undefined): boolean {
@@ -266,6 +267,130 @@ export const PrivateTurnBodySchema = z
     `The conversation is too long to send (over ${MAX_PRIVATE_TRANSCRIPT_CHARS} characters).`,
   );
 export type PrivateTurnBody = z.infer<typeof PrivateTurnBodySchema>;
+
+// ── Slice 4: crossing the line (§11.3) ──────────────────────────────────────
+
+/** 409 code of "Make private": the private copy does not check out against
+ *  the original, so nothing was deleted. */
+export const COPY_MISMATCH_CODE = "copy_mismatch";
+
+/** Why "Make private" is not offered for a chat (the preflight's `reason`):
+ *  the pass has lapsed · the chat is in the trash (`not_available`) · it is
+ *  already private · the launch switch is off (`unavailable`) · it is over the
+ *  bound a private chat can be copied out / published at (`too_long` — see
+ *  `exceedsPrivateTranscriptBound`), so it would be locked in for good. */
+export const MAKE_PRIVATE_REFUSALS = [
+  PRIVATE_PASS_LAPSED_CODE,
+  "not_available",
+  "already_private",
+  "unavailable",
+  "too_long",
+] as const;
+export type MakePrivateRefusal = (typeof MAKE_PRIVATE_REFUSALS)[number];
+
+/** `GET /api/chats/[id]/make-private` — the modal's preflight, on a NORMAL chat. */
+export const MakePrivatePreflightSchema = z.object({
+  eligible: z.boolean(),
+  reason: z.enum(MAKE_PRIVATE_REFUSALS).optional(),
+  messageCount: z.number().int().nonnegative(),
+  /** Images anchored to this chat that show in My images (refused ones don't). */
+  imageCount: z.number().int().nonnegative(),
+  /** Blocked (screen-refused) image requests of this chat — kept as a
+   *  moderation record, never deleted by "Make private". */
+  blockedImageCount: z.number().int().nonnegative(),
+  published: z.boolean(),
+});
+export type MakePrivatePreflight = z.infer<typeof MakePrivatePreflightSchema>;
+
+/** A chat past this cannot be copied back out (`CopyToNormalBodySchema`) or
+ *  published (`PublishTranscriptSchema`) once private — the same two caps.
+ *  `chars` counts every message's text AND every swipe, plus title and note. */
+export function exceedsPrivateTranscriptBound({ messages, chars }: { messages: number; chars: number }): boolean {
+  return messages > MAX_PRIVATE_TRANSCRIPT_MESSAGES || chars > MAX_PRIVATE_TRANSCRIPT_CHARS;
+}
+
+/** `POST /api/chats/[id]/make-private` — finalize after the browser stored the
+ *  sealed copy in `privateChatRef`. `originalVersion` is the original's
+ *  `version` as the browser read it: the delete happens only if it still
+ *  matches (every write to a chat bumps it), so nothing the browser did not
+ *  copy is ever deleted. */
+export const MakePrivateBodySchema = z
+  .object({
+    privateChatRef: z.string().min(1).max(64),
+    deleteImages: z.boolean(),
+    originalVersion: z.number().int().nonnegative(),
+  })
+  .strict();
+export type MakePrivateBody = z.infer<typeof MakePrivateBodySchema>;
+
+/** What `hardDeleteChat` did to the chat's images. */
+export const HardDeleteImagesSchema = z.object({
+  /** Left in My images, unanchored (unencrypted). */
+  detached: z.number().int().nonnegative(),
+  deleted: z.number().int().nonnegative(),
+});
+export const MakePrivateResultSchema = z.object({ ok: z.literal(true), images: HardDeleteImagesSchema });
+export type MakePrivateResult = z.infer<typeof MakePrivateResultSchema>;
+
+/** Total characters a decrypted transcript may carry (copy-to-normal, publish a
+ *  copy) — the private turn's bound, for the same body-ceiling reason. */
+function transcriptChars(messages: ReadonlyArray<{ content: string; swipes?: readonly string[] }>): number {
+  return messages.reduce(
+    (n, m) => n + m.content.length + (m.swipes ?? []).reduce((s, w) => s + w.length, 0),
+    0,
+  );
+}
+
+/** One decrypted message the browser copies into a NORMAL chat. */
+const PlainCopyMessageSchema = z
+  .object({
+    role: z.enum(STORED_ROLES),
+    content: z.string().max(MAX_MESSAGE_CHARS),
+    hidden: z.boolean().optional(),
+    swipes: z.array(z.string().max(MAX_MESSAGE_CHARS)).min(1).max(MAX_SWIPES_PER_MESSAGE).optional(),
+    swipeId: z.number().int().nonnegative().optional(),
+  })
+  .strict()
+  .refine(
+    (m) =>
+      m.swipes
+        ? m.role === "character" && m.swipes[m.swipeId ?? 0] === m.content
+        : m.swipeId === undefined,
+    "swipes belong to a character message, and content must equal swipes[swipeId].",
+  );
+
+/** `POST /api/chats/[id]/copy-to-normal` — PLAINTEXT, by the user's explicit
+ *  act (§11.2: allowed when lapsed). The route refuses any envelope in it. */
+export const CopyToNormalBodySchema = z
+  .object({
+    title: z.string().max(CHAT_TITLE_MAX),
+    /** The chat's author's note, decrypted (absent/"" = none). */
+    authorsNote: z.string().max(MAX_MESSAGE_CHARS).optional(),
+    messages: z.array(PlainCopyMessageSchema).min(1).max(MAX_PRIVATE_TRANSCRIPT_MESSAGES),
+  })
+  .strict()
+  .refine(
+    (b) =>
+      !exceedsPrivateTranscriptBound({
+        messages: b.messages.length,
+        chars: transcriptChars(b.messages) + b.title.length + (b.authorsNote?.length ?? 0),
+      }),
+    `The conversation is too long to copy (over ${MAX_PRIVATE_TRANSCRIPT_CHARS} characters).`,
+  );
+export type CopyToNormalBody = z.infer<typeof CopyToNormalBodySchema>;
+
+/** `POST /api/community/chats` `transcript` — the decrypted visible transcript
+ *  of a PRIVATE source (required then, refused for a normal one). Hidden
+ *  messages and unselected swipes are the browser's to leave out. */
+export const PublishTranscriptSchema = z
+  .array(z.object({ role: z.enum(STORED_ROLES), content: z.string().max(MAX_MESSAGE_CHARS) }).strict())
+  .min(1)
+  .max(MAX_PRIVATE_TRANSCRIPT_MESSAGES)
+  .refine(
+    (t) => transcriptChars(t) <= MAX_PRIVATE_TRANSCRIPT_CHARS,
+    `The conversation is too long to publish (over ${MAX_PRIVATE_TRANSCRIPT_CHARS} characters).`,
+  );
+export type PublishTranscript = z.infer<typeof PublishTranscriptSchema>;
 
 /** A generous upper bound on characters per token, for the browser's trim:
  *  history past `inputBudgetTokens × this` characters certainly cannot fit, so

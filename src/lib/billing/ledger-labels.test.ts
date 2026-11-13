@@ -4,6 +4,8 @@
 
 import { describe, expect, it } from "vitest";
 import { ledgerEntryLabel } from "@/lib/billing/ledger-labels";
+import { debitCategory } from "@/lib/billing/spend-categories";
+import { PRIVACY_PASS_SOURCE } from "@/lib/privacy/pass-config";
 
 describe("ledgerEntryLabel", () => {
   it("labels promo rows by meta.kind under the promo source", () => {
@@ -50,5 +52,11 @@ describe("ledgerEntryLabel — spend-category producers", () => {
   it("tagged chat debits read as Chat reply; legacy untagged ones stay Inference", () => {
     expect(ledgerEntryLabel({ kind: "debit", source: "inference", meta: { kind: "chat", model: "m" } })).toBe("Chat reply");
     expect(ledgerEntryLabel({ kind: "debit", source: "inference", meta: { model: "m" } })).toBe("Inference");
+  });
+
+  it("a Privacy Pass debit says what was bought and lands in its own spend category", () => {
+    const row = { kind: "debit", source: PRIVACY_PASS_SOURCE, meta: { kind: PRIVACY_PASS_SOURCE } };
+    expect(ledgerEntryLabel(row)).toBe("Private chats pass");
+    expect(debitCategory(row)).toBe("privacy_pass");
   });
 });

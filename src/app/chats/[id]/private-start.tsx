@@ -22,6 +22,9 @@ import { usePrivateKeys } from "@/lib/private-chat/key-session";
 import { fetchUserCrypto } from "@/lib/private-chat/user-crypto-client";
 import { createPrivateChat } from "@/lib/private-chat/private-turn";
 import { PrivateUnlockDialog } from "@/components/private-chat/unlock-dialog";
+import { fetchPass } from "@/components/private-chat/pass-client";
+import { PassPurchaseDialog } from "@/components/private-chat/pass-purchase-dialog";
+import type { PassView } from "@/lib/privacy/pass-schema";
 import { uuid } from "@/lib/utils";
 import { startChatErrorMessage } from "./start-chat";
 
@@ -52,6 +55,9 @@ export function usePrivateStart(): {
   const [asking, setAsking] = useState(false);
   // What the unlock dialog is unlocking FOR — read once it reports success.
   const waiting = useRef<{ args: PrivateStartArgs; onError: OnError } | null>(null);
+  // The purchase dialog, and what it is buying FOR (resumed on success).
+  const [passView, setPassView] = useState<PassView | null>(null);
+  const buying = useRef<{ args: PrivateStartArgs; onError: OnError } | null>(null);
 
   async function create(args: PrivateStartArgs, onError: OnError) {
     const masterKey = getMasterKey();
@@ -80,7 +86,19 @@ export function usePrivateStart(): {
     }
   }
 
+  // No pass (none / lapsed) → buy first, then carry on with the SAME start.
   async function start(args: PrivateStartArgs, onError: OnError) {
+    const pass = await fetchPass();
+    if (!pass.ok) return onError(CHECK_FAILED);
+    if (pass.view.available && (pass.view.state === "none" || pass.view.state === "lapsed")) {
+      buying.current = { args, onError };
+      setPassView(pass.view);
+      return;
+    }
+    return proceed(args, onError);
+  }
+
+  async function proceed(args: PrivateStartArgs, onError: OnError) {
     if (status === "unlocked") return create(args, onError);
     const load = await fetchUserCrypto();
     if (!load.ok) return onError(CHECK_FAILED);
@@ -93,6 +111,28 @@ export function usePrivateStart(): {
   }
 
   const dialog = (
+    <>
+    {passView ? (
+      <PassPurchaseDialog
+        open
+        view={passView}
+        onClose={() => {
+          buying.current = null;
+          setPassView(null);
+        }}
+        onPurchased={() => {
+          const next = buying.current;
+          buying.current = null;
+          setPassView(null);
+          if (next) void proceed(next.args, next.onError);
+        }}
+        onRefresh={() => {
+          void fetchPass().then((p) => {
+            if (p.ok) setPassView(p.view);
+          });
+        }}
+      />
+    ) : null}
     <PrivateUnlockDialog
       open={asking}
       onClose={() => {
@@ -106,6 +146,7 @@ export function usePrivateStart(): {
         if (next) void create(next.args, next.onError);
       }}
     />
+    </>
   );
   return { start, dialog };
 }

@@ -264,6 +264,18 @@ export function privateChatBudgetApi(ref: string): string {
   return `${chatSessionApi(ref)}/private/budget`;
 }
 
+/** "Make private" on a NORMAL chat: `GET` = preflight (`MakePrivatePreflightSchema`),
+ *  `POST` = finalize after the sealed copy is stored (`MakePrivateBodySchema`). */
+export function chatMakePrivateApi(ref: string): string {
+  return `${chatSessionApi(ref)}/make-private`;
+}
+
+/** "Copy into a normal chat" on a PRIVATE chat: `POST` the decrypted
+ *  transcript (`CopyToNormalBodySchema`) → 201 `{ chat }`. */
+export function chatCopyToNormalApi(ref: string): string {
+  return `${chatSessionApi(ref)}/copy-to-normal`;
+}
+
 export function chatExportApi(chatId: string): string {
   return `${chatSessionApi(chatId)}/export`;
 }
@@ -584,6 +596,9 @@ export const ACCOUNT_SESSIONS_API = "/api/account/sessions";
  *  (set-once), PATCH re-wraps on a passphrase change (CAS on `version`). Wrapped
  *  keys only — no passphrase or key ever travels here. */
 export const PRIVACY_CRYPTO_API = "/api/privacy/crypto";
+/** The caller's own Privacy Pass: GET the view, POST buy/renew (paid balance,
+ *  2FA first), PATCH `{ autoRenew }` (lib/privacy/pass-schema.ts). */
+export const PRIVACY_PASS_API = "/api/privacy/pass";
 export const ONBOARDING_API = "/api/onboarding";
 /** Activation-funnel events. Plural: the endpoint is the collection you POST
  *  an event into (§10 A3). */

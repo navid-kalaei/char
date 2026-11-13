@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
   readFull: vi.fn(),
   readMeta: vi.fn(),
   append: vi.fn(),
+  entitled: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/current-user", () => ({
@@ -59,6 +60,12 @@ vi.mock("@/lib/settings/settings", () => ({
 }));
 vi.mock("@/lib/achievements/unlock", () => ({ unlockAchievement: () => Promise.resolve() }));
 vi.mock("@/lib/report-error", () => ({ reportError: () => {} }));
+// The Privacy Pass gate (lib/privacy/entitlement.ts): the predicate is stubbed,
+// the refusal is the real one.
+vi.mock("@/lib/privacy/entitlement", async (orig) => ({
+  ...(await orig<typeof import("@/lib/privacy/entitlement")>()),
+  privateChatsEntitled: h.entitled,
+}));
 
 import { prepareChatTurn } from "@/lib/chat/prepare-chat-turn";
 
@@ -81,6 +88,39 @@ describe("prepareChatTurn — a private turn", () => {
     h.readFull.mockReset();
     h.readMeta.mockReset().mockResolvedValue(privateChat);
     h.append.mockReset();
+    h.entitled.mockReset().mockResolvedValue(true);
+  });
+
+  it("a lapsed Privacy Pass refuses EVERY turn mode → 403 private_pass_lapsed, nothing appended", async () => {
+    h.entitled.mockResolvedValue(false);
+    const transcript = [
+      { role: "user", content: "Go on." },
+      { role: "character", content: "The door creaked" },
+    ];
+    for (const mode of ["reply", "swipe", "continue"]) {
+      const prep = await prepareChatTurn(post({ transcript, mode }), "u1", "c1", true);
+      expect(prep.ok).toBe(false);
+      if (!prep.ok) {
+        expect(prep.response.status).toBe(403);
+        expect(((await prep.response.json()) as { code: string }).code).toBe("private_pass_lapsed");
+      }
+    }
+    expect(h.entitled).toHaveBeenCalledWith("u1");
+    expect(h.append).not.toHaveBeenCalled();
+  });
+
+  it("an entitled user passes the gate (the wallet reserve — and its insufficient_credit — comes later, in runTurn)", async () => {
+    const prep = await prepareChatTurn(post({ transcript: [{ role: "user", content: "hi" }], mode: "reply" }), "u1", "c1", true);
+    expect(prep.ok).toBe(true);
+    expect(h.entitled).toHaveBeenCalledTimes(1);
+  });
+
+  it("a NORMAL chat never consults the pass", async () => {
+    h.entitled.mockResolvedValue(false);
+    h.readFull.mockResolvedValue({ ...privateChat, private: false, authorsNote: "", messages: [] });
+    // The rest of a normal turn isn't stubbed here; only the gate is asserted.
+    await prepareChatTurn(post({ message: "hello" }), "u1", "c1", false).catch(() => undefined);
+    expect(h.entitled).not.toHaveBeenCalled();
   });
 
   it("composes from the transcript; reads metadata only; appends nothing", async () => {

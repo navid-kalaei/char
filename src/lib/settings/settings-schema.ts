@@ -240,6 +240,9 @@ export const AppSettingsSchema = z.object({
   maxContextTokens: z.number().default(() => numEnv(process.env.CHAR_MAX_CONTEXT_TOKENS, 8192)),
   commissionPercent: z.number().default(0),
   managedInferenceEnabled: z.boolean().default(false),
+  // Privacy Pass reminder emails (renewal warning / grace). Receipts and ending
+  // notices are NOT switchable (private-encrypted-chats.md §11.4).
+  privacyPassReminders: z.boolean().default(true),
   // Public 18+ platform copy — jurisdiction-dependent, so configurable per
   // deployment (admin-editable, NOT redacted: this text is shown to everyone,
   // logged-out visitors included, in the consent modal / footer / exit page).

@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
   results: [] as unknown[][],
   locked: vi.fn(),
   inserts: vi.fn(),
+  entitled: true,
 }));
 
 /** A transaction stub: every awaited select resolves to the next queued rows. */
@@ -36,6 +37,8 @@ vi.mock("@/lib/chat/chat-locks", async (orig) => ({
   },
 }));
 
+vi.mock("@/lib/privacy/entitlement", () => ({ privateChatsEntitled: () => Promise.resolve(h.entitled) }));
+
 import { openerSeed, PrivateChatRefused, startNewChat } from "@/lib/chat/chats";
 import { PRIVATE_CHAT_CEILING } from "@/lib/chat/private-chat";
 import { ENVELOPE_MIN_BYTES, ENVELOPE_PREFIX } from "@/lib/private-chat/envelope";
@@ -49,6 +52,16 @@ describe("startNewChat — private creation gates", () => {
     h.results = [];
     h.locked.mockReset();
     h.inserts.mockReset();
+    h.entitled = true;
+  });
+
+  // Slice 4 (§11.2): a lapsed pass refuses CREATING a private chat.
+  it("pass lapsed → refused as `lapsed`, before the lock", async () => {
+    vi.stubEnv("CHAR_PRIVATE_CHATS", "on");
+    h.entitled = false;
+    const err = await startNewChat("u1", "lin1", "card1", priv).catch((e: unknown) => e);
+    expect((err as PrivateChatRefused).reason).toBe("lapsed");
+    expect(h.locked).not.toHaveBeenCalled();
   });
   afterEach(() => vi.unstubAllEnvs());
 

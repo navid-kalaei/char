@@ -32,3 +32,4 @@ export * from "./discover";
 export * from "./achievements";
 export * from "./moments";
 export * from "./user-crypto";
+export * from "./privacy-pass";

@@ -31,6 +31,8 @@ const DOORS: Array<[file: string, symbol: string]> = [
   ["src/lib/characters/character-store.ts", "assertNotHeld("],
   ["src/lib/personas/personas.ts", "assertNotHeld("],
   ["src/lib/chat/chats.ts", "assertNotHeld("],
+  ["src/lib/chat/chats.ts", 'assertNotHeld(userId, "hardDeleteChat")'],
+  ["src/app/api/chats/[id]/make-private/route.ts", "legalHoldResponse("],
   ["src/lib/images/store.ts", "activeHoldForHash("],
   ["src/lib/community/removal.ts", "preserveSessionsIfHeld("],
   ["src/app/api/admin/users/route.ts", "preserveSessionsIfHeld("],

@@ -55,6 +55,34 @@ async function main() {
 
   console.log("loading embedder (first run downloads ~23MB)…");
   await nativePurge(USER, COLL).catch(() => {});
+  // nativeInsert writes only for a chat that EXISTS and is not private (the
+  // make-private race guard), so the collection needs its chat row.
+  const { pgPool } = await import("../src/lib/auth/db.ts");
+  const CARD = "vector-test-card";
+  const LINEAGE = "vector-test-lineage";
+  const at = Date.now();
+  // chat → lineage → card are FK-chained, so the fixture is all three (and is
+  // removed in reverse order below).
+  const dropChat = async () => {
+    await pgPool.query(`DELETE FROM chat WHERE id = $1 AND user_id = $2`, [COLL, USER]).catch(() => {});
+    await pgPool.query(`DELETE FROM character_lineage WHERE id = $1 AND user_id = $2`, [LINEAGE, USER]).catch(() => {});
+    await pgPool.query(`DELETE FROM character_card WHERE card_id = $1`, [CARD]).catch(() => {});
+  };
+  await dropChat();
+  await pgPool.query(`INSERT INTO character_card (card_id, card, created_at) VALUES ($1, '{}'::jsonb, $2)`, [CARD, at]);
+  await pgPool.query(
+    `INSERT INTO character_lineage (id, short_id, user_id, current_card_id, source, added_at) VALUES ($1, $1, $2, $3, 'created', $4)`,
+    [LINEAGE, USER, CARD, at],
+  );
+  await pgPool.query(
+    `INSERT INTO chat (id, short_id, user_id, character_id, lineage_id, created_at, updated_at) VALUES ($1, $1, $2, $3, $4, $5, $5)`,
+    [COLL, USER, CARD, LINEAGE, at],
+  );
+
+  // --- the guard itself: no chat row → nothing is written -------------------
+  await nativeInsert(USER, "vector-test-no-such-chat", [{ hash: 1, text: "orphan text", index: 0 }]);
+  const orphan = await nativeQuery(USER, "vector-test-no-such-chat", "orphan text", 4, 0);
+  check("insert: a collection with NO chat row writes nothing (the hard-delete race guard)", orphan.length === 0, `got ${orphan.length}`);
 
   // --- insert ---------------------------------------------------------------
   const ok = await nativeInsert(
@@ -93,7 +121,7 @@ async function main() {
   console.log(`\n=== ${pass} passed, ${fail} failed ===`);
   // Best-effort cleanup + close the pool so the process exits.
   await nativePurge(USER, COLL).catch(() => {});
-  const { pgPool } = await import("../src/lib/auth/db.ts");
+  await dropChat();
   await pgPool.end().catch(() => {});
   if (fail > 0) process.exit(1);
 }

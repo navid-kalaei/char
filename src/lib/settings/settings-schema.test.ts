@@ -11,6 +11,11 @@ describe("SettingsPatchSchema — a partial stays partial", () => {
     expect(SettingsPatchSchema.parse({ creatorMaxSuggestions: 4 })).toEqual({ creatorMaxSuggestions: 4 });
   });
 
+  it("privacyPassReminders: defaults true, and a one-knob save touches nothing else", () => {
+    expect(AppSettingsSchema.parse({}).privacyPassReminders).toBe(true);
+    expect(SettingsPatchSchema.parse({ privacyPassReminders: false })).toEqual({ privacyPassReminders: false });
+  });
+
   it("keeps a nested connection patch partial too", () => {
     expect(SettingsPatchSchema.parse({ connection: { model: "x" } })).toEqual({ connection: { model: "x" } });
   });

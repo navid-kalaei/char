@@ -9,7 +9,7 @@ import { checkRateLimit } from "@/lib/rate-limit";
 import { recordEvent } from "@/lib/analytics/analytics-events";
 import { reportError } from "@/lib/report-error";
 import { numEnv } from "@/lib/env-flags";
-import { PRIVATE_CHAT_CODE, privateChatResponse } from "@/lib/chat/private-chat";
+import { CIPHERTEXT_IN_PROMPT_CODE, containsCiphertext, PublishTranscriptSchema } from "@/lib/chat/private-chat";
 import { assertNever } from "@/lib/utils";
 
 export const runtime = "nodejs";
@@ -20,14 +20,25 @@ export const dynamic = "force-dynamic";
 const PER_MIN = numEnv(process.env.CHAR_CHAT_PUBLISH_RATE_PER_MIN, 5);
 const PER_DAY = numEnv(process.env.CHAR_CHAT_PUBLISH_RATE_PER_DAY, 50);
 
+// `transcript`: a PRIVATE chat publishes the copy the browser decrypted
+// (§11.3) — required for a private source, refused for a normal one.
+const PublishBodySchema = ChatPublishSchema.extend({ transcript: PublishTranscriptSchema.optional() });
+
 /** Publish one chat (community §3.2). Identity from the session; everything
  *  else — gates, frozen transcript, persona pin — re-derived server-side. */
 export const POST = withUser(async (req, _ctx, userId) => {
   const unverified = await emailVerifiedGate();
   if (unverified) return unverified;
 
-  const parsed = await readJsonBody(req, ChatPublishSchema);
+  const parsed = await readJsonBody(req, PublishBodySchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  // The browser must decrypt first: ciphertext never goes public (or to the screen).
+  if (parsed.data.transcript && containsCiphertext(parsed.data.transcript.map((m) => m.content))) {
+    return NextResponse.json(
+      { error: "The transcript still holds encrypted text.", code: CIPHERTEXT_IN_PROMPT_CODE },
+      { status: 400 },
+    );
+  }
 
   const rate = await checkRateLimit({
     bucket: "chat_publish",
@@ -49,6 +60,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
       description: parsed.data.description,
       anonymous: parsed.data.anonymous,
       ...(parsed.data.publishCharacter ? { publishCharacter: parsed.data.publishCharacter } : {}),
+      ...(parsed.data.transcript ? { transcript: parsed.data.transcript } : {}),
     });
   } catch (err) {
     reportError("community.chat.publish", err, { userId });
@@ -57,8 +69,9 @@ export const POST = withUser(async (req, _ctx, userId) => {
 
   if (!result.ok) {
     switch (result.code) {
-      case PRIVATE_CHAT_CODE:
-        return privateChatResponse("Publishing");
+      case "transcript_required":
+      case "transcript_refused":
+        return NextResponse.json({ error: result.message, code: result.code }, { status: 400 });
       case "not_found":
         return NextResponse.json({ error: result.message, code: result.code }, { status: 404 });
       case "empty_chat":
