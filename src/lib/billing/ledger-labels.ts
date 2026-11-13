@@ -36,6 +36,7 @@ const DEBIT_META_KIND_LABEL: Record<string, string> = {
   image_generation: "Image",
   creator_suggestion: "Character suggestion",
   creator_build: "Character build",
+  privacy_pass: "Private chats pass",
 };
 
 /** Memory debits are keyed by SOURCE, not meta.kind — the summariser and the
