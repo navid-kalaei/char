@@ -16,6 +16,7 @@ import { avatarSized, characterPeekApi } from "@/lib/api-urls";
 import { CharacterPeekDataSchema } from "@/lib/characters/library-card";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { AVATAR_PEEK_WIDTH } from "@/lib/images/avatar-sizes";
+import { usePrivateRowTitle } from "./private-row-title";
 
 /**
  * One row of the chat list — presentation only. `ChatsView` owns which rows
@@ -35,6 +36,9 @@ export function ChatListRow({ row, sort }: { row: ChatRow; sort: ChatSort }) {
   const closePeek = React.useCallback(() => setPeekOpen(false), []);
   const openPeek = () => setPeekOpen(true);
   const aboutLabel = `About ${row.characterName}`;
+  // A private row's title: decrypted in this browser once unlocked, else the
+  // server's fixed "Private chat" (the character's name sits above it).
+  const title = usePrivateRowTitle(row) ?? row.title;
   return (
     <li className="group relative flex items-stretch transition-colors hover:bg-accent/40 focus-within:bg-accent/40">
       <div className="relative flex min-w-0 flex-1 items-start gap-3 py-3 pl-3.5 pr-1 sm:gap-4 sm:pl-4">
@@ -95,7 +99,7 @@ export function ChatListRow({ row, sort }: { row: ChatRow; sort: ChatSort }) {
                   : "text-muted-foreground"
               )}
             >
-              {row.title}
+              {title}
             </Link>
             {/* The chat its character opens to — the ONE the bulk draft
                 delete never touches. Named in the tooltip because "active"

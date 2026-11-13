@@ -3,9 +3,6 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError } from "@/lib/api-client";
-import { characterChatsApi } from "@/lib/api-urls";
-import { chatUrl } from "@/lib/app-urls";
 import { EmptyChatStarters } from "./empty-chat-starters";
 
 const push = vi.fn();
@@ -21,6 +18,15 @@ const apiSend = vi.fn();
 vi.mock("@/lib/api-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api-client")>()),
   apiSend: (...args: unknown[]) => apiSend(...args),
+}));
+
+// The private start sequence (setup / unlock / key / opener) is
+// `usePrivateStart`'s, tested in private-start.test.tsx; here only the door.
+const privateStart = vi.hoisted(() => ({
+  start: vi.fn(async (_args: { characterRef: string; cardId?: string }, _onError: (m: string) => void) => {}),
+}));
+vi.mock("./private-start", () => ({
+  usePrivateStart: () => ({ start: privateStart.start, dialog: null }),
 }));
 
 afterEach(() => {
@@ -43,26 +49,21 @@ describe("EmptyChatStarters private option", () => {
     expect(screen.getByRole("link", { name: "Why?" })).toHaveAttribute("href", "/privacy#memory");
   });
 
-  it("starts a NEW private chat and navigates to it", async () => {
-    apiSend.mockResolvedValue({ chat: { id: "cht7" } });
+  it("starts a NEW private chat through the private start sequence", async () => {
     render(<EmptyChatStarters {...base} privateStart={{ characterRef: "chr1" }} />);
     fireEvent.click(screen.getByRole("button", { name: "Private" }));
-    await waitFor(() => expect(push).toHaveBeenCalledWith(chatUrl("chr1", "cht7")));
-    expect(apiSend).toHaveBeenCalledWith(
-      "POST",
-      characterChatsApi("chr1"),
-      { action: "new", private: true },
-      expect.anything(),
-    );
+    await waitFor(() => expect(privateStart.start).toHaveBeenCalledWith({ characterRef: "chr1" }, expect.any(Function)));
+    // Never the plain create (that would make a keyless private chat).
+    expect(apiSend).not.toHaveBeenCalled();
   });
 
   it("a refusal shows inline and the button stays as the retry", async () => {
-    apiSend.mockRejectedValue(new ApiError(403, "Private chats aren’t available yet.", "private_unavailable"));
+    privateStart.start.mockImplementationOnce(async (_a, onError) => onError("Private chats aren’t available yet."));
     render(<EmptyChatStarters {...base} privateStart={{ characterRef: "chr1" }} />);
     fireEvent.click(screen.getByRole("button", { name: "Private" }));
     expect((await screen.findByRole("alert")).textContent).toContain("aren’t available yet");
     expect(push).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Private" })).not.toBeDisabled();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Private" })).not.toBeDisabled());
   });
 
   it("keeps the opening picker alongside it", () => {

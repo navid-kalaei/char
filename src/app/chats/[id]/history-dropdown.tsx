@@ -18,6 +18,7 @@ import {
 import { formatRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import { WhyLink } from "./private-chat-ui";
+import { usePrivateStart } from "./private-start";
 
 export interface SiblingChatRef {
   id: string;
@@ -51,7 +52,10 @@ export function HistoryDropdown({
   chats,
   variant,
   privateChatsEnabled,
+  openerNames,
 }: {
+  /** The room's `{{char}}`/`{{user}}` names, for a new private chat's opener. */
+  openerNames?: { charName: string; userName: string };
   /** Server-read launch switch (`privateChatsEnabled()`). False hides the
    *  "New private chat" row entirely. */
   privateChatsEnabled: boolean;
@@ -77,18 +81,37 @@ export function HistoryDropdown({
     .filter((c) => !c.isEmpty || c.isActive)
     .sort((a, b) => b.updatedAt - a.updatedAt);
 
-  async function newChat(isPrivate = false) {
+  const privateStart = usePrivateStart();
+
+  async function newChat() {
     setBusy(true);
     setFailed(null);
     try {
-      const url = await startChat(characterRef, { private: isPrivate });
+      const url = await startChat(characterRef);
       setOpen(false);
       router.push(url);
     } catch (err) {
       // Audit A5: the failure is a row in the dropdown, never alert(). A failed
       // `+` (dropdown closed) opens it so the row is seen where the retry lives.
-      setFailed(startChatErrorMessage(err, isPrivate));
+      setFailed(startChatErrorMessage(err, false));
       setOpen(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Setup / unlock / create live in `usePrivateStart`. The menu closes first
+  // (the unlock dialog must not open over a live menu — one focus owner); a
+  // failure at any step reopens it on its row, where the retry lives.
+  async function newPrivateChat() {
+    setBusy(true);
+    setFailed(null);
+    setOpen(false);
+    try {
+      await privateStart.start({ characterRef, names: openerNames }, (message) => {
+        setFailed(message);
+        setOpen(true);
+      });
     } finally {
       setBusy(false);
     }
@@ -195,7 +218,7 @@ export function HistoryDropdown({
               <DropdownMenuItem
                 disabled={busy}
                 closeOnClick={false}
-                onClick={() => void newChat(true)}
+                onClick={() => void newPrivateChat()}
                 data-testid="history-new-private-chat"
               >
                 <Lock className="size-4" aria-hidden />
@@ -218,6 +241,7 @@ export function HistoryDropdown({
           </DropdownMenuLinkItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      {privateStart.dialog}
     </div>
   );
 }

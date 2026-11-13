@@ -5,6 +5,11 @@
 import type { StoredRole } from "@/lib/inference/message-roles";
 
 export interface Message {
+  /** A PRIVATE chat's message id (a browser-minted uuid): every envelope of the
+   *  message is sealed to it, and index-addressed writes name it so the server
+   *  can refuse one that no longer points at this message. Absent on a normal
+   *  chat's messages (nothing client-side needs it there). */
+  id?: string;
   role: StoredRole;
   content: string;
   /** ST-style swipes: every alternative version of a character reply,

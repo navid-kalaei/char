@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 
 export const PRIVATE_IMAGES_REASON = "Images aren’t available in private chats.";
 export const PRIVATE_MEMORY_REASON = "Off in private chats";
-/** Download and publish are held back in slice 1 (ciphertext export ships later). */
+/** Publishing a private chat is held back (it ships with slice 4). */
 export const PRIVATE_SOON_REASON = "Available soon for private chats";
 export const PRIVATE_NOTE_TEXT = "Private chats don’t use long-term memory.";
 

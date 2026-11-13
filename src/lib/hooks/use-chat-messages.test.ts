@@ -2,7 +2,8 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { useRouter } from "next/navigation";
 import type { Message } from "@/lib/chat/chat-message";
-import { useChatMessages } from "@/lib/hooks/use-chat-messages";
+import { useChatMessages, type PrivateMessageOps } from "@/lib/hooks/use-chat-messages";
+import { ApiError } from "@/lib/api-client";
 
 // Mock only apiSend; keep the real ApiError so instanceof checks still work.
 vi.mock("@/lib/api-client", async (importActual) => {
@@ -19,7 +20,7 @@ afterEach(() => {
 
 function setup(
   messages: Message[],
-  opts: { pending?: boolean; allGreetings?: string[] } = {},
+  opts: { pending?: boolean; allGreetings?: string[]; privateOps?: PrivateMessageOps } = {},
 ) {
   const box = { messages };
   const setMessages = vi.fn((u: React.SetStateAction<Message[]>) => {
@@ -39,6 +40,7 @@ function setup(
       streamReply,
       router,
       allGreetings: opts.allGreetings ?? [],
+      privateOps: opts.privateOps,
     }),
   );
   return { result, box, setMessages, setError, streamReply, refresh, last: () => box.messages[box.messages.length - 1] };
@@ -167,3 +169,49 @@ describe("useChatMessages", () => {
     expect(h.result.current.pendingDeleteFrom).toBeNull();
   });
 });
+
+// A private chat's index-addressed PATCHes name the message they mean, so a
+// stale index (the chat changed in another tab) is refused, not misapplied.
+describe("useChatMessages — private chat index writes", () => {
+  const room: Message[] = [
+    { id: "m-0", role: "character", content: "G", swipes: ["G", "G2"], swipeId: 0 },
+    { id: "m-1", role: "user", content: "hi" },
+    { id: "m-2", role: "character", content: "R" },
+  ];
+  const ops = (over: Partial<PrivateMessageOps> = {}): PrivateMessageOps => ({
+    beforeWrite: vi.fn(async () => true),
+    saveEdit: vi.fn(async () => {}),
+    target: (i) => {
+      const id = room[i]?.id;
+      return id ? { messageId: id } : {};
+    },
+    onWriteError: vi.fn(() => false),
+    ...over,
+  });
+  const lastBody = () => apiSendMock.mock.calls.at(-1)?.[2];
+
+  it("setHidden, truncateFrom and selectSwipe each carry the messageId at that index", async () => {
+    const h = setup(room, { privateOps: ops() });
+    await act(async () => h.result.current.toggleHidden(1));
+    expect(lastBody()).toEqual({ messageId: "m-1", setHidden: { index: 1, hidden: true } });
+
+    const g = setup(room.slice(0, 1), { privateOps: ops() });
+    await act(async () => g.result.current.swipeTo(1));
+    expect(lastBody()).toEqual({ messageId: "m-0", selectSwipe: { index: 0, swipeId: 1 } });
+
+    const d = setup(room, { privateOps: ops() });
+    act(() => d.result.current.deleteFrom(2));
+    await act(async () => d.result.current.confirmDeleteFrom());
+    expect(lastBody()).toEqual({ messageId: "m-2", truncateFrom: 2 });
+  });
+
+  it("a message_moved refusal is handed to the room (reload), not reverted as a plain failure", async () => {
+    apiSendMock.mockRejectedValueOnce(new ApiError(409, "moved", "message_moved"));
+    const onWriteError = vi.fn(() => true);
+    const g = setup(room.slice(0, 1), { privateOps: ops({ onWriteError }) });
+    await act(async () => g.result.current.swipeTo(1));
+    expect(onWriteError).toHaveBeenCalledTimes(1);
+    expect(g.setError).not.toHaveBeenCalledWith({ message: expect.stringContaining("Couldn’t switch") });
+  });
+});
+

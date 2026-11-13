@@ -96,6 +96,7 @@ export const ERASURE_COVERAGE = {
     "creator_portrait_batch",
     "llm_task_run", // purged IMMEDIATELY by retireDeletedUser, not on this sweep
     "user_secret", // ditto: a BYOK credential is liability, never evidence
+    "user_crypto", // the WRAPPED private-chat master key; goes with the chats it opens
   ],
   /** Rows KEPT (they are records), with their content-bearing columns cleared. */
   scrubbed: [
@@ -196,6 +197,11 @@ export async function eraseAccountContent(userId: string): Promise<{ chats: numb
   // Cascades off chat, but a job row can outlive its chat's deletion window; its
   // last_error is extractor text.
   await db.execute(sql`DELETE FROM chat_memory_job WHERE user_id = ${userId}`);
+
+  // The private-chat key record: wrapped keys only (the server can open none of
+  // it), but it is what opens the ciphertext chats erased above — it goes with
+  // them, on the same window.
+  await db.execute(sql`DELETE FROM user_crypto WHERE user_id = ${userId}`);
 
   // Creator v2: the idea sentence is prose the person typed and the suggestions
   // are prose written about it — conversation-grade content, not library

@@ -12,8 +12,11 @@ import {
   setActiveChat,
   setChatToCurrentSnapshot,
   startNewChat,
+  openerSeed,
   PrivateChatRefused,
 } from "@/lib/chat/chats";
+import { WrappedKeySchema } from "@/lib/private-chat/user-crypto-schema";
+import { isPrivateChat, type PrivateChatSeed } from "@/lib/chat/private-chat";
 import { getCharacterById, getCharacterSnapshot } from "@/lib/characters/characters";
 import { recordEvent } from "@/lib/analytics/analytics-events";
 import { resolveLineageRef } from "@/lib/characters/character-store";
@@ -65,14 +68,26 @@ const PostBodySchema = z.object({
   cardId: z.string().min(1).optional(),
   /** Start the new chat as a PRIVATE one. Only honoured with action: "new". */
   private: z.boolean().optional(),
+  /** REQUIRED with `private: true`: the new chat's data key, wrapped by the
+   *  user's master key in the browser. Stored once, never updatable. */
+  wrappedDek: WrappedKeySchema.optional(),
+}).refine((b) => b.private !== true || b.wrappedDek !== undefined, {
+  path: ["wrappedDek"],
+  message: "A private chat needs its wrapped key.",
 });
 
 export const POST = withUser(async (req, { params }: Ctx, userId) => {
   const lineageId = await lineageIdFrom(params, userId);
   if (!lineageId) return notFound();
   // Body is optional here (a bare POST get-or-creates the active chat), so an
-  // empty/absent body is fine; only a present-but-malformed body is rejected.
+  // empty/absent body is fine. A present body that fails to parse or validate
+  // is refused: falling back to get-or-create would hand a caller who
+  // asked for a PRIVATE chat (with a bad key) an ordinary one.
+  const hasBody = (await req.clone().text()).trim() !== "";
   const parsed = await readJsonBody(req, PostBodySchema);
+  if (!parsed.ok && hasBody) {
+    return NextResponse.json({ error: parsed.error }, { status: 400 });
+  }
   const body = parsed.ok ? parsed.data : {};
   try {
     const character = await getCharacterById(userId, lineageId);
@@ -93,6 +108,7 @@ export const POST = withUser(async (req, { params }: Ctx, userId) => {
       // startNewChat; a refusal comes back as PrivateChatRefused (catch below).
       const chat = await startNewChat(userId, lineageId, pinned.cardId, {
         private: wantPrivate,
+        wrappedDek: body.wrappedDek,
         seedFirstMessage: pinned.firstMessage ?? null,
         seedGreetings: pinned.alternateGreetings ?? [],
         // One-time seed of the card's built-in canon into the memory store so the
@@ -109,7 +125,18 @@ export const POST = withUser(async (req, { params }: Ctx, userId) => {
         name: "chat_started",
         props: { mode: "new", character_id: pinned.cardId, chat_id: chat.id },
       });
-      return NextResponse.json({ chat: chatToWire(chat) }, { status: 201 });
+      // A private chat is not seeded server-side (that row would be plaintext):
+      // the browser gets the card's opener, encrypts it and appends it through
+      // `POST /api/chats/[id]/private/messages`. Only while the chat is still
+      // empty — a reused draft may already hold its encrypted opener.
+      const seed: PrivateChatSeed | undefined =
+        isPrivateChat(chat) && chat.messages.length === 0
+          ? openerSeed({
+              seedFirstMessage: pinned.firstMessage ?? null,
+              seedGreetings: pinned.alternateGreetings ?? [],
+            })
+          : undefined;
+      return NextResponse.json({ chat: chatToWire(chat), ...(seed ? { seed } : {}) }, { status: 201 });
     }
     // Both id-bearing actions take a ref; resolving here is also the ownership
     // gate — a foreign ref is the same 404 as one that never existed (A10).
@@ -157,6 +184,11 @@ function privateRefusedResponse(err: PrivateChatRefused): Response {
       return NextResponse.json(
         { error: "Private chats aren't available yet.", code: "private_unavailable" },
         { status: 403 },
+      );
+    case "key_required":
+      return NextResponse.json(
+        { error: "A private chat needs its key.", code: "private_key_required" },
+        { status: 400 },
       );
     case "limit":
       return NextResponse.json(

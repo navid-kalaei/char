@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { ScrollRow } from "@/components/ui/scroll-row";
-import { BILLING_PATH, CONNECTION_PATH, USAGE_PATH } from "@/lib/app-urls";
+import { BILLING_PATH, CONNECTION_PATH, PRIVACY_SETTINGS_PATH, USAGE_PATH } from "@/lib/app-urls";
 
 const TABS = [
   { href: "/settings", label: "Prompt" },
@@ -15,6 +15,7 @@ const TABS = [
   { href: CONNECTION_PATH, label: "Connection" },
   { href: "/settings/account", label: "Account" },
   { href: BILLING_PATH, label: "Billing" },
+  { href: PRIVACY_SETTINGS_PATH, label: "Privacy" },
   { href: USAGE_PATH, label: "Usage" },
 ];
 

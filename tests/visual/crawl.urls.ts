@@ -21,6 +21,8 @@ import {
   CHAT_IMPORT_PATH,
   CONNECTION_PATH,
   IDEA_NEW_PATH,
+  PRIVACY_PASSPHRASE_PATH,
+  PRIVACY_SETTINGS_PATH,
   ADMIN_USERS_PATH,
   MY_IMAGES_PATH,
   USAGE_PATH,
@@ -179,6 +181,10 @@ export const CRAWL: CrawlRow[] = [
   { name: "billing-payments", path: BILLING_PAYMENTS_PATH, states: SIGNED_IN, page: "(app)/settings/billing/payments/page.tsx" },
   { name: "billing-usage", path: BILLING_USAGE_PATH, states: SIGNED_IN, page: "(app)/settings/billing/usage/page.tsx" },
   { name: "billing-usage-90d", path: withParam(BILLING_USAGE_PATH, "days", "90"), states: RICH, page: "(app)/settings/billing/usage/page.tsx" },
+  // Privacy tab: the fixture accounts are not enrolled, so this is the "Set passphrase" state
+  // (enrolled-locked / -unlocked are pinned in flows/private-chats-security.spec.ts).
+  { name: "settings-privacy", path: PRIVACY_SETTINGS_PATH, states: SIGNED_IN, page: "(app)/settings/privacy/page.tsx" },
+  { name: "settings-privacy-passphrase", path: PRIVACY_PASSPHRASE_PATH, states: SIGNED_IN, page: "(app)/settings/privacy/passphrase/page.tsx" },
   { name: "connection", path: CONNECTION_PATH, states: SIGNED_IN, page: "(app)/settings/connection/page.tsx" },
   { name: "usage", path: USAGE_PATH, states: SIGNED_IN, page: "(app)/settings/usage/page.tsx" },
   { name: "usage-7d", path: withParam(USAGE_PATH, "range", "7d"), states: RICH, page: "(app)/settings/usage/page.tsx" },

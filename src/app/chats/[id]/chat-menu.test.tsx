@@ -10,7 +10,7 @@
 //   like, one tap commits the exact stored value (incl. the 0 = model-max
 //   sentinel), and a REJECTED save stays visibly unsaved (fragility rule 13).
 
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatMenu } from "./chat-menu";
 import { REPLY_LENGTH_CHOICES } from "@/lib/prompts/composer";
@@ -46,6 +46,7 @@ function open(
   published: Published = null,
   publishBlocked: string | null = null,
   privateChat = false,
+  privateHandlers: { onRename?: (t: string) => Promise<void>; onDownload?: () => void } = {},
 ) {
   render(
     <ChatMenu
@@ -65,6 +66,8 @@ function open(
       characterName="Sander Yeo"
       onOpenSheet={onOpenSheet}
       privateChat={privateChat}
+      onRename={privateHandlers.onRename}
+      onDownload={privateHandlers.onDownload}
     />
   );
   fireEvent.click(screen.getByRole("button", { name: "Chat menu" }));
@@ -302,28 +305,42 @@ describe("the reply-length pills", () => {
 });
 
 describe("a private chat", () => {
-  it("disables Download and Publish with the reason, and drops Context…", () => {
+  it("disables Publish with the reason, and drops Context…", () => {
     open(undefined, null, null, true);
     const menu = screen.getByRole("menu");
-    const download = within(menu).getByRole("menuitem", { name: /Download chat/ });
     const publish = within(menu).getByRole("menuitem", { name: /Publish chat/ });
-    for (const row of [download, publish]) {
-      expect(row).toHaveAttribute("aria-disabled", "true");
-      expect(row).toHaveTextContent("Available soon for private chats");
-    }
+    expect(publish).toHaveAttribute("aria-disabled", "true");
+    expect(publish).toHaveTextContent("Available soon for private chats");
     expect(within(menu).queryByRole("menuitem", { name: "Context…" })).toBeNull();
-    fireEvent.click(download);
-    // Download goes through apiBlob (not apiSend).
+  });
+
+  it("Download is off until the room is open, then builds the file in the browser — no server export", () => {
+    open(undefined, null, null, true);
+    const closed = item(/Download chat/);
+    expect(closed).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(closed);
+    expect(apiBlob).not.toHaveBeenCalled();
+    cleanup();
+
+    const onDownload = vi.fn();
+    open(undefined, null, null, true, { onDownload });
+    fireEvent.click(item(/Download chat/));
+    expect(onDownload).toHaveBeenCalledTimes(1);
     expect(apiBlob).not.toHaveBeenCalled();
   });
 
-  it("disables Rename (a plaintext title would be masked by every reader) and opens no dialog", () => {
+  it("Rename goes through the room's sealing rename, never a plaintext PATCH", async () => {
     open(undefined, null, null, true);
-    const rename = item(/^Rename…/);
-    expect(rename).toHaveAttribute("aria-disabled", "true");
-    expect(rename).toHaveTextContent("Available soon for private chats");
-    fireEvent.click(rename);
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(item(/^Rename…/)).toHaveAttribute("aria-disabled", "true");
+    cleanup();
+
+    const onRename = vi.fn(async () => {});
+    open(undefined, null, null, true, { onRename });
+    fireEvent.click(item(/^Rename…/));
+    const input = await screen.findByRole("textbox", { name: "Chat title" });
+    fireEvent.change(input, { target: { value: "Storm night" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onRename).toHaveBeenCalledWith("Storm night"));
     expect(apiSend).not.toHaveBeenCalled();
   });
 

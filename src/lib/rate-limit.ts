@@ -116,7 +116,12 @@ export type RateBucket =
   // memory from this history"). One budget for both — they run the same forced
   // extraction passes. Fail-open: each pass is metered to the user's wallet,
   // which is gated on a positive balance first.
-  | "memory_manual";
+  | "memory_manual"
+  // Private chats: enrol + passphrase change (`/api/privacy/crypto` PUT/PATCH).
+  // Each success sends a security email, and PATCH checks a proof of knowledge.
+  // The proof is 256 bits, so this is NOT a guessing defence — it bounds email
+  // spam and noise. Fail-open: no platform cost behind it.
+  | "privacy_crypto";
 
 export type RateScope = "minute" | "day";
 

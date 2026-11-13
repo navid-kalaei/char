@@ -11,6 +11,7 @@ import {
   integer,
   bigint,
   boolean,
+  check,
 } from "drizzle-orm/pg-core";
 
 // chats.ts — chat tree. FK CASCADE down chat → chat_message → message_swipe.
@@ -121,6 +122,10 @@ export const chat = pgTable(
     uniqueIndex("chat_user_source_hash_key")
       .on(table.userId, table.sourceHash)
       .where(sql`${table.sourceHash} IS NOT NULL`),
+    // A private chat cannot exist without its wrapped data key (slice 2).
+    // Added NOT VALID in 0108 (hand-edited — drizzle cannot emit it): it binds
+    // every new/updated row, and tolerates slice-1 dev rows created before keys.
+    check("chat_private_wrapped_dek_ck", sql`NOT ${table.private} OR ${table.wrappedDek} IS NOT NULL`),
   ],
 );
 

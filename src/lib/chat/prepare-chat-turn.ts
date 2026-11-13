@@ -19,10 +19,16 @@ import { NextResponse } from "next/server";
 import { accountDisplayName, getSession, isActiveAdmin } from "@/lib/auth/current-user";
 import { checkChatRateLimit } from "@/lib/billing/chat-rate-limit";
 import {
+  catalogTokenizerId,
+  forChatTurn,
   resolveCatalogModel,
   isCharCatalogEnabled,
   type CharModel,
 } from "@/lib/billing/char-catalog";
+import { modelMaxOutputFor, resolveReplyCap } from "@/lib/billing/reply-cap";
+import { getModelCapabilities } from "@/lib/connection/model-capabilities";
+import { computeContextBudget, resolveContextWindow } from "@/lib/prompts/context-budget";
+import { isExactTokenizer, preloadTokenizer } from "@/lib/prompts/tokenizer";
 import { type FakeInferenceOverride } from "@/lib/billing/fake-inference";
 import {
   getCharacterById,
@@ -31,8 +37,8 @@ import {
 } from "@/lib/characters/characters";
 import {
   appendMessage,
-  getOrCreateActiveChat,
   readChatById,
+  readChatMetaById,
   type ChatMessage,
   type ChatSession,
 } from "@/lib/chat/chats";
@@ -59,7 +65,14 @@ import { readJsonBody } from "@/lib/validation";
 import { truthyEnv } from "@/lib/env-flags";
 import { MAX_MESSAGE_CHARS } from "@/lib/text-limits";
 import { unlockAchievement } from "@/lib/achievements/unlock";
-import { isPrivateChat } from "@/lib/chat/private-chat";
+import {
+  CIPHERTEXT_IN_PROMPT_CODE,
+  containsCiphertext,
+  isPrivateChat,
+  PrivateTurnBodySchema,
+  type PrivateTurnBody,
+} from "@/lib/chat/private-chat";
+import { reportError } from "@/lib/report-error";
 import { privateEligibility, privateRefusal } from "@/lib/inference/private-inference";
 import type { ZdrIndex } from "@/lib/inference/openrouter-endpoints";
 
@@ -70,7 +83,7 @@ import type { ZdrIndex } from "@/lib/inference/openrouter-endpoints";
 // OPTIONAL `chatId` that fell back to "the character's active chat, created if
 // absent"; that fallback is what made `/api/chat` a second, quieter chat-create
 // door, and it is gone.
-const ChatRequestSchema = z.object({
+export const ChatRequestSchema = z.object({
   /** When provided we'll persist this as the next user turn. Pass null/empty
    * to "regenerate" — reuse the existing history without appending.
    *
@@ -93,13 +106,18 @@ const ChatRequestSchema = z.object({
   /** Dev/test only: synthetic usage for the fake-inference seam (honoured only
    * when isFakeInferenceEnabled; ignored in prod). resolveFakeConfig validates it. */
   fakeInference: z.custom<FakeInferenceOverride>().optional(),
+  /** The PRIVATE turn body (`PrivateTurnBodySchema`) is refused here: a normal
+   *  chat composes from its stored history, never from a client transcript. */
+  transcript: z.never({ error: "This chat isn't private: send `message`, not `transcript`." }).optional(),
 });
-
-type ChatRequestBody = z.infer<typeof ChatRequestSchema>;
 
 /** Everything the turn pipeline needs once the request is validated + loaded. */
 interface ChatTurnContext {
-  body: ChatRequestBody;
+  /** Dev/test only — the fake-inference override from either body shape. */
+  fakeInference: FakeInferenceOverride | undefined;
+  /** Private turn: the id the browser will store the reply under (metadata
+   *  for usage + traces; nothing is persisted server-side). Null otherwise. */
+  replyMessageId: string | null;
   /** The character IDENTITY (lineageId) that usage is logged under.
    *
    *  It used to be the pinned snapshot cardId, "keeping analytics
@@ -132,7 +150,9 @@ interface ChatTurnContext {
   chat: ChatSession;
   charModel: CharModel | null;
   isManaged: boolean;
-  /** The history the prompt is composed against (swipe drops the last reply). */
+  /** The history the prompt is composed against (swipe drops the last reply).
+   *  A PRIVATE turn's comes from the request body, and `chat` carries no
+   *  messages (metadata-only read). */
   history: ChatMessage[];
   swipeIndex: number;
   continueIndex: number;
@@ -163,15 +183,53 @@ export async function prepareChatTurn(
   req: Request,
   userId: string,
   chatId: string,
+  /** The chat's privacy, already read by the route's ref resolution — it picks
+   *  which body this turn must carry. Re-checked against the row below. */
+  isPrivate: boolean,
 ): Promise<PrepareResult> {
-  const parsed = await readJsonBody(req, ChatRequestSchema);
-  if (!parsed.ok) return { ok: false, response: NextResponse.json({ error: parsed.error }, { status: parsed.status }) };
-  const body = parsed.data;
-
-  const { message } = body;
-  const dryRun = body.dryRun === true;
-  const swipe = body.swipe === true;
-  const continueTurn = body.continue === true;
+  // A private chat takes ONLY the private body (a `message` would be appended
+  // as plaintext), a normal one only the normal body — both refusals are 400s
+  // from the schemas (`.strict()` / the `transcript: never` key).
+  let privateBody: PrivateTurnBody | null = null;
+  let message: string | undefined;
+  let fakeInference: FakeInferenceOverride | undefined;
+  let dryRun = false;
+  let swipe: boolean;
+  let continueTurn: boolean;
+  if (isPrivate) {
+    const parsed = await readJsonBody(req, PrivateTurnBodySchema);
+    if (!parsed.ok) return { ok: false, response: NextResponse.json({ error: parsed.error }, { status: parsed.status }) };
+    privateBody = parsed.data;
+    // What the browser supplies is the ONLY text a private turn composes from
+    // that the server didn't author, so it is the only place ciphertext could
+    // arrive (a browser that sent a sealed message or the sealed note). Scan
+    // exactly that, before composing — not the composed prompt, where a card
+    // that merely contains an envelope-shaped string would fail every turn.
+    // The stored note never gets here: it is replaced by the body's below.
+    if (containsCiphertext([...privateBody.transcript.map((m) => m.content), privateBody.authorsNote ?? ""])) {
+      console.error(`[chat] private turn refused: ciphertext in the request transcript user=${userId}`);
+      reportError("chat/private-ciphertext-in-prompt", new Error("ciphertext in a private turn's transcript"), { userId });
+      return {
+        ok: false,
+        response: NextResponse.json(
+          { error: "This message couldn't be sent. Reload the chat and try again.", code: CIPHERTEXT_IN_PROMPT_CODE },
+          { status: 400 },
+        ),
+      };
+    }
+    fakeInference = privateBody.fakeInference;
+    swipe = privateBody.mode === "swipe";
+    continueTurn = privateBody.mode === "continue";
+  } else {
+    const parsed = await readJsonBody(req, ChatRequestSchema);
+    if (!parsed.ok) return { ok: false, response: NextResponse.json({ error: parsed.error }, { status: parsed.status }) };
+    const body = parsed.data;
+    message = body.message;
+    fakeInference = body.fakeInference;
+    dryRun = body.dryRun === true;
+    swipe = body.swipe === true;
+    continueTurn = body.continue === true;
+  }
   if (swipe && continueTurn) {
     return {
       ok: false,
@@ -225,7 +283,9 @@ export async function prepareChatTurn(
   // character decided which chat to use. `readChatById` is userId-scoped, but the
   // route already resolved the ref under this user, so a miss here means the row
   // vanished between the two reads.
-  let chat = await readChatById(userId, chatId);
+  // A private chat is read as METADATA only: its rows hold ciphertext the
+  // server cannot open, and the history arrives in the body instead.
+  let chat = isPrivate ? await readChatMetaById(userId, chatId) : await readChatById(userId, chatId);
   if (!chat) {
     return { ok: false, response: NextResponse.json({ error: "Chat session not found" }, { status: 404 }) };
   }
@@ -234,6 +294,11 @@ export async function prepareChatTurn(
   // either — no memory book, no scene — and a managed turn must run on a
   // zero-data-retention route (gate below).
   const privateTurn = isPrivateChat(chat);
+  // `private` never flips, so this cannot fire — but a body shape chosen on a
+  // stale flag must never reach the append below.
+  if (privateTurn !== isPrivate) {
+    return { ok: false, response: NextResponse.json({ error: "Chat changed. Reload and try again." }, { status: 409 }) };
+  }
 
   // `current` resolves the lineage's live snapshot; the chat may be PINNED to an
   // older one (see getCharacterSnapshot below).
@@ -330,9 +395,11 @@ export async function prepareChatTurn(
 
   // Per-chat author's note wins over the settings default (ST parity: the note
   // travels with the chat; settings only provide the fallback). Position/depth/
-  // role still come from settings either way.
-  if (chat.authorsNote.trim()) {
-    settings.authorsNote = chat.authorsNote;
+  // role still come from settings either way. A private chat's stored note is
+  // an envelope the composer must never see — the browser sends it decrypted.
+  const chatNote = privateBody ? (privateBody.authorsNote ?? "") : chat.authorsNote;
+  if (chatNote.trim()) {
+    settings.authorsNote = chatNote;
   }
 
   // Effective generation sampling, resolved once here where the connection, the
@@ -348,7 +415,12 @@ export async function prepareChatTurn(
 
   // Append the new user turn before composing — so it's part of the history.
   // Dry-run requests don't mutate the persisted chat — they only preview.
-  if (message && message.trim()) {
+  // Never reached by a private turn (its body has no `message`; the store would
+  // refuse the plaintext anyway): the browser stores its own ciphertext.
+  // A private "reply" is the browser having stored the user's (encrypted)
+  // message itself — the same moment for the achievement.
+  let userMessageSent = privateBody?.mode === "reply";
+  if (!privateTurn && message && message.trim()) {
     if (swipe || continueTurn) {
       return {
         ok: false,
@@ -362,23 +434,19 @@ export async function prepareChatTurn(
         role: "user",
         content: message.trim(),
       });
-      // Achievement: the user's first message, AFTER the append committed.
-      // Best-effort by contract — it can never fail the turn.
-      void unlockAchievement(userId, "first_message");
+      userMessageSent = true;
     }
   }
+  // Achievement: the user's first message, AFTER the append committed.
+  // Best-effort by contract — it can never fail the turn.
+  if (userMessageSent) void unlockAchievement(userId, "first_message");
 
   // A private managed turn on a model with no zero-data-retention route is
   // refused HERE — before the wallet hold and any provider call — never
   // silently re-routed to a retaining host or another model. BYOK is the user's
-  // own provider (disclosed, §11.6); dry-run calls nothing.
-  //
-  // AFTER the user-turn append on purpose, like the 402 for an empty wallet:
-  // the chat room keeps the user's bubble on a failed send and offers "Generate
-  // reply", which regenerates off the STORED history — so a refusal that left
-  // the message unstored would have the model answer without it once the user
-  // picks an eligible model. (A private chat's own rows are the one place its
-  // text may live; nothing has been sent anywhere yet.)
+  // own provider (disclosed, §11.6); dry-run calls nothing. (Slice 2: the
+  // server appends nothing for a private turn, so this simply precedes the
+  // reserve; the browser already stored its own encrypted message.)
   let zdrRoster: ZdrIndex | undefined;
   if (privateTurn && charModel && !dryRun) {
     const { eligibility, zdr } = await privateEligibility(charModel);
@@ -394,9 +462,17 @@ export async function prepareChatTurn(
   // downstream consumer (summariser, vector memory, composer) works off the
   // history WITHOUT it. The reply being swiped keeps its place in the file —
   // the generated text lands as a new swipe on it, never as a new turn.
-  const swipeIndex = chat.messages.length - 1;
-  if (swipe) {
-    const last = chat.messages[swipeIndex];
+  //
+  // A PRIVATE turn's history is the request's transcript, taken as given: its
+  // swipe arrives with the reply being re-rolled already dropped (nothing is
+  // sliced off), and continue extends the transcript's last message. `at` is
+  // unused by composition, and these messages are never stored.
+  const source: ChatMessage[] = privateBody
+    ? privateBody.transcript.map((m) => ({ role: m.role, content: m.content, at: 0, ...(m.hidden ? { hidden: true } : {}) }))
+    : chat.messages;
+  const swipeIndex = source.length - 1;
+  if (swipe && !privateBody) {
+    const last = source[swipeIndex];
     if (!last || last.role !== "character") {
       return {
         ok: false,
@@ -407,15 +483,15 @@ export async function prepareChatTurn(
       };
     }
   }
-  const history = swipe ? chat.messages.slice(0, swipeIndex) : chat.messages;
+  const history = swipe && !privateBody ? source.slice(0, swipeIndex) : source;
 
   // Continue mode extends the LAST character reply in place: the prompt keeps
   // the full history (reply included) plus a final nudge to pick up where it
   // left off, and the generated text is glued onto that reply — never a new
   // turn. Capture the base text now so the persist step appends to exactly
   // what was composed against.
-  const continueIndex = chat.messages.length - 1;
-  const continueBase = continueTurn ? (chat.messages[continueIndex] ?? null) : null;
+  const continueIndex = source.length - 1;
+  const continueBase = continueTurn ? (source[continueIndex] ?? null) : null;
   if (continueTurn) {
     if (!continueBase || continueBase.role !== "character") {
       return {
@@ -440,7 +516,8 @@ export async function prepareChatTurn(
   return {
     ok: true,
     ctx: {
-      body,
+      fakeInference,
+      replyMessageId: privateBody?.replyMessageId ?? null,
       // Usage/analytics log under the character IDENTITY — see the field doc.
       characterId: lineageId,
       lineageId,
@@ -464,4 +541,66 @@ export async function prepareChatTurn(
       zdrRoster,
     },
   };
+}
+
+/**
+ * The context budget for the model a turn is about to call — the ONE
+ * derivation the turn route and the private budget endpoint share, so the
+ * numbers the browser trims by are the numbers the composer allocates with.
+ *
+ * C / O_max from the model about to be called: catalog (branded) → live
+ * provider metadata (cached, public, no key) → static table → operator
+ * fallback. O_max lets the reply reserve actually clamp on output-capped models
+ * instead of assuming C. M reuses the SAME per-model reasoningReserveMultiplier
+ * the billing reserve uses, so memory budgeting and the wallet hold agree.
+ * Awaiting the tokenizer is load-bearing: `isExactTokenizer` is synchronous
+ * and reads the map `preloadTokenizer` populates.
+ */
+export async function resolveTurnBudget(args: {
+  settings: AppSettings;
+  /** The RESOLVED catalog model (null = BYOK); `forChatTurn` is applied here. */
+  catalogModel: CharModel | null;
+  replyTokensOverride: number | null;
+}) {
+  const { settings } = args;
+  // The model as THIS turn sees it: with `reasoningInChat: false` the reply
+  // cap, the hold and the timeout all treat it as non-reasoning
+  // (char-catalog.ts `forChatTurn`).
+  const charModel = args.catalogModel ? forChatTurn(args.catalogModel) : null;
+  // Item 13 SITE B — a managed turn's `settings.connection.model` is the BRANDED
+  // id, which no name-sniffer recognises; resolve the real tokenizer from the
+  // catalog. BYOK has no catalog → null → the connection model is sniffed.
+  const turnTokenizerId = charModel ? catalogTokenizerId(charModel) : null;
+  // Started together: the tokenizer read, BYOK capabilities (a managed turn has
+  // the catalog and must not spend a provider round-trip), and the managed
+  // model's real output limit (for "0 = model max").
+  const [, byokCaps, managedMaxOutput] = await Promise.all([
+    preloadTokenizer(settings.connection.model, turnTokenizerId),
+    charModel ? null : getModelCapabilities(settings.connection.source, settings.connection.model),
+    charModel ? modelMaxOutputFor(charModel, null) : null,
+  ]);
+  // `visible` is the user's reply length — the composer reserve and the
+  // wallet's targetReply; `provider` is the max_tokens the model is sent.
+  const replyCap = resolveReplyCap({
+    userMaxTokens: settings.connection.maxTokens,
+    chatOverride: args.replyTokensOverride,
+    maxContextTokens: settings.maxContextTokens,
+    modelMaxOutput: charModel ? managedMaxOutput : (byokCaps?.maxOutput ?? null),
+    charModel,
+  });
+  const detected = charModel?.contextWindow ?? byokCaps?.contextWindow ?? null;
+  const contextWindow = resolveContextWindow({
+    detected,
+    override: settings.connection.contextWindowOverride,
+    fallback: settings.maxContextTokens,
+  });
+  const maxOutput = charModel?.contextWindow ?? byokCaps?.maxOutput ?? contextWindow;
+  const contextBudget = computeContextBudget({
+    contextWindow,
+    maxOutput,
+    targetReply: replyCap.visible,
+    reasoningReserveMultiplier: charModel?.reasoningReserveMultiplier ?? 1,
+    exactTokenizer: isExactTokenizer(settings.connection.model, turnTokenizerId),
+  });
+  return { charModel, turnTokenizerId, replyCap, detected, contextWindow, maxOutput, contextBudget };
 }

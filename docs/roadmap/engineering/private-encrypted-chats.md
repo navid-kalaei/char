@@ -323,6 +323,55 @@ private turn gets no zero-retention guarantee (disclosed, §11.6); nothing prove
 the staging/production OpenRouter keys route the same way as the dev key until a
 real private turn's `servedHost` is read there.
 
+### 5.3b What building slice 2 found (2026-11-12) — corrections to §3–§5 and §7
+
+Slice 2 (client-side encryption) is built: `src/lib/private-chat/` (the browser's
+crypto, key session and turn orchestration), `user_crypto` (migration 0108), the
+ciphertext-only write routes and the private turn that composes from the request
+and stores nothing. Where the text above differs from the code, the code is right:
+
+- **The binding is the chat's short ref, not its id.** The uuid never crosses the
+  wire, so the AAD is `("char/text/v1", kind, chatRef, messageId)` with `chatRef`
+  the humane short id (set once, never changes) and `messageId` a uuid the BROWSER
+  mints before the row exists (`POST …/private/messages`). A message's `content`
+  and all its swipes share one binding, because the server copies a swipe's
+  envelope into `content` on select. Parts are length-prefixed (no concatenation
+  ambiguity). Not bound: role, order, hidden flag, swipe index — a database writer
+  can reorder or roll back a row; it cannot read or forge one.
+- **§3 "page scripts can use it but cannot read its bytes" is false for chat keys.**
+  The master key is non-extractable, but it has `unwrapKey` usage, so any script
+  running in the origin while unlocked can unwrap a chat key as extractable and
+  export it — permanent read access to that chat. WebCrypto's flag is not the
+  defence; keeping hostile script out of the origin is (CSP, no third-party
+  runtime script). **Open, owner decision:** `posthog-js` fetches part of itself
+  from PostHog's host at runtime and there is no `script-src` CSP today.
+- **There IS an auth proof, and it is not a key (§3 listed `char/auth/v1`, §4 forbade
+  it).** A stolen session with no passphrase could otherwise overwrite both wraps
+  and make every private chat permanently unopenable. The browser derives a
+  256-bit proof by HKDF from the same stretched secret under its own label
+  (`char/auth/v1`; `char/recovery-auth/v1` for the recovery key); the server stores
+  only its SHA-256 and demands the current proof (either one) before a re-wrap.
+  It opens nothing and gives the server no new guessing oracle — the wrapped
+  master key already is one.
+- **Changing the passphrase or reissuing the recovery key revokes nothing against
+  someone holding an OLD copy of the record** (a backup) plus the old secret: the
+  master key is re-wrapped, not rotated. The UI says so. Rotating the master key
+  (re-wrapping every chat key) is the later slice §5.4 already names.
+- **The recovery key's wrap uses HKDF with no salt and no stretching** — deliberate:
+  it is 128 random bits, and it must survive a passphrase change, which replaces
+  the salt.
+- **`isEnvelope` is a shape check.** The server has no key, so `enc:v2:` + base64 of
+  plaintext passes it. It stops an honest client's plaintext, not a buggy sealer;
+  the leak suite therefore searches the dump for each canary's base64 and hex
+  forms too.
+- **§7.1's lint rule covers routes only.** The transitive rule (no server entry
+  point reaches the client crypto) and the field-name rule live in
+  `npm run test:private-crypto-guard`, whose own header lists what it cannot see
+  (a secret sent under an innocuous name, a shape built in a variable).
+- **A reply the browser fails to store is lost if the tab closes** — the server keeps
+  nothing by design. The room marks it "Not saved", retries only the save, and
+  arms a tab-close prompt.
+
 ### 5.4 Recovery, multi-device, lock
 
 - **Recovery key**: generated at enrollment, 128 random bits, displayed once (Base32, dashed

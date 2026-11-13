@@ -7,6 +7,7 @@ import type { ChatRow } from "@/lib/chat/chat-list-row";
 import type { CharacterPeekData } from "@/components/discover/character-peek";
 import { characterPeekApi } from "@/lib/api-urls";
 import { chatUrl } from "@/lib/app-urls";
+import { sealText } from "@/lib/private-chat/crypto";
 
 // The avatar and the character's name open the character's peek (fetched on
 // open); every other part of the row is still the chat's link. A failed load
@@ -25,6 +26,18 @@ vi.mock("next/link", () => ({
   ),
 }));
 vi.mock("@/components/chat-actions", () => ({ ChatActions: () => null }));
+// The private-chat key session, controllable per test (a real AES-GCM chat key).
+const keys = vi.hoisted(() => {
+  const state = { status: "locked" as "unknown" | "locked" | "unlocked", dek: null as CryptoKey | null };
+  const dekFor = async () => {
+    if (!state.dek) throw new Error("no key");
+    return state.dek;
+  };
+  return Object.assign(state, { dekFor });
+});
+vi.mock("@/lib/private-chat/key-session", () => ({
+  usePrivateKeys: () => ({ status: keys.status, dekFor: keys.dekFor }),
+}));
 
 const row: ChatRow = {
   characterRef: "astrid-ref",
@@ -152,5 +165,50 @@ describe("ChatListRow, private chat", () => {
     );
     expect(screen.getByText("hello")).toBeTruthy();
     expect(screen.queryByText("private")).toBeNull();
+  });
+});
+
+describe("ChatListRow, private chat title (decrypted in the browser)", () => {
+  const privateRow: ChatRow = { ...row, private: true, title: "Private chat", preview: "", wrappedDek: "enc:v2:k" };
+  const show = (over: Partial<ChatRow>) =>
+    render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <ul>
+          <ChatListRow row={{ ...privateRow, ...over }} sort="recent" />
+        </ul>
+      </SWRConfig>,
+    );
+  const sealed = async (chatRef: string, title: string) => {
+    keys.dek = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    return sealText(keys.dek, { chatRef, kind: "title" }, title);
+  };
+
+  it("unlocked: shows the decrypted title, never a preview", async () => {
+    keys.status = "unlocked";
+    show({ encryptedTitle: await sealed("chat-ref", "Storm night") });
+    expect(await screen.findByRole("link", { name: "Storm night" })).toBeTruthy();
+    expect(screen.queryByText("No messages yet.")).toBeNull();
+  });
+
+  it.each(["locked", "unknown"] as const)("%s: the fixed label, the ciphertext never shown", async (status) => {
+    const encryptedTitle = await sealed("chat-ref", "Storm night");
+    keys.status = status;
+    show({ encryptedTitle });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByRole("link", { name: "Private chat" })).toBeTruthy();
+    expect(screen.queryByText("Storm night")).toBeNull();
+    expect(document.body.innerHTML).not.toContain("enc:v2:");
+  });
+
+  it("unlocked but untitled, or a title that does not open: the fixed label", async () => {
+    keys.status = "unlocked";
+    show({ encryptedTitle: "" });
+    expect(screen.getByRole("link", { name: "Private chat" })).toBeTruthy();
+    cleanup();
+    // Sealed for ANOTHER chat: does not authenticate for this row.
+    show({ encryptedTitle: await sealed("other-ref", "Storm night") });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByRole("link", { name: "Private chat" })).toBeTruthy();
+    expect(screen.queryByText("Storm night")).toBeNull();
   });
 });

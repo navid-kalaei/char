@@ -13,6 +13,27 @@ function patchSession(chatRef: string, body: unknown): Promise<unknown> {
 }
 
 /**
+ * A private chat's hooks into the ops below (`use-private-chat.ts`). Every
+ * text-bearing write is sealed there, and any write that failed earlier is
+ * retried first, so the index-addressed PATCHes here always address the rows
+ * the server really holds.
+ */
+export interface PrivateMessageOps {
+  /** Retry earlier failed writes for the messages before `keepBefore` (all,
+   *  when omitted) and forget those at or after it. False = a retry failed
+   *  (already reported) — the caller must not write. */
+  beforeWrite: (keepBefore?: number) => Promise<boolean>;
+  /** Seal and store an edit (the optimistic update is already applied). */
+  saveEdit: (index: number, content: string) => Promise<void>;
+  /** `{ messageId }` of the message at `index` — sent with every
+   *  index-addressed PATCH so a stale index is refused (409 `message_moved`)
+   *  instead of landing on another message. */
+  target: (index: number) => { messageId?: string };
+  /** True when a failed write was handled there (the chat moved → reloaded). */
+  onWriteError: (err: unknown) => boolean;
+}
+
+/**
  * The per-message operations on the live thread: regenerate (swipe), cycle
  * alternatives, continue-in-place, hide-from-prompt, delete-from-here, persist
  * an inline edit, and the recovery "generate reply" when the thread ends on a
@@ -28,6 +49,7 @@ export function useChatMessages({
   streamReply,
   router,
   allGreetings,
+  privateOps,
 }: {
   chatRef: string;
   messages: Message[];
@@ -37,6 +59,8 @@ export function useChatMessages({
   streamReply: StreamReply;
   router: ReturnType<typeof useRouter>;
   allGreetings: string[];
+  /** Present for a private chat only. */
+  privateOps?: PrivateMessageOps;
 }) {
   // Generate the missing reply when the chat ends on a user turn. A failed
   // generation leaves the thread this way (the user message persists, the
@@ -65,7 +89,9 @@ export function useChatMessages({
     const base = m.swipes ?? [m.content];
     // Legacy greeting carousel: persist the full greeting set before the
     // generated text joins it, so server and client indices line up.
-    if (!current.swipes?.length && base.length > 1) {
+    // (Never for a private chat: its opener is stored with its greetings as
+    // swipes, and the room passes no greeting set to synthesize from.)
+    if (!privateOps && !current.swipes?.length && base.length > 1) {
       try {
         await patchSession(chatRef, {
           setSwipes: { index: lastIdx, swipes: base, swipeId: m.swipeId ?? 0 },
@@ -79,7 +105,8 @@ export function useChatMessages({
     // stream folds the finished text into the array when it settles.
     setMessages((prev) => {
       const copy = [...prev];
-      copy[lastIdx] = { role: "character", content: "", swipes: base, swipeId: base.length };
+      // Spread, not rebuilt: a private message's id (and its hidden/at) ride along.
+      copy[lastIdx] = { ...m, content: "", swipes: base, swipeId: base.length };
       return copy;
     });
     await streamReply(undefined, { swipe: true });
@@ -109,12 +136,19 @@ export function useChatMessages({
     });
     // Persist: selectSwipe when the server already has the swipe set; otherwise
     // (greeting fallback on a legacy chat) sync the whole set in one shot.
-    const body = current.swipes?.length
-      ? { selectSwipe: { index: lastIdx, swipeId: targetId } }
-      : { setSwipes: { index: lastIdx, swipes, swipeId: targetId } };
+    const body = {
+      ...privateOps?.target(lastIdx),
+      ...(current.swipes?.length
+        ? { selectSwipe: { index: lastIdx, swipeId: targetId } }
+        : { setSwipes: { index: lastIdx, swipes, swipeId: targetId } }),
+    };
     try {
+      if (privateOps && !(await privateOps.beforeWrite())) throw new Error("earlier write failed");
+      // A private chat's swipe set is stored at creation, so this is always the
+      // index-only `selectSwipe` there — no text in the body.
       await patchSession(chatRef, body);
-    } catch {
+    } catch (err) {
+      if (privateOps?.onWriteError(err)) return; // reloaded from the server
       // The server kept the old version: put it back and say so, rather than
       // show a pick that a reload silently undoes (rule 13).
       setMessages((prev) => {
@@ -146,6 +180,9 @@ export function useChatMessages({
     if (!target) return;
     const hidden = !target.hidden;
     setError(null);
+    // Private: land any earlier failed write first, so the index below is the
+    // server's; a failure there is reported and nothing changes.
+    if (privateOps && !(await privateOps.beforeWrite())) return;
     setMessages((m) => {
       const copy = [...m];
       const cur = copy[index];
@@ -154,7 +191,9 @@ export function useChatMessages({
       return copy;
     });
     try {
-      await patchSession(chatRef, { setHidden: { index, hidden } });
+      await patchSession(chatRef, { ...privateOps?.target(index), setHidden: { index, hidden } });
+    } catch (err) {
+      if (!privateOps?.onWriteError(err)) throw err;
     } finally {
       router.refresh();
     }
@@ -177,9 +216,14 @@ export function useChatMessages({
     setPendingDeleteFrom(null);
     if (index === null || pending) return;
     setError(null);
+    // Private: earlier failed writes before `index` land first; those at or
+    // after it are being deleted, so they are dropped, not retried.
+    if (privateOps && !(await privateOps.beforeWrite(index))) return;
     setMessages((m) => m.slice(0, index));
     try {
-      await patchSession(chatRef, { truncateFrom: index });
+      await patchSession(chatRef, { ...privateOps?.target(index), truncateFrom: index });
+    } catch (err) {
+      if (!privateOps?.onWriteError(err)) throw err;
     } finally {
       router.refresh();
     }
@@ -196,7 +240,8 @@ export function useChatMessages({
       return copy;
     });
     try {
-      await patchSession(chatRef, { editIndex: index, editContent: content });
+      if (privateOps) await privateOps.saveEdit(index, content);
+      else await patchSession(chatRef, { editIndex: index, editContent: content });
     } finally {
       router.refresh();
     }

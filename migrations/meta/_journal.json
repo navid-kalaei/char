@@ -757,6 +757,13 @@
       "when": 1794514187768,
       "tag": "0107_private_chat",
       "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "7",
+      "when": 1794540411920,
+      "tag": "0108_private_chat_encryption",
+      "breakpoints": true
     }
   ]
 }
