@@ -17,6 +17,7 @@ import { credit, clawbackForCharge, clawbackPromoGrant } from "@/lib/billing/wal
 import { applyTopupBonus, bonusRedemptionsForProviderTx } from "@/lib/billing/promo/promo";
 import { kickQueuedStudioTurns } from "@/lib/studio/queue";
 import { endPassIfOverdrawn, renewPassIfInGrace } from "@/lib/privacy/pass";
+import { reverseUnlocksIfOverdrawn } from "@/lib/community/character-unlocks";
 import {
   PAYMENT_PROVIDERS,
   withTopupOutcome,
@@ -676,8 +677,11 @@ async function dispatchStripeEvent(
         "refund",
         { eventId: event.id, chargeId: charge.id }
       );
-      // A clawback that left the wallet negative ends the Privacy Pass at once
-      // (no grace). Best-effort, never throws.
+      // A clawback that left PAID money negative undoes what that money bought:
+      // the newest character unlocks are reversed first (each returns its
+      // price), then the Privacy Pass ends at once (no grace) if it is still
+      // overdrawn. Both best-effort, never throw.
+      await reverseUnlocksIfOverdrawn(userId, "refund");
       await endPassIfOverdrawn(userId);
       return { handled: true, applied: res.applied };
     }
@@ -735,6 +739,7 @@ async function dispatchStripeEvent(
         "dispute",
         { eventId: event.id, chargeId }
       );
+      await reverseUnlocksIfOverdrawn(userId, "chargeback");
       await endPassIfOverdrawn(userId);
       return { handled: true, applied: res.applied };
     }

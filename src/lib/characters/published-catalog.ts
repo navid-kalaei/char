@@ -86,6 +86,11 @@ export interface CatalogEntry {
    *  character (via their own silent clone). Catalog metadata, survives
    *  republish; gates DISCOVERY in the studio browse surfaces, not cloning. */
   allowImageGeneration: boolean;
+  /** Paid characters (community/character-pricing.ts): NULL price = free.
+   *  Never read these directly for "what does it cost" — `effectivePrice`. */
+  priceMicro: number | null;
+  salePriceMicro: number | null;
+  saleEndsAt: number | null;
 }
 
 function toEntry(row: {
@@ -98,6 +103,9 @@ function toEntry(row: {
   featuredAt: number | null;
   chatStartedCount: number;
   allowImageGeneration: boolean;
+  priceMicro: number | null;
+  salePriceMicro: number | null;
+  saleEndsAt: number | null;
 }): CatalogEntry {
   return {
     publicId: row.publicId,
@@ -109,6 +117,9 @@ function toEntry(row: {
     featuredAt: row.featuredAt,
     chatStartedCount: row.chatStartedCount,
     allowImageGeneration: row.allowImageGeneration,
+    priceMicro: row.priceMicro,
+    salePriceMicro: row.salePriceMicro,
+    saleEndsAt: row.saleEndsAt,
   };
 }
 
@@ -257,6 +268,11 @@ export async function upsertPublished(args: {
    *  row picks its text up the first time its owner taps Publish again.
    *  `undefined` leaves the column alone. */
   searchText?: string;
+  /** A NEW publication's birth price (µUSD) — so a paid character is never
+   *  public and free for even one read. Used ONLY by the insert branch: every
+   *  later price or sale change goes through `setCharacterPrice`
+   *  (community/character-unlocks.ts), the one price writer. */
+  initialPriceMicro?: number;
 }): Promise<UpsertPublishedResult> {
   const { sourceUserId, sourceLineageId, cardId } = args;
   assertIds(sourceUserId, sourceLineageId, cardId);
@@ -305,6 +321,9 @@ export async function upsertPublished(args: {
         ...allowGen,
         ...origin,
         ...search,
+        ...(args.initialPriceMicro === undefined
+          ? {}
+          : { priceMicro: args.initialPriceMicro, pricedAt: now }),
       });
       await tx.insert(publishedCharacterVersion).values({
         publicId: newId,
@@ -437,6 +456,33 @@ export interface PublishedCharacterRow {
    *  content like the card (2026-09-26). Null: not built from an idea, or
    *  published before the column existed. */
   originIdeaText: string | null;
+  /** Paid characters — see `CatalogEntry`. */
+  priceMicro: number | null;
+  salePriceMicro: number | null;
+  saleEndsAt: number | null;
+}
+
+/** The price columns of one LIVE publication — the admin's "Price & sale"
+ *  dialog. `pricedAt` is here and not on `CatalogEntry` because only the
+ *  30-day sale rule reads it. */
+export async function getCatalogPriceRow(publicId: string): Promise<{
+  priceMicro: number | null;
+  salePriceMicro: number | null;
+  saleEndsAt: number | null;
+  pricedAt: number | null;
+} | null> {
+  if (!isSafeId(publicId)) return null;
+  const rows = await db
+    .select({
+      priceMicro: publishedCharacter.priceMicro,
+      salePriceMicro: publishedCharacter.salePriceMicro,
+      saleEndsAt: publishedCharacter.saleEndsAt,
+      pricedAt: publishedCharacter.pricedAt,
+    })
+    .from(publishedCharacter)
+    .where(and(eq(publishedCharacter.publicId, publicId), liveOnly()))
+    .limit(1);
+  return rows[0] ?? null;
 }
 
 /** By public id, INCLUDING tombstoned rows (the page renders their stub). */
@@ -466,6 +512,9 @@ export async function getPublishedCharacterRow(
     removedKind: (r.removedKind as RemovalKind | null) ?? null,
     archived: r.archivedAt !== null,
     originIdeaText: r.originIdeaText,
+    priceMicro: r.priceMicro,
+    salePriceMicro: r.salePriceMicro,
+    saleEndsAt: r.saleEndsAt,
   };
 }
 
@@ -488,6 +537,8 @@ export async function publishedStateForLineage(
   /** Current opt-in state — what the publish core compares a requested flip
    *  against (the flag is sticky: an absent request never changes it). */
   allowImageGeneration: boolean;
+  /** Current LIST price (null = free) — what a requested price is compared to. */
+  priceMicro: number | null;
 } | null> {
   if (!isSafeId(sourceUserId) || !isSafeId(sourceLineageId)) return null;
   const rows = await db
@@ -498,6 +549,7 @@ export async function publishedStateForLineage(
       removedAt: publishedCharacter.removedAt,
       archivedAt: publishedCharacter.archivedAt,
       allowImageGeneration: publishedCharacter.allowImageGeneration,
+      priceMicro: publishedCharacter.priceMicro,
     })
     .from(publishedCharacter)
     .where(
@@ -516,6 +568,7 @@ export async function publishedStateForLineage(
         removed: r.removedAt !== null,
         archived: r.archivedAt !== null,
         allowImageGeneration: r.allowImageGeneration,
+        priceMicro: r.priceMicro,
       }
     : null;
 }
@@ -573,6 +626,8 @@ export async function livePublishedByLineage(
       url: string;
       featured: boolean;
       allowImageGeneration: boolean;
+      /** Current LIST price; null = free. */
+      priceMicro: number | null;
     }
   >
 > {
@@ -584,6 +639,7 @@ export async function livePublishedByLineage(
       currentSeq: publishedCharacter.currentSeq,
       featuredAt: publishedCharacter.featuredAt,
       allowImageGeneration: publishedCharacter.allowImageGeneration,
+      priceMicro: publishedCharacter.priceMicro,
     })
     .from(publishedCharacter)
     .where(and(eq(publishedCharacter.sourceUserId, sourceUserId), liveOnly()));
@@ -600,6 +656,7 @@ export async function livePublishedByLineage(
         url: characterUrl(r.publicId),
         featured: r.featuredAt !== null,
         allowImageGeneration: r.allowImageGeneration,
+        priceMicro: r.priceMicro,
       },
     ]),
   );

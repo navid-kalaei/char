@@ -18,13 +18,18 @@ import { withAdmin } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
 import { publishCharacter } from "@/lib/characters/public-library";
 import { publicErrorMessage } from "@/lib/inference/upstream-error";
+import { PricePointSchema } from "@/lib/community/character-pricing";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** The admin's OWN character by its humane short ref (§10 A2) — the same body
  *  field the user-facing publish door takes. */
-const BodySchema = z.object({ characterRef: z.string().min(1).max(200) });
+const BodySchema = z.object({
+  characterRef: z.string().min(1).max(200),
+  /** The list price (a ladder rung) or null for free; absent keeps it. */
+  priceMicro: PricePointSchema.nullable().optional(),
+});
 
 export const POST = withAdmin(async (req, _ctx, userId) => {
   const parsed = await readJsonBody(req, BodySchema);
@@ -35,7 +40,7 @@ export const POST = withAdmin(async (req, _ctx, userId) => {
   if (!resolved) return NextResponse.json({ error: "Character not found." }, { status: 404 });
 
   try {
-    const result = await publishCharacter(userId, resolved.id);
+    const result = await publishCharacter(userId, resolved.id, parsed.data.priceMicro);
     if (!result.ok) {
       return NextResponse.json({ error: result.error }, { status: result.status });
     }

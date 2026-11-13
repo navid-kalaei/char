@@ -30,6 +30,15 @@
 //   5. §10.1 screen    — MULTIMODAL: the card text AND the avatar bytes in one
 //                        call, fail-closed
 //   6. versioned upsert
+//
+// Paid characters (character-unlocks.ts) add two things. A lineage copied from a
+// PAID character (`unlock_id` set) is never publishable — `paid_source`, checked
+// right after ownership: the body-hash gate only catches a byte-identical copy,
+// so without it "remix, change one word, publish" would mint a free public
+// near-copy of the product. And a publish may carry a PRICE (`priceMicro`):
+// going free → paid is validated before anything is written, a new publication
+// is BORN with its price, and an existing one changes through the one price
+// writer.
 
 import { revalidateTag } from "next/cache";
 import { sql } from "drizzle-orm";
@@ -66,6 +75,12 @@ import { targetOwner } from "@/lib/community/targets";
 import { newPublicId } from "@/lib/short-id";
 import { unlockAchievement } from "@/lib/achievements/unlock";
 import { characterUrl, startChatUrl } from "@/lib/community/urls";
+import {
+  becomingPaidRefusal,
+  priceRefusalMessage,
+  recordBirthPrice,
+  setCharacterPrice,
+} from "@/lib/community/character-unlocks";
 import type { RemovalKind } from "@/lib/community/types";
 
 export type PublishCharacterCode =
@@ -75,7 +90,11 @@ export type PublishCharacterCode =
   | "avatar_not_generated"
   | "remix_not_distinct"
   | "screen_refused"
-  | "screen_unavailable";
+  | "screen_unavailable"
+  /** The lineage is a copy of a paid character. */
+  | "paid_source"
+  /** The requested price can't be applied — `message` says which rule. */
+  | "price_refused";
 
 export type PublishCharacterResult =
   | {
@@ -133,6 +152,13 @@ export interface PublishCharacterOptions {
    * short-circuit: catalog metadata, so no version row and no §10.1 re-screen.
    */
   allowImageGeneration?: boolean;
+  /**
+   * The LIST price, µUSD — a rung of `UNLOCK_PRICE_POINTS_MICRO`, or `null` for
+   * free. STICKY like the flag above: `undefined` keeps the publication's
+   * current price (a new one is born free). The DOOR decides who may send it
+   * (`mayPriceCharacters`); the core only enforces what a price requires.
+   */
+  priceMicro?: number | null;
 }
 
 /**
@@ -238,6 +264,15 @@ export async function publishCharacter(
     return { ok: false, code: "not_found", message: "Character not found." };
   }
 
+  // 1c. A copy of a PAID character stays private, edited or not.
+  if ((await getLineage(userId, lineageId))?.unlockId) {
+    return {
+      ok: false,
+      code: "paid_source",
+      message: "This character was made from a paid character, so it can't be published. It stays yours to use privately.",
+    };
+  }
+
   // 2. Republish state. Read before the expensive gates so the two cheap answers
   // — "that publication is gone forever" and "nothing changed" — cost nothing.
   const state = await publishedStateForLineage(userId, lineageId);
@@ -265,13 +300,22 @@ export async function publishCharacter(
     if (flip) {
       await setAllowImageGeneration(userId, lineageId, opts.allowImageGeneration === true);
     }
+    // A requested PRICE change is catalog metadata too: no version, no screen.
+    let repriced = false;
+    if (opts.priceMicro !== undefined && opts.priceMicro !== state.priceMicro) {
+      const priced = await setCharacterPrice(state.publicId, userId, { priceMicro: opts.priceMicro });
+      if (!priced.ok) return { ok: false, code: "price_refused", message: priced.message };
+      repriced = priced.changed;
+      // `{ expire: 0 }`, not "max": a stale-while-revalidate price is a wrong price.
+      if (repriced) revalidateTag(PUBLIC_LIBRARY_TAG, { expire: 0 });
+    }
     return {
       ok: true,
       publicId: state.publicId,
       seq: state.currentSeq,
       name: character.name,
       url: characterUrl(state.publicId, character.name),
-      changed: flip,
+      changed: flip || repriced,
     };
   }
 
@@ -368,6 +412,20 @@ export async function publishCharacter(
     };
   }
 
+  // 5b. Free → paid: everything a price requires, checked BEFORE the write, so
+  // a refused price never leaves the character public and free instead.
+  const wantsPrice = opts.priceMicro !== undefined && opts.priceMicro !== (state?.priceMicro ?? null);
+  if (wantsPrice && opts.priceMicro != null && (state?.priceMicro ?? null) === null) {
+    const refusal = await becomingPaidRefusal({
+      publicId: state?.publicId ?? null,
+      sourceUserId: userId,
+      sourceLineageId: lineageId,
+      cardId,
+      verdict: screen.verdict,
+    });
+    if (refusal) return { ok: false, code: "price_refused", message: priceRefusalMessage(refusal) };
+  }
+
   // 6. Append the version (mints the public id on a first publish). The retry
   // absorbs the one losable race — a §7.1 public-id PK collision, arbitrated by
   // the database and answered with a fresh id.
@@ -392,6 +450,8 @@ export async function publishCharacter(
         // pre-5a catalog's UUIDs stay valid — `/c/[id]` resolves by id, never by
         // shape — so nothing has to be rewritten.
         publicId: newPublicId(),
+        // A NEW publication is born with its price (see upsertPublished).
+        initialPriceMicro: !state && opts.priceMicro != null ? opts.priceMicro : undefined,
       });
       break;
     } catch (err) {
@@ -402,10 +462,26 @@ export async function publishCharacter(
       throw err;
     }
   }
+  // The price. Born-with (audit row only) for a new publication; through the
+  // one price writer for an existing one — now that the new version is current,
+  // so its verdict is the one a free → paid change is judged on.
+  if (!state && opts.priceMicro != null) {
+    await recordBirthPrice(result.publicId, userId, opts.priceMicro);
+  } else if (state && wantsPrice) {
+    const priced = await setCharacterPrice(result.publicId, userId, { priceMicro: opts.priceMicro });
+    if (!priced.ok) {
+      revalidateTag(PUBLIC_LIBRARY_TAG, "max");
+      return {
+        ok: false,
+        code: "price_refused",
+        message: `The new version is published, but its price was not changed. ${priced.message}`,
+      };
+    }
+  }
   // Discover reads the catalog through a cached tag (owner call 2026-07-27:
   // user publishes are visible on Discover immediately), so a publish that
   // didn't bust it would look like it silently failed.
-  revalidateTag(PUBLIC_LIBRARY_TAG, "max");
+  revalidateTag(PUBLIC_LIBRARY_TAG, wantsPrice ? { expire: 0 } : "max");
   await notifyPublish(userId, result.publicId, result.seq, cardId, remixSource, state?.currentSeq ?? 0);
   // Achievement: the first character published (the publication committed
   // above). Best-effort; never fails the publish.

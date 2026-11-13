@@ -8,6 +8,7 @@
  */
 
 import { z } from "zod";
+import { PricePointSchema } from "@/lib/community/character-pricing";
 import {
   CHARACTER_ORIGIN,
   COMMENT_SORTS,
@@ -373,6 +374,10 @@ export const CharacterPublishSchema = z.object({
    *  addresses does not exist yet, so there is no path to put it in (§14.3). */
   characterRef: z.string().min(1),
   allowImageGeneration: z.boolean().optional(),
+  /** The LIST price (a ladder rung, µUSD) or `null` for free. STICKY like the
+   *  opt-in: absent keeps the current price. Honoured only for a caller who
+   *  may price (`mayPriceCharacters`) — anyone else sending it is a 403. */
+  priceMicro: PricePointSchema.nullable().optional(),
 });
 
 /** The publish response: where the character's public page lives. */

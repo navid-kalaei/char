@@ -26,7 +26,10 @@ import {
   publishedImageUrl,
   startChatUrl,
   startUrl,
+  characterUnlockUrl,
 } from "@/lib/community/urls";
+import { canUseCharacter, type PricedPublication } from "@/lib/community/character-unlocks";
+import { formatPriceUsd } from "@/lib/community/character-pricing";
 import { ogMetadata } from "@/lib/community/og";
 import { firstValue } from "@/lib/url-params";
 import { cn } from "@/lib/utils";
@@ -126,6 +129,8 @@ const resolveContext = cache(
       tags: string[];
     };
     characterCreatorId: string;
+    /** The publication's price columns — what `canUseCharacter` reads. */
+    priced: PricedPublication;
   } | null> => {
     const row = await getPublishedCharacterRow(image.characterPublicId);
     if (!row || row.archived) return null;
@@ -145,6 +150,7 @@ const resolveContext = cache(
         tags: displayTags(card.tags),
       },
       characterCreatorId: row.sourceUserId,
+      priced: row,
     };
   },
 );
@@ -188,6 +194,9 @@ export default async function PublishedImagePage(props: PageProps) {
   const viewerId = session?.user?.id ?? null;
   const isCharacterCreator =
     viewerId !== null && viewerId === context.characterCreatorId;
+  // A paid character the viewer has not unlocked: the chat CTA says what it
+  // costs and opens the unlock dialog, instead of promising a chat.
+  const access = await canUseCharacter(viewerId, context.priced);
 
   const imagePath = publishedImageUrl(image.publicId);
   const canonicalPath = characterUrl(character.publicId, character.name);
@@ -451,7 +460,14 @@ export default async function PublishedImagePage(props: PageProps) {
                 name={character.name}
                 href={canonicalPath}
                 tags={character.tags}
-                primary={{ href: startChatUrl(character.publicId), label: "Start chat" }}
+                primary={
+                  access.ok
+                    ? { href: startChatUrl(character.publicId), label: "Start chat" }
+                    : {
+                        href: characterUnlockUrl(character.publicId, character.name),
+                        label: `Unlock for ${formatPriceUsd(access.price.priceMicro)}`,
+                      }
+                }
                 secondary={{
                   href: startUrl(character.publicId, { to: "images" }),
                   label: "Open in Studio",

@@ -279,6 +279,21 @@ noise; fix the code, don't disable the rule (a genuine exception uses a scoped
     a new one takes only what a receipt needs. The low-balance email omits the character on a
     private turn.
 
+26. **Paid characters have ONE access predicate, ONE price function, ONE price writer and ONE
+    money path.** `canUseCharacter` (`community/character-unlocks.ts`) answers every door that
+    hands out a usable copy of a public character (clone, remix, fork) and the character page's
+    preview; a new door calls it before writing anything and answers 402 `character_locked`
+    (`characterLockedResponse`). What something costs is `effectivePrice`
+    (`community/character-pricing.ts`) — never the columns. The price and sale columns are
+    written only by `setCharacterPrice` (plus a new publication's birth price), which owns the
+    ladder, the free → paid conditions, the 30-day sale rule and the audit row. An unlock is
+    bought only through `unlockCharacter` → `withPaidOnlyDebit` (never promo or welcome credit),
+    and undone only through `reverseUnlock`. A lineage copied from a paid character is stamped
+    (`unlock_id`) and never publishable (`paid_source`). Who may price is `mayPriceCharacters` —
+    the one seam a marketplace widens. A locked viewer's render carries no definition text beyond
+    the ≤240-character teaser. Docs: `docs/features/paid-characters.md`. *(guards:
+    `character-pricing.test.ts`, `npm run test:character-unlock`.)*
+
 Full rationale + the enforcement/prevention analysis:
 `docs/archive/code-quality/code-fragility-audit.md`.
 

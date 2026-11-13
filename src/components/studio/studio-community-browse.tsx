@@ -12,6 +12,7 @@
 // (the picker's, the home's) hide on a failed SSR read, because they cannot
 // explain themselves and the modal / finder can.
 
+import { goUnlockIfLocked } from "@/lib/community/locked-redirect";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { ApiError, apiSend } from "@/lib/api-client";
@@ -67,6 +68,8 @@ export function useCloneAndGo() {
         router.push(studioUrl(res.ref));
       } catch (err) {
         if (ctrl.signal.aborted) return;
+        // A paid character they have not unlocked: off to its unlock dialog.
+        if (goUnlockIfLocked(err)) return;
         setError(
           err instanceof ApiError && err.message
             ? err.message

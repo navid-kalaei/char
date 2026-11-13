@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
+import { AdminUnlocks } from "./admin-unlocks";
 import { useDebouncedValue } from "@/lib/hooks/use-url-search-state";
 import { normalizeQuery, SEARCH_DEBOUNCE_MS } from "@/lib/search-terms";
 import { ledgerDetailRows, ledgerEntryLabel } from "@/lib/billing/ledger-labels";
@@ -727,6 +728,15 @@ export function AdminBilling({
           </p>
         ) : null}
       </Section>
+
+      {userId ? (
+        <Section
+          title="Character unlocks"
+          description="Paid characters this user unlocked. Refunding returns the price paid to their Char balance and revokes the unlock."
+        >
+          <AdminUnlocks key={userId} userRef={userId} onRefunded={() => void mutate()} />
+        </Section>
+      ) : null}
 
       {detail ? (
         <Section title="Lifetime activity">

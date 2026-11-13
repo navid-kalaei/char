@@ -134,7 +134,9 @@
     ".next-privacy-pass/types/**/*.ts",
     ".next-privacy-pass/dev/types/**/*.ts",
     ".next-make-private/types/**/*.ts",
-    ".next-make-private/dev/types/**/*.ts"
+    ".next-make-private/dev/types/**/*.ts",
+    ".next-character-unlock/types/**/*.ts",
+    ".next-character-unlock/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

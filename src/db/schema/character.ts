@@ -1,6 +1,7 @@
-import { pgTable, index, uniqueIndex, primaryKey, foreignKey, check, text, jsonb, bigint, integer, boolean, real } from "drizzle-orm/pg-core";
+import { pgTable, index, uniqueIndex, primaryKey, foreignKey, check, text, jsonb, bigint, integer, boolean, real, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { REMOVAL_KIND_LIST, STORED_VERDICT_LIST } from "./check-lists";
+import { REMOVAL_KIND_LIST, STORED_VERDICT_LIST, sqlList } from "./check-lists";
+import { UNLOCK_REVOKED_REASONS } from "@/lib/community/character-pricing";
 
 // character-store.ts / character-archive.ts / character-trust.ts / published-catalog.ts
 
@@ -112,6 +113,15 @@ export const characterLineage = pgTable(
      * not on the avatar blob, which is hash-keyed and shared across users.
      */
     avatarFocalY: real("avatar_focal_y"),
+    /**
+     * Set when this lineage is a copy (clone, remix or fork) of a PAID
+     * character: the `character_unlock` that entitled it. On the lineage, not
+     * the card, because an edit moves `current_card_id` and no card match
+     * survives one. Read by the publish core (a stamped lineage is never
+     * republished — `paid_source`); it is also what a per-turn revocation
+     * check would read. NULL = not derived from a paid character.
+     */
+    unlockId: text("unlock_id").references((): AnyPgColumn => characterUnlock.id),
   },
   (table) => [
     // The lineage's CURRENT snapshot. Same reasoning as the pointer above: a
@@ -365,6 +375,17 @@ export const publishedCharacter = pgTable(
     // here. The '' default only satisfies NOT NULL — the column shipped before
     // the platform had a publication, so no row is ever written without it.
     searchText: text("search_text").notNull().default(""),
+    // Paid characters (lib/community/character-pricing.ts). Catalog metadata
+    // like `featured_at`: sticky across republishes, never part of a version.
+    // `price_micro` NULL = free. A sale applies while `sale_ends_at` is in the
+    // future; an ENDED sale keeps both sale columns so the 30-day rule can read
+    // when it ended. `priced_at` = when the LIST price last changed. Written
+    // only by `setCharacterPrice` (character-unlocks.ts); read only through
+    // `effectivePrice`.
+    priceMicro: bigint("price_micro", { mode: "number" }),
+    salePriceMicro: bigint("sale_price_micro", { mode: "number" }),
+    saleEndsAt: bigint("sale_ends_at", { mode: "number" }),
+    pricedAt: bigint("priced_at", { mode: "number" }),
   },
   (table) => [
     // One catalog entry per source lineage — republish UPDATES it, never duplicates.
@@ -403,6 +424,14 @@ export const publishedCharacter = pgTable(
     // Tombstone fields travel together (same invariant as every other
     // published_* table) — a kind without a timestamp is a write-path bug.
     check("published_character_removed_pair", sql`(removed_at IS NULL) = (removed_kind IS NULL)`),
+    check("published_character_price_positive", sql`(price_micro IS NULL) OR (price_micro > 0)`),
+    // The sale columns travel together, and a sale is a real reduction of a
+    // real list price.
+    check("published_character_sale_pair", sql`(sale_price_micro IS NULL) = (sale_ends_at IS NULL)`),
+    check(
+      "published_character_sale_lower",
+      sql`(sale_price_micro IS NULL) OR (price_micro IS NOT NULL AND sale_price_micro > 0 AND sale_price_micro < price_micro)`,
+    ),
   ],
 );
 
@@ -442,5 +471,84 @@ export const publishedCharacterVersion = pgTable(
       "published_character_version_verdict",
       sql.raw(`screen_verdict IS NULL OR screen_verdict IN (${STORED_VERDICT_LIST})`),
     ),
+  ],
+);
+
+/**
+ * One row per (buyer, paid character) purchase — the entitlement an unlock
+ * debit bought. The money is in `wallet_ledger` (source 'character_unlock',
+ * ref_id = this row's id); the credit that reverses it carries the same ref_id
+ * under source 'character_unlock_refund'. Owned by character-unlocks.ts.
+ *
+ * `price_micro` is what was PAID (the sale price during a sale);
+ * `list_price_micro` the list price at that moment. `seller_user_id` copies
+ * `published_character.source_user_id` at the sale: a money row must say who
+ * sold it without a join to a publication that can be tombstoned later.
+ *
+ * A re-purchase after a refund is a NEW row — history is kept, and the partial
+ * unique index allows one LIVE unlock per (user, character).
+ */
+export const characterUnlock = pgTable(
+  "character_unlock",
+  {
+    id: text("id").primaryKey().notNull(),
+    userId: text("user_id").notNull(),
+    publicId: text("public_id").notNull(),
+    sellerUserId: text("seller_user_id").notNull(),
+    priceMicro: bigint("price_micro", { mode: "number" }).notNull(),
+    listPriceMicro: bigint("list_price_micro", { mode: "number" }).notNull(),
+    /** The version current at purchase — a record only; an unlock covers every version. */
+    versionSeq: integer("version_seq").notNull(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    revokedAt: bigint("revoked_at", { mode: "number" }),
+    revokedReason: text("revoked_reason", { enum: UNLOCK_REVOKED_REASONS }),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.publicId],
+      foreignColumns: [publishedCharacter.publicId],
+      name: "character_unlock_public_id_fkey",
+    }),
+    // THE access predicate's lookup, and "what has this user unlocked".
+    uniqueIndex("character_unlock_live_uq")
+      .on(table.userId, table.publicId)
+      .where(sql`revoked_at IS NULL`),
+    // Per-character sales ("N unlocked").
+    index("character_unlock_public_idx").on(table.publicId),
+    // The overdraft reversal walks one user's unlocks newest-first.
+    index("character_unlock_user_idx").on(table.userId, table.createdAt.desc()),
+    check("character_unlock_price_positive", sql`price_micro > 0 AND list_price_micro >= price_micro`),
+    check(
+      "character_unlock_revoked_reason_chk",
+      sql.raw(`revoked_reason IS NULL OR revoked_reason IN (${sqlList(UNLOCK_REVOKED_REASONS)})`),
+    ),
+    check("character_unlock_revoked_pair", sql`(revoked_at IS NULL) = (revoked_reason IS NULL)`),
+  ],
+);
+
+/**
+ * Append-only audit of every price or sale change: who set what, when. Each
+ * row holds the NEW values (the previous row is the "before"), like
+ * `promo_audit`. A price cannot be reconstructed after the fact, and a price
+ * dispute needs to know what a character cost on a given day.
+ */
+export const characterPriceChange = pgTable(
+  "character_price_change",
+  {
+    id: text("id").primaryKey().notNull(),
+    publicId: text("public_id").notNull(),
+    actorUserId: text("actor_user_id").notNull(),
+    priceMicro: bigint("price_micro", { mode: "number" }),
+    salePriceMicro: bigint("sale_price_micro", { mode: "number" }),
+    saleEndsAt: bigint("sale_ends_at", { mode: "number" }),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.publicId],
+      foreignColumns: [publishedCharacter.publicId],
+      name: "character_price_change_public_id_fkey",
+    }),
+    index("character_price_change_public_idx").on(table.publicId, table.createdAt.desc()),
   ],
 );

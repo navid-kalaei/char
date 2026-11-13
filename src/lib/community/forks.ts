@@ -45,7 +45,11 @@ import {
   createLineage,
   findLineagesByCurrentCard,
   getLineage,
+  setLineageUnlock,
 } from "@/lib/characters/character-store";
+import { getCatalogEntry } from "@/lib/characters/published-catalog";
+import { canUseCharacter } from "@/lib/community/character-unlocks";
+import type { PriceView } from "@/lib/community/character-pricing";
 import { createForkedChat } from "@/lib/chat/chats";
 import { notifyTargetOwner } from "@/lib/community/notifications";
 import { liveOnly as chatLive } from "@/lib/community/published-chats";
@@ -63,7 +67,10 @@ export type ForkChatResult =
       ok: false;
       code: "not_found" | "character_unavailable" | "bad_branch_point";
       message: string;
-    };
+    }
+  /** The story's character is PAID and the caller has not unlocked it. Reading
+   *  the story stays free; a fork hands over the card, so it is a use. */
+  | { ok: false; code: "locked"; message: string; price: PriceView; characterPublicId: string };
 
 /**
  * Fork a published chat into a new private chat for `userId`.
@@ -104,21 +111,25 @@ export async function forkPublishedChat(
   // 2. The character must still be publicly available (matched by catalog
   // identity, not by card — see the header note: the pinned card is deliberately
   // allowed to be an older snapshot than the catalog's current one).
-  const catalogRows = await db
-    .select({ publicId: publishedCharacter.publicId })
-    .from(publishedCharacter)
-    .where(
-      and(
-        eq(publishedCharacter.publicId, source.characterPublicId),
-        isNull(publishedCharacter.archivedAt),
-      ),
-    )
-    .limit(1);
-  if (!catalogRows[0]) {
+  // `getCatalogEntry` is the full liveness predicate (`liveOnly()`): this used
+  // to check `archived_at` alone, so a tombstoned character still passed.
+  const character = await getCatalogEntry(source.characterPublicId);
+  if (!character) {
     return {
       ok: false,
       code: "character_unavailable",
       message: "This story's character is no longer available, so it can't be continued.",
+    };
+  }
+  // 2b. The paywall. An unlock covers every version, the pinned one included.
+  const access = await canUseCharacter(userId, character);
+  if (!access.ok) {
+    return {
+      ok: false,
+      code: "locked",
+      message: "Unlock this story's character to continue it.",
+      price: access.price,
+      characterPublicId: character.publicId,
     };
   }
 
@@ -171,9 +182,11 @@ export async function forkPublishedChat(
   let lineageRef = existing?.shortId;
   if (!lineageId) {
     await addPointer(userId, source.characterCardId, "public", now);
-    const made = await createLineage(userId, source.characterCardId, "public", now);
+    const made = await createLineage(userId, source.characterCardId, "public", now, undefined, access.unlockId);
     lineageId = made.id;
     lineageRef = made.shortId;
+  } else if (access.unlockId && existing?.unlockId !== access.unlockId) {
+    await setLineageUnlock(userId, lineageId, access.unlockId);
   }
 
   const created = await createForkedChat(userId, {

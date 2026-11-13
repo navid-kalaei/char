@@ -3,6 +3,7 @@ import { withUser, getSession } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
 import { emailVerifiedGate } from "@/lib/community/guards";
 import { publishCharacter } from "@/lib/community/published-characters";
+import { mayPriceCharacters } from "@/lib/community/character-unlocks";
 import { CharacterPublishSchema } from "@/lib/community/validators";
 import { resolveLineageRef } from "@/lib/characters/character-store";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -47,6 +48,16 @@ export const POST = withUser(async (req, _ctx, userId) => {
   const parsed = await readJsonBody(req, CharacterPublishSchema);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
 
+  // A price is honoured only from someone who may set one. Refused loudly, not
+  // dropped: a client that sent a price and got a free publication was lied to.
+  const session = await getSession();
+  if (parsed.data.priceMicro !== undefined && !mayPriceCharacters(session?.user)) {
+    return NextResponse.json(
+      { error: "You can't set a price on a character.", code: "price_forbidden" },
+      { status: 403 },
+    );
+  }
+
   const rate = await checkRateLimit({
     bucket: "character_publish",
     subject: userId,
@@ -77,6 +88,7 @@ export const POST = withUser(async (req, _ctx, userId) => {
     result = await publishCharacter(userId, lineageId, {
       avatarGate: true,
       allowImageGeneration: parsed.data.allowImageGeneration,
+      priceMicro: parsed.data.priceMicro,
     });
   } catch (err) {
     reportError("community.character.publish", err, { userId });
@@ -90,6 +102,8 @@ export const POST = withUser(async (req, _ctx, userId) => {
       case "avatar_not_generated":
       case "already_public":
       case "screen_refused":
+      case "paid_source":
+      case "price_refused":
         return NextResponse.json({ error: result.message, code: result.code }, { status: 422 });
       // H2 (slice 5b): a refusal the modal RESOLVES in place, so it carries
       // the original to compare against (edit it, or give it a new portrait).
@@ -123,7 +137,6 @@ export const POST = withUser(async (req, _ctx, userId) => {
 
   // §9 funnel event (server-side sink) — the same entity property contract as
   // entity_viewed, so publishes and views aggregate on one key.
-  const session = await getSession();
   void recordEvent({
     userId,
     name: "published",

@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { withUser } from "@/lib/auth/current-user";
 import type { CharacterCloneResponse } from "@/lib/validators";
-import { getLineage } from "@/lib/characters/character-store";
 import { publicErrorMessage } from "@/lib/inference/upstream-error";
 import { clonePublicCharacter } from "@/lib/characters/public-library";
+import { characterLockedResponse } from "@/lib/community/character-unlocks";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,7 +29,8 @@ export const POST = withUser(async (_req, { params }: Ctx, userId) => {
   const publicId = decodeURIComponent((await params).id);
   try {
     const cloned = await clonePublicCharacter(userId, publicId);
-    if (!cloned) {
+    if (!cloned.ok) {
+      if (cloned.code === "locked") return characterLockedResponse(publicId, cloned.price);
       return NextResponse.json({ error: "That character isn't available to copy." }, { status: 404 });
     }
     // One id on the wire: the clone's humane ref, which is what the client

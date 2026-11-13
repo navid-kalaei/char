@@ -34,6 +34,7 @@ import {
   type CharacterPublished,
   type DistinctnessHit,
 } from "@/lib/community/validators";
+import { UNLOCK_PRICE_POINTS_MICRO, formatPriceUsd } from "@/lib/community/character-pricing";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { characterEditorUrl } from "@/lib/app-urls";
@@ -104,6 +105,14 @@ export interface CharacterPublishFlowProps {
    */
   adminBypass?: boolean;
   /**
+   * Present = this viewer may put a price on the character (server-gated at the
+   * mount, like `adminBypass`; the route answers 403 to anyone else who sends
+   * one). `current` is the publication's list price today — null for free or a
+   * first publish — and seeds the select. Absent: no select, and no price is
+   * sent, so the server keeps whatever the publication has.
+   */
+  pricing?: { current: number | null };
+  /**
    * Publish THIS image right after the character, as one decision (the image
    * page's "publish the character first" case): the confirm step previews both,
    * lists both sets of consequences, and the button says so. The character call
@@ -143,6 +152,7 @@ function Flow({
   onClose,
   onPublished,
   adminBypass = false,
+  pricing,
   alsoPublishImage,
   entry,
   avatarGenerated,
@@ -175,6 +185,9 @@ function Flow({
   // stays false: nothing is ever opted in without a human seeing this).
   // Republish: whatever the catalog currently says.
   const [allowGen, setAllowGen] = React.useState(nextSeq > 1 ? allowImageGeneration : true);
+  // The list price (µUSD; null = free). Sent ONLY when this viewer may price.
+  const [priceMicro, setPriceMicro] = React.useState<number | null>(pricing?.current ?? null);
+  const canPrice = pricing !== undefined;
   const [bypassing, setBypassing] = React.useState(false);
   const [bypassError, setBypassError] = React.useState<string | null>(null);
   // What the H2 refusal sent along: the original to compare against. Held so
@@ -201,7 +214,7 @@ function Flow({
         (await apiSend(
           "POST",
           communityCharacterPublishApi,
-          { characterRef: character.ref, allowImageGeneration: allowGen },
+          { characterRef: character.ref, allowImageGeneration: allowGen, ...(canPrice ? { priceMicro } : {}) },
           CharacterPublishedSchema,
         ));
       characterDone.current = res;
@@ -251,7 +264,7 @@ function Flow({
       }
       throw err;
     }
-  }, [character.ref, character.name, allowGen, router, onPublished, alsoPublishImage, isRepublish]);
+  }, [character.ref, character.name, allowGen, canPrice, priceMicro, router, onPublished, alsoPublishImage, isRepublish]);
 
   /**
    * The admin curation waiver: publish through the admin door, which runs the
@@ -268,7 +281,7 @@ function Flow({
         // The admin door is a COLLECTION POST now, same body shape as the
         // user-facing one above — a different GATE, not a different call.
         ADMIN_COMMUNITY_CHARACTERS_API,
-        { characterRef: character.ref },
+        { characterRef: character.ref, ...(canPrice ? { priceMicro } : {}) },
         CharacterPublishedSchema,
       );
       router.refresh();
@@ -279,7 +292,36 @@ function Flow({
         err instanceof ApiError ? err.message : "Couldn't publish. Try again."
       );
     }
-  }, [character.ref, router, onPublished]);
+  }, [character.ref, canPrice, priceMicro, router, onPublished]);
+
+  // The price, for a viewer who may set one. Rendered on BOTH screens a publish
+  // can leave from: the confirm step, and the portrait gate — an admin
+  // publishing an imported character goes out through that gate's waiver and
+  // never sees the confirm step, and that is exactly the curated catalog.
+  const priceField = canPrice ? (
+    <label className="mt-3 flex items-start justify-between gap-3 rounded-lg border bg-muted/20 p-3">
+      <span className="min-w-0">
+        <span className="block text-sm font-medium">Price</span>
+        <span className="block text-xs leading-relaxed text-muted-foreground">
+          Free, or a one-time unlock. People who haven’t unlocked {name} see its page, stories and
+          images, but not its description, and can’t chat with or copy it. A free character can get a
+          price only while nobody else holds a copy.
+        </span>
+      </span>
+      <select
+        value={priceMicro === null ? "free" : String(priceMicro)}
+        onChange={(e) => setPriceMicro(e.target.value === "free" ? null : Number(e.target.value))}
+        className="h-9 shrink-0 rounded-md border border-input bg-background px-2 text-base sm:text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <option value="free">Free</option>
+        {UNLOCK_PRICE_POINTS_MICRO.map((p) => (
+          <option key={p} value={p}>
+            {formatPriceUsd(p)}
+          </option>
+        ))}
+      </select>
+    </label>
+  ) : null;
 
   const preview = (
     <>
@@ -335,6 +377,7 @@ function Flow({
           </span>
         </span>
       </label>
+      {priceField}
       {alsoPublishImage ? (
         // The second thing this one decision publishes — the image, in the
         // same shape the image-only confirm previews it.
@@ -479,6 +522,7 @@ function Flow({
               is withAdmin regardless. Tertiary row: three buttons don't fit the
               max-w-md footer, and the waiver shouldn't compete with the real
               way forward anyway. */}
+          {adminBypass ? priceField : null}
           {adminBypass ? (
             <Button
               type="button"

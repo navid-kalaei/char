@@ -72,6 +72,7 @@ function comm(name: string): StudioCommunityCharacter {
     name,
     avatarPath: "/c",
     creatorHandle: "maker",
+    price: null,
     popularity: 3,
     chatStarted: 0,
     tags: [],

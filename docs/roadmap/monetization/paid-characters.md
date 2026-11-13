@@ -1,6 +1,11 @@
 # Paid (admin-priced) characters — findings and recommended design
 
-> **Status: research + proposal, 2026-10-13. Nothing is built.** The ask: the
+> **Status: research + proposal, 2026-10-13. BUILT 2026-11-13 — the as-built
+> reference is `docs/features/paid-characters.md`, which supersedes §4–§5 and §8
+> here where they differ** (paid-money-only through the Privacy Pass's
+> `withPaidOnlyDebit`, price set at publish, timed sales, overdraft reversal
+> instead of §5.7, per-turn revocation deferred). The research, risks and legal
+> reading below still stand. The ask: the
 > admin marks some published characters as paid, each with its own one-time
 > price; a user who has not paid must not be able to chat with, copy, remix or
 > read the definition of that character; the character's **published stories

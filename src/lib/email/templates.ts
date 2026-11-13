@@ -801,6 +801,37 @@ export function privateChatPassphraseChangedEmail(to: string, who?: Greetable): 
   return { to, subject, html, text };
 }
 
+// ── Paid character unlock — the receipt ─────────────────────────────────────
+// The durable confirmation of a wallet-funded purchase (Stripe sends none: it
+// only ever saw a credit top-up). Restates what was bought, the price, the date
+// and the consent given at the dialog.
+
+export type CharacterUnlockEmailData = {
+  characterName: string;
+  priceUsd: number;
+  /** Purchase date, already formatted. */
+  date: string;
+  characterUrl: string;
+};
+
+export function characterUnlockEmail(to: string, d: CharacterUnlockEmailData, who?: Greetable): EmailMessage {
+  const subject = `Receipt: you unlocked ${d.characterName} on Char`;
+  const body = [
+    `You unlocked ${d.characterName} on ${d.date} for ${usd(d.priceUsd)}, taken from your paid balance.`,
+    "It is yours to chat with on Char, every version, with no further unlock charge. Messages still cost credits as usual.",
+    "You asked for immediate access and acknowledged that this ends your 14-day right of withdrawal. An unlock is a personal licence to use the character on Char, not a sale; this email is your record of both.",
+  ];
+  const name = greetingName(who);
+  const text = [...(name ? [`${name},`, ""] : []), ...body.flatMap((l) => [l, ""]), d.characterUrl].join("\n") + textFooter();
+  const html = frame(
+    body[0] ?? subject,
+    "Receipt",
+    SUCCESS,
+    h1("Character unlocked") + body.map((l) => p(esc(l))).join("") + button(d.characterUrl, `Open ${d.characterName}`),
+  );
+  return { to, subject, html, text };
+}
+
 // ── Privacy Pass (private-encrypted-chats.md §11.4) ─────────────────────────
 // Event + money + dates ONLY: no chat text, no character name, no title, no
 // count of chats. Receipts/ending notices always send; reminders are switchable.

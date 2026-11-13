@@ -8,6 +8,7 @@ import { getBalance, getLedger, getLedgerStats, adjust } from "@/lib/billing/wal
 import { ledgerEntryToWire, receiptUrlsFor } from "@/lib/billing/spend-summary";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
 import { endPassIfOverdrawn } from "@/lib/privacy/pass";
+import { reverseUnlocksIfOverdrawn } from "@/lib/community/character-unlocks";
 import type { AdminAdjustResponse, AdminUserBillingResponse } from "@/lib/validators";
 
 export const runtime = "nodejs";
@@ -94,7 +95,12 @@ export const POST = withAdmin(async (req, ctx: Ctx, _userId) => {
     meta: { note: note ?? null, kind: "admin_adjustment" },
   });
   // A negative correction can take back the paid money a Privacy Pass rode on.
-  if (amountMicro < 0 && res.applied) await endPassIfOverdrawn(userId);
+  // Unlocks first: reversing one returns its price, which may be all it takes
+  // to keep the pass.
+  if (amountMicro < 0 && res.applied) {
+    await reverseUnlocksIfOverdrawn(userId, "admin");
+    await endPassIfOverdrawn(userId);
+  }
   return NextResponse.json({
     ok: res.applied,
     balanceUsd: res.balanceMicro / MICRO_PER_USD,

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { withUser, getSession } from "@/lib/auth/current-user";
 import { emailVerifiedGate } from "@/lib/community/guards";
 import { remixCharacter } from "@/lib/community/remix";
+import { characterLockedResponse } from "@/lib/community/character-unlocks";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { recordEvent } from "@/lib/analytics/analytics-events";
 import { reportError } from "@/lib/report-error";
@@ -65,6 +66,8 @@ export const POST = withUser(
     switch (result.code) {
       case "not_found":
         return NextResponse.json({ error: result.message, code: result.code }, { status: 404 });
+      case "locked":
+        return characterLockedResponse(publicId, result.price);
       case "own_character":
         // 409: the request conflicts with what the caller already is — the
         // publisher. The body carries the private copy to edit instead.

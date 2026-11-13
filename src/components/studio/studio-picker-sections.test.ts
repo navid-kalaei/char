@@ -39,6 +39,7 @@ function communityChar(name: string): StudioCommunityCharacter {
     tags: [],
     popularity: 0,
     chatStarted: 0,
+    price: null,
     isMine: false,
     creatorHandle: null,
   };

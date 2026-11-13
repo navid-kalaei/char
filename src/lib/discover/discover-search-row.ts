@@ -11,6 +11,7 @@
 import { z } from "zod";
 import type { DiscoverCardData } from "@/components/discover/discover-card";
 import { pagedSchema } from "@/lib/validators";
+import { PriceViewSchema } from "@/lib/community/character-pricing";
 
 const AttributionSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -40,6 +41,7 @@ export const DiscoverCardDataSchema: z.ZodType<DiscoverCardData> = z.object({
   stories: z.number().int().nonnegative().optional(),
   attribution: AttributionSchema.nullable().optional(),
   remixOf: z.object({ name: z.string(), url: z.string(), handle: z.string().nullable() }).optional(),
+  price: PriceViewSchema.optional(),
 });
 
 export const DiscoverSearchRowSchema = z.object({

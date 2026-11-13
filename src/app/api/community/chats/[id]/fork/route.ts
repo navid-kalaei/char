@@ -3,6 +3,7 @@ import { withUser, getSession } from "@/lib/auth/current-user";
 import { readJsonBody } from "@/lib/validation";
 import { emailVerifiedGate } from "@/lib/community/guards";
 import { forkPublishedChat } from "@/lib/community/forks";
+import { characterLockedResponse } from "@/lib/community/character-unlocks";
 import { ChatForkSchema } from "@/lib/community/validators";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { recordEvent } from "@/lib/analytics/analytics-events";
@@ -62,8 +63,10 @@ export const POST = withUser(async (req, { params }: { params: Promise<{ id: str
         return NextResponse.json({ error: result.message, code: result.code }, { status: 422 });
       case "bad_branch_point":
         return NextResponse.json({ error: result.message, code: result.code }, { status: 400 });
+      case "locked":
+        return characterLockedResponse(result.characterPublicId, result.price);
       default:
-        return assertNever(result.code);
+        return assertNever(result);
     }
   }
 

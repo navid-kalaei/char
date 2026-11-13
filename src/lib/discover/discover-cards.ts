@@ -13,7 +13,10 @@ import { publicAvatarApi } from "@/lib/api-urls";
 import { attributionUsers } from "@/lib/community/profiles";
 import { remixSourcesFor } from "@/lib/community/remix";
 import { displayTags } from "@/lib/community/tags";
-import { characterUrl, startChatUrl } from "@/lib/community/urls";
+import { characterUnlockUrl, characterUrl, startChatUrl } from "@/lib/community/urls";
+import { effectivePrice } from "@/lib/community/character-pricing";
+import { listUnlockedPublicIds } from "@/lib/community/character-unlocks";
+import { nowMs } from "@/lib/now";
 import { listGalleryForCharacters } from "@/lib/community/gallery";
 import { getCharacterStoryCountMap } from "@/lib/discover/discover-stories";
 import type { DiscoverSearchRow } from "@/lib/discover/discover-search-row";
@@ -72,7 +75,11 @@ export async function buildDiscoverCards(
 ): Promise<DiscoverSearchRow[]> {
   if (items.length === 0) return [];
   const ids = items.map((i) => i.entry.publicId);
-  const [remixSources, galleryTiles, storyCountMap] = await Promise.all([
+  // Paid characters: what each costs right now, and — only when the page holds
+  // one and someone is signed in — which of them this viewer has unlocked.
+  const now = nowMs();
+  const anyPaid = items.some((i) => i.entry.priceMicro !== null);
+  const [remixSources, galleryTiles, storyCountMap, unlocked] = await Promise.all([
     // Remix provenance (slice 5b): ONE indexed batch, resolved against the
     // pinned SOURCE VERSION — so a badge names what the remix was actually
     // taken from, and keeps naming it after the original is renamed or
@@ -83,6 +90,7 @@ export async function buildDiscoverCards(
     // card — this is a browse surface.
     listGalleryForCharacters(ids, "new", GALLERY_FEED_FOR_CARDS),
     getCharacterStoryCountMap(),
+    anyPaid && viewer.userId ? listUnlockedPublicIds(viewer.userId) : new Set<string>(),
   ]);
   const galleryByCharacter = new Map<string, CardGallery["images"]>();
   const galleryTotals = new Map<string, number>();
@@ -131,14 +139,24 @@ export async function buildDiscoverCards(
 
   return items.map(({ character: c, entry }): DiscoverSearchRow => {
     const owned = clones.get(c.cardId);
+    const publicId = entry.publicId;
+    // A price shows only to someone who would have to pay it: not the seller,
+    // not a buyer, not a holder of a copy (their chat is one tap away). The
+    // doors themselves are gated by `canUseCharacter`; this is the display.
+    const price =
+      owned || entry.sourceUserId === viewer.userId || unlocked.has(publicId)
+        ? null
+        : effectivePrice(entry, now);
     // /start clones the public character into the viewer's library (or
-    // bounces to /login); an owned clone resolves to the viewer's OWN chat.
+    // bounces to /login); an owned clone resolves to the viewer's OWN chat; a
+    // locked paid character goes to its page with the unlock dialog open.
     const href = owned
       ? owned.chatRef
         ? chatUrl(owned.ref, owned.chatRef)
         : chatUrl(owned.ref)
-      : startChatUrl(c.id);
-    const publicId = entry.publicId;
+      : price
+        ? characterUnlockUrl(c.id, c.name)
+        : startChatUrl(c.id);
     return {
       card: {
         id: c.id,
@@ -160,6 +178,7 @@ export async function buildDiscoverCards(
         attribution: attributionFor(entry.sourceUserId),
         stories: storyCountMap[publicId] ?? 0,
         ...remixBadgeFor(publicId),
+        ...(price ? { price } : {}),
       },
       // H3 stacking key — the grid groups a co-ranking family by walking these.
       ...(remixSources.has(publicId) ? { remixOfId: remixSources.get(publicId)?.sourcePublicId } : {}),
