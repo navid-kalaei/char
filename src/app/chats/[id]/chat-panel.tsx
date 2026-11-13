@@ -106,6 +106,7 @@ const ModelPickerDialog = dynamic(
 );
 import { cardArtImages } from "./gallery-segments";
 import { ChatErrorBanner } from "./chat-error-banner";
+import { usePrivatePass } from "./private-pass-ui";
 import { ChatCreditNotice } from "./chat-credit-notice";
 import { ChatTruncationNotice } from "./chat-truncation-notice";
 import { AiDisclosure } from "@/components/ai-disclosure";
@@ -476,6 +477,9 @@ export function ChatPanel({
   // it is sealed — the names this room renders with.
   const openerNames = { charName: characterName, userName };
   const privateReady = !isPrivate || priv.phase === "ready";
+  // The pass's presence in the room (inert for a normal chat); a 403
+  // private_pass_lapsed on any send flips it to lapsed inline.
+  const pass = usePrivatePass({ isPrivate, error, chatRef, characterRef });
   // The private edge (§11.1 "show the edge"): this turn's oldest history did
   // not fit — dropped here before sending, or left out by the composer.
   const [dismissedEdge, setDismissedEdge] = useState<object | null>(null);
@@ -962,6 +966,9 @@ export function ChatPanel({
       characterRef={characterRef}
       chatRef={chatRef}
       privateChat={isPrivate}
+      privateChatsEnabled={privateChatsEnabled}
+      privateReady={privateReady}
+      onRenewPass={pass.openRenew}
       currentTitle={currentTitle}
       currentModelName={conn.modelName}
       replyTokens={replyTokens}
@@ -1145,14 +1152,17 @@ export function ChatPanel({
     const mm = greetingFallback(m, i, messages.length, allGreetings);
     const swipes = mm.swipes ?? [mm.content];
     const rawId = mm.swipeId ?? 0;
-    const generating = rawId >= swipes.length;
+    // A lapsed Private pass may READ the stored versions but not generate one.
+    const generating = rawId >= swipes.length && !pass.lapsed;
     const count = generating ? swipes.length + 1 : swipes.length;
-    const idx = generating ? count - 1 : rawId;
+    const idx = generating ? count - 1 : Math.min(rawId, swipes.length - 1);
+    const atEnd = pass.lapsed && idx >= swipes.length - 1;
     return {
       idx,
       count,
       onPrev: () => swipeTo(idx - 1),
-      onNext: () => swipeTo(idx + 1),
+      onNext: () => (atEnd ? undefined : swipeTo(idx + 1)),
+      nextDisabledReason: atEnd ? "Renew Private to generate a new reply" : undefined,
     };
   })();
   // L3: while the opening picker pages the greetings, the greeting row drops
@@ -1370,6 +1380,8 @@ export function ChatPanel({
             behind the first strip's "+N more" chip. Error/credit notices sit
             below the transcript and are not part of this stack. */}
         <NoticeStack notices={notices} />
+        {/* Private pass in its grace window: days left + Add funds. */}
+        {pass.graceBanner}
 
         <div className="relative flex min-h-0 flex-1 flex-col">
           <div
@@ -1433,12 +1445,12 @@ export function ChatPanel({
                     // hiding, remembering and delete-from-here stay: those act on
                     // the transcript, which is still the user's.
                     onRegenerate={
-                      isLast && m.role === "character" && !characterDeleted
+                      isLast && m.role === "character" && !characterDeleted && !pass.lapsed
                         ? swipeNew
                         : undefined
                     }
                     onContinue={
-                      isLast && m.role === "character" && !m.hidden && m.content && !characterDeleted
+                      isLast && m.role === "character" && !m.hidden && m.content && !characterDeleted && !pass.lapsed
                         ? continueReply
                         : undefined
                     }
@@ -1450,6 +1462,9 @@ export function ChatPanel({
                     onToggleHidden={() => toggleHidden(i)}
                     onRemember={isPrivate ? undefined : () => rememberText(m.content)}
                     swipe={swipeCtl}
+                    // A lapsed pass: edit/regenerate/continue are off (the panel
+                    // below says why); reading stored swipes and Hide stay.
+                    editLocked={pass.lapsed}
                     disabled={pending}
                   />
                 );
@@ -1600,7 +1615,9 @@ export function ChatPanel({
           {isPrivate ? null : (
             <ContextPopover ctx={ctx} open={contextOpen} onClose={() => setContextOpen(false)} />
           )}
-          {image.active ? (
+          {pass.lapsed ? (
+            pass.lapsedPanel
+          ) : image.active ? (
             <>
               {/* K3: the chat draft survives image mode (Esc brings it back
                   untouched); show it greyed so the user can trust that. */}
@@ -1774,7 +1791,10 @@ export function ChatPanel({
         chatTitle={currentTitle}
         open={publishOpen}
         onClose={() => setPublishOpen(null)}
+        privateMessages={isPrivate && priv.phase === "ready" ? messages : undefined}
+        privateUndecryptable={isPrivate ? priv.undecryptable : undefined}
       />
+      {pass.dialogs}
       <ModelPickerDialog
         open={connOpen}
         onClose={() => setConnOpen(false)}

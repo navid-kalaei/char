@@ -56,6 +56,14 @@ import { COMMUNITY_CHATS_API, avatarSized, communityChatApi, imageAvatarApi } fr
 import { AVATAR_PEEK_WIDTH } from "@/lib/images/avatar-sizes";
 import { cn } from "@/lib/utils";
 import { FadeInImage } from "@/components/fade-in-image";
+import { publishTranscriptFor } from "@/lib/private-chat/publish-transcript";
+
+/** The decrypted room messages of a PRIVATE chat (the panel passes them once
+ *  the keys are open). Their presence makes the publish a COPY: the body
+ *  carries the transcript and the preview comes from it, never from the server. */
+export type PrivatePublishMessages = Parameters<typeof publishTranscriptFor>[0];
+export const PRIVATE_PUBLISH_COPY_LINE = "This creates a public copy. Your original chat stays private.";
+const PRIVATE_PREVIEW_TURNS = 4;
 
 /** Server-derived publish state, computed in chat-room.tsx (RSC) and refreshed
  *  by router.refresh() — no client effects re-derive any of it. */
@@ -134,7 +142,13 @@ export function ChatPublishModals({
   chatTitle,
   open,
   onClose,
+  privateMessages,
+  privateUndecryptable,
 }: {
+  /** Private chat: the decrypted messages to publish a copy of. */
+  privateMessages?: PrivatePublishMessages;
+  /** Ids of messages that did not decrypt — left out of the copy. */
+  privateUndecryptable?: ReadonlySet<string>;
   info: ChatPublishInfo;
   /** The private chat's title — prefills the story title. */
   chatTitle: string;
@@ -145,21 +159,39 @@ export function ChatPublishModals({
   // Mount-per-open so every open starts with fresh state (the
   // IrreversibilityModal pattern).
   if (open === null) return null;
-  return <Flows info={info} chatTitle={chatTitle} mode={open} onClose={onClose} />;
+  return <Flows info={info} chatTitle={chatTitle} mode={open} onClose={onClose} privateMessages={privateMessages} privateUndecryptable={privateUndecryptable} />;
 }
 
 function Flows({
-  info,
+  info: serverInfo,
   chatTitle,
   mode,
   onClose,
+  privateMessages: privateMessagesIn,
+  privateUndecryptable,
 }: {
+  privateMessages?: PrivatePublishMessages;
+  privateUndecryptable?: ReadonlySet<string>;
   info: ChatPublishInfo;
   chatTitle: string;
   mode: "publish" | "manage";
   onClose: () => void;
 }) {
   const router = useRouter();
+  // A private chat publishes a COPY: the transcript is built here from the
+  // decrypted room, and the preview below is derived from it — server text
+  // about a private chat does not exist.
+  const privateTranscript = React.useMemo(
+    () => (privateMessagesIn ? publishTranscriptFor(privateMessagesIn, privateUndecryptable) : null),
+    [privateMessagesIn, privateUndecryptable],
+  );
+  const info: ChatPublishInfo = privateTranscript
+    ? {
+        ...serverInfo,
+        previewMessages: privateTranscript.slice(0, PRIVATE_PREVIEW_TURNS),
+        visibleMessageCount: privateTranscript.length,
+      }
+    : serverInfo;
   const characterDoor = info.characterPublish;
   // Flips ✓ when the gate sub-flow publishes the character on our behalf; the
   // confirm then re-posts the chat alone.
@@ -243,6 +275,7 @@ function Flows({
           title: title.trim(),
           description: description.trim(),
           anonymous,
+          ...(privateTranscript ? { transcript: privateTranscript } : {}),
           ...(willPublishCharacter ? { publishCharacter: { allowImageGeneration: allowGen } } : {}),
         },
         ChatPublishedSchema,
@@ -269,7 +302,7 @@ function Flows({
     setStep("done");
     router.refresh();
     return true;
-  }, [title, description, anonymous, willPublishCharacter, allowGen, info.chatId, router]);
+  }, [title, description, anonymous, willPublishCharacter, allowGen, info.chatId, router, privateTranscript]);
 
   // ── The H2 character gate sub-flow (only when the server refused the
   // character half on remix distinctness). It opens AT the gate, publishes the
@@ -433,7 +466,7 @@ function Flows({
         <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground/70">
           What becomes visible
         </p>
-        <div className="space-y-2.5 rounded-md border bg-background p-3">
+        <div className="ph-no-capture space-y-2.5 rounded-md border bg-background p-3">
           {info.previewMessages.length > 0 ? (
             <div className="space-y-1.5">
               {info.previewMessages.map((m, i) =>
@@ -589,6 +622,7 @@ function Flows({
       preview={publishPreview}
       previewLabel={null}
       consequences={[
+        ...(privateTranscript ? [{ icon: "◱", text: PRIVATE_PUBLISH_COPY_LINE }] : []),
         { icon: "✕", tone: "danger", text: <>Can <strong>never</strong> be made private again.</> },
         ...(willPublishCharacter
           ? [

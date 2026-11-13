@@ -44,6 +44,9 @@ export interface SwipeControl {
   count: number;
   onPrev: () => void;
   onNext: () => void;
+  /** Set when › may only page EXISTING versions (a lapsed Private pass): the
+   *  last version's › is disabled and carries this reason. */
+  nextDisabledReason?: string;
 }
 
 /** Zen fades the speaker label, timestamp and avatar (Z2) until the row is
@@ -90,13 +93,16 @@ function ReplySwipePill({ swipe, disabled }: { swipe: SwipeControl; disabled: bo
       onPrev={swipe.onPrev}
       onNext={swipe.onNext}
       disabled={disabled}
-      nextTitle="Next version (past the newest generates a new reply)"
+      nextDisabled={swipe.nextDisabledReason !== undefined}
+      nextTitle={swipe.nextDisabledReason ?? "Next version (past the newest generates a new reply)"}
     />
   );
 }
 
 interface RowActions {
   onBeginEdit: () => void;
+  /** Editing is refused (a lapsed Private pass): Edit stays visible, disabled. */
+  editLocked?: boolean;
   onRegenerate?: () => void;
   onContinue?: () => void;
   onVisualize?: () => void;
@@ -174,7 +180,11 @@ function HoverActionBar({
         </DropdownMenuTrigger>
         {/* ph-no-capture: the content portals past the room's replay block. */}
         <DropdownMenuContent align="start" className="ph-no-capture min-w-44">
-          <DropdownMenuItem onClick={() => afterClose.queue(actions.onBeginEdit)}>
+          <DropdownMenuItem
+            disabled={actions.editLocked}
+            title={actions.editLocked ? "Renew Private to edit" : undefined}
+            onClick={() => afterClose.queue(actions.onBeginEdit)}
+          >
             <Pencil className="h-3.5 w-3.5" /> Edit
           </DropdownMenuItem>
           {remember ? (
@@ -246,7 +256,12 @@ function ActionSheet({
           </button>
         ) : null}
         {/* Primary first, then the desktop ⋯ overflow's rows, in its order (T1). */}
-        <button type="button" className={row} onClick={run(actions.onBeginEdit)}>
+        <button
+          type="button"
+          className={`${row} disabled:opacity-40`}
+          disabled={actions.editLocked}
+          onClick={run(actions.onBeginEdit)}
+        >
           <Pencil className="h-4 w-4" /> Edit message
         </button>
         {actions.onRemember ? (
@@ -285,6 +300,7 @@ export function MessageRow({
   editDraft,
   onEditDraftChange,
   onBeginEdit,
+  editLocked,
   onSaveEdit,
   onCancelEdit,
   onDeleteFrom,
@@ -305,6 +321,8 @@ export function MessageRow({
   editDraft: string;
   onEditDraftChange: (v: string) => void;
   onBeginEdit: () => void;
+  /** A lapsed Private pass: Edit is shown disabled (Hide and reading stay). */
+  editLocked?: boolean;
   onSaveEdit: () => void;
   onCancelEdit: () => void;
   onDeleteFrom: () => void;
@@ -329,6 +347,7 @@ export function MessageRow({
   const [sheetOpen, setSheetOpen] = React.useState(false);
   const actions: RowActions = {
     onBeginEdit,
+    editLocked,
     onRegenerate,
     onContinue,
     onVisualize,
@@ -392,7 +411,7 @@ export function MessageRow({
             {/* delay: see HoverActionBar — linger on exit so the icons stay
                 aimable when the pointer overshoots the row. */}
             <div className="flex items-center rounded-9 text-muted-foreground opacity-0 transition-opacity delay-300 focus-within:opacity-100 focus-within:delay-0 group-hover:opacity-100 group-hover:delay-0 pointer-coarse:hidden">
-              <IconButton aria-label="Edit" title="Edit" onClick={onBeginEdit} disabled={disabled} className="h-6 w-6">
+              <IconButton aria-label="Edit" title="Edit" onClick={onBeginEdit} disabled={disabled || editLocked} className="h-6 w-6">
                 <Pencil className="h-3 w-3" />
               </IconButton>
               <IconButton

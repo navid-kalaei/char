@@ -29,6 +29,12 @@ vi.mock("@/lib/private-chat/key-session", () => ({
   usePrivateKeys: () => ({ status: keys.status, getMasterKey: keys.getMasterKey, dekFor: keys.dekFor }),
 }));
 
+// An active pass: the sequence under test starts after the purchase gate.
+vi.mock("@/components/private-chat/pass-client", () => ({
+  fetchPass: async () => ({ ok: true, view: { state: "active", available: true } }),
+}));
+vi.mock("@/components/private-chat/pass-purchase-dialog", () => ({ PassPurchaseDialog: () => null }));
+
 const enrolment = vi.hoisted(() => ({ load: vi.fn() }));
 vi.mock("@/lib/private-chat/user-crypto-client", () => ({ fetchUserCrypto: enrolment.load }));
 

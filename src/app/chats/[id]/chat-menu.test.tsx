@@ -305,12 +305,12 @@ describe("the reply-length pills", () => {
 });
 
 describe("a private chat", () => {
-  it("disables Publish with the reason, and drops Context…", () => {
+  it("offers Publish as a copy, and drops Context…", () => {
     open(undefined, null, null, true);
     const menu = screen.getByRole("menu");
     const publish = within(menu).getByRole("menuitem", { name: /Publish chat/ });
-    expect(publish).toHaveAttribute("aria-disabled", "true");
-    expect(publish).toHaveTextContent("Available soon for private chats");
+    expect(publish).not.toHaveAttribute("aria-disabled", "true");
+    expect(publish).toHaveTextContent("your chat stays private");
     expect(within(menu).queryByRole("menuitem", { name: "Context…" })).toBeNull();
   });
 
