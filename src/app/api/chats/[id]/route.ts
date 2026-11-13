@@ -18,10 +18,18 @@ import {
   setMessageHidden,
   setSwipes,
   truncateMessages,
+  MessageAddressError,
 } from "@/lib/chat/chats";
 import { archiveChat, restoreChat } from "@/lib/chat/chat-archive";
 import { isChatDeleted } from "@/lib/chat/chat-trash";
-import { isPrivateChat, privateChatResponse } from "@/lib/chat/private-chat";
+import {
+  MESSAGE_ID_REQUIRED_CODE,
+  MESSAGE_MOVED_CODE,
+  PLAINTEXT_REFUSED_CODE,
+  PlaintextRefused,
+  chatPatchIsCiphertext,
+  isPrivateChat,
+} from "@/lib/chat/private-chat";
 import { purgeChat } from "@/lib/memory/vector-memory";
 import { rollbackEntities } from "@/lib/memory/chat-memory-entities";
 
@@ -67,6 +75,12 @@ const PatchBodySchema = z.object({
   setSwipes: z.object({ index: z.number(), swipes: z.array(z.string()), swipeId: z.number() }).optional(),
   /** Toggle the hidden-from-prompt flag on the message at `index`. */
   setHidden: z.object({ index: z.number(), hidden: z.boolean() }).optional(),
+  /** The id of the message the index-addressed branch (`editIndex`, `addSwipe`,
+   *  `setSwipes`, `selectSwipe`, `setHidden`) means. When present it must be
+   *  the id at that index, checked inside the chat's lock — else 409
+   *  `message_moved`, nothing written. REQUIRED on a private chat's text writes
+   *  (`editIndex`, `addSwipe`, `setSwipes`): the ciphertext is sealed to it. */
+  messageId: z.uuid().optional(),
 });
 
 export const PATCH = withUser(async (
@@ -80,13 +94,11 @@ export const PATCH = withUser(async (
   const resolved = await resolveChatRef(userId, decodeURIComponent((await params).id));
   if (!resolved) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const chatId = resolved.id;
-  // `chat.title` / `chat.authors_note` are plaintext columns: a private chat's
-  // never get written (client-encrypted ones arrive with the encryption slice).
-  // Checked up front so a combined body can't slip one past a branch ordering.
-  if (isPrivateChat(resolved)) {
-    if (body.title !== undefined) return privateChatResponse("Renaming");
-    if (body.authorsNote !== undefined) return privateChatResponse("The author's note");
-  }
+  // A private chat stores ciphertext only: every text-bearing field must be an
+  // `enc:v2:` envelope (a title / note may also be "" — clearing writes no
+  // text). Checked up front over the WHOLE body, so a combined body can't slip
+  // plaintext past a branch ordering; the store re-checks (PlaintextRefused).
+  if (isPrivateChat(resolved) && !chatPatchIsCiphertext(body)) return plaintextRefused();
   try {
     if (typeof body.archived === "boolean") {
       if (body.archived) {
@@ -133,9 +145,9 @@ export const PATCH = withUser(async (
         if (typeof body.addSwipe.content !== "string" || !body.addSwipe.content.trim()) {
           return NextResponse.json({ error: "Swipe content required" }, { status: 400 });
         }
-        chat = await addSwipe(userId, chatId, index, body.addSwipe.content);
+        chat = await addSwipe(userId, chatId, index, body.addSwipe.content, body.messageId);
       } else if (body.selectSwipe) {
-        chat = await selectSwipe(userId, chatId, index, body.selectSwipe.swipeId);
+        chat = await selectSwipe(userId, chatId, index, body.selectSwipe.swipeId, body.messageId);
       } else {
         // Provably non-null: the enclosing `if` requires one of selectSwipe/
         // addSwipe/setSwipes, and the two prior branches eliminated the others.
@@ -144,7 +156,7 @@ export const PATCH = withUser(async (
         if (!Array.isArray(swipes) || typeof swipeId !== "number") {
           return NextResponse.json({ error: "swipes + swipeId required" }, { status: 400 });
         }
-        chat = await setSwipes(userId, chatId, index, swipes, swipeId);
+        chat = await setSwipes(userId, chatId, index, swipes, swipeId, body.messageId);
       }
       if (needsPurge) await purgeChat(userId, chatId);
       if (needsEntityRollback) await rollbackEntities(userId, chatId, index);
@@ -155,7 +167,7 @@ export const PATCH = withUser(async (
       if (typeof index !== "number" || typeof hidden !== "boolean") {
         return NextResponse.json({ error: "index + hidden required" }, { status: 400 });
       }
-      const chat = await setMessageHidden(userId, chatId, index, hidden);
+      const chat = await setMessageHidden(userId, chatId, index, hidden, body.messageId);
       // The prompt's view of this turn changed — rebuild recall from scratch
       // so toggled text can't resurface (mirrors the edit path).
       await purgeChat(userId, chatId);
@@ -163,7 +175,7 @@ export const PATCH = withUser(async (
       return NextResponse.json({ chat });
     }
     if (typeof body.editIndex === "number" && typeof body.editContent === "string") {
-      const chat = await editMessage(userId, chatId, body.editIndex, body.editContent);
+      const chat = await editMessage(userId, chatId, body.editIndex, body.editContent, body.messageId);
       await purgeChat(userId, chatId);
       await rollbackEntities(userId, chatId, body.editIndex);
       return NextResponse.json({ chat });
@@ -182,12 +194,31 @@ export const PATCH = withUser(async (
     }
     return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
   } catch (err) {
+    if (err instanceof PlaintextRefused) return plaintextRefused();
+    if (err instanceof MessageAddressError) {
+      return err.reason === "moved"
+        ? NextResponse.json(
+            { error: "That message changed in another tab. Reload the chat.", code: MESSAGE_MOVED_CODE },
+            { status: 409 },
+          )
+        : NextResponse.json(
+            { error: "A private chat edit must name its message.", code: MESSAGE_ID_REQUIRED_CODE },
+            { status: 400 },
+          );
+    }
     return NextResponse.json(
       { error: publicErrorMessage(err, "Could not update the chat. Try again.") },
       { status: 400 }
     );
   }
 });
+
+function plaintextRefused(): Response {
+  return NextResponse.json(
+    { error: "A private chat stores only encrypted text.", code: PLAINTEXT_REFUSED_CODE },
+    { status: 400 },
+  );
+}
 
 export const DELETE = withUser(async (
   _req,

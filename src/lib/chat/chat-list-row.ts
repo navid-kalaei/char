@@ -40,6 +40,12 @@ export const ChatRowSchema = z.object({
   /** A private (zero-access) chat: `title` is `PRIVATE_CHAT_TITLE`, `preview`
    *  is "" and `published` is null — set by the server, never by the client. */
   private: z.boolean(),
+  /** PRIVATE rows only: the chat's data key, wrapped by the user's master key
+   *  (an envelope only the browser can open). Absent on a normal chat. */
+  wrappedDek: z.string().optional(),
+  /** PRIVATE rows only: the title as stored — an envelope the browser decrypts
+   *  to replace `title` once unlocked, or "" when it has none. */
+  encryptedTitle: z.string().optional(),
   isEmpty: z.boolean(),
   archived: z.boolean(),
   /** Live publication of this chat (slice 4a) — drives the Published badge +

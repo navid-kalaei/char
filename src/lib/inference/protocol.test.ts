@@ -7,6 +7,7 @@ import {
   decodeNotice,
   encodeError,
   encodeNotice,
+  joinContinuation,
   type TruncationNotice,
 } from "@/lib/inference/protocol";
 
@@ -50,5 +51,38 @@ describe("truncation notice (§11.19)", () => {
     expect(decodeError(acc)).toEqual({ code: "provider_down", message: "the model failed" });
     expect(decodeLiveText(acc)).toEqual({ text: "recovered", finalReceived: true });
     expect(decodeNotice(acc)).toEqual(notice);
+  });
+});
+
+// Private turns (slice 2): the browser holds the history, so the notice tells it
+// how many of the messages it sent the composer left out — the count behind
+// "Earlier messages no longer fit and aren't being sent."
+describe("truncation notice — omittedMessages (private turns)", () => {
+  it("round-trips, and on its own is a notice worth sending", () => {
+    const notice: TruncationNotice = { model: "m", trimmed: [], omittedMessages: 12 };
+    expect(decodeNotice(FINAL_MARKER + "Hi" + encodeNotice(notice))).toEqual(notice);
+  });
+
+  it("rejects a non-positive or fractional count", () => {
+    for (const omittedMessages of [0, -1, 1.5]) {
+      expect(decodeNotice(NOTICE_MARKER + JSON.stringify({ model: "m", trimmed: [], omittedMessages }))).toBeNull();
+    }
+  });
+});
+
+// The ONE continue rule — the server streams the joined text, and in a private
+// chat the browser joins and stores it itself.
+describe("joinContinuation", () => {
+  it("joins with one space, trimming the base's trailing whitespace", () => {
+    expect(joinContinuation("The door creaked  \n", "open.")).toBe("The door creaked open.");
+  });
+
+  it("binds leading punctuation to the previous word", () => {
+    expect(joinContinuation("She paused", ", then ran.")).toBe("She paused, then ran.");
+    expect(joinContinuation("Wait", "…")).toBe("Wait…");
+  });
+
+  it("an empty base yields the continuation alone", () => {
+    expect(joinContinuation("   ", "Hello")).toBe("Hello");
   });
 });

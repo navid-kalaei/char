@@ -9,7 +9,7 @@ import {
   resolveChatRef,
   type ChatMessage,
 } from "@/lib/chat/chats";
-import { prepareChatTurn } from "@/lib/chat/prepare-chat-turn";
+import { prepareChatTurn, resolveTurnBudget } from "@/lib/chat/prepare-chat-turn";
 import { recallMemories } from "@/lib/memory/chat-memory";
 import { maybeSummarise } from "@/lib/memory/chat-summarisation";
 import { maybeExtractEntities } from "@/lib/entity-extraction";
@@ -20,15 +20,10 @@ import { rollbackEntities } from "@/lib/memory/chat-memory-entities";
 import { compose } from "@/lib/prompts/prompt-composer";
 import { traceGeneration } from "@/lib/prompts/platform";
 import { randomUUID } from "node:crypto";
-import { preloadTokenizer, isExactTokenizer } from "@/lib/prompts/tokenizer";
-import { catalogTokenizerId } from "@/lib/billing/char-catalog";
-import { computeContextBudget, resolveContextWindow } from "@/lib/prompts/context-budget";
-import { getModelCapabilities } from "@/lib/connection/model-capabilities";
 import { estimateMessagesTokens, estimateTokens } from "@/lib/prompts/tokens";
 import { recordUsage } from "@/lib/billing/usage-log";
 import { MANAGED_SOURCE } from "@/lib/connection/providers";
 import { estimateCost, MICRO_PER_USD } from "@/lib/billing/usage-pricing";
-import { modelMaxOutputFor, resolveReplyCap } from "@/lib/billing/reply-cap";
 import { releaseReserve } from "@/lib/billing/wallet";
 import { resolveUpstream } from "@/lib/inference/chat-inference";
 import { checkPrivateServedHost } from "@/lib/inference/private-inference";
@@ -39,12 +34,12 @@ import { isFakeInferenceEnabled } from "@/lib/billing/fake-inference";
 import { errForLog } from "@/lib/sentry-scrub";
 import { reportError } from "@/lib/report-error";
 import { LegalHoldError } from "@/lib/community/legal-hold";
-import { chatReasoningDisabled, forChatTurn } from "@/lib/billing/char-catalog";
+import { chatReasoningDisabled } from "@/lib/billing/char-catalog";
 import { acquireChatSlot, CHAT_BUSY_RETRY_AFTER_SEC } from "@/lib/inference/chat-concurrency";
 import { reserveTurn, settleMeteredTurn } from "@/lib/billing/chat-billing";
 import { pumpTurn, type PumpResult } from "@/lib/inference/pump";
 import { emitJobEvent } from "@/lib/analytics/job-lifecycle";
-import { encodeNotice, type TrimSource } from "@/lib/inference/protocol";
+import { encodeNotice, joinContinuation, type TrimSource } from "@/lib/inference/protocol";
 import { buildStopStrings, cleanResponse } from "@/lib/inference/response-cleaner";
 import { applyTemplating } from "@/lib/prompts/templating";
 import {
@@ -60,15 +55,6 @@ const CONTINUE_NUDGE =
   "[Continue your last message. Do not repeat any part of it — pick up " +
   "exactly where it left off, with capitalization and punctuation as if the " +
   "new text were part of the same message.]";
-
-/** Glue a continuation onto the existing reply: a single space, unless the new
- * text opens with punctuation that binds to the previous word. */
-function joinContinuation(base: string, next: string): string {
-  const b = base.replace(/\s+$/, "");
-  if (!b) return next;
-  if (/^[,.;:!?)\]}…]/.test(next)) return b + next;
-  return `${b} ${next}`;
-}
 
 // Fraction of the context window at which the budget trace escalates to a "near
 // the limit" warning (below this it's info-level). A heads-up threshold only —
@@ -88,15 +74,17 @@ async function runTurn(
   req: Request,
   userId: string,
   chatId: string,
+  isPrivate: boolean,
   claimSlot: () => () => void
 ): Promise<Response> {
   // Parse, authorise, and load the turn — every can-fail precondition
   // (validation, rate limit, dry-run/managed gates, chat ownership,
   // swipe/continue guards) returns its own response from here.
-  const prep = await prepareChatTurn(req, userId, chatId);
+  const prep = await prepareChatTurn(req, userId, chatId, isPrivate);
   if (!prep.ok) return prep.response;
   const {
-    body,
+    fakeInference,
+    replyMessageId,
     characterId,
     lineageId,
     cardId,
@@ -118,93 +106,24 @@ async function runTurn(
     scene,
     zdrRoster,
   } = prep.ctx;
-  // The model as THIS turn sees it: with `reasoningInChat: false` the reply
-  // cap, the hold and the timeout below all treat it as non-reasoning, and the
-  // provider call is sent with reasoning disabled. One derivation for all of
-  // them (char-catalog.ts `forChatTurn`).
-  const charModel = catalogModel ? forChatTurn(catalogModel) : null;
+  // The provider call is sent with reasoning disabled when the catalog says so
+  // (`reasoningInChat: false`); `resolveTurnBudget` applies the same
+  // `forChatTurn` view to the cap, the hold and the timeout.
   const disableReasoning = chatReasoningDisabled(catalogModel);
   // A PRIVATE chat (private-chat.ts, spec §5.3): its text goes to the one model
   // call that answers it and nowhere else. On this turn that means no summary,
   // no vector recall (it embeds), no post-reply extraction, redacted traces,
-  // zero-data-retention routing and body-free error logs. The ONE derivation —
-  // every branch below reads this, never `chat.private`.
+  // zero-data-retention routing, body-free error logs — and (slice 2) nothing
+  // persisted: the history came from the browser and the reply goes back to
+  // it to encrypt. The ONE derivation — every branch below reads this.
   const privateTurn = isPrivateChat(chat);
 
-  // Item 13 SITE B — the tokenizer for THIS turn. For a managed turn
-  // `settings.connection.model` is the BRANDED id (e.g. "char-prime"), which no
-  // name-sniffer recognises → it used to silently drop to char/4, skewing the
-  // budget + overflow margin. Resolve the real tokenizer from the catalog
-  // (explicit `tokenizer` field, else sniff the primary backend), and thread it
-  // everywhere the branded id is passed as a tokenizer selector. BYOK has no
-  // catalog → null → the connection model is name-sniffed as before.
-  const turnTokenizerId = charModel ? catalogTokenizerId(charModel) : null;
-
-  // Three independent loads, STARTED together and awaited where each is first
-  // needed — they used to run back to back, putting a tokenizer read, a provider
-  // round-trip and a Postgres query in series ahead of every single turn.
-  //
-  //  - the real tokenizer for the active model, so all budget math (summary
-  //    keep-recent and the composer) is exact (unknown models keep char/4).
-  //    It resolves into tokenizer.ts's module-level `loaded` map, which the
-  //    SYNCHRONOUS `isExactTokenizer`/`countTokens` read — so it must be
-  //    AWAITED before the budget below, not merely started. That ordering is
-  //    the reason these are not one Promise.all at the far end.
-  //  - BYOK capabilities. Kept behind the `charModel` ternary: a managed turn
-  //    has the catalog and must not spend a provider round-trip here.
-  //  - whether the card was imported (untrusted for prompt overrides).
-  const tokenizerReady = preloadTokenizer(settings.connection.model, turnTokenizerId);
-  const capsPending = charModel
-    ? null
-    : getModelCapabilities(settings.connection.source, settings.connection.model);
+  // Whether the card was imported (untrusted for prompt overrides) — started
+  // now so it runs beside the budget's tokenizer + capability loads.
   const importedPending = isImported(userId, lineageId);
-  // The model's real output limit (for "0 = model max" and to bound the reasoning
-  // headroom) — managed: cached OpenRouter caps per backend; BYOK: folded into caps.
-  const modelMaxPending = charModel ? modelMaxOutputFor(charModel, null) : null;
-
-  // === P0: model-capability-aware context budget (memory doc §3.1). =========
-  // Derive the input budget from the model ABOUT TO BE CALLED, every turn — so
-  // in-chat model switching (200k → 8k → 200k) re-sizes history + summary
-  // immediately. C: catalog contextWindow → BYOK provider metadata → the
-  // operator's maxContextTokens fallback. M reuses the SAME per-model
-  // reasoningReserveMultiplier the billing reserve uses, so memory budgeting and
-  // the wallet hold agree. keepRecent + summary length are driven off this, not
-  // fixed counts, so the summariser and composer always agree on the budget.
-  // C / O_max from the model about to be called: catalog (branded) → live
-  // provider metadata (cached, public, no key) → static table → operator
-  // fallback. O_max lets the reply reserve actually clamp on output-capped
-  // models instead of assuming C. M reuses the SAME per-model
-  // reasoningReserveMultiplier the billing reserve uses.
-  // Both in-flight since the top. Awaiting the tokenizer HERE is load-bearing:
-  // `isExactTokenizer` below is synchronous and reads the map it populates.
-  const [, byokCaps, managedMaxOutput] = await Promise.all([tokenizerReady, capsPending, modelMaxPending]);
-  // Reply cap for this turn (billing/reply-cap.ts): `visible` is the user's reply
-  // length — the composer reserve, the wallet's targetReply (reserveTurn widens it
-  // by the reasoning multiplier ITSELF, so never hand it `provider`) — and
-  // `provider` is the max_tokens the model is sent, with thinking room on top.
-  const replyCap = resolveReplyCap({
-    userMaxTokens: settings.connection.maxTokens,
-    chatOverride: chat.replyTokensOverride,
-    maxContextTokens: settings.maxContextTokens,
-    modelMaxOutput: charModel ? managedMaxOutput : (byokCaps?.maxOutput ?? null),
-    charModel,
-  });
+  const { charModel, turnTokenizerId, replyCap, detected, contextWindow, maxOutput, contextBudget } =
+    await resolveTurnBudget({ settings, catalogModel, replyTokensOverride: chat.replyTokensOverride });
   const effMaxTokens = replyCap.visible;
-  const detected = charModel?.contextWindow ?? byokCaps?.contextWindow ?? null;
-  const contextWindow = resolveContextWindow({
-    detected,
-    override: settings.connection.contextWindowOverride,
-    fallback: settings.maxContextTokens,
-  });
-  const maxOutput = charModel?.contextWindow ?? byokCaps?.maxOutput ?? contextWindow;
-  const reasoningMult = charModel?.reasoningReserveMultiplier ?? 1;
-  const contextBudget = computeContextBudget({
-    contextWindow,
-    maxOutput,
-    targetReply: effMaxTokens,
-    reasoningReserveMultiplier: reasoningMult,
-    exactTokenizer: isExactTokenizer(settings.connection.model, turnTokenizerId),
-  });
 
   // === Summarise older messages if we've grown past the threshold. =========
   // Mutates chat.summary / chat.summarisedThrough in place; best-effort (a
@@ -486,7 +405,7 @@ async function runTurn(
       effMaxTokens: replyCap.provider,
       reasoningMaxTokens: replyCap.reasoningBudget,
       disableReasoning,
-      fakeOverride: body.fakeInference,
+      fakeOverride: fakeInference,
       privateTurn,
       zdrRoster,
     });
@@ -825,11 +744,17 @@ async function runTurn(
   // say ⇒ "" ⇒ no marker on the wire.
   const truncationNotice = (finishReason: FinishReason | null): string => {
     const replyCut = finishReason === "length";
-    if (trimmedSources.length === 0 && !replyCut) return "";
+    // Private turns only: the browser sent the history, so only it can show
+    // where the prompt's window began — tell it how many sent messages the
+    // composer left out to fit. (A normal chat's own history window is not
+    // news: its summary and recall cover what scrolled off.)
+    const omittedMessages = privateTurn ? composed.budget.droppedForBudget : 0;
+    if (trimmedSources.length === 0 && !replyCut && omittedMessages === 0) return "";
     return encodeNotice({
       model: settings.connection.model,
       trimmed: trimmedSources,
       ...(replyCut ? { replyCut: true } : {}),
+      ...(omittedMessages > 0 ? { omittedMessages } : {}),
     });
   };
 
@@ -866,6 +791,10 @@ async function runTurn(
     // swipe in sync and invalidates derived summary/vector state). Otherwise:
     // append a new character turn.
     async persistReply({ cleaned, finalText }) {
+      // A PRIVATE reply is persisted by the browser, encrypted, through
+      // `POST …/private/messages` — the server writes none of it. The id is
+      // the one the browser said it will store the reply under (metadata).
+      if (privateTurn) return { messageId: replyMessageId, swipeId: null };
       const persist = swipe
         ? addSwipe(userId, chatIdForPersist, swipeIndex, cleaned)
         : continueTurn
@@ -967,7 +896,7 @@ async function runTurn(
         effMaxTokens: replyCap.provider,
         reasoningMaxTokens: replyCap.reasoningBudget,
         disableReasoning,
-        fakeOverride: body.fakeInference,
+        fakeOverride: fakeInference,
         privateTurn,
         zdrRoster,
       });
@@ -1037,7 +966,7 @@ export const POST = withUser(async (req, { params }: { params: Promise<{ id: str
   }
   let pumpOwnsSlot = false;
   try {
-    return await runTurn(req, userId, resolved.id, () => {
+    return await runTurn(req, userId, resolved.id, isPrivateChat(resolved), () => {
       pumpOwnsSlot = true;
       return release;
     });

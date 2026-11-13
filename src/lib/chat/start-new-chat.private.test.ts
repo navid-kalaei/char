@@ -36,8 +36,13 @@ vi.mock("@/lib/chat/chat-locks", async (orig) => ({
   },
 }));
 
-import { PrivateChatRefused, startNewChat } from "@/lib/chat/chats";
+import { openerSeed, PrivateChatRefused, startNewChat } from "@/lib/chat/chats";
 import { PRIVATE_CHAT_CEILING } from "@/lib/chat/private-chat";
+import { ENVELOPE_MIN_BYTES, ENVELOPE_PREFIX } from "@/lib/private-chat/envelope";
+
+/** A well-formed `enc:v2:` wrapped key (shape only — nothing opens it). */
+const wrappedDek = ENVELOPE_PREFIX + btoa(String.fromCharCode(2, ...Array.from({ length: ENVELOPE_MIN_BYTES - 1 }, (_, i) => i)));
+const priv = { private: true, wrappedDek };
 
 describe("startNewChat — private creation gates", () => {
   beforeEach(() => {
@@ -49,7 +54,7 @@ describe("startNewChat — private creation gates", () => {
 
   it("launch switch OFF → refused as `unavailable` before any DB work", async () => {
     vi.stubEnv("CHAR_PRIVATE_CHATS", "off");
-    const err = await startNewChat("u1", "lin1", "card1", { private: true }).catch((e: unknown) => e);
+    const err = await startNewChat("u1", "lin1", "card1", priv).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(PrivateChatRefused);
     expect((err as PrivateChatRefused).reason).toBe("unavailable");
     expect(h.locked).not.toHaveBeenCalled();
@@ -58,7 +63,7 @@ describe("startNewChat — private creation gates", () => {
   it("at the ceiling → refused as `limit`, counted inside the lock, nothing inserted", async () => {
     vi.stubEnv("CHAR_PRIVATE_CHATS", "on");
     h.results = [[], [{ n: PRIVATE_CHAT_CEILING }]]; // no active pointer; live count at the ceiling
-    const err = await startNewChat("u1", "lin1", "card1", { private: true }).catch((e: unknown) => e);
+    const err = await startNewChat("u1", "lin1", "card1", priv).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(PrivateChatRefused);
     expect((err as PrivateChatRefused).reason).toBe("limit");
     expect(h.locked).toHaveBeenCalledTimes(1);
@@ -68,8 +73,19 @@ describe("startNewChat — private creation gates", () => {
   it("below the ceiling → passes the gate (reaches the insert)", async () => {
     vi.stubEnv("CHAR_PRIVATE_CHATS", "on");
     h.results = [[], [{ n: PRIVATE_CHAT_CEILING - 1 }]];
-    await startNewChat("u1", "lin1", "card1", { private: true }).catch(() => {});
+    await startNewChat("u1", "lin1", "card1", priv).catch(() => {});
     expect(h.inserts).toHaveBeenCalled();
+  });
+
+  // Slice 2: a private chat is born with its wrapped key (guard: the
+  // `isEnvelope(opts.wrappedDek)` line in startNewChat).
+  it("private without a wrapped key (or with plaintext) → `key_required`, before any DB work", async () => {
+    vi.stubEnv("CHAR_PRIVATE_CHATS", "on");
+    for (const opts of [{ private: true }, { private: true, wrappedDek: "not-a-key" }]) {
+      const err = await startNewChat("u1", "lin1", "card1", opts).catch((e: unknown) => e);
+      expect((err as PrivateChatRefused).reason).toBe("key_required");
+    }
+    expect(h.locked).not.toHaveBeenCalled();
   });
 
   it("a NORMAL chat is gated by neither (switch off, no count read)", async () => {
@@ -77,5 +93,18 @@ describe("startNewChat — private creation gates", () => {
     h.results = [[]];
     await startNewChat("u1", "lin1", "card1", {}).catch(() => {});
     expect(h.inserts).toHaveBeenCalled();
+  });
+});
+
+describe("openerSeed — the one opener rule (server seed + private create response)", () => {
+  it("trims, drops blank greetings, and carries greetings only beside a first message", () => {
+    expect(openerSeed({ seedFirstMessage: "  Hi.  ", seedGreetings: [" Yo ", " ", "Hey"] })).toEqual({
+      firstMessage: "Hi.",
+      alternateGreetings: ["Yo", "Hey"],
+    });
+    expect(openerSeed({ seedFirstMessage: "  ", seedGreetings: ["Yo"] })).toEqual({
+      firstMessage: null,
+      alternateGreetings: [],
+    });
   });
 });

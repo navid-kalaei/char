@@ -15,6 +15,7 @@ import { accountDisplayName } from "@/lib/auth/current-user";
 import { type ChatSort, type ChatView } from "@/lib/chat/chat-list-arrange";
 import { PRIVATE_CHAT_TITLE, type ChatRow } from "@/lib/chat/chat-list-row";
 import { isPrivateChat } from "@/lib/chat/private-chat";
+import { isEnvelope } from "@/lib/private-chat/envelope";
 import { getActiveChatMap } from "@/lib/chat/chats";
 import { plainExcerpt } from "@/lib/community/excerpt";
 import { livePublishedChatsBySource } from "@/lib/community/published-chats";
@@ -259,6 +260,7 @@ async function chatRows(userId: string, ids: string[]): Promise<ChatRow[]> {
         characterName,
         title: chat.title,
         private: chat.private,
+        wrappedDek: chat.wrappedDek,
         updatedAt: chat.updatedAt,
         activityAt: activityAt.mapWith(Number),
         messageCount: messageCount.mapWith(Number),
@@ -307,6 +309,10 @@ async function chatRows(userId: string, ids: string[]): Promise<ChatRow[]> {
         activityTitle: `Last active ${ACTIVITY_DATE.format(new Date(r.activityAt))}`,
         isActive: activeMap.get(r.characterRef) === r.chatRef,
         private: isPrivate,
+        // Ciphertext, so it may cross; only the browser can turn it into a title.
+        ...(isPrivate
+          ? { wrappedDek: r.wrappedDek ?? "", encryptedTitle: isEnvelope(r.title) ? r.title : "" }
+          : {}),
         isEmpty: r.isEmpty,
         archived: r.archived,
         published: publication

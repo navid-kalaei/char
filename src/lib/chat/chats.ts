@@ -18,7 +18,18 @@ import {
 } from "@/db/index";
 import { readArchivedChatIds, removeFromArchive } from "@/lib/chat/chat-archive";
 import { messageSnippet } from "@/lib/chat/chat-snippet";
-import { isPrivateChat, PRIVATE_CHAT_CEILING, privateChatsEnabled } from "@/lib/chat/private-chat";
+import {
+  assertCiphertextFor,
+  isPrivateChat,
+  NOTE_TEXT,
+  PlaintextRefused,
+  TITLE_TEXT,
+  PRIVATE_CHAT_CEILING,
+  privateChatsEnabled,
+  type PrivateChatSeed,
+  type PrivateMessage,
+} from "@/lib/chat/private-chat";
+import { WrappedKeySchema } from "@/lib/private-chat/user-crypto-schema";
 import { errForLog } from "@/lib/sentry-scrub";
 import { CHAT_TITLE_MAX } from "@/lib/community/validators";
 import { markChatDeleted, readDeletedChatIds, removeFromTrash } from "@/lib/chat/chat-trash";
@@ -146,6 +157,11 @@ export interface ChatSession {
   /** Private (zero-access) chat. Set once at creation, never flipped. Read it
    *  through `isPrivateChat()` (private-chat.ts), not directly. */
   private: boolean;
+  /** A private chat's data key, wrapped by the user's master key in the
+   *  browser (an `enc:v2:` envelope the server cannot open). Written once at
+   *  creation, never updated; null on every normal chat. It crosses the wire —
+   *  the browser needs it to open the chat. */
+  wrappedDek: string | null;
 }
 
 /**
@@ -209,6 +225,7 @@ function rowToChat(r: ChatRow): ChatSession {
     replyTokensOverride: r.replyTokensOverride,
     sourceHash: r.sourceHash,
     private: r.private,
+    wrappedDek: r.wrappedDek,
   };
 }
 
@@ -369,7 +386,12 @@ async function clearActivePointer(userId: string, lineageId: string, exec: Execu
 
 /** A fresh chat shell pinned to `characterId` (the current snapshot cardId) and
  *  grouped under `lineageId` (the character identity). */
-function newChatShell(characterId: string, lineageId: string, isPrivate = false): ChatSession {
+function newChatShell(
+  characterId: string,
+  lineageId: string,
+  isPrivate = false,
+  wrappedDek: string | null = null,
+): ChatSession {
   const now = Date.now();
   return {
     id: randomUUID(),
@@ -391,6 +413,7 @@ function newChatShell(characterId: string, lineageId: string, isPrivate = false)
     replyTokensOverride: null,
     sourceHash: null, // natively created — only an import sets this
     private: isPrivate,
+    wrappedDek,
   };
 }
 
@@ -495,8 +518,9 @@ async function writeChatMeta(tx: Tx, userId: string, chat: ChatSession): Promise
       updatedAt: chat.updatedAt,
       version: 0,
       // INSERT only — deliberately absent from the DO UPDATE `set:` below, so
-      // no chat write can ever flip a chat's privacy.
+      // no chat write can ever flip a chat's privacy or swap its data key.
       private: chat.private,
+      wrappedDek: chat.wrappedDek,
     })
     .onConflictDoUpdate({
       target: chatTable.id,
@@ -625,6 +649,103 @@ export async function readChatById(
   return readChatByIdWith(db, userId, chatId);
 }
 
+/** The chat ROW only — `messages` is empty, and no message row is read. For a
+ *  private turn and its budget, which work from metadata alone (the history
+ *  arrives in the request). userId-scoped like every read here. */
+export async function readChatMetaById(userId: string, chatId: string): Promise<ChatSession | null> {
+  const rows = await db
+    .select()
+    .from(chatTable)
+    .where(and(eq(chatTable.id, chatId), eq(chatTable.userId, userId)))
+    .limit(1);
+  const row = rows[0];
+  return row ? rowToChat(row) : null;
+}
+
+export type PrivateAppendResult =
+  | { kind: "appended"; count: number }
+  | { kind: "not_found" }
+  | { kind: "not_private" }
+  /** An id already exists — in this chat, another of this user's, or someone
+   *  else's (the PK is global). One answer for all three; nothing is written. */
+  | { kind: "conflict" };
+
+/** Thrown inside the append transaction to roll it back on an id collision. */
+class PrivateAppendConflict extends Error {}
+
+/**
+ * Append browser-encrypted messages to a PRIVATE chat, in order, under the
+ * chat's advisory lock (`seq = MAX(seq)+1…`). Ciphertext only — the schema
+ * (`PrivateMessagesBodySchema`) admits envelopes and nothing else, and this
+ * re-checks. No title, no memory, no derived text: a private chat's rows are the
+ * one place its text lives.
+ *
+ * Ids are client-minted, so a collision is possible and the PK is global:
+ * `ON CONFLICT DO NOTHING` + a count check rolls the whole batch back without
+ * ever reading — or revealing the owner of — the colliding row.
+ */
+export async function appendPrivateMessages(
+  userId: string,
+  chatId: string,
+  messages: readonly PrivateMessage[],
+): Promise<PrivateAppendResult> {
+  let result: PrivateAppendResult;
+  try {
+    result = await withChatTx(lockKey(userId, chatId), async (tx): Promise<PrivateAppendResult> => {
+      const rows = await tx
+        .select({ id: chatTable.id, private: chatTable.private })
+        .from(chatTable)
+        .where(and(eq(chatTable.id, chatId), eq(chatTable.userId, userId)))
+        .limit(1);
+      const chat = rows[0];
+      if (!chat) return { kind: "not_found" };
+      if (!isPrivateChat(chat)) return { kind: "not_private" };
+      assertCiphertextFor(chat, messages.flatMap((m) => [m.content, ...(m.swipes ?? [])]));
+      const seqRows = await tx
+        .select({ maxSeq: max(chatMessageTable.seq) })
+        .from(chatMessageTable)
+        .where(eq(chatMessageTable.chatId, chatId));
+      const base = (seqRows[0]?.maxSeq ?? -1) + 1;
+      const now = Date.now();
+      const inserted = await tx
+        .insert(chatMessageTable)
+        .values(
+          messages.map((m, i) => ({
+            id: m.id,
+            chatId,
+            seq: base + i,
+            role: m.role,
+            content: m.content,
+            at: Math.min(m.at ?? now, now),
+            hidden: m.hidden ?? false,
+            swipeId: m.swipes ? (m.swipeId ?? 0) : null,
+          })),
+        )
+        .onConflictDoNothing({ target: chatMessageTable.id })
+        .returning({ id: chatMessageTable.id });
+      if (inserted.length !== messages.length) throw new PrivateAppendConflict();
+      const swipeRows = messages.flatMap((m) =>
+        (m.swipes ?? []).map((content, idx) => ({ messageId: m.id, idx, content })),
+      );
+      // 500 messages × 64 swipes would pass Postgres's 65535-param ceiling unbatched.
+      for (const batch of chunk(swipeRows, BULK_INSERT_ROWS)) {
+        await tx.insert(messageSwipeTable).values(batch);
+      }
+      // Metadata only (the lock makes the version bump race-free).
+      await tx
+        .update(chatTable)
+        .set({ updatedAt: now, version: sql`${chatTable.version} + 1` })
+        .where(and(eq(chatTable.id, chatId), eq(chatTable.userId, userId)));
+      return { kind: "appended", count: messages.length };
+    });
+  } catch (err) {
+    if (err instanceof PrivateAppendConflict) return { kind: "conflict" };
+    throw err;
+  }
+  if (result.kind === "appended") scheduleStatsRefresh(userId);
+  return result;
+}
+
 /**
  * The shared read-modify-write prefix for the message/metadata mutators below:
  * open one advisory-locked transaction for the chat's per-key lock, read it fresh
@@ -661,8 +782,12 @@ interface GetOrCreateOpts {
    * through the exact same mechanism as regenerated replies. */
   seedGreetings?: string[];
   /** Create the chat as a PRIVATE one (private-chat.ts). Only `startNewChat`
-   *  honours it; a private chat never gets the canon seed (memory is off). */
+   *  honours it; a private chat never gets the canon seed (memory is off) nor
+   *  the opener (a seeded row would be plaintext — see `openerSeed`). */
   private?: boolean;
+  /** REQUIRED with `private`: the chat's data key wrapped in the browser (an
+   *  envelope). Stored once, never updatable. */
+  wrappedDek?: string;
   /** The character's built-in canon (name/personality/scenario). When present, a
    * brand-new chat one-time-seeds the protagonist into the memory entity store
    * (`seedCanonEntities`) so the extractor extends it rather than duplicating it —
@@ -690,11 +815,22 @@ async function seedCanonForShell(userId: string, chatId: string, opts: GetOrCrea
   }
 }
 
+/** The opener a new chat starts with: the card's first message and, only beside
+ *  one, its alternate greetings — trimmed, blanks dropped. The ONE rule for both
+ *  the server seed (normal chats) and the create response's `seed` (private
+ *  chats, which the browser encrypts and appends). */
+export function openerSeed(opts: Pick<GetOrCreateOpts, "seedFirstMessage" | "seedGreetings">): PrivateChatSeed {
+  const first = opts.seedFirstMessage?.trim() || null;
+  return {
+    firstMessage: first,
+    alternateGreetings: first ? (opts.seedGreetings ?? []).map((g) => g.trim()).filter(Boolean) : [],
+  };
+}
+
 /** Seed a brand-new chat shell with the character's opener (+ greeting swipes). */
 function seedOpener(shell: ChatSession, opts: GetOrCreateOpts): void {
-  const first = opts.seedFirstMessage?.trim();
+  const { firstMessage: first, alternateGreetings: alternates } = openerSeed(opts);
   if (!first) return;
-  const alternates = (opts.seedGreetings ?? []).map((g) => g.trim()).filter(Boolean);
   shell.messages.push({
     id: randomUUID(),
     role: "character",
@@ -842,6 +978,7 @@ export async function createImportedChat(
       sourceHash: input.sourceHash,
       // An import always makes a normal chat ("Make private" converts it after).
       private: false,
+      wrappedDek: null,
     };
     await insertChatWithMessages(tx, userId, shell, { sourceHash: input.sourceHash });
     return { kind: "created", chat: shell };
@@ -895,6 +1032,7 @@ async function insertChatWithMessages(
     updatedAt: shell.updatedAt,
     version: 0,
     private: shell.private,
+    wrappedDek: shell.wrappedDek,
     ...extra,
   });
 
@@ -1015,9 +1153,9 @@ function chunk<T>(rows: T[], size: number): T[][] {
 export class PrivateChatRefused extends Error {
   // A declared field, not a constructor parameter property: this module is
   // also loaded by the strip-only script loader (scripts/ts-register.mjs).
-  readonly reason: "unavailable" | "limit";
-  constructor(reason: "unavailable" | "limit") {
-    super(reason === "unavailable" ? "private chats are not available" : "private chat limit reached");
+  readonly reason: "unavailable" | "limit" | "key_required";
+  constructor(reason: "unavailable" | "limit" | "key_required") {
+    super(`private chat refused: ${reason}`);
     this.name = "PrivateChatRefused";
     this.reason = reason;
   }
@@ -1042,6 +1180,8 @@ export async function startNewChat(
   const wantPrivate = opts.private === true;
   // The switch gates asking for one at all (it never affects READING one).
   if (wantPrivate && !privateChatsEnabled()) throw new PrivateChatRefused("unavailable");
+  // A private chat is born with its wrapped key (the DB check enforces it too).
+  if (wantPrivate && !WrappedKeySchema.safeParse(opts.wrappedDek).success) throw new PrivateChatRefused("key_required");
   const chat = await withChatTx(lockKey(userId, POINTERS_KEY), async (tx) => {
     // If the current active chat is an empty draft (no user turns) pinned to the
     // SAME snapshot, reuse it instead of piling up identical empty seed sessions.
@@ -1067,8 +1207,10 @@ export async function startNewChat(
     if (wantPrivate && (await countLivePrivateChats(userId, tx)) >= PRIVATE_CHAT_CEILING) {
       throw new PrivateChatRefused("limit");
     }
-    const shell = newChatShell(currentCardId, lineageId, wantPrivate);
-    seedOpener(shell, opts);
+    const shell = newChatShell(currentCardId, lineageId, wantPrivate, wantPrivate ? (opts.wrappedDek ?? null) : null);
+    // A private chat gets no server-written opener: the route hands the card's
+    // opener back (`openerSeed`) for the browser to encrypt and append.
+    if (!wantPrivate) seedOpener(shell, opts);
     const persisted = await persistChatTx(tx, userId, shell);
     await setActivePointer(userId, lineageId, persisted.id, tx);
     created = true;
@@ -1266,6 +1408,7 @@ export async function appendMessage(
   message: Omit<ChatMessage, "at">
 ): Promise<ChatSession> {
   return mutateChat(userId, chatId, async (chat, tx) => {
+    assertCiphertextFor(chat, [message.content, ...(message.swipes ?? [])]);
     // Assign a stable id unless the caller supplied one. New messages always get
     // an id; this is what later lets a usage_event row point back at this exact
     // message for per-message token/latency export.
@@ -1296,6 +1439,9 @@ export async function setSummary(
   coveredThrough: number
 ): Promise<ChatSession> {
   return mutateChat(userId, chatId, async (chat, tx) => {
+    // A private chat has no server-side memory: no summary is ever written for
+    // it, plaintext or not (the summariser is off; this is the store's belt).
+    if (isPrivateChat(chat)) throw new PlaintextRefused();
     chat.summary = summary;
     chat.summarisedThrough = coveredThrough;
     return persistChatTx(tx, userId, chat, { syncMessages: false });
@@ -1448,12 +1594,48 @@ function invalidateDerivedFrom(chat: ChatSession, index: number): void {
   chat.extractionFailures = 0;
 }
 
-/** Replace the text of a single message in place (user or character turn). */
+/**
+ * Why an index-addressed message write was refused. `moved`: the message at
+ * that index is not the one the caller named (a stale tab after a truncate +
+ * append elsewhere) — for a private chat, writing anyway would store ciphertext
+ * sealed to ANOTHER message's id there, unreadable. `missing`: a private chat's
+ * text write came without the id. Routes map these to 409 `message_moved` /
+ * 400 `message_id_required`.
+ */
+export class MessageAddressError extends Error {
+  // A declared field, not a parameter property (strip-only script loader).
+  readonly reason: "moved" | "missing";
+  constructor(reason: "moved" | "missing") {
+    super(reason === "moved" ? "That message has moved. Reload the chat." : "A message id is required.");
+    this.name = "MessageAddressError";
+    this.reason = reason;
+  }
+}
+
+/** Checked INSIDE the chat's locked transaction, against the row just read: the
+ *  message at the index is the one `expectedId` names. Optional for a normal
+ *  chat; REQUIRED for a private chat's text writes (`textWrite`). */
+function assertAddressed(
+  chat: ChatSession,
+  msg: ChatMessage,
+  expectedId: string | undefined,
+  textWrite: boolean,
+): void {
+  if (expectedId === undefined) {
+    if (textWrite && isPrivateChat(chat)) throw new MessageAddressError("missing");
+    return;
+  }
+  if (msg.id !== expectedId) throw new MessageAddressError("moved");
+}
+
+/** Replace the text of a single message in place (user or character turn).
+ *  `expectedId`: see {@link assertAddressed}. */
 export async function editMessage(
   userId: string,
   chatId: string,
   index: number,
-  content: string
+  content: string,
+  expectedId?: string
 ): Promise<ChatSession> {
   return mutateChat(userId, chatId, async (chat, tx) => {
     if (index < 0 || index >= chat.messages.length) {
@@ -1461,6 +1643,8 @@ export async function editMessage(
     }
     const msg = chat.messages[index];
     if (!msg) throw new Error("Message index out of range"); // range checked above
+    assertAddressed(chat, msg, expectedId, true);
+    assertCiphertextFor(chat, [content]);
     // Editing a swiped message edits its ACTIVE swipe — keep the swipes array
     // in sync so the content === swipes[swipe_id] invariant holds.
     const swipes = msg.swipes ? [...msg.swipes] : undefined;
@@ -1481,7 +1665,8 @@ export async function setMessageHidden(
   userId: string,
   chatId: string,
   index: number,
-  hidden: boolean
+  hidden: boolean,
+  expectedId?: string
 ): Promise<ChatSession> {
   return mutateChat(userId, chatId, async (chat, tx) => {
     if (index < 0 || index >= chat.messages.length) {
@@ -1489,6 +1674,7 @@ export async function setMessageHidden(
     }
     const current = chat.messages[index];
     if (!current) throw new Error("Message index out of range"); // range checked above
+    assertAddressed(chat, current, expectedId, false);
     const msg = { ...current };
     if (hidden) msg.hidden = true;
     else delete msg.hidden;
@@ -1521,10 +1707,13 @@ export async function addSwipe(
   userId: string,
   chatId: string,
   index: number,
-  content: string
+  content: string,
+  expectedId?: string
 ): Promise<ChatSession> {
   return mutateChat(userId, chatId, async (chat, tx) => {
     const msg = swipeTarget(chat, index);
+    assertAddressed(chat, msg, expectedId, true);
+    assertCiphertextFor(chat, [content]);
     const swipes = [...(msg.swipes ?? [msg.content]), content];
     const updated = { ...msg, content, swipes, swipe_id: swipes.length - 1 };
     chat.messages[index] = updated;
@@ -1538,10 +1727,12 @@ export async function selectSwipe(
   userId: string,
   chatId: string,
   index: number,
-  swipeId: number
+  swipeId: number,
+  expectedId?: string
 ): Promise<ChatSession> {
   return mutateChat(userId, chatId, async (chat, tx) => {
     const msg = swipeTarget(chat, index);
+    assertAddressed(chat, msg, expectedId, false);
     if (!msg.swipes || swipeId < 0 || swipeId >= msg.swipes.length) {
       throw new Error("Swipe index out of range");
     }
@@ -1563,10 +1754,13 @@ export async function setSwipes(
   chatId: string,
   index: number,
   swipes: string[],
-  swipeId: number
+  swipeId: number,
+  expectedId?: string
 ): Promise<ChatSession> {
   return mutateChat(userId, chatId, async (chat, tx) => {
     const msg = swipeTarget(chat, index);
+    assertAddressed(chat, msg, expectedId, true);
+    assertCiphertextFor(chat, swipes);
     const cleaned = swipes.filter((s) => typeof s === "string" && s.trim().length > 0);
     if (cleaned.length === 0 || swipeId < 0 || swipeId >= cleaned.length) {
       throw new Error("Swipe index out of range");
@@ -1624,6 +1818,8 @@ export async function renameChat(
   title: string
 ): Promise<ChatSession> {
   return mutateChat(userId, chatId, async (chat, tx) => {
+    // A private chat's title is an envelope ("" clears it) — stored whole.
+    assertCiphertextFor(chat, [title], TITLE_TEXT);
     chat.title = title.trim();
     return persistChatTx(tx, userId, chat, { syncMessages: false });
   });
@@ -1653,6 +1849,7 @@ export async function setAuthorsNote(
   note: string
 ): Promise<ChatSession> {
   return mutateChat(userId, chatId, async (chat, tx) => {
+    assertCiphertextFor(chat, [note], NOTE_TEXT);
     chat.authorsNote = note.trim();
     return persistChatTx(tx, userId, chat, { syncMessages: false });
   });
