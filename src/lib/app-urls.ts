@@ -11,6 +11,13 @@
  * all import the same builder.
  */
 
+// RELATIVE on purpose (the one exception to "intra-lib imports use @/lib/…"):
+// the visual-regression tooling loads this file through Playwright's plain
+// require (tests/visual/crawl.urls.ts and every flow spec), which resolves no
+// `@/` alias — the alias form broke every visual run. `url-params.ts` has no
+// imports of its own, so the chain ends there.
+import { withParam } from "./url-params";
+
 /** The conversations index — the parent every chat room deletes back to (§11.2). */
 export const CHATS_PATH = "/chats";
 
@@ -159,6 +166,19 @@ export function lorebookEditorUrl(ref: string): string {
  *  the target of every "Why?" link in a private chat. */
 export const PRIVACY_PATH = "/privacy";
 export const PRIVACY_MEMORY_PATH = `${PRIVACY_PATH}#memory`;
+
+/** Settings → Privacy: private-chat security (change passphrase, lock timer). */
+export const PRIVACY_SETTINGS_PATH = "/settings/privacy";
+/** The full-page passphrase setup (a page, not a modal: it must survive a phone
+ *  keyboard and a stray tap). */
+export const PRIVACY_PASSPHRASE_PATH = `${PRIVACY_SETTINGS_PATH}/passphrase`;
+/** Where the change-passphrase form lives, for the "set a new passphrase" prompt. */
+export const PRIVACY_CHANGE_PASSPHRASE_PATH = `${PRIVACY_SETTINGS_PATH}#change-passphrase`;
+/** The setup page, carrying where to go afterwards. `next` is re-sanitised by
+ *  the page (`safeNextPath`); a bare "/" carries nothing worth keeping. */
+export function privateSetupUrl(next?: string): string {
+  return next && next !== "/" ? withParam(PRIVACY_PASSPHRASE_PATH, "next", next) : PRIVACY_PASSPHRASE_PATH;
+}
 
 /** Provider connection / BYOK — it is provider SETTINGS, so it lives under
  *  `/settings` instead of owning a bare root word (§13). This is also the

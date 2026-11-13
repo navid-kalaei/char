@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { signOut } from "@/lib/auth/client";
+import { clearOnSignOut } from "@/lib/private-chat/key-session";
 import { Button } from "@/components/ui/button";
 
 /**
@@ -16,6 +17,7 @@ export function ExitActions({ safeExitUrl }: { safeExitUrl: string }) {
     if (busy) return;
     setBusy(true);
     try {
+      await clearOnSignOut().catch(() => {});
       await signOut();
     } catch {
       // Best effort — leaving matters more than the sign-out round-trip.
@@ -27,6 +29,7 @@ export function ExitActions({ safeExitUrl }: { safeExitUrl: string }) {
     if (busy) return;
     setBusy(true);
     try {
+      await clearOnSignOut().catch(() => {});
       await signOut();
       window.location.assign("/login");
     } catch {

@@ -30,6 +30,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { signOut } from "@/lib/auth/client";
+import { clearOnSignOut } from "@/lib/private-chat/key-session";
 import { usePendingPath } from "@/lib/hooks/nav-progress";
 import { useDialogChrome } from "@/lib/hooks/use-dialog-chrome";
 import { PageTransition } from "@/components/page-transition";
@@ -583,6 +584,8 @@ export function AppNav({
     if (signingOut) return;
     setSigningOut(true);
     try {
+      // Drop the private-chat keys here, in IndexedDB and in other tabs, first.
+      await clearOnSignOut().catch(() => {});
       await signOut();
       // A full load, not a client push: it drops the router cache and every
       // in-memory SWR cache, so no signed-in data can flash in the guest shell.
