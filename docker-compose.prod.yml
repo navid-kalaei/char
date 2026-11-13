@@ -274,6 +274,10 @@ services:
       # new private chat and no Privacy pass purchase; existing private chats
       # stay readable either way. Env edit + restart, no rebuild.
       CHAR_PRIVATE_CHATS: ${CHAR_PRIVATE_CHATS:-}
+      # Privacy Pass renewal/grace sweep. Explicit default mirroring the code
+      # constant: a BLANK value would parse as 0 = loop OFF (verification-pitfalls
+      # §4), so every renewal would silently never run. =0 turns it off.
+      CHAR_PRIVACY_PASS_INTERVAL_MS: ${CHAR_PRIVACY_PASS_INTERVAL_MS:-3600000}
       # Sidebar/tab Gallery nav appears at this many public images (floor 1).
       CHAR_GALLERY_NAV_MIN: ${CHAR_GALLERY_NAV_MIN:-24}
       # Sidebar/tab Stories nav appears at this many public stories (floor 1).

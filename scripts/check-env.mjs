@@ -790,7 +790,16 @@ if (OFF_TOKENS.has((env.CHAR_IMAGE_GENERATION ?? "").trim().toLowerCase()))
   const priv = (env.CHAR_PRIVATE_CHATS ?? "").trim().toLowerCase();
   if (priv === "" || OFF_TOKENS.has(priv))
     W(`CHAR_PRIVATE_CHATS is off/unset — private chats and the Privacy pass are OFF (the launch default; set "on" to open them)`);
-  else OK(`CHAR_PRIVATE_CHATS on — private chats can be created`);
+  else {
+    OK(`CHAR_PRIVATE_CHATS on — private chats can be created`);
+    // Blank/unset = compose default (1h). An explicit 0 stops every renewal and
+    // reminder — but pass state is derived from the clock, so passes still
+    // enter grace and then lapse, silently and without a renewal attempt.
+    const raw = (env.CHAR_PRIVACY_PASS_INTERVAL_MS ?? "").trim();
+    if (raw !== "" && Number(raw) === 0)
+      W(`CHAR_PRIVACY_PASS_INTERVAL_MS=0 while CHAR_PRIVATE_CHATS is on — the Privacy pass sweep is OFF: no pass renews and no reminder is sent, yet passes still go to grace and lapse on the clock`);
+    else OK(`CHAR_PRIVACY_PASS_INTERVAL_MS ${raw === "" ? "unset (1h default)" : raw} — pass renewal sweep on`);
+  }
 }
 // `file` skips the Postgres catalog, so admin "Char models" edits go invisible —
 // and so do the host-health sweep's quarantines (they are merged at load from
