@@ -1,5 +1,6 @@
 import { betterAuth } from "better-auth";
-import { APIError } from "better-auth/api";
+import { twoFactorLockedByPrivate } from "@/lib/privacy/entitlement";
+import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { admin, captcha, twoFactor } from "better-auth/plugins";
 import { nextCookies } from "better-auth/next-js";
 import { count } from "drizzle-orm";
@@ -373,6 +374,25 @@ export const auth = betterAuth({
         },
       },
     },
+  },
+
+  hooks: {
+    // Private chats keep 2FA on (private-encrypted-chats.md §11.2): disabling it
+    // is refused while a Privacy Pass is active/in grace or the account owns any
+    // private chat. MUST throw (never `return false` — see the user-update hook
+    // above and auth.md: a false return poisons the session cookie cache).
+    // Identity is the caller's own session; the endpoint re-checks it anyway.
+    before: createAuthMiddleware(async (ctx) => {
+      if (ctx.path !== "/two-factor/disable") return;
+      const session = await getSessionFromCtx(ctx);
+      if (!session) return; // the endpoint itself answers 401
+      if (await twoFactorLockedByPrivate(session.user.id)) {
+        throw new APIError("FORBIDDEN", {
+          message:
+            "Two-factor authentication stays on while you have Private or private chats. Delete your private chats (and let Private end) to turn it off.",
+        });
+      }
+    }),
   },
 
   plugins: [

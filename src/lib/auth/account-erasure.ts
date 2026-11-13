@@ -108,6 +108,7 @@ export const ERASURE_COVERAGE = {
     wallet: "financial record — accounting + the chargeback window; holds no content",
     wallet_ledger: "financial record; append-only audit of every credit/debit",
     wallet_reserve: "financial record; the reserve/settle audit trail",
+    privacy_pass: "financial record — what each Privacy Pass period bought (its debit is in wallet_ledger); holds no content",
     payment_customer: "financial record — the provider-side customer link",
     payment_topup: "financial record — the PI-vs-Checkout double-credit gate",
     promo_redemption: "financial record — proves a grant was issued once",

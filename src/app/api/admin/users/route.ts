@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { z } from "zod";
+import { eq } from "drizzle-orm";
+import { db, privacyPass } from "@/db/index";
 import { auth } from "@/lib/auth/auth";
 import { withAdmin } from "@/lib/auth/current-user";
 import { preserveSessionsIfHeld } from "@/lib/community/legal-hold";
@@ -80,6 +82,9 @@ export const POST = withAdmin(async (req, _ctx, _userId) => {
     }
     if (action === "ban") {
       await auth.api.banUser({ body: { userId, banReason, banExpiresIn }, headers: await headers() });
+      // A banned account is never auto-renewed — and an UNBAN must not find the
+      // pass still due (the same stop the removal.ts ban door makes).
+      await db.update(privacyPass).set({ autoRenew: false }).where(eq(privacyPass.userId, userId));
       // Ban only blocks new logins; kill existing sessions so it takes effect now.
       await auth.api.revokeUserSessions({ body: { userId }, headers: await headers() });
     } else if (action === "unban") {

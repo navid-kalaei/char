@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { eq } from "drizzle-orm";
+import { db, privacyPass } from "@/db/index";
 import { writeDoc } from "@/lib/db/doc-store";
 import { deleteUserTaskRuns } from "@/lib/prompts/run-lifecycle";
 import { tombstoneAllUserContent } from "@/lib/community/removal";
@@ -97,6 +99,16 @@ export async function retireDeletedUser(
     );
   } catch (err) {
     console.error("[account] failed to write deletion tombstone for", user.id, err);
+  }
+
+  // The wallet survives the account (financial record), so a Privacy Pass on
+  // auto-renew would keep debiting money the operator may owe back as a refund.
+  // FIRST money step; the sweep's EXISTS-user guard is the second belt.
+  try {
+    await db.update(privacyPass).set({ autoRenew: false, updatedAt: Date.now() }).where(eq(privacyPass.userId, user.id));
+  } catch (err) {
+    console.error("[account] failed to stop Privacy Pass renewal for", user.id, err);
+    reportError("account.stop-pass-renewal", err, { userId: user.id });
   }
 
   // A refund request is a money obligation on an account nobody can log into
