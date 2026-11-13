@@ -106,5 +106,6 @@
   "0104_user_moment.sql": "af2b6c89eff4cd6ae01749ef79363c8dd6300993c00a2f33b3c7926fcb9b392b",
   "0105_user_moment_membership.sql": "5f73dbdab4f73d39d52b25d02d7e9286046e8e1bd2d9840c700f5e2127e98444",
   "0106_drop_character_avatar.sql": "46d87ee8ec55f234c95a9657e27935684c69e0a1bea25dae87f0b85818241e0d",
-  "0107_private_chat.sql": "e54b71edba8d54e72e74d6fb92874d07b1ec48b0185b548d72ea781b8c919739"
+  "0107_private_chat.sql": "e54b71edba8d54e72e74d6fb92874d07b1ec48b0185b548d72ea781b8c919739",
+  "0108_private_chat_encryption.sql": "b5b0e552ada17c8ddff6320c494f2a61e8782f4ed9c168af62f30877e23387ff"
 }
