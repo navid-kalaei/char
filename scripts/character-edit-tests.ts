@@ -67,7 +67,13 @@ async function main() {
     await import("../src/lib/chat/chats.ts");
   const { buildUserChatExport } = await import("../src/lib/chat/chat-export.ts");
   const { isImported, markImported } = await import("../src/lib/characters/character-trust.ts");
-  const { clonePublicCharacter, publishCharacter } = await import("../src/lib/characters/public-library.ts");
+  const { clonePublicCharacter: cloneRaw, publishCharacter } = await import("../src/lib/characters/public-library.ts");
+  // The clone door answers a result union (a paid character can be `locked`);
+  // these assertions only care about "a lineage, or nothing".
+  const clonePublicCharacter = async (...args: Parameters<typeof cloneRaw>) => {
+    const r = await cloneRaw(...args);
+    return r.ok ? r : null;
+  };
   const { getCard } = await import("../src/lib/characters/character-store.ts");
   const { pgPool } = await import("../src/lib/auth/db.ts");
   // The clone-to-edit section publishes, and slice 5a routes EVERY publish through

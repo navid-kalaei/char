@@ -232,6 +232,32 @@ export async function wipeTestFootprint(pool, opts) {
       lineageIdLike ? [idArr, pubIds, lineageIdLike] : [idArr, pubIds],
     );
 
+    // ── Paid characters. Both tables FK published_character, so they go before
+    // it; character_lineage.unlock_id FKs character_unlock and lineages are
+    // only deleted in the loop below, so the stamp is cleared first. An unlock
+    // is in the footprint when the BUYER, the SELLER or the PUBLICATION is.
+    const paidScope = `user_id = ANY($1) OR seller_user_id = ANY($1) OR public_id = ANY($2)
+           OR public_id IN (SELECT public_id FROM published_character
+                             WHERE source_user_id = ANY($1)
+                                OR (${lineageIdLike ? "source_lineage_id LIKE $3" : "false"}))`;
+    const paidParams = lineageIdLike ? [idArr, pubIds, lineageIdLike] : [idArr, pubIds];
+    await del(
+      "character_lineage.unlock_id",
+      `UPDATE character_lineage SET unlock_id = NULL
+        WHERE unlock_id IN (SELECT id FROM character_unlock WHERE ${paidScope})`,
+      paidParams,
+    );
+    await del("character_unlock", `DELETE FROM character_unlock WHERE ${paidScope}`, paidParams);
+    await del(
+      "character_price_change",
+      `DELETE FROM character_price_change
+        WHERE actor_user_id = ANY($1) OR public_id = ANY($2)
+           OR public_id IN (SELECT public_id FROM published_character
+                             WHERE source_user_id = ANY($1)
+                                OR (${lineageIdLike ? "source_lineage_id LIKE $3" : "false"}))`,
+      paidParams,
+    );
+
     // ── Published parents.
     await del(
       "published_image",

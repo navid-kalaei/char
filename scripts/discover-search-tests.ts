@@ -84,7 +84,13 @@ async function main() {
   const { db, chat, chatMessage, reaction, publishedCharacter } = await import("../src/db/index.ts");
   const { eq } = await import("drizzle-orm");
   const { createCharacterCard, deleteCharacterCard } = await import("../src/lib/characters/characters.ts");
-  const { clonePublicCharacter, publishCharacter } = await import("../src/lib/characters/public-library.ts");
+  const { clonePublicCharacter: cloneRaw, publishCharacter } = await import("../src/lib/characters/public-library.ts");
+  // The clone door answers a result union (a paid character can be `locked`);
+  // these assertions only care about "a lineage, or nothing".
+  const clonePublicCharacter = async (...args: Parameters<typeof cloneRaw>) => {
+    const r = await cloneRaw(...args);
+    return r.ok ? r : null;
+  };
   const { archivePublishedByPublicId, bumpChatStarted, listCatalog, publishedStateForLineage } =
     await import("../src/lib/characters/published-catalog.ts");
   const { searchPublicCharacterIds, searchPublicCharacters } = await import("../src/lib/discover/discover-search.ts");

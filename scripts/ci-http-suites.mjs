@@ -97,6 +97,13 @@ const SUITES = [
     "self-boot",
   ],
   [
+    // Self-boot (:3187); needs only DATABASE_URL.
+    "test:character-unlock",
+    "paid characters: who may price, the ladder, a born price + audit, free→paid refused once held, the 30-day sale rule; a non-buyer/guest gets the preview with no definition in the HTML (free-character control), /start redirects to the unlock dialog, clone/remix 402; purchase is paid-money-only, consent-gated, price-checked and idempotent (one debit, one unlock, receipt); copies are stamped and unpublishable; isolation; admin refund & revoke; overdraft reversal",
+    [],
+    "self-boot",
+  ],
+  [
     "test:route-contract",
     "the ideas tree + admin catalog/prompt doors over HTTP: the admin gate matrix on all five doors, §10 A10 no-oracle on ideaRef, and the route-file/method/param probes a store test cannot make",
     [],

@@ -64,8 +64,14 @@ async function main() {
     return;
   }
   const { createCharacterCard, getCharacterById } = await import("../src/lib/characters/characters.ts");
-  const { clonePublicCharacter, publishCharacter, listPublishedSourceIds } =
+  const { clonePublicCharacter: cloneRaw, publishCharacter, listPublishedSourceIds } =
     await import("../src/lib/characters/public-library.ts");
+  // The clone door answers a result union (a paid character can be `locked`);
+  // these assertions only care about "a lineage, or nothing".
+  const clonePublicCharacter = async (...args: Parameters<typeof cloneRaw>) => {
+    const r = await cloneRaw(...args);
+    return r.ok ? r : null;
+  };
   const { archivePublishedByPublicId, getCatalogEntry, isCardPublished, listCatalog } =
     await import("../src/lib/characters/published-catalog.ts");
   const { getCard, listOwned } = await import("../src/lib/characters/character-store.ts");
