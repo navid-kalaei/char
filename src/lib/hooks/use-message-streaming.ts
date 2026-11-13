@@ -5,7 +5,14 @@ import type { useRouter } from "next/navigation";
 import { setActivity, track } from "@/lib/analytics/analytics-client";
 import { parseApiErrorBody } from "@/lib/api-client";
 import { recordEvent } from "@/lib/analytics/analytics-events-client";
-import { decodeLiveText, decodeError, decodeNotice, type TruncationNotice } from "@/lib/inference/protocol";
+import {
+  decodeLiveText,
+  decodeError,
+  decodeNotice,
+  joinContinuation,
+  type TruncationNotice,
+} from "@/lib/inference/protocol";
+import type { PrivateTurnRequest } from "@/lib/private-chat/private-turn";
 import { chatMessagesApi } from "@/lib/api-urls";
 import { refetchMoments } from "@/lib/moments/refetch";
 import {
@@ -25,10 +32,21 @@ import {
  * `opts.swipe` regenerates the last reply as a new alternative (ST swipe).
  * `opts.continueBase` extends the existing last reply in place (ST continue).
  * Resolves false when the optimistic placeholder was fully rolled back.
+ *
+ * A PRIVATE chat routes every mode through the private turn instead
+ * (`use-private-chat.ts`), which passes `privateBody` — the plaintext
+ * transcript the server composes from and stores none of — and `onFinalText`,
+ * which receives the reply as it stands when the stream ends (the browser
+ * seals and stores it; the server persisted nothing).
  */
 export type StreamReply = (
   message?: string,
-  opts?: { swipe?: boolean; continueBase?: string },
+  opts?: {
+    swipe?: boolean;
+    continueBase?: string;
+    privateBody?: PrivateTurnRequest;
+    onFinalText?: (text: string) => void;
+  },
 ) => Promise<boolean>;
 
 /**
@@ -127,18 +145,23 @@ export function useMessageStreaming({
     // Per-turn: clear last turn's notice up front so a turn that trims nothing
     // (e.g. after switching to a larger-window model) leaves no stale chip.
     setNotice(null);
+    // What the bubble shows right now — handed to `onFinalText` (private chats)
+    // when the stream ends, whichever way it ends with text in it.
+    let shown = "";
     try {
       const res = await fetch(chatMessagesApi(chatRef), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          // No ids in the body: the chat rides the path and the character is
-          // derived from it (§10 A3). `characterId`/`chatId` here are analytics
-          // keys only — the schema stripped them, so sending them was a lie.
-          message,
-          swipe: isSwipe || undefined,
-          continue: isContinue || undefined,
-        }),
+        body: JSON.stringify(
+          opts.privateBody ?? {
+            // No ids in the body: the chat rides the path and the character is
+            // derived from it (§10 A3). `characterId`/`chatId` here are analytics
+            // keys only — the schema stripped them, so sending them was a lie.
+            message,
+            swipe: isSwipe || undefined,
+            continue: isContinue || undefined,
+          },
+        ),
       });
       if (!res.ok) {
         const errBody = parseApiErrorBody(await res.json().catch(() => ({})));
@@ -176,12 +199,8 @@ export function useMessageStreaming({
         lastShown = next;
         // Continue mode grows the existing reply: glue streamed text onto the
         // base until FINAL_MARKER carries the canonical joined whole.
-        const display =
-          isContinue && !finalReceived
-            ? next
-              ? `${base.replace(/\s+$/, "")} ${next}`
-              : base
-            : next;
+        const display = isContinue && !finalReceived ? (next ? joinContinuation(base, next) : base) : next;
+        shown = display;
         setMessages((m) => withLastContent(m, display));
       }
       // A mid-stream failure rides the error channel (decodeError). A
@@ -209,6 +228,7 @@ export function useMessageStreaming({
       // Surface any per-turn truncation notice (§11.19) the server appended after
       // the reply. Null unless a non-droppable source was shortened this turn.
       setNotice(decodeNotice(acc));
+      if (shown) opts.onFinalText?.(shown);
       // Fold a freshly generated swipe into its message's alternatives.
       setMessages(settleSwipe);
       // The first message's achievement (decision 5): ask the moments mount to
@@ -239,6 +259,9 @@ export function useMessageStreaming({
         }
         return m;
       });
+      // The partial reply stays on screen; a private chat stores it (nothing
+      // else will — the server persisted none of it).
+      if (shown) opts.onFinalText?.(shown);
       return !plainSendRolledBack;
     } finally {
       setActivity(null);

@@ -9,6 +9,7 @@ import { AppThemeShell } from "@/components/app-theme-shell";
 import { Moments } from "@/components/moments/moments";
 import { isCachedMember } from "@/lib/moments/store";
 import { DISCORD_ASK_KEY } from "@/lib/moments/keys";
+import { BindKeyOwner } from "@/lib/private-chat/bind-key-owner";
 
 /**
  * THE app shell — `AppThemeShell` + `AppNav` (sidebar + mobile chrome) with the
@@ -88,6 +89,9 @@ export async function AppShell({
           shell (docs/features/celebrations.md §The attention slot). `variant`
           gates the Discord ask to the full chrome; the holds live in the store. */}
       <Moments handle={session?.user?.handle ?? null} variant={variant} />
+      {/* The private-chat key session's ONE owner bind — server-derived id,
+          null for a guest (key-session.ts "OWNER BINDING"). */}
+      <BindKeyOwner userId={session?.user?.id ?? null} />
     </AppThemeShell>
   );
 }
