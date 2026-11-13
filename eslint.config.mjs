@@ -259,6 +259,35 @@ export default defineConfig([
     files: ["src/lib/auth/**", "src/lib/db/**", "src/db/**", "src/instrumentation-node.ts"],
     rules: { "no-restricted-properties": "off" },
   },
+  // Private-chat key material is browser-only: no API route may import the
+  // client crypto (the server must never be able to open an `enc:v2:` value).
+  // A later `no-restricted-imports` block REPLACES the earlier one for the files
+  // it matches, so the sharp restriction is repeated here. Twin of the static
+  // guard `npm run test:private-crypto-guard` (R2), which also follows imports
+  // transitively; this catches it in the editor.
+  {
+    files: ["src/app/api/**/*.{ts,tsx}", "src/**/route.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "sharp",
+              message:
+                'Import sharp from "@/lib/images/sharp" — it sets libvips concurrency + cache once for the process (design §6.4).',
+            },
+          ],
+          patterns: [
+            {
+              group: ["**/private-chat/crypto", "**/private-chat/key-session", "**/private-chat/recovery-key"],
+              message: "Private-chat key material is browser-only: a server module must never import the client crypto.",
+            },
+          ],
+        },
+      ],
+    },
+  },
   // The shared sharp module is the one place allowed to import it.
   {
     files: ["src/lib/images/sharp.ts"],

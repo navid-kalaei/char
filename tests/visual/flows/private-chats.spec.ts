@@ -13,6 +13,11 @@
 // privateEligible === false (otherwise the shot is the picker with no greyed
 // row, and the spec says so in its annotation instead of failing).
 //
+// Slice 2: the flow user ENROLS in the browser (real setup page, fixed passphrase)
+// and creates the private chat through the real "New private chat" row, so the
+// room opens UNLOCKED and decrypted; the lock/unlock states live in
+// private-chats-security.spec.ts.
+//
 // State inventory — state → how it is forced. Everything runs on ONE throwaway
 // flow user (no money, no balance on screen), deleted in `finally`; the
 // persistent fixtures are never touched, so no baseline of an existing page
@@ -24,7 +29,7 @@
 // | room             | the same                        | the strip dismissed (stored in localStorage) |
 // | memory-off       | the same                        | a tap on the disabled Memory door: the "Off in private chats" popover |
 // | image-off        | the same                        | a tap on the disabled ✨ in the composer: "Images aren't available in private chats." |
-// | menu-private     | the same                        | ⋯ "Chat menu": Download / Publish disabled with "Available soon for private chats", no Context… row |
+// | menu-private     | the same                        | ⋯ "Chat menu": Rename and Download available again, no Context… row |
 // | model-picker     | the same                        | ⋯ → "Connection & model…" opened from a private chat (an ineligible managed model greyed with its reason, when the catalog has one) |
 // | new-chat-empty   | an EMPTY normal chat            | the quiet "Private" door under the opening, with "No long-term memory. Why?" |
 // | new-chat-menu    | the same                        | the history trigger: "New chat" and "New private chat" rows (never clicked) |
@@ -42,7 +47,7 @@ import { visualDatabaseUrl } from "../../../scripts/lib/visual-server.ts";
 import { expect, flowCamera, test, viewportOf } from "../capture.ts";
 import { VIEWPORTS } from "../playwright.config.ts";
 import { authFile } from "../paths.ts";
-import { createCharacter, newChat, signInAs } from "./flow-users.ts";
+import { createCharacter, enrolInBrowser, newChat, newPrivateChatInBrowser, signInAs } from "./flow-users.ts";
 
 const FLOW = "private-chats";
 const FLOW_TIMEOUT_MS = 600_000;
@@ -88,9 +93,15 @@ test.describe(FLOW, () => {
       // would not reliably hold both a private and a normal empty chat.
       const privateCharacter = await createCharacter(u);
       const normalCharacter = await createCharacter(u);
-      const privateRef = await newChat(u, privateCharacter, { private: true });
+      const privateSeedRef = await newChat(u, privateCharacter);
       const normalRef = await newChat(u, normalCharacter);
       await signInAs(page, u);
+      // Enrol the way a user does (the real setup page), then start the private
+      // chat through the real "New private chat" row — a private chat needs a
+      // key wrapped in the browser, so the API alone can no longer create one.
+      // The session is unlocked afterwards, so every state below is decrypted.
+      await enrolInBrowser(page);
+      const privateRef = await newPrivateChatInBrowser(page, privateCharacter, privateSeedRef);
 
       await page.goto(chatUrl(privateCharacter, privateRef));
       await cam.settle();
@@ -126,7 +137,8 @@ test.describe(FLOW, () => {
 
       await test.step("menu-private", async () => {
         await visible(page, "Chat menu").click();
-        await expect(page.getByRole("menuitem", { name: /Download chat/ })).toHaveAttribute("aria-disabled", "true");
+        // Rename and Download are available again for a private chat (slice 2).
+        await expect(page.getByRole("menuitem", { name: /Download chat/ })).not.toHaveAttribute("aria-disabled", "true");
         await expect(page.getByRole("menuitem", { name: "Context…" })).toHaveCount(0);
         await cam.shot("menu-private");
       });
