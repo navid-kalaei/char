@@ -16,6 +16,7 @@ import { db, paymentCustomer, paymentTopup, providerSnapshot } from "@/db/index"
 import { credit, clawbackForCharge, clawbackPromoGrant } from "@/lib/billing/wallet";
 import { applyTopupBonus, bonusRedemptionsForProviderTx } from "@/lib/billing/promo/promo";
 import { kickQueuedStudioTurns } from "@/lib/studio/queue";
+import { endPassIfOverdrawn, renewPassIfInGrace } from "@/lib/privacy/pass";
 import {
   PAYMENT_PROVIDERS,
   withTopupOutcome,
@@ -473,6 +474,9 @@ async function creditCheckoutSession(
   // turns NOW (same discipline as the bonus above: never throws, idempotent,
   // replay-safe — the runner re-checks the balance before spending anything).
   await kickQueuedStudioTurns(userId);
+  // Privacy Pass: a pass IN GRACE renews on this credit (never a lapsed one).
+  // Never throws, idempotent per period (ledger key) — replay-safe.
+  await renewPassIfInGrace(userId);
   return { handled: true, applied: res.applied };
 }
 
@@ -581,6 +585,9 @@ async function creditPaymentIntent(
     providerTxRef: pi.id,
   });
   await kickQueuedStudioTurns(userId);
+  // Privacy Pass: a pass IN GRACE renews on this credit (never a lapsed one).
+  // Never throws, idempotent per period (ledger key) — replay-safe.
+  await renewPassIfInGrace(userId);
   return { handled: true, applied: res.applied };
 }
 
@@ -669,6 +676,9 @@ async function dispatchStripeEvent(
         "refund",
         { eventId: event.id, chargeId: charge.id }
       );
+      // A clawback that left the wallet negative ends the Privacy Pass at once
+      // (no grace). Best-effort, never throws.
+      await endPassIfOverdrawn(userId);
       return { handled: true, applied: res.applied };
     }
 
@@ -725,6 +735,7 @@ async function dispatchStripeEvent(
         "dispute",
         { eventId: event.id, chargeId }
       );
+      await endPassIfOverdrawn(userId);
       return { handled: true, applied: res.applied };
     }
 

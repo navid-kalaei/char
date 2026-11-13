@@ -204,6 +204,7 @@ export async function register() {
       startHostHealthLoop,
       startPaymentWatchLoop,
       startNowpaymentsReconcileLoop,
+      startPrivacyPassLoop,
       startProviderSnapshotLoop,
       startObservabilityHeartbeatLoop,
     } = await import("./instrumentation-node");
@@ -278,6 +279,12 @@ export async function register() {
     // webhook. Idles unless the rail is configured. ON by default;
     // CHAR_NOWPAYMENTS_RECONCILE_INTERVAL_MS=0 opts out.
     startNowpaymentsReconcileLoop();
+
+    // Hourly Privacy Pass sweep: renewals, grace retries (one a day), lapses
+    // and the once-per-period reminder emails (lib/privacy/pass.ts). Idles
+    // while CHAR_PRIVATE_CHATS is off. ON by default;
+    // CHAR_PRIVACY_PASS_INTERVAL_MS=0 opts out.
+    startPrivacyPassLoop();
 
     // Daily provider snapshots: pull each configured rail's own records
     // (charges/sessions/refunds/disputes/payouts, crypto payments) into

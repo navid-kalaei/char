@@ -7,6 +7,7 @@ import { readJsonBody } from "@/lib/validation";
 import { getBalance, getLedger, getLedgerStats, adjust } from "@/lib/billing/wallet";
 import { ledgerEntryToWire, receiptUrlsFor } from "@/lib/billing/spend-summary";
 import { MICRO_PER_USD } from "@/lib/billing/usage-pricing";
+import { endPassIfOverdrawn } from "@/lib/privacy/pass";
 import type { AdminAdjustResponse, AdminUserBillingResponse } from "@/lib/validators";
 
 export const runtime = "nodejs";
@@ -92,6 +93,8 @@ export const POST = withAdmin(async (req, ctx: Ctx, _userId) => {
     refId: randomUUID(), // each admin action is a distinct ledger entry
     meta: { note: note ?? null, kind: "admin_adjustment" },
   });
+  // A negative correction can take back the paid money a Privacy Pass rode on.
+  if (amountMicro < 0 && res.applied) await endPassIfOverdrawn(userId);
   return NextResponse.json({
     ok: res.applied,
     balanceUsd: res.balanceMicro / MICRO_PER_USD,
