@@ -771,6 +771,13 @@
       "when": 1794549956653,
       "tag": "0109_privacy_pass",
       "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1794601315261,
+      "tag": "0110_paid_characters",
+      "breakpoints": true
     }
   ]
 }

@@ -9,6 +9,7 @@
 
 import { PROMO_SOURCE } from "@/lib/billing/margin-sql";
 import type { PromoGrantKind } from "@/lib/billing/promo/promo-config";
+import { CHARACTER_UNLOCK_REFUND_SOURCE } from "@/lib/community/character-pricing";
 
 const KIND_LABEL: Record<string, string> = {
   credit: "Top-up",
@@ -37,6 +38,7 @@ const DEBIT_META_KIND_LABEL: Record<string, string> = {
   creator_suggestion: "Character suggestion",
   creator_build: "Character build",
   privacy_pass: "Private chats pass",
+  character_unlock: "Character unlock",
 };
 
 /** Memory debits are keyed by SOURCE, not meta.kind — the summariser and the
@@ -88,6 +90,8 @@ export function ledgerEntryLabel(entry: {
       }
     }
   }
+  // The credit that reverses an unlock is an `adjustment` — say what it was.
+  if (metaKind === CHARACTER_UNLOCK_REFUND_SOURCE) return "Character unlock refund";
   const label = KIND_LABEL[entry.kind];
   if (label) return label;
   return entry.kind.charAt(0).toUpperCase() + entry.kind.slice(1);
