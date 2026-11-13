@@ -397,6 +397,12 @@ export function communityCharacterRemixApi(publicId: string): string {
   return `${COMMUNITY_CHARACTERS_API}/${encodeURIComponent(publicId)}/remix`;
 }
 
+/** A paid character's unlock for the caller: GET = the dialog's state, POST =
+ *  buy it. Beside `clone` and `remix` — same catalog public id. */
+export function communityCharacterUnlockApi(publicId: string): string {
+  return `${COMMUNITY_CHARACTERS_API}/${encodeURIComponent(publicId)}/unlock`;
+}
+
 export const COMMUNITY_COMMENTS_API = "/api/community/comments";
 
 export function communityCommentApi(commentId: string): string {
@@ -624,6 +630,16 @@ export function adminUserApi(userRef: string): string {
  *  a required `?userId=` query. */
 export function adminUserBillingApi(userRef: string): string {
   return `${adminUserApi(userRef)}/billing`;
+}
+
+/** That account's paid-character unlocks (the admin billing page's list). */
+export function adminUserUnlocksApi(userRef: string): string {
+  return `${adminUserApi(userRef)}/unlocks`;
+}
+
+/** Refund & revoke one of them. */
+export function adminUserUnlockRefundApi(userRef: string, unlockId: string): string {
+  return `${adminUserUnlocksApi(userRef)}/${encodeURIComponent(unlockId)}/refund`;
 }
 
 /** That account's spend rollup — the admin twin of BILLING_SPEND_API, serving

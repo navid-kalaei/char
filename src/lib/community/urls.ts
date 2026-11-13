@@ -16,7 +16,8 @@ import {
   type StoryIndexSort,
 } from "@/lib/community/types";
 import { DEFAULT_TIMEFRAME, TIMEFRAME_PARAM, type Timeframe } from "@/lib/timeframe";
-import { buildSearchParams } from "@/lib/url-params";
+import { buildSearchParams, withParam } from "@/lib/url-params";
+import { UNLOCK_PARAM } from "@/lib/community/character-pricing";
 import { assertNever } from "@/lib/utils";
 
 /** Canonical profile path for a (normalized, lowercase) handle. */
@@ -56,6 +57,13 @@ export function personaUrl(publicId: string, name?: string): string {
 export function characterUrl(publicId: string, name?: string): string {
   const slug = name ? slugify(name) : "";
   return slug ? `/c/${publicId}/${slug}` : `/c/${publicId}`;
+}
+
+/** The character page with the unlock dialog open — where every locked door
+ *  (`/start`, a 402 from clone / remix / fork) sends a visitor. ONE purchase
+ *  surface. */
+export function characterUnlockUrl(publicId: string, name?: string): string {
+  return withParam(characterUrl(publicId, name), UNLOCK_PARAM, "1");
 }
 
 /** The character page's gallery section id — the section and every deep link

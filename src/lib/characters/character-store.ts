@@ -306,6 +306,9 @@ export interface Lineage {
   deletedAt: number | null;
   /** Avatar focal point (0–1 from the top); null = the shared default. */
   avatarFocalY: number | null;
+  /** The `character_unlock` this copy of a PAID character was made under
+   *  (community/character-unlocks.ts); null = not derived from one. */
+  unlockId: string | null;
 }
 
 export interface LineageHistoryEntry {
@@ -324,6 +327,7 @@ const lineageCols = {
   addedAt: characterLineage.addedAt,
   deletedAt: characterLineage.deletedAt,
   avatarFocalY: characterLineage.avatarFocalY,
+  unlockId: characterLineage.unlockId,
 };
 
 function rowToLineage(r: {
@@ -336,6 +340,7 @@ function rowToLineage(r: {
   addedAt: number;
   deletedAt: number | null;
   avatarFocalY: number | null;
+  unlockId: string | null;
 }): Lineage {
   return {
     id: r.id,
@@ -346,6 +351,7 @@ function rowToLineage(r: {
     addedAt: r.addedAt,
     deletedAt: r.deletedAt,
     avatarFocalY: r.avatarFocalY,
+    unlockId: r.unlockId,
     ...(r.tagsOverride ? { tagsOverride: r.tagsOverride } : {}),
   };
 }
@@ -378,7 +384,10 @@ export async function createLineage(
   currentCardId: string,
   source: OwnedSource,
   addedAt: number,
-  tagsOverride?: string[]
+  tagsOverride?: string[],
+  /** Born stamped: a copy of a PAID character carries the unlock it was made
+   *  under from its first row, so it is never publishable in between. */
+  unlockId?: string | null,
 ): Promise<{ id: string; shortId: string }> {
   const id = randomUUID();
   const shortId = newPublicId();
@@ -390,6 +399,7 @@ export async function createLineage(
     source,
     tagsOverride: tagsOverride ?? null,
     addedAt,
+    unlockId: unlockId ?? null,
   });
   await appendLineageHistory(id, currentCardId, addedAt);
   // BOTH halves: the uuid the FKs key on, and the humane ref every URL uses.
@@ -502,9 +512,12 @@ export async function getLineage(userId: string, lineageId: string): Promise<Lin
   return rows[0] ? rowToLineage(rows[0]) : null;
 }
 
-/** The lineage(s) whose CURRENT snapshot is `cardId`, for the owner. Used only by
- *  the route-compat shim (old cardId URLs). Most-recent first; may be >1 because
- *  the store dedups identical cards, so this is NOT an identity lookup. */
+/** The LIVE lineage(s) whose CURRENT snapshot is `cardId`, for the owner — the
+ *  clone and fork doors' "do they already hold an un-edited copy" lookup.
+ *  Most-recent first; may be >1 because the store dedups identical cards, so
+ *  this is NOT an identity lookup. A tombstoned lineage (`?keep=chats`) is not
+ *  a character and is never returned: handing it back made "delete it, then
+ *  start it again" land on a copy the library cannot show. */
 export async function findLineagesByCurrentCard(
   userId: string,
   cardId: string
@@ -512,9 +525,28 @@ export async function findLineagesByCurrentCard(
   const rows = await db
     .select(lineageCols)
     .from(characterLineage)
-    .where(and(eq(characterLineage.userId, userId), eq(characterLineage.currentCardId, cardId)))
+    .where(
+      and(
+        eq(characterLineage.userId, userId),
+        eq(characterLineage.currentCardId, cardId),
+        isNull(characterLineage.deletedAt),
+      ),
+    )
     .orderBy(desc(characterLineage.addedAt));
   return rows.map(rowToLineage);
+}
+
+/** Re-stamp a reused copy with the unlock it is now held under (a re-purchase
+ *  after a refund is a new unlock row). userId-scoped like every write here. */
+export async function setLineageUnlock(
+  userId: string,
+  lineageId: string,
+  unlockId: string,
+): Promise<void> {
+  await db
+    .update(characterLineage)
+    .set({ unlockId })
+    .where(and(eq(characterLineage.userId, userId), eq(characterLineage.id, lineageId)));
 }
 
 /**

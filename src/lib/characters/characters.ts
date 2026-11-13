@@ -605,6 +605,8 @@ export function publicCardToCharacter(
       deletedAt: null,
       // A viewer's crop preference lives on THEIR lineage; a catalog view has none.
       avatarFocalY: null,
+      // A catalog view is the publication itself, never a copy made under an unlock.
+      unlockId: null,
       // The catalog publicId already IS a humane short id (§7.1), so the
       // synthetic lineage's alias is itself.
       shortId: entry.publicId,

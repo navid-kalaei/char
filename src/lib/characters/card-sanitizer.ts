@@ -447,6 +447,23 @@ function readPngChunks(bytes: Uint8Array): PngChunk[] {
   return chunks;
 }
 
+/**
+ * Does this image carry ANY PNG text chunk? An avatar imported before masters
+ * became chunk-less WebP still holds its whole card in one (`chara`/`ccv3`),
+ * and the public avatar route serves those bytes to guests — so a paid
+ * character must never be priced over such an avatar (character-unlocks.ts).
+ * Not a PNG (a WebP master) → false. A PNG we cannot walk → TRUE: unverifiable
+ * is not clean.
+ */
+export function imageCarriesText(bytes: Uint8Array): boolean {
+  if (!hasPngSignature(bytes)) return false;
+  try {
+    return readPngChunks(bytes).some((c) => c.type === "tEXt" || c.type === "iTXt" || c.type === "zTXt");
+  } catch {
+    return true;
+  }
+}
+
 /** Extract the card JSON from a PNG's `chara`/`ccv3` tEXt chunks. */
 function extractCardFromPng(bytes: Uint8Array): unknown {
   const chunks = readPngChunks(bytes);
