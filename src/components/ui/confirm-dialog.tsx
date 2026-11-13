@@ -20,6 +20,8 @@ interface ConfirmDialogProps {
    *  cascade confirms) — the doc draws those wider than a plain question. */
   size?: "md" | "lg";
   busy?: boolean;
+  /** Disables ONLY the confirm button (e.g. an unticked consent box). */
+  confirmDisabled?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -39,6 +41,7 @@ export function ConfirmDialog({
   destructive = false,
   size = "md",
   busy = false,
+  confirmDisabled = false,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -107,7 +110,7 @@ export function ConfirmDialog({
             ref={confirmRef}
             type="button"
             onClick={onConfirm}
-            disabled={busy}
+            disabled={busy || confirmDisabled}
             className={cn(
               "pointer-coarse:min-h-11",
               destructive &&

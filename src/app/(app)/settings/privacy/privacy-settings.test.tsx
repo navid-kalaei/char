@@ -6,6 +6,8 @@ import {
 } from "@/components/private-chat/test-fixtures";
 import { WrongSecretError } from "@/lib/private-chat/crypto";
 
+// The pass card has its own suite (components/private-chat/pass-card.test.tsx).
+vi.mock("@/components/private-chat/pass-card", () => ({ PassCard: () => null }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
     <a href={href} {...rest}>{children}</a>

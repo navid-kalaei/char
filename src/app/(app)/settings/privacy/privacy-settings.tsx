@@ -9,6 +9,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Section } from "@/app/(app)/settings/billing/billing-ui";
+import { PassCard } from "@/components/private-chat/pass-card";
 import { RecordChangedNotice } from "@/components/private-chat/record-changed-notice";
 import { ChangePassphraseForm } from "./change-passphrase-form";
 import { PRIVACY_PATH, PRIVACY_PASSPHRASE_PATH } from "@/lib/app-urls";
@@ -176,7 +177,7 @@ export function PrivacySettings({ available }: { available: boolean }) {
 
   return (
     <div className="space-y-6">
-      {/* The pass / status card of the next slice goes here. */}
+      <PassCard needsPassphrase={Boolean(current?.ok && !current.record)} />
       <Section title="Private chat security">
         <p className="text-sm text-muted-foreground">{description}</p>
         {body}
