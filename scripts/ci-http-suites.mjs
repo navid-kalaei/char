@@ -72,11 +72,27 @@ const SUITES = [
     "self-boot",
   ],
   [
+    // Self-boot (:3186): Make private / Copy to normal / Publish a copy (slice 4);
+    // no sinks (CHAR_ALLOW_NO_OBSERVABILITY=1); needs only DATABASE_URL.
+    "test:make-private",
+    "Make private copies, verifies, then hard-deletes the readable original (zero rows in every chat table, dump free of its canaries), keeps it on every failure incl. a legal hold, tombstones a publication, handles images, and Copy / Publish-a-copy / lapsed-pass / isolation rules",
+    [],
+    "self-boot",
+  ],
+  [
     // Self-boot like test:studio: it spawns its own server (:3187) because it
     // must point SENTRY_DSN and LANGFUSE_HOST at in-process sinks it captures,
     // and capture the server's stdout/stderr. Needs only DATABASE_URL.
     "test:private-chat-leak",
     "a private chat's text is absent from every derived sink (DB sweep of every text column, traces, Sentry, logs incl. an injected failing write, admin viewer/export, search, export, publish, memory, Discover) and routes through ZDR — with a normal-chat control that proves each check could have seen it",
+    [],
+    "self-boot",
+  ],
+  [
+    // Self-boot (:3188): CHAR_PRIVACY_PASS_INTERVAL_MS=0 so no background sweep
+    // races the in-process clock; needs only DATABASE_URL.
+    "test:privacy-pass",
+    "the Privacy Pass: 2FA/consent/paid-only purchase, renewal + grace + lapse (incl. a two-process race), clawback, and the lapse gate over HTTP (private turn/edit/append/new chat refused with private_pass_lapsed, reading/delete still allowed), out-of-credit != expired, 2FA durability, isolation, emails",
     [],
     "self-boot",
   ],

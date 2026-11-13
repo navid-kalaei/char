@@ -574,6 +574,15 @@ const parseBlock = (h) => {
     return null;
   }
 };
+/** An ACTIVE, non-renewing Privacy pass row (the entitlement, no debit). */
+async function grantPass(userId) {
+  const now = Date.now();
+  await q(
+    `INSERT INTO privacy_pass (user_id, period_start, period_end, auto_renew, price_micro, created_at, updated_at)
+     VALUES ($1, $2, $3, false, 0, $2, $2) ON CONFLICT (user_id) DO NOTHING`,
+    [userId, now, now + 30 * 86_400_000],
+  );
+}
 const inStrictSet = (arr) => Array.isArray(arr) && arr.length > 0 && arr.every((h) => FAKE_STRICT_HOSTS.includes(h));
 // ═════════════════════════════════════════════════════════════════════════════
 async function run(ctx) {
@@ -604,6 +613,10 @@ async function run(ctx) {
     if (u?.id) ctx.userIds.push(u.id);
   }
   check("setup: all three users exist with a short ref", !!(ids.a && ids.b && ids.admin && ids.aRef));
+  // Creating and continuing a private chat needs an active Privacy pass (the
+  // pass has its own suite, test:privacy-pass); this suite is about what the
+  // server stores and sends, so its users are simply entitled.
+  for (const id of [ids.a, ids.b, ids.admin]) if (id) await grantPass(id);
   // A is fully onboarded (18+ birthdate, gender, @handle): `/` redirects an
   // un-onboarded viewer, and Discover's resume card is what A5.discover reads.
   const ob = await A.fetch("/api/onboarding", post({ birthdate: "1995-06-15", gender: "female" }));
@@ -1201,7 +1214,9 @@ async function run(ctx) {
   check("A5.images: …and no generated_image / image_render_task row was written", imgAfter === imgBefore, `${imgBefore} → ${imgAfter}`);
 
   const pub = await jsonOf(await A.fetch("/api/community/chats", post({ chatId: privId, title: "Leak test story" })));
-  check("A5.publish: POST /api/community/chats on a private chat → 409 private_chat", pub.status === 409 && pub.body?.code === "private_chat", `${pub.status} ${pub.text.slice(0, 120)}`);
+  // Slice 4: a private chat is published only as a COPY the browser decrypted —
+  // without a `transcript` the server (which cannot read the rows) refuses.
+  check("A5.publish: POST /api/community/chats on a private chat WITHOUT a transcript → 400 transcript_required", pub.status === 400 && pub.body?.code === "transcript_required", `${pub.status} ${pub.text.slice(0, 120)}`);
   check("A5.publish: …and no published_chat row exists for the account", (await countOf(`SELECT count(*) AS n FROM published_chat WHERE publisher_user_id = $1`, [ids.a])) === 0);
 
   const memBase = `/api/chats/${enc(privRef)}/memory`;
@@ -1705,6 +1720,7 @@ async function run(ctx) {
   const [cu] = await q(`SELECT id FROM "user" WHERE email = $1`, [EMAIL_C]);
   ids.c = cu?.id;
   if (ids.c) ctx.userIds.push(ids.c);
+  if (ids.c) await grantPass(ids.c);
   const cform = new FormData();
   cform.append("payload", JSON.stringify({ name: `LeakC ${RUN}`, description: "A patient listener who answers in full sentences.", firstMessage: "Hello there." }));
   const cChar = (await jsonOf(await C.fetch("/api/characters", { method: "POST", body: cform }))).body?.ref;

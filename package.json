@@ -189,6 +189,8 @@
     "test:guards": "npm run test:catalog-hosts && npm run test:route-guard && npm run test:upload-seam && npm run test:spend-guard && npm run test:client-cleanup && npm run test:private-crypto-guard && npm run test:community-urls && npm run test:jsx-entities && npm run test:link-button && npm run test:z-layers && npm run test:image-strips && npm run test:body-ceiling && npm run test:stripe-idempotency && npm run test:session-prefetch && npm run test:node-version && npm run test:visual-server && npm run test:visual-crawl-guard && npm run test:migration-checksums && npx drizzle-kit check",
     "test:node-version": "node scripts/node-version-guard.mjs",
     "test:e2e:smoke": "node scripts/e2e-smoke.mjs",
+    "test:privacy-pass": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/privacy-pass-tests.mjs",
+    "test:make-private": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/make-private-tests.mjs",
     "test:private-chat-leak": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/private-chat-leak-tests.mjs",
     "test:reply-length": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-register.mjs scripts/reply-length-e2e.mjs",
     "test:e2e:full": "node scripts/e2e-full.mjs",
