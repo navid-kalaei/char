@@ -5,28 +5,34 @@
 // starter chips were removed 2026-09-26: generic strings never fit the scene.
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Lock } from "lucide-react";
-import { startChat, startChatErrorMessage } from "./start-chat";
+import { usePrivateStart } from "./private-start";
 import { WhyLink } from "./private-chat-ui";
 
 /**
  * The quiet "Private" door on an empty chat: off by default, starts a NEW
  * private chat and goes there (the chat on screen is never converted — privacy
- * is set at creation). A refusal (feature off, chat limit) is a line under the
+ * is set at creation). Asks for setup / the passphrase first when needed
+ * (`usePrivateStart`). A refusal (feature off, chat limit) is a line under the
  * control, which stays the retry.
  */
-function PrivateStart({ characterRef, disabled }: { characterRef: string; disabled: boolean }) {
-  const router = useRouter();
+function PrivateStart({
+  characterRef,
+  names,
+  disabled,
+}: {
+  characterRef: string;
+  names?: { charName: string; userName: string };
+  disabled: boolean;
+}) {
+  const privateStart = usePrivateStart();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function start() {
     setBusy(true);
     setError(null);
     try {
-      router.push(await startChat(characterRef, { private: true }));
-    } catch (err) {
-      setError(startChatErrorMessage(err, true));
+      await privateStart.start({ characterRef, names }, setError);
     } finally {
       setBusy(false);
     }
@@ -50,6 +56,7 @@ function PrivateStart({ characterRef, disabled }: { characterRef: string; disabl
           {error}
         </p>
       ) : null}
+      {privateStart.dialog}
     </div>
   );
 }
@@ -63,7 +70,7 @@ export function EmptyChatStarters({
 }: {
   /** Present only when private chats are switched on AND this chat is not
    *  already private; absent hides the option entirely. */
-  privateStart?: { characterRef: string };
+  privateStart?: { characterRef: string; names?: { charName: string; userName: string } };
   /** Openings to choose between; under 2 renders nothing. */
   greetingCount: number;
   greetingIdx: number;
@@ -75,7 +82,7 @@ export function EmptyChatStarters({
   return (
     <div data-testid="empty-chat-starters" className="flex flex-col items-start gap-2">
       {picker ? <OpeningPicker {...{ greetingCount, greetingIdx, onPickGreeting, disabled }} /> : null}
-      {privateStart ? <PrivateStart characterRef={privateStart.characterRef} disabled={disabled} /> : null}
+      {privateStart ? <PrivateStart characterRef={privateStart.characterRef} names={privateStart.names} disabled={disabled} /> : null}
     </div>
   );
 }

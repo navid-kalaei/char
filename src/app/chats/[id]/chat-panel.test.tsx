@@ -4,9 +4,55 @@
 // gallery panel, and memory/gallery replace the sheet in turn.
 
 import * as React from "react";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatPanel } from "./chat-panel";
+import type { Message } from "@/lib/chat/chat-message";
+import type { KeyStatus } from "@/lib/private-chat/key-session";
+import { sealText } from "@/lib/private-chat/crypto";
+import { ENVELOPE_PREFIX, isEnvelope } from "@/lib/private-chat/envelope";
+import { chatMessagesApi, chatSessionApi, privateChatBudgetApi, privateChatMessagesApi } from "@/lib/api-urls";
+import type { StoredPrivateMessage } from "@/lib/private-chat/private-turn";
+
+// The private-chat key session, controllable per test: `status`, and the chat
+// key `dekFor` hands back (a real, non-extractable AES-GCM key).
+const keys = vi.hoisted(() => {
+  const listeners = new Set<() => void>();
+  const state = { status: "unlocked" as KeyStatus, dek: null as CryptoKey | null };
+  const dekFor = async () => {
+    if (!state.dek) throw new Error("no key");
+    return state.dek;
+  };
+  return Object.assign(state, {
+    dekFor,
+    subscribe: (cb: () => void) => {
+      listeners.add(cb);
+      return () => void listeners.delete(cb);
+    },
+    /** Change the status and notify subscribers, like the real session. */
+    set(next: KeyStatus) {
+      state.status = next;
+      for (const l of listeners) l();
+    },
+  });
+});
+vi.mock("@/lib/private-chat/key-session", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/private-chat/key-session")>()),
+  dekFor: keys.dekFor,
+  usePrivateKeys: () => ({
+    status: React.useSyncExternalStore(keys.subscribe, () => keys.status, () => keys.status),
+    bindOwner: () => {},
+    unlock: () => {},
+    lockNow: () => {},
+    getMasterKey: () => null,
+    dekFor: keys.dekFor,
+  }),
+}));
+// The UI agent's panels, stubbed: the room only decides WHEN they show.
+vi.mock("@/components/private-chat/lock-panel", () => ({
+  PrivateLockPanel: () => <div data-testid="lock-panel">locked</div>,
+}));
+vi.mock("@/components/private-chat/unlock-dialog", () => ({ PrivateUnlockDialog: () => null }));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn(), back: vi.fn(), prefetch: vi.fn() }),
@@ -98,6 +144,7 @@ const props: React.ComponentProps<typeof ChatPanel> = {
   },
   forkedFrom: null,
   isPrivate: false,
+  privateData: null,
   privateChatsEnabled: false,
 };
 
@@ -340,13 +387,42 @@ describe("a private chat room", () => {
   afterEach(() => {
     window.localStorage.clear();
   });
-  const renderPrivate = (over: Partial<typeof props> = {}) =>
-    renderRoom({ isPrivate: true, privateChatsEnabled: true, ...over });
+  beforeEach(async () => {
+    keys.status = "unlocked";
+    keys.dek = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  });
+  /** Seal plaintext messages the way the browser stored them (each under its
+   *  own id), and render the room with that ciphertext as `privateData`. */
+  const sealRoom = async (plain: Message[]): Promise<StoredPrivateMessage[]> =>
+    Promise.all(
+      plain.map(async (m, i) => {
+        const id = `a0000000-0000-4000-8000-00000000000${i}`;
+        const binding = { chatRef: props.chatRef, kind: "message" as const, messageId: id };
+        if (!keys.dek) throw new Error("no key");
+        return { id, role: m.role, content: await sealText(keys.dek, binding, m.content), at: 1 };
+      }),
+    );
+  const renderPrivate = async (over: Partial<typeof props> = {}, plain?: Message[]) => {
+    const stored = await sealRoom(plain ?? over.initialMessages ?? props.initialMessages);
+    renderRoom({
+      isPrivate: true,
+      privateChatsEnabled: true,
+      ...over,
+      initialMessages: [],
+      privateData: { wrappedDek: "enc:v2:k", stored, encryptedTitle: "", encryptedNote: "", createdAt: 1 },
+    });
+    // Mounted (the lazy panels resolved), decrypted and open before the test acts.
+    await waitFor(() => first(/^Memory/));
+    if (keys.status === "unlocked") {
+      await waitFor(() => expect(screen.queryByTestId("private-skeleton")).toBeNull());
+    }
+    return stored;
+  };
   const fetchedUrls = () =>
     vi.mocked(fetch).mock.calls.map(([u]) => (typeof u === "string" ? u : String(u)));
 
   it("wears a lock and 'Private' beside the title (desktop and mobile headers)", async () => {
-    renderPrivate({
+    await renderPrivate({
       siblingChats: [
         { id: "u", shortId: "cht1", title: "Private chat", updatedAt: 1, isActive: true, isEmpty: true, preview: "", private: true },
       ],
@@ -356,7 +432,7 @@ describe("a private chat room", () => {
   });
 
   it("requests none of the sink routes: memory, lore, token count, images", async () => {
-    renderPrivate();
+    await renderPrivate();
     await waitFor(() => first(/^Memory/));
     const urls = fetchedUrls().join("\n");
     for (const sink of ["/memory", "/lore", "/api/tokens", "/api/images"]) {
@@ -365,7 +441,7 @@ describe("a private chat room", () => {
   });
 
   it("Memory, Gallery and image mode stay visible but disabled, with the reason on tap", async () => {
-    renderPrivate();
+    await renderPrivate();
     const memoryDoor = await waitFor(() => first("Memory — off in private chats"));
     expect(memoryDoor).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(memoryDoor);
@@ -387,7 +463,7 @@ describe("a private chat room", () => {
   });
 
   it("shows the one-time line once; dismissing it is remembered in this browser", async () => {
-    renderPrivate();
+    await renderPrivate();
     const line = await waitFor(() => screen.getByText(/Private chats don’t use long-term memory\./));
     expect(line).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
@@ -396,7 +472,7 @@ describe("a private chat room", () => {
     );
     expect(window.localStorage.getItem("char.private.noteSeen")).toBe("1");
     cleanup();
-    renderPrivate();
+    await renderPrivate();
     await waitFor(() => first(/^Memory/));
     expect(screen.queryByText(/Private chats don’t use long-term memory\./)).toBeNull();
   });
@@ -405,13 +481,13 @@ describe("a private chat room", () => {
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("blocked");
     });
-    renderPrivate();
+    await renderPrivate();
     expect(await waitFor(() => screen.getByText(/Private chats don’t use long-term memory\./))).toBeInTheDocument();
     vi.restoreAllMocks();
   });
 
   it("does not offer a private start on a private chat, and a normal chat offers it only when enabled", async () => {
-    renderPrivate();
+    await renderPrivate();
     await waitFor(() => first(/^Memory/));
     expect(screen.queryByTestId("private-start")).toBeNull();
     cleanup();
@@ -438,7 +514,7 @@ describe("a private chat room", () => {
   it.each(["(remember: she hates tea)", "(forget: tea)", "(scene: the docks)"])(
     "%s is intercepted, never sent, and says memory is off",
     async (verb) => {
-      renderPrivate();
+      await renderPrivate();
       await waitFor(() => first(/^Memory/));
       const before = vi.mocked(fetch).mock.calls.length;
       sendDraft(verb);
@@ -475,10 +551,187 @@ describe("a private chat room", () => {
     await openFirstRowMenu();
     expect(await screen.findByRole("menuitem", { name: /Remember/ })).toBeInTheDocument();
     cleanup();
-    renderPrivate({ initialMessages: twoTurns });
+    await renderPrivate({ initialMessages: twoTurns });
     await openFirstRowMenu();
     await screen.findByRole("menuitem", { name: /Edit/ });
     expect(screen.queryByRole("menuitem", { name: /Remember/ })).toBeNull();
+  });
+
+  // ── slice 2: the room decrypts in the browser ───────────────────────────
+
+  it("unknown key status: a neutral skeleton — neither the lock panel nor any text", async () => {
+    keys.status = "unknown";
+    await renderPrivate();
+    expect(await screen.findByTestId("private-skeleton")).toBeInTheDocument();
+    expect(screen.queryByTestId("lock-panel")).toBeNull();
+    expect(screen.queryByText("The lamp turns.")).toBeNull();
+    expect(document.body.innerHTML).not.toContain(ENVELOPE_PREFIX);
+  });
+
+  it("locked: the lock panel replaces the messages; no decrypted text, no ciphertext; the header stays", async () => {
+    keys.status = "locked";
+    await renderPrivate({}, twoTurns);
+    expect(await screen.findByTestId("lock-panel")).toBeInTheDocument();
+    for (const m of twoTurns) expect(screen.queryByText(m.content)).toBeNull();
+    expect(document.body.innerHTML).not.toContain(ENVELOPE_PREFIX);
+    expect(composerBox()).toBeDisabled();
+    expect(screen.getAllByTestId("private-mark")).toHaveLength(2);
+  });
+
+  it("unlocked: every message is decrypted and rendered", async () => {
+    await renderPrivate({}, twoTurns);
+    for (const m of twoTurns) expect(screen.getByText(m.content)).toBeInTheDocument();
+    expect(screen.queryByTestId("lock-panel")).toBeNull();
+    expect(document.body.innerHTML).not.toContain(ENVELOPE_PREFIX);
+    expect(composerBox()).not.toBeDisabled();
+  });
+
+  it("locking an OPEN room takes every decrypted word out of the DOM and shows the lock panel", async () => {
+    await renderPrivate({}, twoTurns);
+    for (const m of twoTurns) expect(screen.getByText(m.content)).toBeInTheDocument();
+    act(() => keys.set("locked"));
+    expect(await screen.findByTestId("lock-panel")).toBeInTheDocument();
+    for (const m of twoTurns) expect(document.body.textContent).not.toContain(m.content);
+    expect(document.body.innerHTML).not.toContain(ENVELOPE_PREFIX);
+  });
+
+  it("an opener stored with {{char}} / {{user}} renders with the names resolved — first message and alternate", async () => {
+    if (!keys.dek) throw new Error("no key");
+    const opener = "a0000000-0000-4000-8000-0000000000aa";
+    const binding = { chatRef: props.chatRef, kind: "message" as const, messageId: opener };
+    const swipes = await Promise.all(
+      ["{{char}} trims the wick for {{user}}.", "{{user}}, it's {{char}}. Rain again."].map((t) =>
+        sealText(keys.dek as CryptoKey, binding, t),
+      ),
+    );
+    renderRoom({
+      isPrivate: true,
+      initialMessages: [],
+      userName: "Nav",
+      privateData: {
+        wrappedDek: "enc:v2:k",
+        stored: [{ id: opener, role: "character", content: swipes[0] ?? "", swipes, swipeId: 0 }],
+        encryptedTitle: "",
+        encryptedNote: "",
+        createdAt: 1,
+      },
+    });
+    expect(await screen.findByText(`${NAME} trims the wick for Nav.`)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Opening 2 of 2" }));
+    expect(await screen.findByText(`Nav, it's ${NAME}. Rain again.`)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/\{\{(char|user)\}\}/);
+  });
+
+  it("a message that does not decrypt is a placeholder in its place, and the room says so once", async () => {
+    const stored = await sealRoom(twoTurns);
+    const [first, second, third] = stored;
+    if (!first || !second || !third || !keys.dek) throw new Error("setup");
+    // Sealed for a DIFFERENT message: authenticates nowhere else.
+    const moved = { ...second, content: third.content };
+    renderRoom({
+      isPrivate: true,
+      privateData: { wrappedDek: "enc:v2:k", stored: [first, moved, third], encryptedTitle: "", encryptedNote: "", createdAt: 1 },
+      initialMessages: [],
+    });
+    expect(await screen.findByTestId("undecryptable-message")).toHaveTextContent("This message couldn’t be decrypted.");
+    expect(screen.getByText("Evening.")).toBeInTheDocument();
+    expect(screen.getByText(/1 message in this chat couldn’t be decrypted/)).toBeInTheDocument();
+    expect(document.body.innerHTML).not.toContain(ENVELOPE_PREFIX);
+  });
+
+  describe("a private turn through the real room", () => {
+    const CHAT = props.chatRef;
+    type Sent = { url: string; method: string; body: Record<string, unknown> | undefined };
+    let sent: Sent[] = [];
+    let failStore: (n: number) => boolean = () => false;
+    beforeEach(() => {
+      sent = [];
+      failStore = () => false;
+      let stores = 0;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = String(input);
+          const method = init?.method ?? "GET";
+          const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined;
+          sent.push({ url, method, body });
+          if (url === privateChatBudgetApi(CHAT)) {
+            return Response.json({
+              model: "m",
+              contextWindow: 8000,
+              inputBudgetTokens: 1000,
+              charsPerTokenCeiling: 8,
+              maxTranscriptMessages: 5000,
+              maxTranscriptChars: 100000,
+            });
+          }
+          if (url === privateChatMessagesApi(CHAT)) {
+            return failStore(++stores)
+              ? Response.json({ error: "down" }, { status: 500 })
+              : Response.json({ appended: 1 }, { status: 201 });
+          }
+          if (url === chatMessagesApi(CHAT)) return new Response("The tide is in.");
+          if (url === chatSessionApi(CHAT) && method === "PATCH") return Response.json({});
+          return new Promise<Response>(() => {});
+        }),
+      );
+    });
+    // The chat's own writes and turns (not the budget read, the derived-title
+    // PATCH beside the turn, or analytics).
+    const relevant = () =>
+      sent.filter((c) => c.url === privateChatMessagesApi(CHAT) || c.url === chatMessagesApi(CHAT));
+    const stored = (c: Sent | undefined) => (c?.body?.messages as { id: string; content: string }[] | undefined)?.[0];
+
+    it("stores the sealed user message, THEN runs the turn on plaintext, THEN stores the sealed reply", async () => {
+      await renderPrivate();
+      sendDraft("Is the light on?");
+      expect(await screen.findByText("The tide is in.")).toBeInTheDocument();
+      await waitFor(() => expect(relevant()).toHaveLength(3));
+      const [userWrite, turn, replyWrite] = relevant();
+      expect([userWrite?.url, turn?.url, replyWrite?.url]).toEqual([
+        privateChatMessagesApi(CHAT),
+        chatMessagesApi(CHAT),
+        privateChatMessagesApi(CHAT),
+      ]);
+      expect(isEnvelope(stored(userWrite)?.content)).toBe(true);
+      expect(turn?.body).toMatchObject({
+        mode: "reply",
+        transcript: [
+          { role: "character", content: "The lamp turns." },
+          { role: "user", content: "Is the light on?" },
+        ],
+      });
+      expect(turn?.body).not.toHaveProperty("message");
+      expect(JSON.stringify(turn?.body)).not.toContain(ENVELOPE_PREFIX);
+      expect(stored(replyWrite)?.id).toBe(turn?.body?.replyMessageId);
+      expect(isEnvelope(stored(replyWrite)?.content)).toBe(true);
+    });
+
+    it("a user message that cannot be stored is never sent: the draft comes back with an inline error", async () => {
+      failStore = () => true;
+      await renderPrivate();
+      sendDraft("Is the light on?");
+      expect(await screen.findByText(/Couldn’t save your message, so it wasn’t sent/)).toBeInTheDocument();
+      expect(sent.some((c) => c.url === chatMessagesApi(CHAT))).toBe(false);
+      await waitFor(() => expect(composerBox()).toHaveValue("Is the light on?"));
+      expect(screen.queryByText("Is the light on?", { selector: "p, div" })).toBeNull();
+    });
+
+    it("a reply that cannot be stored stays, marked Not saved; Retry re-stores it without a new turn", async () => {
+      failStore = (n) => n === 2;
+      await renderPrivate();
+      sendDraft("Is the light on?");
+      expect(await screen.findByTestId("unsaved-marker")).toHaveTextContent("Not saved.");
+      expect(screen.getByText("The tide is in.")).toBeInTheDocument();
+      const turns = () => sent.filter((c) => c.url === chatMessagesApi(CHAT)).length;
+      expect(turns()).toBe(1);
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await waitFor(() => expect(screen.queryByTestId("unsaved-marker")).toBeNull());
+      const writes = sent.filter((c) => c.url === privateChatMessagesApi(CHAT));
+      expect(writes).toHaveLength(3);
+      expect(stored(writes[2])?.id).toBe(stored(writes[1])?.id);
+      expect(turns()).toBe(1);
+    });
   });
 
   it("a normal chat is unchanged: memory is live and image mode opens", async () => {

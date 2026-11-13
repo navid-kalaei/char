@@ -3,6 +3,9 @@ import type { TrimSource, TruncationNotice } from "@/lib/inference/protocol";
 import { cn } from "@/lib/utils";
 import { ZEN_DIM_NOTICE } from "./notice-stack";
 
+/** The private chat's edge line (§11.1): its history has started to be trimmed. */
+export const PRIVATE_EDGE_TEXT = "Earlier messages no longer fit and aren’t being sent.";
+
 // What each shortened source is called in the copy. A Record over the closed
 // TrimSource union (fragility rule 5) — a new source is a compile error here,
 // not a silent gap in the notice.
@@ -40,29 +43,36 @@ function joinAnd(parts: string[]): string {
  */
 export function ChatTruncationNotice({
   notice,
+  historyEdge = false,
   onDismiss,
   onUseLargerModel,
 }: {
-  notice: TruncationNotice;
+  /** The server's per-turn notice; null when only the private edge applies. */
+  notice: TruncationNotice | null;
+  /** PRIVATE chats (§11.1 "show the edge"): the last turn did not send the
+   *  oldest history — the browser dropped what could not fit, or the composer
+   *  left it out (`omittedMessages`). Only the browser can tell, so it says so. */
+  historyEdge?: boolean;
   onDismiss: () => void;
   /** Opens the in-chat connection/model switcher dialog. */
   onUseLargerModel: () => void;
 }) {
-  const list = joinAnd(notice.trimmed.map((s) => SOURCE_LABEL[s]));
+  const trimmed = notice?.trimmed ?? [];
+  const list = joinAnd(trimmed.map((s) => SOURCE_LABEL[s]));
   const sentence = list.charAt(0).toUpperCase() + list.slice(1);
-  const [firstSource] = notice.trimmed;
+  const [firstSource] = trimmed;
   const plural =
-    notice.trimmed.length > 1 ||
+    trimmed.length > 1 ||
     (firstSource !== undefined && SOURCE_PLURAL[firstSource]);
   const verb = plural ? "were" : "was";
   // The loudest case: the user watched the model answer a truncated copy of
   // their own message. Reassure them the full text is still stored.
-  const messageTrimmed = notice.trimmed.includes("message");
+  const messageTrimmed = trimmed.includes("message");
   // The other half of the advisory: nothing was trimmed going IN, the model ran
   // past the reply length coming OUT. Same chip, its own sentence — the fix is
   // the reply-length picker, not a larger model.
-  const replyCut = notice.replyCut === true;
-  const trimmedAnything = notice.trimmed.length > 0;
+  const replyCut = notice?.replyCut === true;
+  const trimmedAnything = trimmed.length > 0;
   return (
     <div
       role="status"
@@ -75,15 +85,16 @@ export function ChatTruncationNotice({
         {trimmedAnything ? (
           <>
             {sentence} {verb} shortened to fit{" "}
-            <span className="font-medium">{notice.model}</span>’s context window.
+            <span className="font-medium">{notice?.model}</span>’s context window.
             {messageTrimmed ? " Your full message is saved in the chat." : ""}{" "}
           </>
         ) : null}
-        {replyCut ? "The reply was cut short at your reply-length setting — raise it in the ⋯ menu for longer answers." : ""}
+        {replyCut ? "The reply was cut short at your reply-length setting — raise it in the ⋯ menu for longer answers. " : ""}
+        {historyEdge ? <span data-testid="private-history-edge">{PRIVATE_EDGE_TEXT}</span> : null}
       </span>
       {/* Blue, not amber: the one next-step action reads as a link (Nav Hi-Fi 4b).
           Only for a context trim — a larger model is no answer to a reply cut. */}
-      {trimmedAnything ? (
+      {trimmedAnything || historyEdge ? (
         <button
           type="button"
           onClick={onUseLargerModel}

@@ -30,6 +30,15 @@ vi.mock("@/lib/api-client", async (importOriginal) => {
   };
 });
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
+// The private start sequence (setup / unlock / key / opener) is
+// `usePrivateStart`'s, tested in private-start.test.tsx; here only the door.
+const privateStart = vi.hoisted(() => ({
+  start: vi.fn(async (_args: { characterRef: string; cardId?: string }, _onError: (m: string) => void) => {}),
+}));
+vi.mock("@/app/chats/[id]/private-start", () => ({
+  usePrivateStart: () => ({ start: privateStart.start, dialog: null }),
+}));
+
 
 /** Opens the panel and returns the rows for v2 and v1 (v3 is current). */
 async function openList() {
@@ -88,17 +97,18 @@ describe("CharacterHistory private start", () => {
   });
 
   it("starts the version as a private chat; a refusal shows in that row", async () => {
-    const { ApiError } = await import("@/lib/api-client");
-    apiSend.mockRejectedValueOnce(new ApiError(409, "You’ve reached the limit on private chats.", "private_chat_limit"));
+    privateStart.start.mockImplementationOnce(async (_a, onError) =>
+      onError("You’ve reached the limit on private chats."),
+    );
     const v2 = await openWith(true);
     fireEvent.click(within(v2).getByRole("button", { name: "Start a private chat with version 2" }));
     expect(await within(v2).findByRole("alert")).toHaveTextContent("limit on private chats");
-    expect(apiSend).toHaveBeenCalledWith(
-      "POST",
-      expect.any(String),
-      { action: "new", cardId: "card-2", private: true },
-      expect.anything(),
+    expect(privateStart.start).toHaveBeenCalledWith(
+      { characterRef: "abcd2345efgh", cardId: "card-2" },
+      expect.any(Function),
     );
+    // Never the plain create (a keyless private chat).
+    expect(apiSend).not.toHaveBeenCalledWith("POST", expect.any(String), expect.objectContaining({ private: true }), expect.anything());
     // The control stays: it is the retry.
     expect(within(v2).getByRole("button", { name: "Start a private chat with version 2" })).not.toBeDisabled();
   });

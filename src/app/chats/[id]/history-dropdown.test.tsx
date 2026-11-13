@@ -33,6 +33,15 @@ vi.mock("@/lib/api-client", async (importOriginal) => ({
   apiSend: (...args: unknown[]) => apiSend(...args),
 }));
 
+// The private start sequence (setup / unlock / key / opener) is
+// `usePrivateStart`'s, tested in private-start.test.tsx; here only the door.
+const privateStart = vi.hoisted(() => ({
+  start: vi.fn(async (_args: { characterRef: string; cardId?: string }, _onError: (m: string) => void) => {}),
+}));
+vi.mock("./private-start", () => ({
+  usePrivateStart: () => ({ start: privateStart.start, dialog: null }),
+}));
+
 afterEach(() => {
   vi.clearAllMocks();
   vi.restoreAllMocks();
@@ -149,24 +158,17 @@ describe("new private chat", () => {
     expect(screen.queryByRole("link", { name: "Why?" })).toBeNull();
   });
 
-  it("offers a lock row with the memory line, and starts a private chat", async () => {
-    apiSend.mockResolvedValue({ chat: { id: "cht9" } });
+  it("offers a lock row with the memory line, and starts a private chat through the private sequence", async () => {
     renderChip("chip", true);
     openHistory();
     expect(screen.getByRole("link", { name: "Why?" })).toHaveAttribute("href", "/privacy#memory");
     fireEvent.click(screen.getByTestId("history-new-private-chat"));
-    await waitFor(() => expect(push).toHaveBeenCalledWith(chatUrl("chr1", "cht9")));
-    expect(apiSend).toHaveBeenCalledWith(
-      "POST",
-      characterChatsApi("chr1"),
-      { action: "new", private: true },
-      expect.anything(),
-    );
+    await waitFor(() => expect(privateStart.start).toHaveBeenCalledWith({ characterRef: "chr1" }, expect.any(Function)));
+    expect(apiSend).not.toHaveBeenCalled();
   });
 
-  it("a refused start stays put and says why next to the control", async () => {
-    const { ApiError } = await import("@/lib/api-client");
-    apiSend.mockRejectedValue(new ApiError(403, "Private chats aren’t available yet.", "private_unavailable"));
+  it("a refused start reopens the menu and says why next to the control", async () => {
+    privateStart.start.mockImplementationOnce(async (_a, onError) => onError("Private chats aren’t available yet."));
     renderChip("chip", true);
     openHistory();
     fireEvent.click(screen.getByTestId("history-new-private-chat"));

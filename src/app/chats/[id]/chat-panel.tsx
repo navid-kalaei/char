@@ -87,6 +87,8 @@ import {
   usePrivateNote,
 } from "./private-chat-ui";
 import { useRereadOnSettle } from "@/lib/hooks/use-reread-on-settle";
+import { usePrivateChat, type PrivateRoomData } from "@/lib/private-chat/use-private-chat";
+import { PrivateRoomGate, UndecryptableRow, UnsavedMarker } from "./private-room";
 
 /** How long after a reply settles the memory badge re-reads once more. Sized on
  *  dev `usage_event` extraction timings (n=78, 2026-09-14): p50 4.4s, p90 22.5s. */
@@ -328,6 +330,10 @@ interface ChatPanelProps {
    *  token probe, images, export or publishing — and nothing here requests
    *  those routes (they answer 409). */
   isPrivate: boolean;
+  /** A private chat's ciphertext, passed through untouched (null otherwise).
+   *  Decrypted in the browser once the key session is unlocked
+   *  (`usePrivateChat`); `initialMessages` is empty for a private chat. */
+  privateData: PrivateRoomData | null;
   /** Server-read launch switch (`privateChatsEnabled()`): whether the room may
    *  OFFER starting a private chat. Never read from env on the client. */
   privateChatsEnabled: boolean;
@@ -365,16 +371,22 @@ export function ChatPanel({
   publish,
   forkedFrom,
   isPrivate,
+  privateData,
   privateChatsEnabled,
 }: ChatPanelProps) {
   const router = useRouter();
-  const [messages, setMessages] = useState<Message[]>(() =>
-    initialMessages.length > 0
-      ? initialMessages
-      : firstMessage
-        ? [{ role: "character", content: firstMessage }]
-        : []
-  );
+  // A private chat starts EMPTY: its messages arrive once decrypted (and the
+  // card-opener fallback is never invented for it — its opener is stored,
+  // encrypted, when the chat is created).
+  const openingMessages = (): Message[] =>
+    isPrivate
+      ? []
+      : initialMessages.length > 0
+        ? initialMessages
+        : firstMessage
+          ? [{ role: "character", content: firstMessage }]
+          : [];
+  const [messages, setMessages] = useState<Message[]>(openingMessages);
   const [draft, setDraft] = useState("");
   // A memory verb ("(remember: …)") was typed in a private chat: shown as one
   // line by the composer until the next keystroke.
@@ -401,7 +413,14 @@ export function ChatPanel({
       setUpdating(false);
     }
   }
-  const { pending, error, setError, notice, reset: resetStreaming, streamReply } = useMessageStreaming({
+  const {
+    pending: streamPending,
+    error,
+    setError,
+    notice,
+    reset: resetStreaming,
+    streamReply,
+  } = useMessageStreaming({
     characterId,
     chatId,
     chatRef,
@@ -413,7 +432,13 @@ export function ChatPanel({
   // never carries to the next send — a still-oversized turn re-surfaces it, and a
   // turn that trims nothing (larger model) clears it outright.
   const [dismissedNotice, setDismissedNotice] = useState<TruncationNotice | null>(null);
-  const allGreetings = firstMessage ? [firstMessage, ...alternateGreetings] : alternateGreetings;
+  // A private chat's opener carries its greetings as stored swipes; nothing is
+  // synthesized from the card (a synthesized set would be written as plaintext).
+  const allGreetings = isPrivate
+    ? []
+    : firstMessage
+      ? [firstMessage, ...alternateGreetings]
+      : alternateGreetings;
   // Re-derived from live client state (not just the server flag) so the notice
   // disappears the instant an optimistic send happens and never stacks with
   // the reactive ChatErrorBanner.
@@ -432,6 +457,30 @@ export function ChatPanel({
     model: connection.activeModel,
     modelName: connection.activeModelName,
   });
+  // The private room (inert for a normal chat): decrypt, and every turn and
+  // text write sealed in the browser. `pending` covers its store steps too.
+  const priv = usePrivateChat({
+    data: privateData,
+    chatRef,
+    model: conn.model,
+    characterName,
+    userName,
+    messages,
+    setMessages,
+    streamReply,
+    streaming: streamPending,
+    setError,
+  });
+  const pending = streamPending || priv.busy;
+  // What a new private chat's opener resolves `{{char}}`/`{{user}}` to before
+  // it is sealed — the names this room renders with.
+  const openerNames = { charName: characterName, userName };
+  const privateReady = !isPrivate || priv.phase === "ready";
+  // The private edge (§11.1 "show the edge"): this turn's oldest history did
+  // not fit — dropped here before sending, or left out by the composer.
+  const [dismissedEdge, setDismissedEdge] = useState<object | null>(null);
+  const historyEdge = isPrivate && (priv.edge !== null || (notice?.omittedMessages ?? 0) > 0);
+  const showEdge = historyEdge && priv.edge !== null && priv.edge !== dismissedEdge;
   function onConnectionApplied(data: AppliedConnection, modelName: string) {
     setConn({ profileId: data.activeProfileId, source: data.source, model: data.model, modelName });
     // Refresh server components so anything reading the connection (e.g. an
@@ -465,9 +514,10 @@ export function ChatPanel({
     setMessages,
     setError,
     pending,
-    streamReply,
+    streamReply: priv.streamReply,
     router,
     allGreetings,
+    privateOps: isPrivate ? priv.ops : undefined,
   });
   const edit = useInlineEdit({ onSave: saveMessageEdit });
 
@@ -774,13 +824,7 @@ export function ChatPanel({
   const [prevChatId, setPrevChatId] = useState(chatId);
   if (prevChatId !== chatId) {
     setPrevChatId(chatId);
-    setMessages(
-      initialMessages.length > 0
-        ? initialMessages
-        : firstMessage
-          ? [{ role: "character", content: firstMessage }]
-          : []
-    );
+    setMessages(openingMessages());
     setDraft("");
     setPersonaSwitches([]);
     setPortraitOverride(null);
@@ -810,7 +854,7 @@ export function ChatPanel({
 
   async function send() {
     const text = draft.trim();
-    if (!text || pending) return;
+    if (!text || pending || !privateReady) return;
     // Conversational memory commands: a message that IS a standalone
     // "(remember: …)" / "(forget: …)" updates memory and is NOT sent to the
     // model (no mode switch). Inline mentions fall through and are caught by the
@@ -878,7 +922,7 @@ export function ChatPanel({
     setDraft("");
     // Keep focus so the next message can be fired without reaching for the mouse.
     inputRef.current?.focus();
-    const delivered = await streamReply(text);
+    const delivered = await priv.streamReply(text);
     // Never make the user retype from memory: a rejected send (402, network
     // drop, etc.) restores the composer instead of leaving it empty.
     if (!delivered) setDraft(text);
@@ -899,13 +943,19 @@ export function ChatPanel({
     }
   }
 
-  const currentTitle = siblingChats.find((s) => s.isActive)?.title ?? "";
+  // A private chat's title is the one decrypted here (the server only has its
+  // envelope and labels the chat "Private chat").
+  const currentTitle = isPrivate ? (priv.title ?? "") : (siblingChats.find((s) => s.isActive)?.title ?? "");
+  const historyChats =
+    isPrivate && priv.title
+      ? siblingChats.map((c) => (c.isActive ? { ...c, title: priv.title ?? c.title } : c))
+      : siblingChats;
   // The last user turn failing to draw a reply is the "Try again" case — the
   // banner and the in-thread recovery pill both route through retryReply.
   // A deleted character can never answer, so "Try again" would be a lie — the
   // one error this screen shows that no retry can clear.
   const canRetry =
-    !characterDeleted && !pending && messages[messages.length - 1]?.role === "user";
+    !characterDeleted && !pending && privateReady && messages[messages.length - 1]?.role === "user";
 
   const menu = (scrim: boolean) => (
     <ChatMenu
@@ -930,6 +980,8 @@ export function ChatPanel({
       characterName={characterName}
       onOpenSheet={openSheet}
       scrim={scrim}
+      onRename={isPrivate ? priv.rename : undefined}
+      onDownload={isPrivate && priv.phase === "ready" ? priv.download : undefined}
     />
   );
 
@@ -938,6 +990,21 @@ export function ChatPanel({
   // localStorage (guarded — the room reads the same without it).
   const [showPrivateNote, dismissPrivateNote] = usePrivateNote();
   const notices: Notice[] = [];
+  // FIRST, above the one-time memory line — "say so once": messages that did
+  // not open are placeholders in the thread and are left out of what the
+  // character is sent.
+  if (isPrivate && priv.undecryptable.size > 0) {
+    const n = priv.undecryptable.size;
+    const line = `${n === 1 ? "1 message" : `${n} messages`} in this chat couldn’t be decrypted. ${n === 1 ? "It isn’t" : "They aren’t"} sent to ${characterName}.`;
+    notices.push({
+      key: "undecryptable",
+      render: (more) => (
+        <NoticeStrip icon={<Lock className="h-3.5 w-3.5 text-muted-foreground" />} title={line} actions={more}>
+          {line}
+        </NoticeStrip>
+      ),
+    });
+  }
   if (isPrivate && showPrivateNote) {
     notices.push({
       key: "private",
@@ -1187,9 +1254,10 @@ export function ChatPanel({
             <div className="@container flex min-w-0 items-center gap-2">
               <HistoryDropdown
                 characterRef={characterRef}
-                chats={siblingChats}
+                chats={historyChats}
                 variant="scrim"
                 privateChatsEnabled={privateChatsEnabled}
+                openerNames={openerNames}
               />
               {isPrivate ? <PrivateMark scrim /> : null}
               {scene ? (
@@ -1237,9 +1305,10 @@ export function ChatPanel({
               <div className="flex min-w-0 max-w-md flex-col items-center gap-0.5">
                 <HistoryDropdown
                   characterRef={characterRef}
-                  chats={siblingChats}
+                  chats={historyChats}
                   variant="chip"
                   privateChatsEnabled={privateChatsEnabled}
+                  openerNames={openerNames}
                 />
                 {isPrivate ? <PrivateMark /> : null}
                 {scene ? <SceneChip line={scene} onClick={openMemory} /> : null}
@@ -1314,7 +1383,9 @@ export function ChatPanel({
             {/* The reading column (MEASURE): centred, and the line length.
                 Zen opens the row spacing (Z2). */}
             <div className={cn("mx-auto w-full space-y-4", MEASURE, "zen:space-y-6")}>
-            {messages.length === 0 ? (
+            {isPrivate && priv.phase !== "ready" ? (
+              <PrivateRoomGate phase={priv.phase} />
+            ) : messages.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 Say hi to {characterName} to start the conversation.
               </p>
@@ -1326,7 +1397,19 @@ export function ChatPanel({
                 // L3: the opening picker pages the greetings until the first user
                 // turn, so the greeting row doesn't also carry a pill for them.
                 const swipeCtl = isLast ? swipePill : undefined;
-                const row = isStreamingPlaceholder ? (
+                const privateId = isPrivate ? m.id : undefined;
+                const unsaved =
+                  privateId !== undefined && priv.unsaved.has(privateId) ? (
+                    <UnsavedMarker
+                      key={`unsaved-${privateId}`}
+                      busy={pending}
+                      error={priv.saveError}
+                      onRetry={() => void priv.retrySave()}
+                    />
+                  ) : null;
+                const row = privateId !== undefined && priv.undecryptable.has(privateId) ? (
+                  <UndecryptableRow key={i} role={m.role} />
+                ) : isStreamingPlaceholder ? (
                   <TypingIndicator key={i} name={characterName} />
                 ) : (
                   <MessageRow
@@ -1383,21 +1466,27 @@ export function ChatPanel({
                       <span className="flex-1 border-t border-dashed" aria-hidden />
                     </div>
                   ));
-                return [row, ...dividers, ...image.cardsAfter(i, isLast)];
+                return [row, unsaved, ...dividers, ...image.cardsAfter(i, isLast)];
               })
             )}
             {/* The moment nudge (2b) — in the thread's flow, above the
                 composer, never a toast. It sits after the last turn because
                 that IS the moment it is offering to visualise. */}
             {/* T5: until the user's first turn, the opening picker (never sends). */}
-            {showStarters ? (
+            {showStarters && privateReady ? (
               <EmptyChatStarters
-                greetingCount={messages.length === 1 ? allGreetings.length : 0}
+                greetingCount={
+                  messages.length === 1
+                    ? isPrivate
+                      ? (messages[0]?.swipes?.length ?? 0)
+                      : allGreetings.length
+                    : 0
+                }
                 greetingIdx={lastSwipe?.idx ?? 0}
                 onPickGreeting={(i) => void swipeTo(i)}
                 disabled={pending}
                 privateStart={
-                  privateChatsEnabled && !isPrivate ? { characterRef } : undefined
+                  privateChatsEnabled && !isPrivate ? { characterRef, names: openerNames } : undefined
                 }
               />
             ) : null}
@@ -1484,10 +1573,14 @@ export function ChatPanel({
             <ContextCondensedNotice onDetails={openContext} onDismiss={ctx.acknowledgeCondensed} />
           ) : null}
 
-          {notice && notice !== dismissedNotice ? (
+          {(notice && notice !== dismissedNotice) || showEdge ? (
             <ChatTruncationNotice
-              notice={notice}
-              onDismiss={() => setDismissedNotice(notice)}
+              notice={notice && notice !== dismissedNotice ? notice : null}
+              historyEdge={historyEdge}
+              onDismiss={() => {
+                setDismissedNotice(notice);
+                setDismissedEdge(priv.edge);
+              }}
               onUseLargerModel={() => setConnOpen(true)}
             />
           ) : null}
@@ -1547,7 +1640,8 @@ export function ChatPanel({
                   : `Message ${characterName}…`
               }
               rows={1}
-              disabled={characterDeleted}
+              // A private chat takes no message until it is unlocked and open.
+              disabled={characterDeleted || !privateReady}
               // Auto-grow handles height (see effect above); start at one row,
               // cap at ~6 then scroll. min-h matches the buttons beside it and
               // the padding centres one line in it: 44px on touch (a 24px line
@@ -1561,7 +1655,7 @@ export function ChatPanel({
                 width). Desktop (sm+): the original "Send" text pill. */}
             <Button
               onClick={sendFromComposer}
-              disabled={characterDeleted || !draft.trim() || pending}
+              disabled={characterDeleted || !privateReady || !draft.trim() || pending}
               aria-label="Send message"
               title="Send"
               // 44px touch target on touch screens, 36px with a mouse; the

@@ -75,11 +75,19 @@ export function ChatMenu({
   onOpenSheet,
   scrim = false,
   privateChat = false,
+  onRename,
+  onDownload,
 }: {
   /** A private chat (isPrivateChat): no Context… (there is no token probe),
-   *  and Download/Publish are disabled with a one-line reason — export and
-   *  publishing of a private chat ship later. */
+   *  and Publish is disabled with a one-line reason (publishing a private chat
+   *  ships later). Rename and Download run in the browser instead — see below. */
   privateChat?: boolean;
+  /** Private chats: seal and store the title in the browser (the server would
+   *  refuse plaintext). Absent = the plain PATCH. */
+  onRename?: (title: string) => Promise<void>;
+  /** Private chats: build the .jsonl in the browser from the decrypted room.
+   *  Absent on a private chat that isn't open yet (the row is disabled). */
+  onDownload?: () => void;
   /** Humane URL ref (short id) — the ONLY id this menu holds; every push and
    *  API call addresses the character by it (§10 A2). */
   characterRef: string;
@@ -167,7 +175,8 @@ export function ChatMenu({
     setBusy(true);
     setError(null);
     try {
-      await patchSession(chatRef, { title });
+      if (onRename) await onRename(title);
+      else await patchSession(chatRef, { title });
       setDialog(null);
       onChanged();
     } catch (err) {
@@ -196,6 +205,12 @@ export function ChatMenu({
 
   /** Download this chat as SillyTavern-compatible JSONL — the no-lock-in escape hatch. */
   async function downloadChat() {
+    if (onDownload) {
+      // Decrypted and serialized here — nothing is requested from the server.
+      onDownload();
+      setOpen(false);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -256,15 +271,12 @@ export function ChatMenu({
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
             <DropdownMenuLabel>This chat</DropdownMenuLabel>
-            {/* A private chat's title becomes client-encrypted later; a plaintext
-                title written now would be masked by every reader anyway. */}
+            {/* A private chat's title is sealed in the browser (`onRename`). */}
             <DropdownMenuItem
-              className={privateChat ? "block" : undefined}
-              disabled={privateChat}
+              disabled={privateChat && !onRename}
               onClick={() => queue(() => openDialog("rename"))}
             >
               Rename…
-              {privateChat ? <span className={hint}>{PRIVATE_SOON_REASON}</span> : null}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => queue(() => openDialog("length"))}>
               <span className="min-w-0 flex-1">Reply length…</span>
@@ -281,14 +293,14 @@ export function ChatMenu({
             )}
             <DropdownMenuItem
               className="block"
-              disabled={busy || privateChat}
+              disabled={busy || (privateChat && !onDownload)}
               // Stay open while the export downloads, so a failure shows here.
               closeOnClick={false}
               onClick={() => void downloadChat()}
             >
               {busy ? "Downloading…" : "Download chat (.jsonl)"}
               <span className={hint}>
-                {privateChat ? PRIVATE_SOON_REASON : "SillyTavern-compatible"}
+                {privateChat ? "SillyTavern-compatible · decrypted on this device" : "SillyTavern-compatible"}
               </span>
             </DropdownMenuItem>
             <DropdownMenuItem variant="destructive" onClick={() => queue(() => openDialog("delete"))}>

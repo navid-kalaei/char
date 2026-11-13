@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Lock, Pencil } from "lucide-react";
 import { apiGet, apiSend } from "@/lib/api-client";
 import { startChat } from "@/app/chats/[id]/start-chat";
+import { usePrivateStart } from "@/app/chats/[id]/private-start";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -77,12 +78,24 @@ export function CharacterHistory({
     }
   });
 
-  // "Chat →" = start a fresh chat pinned to this exact version; `isPrivate`
-  // starts it as a private chat (a 403/409 lands in this row via `rowError`).
-  const chatFrom = useAsyncAction<[string, boolean?]>(async (cardId, isPrivate) => {
+  // "Chat →" = start a fresh chat pinned to this exact version.
+  const chatFrom = useAsyncAction(async (cardId: string) => {
     setBusyId(cardId);
     try {
-      router.push(await startChat(lineageRef, { cardId, private: isPrivate === true }));
+      router.push(await startChat(lineageRef, { cardId }));
+    } finally {
+      setBusyId(null);
+    }
+  });
+  // "Private" = the same, as a private chat: setup / unlock / a chat key first
+  // (`usePrivateStart`). Its failure — possibly after the unlock dialog — lands
+  // in this row via `rowError`.
+  const privateStart = usePrivateStart();
+  const [privateError, setPrivateError] = useState<string | null>(null);
+  const privateFrom = useAsyncAction(async (cardId: string) => {
+    setBusyId(cardId);
+    try {
+      await privateStart.start({ characterRef: lineageRef, cardId }, setPrivateError);
     } finally {
       setBusyId(null);
     }
@@ -117,7 +130,7 @@ export function CharacterHistory({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openSignal]);
 
-  const rowError = makeCurrent.error ?? chatFrom.error ?? rename.error;
+  const rowError = makeCurrent.error ?? chatFrom.error ?? privateFrom.error ?? privateError ?? rename.error;
 
   /** Start a row action: earlier failures (any row, any action) are cleared so
    *  the error shown is always this run's. */
@@ -125,10 +138,12 @@ export function CharacterHistory({
     setActionRow(cardId);
     makeCurrent.reset();
     chatFrom.reset();
+    privateFrom.reset();
+    setPrivateError(null);
     rename.reset();
     void action();
   }
-  const rowBusy = makeCurrent.busy || chatFrom.busy;
+  const rowBusy = makeCurrent.busy || chatFrom.busy || privateFrom.busy;
 
   function toggle() {
     const next = !open;
@@ -276,7 +291,7 @@ export function CharacterHistory({
                           variant="outline"
                           size="sm"
                           disabled={rowBusy}
-                          onClick={() => runRow(e.cardId, () => chatFrom.run(e.cardId, true))}
+                          onClick={() => runRow(e.cardId, () => privateFrom.run(e.cardId))}
                           title="Start a new private chat with this version"
                           aria-label={`Start a private chat with version ${e.version}`}
                         >
@@ -295,6 +310,7 @@ export function CharacterHistory({
           {load.error ? <p className="text-sm text-destructive">{load.error}</p> : null}
         </div>
       ) : null}
+      {privateStart.dialog}
     </section>
   );
 }

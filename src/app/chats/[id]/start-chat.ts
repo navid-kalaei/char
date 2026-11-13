@@ -1,6 +1,7 @@
-// The ONE client door for "start a new chat" — the history dropdown, the empty
-// chat's Private option and character history's "Chat →" all call it, so a
-// private start (`private: true`) and its refusals read the same everywhere.
+// The ONE client door for "start a new chat" — the history dropdown and
+// character history's "Chat →" call it. A PRIVATE start is a different
+// sequence (a chat key first, an encrypted opener after) and goes through
+// `usePrivateStart` (private-start.tsx); it shares the refusal copy below.
 
 import { apiSend, ApiError } from "@/lib/api-client";
 import { chatUrl } from "@/lib/app-urls";
@@ -10,7 +11,7 @@ import { ChatStartedResponseSchema } from "@/lib/validators";
 /** Create a chat for `characterRef` and return its URL. Throws `ApiError`. */
 export async function startChat(
   characterRef: string,
-  opts: { private?: boolean; cardId?: string } = {},
+  opts: { cardId?: string } = {},
 ): Promise<string> {
   // §10 A2: the route projects through `chatToWire`, so `id` IS the ref.
   const data = await apiSend(
@@ -19,7 +20,6 @@ export async function startChat(
     {
       action: "new",
       ...(opts.cardId ? { cardId: opts.cardId } : {}),
-      ...(opts.private ? { private: true } : {}),
     },
     ChatStartedResponseSchema,
   );

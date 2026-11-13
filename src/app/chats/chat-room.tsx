@@ -272,7 +272,33 @@ export async function ChatRoom({ lineageId, requestedChatId }: ChatRoomProps) {
       : null,
   };
 
-  const initialMessages = chat.messages.map((m) => ({
+  // A PRIVATE chat's text is ciphertext the server cannot read: it is passed
+  // through UNTOUCHED, with the ids the browser bound each envelope to, and
+  // never as `initialMessages` (nothing renders before the browser has
+  // decrypted it). `{{char}}`/`{{user}}` are not resolved here (`tmpl` would
+  // run on ciphertext): the opener is resolved in the browser BEFORE it is
+  // sealed when the room starts the chat (`createPrivateChat`, `names`), and
+  // every message renders through `applyTemplating` in chat-panel.tsx's
+  // MessageRow, as a normal chat's do; the composer resolves the transcript.
+  const privateData = isPrivate
+    ? {
+        wrappedDek: chat.wrappedDek ?? "",
+        stored: chat.messages.map((m) => ({
+          id: m.id,
+          role: m.role,
+          content: m.content,
+          swipes: m.swipes,
+          swipeId: m.swipe_id,
+          hidden: m.hidden,
+          at: m.at,
+        })),
+        encryptedTitle: chat.title,
+        encryptedNote: chat.authorsNote,
+        createdAt: chat.createdAt,
+      }
+    : null;
+
+  const initialMessages = isPrivate ? [] : chat.messages.map((m) => ({
     role: m.role,
     content: tmpl(m.content),
     // ST-style swipes: alternatives travel with the message so the panel can
@@ -347,6 +373,7 @@ export async function ChatRoom({ lineageId, requestedChatId }: ChatRoomProps) {
         initialMessages={initialMessages}
         summary={isPrivate ? "" : chat.summary}
         isPrivate={isPrivate}
+        privateData={privateData}
         privateChatsEnabled={privateChatsEnabled()}
         siblingChats={siblingChats.map((c) => ({
           id: c.id,
