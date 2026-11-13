@@ -12,7 +12,7 @@ import { useRouter } from "next/navigation";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { chatUrl } from "@/lib/app-urls";
 import { useMakePrivate, type MakePrivateStep } from "@/lib/private-chat/use-make-private";
-import { MAX_PRIVATE_TRANSCRIPT_MESSAGES, type MakePrivateRefusal } from "@/lib/chat/private-chat";
+import { COPY_MISMATCH_CODE, MAX_PRIVATE_TRANSCRIPT_MESSAGES, type MakePrivateRefusal } from "@/lib/chat/private-chat";
 import { usePass } from "@/components/private-chat/pass-client";
 import { PRIVATE_PASS_LAPSED_CODE } from "@/lib/privacy/pass-schema";
 import { useEnsureUnlocked } from "./ensure-unlocked";
@@ -110,7 +110,13 @@ function Open({ chatRef, characterRef, onClose, onRenew }: MakePrivateDialogProp
   let confirmLabel = "Make private";
   let onConfirm: () => void = () => go(() => mp.start({ deleteImages }));
   let destructive = true;
-  if (mp.failure) {
+  if (mp.failure?.code === COPY_MISMATCH_CODE) {
+    // The copy is stale: a retry would be refused again. The one way forward
+    // is to drop it (what Cancel does) and start over from the menu.
+    confirmLabel = "Discard copy";
+    destructive = false;
+    onConfirm = () => void cancel();
+  } else if (mp.failure) {
     confirmLabel = "Retry";
     onConfirm = () => go(() => mp.retry());
   } else if (pre.status === "failed") {

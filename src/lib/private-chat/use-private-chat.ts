@@ -15,9 +15,10 @@
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { z } from "zod";
-import { apiGet, apiSend } from "@/lib/api-client";
+import { ApiError, apiGet, apiSend } from "@/lib/api-client";
 import { chatSessionApi, privateChatBudgetApi } from "@/lib/api-urls";
 import { STORED_ROLES } from "@/lib/inference/message-roles";
+import { PRIVATE_PASS_LAPSED_CODE } from "@/lib/privacy/pass-schema";
 import { PrivateBudgetSchema, type PrivateBudget } from "@/lib/chat/private-chat";
 import { type ChatError, type Message, settleSwipe } from "@/lib/chat/chat-message";
 import type { ChatMessage } from "@/lib/chat/chats";
@@ -343,10 +344,18 @@ export function usePrivateChat({
       );
       if ("title" in result && result.title) setTitle(result.title);
       switch (result.kind) {
-        case "user_not_stored":
+        case "user_not_stored": {
           undo();
-          setError({ message: "Couldn’t save your message, so it wasn’t sent. Try again." });
+          // Keep the server's code: `private_pass_lapsed` is what flips the room
+          // to its read-only panel when the pass ended while it was open.
+          const code = result.error instanceof ApiError ? result.error.code : undefined;
+          setError(
+            code === PRIVATE_PASS_LAPSED_CODE
+              ? { message: "Private chats need an active Private pass.", code }
+              : { message: "Couldn’t save your message, so it wasn’t sent. Try again.", ...(code ? { code } : {}) },
+          );
           return false;
+        }
         case "invalid":
           undo();
           setError({ message: "There’s nothing here the character can answer yet." });

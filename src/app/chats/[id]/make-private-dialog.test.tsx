@@ -221,6 +221,17 @@ describe("MakePrivateDialog", () => {
     await waitFor(() => expect(push).toHaveBeenCalledWith(chatUrl("ch1", "p9")));
   });
 
+  it("copy_mismatch: no Retry (the copy is stale) — the button discards the copy and closes", async () => {
+    setHook({ step: "removing", failure: { step: "removing", message: "The original chat changed.", code: "copy_mismatch", originalKept: true } });
+    cancel.mockResolvedValue(true);
+    mount();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Discard copy" }));
+    await waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(retry).not.toHaveBeenCalled();
+  });
+
   it("Cancel after a failed run removes the half-made copy, then closes; before any run it does not", async () => {
     setHook();
     const { unmount } = mount();

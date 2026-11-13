@@ -150,7 +150,7 @@ export function PassCard({ needsPassphrase = false }: { needsPassphrase?: boolea
             )}
           </div>
         ) : null}
-        {view.state === "grace" ? (
+        {view.state === "grace" && !view.coversRenewal ? (
           <Button type="button" variant="outline" size="sm" onClick={() => setTopUp(true)}>
             Add funds
           </Button>
@@ -210,7 +210,7 @@ export function PassCard({ needsPassphrase = false }: { needsPassphrase?: boolea
   return (
     <Section
       title="Private"
-      description="Private chats are encrypted in your browser. Get the pass to start new ones."
+      description="Private chats are encrypted in your browser. The pass lets you start and continue them."
     >
       {body}
     </Section>

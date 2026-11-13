@@ -257,7 +257,7 @@ function describe(step: MakePrivateRunningStep, err: unknown): { message: string
     }
     if (err.code === COPY_MISMATCH_CODE) {
       return {
-        message: "The original chat changed while it was being copied, so it was kept. Cancel and start again.",
+        message: "The original chat changed while it was being copied, so it was kept. Discard this copy, then make the chat private again.",
         code: err.code,
       };
     }
