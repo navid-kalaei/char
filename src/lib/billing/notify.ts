@@ -81,6 +81,23 @@ const DEBOUNCE_MS = 24 * 60 * 60 * 1000;
 
 const lastNotified = new Map<string, number>();
 
+/**
+ * ONE billing notice per user per day: the low-balance notice and the Privacy
+ * Pass renewal warning both claim this slot, so they never land the same day
+ * (private-encrypted-chats.md §11.4). Returns true if the caller may send.
+ * ponytail: per-process memory — resets on restart and is per-replica; upgrade
+ * to a persisted stamp (a column or table row) if a second replica or restarts
+ * make double notices real.
+ */
+export function claimBillingNoticeSlot(userId: string, now: number = Date.now()): boolean {
+  const prev = lastNotified.get(userId) ?? 0;
+  if (now - prev < DEBOUNCE_MS) return false;
+  lastNotified.set(userId, now);
+  // Bound the map on a long-lived process; entries still inside the window keep gating.
+  sweepMap(lastNotified, 5000, (ts) => now - ts >= DEBOUNCE_MS);
+  return true;
+}
+
 function topupUrl(): string {
   return `${resolveAppUrl()}/settings/billing`;
 }
@@ -109,12 +126,7 @@ export async function maybeNotifyLowBalance(
   try {
     const { availableMicro } = await getBalance(userId);
     if (availableMicro >= LOW_BALANCE_MICRO) return;
-    const prev = lastNotified.get(userId) ?? 0;
-    if (now - prev < DEBOUNCE_MS) return;
-    lastNotified.set(userId, now);
-    // Bound the debounce map on a long-lived process; entries still inside the
-    // window keep gating re-sends.
-    sweepMap(lastNotified, 5000, (ts) => now - ts >= DEBOUNCE_MS);
+    if (!claimBillingNoticeSlot(userId, now)) return;
     const who = await recipientForUser(userId);
     if (!who) return;
     const scene = opts.cardId ? await sceneForCard(opts.cardId).catch(() => null) : null;
