@@ -111,12 +111,10 @@ Everything in Plus, plus:
 > with you). The Privacy Pack sells *extra control* (priority, guaranteed, full-fidelity), never
 > the baseline — paywalling the baseline would read as "we exploit free users' data."
 >
-> **Private (zero-access) chats — proposed for this Pack, 2026-11-12.** Researched in
+> **Private (zero-access) chats — built for this Pack, 2026-11-12.** Researched in
 > `docs/roadmap/engineering/private-encrypted-chats.md`; its §11 records how they would be sold,
 > what happens when the Pack lapses (read-only, never deleted) and the publish/share rules.
-> **Open conflict:** this page and `tier-subscription-planning.md` assume a Stripe recurring
-> charge; §11.1 there recommends a wallet-debited 30-day pass for the Pack, because a card
-> subscription cannot honour the "pay anonymously with crypto" bullet above. Undecided.
+> **Decided (built 2026-11-12/13):** private chats are sold as a wallet-debited 30-day pass paid from the paid balance, not a Stripe subscription (a card subscription cannot honour the "pay anonymously with crypto" bullet above). As built: `docs/features/privacy-pass.md`, `docs/architecture/private-chats.md`. The pass covers private chats only; the other Pack bullets are not built.
 >
 > **Note:** the Privacy Pack covers memory-compatible privacy only. True end-to-end / on-device
 > privacy conflicts with server-side memory (embeddings/summaries need plaintext) and is a

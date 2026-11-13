@@ -93,6 +93,8 @@ npm run verify:edge -- --url https://<your-domain>   # topology + trusted-proxy 
 #   npm run smoke:release -- --base https://<your-domain> --sha $(git rev-parse --short=12 HEAD)
 ```
 
+**Privacy pass sweep:** `CHAR_PRIVACY_PASS_INTERVAL_MS` must NOT be `0` while `CHAR_PRIVATE_CHATS` is on (`check:env` warns) — compose defaults it to hourly; see §8-area "Private chats LAUNCH FLAG".
+
 **Switching payment methods** is an env edit, not a code change: set
 `CHAR_PAYMENT_RAILS` (`stripe,nowpayments` | `stripe` | `nowpayments` | `none`)
 with `npm run env:edit -- .env.<env>.enc`, run `npm run check:env -- <decrypted
@@ -1077,9 +1079,24 @@ character, send a chat message (requires connecting a provider key in settings).
 - **Private (zero-access) chats LAUNCH FLAG — ships OFF.** `CHAR_PRIVATE_CHATS` is
   unset by default; while it is unset nobody can create a private chat or buy
   the Privacy pass. Set `CHAR_PRIVATE_CHATS=on` (compose forwards it: env edit +
-  restart, **no rebuild**). It gates only NEW private chats and purchases —
-  reading, exporting and deleting an existing one never depends on it.
+  restart, **no rebuild**). Off = no new private chats or purchases, AND
+  existing private chats become read-only even for an active pass (the
+  entitlement predicate requires the switch) and the renewal sweep pauses, so
+  paid days burn with no tool to extend them. Reading, exporting, deleting and
+  copying out never depend on it. Turning it off is not a pause button.
   `npm run check:env` WARNS while it is off.
+  **Pass renewal sweep:** `CHAR_PRIVACY_PASS_INTERVAL_MS` (compose default
+  `3600000` = hourly; blank would parse as `0` = OFF, hence the explicit
+  default). `=0` stops every renewal and every grace/lapse email, but passes
+  still go to grace and lapse by the clock (state is derived, not swept) —
+  `check:env` WARNS on it while `CHAR_PRIVATE_CHATS` is on. Env edit + restart, no rebuild.
+  Post-deploy check: `docker logs` shows no sweep errors after one interval, and
+  a test pass's `period_end` in `privacy_pass` advances on renewal.
+  **Zero-retention check (each environment, before announcing):** run one real
+  private turn on a managed model and read `servedHost` on its settle ledger row;
+  it must be a strict zero-retention host (only the dev OpenRouter key has been
+  proven). `private-chat/non-zdr-host` in GlitchTip means a turn was served outside
+  the strict set. See `docs/architecture/private-chats.md` §6.
 - **The `/i` gallery LAUNCH FLAG (community slice 6c) — the one browse surface that
   ships OFF.** `CHAR_GALLERY` is unset by default, and while it is unset
   `/i` is a plain 404 and the sidebar entry is hidden. This is a product

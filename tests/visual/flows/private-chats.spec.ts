@@ -42,7 +42,7 @@ import type { Page } from "@playwright/test";
 import pg from "pg";
 
 import { adminUserChatsUrl, chatUrl, CHATS_PATH } from "../../../src/lib/app-urls.ts";
-import { createFlowUser, deleteFlowUser } from "../../../scripts/lib/visual-flow.ts";
+import { createFlowUser, deleteFlowUser, setPass } from "../../../scripts/lib/visual-flow.ts";
 import { visualDatabaseUrl } from "../../../scripts/lib/visual-server.ts";
 import { expect, flowCamera, test, viewportOf } from "../capture.ts";
 import { VIEWPORTS } from "../playwright.config.ts";
@@ -89,6 +89,8 @@ test.describe(FLOW, () => {
     const cam = flowCamera(page, FLOW, viewport);
     try {
       const u = await createFlowUser(tag, { onboarded: true });
+      // Creating a private chat needs an ACTIVE Privacy pass (fixture row).
+      await setPass(u.userId, "active");
       // Two characters: "new" reuses an untouched draft, so one character
       // would not reliably hold both a private and a normal empty chat.
       const privateCharacter = await createCharacter(u);

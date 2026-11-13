@@ -1,3 +1,5 @@
+> **Status: BUILT (slices 1–4), 2026-11-12/13.** This file is the research record and decision log; the as-built reference is `docs/architecture/private-chats.md` and `docs/features/privacy-pass.md`. Where they differ from this file, they are right.
+
 # Private encrypted chats — best practices and what "admins can't read it" really means
 
 _Research findings, 2026-10-12. Scope: a "Private chat" mode where a user's conversation with a

@@ -130,7 +130,11 @@
     ".next-private-leak/types/**/*.ts",
     ".next-private-leak/dev/types/**/*.ts",
     ".next-s1-verify/types/**/*.ts",
-    ".next-s1-verify/dev/types/**/*.ts"
+    ".next-s1-verify/dev/types/**/*.ts",
+    ".next-privacy-pass/types/**/*.ts",
+    ".next-privacy-pass/dev/types/**/*.ts",
+    ".next-make-private/types/**/*.ts",
+    ".next-make-private/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

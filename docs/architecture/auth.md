@@ -450,6 +450,22 @@ export function twoFactorRequired(user) {
 > those currently do **not** enforce 2FA (only the admin guards do). Without that
 > second step, a non-admin mandatory cohort would not actually be gated.
 
+### The Privacy pass cohort (private chats)
+
+- **Buying or renewing the pass requires 2FA**: `purchaseOrRenewPass`
+  (`src/lib/privacy/pass.ts`) answers `two_factor_required` (403) before the wallet is touched,
+  reading `user.twoFactorEnabled` from the row, not the session cookie cache.
+- **Disabling 2FA is refused** while the account holds an active/grace pass or owns any LIVE
+  (not trashed, so a deleted chat does not pin 2FA forever) private chat:
+  `twoFactorLockedByPrivate` (`src/lib/privacy/entitlement.ts`), called from the Better
+  Auth `before` hook on `/two-factor/disable` in `src/lib/auth/auth.ts` (403). It stays refused
+  after a lapse while a live private chat exists. Note a user's "Delete" of a private chat is a
+  soft delete, which counts as trashed here.
+- **`twoFactorRequired()` is unchanged** (still admins only): the pass cohort is gated at the
+  purchase and at disable, not at sign-in, so a non-admin is never locked out of the app for
+  lacking 2FA. The "second step" above (enforcing in `requireUserId`/`withUser`) was therefore
+  not needed. Details: `docs/features/privacy-pass.md`.
+
 ### Public reachability
 
 `/two-factor` is in `PUBLIC_PATHS` in `src/proxy.ts` on purpose: at the challenge

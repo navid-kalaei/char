@@ -42,7 +42,7 @@ import type { Page } from "@playwright/test";
 
 import { PRIVACY_PASSPHRASE_PATH, PRIVACY_SETTINGS_PATH, chatUrl } from "../../../src/lib/app-urls.ts";
 import { PRIVACY_CRYPTO_API } from "../../../src/lib/api-urls.ts";
-import { createFlowUser, deleteFlowUser } from "../../../scripts/lib/visual-flow.ts";
+import { createFlowUser, deleteFlowUser, setPass } from "../../../scripts/lib/visual-flow.ts";
 import { expect, flowCamera, test, viewportOf } from "../capture.ts";
 import { VIEWPORTS } from "../playwright.config.ts";
 import {
@@ -124,6 +124,8 @@ test.describe(FLOW, () => {
     const cam = flowCamera(page, `${FLOW}-lock`, viewport);
     try {
       const u = await createFlowUser(tag, { onboarded: true });
+      // Creating a private chat needs an ACTIVE Privacy pass (fixture row).
+      await setPass(u.userId, "active");
       const character = await createCharacter(u);
       await signInAs(page, u);
       const seedRef = await newChat(u, character);
