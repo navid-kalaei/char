@@ -36,7 +36,7 @@ export async function ok(res: Response, what: string): Promise<Response> {
  *  card, lineage — no transaction). The tag is folded into two channels,
  *  at most 5/255 each: invisible, and constant per viewport, so a baseline is
  *  as stable as before. A new flow's prefix registers here, or this throws. */
-const ART_VARIANT: Record<string, number> = { chatzero: 0, chatfund: 1, panfund: 2, studzero: 3, studfund: 4, commfund: 5, privchat: 6, privsec: 7, privlock: 8 };
+const ART_VARIANT: Record<string, number> = { chatzero: 0, chatfund: 1, panfund: 2, studzero: 3, studfund: 4, commfund: 5, privchat: 6, privsec: 7, privlock: 8, privcross: 9, privpass: 10 };
 function artColour(tag: string): { r: number; g: number; b: number } {
   const m = /^([a-z]+)(\d)$/.exec(tag);
   const variant = m ? ART_VARIANT[m[1] ?? ""] : undefined;

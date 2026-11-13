@@ -195,6 +195,49 @@ export async function deleteFlowUser(tag: string): Promise<void> {
   });
 }
 
+export type PassFixture = "active" | "grace" | "lapsed" | "none";
+
+const PASS_DAY_MS = 86_400_000;
+
+/**
+ * Put a FLOW user's Privacy pass in a state by writing the `privacy_pass` row
+ * directly (replacing any earlier one): active = period_end now+20d, grace =
+ * period_end now-1d with auto_renew (inside the 5-day grace), lapsed =
+ * period_end now-10d with `lapsed_period_end` stamped, "none" = no row. The
+ * row is keyed by user_id, so `deleteFlowUser` (wipeTestFootprint's
+ * `privacy_pass` entry) removes it. Same refusal as fundUser: flow users only.
+ */
+export async function setPass(userId: string, state: PassFixture, opts: { autoRenew?: boolean } = {}): Promise<void> {
+  await assertFlowUserId(userId);
+  const now = Date.now();
+  await withPool(async (pool) => {
+    await pool.query(`DELETE FROM privacy_pass WHERE user_id = $1`, [userId]);
+    if (state === "none") return;
+    const periodEnd = now + (state === "active" ? 20 : state === "grace" ? -1 : -10) * PASS_DAY_MS;
+    await pool.query(
+      `INSERT INTO privacy_pass (user_id, period_start, period_end, auto_renew, price_micro, lapsed_period_end, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, 5990000, $5, $6, $6)`,
+      [userId, periodEnd - 30 * PASS_DAY_MS, periodEnd, opts.autoRenew ?? true, state === "lapsed" ? periodEnd : null, now],
+    );
+  });
+}
+
+/** Fixture shortcut: flip `"user"."twoFactorEnabled"` for a FLOW user. The pass
+ *  route reads exactly this column (pass.ts `twoFactorEnabledFor`), never the
+ *  `twoFactor` table, so no secret/backup-code row is needed to reach the buy path. */
+export async function setTwoFactorFlag(userId: string, on: boolean): Promise<void> {
+  await assertFlowUserId(userId);
+  await withPool((pool) => pool.query(`UPDATE "user" SET "twoFactorEnabled" = $2 WHERE id = $1`, [userId, on]));
+}
+
+async function assertFlowUserId(userId: string): Promise<void> {
+  const email = await withPool(async (pool) => {
+    const r = await pool.query<{ email: string }>(`SELECT email FROM "user" WHERE id = $1`, [userId]);
+    return r.rows[0]?.email;
+  });
+  if (!email || !FLOW_EMAIL_RE.test(email)) throw new Error(`visual-flow: refusing to touch ${email ?? userId} — only visual-flow-* users`);
+}
+
 async function signIn(base: string, email: string): Promise<Pick<FlowUser, "fetch" | "cookieHeader">> {
   const c = signedClient(base);
   await expectOk(await c.fetch("/api/auth/sign-in/email", post({ email, password: FLOW_PASSWORD })), `sign-in ${email}`);
