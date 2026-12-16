@@ -24,7 +24,7 @@ Everything below was read on 2026-10-11 from the repository at the `visual-regre
 | --- | --- | --- |
 | Code, five traced flows | Chat turn (reserve, stream, settle, memory), images and studio, creator deal and build, payment rails and promos, platform-paid task inventory | Files cited per finding below; start at `src/lib/billing/cost-plus.ts`, `wallet.ts`, `chat-billing.ts`, `src/lib/prompts/tasks.ts` (`cogsClass` per task) |
 | Catalogs | Production text and image catalogs decrypted with the project age key | `sops -d data/char-models.production.enc.yaml`, same for `image-models.production.enc.yaml` |
-| Prod database | `wallet`, `wallet_ledger`, `payment_topup`, `webhook_event`, `usage_event`, `user` on container `char-postgres`, host 5.78.204.241 | `docker exec -i char-postgres psql -U char -d char` over SSH (recipe in memory note `prod-server-ssh-access`) |
+| Prod database | `wallet`, `wallet_ledger`, `payment_topup`, `webhook_event`, `usage_event`, `user` on container `char-postgres`, host <prod-host> | `docker exec -i char-postgres psql -U char -d char` over SSH (recipe in memory note `prod-server-ssh-access`) |
 | Staging database | Same tables on `char-staging-postgres` (current code, 87 tables) | Same host, other container |
 | Dev database | `usage_event` (per-task token and cost shapes from real model runs), `wallet_ledger` (charge-to-cost ratios by `spend_category` and `chargeBasis`), `generated_image`, `promo_redemption` | Local `char-postgres` container on Colima, `DATABASE_URL` in `.env.local` |
 | Stripe | Account country and currency, live `balance_transactions`, live `charges`, `balance` | `GET /v1/account`, `/v1/balance_transactions`, `/v1/charges` with the prod secret key, run on the prod host |

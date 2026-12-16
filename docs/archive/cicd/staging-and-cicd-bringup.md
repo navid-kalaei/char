@@ -49,7 +49,7 @@ Recorded here so no step re-litigates them.
 | Decision | Value | Why |
 |---|---|---|
 | Staging domain | `staging.char.chat` | subdomain of the existing zone |
-| Host | `5.78.204.241` — **same box as production** | one host, two isolated compose projects |
+| Host | `<prod-host>` — **same box as production** | one host, two isolated compose projects |
 | Staging access | **Cloudflare Access** (zero-trust) | a public staging serving adult content is real exposure, not untidiness |
 | Service coverage | **full parity with prod** | staging exists so a prod deploy is boring; one that stubs half the integrations cannot tell you that |
 | TLS on staging | **Cloudflare Origin CA**, not certbot | Access breaks the ACME HTTP-01 challenge — see [§6](#6-phase-5--nginx--tls) |
@@ -155,14 +155,14 @@ first ⬜ row.**
 > Trust the machine over this table — it can go stale:
 > ```bash
 > git status --short && gh run list -R demsters/loob --limit 3   # code state
-> ssh root@5.78.204.241 'node --version; sops --version | head -1; ls /etc/ssl/char.chat/'
+> ssh root@<prod-host> 'node --version; sops --version | head -1; ls /etc/ssl/char.chat/'
 > curl -s -o /dev/null -w "staging origin: %{http_code}\n" \
->   --resolve staging.char.chat:443:5.78.204.241 -k https://staging.char.chat/api/health
+>   --resolve staging.char.chat:443:<prod-host> -k https://staging.char.chat/api/health
 > ```
 
 | # | Step | Status | Verified how |
 |---|------|--------|--------------|
-| 1 | DNS `staging` → `5.78.204.241`, proxied | ✅ **done** 2026-08-06 | `dig` on 3 public resolvers returns Cloudflare edge IPs (`104.21.88.219`, `172.67.153.193`) — proxied, same edge as prod |
+| 1 | DNS `staging` → `<prod-host>`, proxied | ✅ **done** 2026-08-06 | `dig` on 3 public resolvers returns Cloudflare edge IPs (`104.21.88.219`, `172.67.153.193`) — proxied, same edge as prod |
 | 2 | Cloudflare Access application | ✅ **done** | `curl` → 302 to `charchat.cloudflareaccess.com`, JWT claim `auth_status: NONE` |
 | 3 | Stripe webhook Bypass (separate app) | ✅ **done** | 8 paths protected, only `/api/billing/webhook/stripe` open; near-miss + `..` traversal paths all still protected; `POST` reaches origin → 400 (unsigned payload rejected by the app) |
 | 4 | Origin CA certificate + SSL mode | ✅ **done** 2026-08-06 | cert at `/etc/ssl/char.chat/origin.{pem,key}` (key `600`), SAN `*.char.chat, char.chat`, valid to **2041**; cert↔key moduli match (`openssl rsa -modulus`) and a throwaway `nginx -t` loaded the pair. Zone set to **Full (strict)** AFTER the block existed — `char.chat` 200, `www` 200, staging 302→Access, webhook path reaches origin (no 526) |
@@ -319,7 +319,7 @@ land on the staging app, not prod.
 Verify at any time:
 
 ```bash
-curl -s -o /dev/null -w "%{http_code}\n" --resolve staging.char.chat:443:5.78.204.241 \
+curl -s -o /dev/null -w "%{http_code}\n" --resolve staging.char.chat:443:<prod-host> \
   -k https://staging.char.chat/api/health          # 502 before deploy, 200 after
 ```
 
@@ -576,12 +576,12 @@ Enterprise and irrelevant here.)
 
 Websites → **char.chat** → DNS → Records → Add record.
 
-- [ ] `A` record: `staging` → `5.78.204.241`, **orange-clouded** (proxied).
+- [ ] `A` record: `staging` → `<prod-host>`, **orange-clouded** (proxied).
 
 The orange cloud decides three later things: whether Access can protect the host
 at all (it cannot, grey-clouded), whether `CHAR_TRUST_PROXY_HOPS` is 2 or 1, and
 whether the Origin CA cert works. Verify with `dig +short staging.char.chat A` —
-**Cloudflare IPs = proxied**; the raw `5.78.204.241` = grey-clouded, fix it.
+**Cloudflare IPs = proxied**; the raw `<prod-host>` = grey-clouded, fix it.
 
 > ⚠ **Creating this record immediately exposes the hostname**, because nginx has
 > no server block for it yet and falls through to the default server (prod). See
@@ -883,7 +883,7 @@ not publicly reachable, so it needs nothing here.
 
 A geo-block at the edge is bypassable by anyone who finds the origin IP.
 **Confirmed still open 2026-08-07** — a direct `curl -k --resolve` to
-`5.78.204.241` returns 200, skipping Access entirely. Threat explanation, proof,
+`<prod-host>` returns 200, skipping Access entirely. Threat explanation, proof,
 fix sketch and verify-after checklist: [`origin-lockdown.md`](../../operations/origin-lockdown.md).
 
 - [ ] Firewall inbound 443/80 to [Cloudflare's published IP ranges](https://www.cloudflare.com/ips/) only.
@@ -954,7 +954,7 @@ version does not matter.
 
 ## 5. Phase 4 — The server
 
-SSH to `5.78.204.241`.
+SSH to `<prod-host>`.
 
 ### 5.1 Packages
 
@@ -1091,7 +1091,7 @@ Almost every confusion here comes from treating "SSL" as one thing. Proxied
 through Cloudflare, it is two independent hops:
 
 ```
-Browser  ──TLS #1──>  Cloudflare edge  ──TLS #2──>  your nginx (5.78.204.241)
+Browser  ──TLS #1──>  Cloudflare edge  ──TLS #2──>  your nginx (<prod-host>)
 ```
 
 Measured on the box, 2026-08-06:
@@ -1110,7 +1110,7 @@ For SNI `staging.char.chat` the origin presents that same cert, i.e. a hostname
 mismatch. Verify any time with:
 
 ```bash
-echo | openssl s_client -connect 5.78.204.241:443 -servername staging.char.chat 2>/dev/null \
+echo | openssl s_client -connect <prod-host>:443 -servername staging.char.chat 2>/dev/null \
   | openssl x509 -noout -subject -ext subjectAltName
 ```
 
@@ -2135,7 +2135,7 @@ SECRETS
 [ ] repo is private; age key not in GitHub
 
 CLOUDFLARE
-[x] DNS staging → 5.78.204.241, orange-clouded
+[x] DNS staging → <prod-host>, orange-clouded
 [x] Access application on staging.char.chat
 [x] Access BYPASS on /api/billing/webhook/stripe
 [ ] Access service token for verify:edge          <-- still open

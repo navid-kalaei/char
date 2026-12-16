@@ -43,7 +43,7 @@ Everything below was checked in this session, not inferred from docs.
 - **Live NOWPayments API probed** with the key in `.env.local`
   (`scripts/nowpayments-preflight.mjs .env.local` → `✓ API key authenticates
   against the production API`).
-- **Prod host inspected over SSH** (`root@5.78.204.241`): running containers and
+- **Prod host inspected over SSH** (`root@<prod-host>`): running containers and
   images, compose project labels, volumes, networks, applied-migration count,
   the checkout SHA in `/opt/char`, disk and memory.
 - **Live edge probed:** `https://char.chat/api/health`, both webhook paths.

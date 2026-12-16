@@ -18,7 +18,7 @@ cause of the crashes.
 | Check | Result |
 |---|---|
 | `docker logs char-postgres` (10 days), grep for `out of memory` / `could not allocate` / `terminated by signal` | **0 hits** |
-| Prod + staging host `5.78.204.241` (`journalctl -k`, `free -m`, all three Postgres logs) | no OOM kills, 5 GB available, no Postgres memory errors |
+| Prod + staging host `<prod-host>` (`journalctl -k`, `free -m`, all three Postgres logs) | no OOM kills, 5 GB available, no Postgres memory errors |
 | Dev Postgres container | 345 MB RSS, 9 connections (1 active, 8 idle), stock config (`shared_buffers` 160 MB, `work_mem` 4 MB, `max_connections` 100) |
 | App pools | ONE `pg.Pool` (`src/lib/auth/db.ts`, `max: 10`); every raw `pgPool.connect()` in `instrumentation-node.ts` releases in `finally`; advisory locks are all `pg_advisory_xact_lock` / try-lock-with-unlock; no transaction spans a model call |
 | Node crash reports (`~/Library/Logs/DiagnosticReports/node-2026-10-15-*.ips`, 7 that day) | 2 × `v8::internal::Heap::FatalProcessOutOfMemory` with only ~500 MB resident; 5 × `abort()` after `process.exit()` (the pg-pool `'error'` → Sentry exit chain) |

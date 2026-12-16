@@ -1,6 +1,6 @@
 # Production server audit — 2026-08-06
 
-First direct inspection of `5.78.204.241` since the CI/CD work began. Everything
+First direct inspection of `<prod-host>` since the CI/CD work began. Everything
 below was **measured on the box or against the live database**, not inferred from
 the repo. Read it alongside
 [`staging-and-cicd-bringup.md`](../cicd/staging-and-cicd-bringup.md) — it corrects two of
@@ -106,7 +106,7 @@ depends on it.
   `char`, using a **plaintext `.env.production`** on disk.
 - Host: `so-dev-hil`, Ubuntu, up 74 days, disk 25 G / 150 G used (18 %).
 - Prod is healthy: `char.chat/api/health` → `{"status":"ok","db":true}`, and
-  forcing DNS to `5.78.204.241` returns the same, confirming the documented IP is
+  forcing DNS to `<prod-host>` returns the same, confirming the documented IP is
   the real origin.
 
 ### Deployment drift

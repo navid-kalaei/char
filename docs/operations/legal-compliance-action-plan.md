@@ -221,7 +221,7 @@ the plan is done when the test passes, not when the code is written.
 
 **T1-7 · Close the origin back door (Owner, ops)**
 - *Why:* every edge control — the UK/US-state geo-block, Access, WAF — is bypassed by
-  connecting to `5.78.204.241` directly; proven live 2026-08-07, **closed 2026-10-08**
+  connecting to `<prod-host>` directly; proven live 2026-08-07, **closed 2026-10-08**
   (Hetzner Cloud Firewall, `scripts/hetzner-firewall.sh`). Remaining: the geo-rule check below.
   Ofcom's position is that a geo-block applied *before* any contact is the best
   available position (C9); a bypassable one is not a geo-block.

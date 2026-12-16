@@ -41,7 +41,8 @@ npm run staging:smoke-user     # scripts/staging-smoke-user.mjs
 - **Character**: `Smoke Subject`, short id `smkagentchar` → the studio works
   at `https://staging.char.chat/studio/smkagentchar`.
 - **Session**: the script inserts a fresh 12h `session` row over SSH
-  (`root@5.78.204.241` → `char-staging-postgres`) and prints the signed
+  (`$CHAR_STAGING_SSH`, e.g. `root@<prod-host>`, → `char-staging-postgres`;
+  the host is not committed, so set the var first) and prints the signed
   cookie. Cookie mechanics (all verified against better-auth source): name
   `__Secure-char.session_token` (the app sets `advanced.cookiePrefix: "char"`),
   value `encodeURIComponent(token + "." + base64(HMAC-SHA256(BETTER_AUTH_SECRET,

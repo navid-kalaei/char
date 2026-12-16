@@ -367,7 +367,7 @@ GitHub secrets, never in the repo.
 ### One-time host setup (staging + runner)
 
 > **Settled decisions** (2026-08-06, owner): staging is **`staging.char.chat`**
-> on the **same host as prod** (5.78.204.241), closed with **Cloudflare Access**
+> on the **same host as prod** (<prod-host>), closed with **Cloudflare Access**
 > rather than nginx basic auth, and built at **full service parity with prod** —
 > its own R2 bucket, its own Resend sender, Stripe **test-mode** keys, its own
 > Discord OAuth app. Parity is the whole point: staging exists so a prod deploy

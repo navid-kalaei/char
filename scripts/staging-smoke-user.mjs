@@ -3,7 +3,7 @@
 // payment smokes) without fighting Turnstile + required email verification.
 //
 // What it does (idempotent):
-//   1. Over SSH (root@5.78.204.241 → docker exec char-staging-postgres psql),
+//   1. Over SSH (root@<prod-host> → docker exec char-staging-postgres psql),
 //      upsert the well-known smoke user  smoke-agent@char.local  — verified,
 //      onboarded (birthdate/gender/handle), NO admin role — plus one seeded
 //      character (short_id smkagentchar) so /studio works.
@@ -27,7 +27,8 @@ import { execFileSync } from "node:child_process";
 import { randomBytes, createHmac, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-const SSH_HOST = process.env.CHAR_STAGING_SSH ?? "root@5.78.204.241";
+const SSH_HOST = process.env.CHAR_STAGING_SSH; // e.g. root@<staging-host>
+if (!SSH_HOST) throw new Error("Set CHAR_STAGING_SSH (e.g. root@<staging-host>)");
 const PG_CONTAINER = process.env.CHAR_STAGING_PG ?? "char-staging-postgres";
 const BASE = "https://staging.char.chat";
 

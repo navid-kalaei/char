@@ -257,7 +257,7 @@ synthetic anomaly needed.
 On the host. **There is no `docker-compose.staging.yml`** — staging runs the
 *same* `docker-compose.prod.yml`, isolated by `COMPOSE_PROJECT_NAME=char-staging`
 (from `.env.staging.enc`) and `CHAR_HTTP_PORT=3001`. Both stacks share one
-daemon on `5.78.204.241`, so **the `-p` flag is what keeps you off production** —
+daemon on `<prod-host>`, so **the `-p` flag is what keeps you off production** —
 omit it and you are driving the wrong stack:
 
 ```bash

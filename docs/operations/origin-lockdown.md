@@ -1,9 +1,9 @@
-# Origin lock-down — the open back door at `5.78.204.241`
+# Origin lock-down — the open back door at `<prod-host>`
 
 **Status: CLOSED 2026-10-08** (finding confirmed live 2026-08-07). Applied as
 the Hetzner Cloud Firewall `cloudflare-only` (id 11763747) via
 `./scripts/hetzner-firewall.sh`, attached by label `role=web` to
-`char-dev-hil-1` (`5.78.204.241`). Cloudflare ranges fetched
+`char-dev-hil-1` (`<prod-host>`). Cloudflare ranges fetched
 2026-10-09T01:00Z (15 v4 + 7 v6) — re-run the script when Cloudflare changes
 them. Verified from outside: both back doors (v4 + v6) and the legacy
 SillyTavern nginx on :8080 time out (that standalone SillyTavern and its
@@ -17,7 +17,7 @@ cousin: the edge is bypassable.
 
 Cloudflare is the front door: the staging login wall (Access) lives there, and
 the UK/US-state geo-block will live there too. But the server also has a back
-door — its real IP, `5.78.204.241`. Anyone who knocks on that address directly
+door — its real IP, `<prod-host>`. Anyone who knocks on that address directly
 gets answered by nginx, **skipping Cloudflare entirely**: no Access login, no
 geo-block, no WAF.
 
@@ -38,7 +38,7 @@ Run from a laptop (i.e. from outside — running it on the server proves
 nothing about the firewall):
 
 ```bash
-curl -sk -o /dev/null --resolve staging.char.chat:443:5.78.204.241 \
+curl -sk -o /dev/null --resolve staging.char.chat:443:<prod-host> \
   -w "%{http_code}\n" https://staging.char.chat/api/health
 # → 200   ← the back door is open. A CONNECTION FAILURE is the pass.
 ```
@@ -99,7 +99,7 @@ All of these, in order:
 
 ```bash
 # 1. The back door is closed — CONNECTION FAILURE is the pass:
-curl -sk --max-time 10 --resolve staging.char.chat:443:5.78.204.241 \
+curl -sk --max-time 10 --resolve staging.char.chat:443:<prod-host> \
   https://staging.char.chat/api/health   # must FAIL to connect
 
 # 2. The front door still works:
